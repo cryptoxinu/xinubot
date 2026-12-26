@@ -61,7 +61,8 @@ export function neverRan(e: unknown): Outcome {
   const why = e instanceof NeverBegun ? e.why : e;
   if (why === null) return { ...stopped(), applied: false };
   const more = '; nothing was done';
-  const out = why instanceof XinuError ? refusedBy(why, more) : refused('tool_failed', `the tool failed${more}`);
+  const out =
+    why instanceof XinuError ? refusedBy(why, more) : refused('tool_failed', `the tool failed${more}`);
   return { ...out, applied: false };
 }
 

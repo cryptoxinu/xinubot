@@ -46,9 +46,7 @@ export function noteWish(
     `INSERT INTO wishes (id, day, kind, tool, operation, lane, count, thread_id, created_at)
      VALUES (?, ?, 'not_built', ?, ?, ?, 1, ?, ?)
      ON CONFLICT (thread_id, day, tool, operation) DO UPDATE SET count = count + 1, lane = excluded.lane`,
-  ).run([
-    ...[o.newId('wsh'), day, o.asked.tool, o.asked.operation, o.why.lane ?? null, o.threadId, o.now],
-  ]);
+  ).run([...[o.newId('wsh'), day, o.asked.tool, o.asked.operation, o.why.lane ?? null, o.threadId, o.now]]);
 }
 
 /** What was asked for in these conversations, the most wanted first. */

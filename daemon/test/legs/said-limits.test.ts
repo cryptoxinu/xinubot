@@ -65,17 +65,20 @@ test('legs.said_limits: the hour', () => {
 });
 
 test('legs.said_limits: what a run gets', async (t) => {
-  await t.test('without a word five times the usual, eight hours, and never more than the day has left', async (t) => {
-    const x = await legsLab(t);
-    const w = await atWork(x);
-    assert.equal(x.run(w.run.id).budgetMicro, 5 * DOLLAR);
-    assert.equal(x.run(w.run.id).deadlineAt, x.clock.now() + 8 * HOUR);
-    x.spend(w.ctx, 2 * DOLLAR);
-    await w.end();
-    x.limit('day', 5);
-    const next = await atWork(x);
-    assert.equal(x.run(next.run.id).budgetMicro, 3 * DOLLAR);
-  });
+  await t.test(
+    'without a word five times the usual, eight hours, and never more than the day has left',
+    async (t) => {
+      const x = await legsLab(t);
+      const w = await atWork(x);
+      assert.equal(x.run(w.run.id).budgetMicro, 5 * DOLLAR);
+      assert.equal(x.run(w.run.id).deadlineAt, x.clock.now() + 8 * HOUR);
+      x.spend(w.ctx, 2 * DOLLAR);
+      await w.end();
+      x.limit('day', 5);
+      const next = await atWork(x);
+      assert.equal(x.run(next.run.id).budgetMicro, 3 * DOLLAR);
+    },
+  );
   await t.test('the owner’s words set both', async (t) => {
     const x = await legsLab(t);
     const say = (words: string) => () => x.say(x.thread(), words);
@@ -97,8 +100,11 @@ test('legs.said_limits: what a run gets', async (t) => {
     assert.equal(x.leg(w.ctx), null);
     assert.equal(x.leg(w.ctx), null);
     const [first, second] = x.lines(w.run.id);
-    assert.match(String(first?.['line']), /^The limit is \$20\.00, which is all that is left of today\. Three/);
-    assert.match(String(second?.['line']), /^Three/);
+    assert.match(
+      JSON.stringify(first?.['line']),
+      /^"The limit is \$20\.00, which is all that is left of today\. Three/,
+    );
+    assert.match(JSON.stringify(second?.['line']), /^"Three/);
     assert.equal(first?.['limitMicro'], 20 * DOLLAR);
   });
   await t.test('a word in the middle of the work counts from the step that reads it', async (t) => {

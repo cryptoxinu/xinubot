@@ -114,7 +114,8 @@ function layout(
   const blocks = chosen.map((e) => renderEntry(e, o.noteOf)).filter((s) => s.trim() !== '');
 
   // The notes with which a session begins say what everything before it came to, so they have their room first.
-  const notes = !quiet && chosen[0]?.parts.some((p) => p.kind === 'notes') === true ? blocks.shift() : undefined;
+  const notes =
+    !quiet && chosen[0]?.parts.some((p) => p.kind === 'notes') === true ? blocks.shift() : undefined;
   const kept: string[] = [];
   let used = notes?.length ?? 0;
   let dropped = chosen.length < history.length;

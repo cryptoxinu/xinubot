@@ -125,7 +125,12 @@ const unreadOf = (r: Reader, run: Run, since = 0): string[] =>
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const cut = (s: string, chars: number): string => {
   const text = [...flat(s)];
-  return text.length <= chars ? text.join('') : `${text.slice(0, chars - 1).join('').trimEnd()}…`;
+  return text.length <= chars
+    ? text.join('')
+    : `${text
+        .slice(0, chars - 1)
+        .join('')
+        .trimEnd()}…`;
 };
 /** The start of what the owner asked for, in their own words. */
 function taskWords(e: Engine, r: Reader, run: Run): string {
@@ -260,7 +265,9 @@ function moreTime(t: Tx, run: Run, now: number): void {
  */
 export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy } | { end: End } | null {
   const now = e.clock.now();
-  const since = Number(t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([was.id])?.['waiting_since']);
+  const since = Number(
+    t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([was.id])?.['waiting_since'],
+  );
   if (w.ref === PROVIDER) {
     if (unreadOf(t, was, since).length > 0) return { by: 'owner_message' };
     return w.until !== null && w.until <= now ? { by: 'limit' } : null;
@@ -291,7 +298,13 @@ function asksTooLittle(e: Engine, t: Tx, run: Run): boolean {
 }
 
 /** The buttons of that card, in the transaction of the tap. A limit is raised by a signature alone, and never here. */
-export function answerHold(e: Engine, t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void {
+export function answerHold(
+  e: Engine,
+  t: Tx,
+  card: CardRecord,
+  action: 'go_on' | 'stop_here',
+  by: string,
+): void {
   const run = card.runId === undefined ? null : findRun(t, card.runId);
   t.updateCard(card.id, { state: 'resolved', resolvedBy: by });
   if (run?.state !== 'needs_owner' || run.needs !== 'limit') return;

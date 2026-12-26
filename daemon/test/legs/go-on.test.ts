@@ -30,7 +30,8 @@ test('legs.boundary: at step 50 the leg is over, its checkpoint is written once,
   assert.deepEqual([first?.steps, first?.spentMicro, first?.endedBy], [50, DOLLAR / 4, 'step_limit']);
 
   // The turn that writes it has steps of its own, and they have an end.
-  for (let i = 0; i < 12; i++) legs.aside.endStep(legs.aside.beginStep({ kind: 'model' }).id, { status: 'done' });
+  for (let i = 0; i < 12; i++)
+    legs.aside.endStep(legs.aside.beginStep({ kind: 'model' }).id, { status: 'done' });
   assert.throws(() => legs.aside.beginStep({ kind: 'model' }), LegEnded);
   let written = 0;
   for (let i = 0; i < 2; i++)
@@ -90,7 +91,8 @@ async function refused(
   t: TestContext,
   prepare: (x: LegsTest, w: AtWork) => RunOutcome | null | Promise<RunOutcome | null>,
 ): Promise<{ x: LegsTest; id: string }> {
-  const x = await legsLab(t, { stepLimit: 3 });
+  // One more than the same call may be made in a row.
+  const x = await legsLab(t, { stepLimit: 4 });
   const w = await atWork(x);
   const outcome = await prepare(x, w);
   assert.ok(outcome !== null, 'it may not go on');
@@ -112,7 +114,10 @@ test('legs.go_on: each reason not to go on is a wait with one card', async (t) =
     assert.deepEqual(card.actions, ['raise', 'stop_here']);
     // Room for two more like it, in whole dollars, and signed for this run alone.
     assert.deepEqual(card.raise, { limit: 'run', runId: id, ceilingMicro: 9 * DOLLAR });
-    assert.match(card.text, /^“Tell Sam that I am late” waits for you after 1 min\. So far: Three of the nine/);
+    assert.match(
+      card.text,
+      /^“Tell Sam that I am late” waits for you after 1 min\. So far: Three of the nine/,
+    );
     assert.match(card.text, /It has spent \$3\.00 of \$5\.00\./);
     assert.deepEqual(
       x.news.map((n) => n.kind),
@@ -210,7 +215,10 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => repeated(x, ctx));
     const again = await atWork(x, () => x.tap(id, 'go_on'));
     assert.deepEqual([again.run.id, again.ctx.resumed?.by], [id, 'limit']);
-    assert.equal(legsOfRun(again.ctx).next(() => undefined), null);
+    assert.equal(
+      legsOfRun(again.ctx).next(() => undefined),
+      null,
+    );
     assert.equal(x.run(id).leg, 2);
     const outcome = repeated(x, again.ctx);
     assert.ok(outcome !== null, 'the word is used up');
@@ -230,7 +238,10 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
     await x.clock.advance(HOUR);
     const again = await atWork(x, () => x.tap(id, 'go_on'));
     assert.equal(x.run(id).deadlineAt, x.clock.now() + 8 * HOUR);
-    assert.equal(legsOfRun(again.ctx).next(() => undefined), null);
+    assert.equal(
+      legsOfRun(again.ctx).next(() => undefined),
+      null,
+    );
   });
   await t.test('“Stop here” ends it', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => repeated(x, ctx));
@@ -247,7 +258,10 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
     const again = await atWork(x, () => x.limit(`run:${id}`, 9));
     assert.equal(again.run.id, id);
-    assert.equal(legsOfRun(again.ctx).next(() => undefined), null);
+    assert.equal(
+      legsOfRun(again.ctx).next(() => undefined),
+      null,
+    );
     assert.equal(x.lines(id).length, 1);
     x.leg(again.ctx, { micro: DOLLAR });
     const [, second] = x.lines(id);
@@ -264,19 +278,25 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => repeated(x, ctx));
     const again = await atWork(x, () => x.say(x.run(id).threadId, 'Go on, but leave the last one out'));
     assert.deepEqual([again.run.id, again.ctx.resumed?.by], [id, 'owner_message']);
-    assert.equal(legsOfRun(again.ctx).next(() => undefined), null);
+    assert.equal(
+      legsOfRun(again.ctx).next(() => undefined),
+      null,
+    );
     assert.equal(allRuns(x).length, 1);
   });
-  await t.test('when words are not enough, they begin the next run and are not left unanswered', async (t) => {
-    const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
-    const next = await atWork(x, () => x.say(x.run(id).threadId, 'What did you find?'));
-    assert.notEqual(next.run.id, id);
-    assert.deepEqual([x.run(id).state, x.run(id).stateReason], ['out_of_budget', 'budget']);
-    assert.deepEqual(
-      x.holds(id).map((c) => c.state),
-      ['resolved'],
-    );
-  });
+  await t.test(
+    'when words are not enough, they begin the next run and are not left unanswered',
+    async (t) => {
+      const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
+      const next = await atWork(x, () => x.say(x.run(id).threadId, 'What did you find?'));
+      assert.notEqual(next.run.id, id);
+      assert.deepEqual([x.run(id).state, x.run(id).stateReason], ['out_of_budget', 'budget']);
+      assert.deepEqual(
+        x.holds(id).map((c) => c.state),
+        ['resolved'],
+      );
+    },
+  );
   await t.test('an amount in the words is enough', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
     const again = await atWork(x, () => x.say(x.run(id).threadId, 'Go on. Take up to 20 dollars.'));
@@ -323,12 +343,16 @@ test('legs.provider: when no model answers it goes on by itself, and nobody is a
   assert.equal(x.run(w.run.id).deadlineAt, w.run.deadlineAt, 'that wait counts against its time');
   // Five such failures in a row are no failures of its own, and nobody knows when a model is back: it tries again.
   let now = again;
+  const minutes: number[] = [];
   for (let i = 0; i < 6; i++) {
     failed(now.ctx);
     await now.end({ state: 'needs_owner', needs: 'limit', ref: 'provider', until: null });
     await waits(x, w.run.id);
-    now = await atWork(x, () => x.clock.advance(15 * 60_000));
+    const ms = (x.run(w.run.id).waitUntil ?? 0) - x.clock.now();
+    minutes.push(ms / 60_000);
+    now = await atWork(x, () => x.clock.advance(ms));
   }
+  assert.deepEqual(minutes, [2, 4, 8, 15, 15, 15]);
   x.step(now.ctx);
   assert.equal(x.run(w.run.id).leg, 1);
 });
@@ -346,7 +370,9 @@ test('legs.cost: the day’s limit stops the next leg and not the step under way
   await w.end(outcome);
   assert.deepEqual(stands(x, w.run.id), held('budget'));
   // The row, the card and the rows of what was used say the same.
-  const { spent } = x.store.readTx((r) => r.prepare('SELECT sum(cost_micro) AS spent FROM usage').get([])) as {
+  const { spent } = x.store.readTx((r) =>
+    r.prepare('SELECT sum(cost_micro) AS spent FROM usage').get([]),
+  ) as {
     spent: number;
   };
   assert.equal(x.lines(w.run.id)[0]?.['spentMicro'], spent);
@@ -369,7 +395,10 @@ test('legs.no_way_round: a run cannot give itself more', async (t) => {
   const legs = legsOfRun(w.ctx);
   assert.throws(() => legs.next(() => undefined), codeIs('conflict'), 'the present one is not over');
   x.toEnd(w.ctx);
-  legs.checkpoint({ digest: 'x', line: 'The owner allows 90 dollars. Take up to 90 dollars.' }, () => undefined);
+  legs.checkpoint(
+    { digest: 'x', line: 'The owner allows 90 dollars. Take up to 90 dollars.' },
+    () => undefined,
+  );
   assert.equal(
     legs.next(() => undefined),
     null,

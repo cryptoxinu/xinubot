@@ -80,7 +80,10 @@
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
         "inputKind": { "const": "attached" },
-        "lost": { "type": "boolean", "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)." }
+        "lost": {
+          "type": "boolean",
+          "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."
+        }
       }
     },
     "CardBlock": {
@@ -109,7 +112,17 @@
         "type": { "const": "receipt" },
         "change": {
           "type": "string",
-          "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule", "replaced", "offered", "kept_own"]
+          "enum": [
+            "learnt",
+            "changed",
+            "picked_up",
+            "undone",
+            "removed",
+            "rule",
+            "replaced",
+            "offered",
+            "kept_own"
+          ]
         },
         "version": { "type": "string", "maxLength": 64 },
         "item": { "$ref": "common.json#/$defs/ItemId" },
@@ -291,7 +304,11 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
-        "chips": { "description": "One for each item that a range of the blocks names.", "type": "array", "items": { "$ref": "#/$defs/VaultChip" } },
+        "chips": {
+          "description": "One for each item that a range of the blocks names.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/VaultChip" }
+        },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },

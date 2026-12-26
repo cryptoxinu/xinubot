@@ -26,14 +26,22 @@ function model(): (seen: Seen) => Turn {
   return (seen) => {
     const text = textOf(seen);
     if (text.includes('has given you this part')) return says('This part is done.');
-    const found = [...text.matchAll(/part-(\d+)\.md(?:\\*",\\*"sha256| are written)/g)].map((m) => Number(m[1]));
+    const found = [...text.matchAll(/part-(\d+)\.md(?:\\*",\\*"sha256| are written)/g)].map((m) =>
+      Number(m[1]),
+    );
     const done = Math.max(0, ...found);
-    if (text.includes(ASKS_CHECKPOINT)) return says(checkpoint(`All parts up to part-${done}.md are written.`));
+    if (text.includes(ASKS_CHECKPOINT))
+      return says(checkpoint(`All parts up to part-${done}.md are written.`));
     if (!text.includes('Write all the parts')) return says('Noted.');
     const title = done === 0 ? undefined : CHILDREN.find((c) => !given.has(c));
     if (title !== undefined) {
       given.add(title);
-      return call('spawn_task', { op: 'spawn', title, instructions: `Look at it: ${title}.`, tools: ['memory'] });
+      return call('spawn_task', {
+        op: 'spawn',
+        title,
+        instructions: `Look at it: ${title}.`,
+        tools: ['memory'],
+      });
     }
     if (done >= PARTS) return says('All the parts are written.');
     const path = `${text.includes(AGAIN) ? 'second-' : ''}part-${done + 1}.md`;
@@ -91,7 +99,10 @@ test('OJ29: a task of 300 steps goes on through two kills and a restart, asks no
   );
   for (const l of lines) assert.deepEqual([l.task, l.limitMicro], [TASK, 50_000_000]);
   const spent = lines.map((l) => l.spentMicro);
-  assert.deepEqual(spent, [...spent].sort((a, b) => a - b));
+  assert.deepEqual(
+    spent,
+    [...spent].sort((a, b) => a - b),
+  );
 
   // "Stop" in the middle of the next long work ends it, and no leg begins behind it.
   const other = (await d.phone.send(await d.thread(), AGAIN))['runId'] as string;
@@ -115,7 +126,10 @@ test('OJ29: a task of 300 steps goes on through two kills and a restart, asks no
     run,
   );
   assert.equal(writes[0]?.['n'], PARTS);
-  assert.equal(rows("SELECT id FROM runs WHERE root_id = ? AND link = 'spawn' AND state = 'succeeded'", run).length, 2);
+  assert.equal(
+    rows("SELECT id FROM runs WHERE root_id = ? AND link = 'spawn' AND state = 'succeeded'", run).length,
+    2,
+  );
   assert.deepEqual(rows("SELECT id FROM cards WHERE kind IN ('question', 'approval')"), [], '0 questions');
   assert.deepEqual(rows("SELECT id FROM cards WHERE body LIKE '%long_work_waits%'"), []);
   const checkpoints = rows(
@@ -123,9 +137,14 @@ test('OJ29: a task of 300 steps goes on through two kills and a restart, asks no
     run,
   );
   assert.equal(checkpoints.length, legs - 1);
-  const [stopped] = rows('SELECT leg, (SELECT count(*) FROM run_legs WHERE run_id = runs.id) AS legs FROM runs WHERE id = ?', other);
+  const [stopped] = rows(
+    'SELECT leg, (SELECT count(*) FROM run_legs WHERE run_id = runs.id) AS legs FROM runs WHERE id = ?',
+    other,
+  );
   assert.equal(stopped?.['legs'], stopped?.['leg']);
   const recoveries = rows('SELECT max(generation) AS n FROM runs WHERE id = ?', run)[0]?.['n'];
   assert.ok(Number(recoveries) >= 4, 'it was taken up after each of the three');
-  console.log(`OJ29: ${String(steps)} steps in ${legs} legs, 2 kills, 1 restart, 0 questions, 0 written twice`);
+  console.log(
+    `OJ29: ${String(steps)} steps in ${legs} legs, 2 kills, 1 restart, 0 questions, 0 written twice`,
+  );
 });

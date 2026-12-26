@@ -35,7 +35,9 @@ async function stoppedAt(
   // The boundary after the second leg, so that there is one before it that went well.
   assert.equal(x.leg(w.ctx), null);
   const count = (): number =>
-    Number(x.store.readTx((r) => r.prepare('SELECT count(*) AS n FROM steps WHERE run_id = ?').get([id]))?.['n']);
+    Number(
+      x.store.readTx((r) => r.prepare('SELECT count(*) AS n FROM steps WHERE run_id = ?').get([id]))?.['n'],
+    );
   let at: { legs: number; steps: number } | null = null;
   t.after(() => watchFaults(null));
   watchFaults((p) => {

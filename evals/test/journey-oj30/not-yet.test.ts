@@ -24,7 +24,11 @@ const notYet = {
     ...{ kind: 'needs_you', what: 'The door has to be opened by hand once.' },
     nearest: 'It waits, and goes on when it is open.',
   },
-  road: { kind: 'no_route', what: 'The road and the ferry were tried.', nearest: 'You can send the address.' },
+  road: {
+    kind: 'no_route',
+    what: 'The road and the ferry were tried.',
+    nearest: 'You can send the address.',
+  },
 } as const satisfies Tool['notYet'];
 type Row = keyof typeof notYet;
 const ROWS = Object.keys(notYet) as Row[];
@@ -41,7 +45,11 @@ function model(seen: Seen): Turn {
 }
 
 test('OJ30: one request for each kind of “not yet”: why, the nearest thing, one offer to build, and nothing said to be done', async (t) => {
-  const desk = fakeTool('desk', { go: { does: (args) => words('', { notYet: args['text'] as string }) } }, { notYet });
+  const desk = fakeTool(
+    'desk',
+    { go: { does: (args) => words('', { notYet: args['text'] as string }) } },
+    { notYet },
+  );
   const d = await wholeDaemon(t, model, { tools: [desk], rules: () => registerBuilder('system') });
   const thread = await d.thread();
   const ask = async (row: Row): Promise<string> => {

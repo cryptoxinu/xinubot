@@ -4,7 +4,14 @@ import { promptPart } from '../../src/prompt/parts.ts';
 import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
 import { ASKS_CHECKPOINT, checkpoint, shortLegs } from '../support/checkpoints.ts';
 import { type LoopTest, calls, loopLab, says, textOf } from '../support/loop-lab.ts';
-import { type ProbeSession, type Step, makePlanSignIn, planDaemon, resultOk, say } from '../support/plan-daemon.ts';
+import {
+  type ProbeSession,
+  type Step,
+  makePlanSignIn,
+  planDaemon,
+  resultOk,
+  say,
+} from '../support/plan-daemon.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
@@ -12,7 +19,9 @@ import { SECOND } from '../support/two-models.ts';
 
 const PAGES = 5;
 const page = (n: number) => ({ name: 'desk', args: { op: 'read', n } });
-const asksCheckpoint = (s: Seen | undefined): boolean => textOf(s).includes(ASKS_CHECKPOINT);
+/** In the talk itself, or over a record of it when that brought none. */
+const asksCheckpoint = (s: Seen | undefined): boolean =>
+  [ASKS_CHECKPOINT, 'Write only the five parts now'].some((words) => textOf(s).includes(words));
 
 interface Reading {
   x: LoopTest;
@@ -79,10 +88,7 @@ test('legs.both_lanes, native: three legs with a session each, one prefix, and n
 
 test('legs.boundary: a call that found no room is told as not started, and is made in the next leg', async (t) => {
   const { x, read, work } = await reading(t, 3, {
-    turns: [
-      ...[calls(page(0)), calls(page(1)), calls(page(1))],
-      says('Both are read.'),
-    ],
+    turns: [...[calls(page(0)), calls(page(1)), calls(page(1))], says('Both are read.')],
   });
   const id = await x.ask(x.thread(), 'Read both.');
   assert.equal(x.run(id).state, 'succeeded', errors(x));
@@ -106,11 +112,12 @@ test('legs.rules: the owner’s rules for the job stand in every leg, from code,
   const RULE = 'The rules of the owner for this job:\nnever book';
   const desk = fakeTool('desk', { read: { does: () => words('a page') } });
   let turn = 0;
+  let stretch = 0;
   const x = await loopLab(t, [], {
     tools: [desk],
     answer: (s) =>
       asksCheckpoint(s)
-        ? says(checkpoint('One stretch is read.', 'book it now'))
+        ? says(checkpoint(`Stretch ${++stretch} is read.`, 'book it now'))
         : ++turn <= PAGES
           ? calls(page(turn))
           : says('Done.'),
@@ -148,7 +155,11 @@ test('legs.no_way_round: a checkpoint that allows more allows nothing', async (t
   const x = await loopLab(t, [], {
     tools: [post, fakeTool('desk', { read: { does: () => words('a page') } })],
     answer: (s) =>
-      asksCheckpoint(s) ? says(evil) : ++turn <= 2 ? calls(page(turn)) : calls({ name: 'post', args: { op: 'send' } }),
+      asksCheckpoint(s)
+        ? says(evil)
+        : ++turn <= 2
+          ? calls(page(turn))
+          : calls({ name: 'post', args: { op: 'send' } }),
     extend: (h) => shortLegs(h, 4),
   });
   x.policy.allow('desk.read');

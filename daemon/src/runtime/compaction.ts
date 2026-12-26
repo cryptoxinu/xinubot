@@ -136,7 +136,8 @@ export class Compactor {
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
     // The owner's rules for a job that goes on over many legs stand beside the notes, and stay there (R-376).
     const [first] = o.history;
-    const rules = first !== undefined && has(first, 'notes') ? first.parts.filter((p) => p.kind === 'rules') : [];
+    const rules =
+      first !== undefined && has(first, 'notes') ? first.parts.filter((p) => p.kind === 'rules') : [];
     const notes = written.notes === null ? [] : [userEntry(...rules, written.notes)];
     const left = limits.request - fixed - tokensOf(notes) - tokensOf(o.next);
     const { entries, wholes } = fit(kept, Math.max(0, left));
@@ -168,9 +169,7 @@ export class Compactor {
 
   /** The turn that saves notes first (rule 29). */
   async #flush(o: CompactionOrder): Promise<void> {
-    const has = this.#p.tools
-      .all()
-      .some((t) => Object.values(t.operations).some((op) => op.flush === true));
+    const has = this.#p.tools.all().some((t) => Object.values(t.operations).some((op) => op.flush === true));
     if (has) await flushTurn(this.#p, { ...o, words: FLUSH_WORDS, output: FLUSH_OUTPUT });
   }
 }
@@ -227,7 +226,8 @@ export async function flushTurn(
     }
   } catch (e) {
     if (e instanceof LegEnded) throw e;
-    if (!(e instanceof LeaseLost && o.ctx.signal.aborted)) log().error('runtime.flush', e, { run: ctx.run.id });
+    if (!(e instanceof LeaseLost && o.ctx.signal.aborted))
+      log().error('runtime.flush', e, { run: ctx.run.id });
   } finally {
     end();
   }

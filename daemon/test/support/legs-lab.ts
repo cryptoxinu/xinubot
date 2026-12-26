@@ -8,7 +8,13 @@ import {
   setLongWorkNews,
   setMandateGate,
 } from '../../src/engine/registry.ts';
-import { type LegEnd, LegEnded, type RunContext, type RunOutcome, type RunPlan } from '../../src/engine/types.ts';
+import {
+  type LegEnd,
+  LegEnded,
+  type RunContext,
+  type RunOutcome,
+  type RunPlan,
+} from '../../src/engine/types.ts';
 import { Planner } from '../../src/runtime/planner.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { type EngineTest, engineStart, phone, until } from './engine-start.ts';

@@ -389,7 +389,10 @@
           "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
           "type": "string"
         },
-        "ahead": { "description": "It still works, and ends at this time.", "$ref": "common.json#/$defs/Millis" }
+        "ahead": {
+          "description": "It still works, and ends at this time.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ProposalCard": {
@@ -425,7 +428,18 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me", "go_on", "stop_here"]
+      "enum": [
+        "ack",
+        "undo",
+        "undo_all",
+        "keep",
+        "raise",
+        "open",
+        "answer_now",
+        "not_me",
+        "go_on",
+        "stop_here"
+      ]
     },
     "NoticeCard": {
       "type": "object",

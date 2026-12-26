@@ -965,6 +965,56 @@ public struct TasksPage: Codable, Sendable, Equatable {
   }
 }
 
+/// What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's.
+public struct WishRecord: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var tool: String
+  public var operation: String
+  public var what: String?
+  public var lane: String?
+  public var count: Int
+  public var day: String
+
+  public init(kind: Kind, tool: String, operation: String, what: String? = nil, lane: String? = nil, count: Int, day: String) {
+    self.kind = kind
+    self.tool = tool
+    self.operation = operation
+    self.what = what
+    self.lane = lane
+    self.count = count
+    self.day = day
+  }
+
+  public enum Kind: OpenEnum {
+    case notBuilt
+    case unknown(String)
+
+    public static let known: [Self] = [.notBuilt]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "not_built": self = .notBuilt
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .notBuilt: "not_built"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct WishesAnswer: Codable, Sendable, Equatable {
+  public var wishes: [WishRecord]
+
+  public init(wishes: [WishRecord]) {
+    self.wishes = wishes
+  }
+}
+
 public struct TaskAnswer: Codable, Sendable, Equatable {
   public var task: TaskRecord
 
@@ -4024,6 +4074,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/inbox", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/setup", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/tasks", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/wishes", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/tasks/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/bots", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),

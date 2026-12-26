@@ -174,10 +174,25 @@ const said = (call: WireCall, text: string): number =>
     .flatMap((m) => m.content)
     .filter((b) => b.type === 'text' && b.text.split('\n').includes(text)).length;
 
+/** What follows on the user's side goes out as one message, its results first, as the adapters send it. */
+function asSent(call: WireCall): { role: string; content: WireBlock[] }[] {
+  const sent: { role: string; content: WireBlock[] }[] = [];
+  for (const { role, content } of call.messages) {
+    const last = sent.at(-1);
+    if (role === 'user' && last?.role === 'user') last.content.push(...content);
+    else sent.push({ role, content: [...content] });
+  }
+  const isResult = (b: WireBlock): boolean => b.type === 'tool_result';
+  return sent.map(({ role, content }) => ({
+    role,
+    content: [...content.filter(isResult), ...content.filter((b) => !isResult(b))],
+  }));
+}
+
 /** Whether a provider would take this conversation, and whether each message of the owner stands in it once. */
 function inspect(call: WireCall): void {
   const wrong = refusalOf(
-    call.messages.map((m) => ({
+    asSent(call).map((m) => ({
       role: m.role,
       content: m.content.map((b) => {
         if (b.type === 'tool_call') return { type: 'tool_use', id: b.id };
@@ -345,8 +360,7 @@ function decide(): void {
       )
       .all([LONG_WORK]),
   );
-  for (const c of holds)
-    store.tx((t) => host.port('signals').answerHold(t, cardRecord(c), 'go_on', DEVICE));
+  for (const c of holds) store.tx((t) => host.port('signals').answerHold(t, cardRecord(c), 'go_on', DEVICE));
   const waiting = read((r) =>
     actionsWhere(r, "state = 'proposed' AND id IN (SELECT action_id FROM cards WHERE kind = 'approval')"),
   );
@@ -421,7 +435,8 @@ let hasSaid = false;
 watchFaults((p) => {
   points.set(p, (points.get(p) ?? 0) + 1);
   if (hasSaid || p !== saysAt) return;
-  const isOver = 'EXISTS (SELECT 1 FROM run_legs l WHERE l.run_id = runs.id AND l.leg = runs.leg AND l.ended_at > 0)';
+  const isOver =
+    'EXISTS (SELECT 1 FROM run_legs l WHERE l.run_id = runs.id AND l.leg = runs.leg AND l.ended_at > 0)';
   const working = "state = 'running' AND leg IS NOT NULL";
   // First one whose leg is over, if there is one.
   const [run] = read((r) => [...runsWhere(r, `${working} AND ${isOver}`), ...runsWhere(r, working)]);
@@ -487,6 +502,8 @@ for (;;) {
   }
   await new Promise((resolve) => setTimeout(resolve, 3));
 }
+// A stop can leave so little to do that all of it is over before that.
+if (hasSaid) die();
 say(`points ${[...points.values()].reduce((n, k) => n + k, 0)}`);
 for (const p of RUNTIME) say(`${p} ${points.get(p) ?? 0}`);
 say(`writes ${mortal.writes}`);

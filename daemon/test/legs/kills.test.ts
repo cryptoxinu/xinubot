@@ -44,7 +44,10 @@ function checkLegs(db: DatabaseSync): void {
      FROM runs r`,
   ).filter((r) => r['written'] !== r['legs']);
   assert.deepEqual(twice, []);
-  assert.deepEqual(all("SELECT id FROM cards WHERE state = 'open' AND kind = 'notice' AND body LIKE '%long_work_waits%'"), []);
+  assert.deepEqual(
+    all("SELECT id FROM cards WHERE state = 'open' AND kind = 'notice' AND body LIKE '%long_work_waits%'"),
+    [],
+  );
 }
 
 test(`legs.kills: ${KILLS} kills around and inside the boundary leave one leg, one checkpoint and nothing done twice`, async (t) => {
@@ -99,7 +102,9 @@ test('legs.kills: no leg begins after a stop or a pause, when the daemon dies ri
       const db = new DatabaseSync(join(root, 'xinu.db'), { readOnly: true });
       try {
         const now = db
-          .prepare('SELECT state, (SELECT count(*) FROM run_legs WHERE run_id = runs.id) AS legs FROM runs WHERE id = ?')
+          .prepare(
+            'SELECT state, (SELECT count(*) FROM run_legs WHERE run_id = runs.id) AS legs FROM runs WHERE id = ?',
+          )
           .get(id);
         assert.deepEqual({ ...now }, { state: 'cancelled', legs: Number(legs) }, name);
       } finally {

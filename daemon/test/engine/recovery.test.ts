@@ -29,7 +29,8 @@ test('recovery.kill_matrix', async (t) => {
   const at = { root: `${parent}/first/data`, port, client: 'first', began: Date.now() };
   mkdirSync(`${parent}/first`);
   const listed = await runDaemon({ ...at, list: true });
-  const points = (listed.said[0] ?? '').split(' ');
+  // This daemon has no work in legs: `legs/kills.test.ts` kills one at the points between two of them.
+  const points = (listed.said[0] ?? '').split(' ').filter((p) => !/_(checkpoint|leg)_commit$/.test(p));
   assert.ok(points.length >= 30, listed.errors);
   const whole = await runDaemon(at);
   const met = Number(whole.said.find((l) => l.startsWith('points '))?.split(' ')[1]);

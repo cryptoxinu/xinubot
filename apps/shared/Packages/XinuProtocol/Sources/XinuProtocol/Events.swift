@@ -70,12 +70,37 @@ public struct RunStateChanged: Codable, Sendable, Equatable {
   public var state: RunState
   public var reason: String?
   public var needs: Needs?
+  public var until: Millis?
 
-  public init(runId: RunId, state: RunState, reason: String? = nil, needs: Needs? = nil) {
+  public init(runId: RunId, state: RunState, reason: String? = nil, needs: Needs? = nil, until: Millis? = nil) {
     self.runId = runId
     self.state = state
     self.reason = reason
     self.needs = needs
+    self.until = until
+  }
+}
+
+/// One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words.
+public struct RunLeg: Codable, Sendable, Equatable {
+  public var runId: RunId
+  public var leg: Int
+  public var line: String
+  public var task: String
+  public var spentMicro: Int
+  public var limitMicro: Int
+  public var startedAt: Millis
+  public var deadlineAt: Millis?
+
+  public init(runId: RunId, leg: Int, line: String, task: String, spentMicro: Int, limitMicro: Int, startedAt: Millis, deadlineAt: Millis? = nil) {
+    self.runId = runId
+    self.leg = leg
+    self.line = line
+    self.task = task
+    self.spentMicro = spentMicro
+    self.limitMicro = limitMicro
+    self.startedAt = startedAt
+    self.deadlineAt = deadlineAt
   }
 }
 
@@ -654,6 +679,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case messageCreated(MessageCreated)
     case messageBlock(MessageBlockDone)
     case runState(RunStateChanged)
+    case runLeg(RunLeg)
     case stepProgress(StepProgress)
     case cardCreated(CardChanged)
     case cardUpdated(CardChanged)
@@ -699,6 +725,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .messageCreated: "message.created"
       case .messageBlock: "message.block"
       case .runState: "run.state"
+      case .runLeg: "run.leg"
       case .stepProgress: "step.progress"
       case .cardCreated: "card.created"
       case .cardUpdated: "card.updated"
@@ -765,6 +792,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "message.created": self.payload = .messageCreated(try values.decode(MessageCreated.self, forKey: .payload))
     case "message.block": self.payload = .messageBlock(try values.decode(MessageBlockDone.self, forKey: .payload))
     case "run.state": self.payload = .runState(try values.decode(RunStateChanged.self, forKey: .payload))
+    case "run.leg": self.payload = .runLeg(try values.decode(RunLeg.self, forKey: .payload))
     case "step.progress": self.payload = .stepProgress(try values.decode(StepProgress.self, forKey: .payload))
     case "card.created": self.payload = .cardCreated(try values.decode(CardChanged.self, forKey: .payload))
     case "card.updated": self.payload = .cardUpdated(try values.decode(CardChanged.self, forKey: .payload))
@@ -818,6 +846,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .messageCreated(let value): try values.encode(value, forKey: .payload)
     case .messageBlock(let value): try values.encode(value, forKey: .payload)
     case .runState(let value): try values.encode(value, forKey: .payload)
+    case .runLeg(let value): try values.encode(value, forKey: .payload)
     case .stepProgress(let value): try values.encode(value, forKey: .payload)
     case .cardCreated(let value): try values.encode(value, forKey: .payload)
     case .cardUpdated(let value): try values.encode(value, forKey: .payload)

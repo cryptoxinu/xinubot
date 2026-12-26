@@ -15,7 +15,7 @@ export function kindOf(tool: Pick<Tool, 'notYet'> | undefined, row: string | und
 
 /** A time that is named is a promise, and nobody has made one (rule 14). */
 const PROMISE =
-  /\b(?:soon|shortly|later|tomorrow|next|upcoming|coming|planned|days?|weeks?|months?|quarters?|years?|january|february|march|april|june|july|august|september|october|november|december|q[1-4]|20\d\d)\b/i;
+  /\b(?:soon|shortly|later|tomorrow|next|upcoming|coming|planned|days?|weeks?|months?|quarters?|years?|january|february|march|april|in may|june|july|august|september|october|november|december|q[1-4]|20\d\d)\b/i;
 const MOST_CHARS = 300;
 
 /** Why these are no words for the owner, for whoever wrote them. */

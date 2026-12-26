@@ -20,7 +20,11 @@ const notYet = {
 const desk = () =>
   fakeTool(
     'desk',
-    { fold: { notYet: 'fold' }, go: { does: (args) => words('', { notYet: args['text'] as string }) } },
+    {
+      fold: { notYet: 'fold' },
+      go: { does: (args) => words('', { notYet: args['text'] as string }) },
+      print: { does: () => words('printed') },
+    },
     { notYet },
   );
 
@@ -34,6 +38,8 @@ test('wishes.rows: only what is not built, one row for each day, and no word of 
   const w = await atWork(x);
   for (const text of ['lend', 'door', 'road']) await x.call(w.ctx, 'desk', { op: 'go', text });
   assert.deepEqual(rows(), []);
+  // Five calls in a row that fail would end the run.
+  await x.call(w.ctx, 'desk', { op: 'print' });
   for (let i = 0; i < 2; i++) await x.call(w.ctx, 'desk', { op: 'fold', text: SECRET });
   const [first] = rows();
   assert.deepEqual(first?.slice(0, 5), ['not_built', 'desk', 'fold', 'L99', 2]);

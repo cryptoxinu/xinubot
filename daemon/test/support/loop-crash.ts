@@ -165,7 +165,12 @@ const legEnv = (steps?: number): NodeJS.ProcessEnv =>
   steps === undefined ? {} : { XINU_CHILD_LEG_STEPS: String(steps) };
 
 /** Kills the daemon as the case says, starts it a last time, and checks what is left. Answers each start. */
-export async function killed(parent: string, port: string, c: Case, also?: (db: DatabaseSync, said: string[]) => void): Promise<Ended[]> {
+export async function killed(
+  parent: string,
+  port: string,
+  c: Case,
+  also?: (db: DatabaseSync, said: string[]) => void,
+): Promise<Ended[]> {
   const client = c.name.replaceAll(/\W/g, '-');
   const root = join(parent, client, 'data');
   mkdirSync(join(parent, client), { recursive: true });

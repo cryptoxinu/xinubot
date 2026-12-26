@@ -114,7 +114,9 @@ export class Worker implements RunWorker {
     const { checkpoints, labels, sessions } = this.#p;
     const { run } = ctx;
     const { session, history } = await this.#talk(ctx);
-    const input = history.filter((e) => e.run === run.id && e.role === 'user' && !has(e, 'result')).slice(0, 1);
+    const input = history
+      .filter((e) => e.run === run.id && e.role === 'user' && !has(e, 'result'))
+      .slice(0, 1);
     const volatile = await this.#volatile(run, input);
     const at = {
       ...{ ctx, legs, session, history, volatile },
@@ -293,7 +295,8 @@ export class Worker implements RunWorker {
         if (end.reason === 'error') {
           const err = end.error ?? { code: 'provider_error', message: '', retryable: false };
           // Long work goes on with the next model wherever it stands: its steps say what is done already (LN-29).
-          if (o.fallback && isPlanLimit(err) && (!activity.any || this.#isLong(run))) return { fellBack: err };
+          if (o.fallback && isPlanLimit(err) && (!activity.any || this.#isLong(run)))
+            return { fellBack: err };
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
           // "this build cannot run it" (LN-6).

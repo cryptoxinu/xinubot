@@ -437,7 +437,11 @@
       "properties": {
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
-        "groups": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseGroupId" }, "maxItems": 500 },
+        "groups": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/HouseGroupId" },
+          "maxItems": 500
+        },
         "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
         "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
       }

@@ -23,7 +23,7 @@ const legOfRow = (r: Record<string, unknown>): Leg => ({
   ...{ leg: Number(r['leg']), startedAt: Number(r['started_at']) },
   ...{ steps: Number(r['steps'] ?? 0), spentMicro: Number(r['spent_micro'] ?? 0) },
   ...(r['ended_by'] === null ? {} : { endedBy: r['ended_by'] as LegEnd | 'end' }),
-  ...(r['checkpoint_digest'] === null ? {} : { digest: String(r['checkpoint_digest']) }),
+  ...(typeof r['checkpoint_digest'] === 'string' ? { digest: r['checkpoint_digest'] } : {}),
 });
 export const legsOf = (r: Reader, runId: string): Leg[] =>
   r.prepare('SELECT * FROM run_legs WHERE run_id = ? ORDER BY leg').all([runId]).map(legOfRow);

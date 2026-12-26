@@ -137,7 +137,11 @@ export class Workers {
       }
       const plan = e.planner.planFor(t, queued);
       const inLegs = plan.inLegs === true;
-      const time = inLegs ? LEG_DEADLINE_MS : queued.source === 'owner' ? DEADLINE_MS.owner : DEADLINE_MS.others;
+      const time = inLegs
+        ? LEG_DEADLINE_MS
+        : queued.source === 'owner'
+          ? DEADLINE_MS.owner
+          : DEADLINE_MS.others;
       const mandate = inLegs ? mandateGate()?.of(t, queued)?.deadlineAt : undefined;
       const until = mandate === undefined ? now + time : Math.min(mandate, now + LONGEST_MS);
       if (inLegs) openLeg(t, queued.id, 1, now);
@@ -409,7 +413,11 @@ export class Workers {
     const e = this.#e;
     const now = e.clock.now();
     if (w.ref === PROVIDER && !isOverdue(t, run, now)) {
-      const until = Math.min(w.until ?? now + nextTry(t, run), run.deadlineAt ?? Infinity, run.untilAt ?? Infinity);
+      const until = Math.min(
+        w.until ?? now + nextTry(t, run),
+        run.deadlineAt ?? Infinity,
+        run.untilAt ?? Infinity,
+      );
       // They were not its own failures, and it shall not end for them.
       t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
       this.#wait(t, run, { ref: PROVIDER, until, tells: true });
@@ -534,7 +542,10 @@ export class Workers {
     const { id, generation } = h.run;
     const { store, clock } = e;
     const fenced = (t: Tx, o?: { ending: true }): Run => e.fence.run(t, id, generation, o);
-    const begin = (s: Parameters<RunContext['beginStep']>[0], reaches: (t: Tx, run: Run) => LegEnd | null): Step => {
+    const begin = (
+      s: Parameters<RunContext['beginStep']>[0],
+      reaches: (t: Tx, run: Run) => LegEnd | null,
+    ): Step => {
       FAULT: fault('before_step_begin');
       const result = store.tx((t) => {
         const run = fenced(t);

@@ -134,16 +134,18 @@ public struct TextBlock: Codable, Sendable, Equatable {
   public var text: String
   public var inputKind: InputKind?
   public var ranges: [TextRange]?
+  public var checkpoint: Bool?
 
-  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil) {
+  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
     self.type = "text"
     self.text = text
     self.inputKind = inputKind
     self.ranges = ranges
+    self.checkpoint = checkpoint
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, text, inputKind, ranges
+    case type, text, inputKind, ranges, checkpoint
   }
 
   public init(from decoder: any Decoder) throws {
@@ -153,6 +155,7 @@ public struct TextBlock: Codable, Sendable, Equatable {
     self.text = try values.decode(String.self, forKey: .text)
     self.inputKind = try values.decodeIfPresent(InputKind.self, forKey: .inputKind)
     self.ranges = try values.decodeIfPresent([TextRange].self, forKey: .ranges)
+    self.checkpoint = try values.decodeIfPresent(Bool.self, forKey: .checkpoint)
   }
 
   public enum InputKind: OpenEnum {

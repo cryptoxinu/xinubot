@@ -39,7 +39,7 @@ test('notyet.kinds: what a part below a tool throws gets its kind from code, wha
     {
       deep: {
         does: ({ text }) => {
-          throw new XinuError('unsupported', `no way to read ${String(text)}`);
+          throw new XinuError('unsupported', `no way to read ${JSON.stringify(text)}`);
         },
       },
       named: {
@@ -91,7 +91,10 @@ test('notyet.offer: the nearest thing each time, and one offer to build where a 
   );
   // Nobody here can build a job, so none is offered.
   const watched = textIn(await x.call(w.ctx, 'desk', { op: 'watch' }));
-  assert.equal(watched, 'unsupported (not_built): It cannot watch prices yet.\nThe nearest thing: It can look now.');
+  assert.equal(
+    watched,
+    'unsupported (not_built): It cannot watch prices yet.\nThe nearest thing: It can look now.',
+  );
   // The owner has heard the offer, in this run and for every later one of the talk.
   const again = async (ctx: RunContext): Promise<void> => {
     const text = textIn(await x.call(ctx, 'desk', { op: 'trips' }));
@@ -127,7 +130,10 @@ test('notyet.words: no row may name a time', async (t) => {
   assert.equal(wordsFault(of('It cannot do this yet.', 'Paste the text.')), null);
   assert.notEqual(wordsFault(of(' ')), null);
   assert.notEqual(wordsFault(of('x'.repeat(301))), null);
-  assert.equal(wordsFor(of('It cannot do this yet.'), { offers: true }), 'unsupported (not_built): It cannot do this yet.');
+  assert.equal(
+    wordsFor(of('It cannot do this yet.'), { offers: true }),
+    'unsupported (not_built): It cannot do this yet.',
+  );
 
   const x = await toolStart(t, []);
   const bad = fakeTool('desk', { fold: { notYet: 'fold' } }, { notYet: { fold: of('It comes in May.') } });

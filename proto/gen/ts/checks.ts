@@ -50,6 +50,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "GET /inbox": { body: null, query: null, whole: [] },
   "GET /setup": { body: null, query: null, whole: [] },
   "GET /tasks": { body: null, query: validateTasksQuery, whole: [] },
+  "GET /wishes": { body: null, query: null, whole: [] },
   "POST /tasks/{id}/cancel": { body: validateOperation, query: null, whole: [] },
   "GET /bots": { body: null, query: null, whole: [] },
   "GET /bots/{slug}": { body: null, query: null, whole: [] },

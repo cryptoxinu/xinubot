@@ -166,14 +166,18 @@ function byCode(calls: readonly StoredCall[], entries: readonly Entry[]): Checkp
     const path = isObject(call.args) ? call.args['path'] : undefined;
     return typeof path === 'string' && result?.isError === false ? [`- ${path}`] : [];
   });
-  const said = entries.findLast((e) => e.role === 'assistant' && plainText(e.parts.map((p) => p.block)) !== '');
+  const said = entries.findLast(
+    (e) => e.role === 'assistant' && plainText(e.parts.map((p) => p.block)) !== '',
+  );
   const words = said === undefined ? '' : plainText(said.parts.map((p) => p.block));
   return {
     Done: [
       calls.length === 0
         ? '- Nothing was finished in this stretch.'
         : `- ${calls.length} steps are done, most of them with ${how}.`,
-      ...calls.slice(-15).map((c) => `- ${nameOf(c)} ${clipped(JSON.stringify(c.call.args), 50)}: ${done(c)}`),
+      ...calls
+        .slice(-15)
+        .map((c) => `- ${nameOf(c)} ${clipped(JSON.stringify(c.call.args), 50)}: ${done(c)}`),
     ],
     Next: [
       '- Go on with what the owner asked for.',
@@ -189,7 +193,12 @@ function byCode(calls: readonly StoredCall[], entries: readonly Entry[]): Checkp
 function entriesOf(calls: readonly StoredCall[], run: string): Entry[] {
   return calls.flatMap(({ callId, call, result }): Entry[] => {
     const args = isObject(call.args) ? call.args : {};
-    const block = { type: 'tool_call', id: callId, name: call.name, args: { ...args, op: call.operation } } as const;
+    const block = {
+      type: 'tool_call',
+      id: callId,
+      name: call.name,
+      args: { ...args, op: call.operation },
+    } as const;
     const came = result ?? { content: [{ type: 'text' as const, text: 'no result' }], isError: true };
     const answer = resultPart(callId, came);
     return [
@@ -254,9 +263,13 @@ export class Checkpoints {
     if (ctx.signal.aborted) throw new LeaseLost();
     const made = written ?? byCode(await contexts.calls(run.id, leg), entries);
     const children = store().readTx((r) => childrenOf(r, run.id));
-    const clean = parseCheckpoint(redactor().redact(showCheckpoint({ ...made, 'Child tasks': children }), 'store').text);
+    const clean = parseCheckpoint(
+      redactor().redact(showCheckpoint({ ...made, 'Child tasks': children }), 'store').text,
+    );
     const checkpoint = cutCheckpoint(clean ?? { ...byCode([], []), 'Child tasks': children });
-    const rules = o.volatile.flatMap((p) => (p.kind === 'rules' && p.block.type === 'text' ? [p.block.text] : []));
+    const rules = o.volatile.flatMap((p) =>
+      p.kind === 'rules' && p.block.type === 'text' ? [p.block.text] : [],
+    );
     const blocks: MessageBlock[] = [
       ...rules.map((text): MessageBlock => ({ type: 'text', text, checkpoint: true })),
       { type: 'text', text: showCheckpoint(checkpoint), checkpoint: true },
@@ -321,7 +334,10 @@ export class Checkpoints {
     const rules = volatile.filter((p) => p.kind === 'rules');
     return {
       ...{ v: 2, notes: showNotes(shortened(lines, NOTES)), words },
-      entries: [userEntry(...rules, noted('notes', text, labels)), ...begins.map((e) => bare(withoutRules(e)))],
+      entries: [
+        userEntry(...rules, noted('notes', text, labels)),
+        ...begins.map((e) => bare(withoutRules(e))),
+      ],
     };
   }
 

@@ -56,7 +56,7 @@ export function ownThreads(r: Reader, c: { bot: string; space: string }): Map<st
   return new Map(rows.map((t) => [String(t['id']), JSON.parse(String(t['labels'])) as Labels]));
 }
 const threadsOf = (r: Reader, c: SpaceContext): Map<string, Labels> =>
-  c.askedBy === null ? ownThreads(r, c) : new Map();
+  c.askedBy === null ? ownThreads(r, c) : new Map<string, Labels>();
 /** Nor is there anything that a device wrote which the owner has not called theirs (R-541). */
 const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
