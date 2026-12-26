@@ -4,6 +4,7 @@ import { findCollection, liveRows, maySee } from '../../trackers/rows.ts';
 import { type Values, isEmpty, textOf } from '../../trackers/types.ts';
 import { currencyField } from '../../views/own-sources.ts';
 import type { ReadyView } from '../../views/ready.ts';
+import { MAYBE } from './same.ts';
 import { ACCOUNTS, HOLDINGS, TRANSACTIONS } from './trackers.ts';
 
 /**
@@ -154,5 +155,12 @@ function newest(payments: Held): Part[] {
       source: source('payments', TRANSACTIONS, query),
       block: { type: 'list', id: 'newest', title: 'Newest payments', source: 'payments', rows: [] },
     },
+    // The source gives such a row without its amount (rule 32).
+    ...(hasDoubt(payments) ? [text('twice', 'A payment without an amount may be here twice.')] : []),
   ];
+}
+function hasDoubt({ rows }: Held): boolean {
+  const dayOf = (row: Values): string => textOf(row['date']);
+  const oldest = rows.map(dayOf).sort().at(-NEWEST) ?? '';
+  return rows.some((row) => dayOf(row) >= oldest && !isEmpty(row[MAYBE]));
 }

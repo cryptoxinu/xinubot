@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Block, JsonObject, View } from '@xinu/proto';
+import { moneyView } from '../../src/money/views/view.ts';
+import { findCollection } from '../../src/trackers/rows.ts';
+import { textOf } from '../../src/trackers/types.ts';
 import { calls, seen, then, uses } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { type TrackerDay, trackerDay } from '../trackers/support/day.ts';
-import { exported } from './support.ts';
+import { eur } from '../trackers/support/lab.ts';
+import { exported, moneyLab, pay } from './support.ts';
 
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const upsert = (collection: string, key: JsonObject, values: JsonObject): Turn =>
@@ -133,4 +138,28 @@ test('view.money: currencies are never added together, and what its bot changes 
   const own = await look(d);
   assert.deepEqual([own.title, own.ready, sumsOf(own)], ['Ours', undefined, sumsOf(view)]);
   d.script.check();
+});
+
+test('view.money: a payment that may be there twice has no amount, and the page says why', async (t) => {
+  const x = await moneyLab(t);
+  const says = (): string[] =>
+    x.store.readTx((r) => {
+      const [bot = ''] = findCollection(r, 'work', 'money-transactions')?.schema.writers ?? [];
+      const { view } = moneyView.make(r, { space: 'work', bot });
+      return (view['blocks'] as JsonObject[]).flatMap((b) =>
+        b['type'] === 'text' ? [textOf(b['text'])] : [],
+      );
+    });
+  await x.tries('Paid 3.50 euros for coffee', pay({ amount: eur(-350), text: 'coffee' }));
+  assert.deepEqual(says(), []);
+  x.tx((tx) => {
+    x.port('trackers').sheet.write(tx, {
+      ...{ space: 'work', collection: 'money-transactions', key: { account: 'Current 7', ref: 'A-1' } },
+      values: { text: 'Otter Books', date: x.today(), amount: eur(-350) },
+      labels: { ...NO_LABELS, untrusted: true, private: true, spaces: ['work'] },
+      evidence: [{ kind: 'file', ref: 'f1:A-1', digest: 'f1', observedAt: x.clock.now() }],
+    });
+  });
+  assert.equal(x.openCards('question').length, 1, 'the owner is asked');
+  assert.deepEqual(says(), ['A payment without an amount may be here twice.']);
 });
