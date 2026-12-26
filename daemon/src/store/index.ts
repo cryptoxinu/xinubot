@@ -134,6 +134,9 @@ const SETTINGS = [
   ['locking_mode', 'EXCLUSIVE', 'exclusive'],
   ['journal_mode', 'WAL', 'wal'],
   ['synchronous', 'FULL', 2],
+  // What counts as done outlives a power cut (R-623). Without it a Mac hands a commit to the disk, which may still hold
+  // it in its own memory. It covers the folding of the log too; other systems take the setting and need nothing.
+  ['fullfsync', 'ON', 1],
   ['foreign_keys', 'ON', 1],
   ['busy_timeout', String(BUSY_MS), BUSY_MS],
   ['trusted_schema', 'OFF', 0],
