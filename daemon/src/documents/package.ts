@@ -123,7 +123,10 @@ function resolve(from: string, target: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('//'))
     throw broken('a relation leaves the package');
   const joined = path.startsWith('/') ? path.slice(1) : posix.join(posix.dirname(from), path);
-  const whole = posix.normalize(joined);
+  const place = posix.normalize(joined);
+  // LibreOffice writes `../customXml/item1.xml` in the package's own list, which has nothing above it.
+  const isOwnList = !path.startsWith('/') && posix.dirname(from) === '.';
+  const whole = isOwnList ? place.replace(/^\.\.\/(?!\.\.(?:\/|$))/, '') : place;
   if (whole === '..' || whole.startsWith('../') || whole.startsWith('/'))
     throw broken('a relation leaves the package');
   return whole;
