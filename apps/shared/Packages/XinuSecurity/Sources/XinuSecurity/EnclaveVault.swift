@@ -90,6 +90,14 @@ public struct EnclaveVault: KeyVault {
     try item(.device, to).write(sealed)
   }
 
+  /// The old name keeps its entries until it is destroyed, so this can be cut off at any step.
+  public func give(_ from: KeyRef, to: KeyRef) throws {
+    guard try item(.device, from).read() != nil else { throw KeyVaultError.noKeys }
+    for part in Part.allCases {
+      if let kept = try item(part, from).read() { try item(part, to).write(kept) }
+    }
+  }
+
   public func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) {

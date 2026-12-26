@@ -12,6 +12,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -290,6 +291,100 @@ for (const [name, move] of [
       if (when === 'saved') assert.equal(readFileSync(from, 'utf8'), 'saved meanwhile');
     }
   });
+
+for (const [name, move] of [
+  ['one_disk', moveTo],
+  ['another_disk', acrossVolumes],
+] as const)
+  test(`move.target_gone.${name}: the first name stays when nothing of it is at the new one any more`, async (t) => {
+    t.after(() => watchFaults(null));
+    for (const [when, does, stays] of [
+      ['gone', (to: string) => rmSync(to), ['a.txt']],
+      [
+        'another file',
+        (to: string) => {
+          writeFileSync(`${to}.by the owner`, 'another');
+          renameSync(`${to}.by the owner`, to);
+        },
+        ['a.txt', 'b.txt'],
+      ],
+    ] as const) {
+      const root = ownerRoot(t);
+      const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+      writeFileSync(from, 'one');
+      watchFaults((point) => {
+        if (point === 'move_after_name') does(to);
+      });
+      await assert.rejects(move(from, to), (e: unknown) => {
+        assert.ok(codeIs('outcome_unknown')(e));
+        assert.match((e as Error).message, /b\.txt does not hold what was moved any more, so .*a\.txt stays/);
+        return true;
+      });
+      watchFaults(null);
+      assert.deepEqual(readdirSync(root).sort(), stays, when);
+      assert.equal(readFileSync(from, 'utf8'), 'one', when);
+      if (when === 'another file') assert.equal(readFileSync(to, 'utf8'), 'another');
+    }
+  });
+
+test('move.same_time: a save of the same size and time is no copy of what went to another disk', async (t) => {
+  t.after(() => watchFaults(null));
+  const AT = 1_700_000_000;
+  const saves = (file: string, text: string): void => {
+    writeFileSync(file, text);
+    utimesSync(file, AT, AT);
+  };
+  const replaces = (file: string, text: string): void => {
+    saves(`${file}.by a program`, text);
+    renameSync(`${file}.by a program`, file);
+  };
+  for (const [when, does, text] of [
+    ['another file', replaces, 'two'],
+    ['the same file', saves, 'two'],
+    ['another file with the same bytes', replaces, 'one'],
+  ] as const) {
+    const root = ownerRoot(t);
+    const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+    saves(from, 'one');
+    watchFaults((point) => {
+      if (point === 'move_after_name') does(from, text);
+    });
+    const moved = acrossVolumes(from, to);
+    if (text === 'one') await moved;
+    else await assert.rejects(moved, codeIs('outcome_unknown'), when);
+    watchFaults(null);
+    assert.deepEqual(readdirSync(root).sort(), text === 'one' ? ['b.txt'] : ['a.txt', 'b.txt'], when);
+    assert.equal(readFileSync(to, 'utf8'), 'one');
+    if (text === 'two') assert.equal(readFileSync(from, 'utf8'), 'two', when);
+  }
+});
+
+test('move.one_go: a save under the old name never waits under a hidden one, where a kill would leave it', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+  writeFileSync(from, 'one');
+  const hidden = new Set<string>();
+  let isOver = false;
+  // Whatever is there while others have their turn is what a kill at that moment would leave.
+  const look = (): void => {
+    if (isOver) return;
+    for (const name of readdirSync(root)) if (name.endsWith('.old')) hidden.add(name);
+    setImmediate(look);
+  };
+  watchFaults((point) => {
+    if (point !== 'move_after_name') return;
+    writeFileSync(`${from}.by the owner`, 'saved meanwhile');
+    renameSync(`${from}.by the owner`, from);
+    look();
+  });
+  await assert.rejects(moveTo(from, to), codeIs('outcome_unknown')).finally(() => {
+    isOver = true;
+  });
+  assert.deepEqual([...hidden], []);
+  assert.deepEqual(readdirSync(root).sort(), ['a.txt', 'b.txt']);
+  assert.equal(readFileSync(from, 'utf8'), 'saved meanwhile');
+});
 
 test('move.stopped: a copy to another disk that is stopped while it is read back takes no name', async (t) => {
   t.after(() => watchFaults(null));

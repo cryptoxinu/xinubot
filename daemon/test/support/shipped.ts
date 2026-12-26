@@ -17,6 +17,8 @@ interface Options {
   redactor: Redactor;
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** The services that the build knows, in the place of its own list. */
+  connections?: { directory?: unknown };
   apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;

@@ -162,10 +162,10 @@ struct Assembly {
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
-      take: { offer, secret in
+      take: { offer, secret, tell in
         guard let daemon = try? core.daemon() else { return .refused }
-        return await service.offers.take(offer, secret: secret, daemon: daemon)
-      })
+        return await service.offers.take(offer, secret: secret, daemon: daemon, tell: tell)
+      }, answered: { await service.offers.answered($0) })
   }
 }
 

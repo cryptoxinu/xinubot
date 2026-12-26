@@ -8,6 +8,7 @@ import type {
   SnapshotQuery,
   StatePut,
   ThreadEventsPage,
+  UsageQuery,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -132,25 +133,24 @@ export function mountReads(p: Parts): void {
         .all();
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
-        ...{ counts, badge, items: [] },
+        ...{ counts, badge, items: h().optional('inboxItems')?.(t, seen) ?? [] },
         cards: cards.map(cardRecord).filter((x) => cardWaits(x) && seen.card(x)),
       });
     },
   });
 
-  mount<RouteInput, Json>('GET /usage', {
+  mount<RouteInput<null, UsageQuery>, Json>('GET /usage', {
     async prepare() {
       const module = h().moduleOf('port', 'budget');
       if (module === null) throw new XinuError('unsupported', 'nothing counts the cost yet');
       await p.owners.forRead(module);
       return h().port('budget');
     },
-    handle(_t, _q, c, budget) {
+    handle(_t, { query }, c, budget) {
       const week = h().clock.now() - WEEK_MS;
       const askedMost = h().optional('policy')?.askedMost(week, c.deviceId) ?? null;
-      return ok(
-        asJson({ ...(budget as Budget).report(c.deviceId), ...(askedMost === null ? {} : { askedMost }) }),
-      );
+      const report = (budget as Budget).report(c.deviceId, query);
+      return ok(asJson({ ...report, ...(askedMost === null ? {} : { askedMost }) }));
     },
   });
 

@@ -101,6 +101,8 @@ function paragraphsOf(
   const open: Open[] = [];
   const tables: { number: number; rows: number; cells: number }[] = [];
   const fields: { instruction: string; isResult: boolean }[] = [];
+  /** The instructions of the simple fields that are open. */
+  const simple: string[] = [];
   const bound: boolean[] = [];
   const locked: boolean[] = [];
   let [numbered, tableCount, fallback, deleted, properties] = [0, 0, 0, 0, 0];
@@ -246,11 +248,17 @@ function paragraphsOf(
         }
         break;
       case 'fldSimple':
-        if (isClose) finish(WORKED_OUT);
-        else {
+        if (isClose) {
+          const done = simple.pop() ?? '';
+          if (LINK_FIELD.test(done)) told(LINKED);
+          if (!TYPED_FIELDS.test(done)) finish(WORKED_OUT);
+        } else {
           const instruction = plain(attribute(attributes, '(?:\\w+:)?instr') ?? '');
           note(flow, instruction);
-          if (!isBoth && !TYPED_FIELDS.test(instruction)) begin(WORKED_OUT);
+          if (isBoth) break;
+          simple.push(instruction);
+          if (!TYPED_FIELDS.test(instruction)) begin(WORKED_OUT);
+          else if (LINK_FIELD.test(instruction)) tell(LINKED);
         }
         break;
       case 'fld':
@@ -641,7 +649,15 @@ function editsIn(
 const MARK = /\{\{\s*([^{}]{1,200}?)\s*\}\}/g;
 const nameOf = (name: string): string => seen(name).trim().toLowerCase();
 function marksIn(all: readonly Paragraph[], fill: Readonly<Record<string, string>>): Found {
-  const values = new Map(Object.entries(fill).map(([name, value]) => [nameOf(name), value]));
+  const values = new Map<string, string>();
+  for (const [name, value] of Object.entries(fill)) {
+    const key = nameOf(name);
+    if ((values.get(key) ?? value) !== value)
+      throw wrong(
+        `"${short(name.trim(), 80)}" is given twice with different values. Large and small letters are the same in the name of a mark. Give one value, or change one of the marks in the document first`,
+      );
+    values.set(key, value);
+  }
   const matches: Match[] = [];
   const [used, left] = [new Set<string>(), new Set<string>()];
   for (const paragraph of all) {

@@ -1,0 +1,227 @@
+import type { NoticeAction } from '@xinu/proto';
+import type { AccountHolds } from '../connections/parts.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
+import { type Reader, meta } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import { findMandate } from '../policy/mandates/rows.ts';
+import { Registry } from '../registry.ts';
+import type { Tx } from '../store/index.ts';
+import {
+  type Automation,
+  type AutomationId,
+  accountsOf,
+  isTimed,
+  nameOf,
+  parseAutomation,
+  fileOf,
+} from './automation.ts';
+import { threadFor } from './delivery.ts';
+import { nextFiring } from './missed.ts';
+import { setNext, skipWaiting } from './occurrences.ts';
+import type { Parts } from './parts.ts';
+import {
+  type Hold,
+  type HoldCause,
+  type Stored,
+  announce,
+  automationsWhere,
+  findAutomation,
+  patchStored,
+  readStored,
+} from './rows.ts';
+
+export type On = AutomationId | 'all' | { account: string };
+/**
+ * What keeps an automation from starting. Each part ends only the cause it set, and nothing starts while another stands
+ * (rule 29).
+ */
+export interface Holds {
+  add(t: Tx, on: On, cause: HoldCause): void;
+  end(t: Tx, on: On, cause: HoldCause): void;
+  /** What the owner calls this one. Null: there is none. */
+  nameOf(r: Reader, id: AutomationId): string | null;
+}
+
+const words = new Registry<string, string>('words of a hold');
+/** In `wire`: how the owner is told of a cause. One that ends in `:` stands for all that begin so. */
+export const registerHoldWords = (cause: string, text: string): void => words.add(cause, text);
+const WORDS: Readonly<Record<string, string>> = {
+  owner: 'You paused it.',
+  budget: 'It reached its budget twice.',
+  restore: 'Xinu Bot was restored from a backup. Start it again to let it run.',
+  unread: 'Its last three results were not opened. It goes on once you open one.',
+  failures: 'It failed ten times in a row.',
+  mandate: 'The mandate that it works under does not count any more.',
+  check_failed: 'Its check failed, and so did the repair.',
+  model: 'The model that was chosen for it is gone.',
+  device: 'A device that was never yours made or changed it. Start it again only if you want it.',
+  'account:': 'One of its connections does not work or is paused.',
+};
+export function holdWords(cause: string): string {
+  const prefix = `${cause.split(':', 1)[0] ?? ''}:`;
+  return words.get(cause) ?? words.get(prefix) ?? WORDS[cause] ?? WORDS[prefix] ?? 'It is held.';
+}
+
+/** The cause that stands while this connection does not work. */
+const ofAccount = (id: string): HoldCause => `account:${id}`;
+/** What Connections says of one of them, in its own transaction (L36, rule 23). */
+export const accountHolds = (holds: Holds): AccountHolds => ({
+  hold: (t, account) => holds.add(t, { account }, ofAccount(account)),
+  release: (t, account) => holds.end(t, { account }, ofAccount(account)),
+});
+
+export const HELD = 'automation_held';
+const cardKey = (id: AutomationId): string => `held_card:${nameOf(id)}`;
+
+/** The automation as it is in force: what `home/` holds, whatever lies on the disk. */
+export function inForce(p: Pick<Parts, 'home'>, r: Reader, id: AutomationId): Automation | null {
+  const text = p.home().view(r)?.read(fileOf(id)) ?? null;
+  if (text === null) return null;
+  try {
+    return parseAutomation(text);
+  } catch (e) {
+    if (e instanceof XinuError) return null;
+    throw e;
+  }
+}
+/** Where the owner is told of it: where it works or was asked for, else in a thread of its space, else in one of its own. */
+export function tellIn(p: Parts, t: Tx, s: Stored): string {
+  const own = [s.threadId, s.originThread].find(
+    (id) =>
+      id !== null &&
+      t.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([id]) !== undefined,
+  );
+  return own ?? noticeThread(t, [s.space]) ?? threadFor(p, t, s, inForce(p, t, s) ?? { name: s.slug });
+}
+
+/** Causes that end by nothing but the owner's word. */
+export const WAITS_FOR_OWNER: readonly string[] = [
+  'budget',
+  'failures',
+  'restore',
+  'check_failed',
+  'model',
+  'device',
+];
+/** Those that stand until the owner starts them, and whose card they have put away. */
+export const waitingForOwner = (r: Reader): Stored[] =>
+  automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter((s) => {
+    const card = meta(r, cardKey(s));
+    return (
+      s.holds.some((h) => WAITS_FOR_OWNER.includes(h.cause)) &&
+      (card === null ||
+        r.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([card]) === undefined)
+    );
+  });
+
+const isMandateOver = (r: Reader, s: Stored): boolean => {
+  const m = s.mandateId === null ? null : findMandate(r, s.mandateId);
+  return m?.state === 'suspended' && m.why === 'time';
+};
+
+export class StoredHolds implements Holds {
+  readonly #p: Parts;
+  readonly #ended: () => void;
+
+  /** `ended`: after the last hold of one ended, for it may be due. */
+  constructor(p: Parts, ended: () => void) {
+    this.#p = p;
+    this.#ended = ended;
+  }
+
+  add(t: Tx, on: On, cause: HoldCause): void {
+    for (const s of this.#those(t, on)) {
+      if (s.holds.some((h) => h.cause === cause)) continue;
+      this.#write(t, s, [...s.holds, { cause, since: this.#p.clock.now() }]);
+    }
+  }
+
+  end(t: Tx, on: On, cause: HoldCause): void {
+    // By the hold and not by what it names now: a version since may name another connection.
+    const those =
+      typeof on === 'object' && 'account' in on ? automationsWhere(t, "holds <> '[]'") : this.#those(t, on);
+    for (const s of those) {
+      const holds = s.holds.filter((h) => h.cause !== cause);
+      if (holds.length === s.holds.length) continue;
+      // Nobody knows what it did since the backup, so nothing of that time is made up for (rule 14).
+      if (cause === 'restore') this.fromNow(t, s, 'restore');
+      this.#write(t, s, holds);
+      if (holds.length === 0) this.#ended();
+    }
+  }
+
+  /** A connection that the version now in force does not name keeps it waiting no more. */
+  endStrange(t: Tx, id: AutomationId, a: Automation): void {
+    const named = accountsOf(a).map(ofAccount);
+    for (const { cause } of readStored(t, id).holds)
+      if (cause.startsWith(ofAccount('')) && !named.includes(cause)) this.end(t, id, cause);
+  }
+
+  nameOf(r: Reader, id: AutomationId): string | null {
+    const s = findAutomation(r, id);
+    return s === null ? null : (inForce(this.#p, r, s)?.name ?? s.slug);
+  }
+
+  tell(
+    t: Tx,
+    s: Stored,
+    code: string,
+    text: string,
+    actions: NoticeAction[] = ['open', 'ack'],
+  ): string | null {
+    return putNotice(t, { code, text, actions, threadId: tellIn(this.#p, t, s), labels: s.labels });
+  }
+
+  /** Leaves out what was due up to now, and waits for the next time. */
+  fromNow(t: Tx, s: Stored, reason: string): void {
+    skipWaiting(this.#p, t, s, reason);
+    const a = inForce(this.#p, t, s);
+    if (a === null || !isTimed(a.trigger)) return;
+    setNext(t, s, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+  }
+
+  #those(t: Tx, on: On): Stored[] {
+    if (on === 'all') return automationsWhere(t, '1');
+    if (!('account' in on)) return [findAutomation(t, on)].filter((s) => s !== null);
+    return automationsWhere(t, '1').filter((s) => {
+      const a = inForce(this.#p, t, s);
+      return a !== null && accountsOf(a).includes(on.account);
+    });
+  }
+
+  #write(t: Tx, s: Stored, holds: Hold[]): void {
+    patchStored(t, s, { holds });
+    announce(t, s);
+    this.#tell(t, { ...s, holds });
+  }
+
+  /**
+   * One card for each automation, which names all that stands. What the owner did themself needs none of its own, and
+   * the end of a mandate is told for all of its work at once, as is what a device did that was never the owner's.
+   */
+  #tell(t: Tx, s: Stored): void {
+    const key = cardKey(s);
+    const there = meta(t, key);
+    const isOpen =
+      there !== null &&
+      t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([there]) !== undefined;
+    const others = s.holds.filter(
+      (h) => h.cause !== 'owner' && h.cause !== 'device' && !(h.cause === 'mandate' && isMandateOver(t, s)),
+    );
+    if (others.length === 0) {
+      if (isOpen) t.updateCard(there, { state: 'superseded' });
+      t.prepare('DELETE FROM meta WHERE key = ?').run([key]);
+      return;
+    }
+    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    const text = `“${name}” stands still. ${s.holds.map((h) => holdWords(h.cause)).join(' ')}`;
+    if (isOpen) return void t.updateCard(there, { body: { code: HELD, text, actions: ['open', 'ack'] } });
+    const threadId = tellIn(this.#p, t, s);
+    const card = putNotice(t, { code: HELD, text, actions: ['open', 'ack'], threadId, labels: s.labels });
+    t.prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    ).run([key, card, this.#p.clock.now()]);
+  }
+}

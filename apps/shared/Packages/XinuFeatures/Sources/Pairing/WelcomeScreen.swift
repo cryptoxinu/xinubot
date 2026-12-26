@@ -48,8 +48,13 @@ public struct WelcomeScreen: View {
         }
       }
       .font(Letters.message).multilineTextAlignment(.center)
-      Pill("Pair with your Mac", size: .large, id: "welcome.pair", action: start)
-        .padding(.top, Space.xxl + Space.card)
+      // The bots may live on another Mac than the one with this window.
+      Pill(
+        Compat.isPhone ? "Pair with your Mac" : "Pair with your bots", size: .large,
+        id: "welcome.pair", action: start
+      )
+      .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
+      .padding(.top, Space.xxl + Space.card)
     }
     .foregroundStyle(Tint.ink)
     .padding(.horizontal, Space.welcome)

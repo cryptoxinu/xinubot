@@ -48,10 +48,14 @@ const NO_WORDS = /^(stamp|image|custom|picture|annot\p{L}*|bild|stempel|imagen|a
 /** The words of a stamp or a drawing: its own remark, or what its look says. */
 const wordsOf = (a: Annotation, look: Look | undefined): string =>
   (a.contentsObj?.str.trim() ?? '') || (look?.text ?? '');
+/** The words in the name that a program gives to a stamp, as `SBReceived`. */
+const inName = (text: string): string => text.replace(/^SB/, '').replaceAll(/(\p{Ll})(?=\p{Lu})/gu, '$1 ');
+/** Whether an office says so of a paper, as `Received`. Such a stamp is no signature, also where it lies on one. */
+export const isOfOffice = (text: string): boolean => OF_OFFICE.test(inName(text));
 /** Whether they say what it is, as `PAID` does. A name, or words about a signature, do not. */
 export function hasOwnWords(text: string): boolean {
-  const words = text.replace(/^SB/, '').replaceAll(/(\p{Ll})(?=\p{Lu})/gu, '$1 ');
-  if (OF_OFFICE.test(words)) return true;
+  const words = inName(text);
+  if (isOfOffice(text)) return true;
   const isPerson = signsWith(words) !== null;
   return /\p{L}{3}/u.test(words) && !NO_WORDS.test(words) && signPlace(words, true) === null && !isPerson;
 }
@@ -81,6 +85,7 @@ export function drawnOver(o: {
     const found = { page, subtype, rect, text };
     const signs = { ...found, part: 'signature' as const, isUnsure: false };
     const is = text === '' ? null : typedIs(text, place?.at ?? '');
+    if (subtype === 'Stamp' && is?.isMark !== true && isOfOffice(text)) return [];
     if (is !== null && (is.isMark || place?.part === 'signature' || (place !== undefined && is.who !== null)))
       return [{ ...signs, at: place?.at ?? '', isFree: is.verdict !== 'signed' }];
     if (place !== undefined) {
