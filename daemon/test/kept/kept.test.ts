@@ -25,6 +25,11 @@ const ROOT = join(import.meta.dirname, '../../..');
 const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) => Promise<unknown>) }[] = [
   { letter: 'a', part: 'tables', does: 'ALTER TABLE shipped_parts ADD COLUMN more TEXT' },
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
+  {
+    letter: 'b',
+    part: 'trackers',
+    does: "UPDATE records SET data = json_set(data, '$.status', 'draft')",
+  },
   // A task is a file and no row, so the new build itself takes it away.
   { letter: 'c', part: 'tasks', does: async (w) => w.d.phone.change('DELETE', await tripOf(w)) },
   {
