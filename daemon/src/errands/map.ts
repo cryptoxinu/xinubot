@@ -124,8 +124,10 @@ export function mapOf(
       .slice(0, MOST_FIELDS)
       .map((q) => fieldOf(q, { formKey: o.formKey, page })),
   );
+  // A box to tick is a question of the page and no button that leads on.
+  const asked = new Set(facts.fields.map((f) => f.ref));
   const controls = facts.controls
-    .filter((c) => c.submits || c.class !== 'read')
+    .filter((c) => !asked.has(c.ref) && (c.submits || c.class !== 'read'))
     .map((c): Control => ({
       ...{ ref: c.ref, label: cut(c.name, 500) },
       ...classOf(c, { obligation, step, known: o.known }),

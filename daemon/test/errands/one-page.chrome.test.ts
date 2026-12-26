@@ -142,6 +142,7 @@ test('fill.read_back: a field that the page changes stops the press', skip, asyn
   assert.equal(d.page().map.fields.find((f) => f.label === 'Full name')?.now, 'differs');
   assert.equal(d.web.hits('/resets/sent'), 0);
   assert.deepEqual(d.releases(), ['fill done']);
+  assert.equal(d.errand()['press_id'], null, 'nothing says that it was pressed');
 });
 
 test(

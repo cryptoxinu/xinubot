@@ -31,6 +31,7 @@ test(
     assert.deepEqual(
       d.card().gaps.map((g) => g.label),
       ['What is your salary?'],
+      why(d),
     );
     assert.equal(d.web.hits('/asks/3'), 0, 'nothing of the new page went out');
     await d.fills({ 'What is your salary?': { text: '70000' } });

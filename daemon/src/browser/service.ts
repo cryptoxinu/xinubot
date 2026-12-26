@@ -470,8 +470,14 @@ export class Browser implements BrowserService {
           this.#requireFree(o);
           await order.check(now, page);
         };
-        await check();
-        const paths = files.length === 0 ? [] : await this.files.lay(o.id, files);
+        // Whatever says no here says it before the page was given anything, and its error carries that proof.
+        const paths = await check()
+          .then(() => (files.length === 0 ? [] : this.files.lay(o.id, files)))
+          .catch((e: unknown) => {
+            throw e instanceof XinuError
+              ? new XinuError(e.code, e.message, { ...e.details, applied: false })
+              : e;
+          });
         const done = await page.act(id, act, paths, check);
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);

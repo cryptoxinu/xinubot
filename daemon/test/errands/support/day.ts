@@ -96,7 +96,8 @@ export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Pro
       ...d.lines.slice(-12),
     ].join('\n');
   d.comes = (what, is) =>
-    until(what, is, 40_000).catch((e: unknown) => assert.fail(`${String(e)}\n${d.story()}`));
+    // The engine looks three times, the last after 30 seconds, before it says that nobody knows.
+    until(what, is, 80_000).catch((e: unknown) => assert.fail(`${String(e)}\n${d.story()}`));
   d.ends = async (runId) => {
     const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
     await d.comes('the end of the run', () => !['queued', 'running', 'needs_owner'].includes(state()));
