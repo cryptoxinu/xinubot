@@ -32,7 +32,7 @@ export type Act = 'book' | 'buy' | 'send' | 'submit' | 'delete';
 export type RuleCheck =
   | { kind: 'sources_all' }
   | { kind: 'codes_all' }
-  | { kind: 'never_act'; act: Act }
+  | { kind: 'never_act'; act: Act[] }
   | { kind: 'only_sites'; origins: string[] }
   | { kind: 'never_site'; origin: string }
   | { kind: 'account_at'; origin: string; account: string }
@@ -41,7 +41,7 @@ export type RuleCheck =
   | { kind: 'order'; by: { field: string; dir: 'asc' | 'desc' }[] }
   | { kind: 'must_show'; field: string }
   | { kind: 'in_order' }
-  | { kind: 'ask_before'; act: Act }
+  | { kind: 'ask_before'; act: Act[] }
   | { kind: 'ask_site'; origin: string };
 /** Where words of the owner stand. */
 export interface Span {

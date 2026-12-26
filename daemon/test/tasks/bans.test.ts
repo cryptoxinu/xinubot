@@ -16,7 +16,7 @@ const shown = (c: RuleCheck | undefined): string =>
   c === undefined
     ? 'words'
     : 'act' in c
-      ? `${c.kind} ${c.act}`
+      ? `${c.kind} ${c.act.join(' ')}`
       : 'origin' in c
         ? `${c.kind} ${new URL(c.origin).host}`
         : c.kind;
@@ -32,7 +32,11 @@ const TABLE: readonly [string, string][] = [
   ['Never ever pay for anything.', 'never_act buy'],
   ['Never make any booking.', 'never_act book'],
   ['Book nothing.', 'never_act book'],
-  ['Never book, buy or send anything.', 'never_act book'],
+  ['Never book or buy anything.', 'never_act book buy'],
+  ['Never book and never pay anything.', 'never_act book buy'],
+  ['Never send anything, delete anything or submit anything.', 'never_act send submit delete'],
+  ['Never book anything, but send me the list.', 'never_act book'],
+  ['Never book, buy or send anything.', 'never_act book buy send'],
   ['From now on, never book anything.', 'never_act book'],
   ['Under no circumstances book anything.', 'never_act book'],
   ['Compare the fares in Paris without booking.', 'never_act book'],
@@ -51,8 +55,9 @@ const TABLE: readonly [string, string][] = [
   ['Never book basic economy.', 'ask_before book'],
   ['Do not send mail to the office.', 'ask_before send'],
   ['Never delete photos.', 'ask_before delete'],
-  ['Never book or pay for flights.', 'ask_before book'],
-  ['Never book and buy trains.', 'ask_before book'],
+  ['Never book or pay for flights.', 'ask_before book buy'],
+  ['Never book and buy trains.', 'ask_before book buy'],
+  ['Never book hotels, buy wine or send mails.', 'ask_before book buy send'],
   ['Book no hotels.', 'ask_before book'],
   ['For flights, never book.', 'ask_before book'],
   ['Hotels: never book.', 'ask_before book'],
@@ -64,7 +69,14 @@ const TABLE: readonly [string, string][] = [
   ['Never book anything but trains.', 'ask_before book'],
   ['Never book anything, unless it is refundable.', 'ask_before book'],
   ['Never book anything other than trains.', 'ask_before book'],
+  // The owner wants to be asked.
+  ['Ask me before you book or pay.', 'ask_before book buy'],
+  ['Never book or buy anything without asking me.', 'ask_before book buy'],
+  ['Never book anything. Ask me first.', 'ask_before book'],
+  ['Before you book, buy or send anything, ask me.', 'ask_before book buy send'],
+  ['Never delete anything, and ask me before you pay.', 'never_act delete'],
   // A place.
+  ['Never use Kestrel or Wayline.', 'never_site kestrel.example'],
   ['Never use Kestrel.', 'never_site kestrel.example'],
   ['Never look at the Kestrel website.', 'never_site kestrel.example'],
   ['Compare Kestrel without looking at Wayline.', 'never_site wayline.example'],
@@ -116,6 +128,6 @@ test('bans: "only" with a time, a place, a kind or an exception is no check for 
   assert.equal(kept('Only flights without a stop in July.', out), 'words');
   assert.equal(kept('Leave out flights with a stop at weekends.', out), 'words');
   assert.equal(kept('Leave out a stop in Paris.', { ...out, value: 'Paris' }), 'leave_out');
-  const never: RuleCheck = { kind: 'never_act', act: 'book' };
+  const never: RuleCheck = { kind: 'never_act', act: ['book'] };
   assert.equal(kept('Hold off on any booking of trains.', never), 'ask_before book');
 });

@@ -22,7 +22,8 @@ person, a rule or a step, and do not make a step better than it was said.
   the answer has to show, in the owner's words.
 
 Checks, as JSON: `{"kind":"sources_all"}`, `{"kind":"codes_all"}`, `{"kind":"in_order"}`,
-`{"kind":"never_act","act":A}` and `{"kind":"ask_before","act":A}` with A one of book, buy, send, submit, delete,
+`{"kind":"never_act","act":A}` and `{"kind":"ask_before","act":A}` with A a list of
+some of book, buy, send, submit, delete: `["book","buy"]`,
 `{"kind":"leave_out","field":F,"op":"eq|ne|gt|lt|has","value":V}`,
 `{"kind":"limit","field":F,"op":"max|min","value":"900 EUR"}`,
 `{"kind":"order","by":[{"field":F,"dir":"asc|desc"}]}`, `{"kind":"must_show","field":F}`.

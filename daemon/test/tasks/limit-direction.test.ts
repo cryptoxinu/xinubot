@@ -120,7 +120,7 @@ test('limit-direction: each form of a bound becomes its limit, and none where it
 test('limit-direction: a bound beside another rule leaves that rule as it is', () => {
   assert.deepEqual(checkFor('Never book anything, and stay under 10 hours.', []), {
     kind: 'never_act',
-    act: 'book',
+    act: ['book'],
   });
   assert.deepEqual(checkFor('Show at least 3 options with the price.', []), {
     kind: 'must_show',
@@ -137,7 +137,7 @@ test('limit-direction: where code is not sure which way a bound goes, the direct
   };
   const limit = { kind: 'limit', field: 'stars', op: 'max', value: '4' };
   assert.equal(checkOf('Hotels above 4 stars.', limit), undefined);
-  assert.equal(checkOf('Never book flights over 10 hours.', { kind: 'never_act', act: 'book' }), undefined);
+  assert.equal(checkOf('Never book flights over 10 hours.', { kind: 'never_act', act: ['book'] }), undefined);
   assert.deepEqual(checkOf('Only hotels above 4 stars.', limit), {
     kind: 'limit',
     field: 'rating',
@@ -154,8 +154,8 @@ test('limit-direction: where code is not sure which way a bound goes, the direct
   assert.equal(checkOf('Always cap the price at 900 euros per person.', euros), undefined);
   assert.equal(checkOf('Nie ponad 900 euro price.', euros), undefined);
   // The ban of the model holds no longer than the words say.
-  const never = { kind: 'never_act', act: 'book' };
-  assert.deepEqual(checkOf('Avoid any booking in July.', never), { kind: 'ask_before', act: 'book' });
+  const never = { kind: 'never_act', act: ['book'] };
+  assert.deepEqual(checkOf('Avoid any booking in July.', never), { kind: 'ask_before', act: ['book'] });
   assert.deepEqual(checkOf('Avoid any booking.', never), never);
 });
 
@@ -203,7 +203,7 @@ test('limit-direction: a limit in a language that code does not read is no check
     '900ユーロまで。',
   ])
     assert.equal(checkFor(words, []), undefined, words);
-  assert.deepEqual(checkFor('Nunca reservar.', []), { kind: 'never_act', act: 'book' });
+  assert.deepEqual(checkFor('Nunca reservar.', []), { kind: 'never_act', act: ['book'] });
 });
 
 const PLACES: TaskSource[] = [
@@ -239,7 +239,7 @@ test('limit-direction: a limit by the piece is none for the whole price', () => 
 });
 
 test('limit-direction: a ban with a time, a place or an exception asks first, and one without stays a ban', () => {
-  const ask = { kind: 'ask_before', act: 'book' };
+  const ask = { kind: 'ask_before', act: ['book'] };
   for (const words of [
     'Never book in July.',
     'In July, never book anything.',
@@ -269,7 +269,7 @@ test('limit-direction: a ban with a time, a place or an exception asks first, an
     'Nie buchen.',
     'Nunca reservar nada.',
   ])
-    assert.deepEqual(checkFor(words, PLACES), { kind: 'never_act', act: 'book' }, words);
+    assert.deepEqual(checkFor(words, PLACES), { kind: 'never_act', act: ['book'] }, words);
   const origin = 'https://kestrel.example';
   for (const words of ['Never look at Kestrel in July.', 'Never use Kestrel, unless Farefinch is down.'])
     assert.deepEqual(checkFor(words, PLACES), { kind: 'ask_site', origin }, words);

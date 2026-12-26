@@ -1,6 +1,6 @@
 import type { Checked } from '../../bots/home-repo.ts';
 import { XinuError } from '../../errors.ts';
-import { INPUT_TYPES, type TaskJson } from './types.ts';
+import { type Act, INPUT_TYPES, type RuleCheck, type TaskJson } from './types.ts';
 
 /** What a task may hold at most (R-371, point 11). */
 export const LIMITS = {
@@ -68,7 +68,9 @@ const id = text(64, ID);
 const line = text(LIMITS.text);
 const origin = text(255, ORIGIN);
 const span = record({ messageId: id, start: whole, end: whole });
-const act = oneOf('book', 'buy', 'send', 'submit', 'delete');
+const oneAct = oneOf('book', 'buy', 'send', 'submit', 'delete');
+/** An older file names one act by itself. */
+const act: Rule = (v, at) => (typeof v === 'string' ? oneAct : list(5, oneAct, 1))(v, at);
 const field = text(LIMITS.name);
 
 const CHECKS: Readonly<Record<string, Record<string, Rule>>> = {
@@ -89,6 +91,13 @@ export const ruleCheck: Rule = (v, at) => {
   if (fields === undefined) return wrong(`${at}.kind`, 'is none of the known checks');
   record({ kind: oneOf(kind), ...fields })(v, at);
 };
+
+/** A check with its acts as a list, as an older file or a model may give one alone. */
+export function withActs(check: RuleCheck): RuleCheck {
+  if (check.kind !== 'never_act' && check.kind !== 'ask_before') return check;
+  const given: Act | Act[] = check.act;
+  return { kind: check.kind, act: [...new Set([given].flat())] };
+}
 
 const ROUTES = ['interface', 'fetch', 'browser', 'tool', 'by_hand'];
 const TASK = record(
@@ -146,7 +155,9 @@ export function readTask(json: string): TaskJson {
     wrong('the file', 'is no JSON');
   }
   TASK(v, '');
-  const task = v as TaskJson;
+  const read = v as TaskJson;
+  const rules = read.rules.map((r) => (r.check === undefined ? r : { ...r, check: withActs(r.check) }));
+  const task: TaskJson = { ...read, rules };
   const known = new Set(task.sources.map((s) => s.id));
   if (known.size < task.sources.length) wrong('sources', 'has two with the same id');
   if (new Set(task.rules.map((r) => r.id)).size < task.rules.length)

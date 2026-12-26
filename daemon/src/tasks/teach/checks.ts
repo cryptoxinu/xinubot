@@ -1,5 +1,15 @@
-import type { RuleCheck, TaskRule, TaskSource } from '../schema/types.ts';
-import { ACTS, SENTENCE, actBanIn, nameless, saysNo, saysOnly, siteBanIn } from './bans.ts';
+import type { Act, RuleCheck, TaskRule, TaskSource } from '../schema/types.ts';
+import {
+  NO,
+  SENTENCE,
+  actsNamed,
+  bannedActs,
+  inOrder,
+  nameless,
+  saysNo,
+  saysOnly,
+  siteBansIn,
+} from './bans.ts';
 import { COMMA, meant } from './words.ts';
 
 const NEVER =
@@ -388,7 +398,9 @@ export const isPartlyWithout = (words: string, value: string): boolean =>
   isNarrow(nameless(words, [{ label: value }]));
 /** Whether the owner is asked by a rule that bans something, since it does not hold always and everywhere. */
 export const asksForBan = ({ words, check }: Pick<TaskRule, 'words' | 'check'>): boolean =>
-  check?.kind === 'ask_site' || (check?.kind === 'ask_before' && saysNo(words) && !ASK.test(words));
+  check?.kind === 'ask_site' || (check?.kind === 'ask_before' && saysNo(words) && !wantsAsking(words));
+/** The owner has said themselves that they want to be asked. */
+export const wantsAsking = (words: string): boolean => ASK.test(words);
 
 /** A bound that can be read two ways, with the words that say each. `isAll`: the rule says nothing else. */
 export interface Unclear {
@@ -501,23 +513,67 @@ export function openLimits(
   return { limits, isOfPlace: isOfPlace(words, sources) };
 }
 
+/** "Ask me before you pay" with the acts that it names itself, up to a ban that comes after it. */
+const BEFORE_IT = new RegExp(
+  `(?:ask|check with|confirm with|tell) me (?:(?!${NO}).)*?before (?:(?!${NO}).)*|before (?:you )?(?:(?!${NO}).)+?(?:ask|check with|confirm with) me`,
+  'iu',
+);
+/** The acts that the owner wants to be asked before, and the rest of the sentence. Null: it says nothing of asking. */
+function askedIn(sentence: string): { acts: Act[]; rest: string } | null {
+  if (!ASK.test(sentence)) return null;
+  const own = BEFORE_IT.exec(sentence)?.[0];
+  const acts = own === undefined ? [] : actsNamed(own);
+  // "Never delete anything, and ask me before you pay" says two things; "never pay without asking me" says one.
+  return own === undefined || acts.length === 0
+    ? { acts: actsNamed(sentence), rest: '' }
+    : { acts, rest: sentence.replace(own, ' ') };
+}
+/** What a rule says of acts: those that are never done, and those before which the owner is asked. */
+function actsIn(words: string): { never: Act[]; asked: Act[]; narrow: Act[]; isAsked: boolean } {
+  const read = words.split(SENTENCE).map((sentence) => {
+    const asked = askedIn(sentence);
+    const isBare = asked?.acts.length === 0 && !saysNo(sentence);
+    return { asked: asked?.acts, isBare, ...bannedActs(asked === null ? sentence : asked.rest) };
+  });
+  const all = (of: (x: (typeof read)[number]) => readonly Act[]): Act[] => inOrder(read.flatMap(of));
+  // "Never book anything. Ask me first." asks before what the sentence in front of it is about.
+  const isAsked = read.some((x) => x.isBare) || (ASK.test(words) && read.every((x) => x.asked === undefined));
+  if (isAsked) return { never: [], asked: actsNamed(words), narrow: [], isAsked };
+  return {
+    ...{ never: all((x) => x.never), asked: all((x) => x.asked ?? []) },
+    ...{ narrow: all((x) => x.narrow), isAsked },
+  };
+}
+/**
+ * All that the words of a rule forbid for good, or now and then, and all that they want a question before: acts first,
+ * then places. Only what is read to mean everything is forbidden. "Never book in July" and "never book red-eyes" ask.
+ */
+export function bansIn(words: string, sources: readonly TaskSource[]): RuleCheck[] {
+  const { never, asked, narrow, isAsked } = actsIn(words);
+  // "Never above 900 euros on Kestrel" does not forbid Kestrel, nor "never book flights over 10 hours" every booking.
+  const isRefused = boundsIn(words).some((b) => b.isRefused && b.isClock !== true);
+  const asks = inOrder([...asked, ...(isRefused ? [] : narrow)]).filter((act) => !never.includes(act));
+  const places = sources.filter((s) => s.origin !== undefined);
+  const sites = isRefused
+    ? []
+    : siteBansIn(words, places).flatMap(({ site, isWhole }): RuleCheck[] => {
+        const origin = places[site]?.origin;
+        return origin === undefined
+          ? []
+          : [{ kind: isWhole && !isAsked ? 'never_site' : 'ask_site', origin }];
+      });
+  return [
+    ...(never.length === 0 ? [] : [{ kind: 'never_act' as const, act: never }]),
+    ...(asks.length === 0 ? [] : [{ kind: 'ask_before' as const, act: asks }]),
+    ...sites,
+  ];
+}
+
 /** The check that the words of a rule stand for, where code is sure of it. Without one the rule holds by its words. */
 export function checkFor(words: string, sources: readonly TaskSource[]): RuleCheck | undefined {
-  const act = ACTS.find(([form]) => form.test(words))?.[1];
-  if (act !== undefined && ASK.test(words)) return { kind: 'ask_before', act };
+  const [ban] = bansIn(words, sources);
+  if (ban !== undefined) return ban;
   const bounds = boundsIn(words);
-  const isRefused = bounds.some((b) => b.isRefused && b.isClock !== true);
-  // "Never above 900 euros on Kestrel" does not forbid Kestrel, nor "never book flights over 10 hours" every booking.
-  if (!isRefused) {
-    // Only what is read to mean everything is forbidden for good. "Never book in July" and "never book red-eyes" ask.
-    const ban = actBanIn(words);
-    if (ban !== null) return { kind: ban.isWhole ? 'never_act' : 'ask_before', act: ban.act };
-    const [site] = sources.flatMap(({ origin, label }) => {
-      const found = origin === undefined ? null : siteBanIn(words, { label });
-      return origin === undefined || found === null ? [] : [{ origin, isWhole: found.isWhole }];
-    });
-    if (site !== undefined) return { kind: site.isWhole ? 'never_site' : 'ask_site', origin: site.origin };
-  }
   const [bound, ...others] = bounds.filter((b) => b.field !== undefined);
   // One check holds one limit, always and for every place: of two, neither stands for the rule.
   if (bound?.field !== undefined && others.length === 0 && holdsAlways(words, sources)) {
