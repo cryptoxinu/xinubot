@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { BrowserContext, Page } from 'playwright-core';
 import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
-import { systemClock } from '../../src/clock.ts';
+import { systemClock, withDeadline } from '../../src/clock.ts';
 import { type BrowserLab, browserLab, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { said } from '../support/core-tools.ts';
@@ -307,6 +307,38 @@ describe('the browser service', { skip: noChrome }, () => {
     const w = await x.p.atWork();
     await x.open(w, `${SHOP}/`);
     await w.end();
+  });
+
+  test('lifecycle.pause_in_page: a pause ends also when the library forgets the page that it was to open', async () => {
+    // One with the pages of nobody, and one with those of the profile.
+    const club = { account: x.site('club', 'shop.example.com') };
+    for (const as of ['public', club] as const) {
+      const { profile } = await x.browser.running.need('work');
+      const asked = Promise.withResolvers<void>();
+      const forgets = (c: BrowserContext): BrowserContext => {
+        c.newPage = () => {
+          asked.resolve();
+          return new Promise<never>(() => undefined);
+        };
+        return c;
+      };
+      const browser = profile.browser() ?? assert.fail('no browser');
+      const make = browser.newContext.bind(browser);
+      browser.newContext = async (o) => forgets(await make(o));
+      forgets(profile);
+      const o = await x.browser.take({ runId: null, space: 'work', as }, { wait: true });
+      const opening = x.browser.visit(o, `${SHOP}/`).then(
+        () => 'open',
+        () => 'ended',
+      );
+      await asked.promise;
+      await withDeadline(systemClock, 20_000, x.browser.pause(), () => new Error('the pause does not end'));
+      assert.deepEqual([await opening, x.browser.tabs.all.length, leases()], ['ended', 0, 0]);
+      assert.deepEqual(await running(), []);
+    }
+    const o = await own('work');
+    await x.browser.visit(o, `${SHOP}/`);
+    await x.browser.drop(o);
   });
 
   test('governor.churn: 500 tabs leave no tab and no process', async (t) => {
