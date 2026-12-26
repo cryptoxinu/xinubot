@@ -8305,13 +8305,19 @@ environment. Two kinds of service do not fit that. R-507 and R-158 stay as they 
    holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
    calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
    again. The page of the connection says so to the owner in one plain sentence.
+3. **Where the test environment opens its products whatever the plan is,** a transfer goes through there and shows nothing.
+   Then the refusal counts when it comes at the service's real address, with the key of the plan, for a call of that
+   product that only reads, names no account and moves nothing. The owner starts this check with their own key, in the
+   second step of E28; nobody else makes it, and no job makes it without that yes. The connection repeats it once after
+   each change of the plan, and at most once a month. An answer that is not a clear refusal closes the connection.
 
-Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+All of it only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
 what was read stays with its day, and files and the owner's words go on (R-507).
 
 *Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
-`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
-page), `views.own_page` (a page that is not the bank's own is refused).
+`views.plan_limited` (a product that moves money, a changed plan and an answer that is not a clear refusal each close; the
+check is not made without the owner's yes, then once after a change and at most once a month; the sentence is on the page),
+`views.own_page` (a page that is not the bank's own is refused).
 
 ## 35. After the audits of what is built
 
