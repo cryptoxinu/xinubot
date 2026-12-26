@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { type CoreTools, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
-import { stage } from '../support/policy-changes.ts';
+import { stage, waitingGrant } from '../support/policy-changes.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 
 // The owner takes a folder back: at once, for whatever is at work in it, and for good until they sign again.
@@ -146,6 +146,42 @@ test('folders.changed_by_one_signature: a folder that is signed again has the ne
   // For another space it is a choice of its own.
   await x.addFolder(papers, 'read', { space: 'home' });
   assert.equal((await listed(x)).length, 2);
+});
+
+test('folders.permission: one for a folder that was taken back says so, and is turned on again for the same place', async (t) => {
+  const x = await coreTools(t);
+  x.put('papers/plan.txt', 'the plan\n');
+  const papers = join(x.owner, 'papers');
+  const before = await x.addFolder(papers, 'write');
+  const item = (folderId: string): JsonObject => ({
+    ...{ kind: 'grant', tool: 'files_write', operation: 'write', bot: 'primary', space: 'work' },
+    subject: { kind: 'folder', folderId },
+  });
+  const allow = async (folderId: string): Promise<string> => {
+    await stage(x.p, item(folderId));
+    const body = waitingGrant(x.p);
+    const { deviceId } = x.p.phone;
+    const signed = { ...body, deviceId, issuedAt: x.p.clock.now(), nonce: `nonce-of-${body.grantId}` };
+    await x.p.route('POST /policy/confirm', { body: { grants: [x.p.phone.authority('grant', signed)] } });
+    return body.grantId;
+  };
+  const shown = async (): Promise<Json[]> =>
+    ((await x.p.route('GET /policy'))['grants'] as JsonObject[]).map(({ id, counts, why, folder }) => ({
+      ...{ id: id ?? null, counts: counts ?? null },
+      ...(why !== undefined && { why }),
+      ...(folder !== undefined && { folder }),
+    }));
+  const old = await allow(before);
+  assert.deepEqual(await shown(), [{ id: old, counts: true }]);
+  await close(x, before);
+  const stopped = { id: old, counts: false, why: 'folder_closed' };
+  assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers' } }]);
+  // To read alone it would give less than was allowed there.
+  await x.addFolder(papers, 'read');
+  assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers' } }]);
+  const now = await x.addFolder(papers, 'write');
+  assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers', now } }]);
+  assert.deepEqual(await shown(), [{ id: await allow(now), counts: true }], 'the old one is over');
 });
 
 test('folders.taken_back: a command that reads there is stopped at once', ON_MAC, async (t) => {
