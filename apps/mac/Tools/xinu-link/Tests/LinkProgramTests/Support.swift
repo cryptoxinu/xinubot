@@ -175,7 +175,7 @@ final class Host: Sendable {
     parts.loopback = port
     let (sockets, folder) = ([parts.gateway, parts.pairing], folder)
     parts.launcher = Launcher(
-      plan: { plan(sockets: sockets, data: folder, loopback: port) }, log: { _ in })
+      plan: { _ in plan(sockets: sockets, data: folder, loopback: port) }, log: { _ in })
     keeper = LinkKeeper(parts)
     await keeper.look()
   }
