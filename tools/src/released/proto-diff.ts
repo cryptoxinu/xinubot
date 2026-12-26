@@ -53,13 +53,17 @@ export function compareProtocols(before: RawSchema, now: RawSchema): { breaks: B
     const def: Def | undefined = schema.defs.get(refName(node.$ref));
     if (def === undefined) return { node, closed };
     // What a signed body holds is signed too, wherever its type is written down.
-    return opened(schema, { node: { ...def.node, ...nullOf(node) }, closed: closed || def.closed });
+    return opened(schema, {
+      node: { ...def.node, ...nullOf(node), ...sizeOf(def.node, node) },
+      closed: closed || def.closed,
+    });
   };
 
   const compare = (a: Side, b: Side, at: string, way: Way): void => {
     const [was, is] = [refName(a.node.$ref ?? ''), refName(b.node.$ref ?? '')];
     if (was !== '' || is !== '') {
-      const key = `${way} ${was} ${is} ${nullable(a.node)} ${nullable(b.node)} ${a.closed}`;
+      const [use, useNow] = [useOf(a.node), useOf(b.node)];
+      const key = `${way} ${was} ${is} ${use} ${useNow} ${a.closed}`;
       if (seen.has(key)) return;
       seen.add(key);
       // What an envelope can hold is compared below, by its events and cards.
@@ -67,8 +71,8 @@ export function compareProtocols(before: RawSchema, now: RawSchema): { breaks: B
         if (was !== is) say(at, 'became another type');
         return;
       }
-      // The same type is met on many ways, and is told once, by its own name.
-      if (was === is) at = was;
+      // The same type is met on many ways, and is told once, by its own name. What differs here is said of this place.
+      if (was === is && use === useNow) at = was;
     }
     const [x, y] = [opened(old, a), opened(new_, b)];
     if (nullable(x.node) !== nullable(y.node)) say(at, 'can be empty on one side only');
@@ -215,4 +219,11 @@ export function compareProtocols(before: RawSchema, now: RawSchema): { breaks: B
 const NOTHING: Node = { type: 'object', additionalProperties: false, required: [], properties: {} };
 const nullable = (n: Node): boolean => n['x-nullable'] === true;
 const nullOf = (n: Node): Node => (nullable(n) ? { 'x-nullable': true } : {});
+/** The most that counts where a type is used: the validator asks for the limit there and for that of the type. */
+const sizeOf = (def: Node, use: Node): Node => {
+  const [most] = [def, use].flatMap((n) => n['x-maxSize'] ?? []).sort((a, b) => a - b);
+  return most === undefined ? {} : { 'x-maxSize': most };
+};
+/** What stands beside a `$ref`. Two uses of one type that differ in it are two comparisons. */
+const useOf = (n: Node): string => `${nullable(n)} ${n['x-maxSize'] ?? 'any'}`;
 const negative = (n: number | undefined): number | undefined => (n === undefined ? undefined : -n);

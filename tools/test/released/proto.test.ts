@@ -123,6 +123,22 @@ test('released.proto: what an older app would not understand is refused', () => 
   for (const [pattern, change] of cases) says(after(kept(1, 1, change)), pattern);
 });
 
+test('released.proto: a limit beside a type counts where the type is used', () => {
+  const most =
+    (type: string, field: string, size: number): Change =>
+    ({ fields }) =>
+      void ((fields(type)[field] ?? {})['x-maxSize'] = size);
+  // Both are a free object, and the comparison meets one of them after the other.
+  for (const [type, field] of [
+    ['ImportRequest', 'input'],
+    ['PriceRequest', 'entry'],
+  ] as const) {
+    assert.equal(after(kept(1, 1, most(type, field, 100))).length, 1);
+    says(after(kept(1, 1, most(type, field, 100))), new RegExp(`${type}\\.${field} has a narrower limit`));
+    assert.deepEqual(after(kept(1, 1, most(type, field, 5_000_000))), []);
+  }
+});
+
 test('released.proto: what an app reads may grow, and get narrower', () => {
   const grown = kept(1, 1, ({ fields, def, file }) => {
     fields('HealthAnswer')['mood'] = flag();
