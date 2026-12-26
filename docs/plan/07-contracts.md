@@ -1410,9 +1410,9 @@ default that one lane alone uses is stated in that lane's brief.
 
 ## 12. The data folder
 
-`data/` is the installation's folder on its own encrypted volume, which Xinu Host unlocks and checks before the daemon
-starts (R-260, SEC-290). The helper's `system.health` reports the component `volume` as `open`, `locked`, `missing` or
-`wrong`. Only where spike E14 has failed is `data/` the folder `~/Library/Application Support/XinuBot/` of the
+`data/` is the installation's folder on its own encrypted volume, which a job of root opens when the Mac starts; Xinu Host
+does not start the daemon while it is closed (R-260, R-561, SEC-290). The helper's `system.health` reports the component `volume` as `open`, `locked`, `missing` or
+`wrong`. Only where the setup made no volume is `data/` the folder `~/Library/Application Support/XinuBot/` of the
 installation's account. A volume made by `scripts/home-setup.sh` (R-561) opens at
 `/Library/Application Support/XinuHome/<account>/data`; where that folder exists, it is `data/`, and `vm/` lies in `mac/` beside it. A run's workspace is the only path in it that tools may touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
 
