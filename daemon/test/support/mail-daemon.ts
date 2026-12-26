@@ -39,13 +39,23 @@ export const mayConnect = (): void => registerConnectGuard('test', () => null);
 /** What the owner does on the phone to connect their mail. Gives the ids of the suite and of its mail. */
 export async function connectMail(
   d: WholeDaemon,
-  { auth }: MailWorld,
+  world: MailWorld,
   provider: MailProvider,
   person: Person,
   space = 'personal',
 ): Promise<{ suite: string; mail: string }> {
   for (const name of ['connections', 'mail'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
+  return connectOn(d, world, provider, person, space);
+}
+/** The same at a daemon that is a program of its own, of which only the phone and the rows are seen. */
+export async function connectOn(
+  d: Pick<WholeDaemon, 'phone' | 'rows'>,
+  { auth }: MailWorld,
+  provider: MailProvider,
+  person: Person,
+  space = 'personal',
+): Promise<{ suite: string; mail: string }> {
   const { phone } = d;
   const view = async (id: string): Promise<ConnectionView> => {
     const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;

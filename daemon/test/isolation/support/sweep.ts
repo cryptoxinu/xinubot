@@ -9,6 +9,7 @@ import type { KeyBundle } from '../../../src/backup/recovery-key.ts';
 import { openBytes } from '../../../src/backup/seal.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { PLACES } from '../../../src/tools/shell/developer.ts';
+import { HOSTS } from '../../support/fake-mail/index.ts';
 import { ALL, sampleBody } from '../../support/routes.ts';
 import { type Answer, type Forged, Refused, ScriptedDevice } from '../../support/scripted-client.ts';
 import { sizes } from './database.ts';
@@ -396,6 +397,10 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read('stream', 'frames', JSON.stringify(of.phone.frames())),
     read('model', 'requests', asked.join('\n')),
     read('egress', 'requests', JSON.stringify(of.web.asked)),
+    read(
+      ...(['connector', 'requests'] as const),
+      JSON.stringify(of.web.asked.filter((a) => Object.values<string>(HOSTS).includes(a.host))),
+    ),
     read('egress', 'log', existsSync(egress) ? readFileSync(egress) : ''),
     read('backup', 'sets', Buffer.concat((await opened(of.disk, of.backupKey)).filter((b) => b !== null))),
     read(

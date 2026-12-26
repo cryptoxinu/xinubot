@@ -7,7 +7,7 @@ import { FakeGraph, no } from './graph.ts';
 
 export { type Mail, MailBox, type MailFile } from './box.ts';
 
-const HOSTS = { google: 'gmail.googleapis.com', microsoft: 'graph.microsoft.com' } as const;
+export const HOSTS = { google: 'gmail.googleapis.com', microsoft: 'graph.microsoft.com' } as const;
 export type MailProvider = keyof typeof HOSTS;
 const BELOW = { google: '/gmail/v1/users/me', microsoft: '/v1.0/me' } as const;
 /** How many questions about one mailbox may be open at the same time. */
