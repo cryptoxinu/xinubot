@@ -465,7 +465,9 @@ test('rows.files: in every workbook of the edits rows are added and pass the che
           done.push(label);
         } catch (e) {
           assert.ok(e instanceof DocFault, `${label}: ${e instanceof Error ? e.stack : String(e)}`);
-          assert.ok(['needs_app', 'invalid_argument'].includes(e.code), `${label}: ${e.code} ${e.message}`);
+          // A signed one waits for the word of the owner (R-548).
+          const codes = file === 'signed.xlsx' ? ['conflict'] : ['needs_app', 'invalid_argument'];
+          assert.ok(codes.includes(e.code), `${label}: ${e.code} ${e.message}`);
           not.set(label, e.message);
         }
       }
