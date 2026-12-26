@@ -68,10 +68,12 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
       },
     }),
   );
-  await d.waited(MINUTE);
-  await until('it knows its place', () =>
-    d.rows('SELECT state FROM watches').every((w) => /position/.test(String(w['state']))),
-  );
+  /** When the last look that came to its end began. No time may pass during one, or it is over. */
+  const looked = (): number => {
+    const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:mail'");
+    return (JSON.parse(String(w?.['state'] ?? null)) as { at: number } | null)?.at ?? 0;
+  };
+  await until('it knows its place', () => looked() > 0);
   assert.deepEqual(x.states('dana'), []);
   const ref = { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' };
   next.push(
@@ -103,8 +105,11 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
   const labels = JSON.parse(String(card?.['labels'])) as Labels;
   assert.deepEqual([labels.untrusted, labels.privateSources.includes(`${account}/t-1`)], [true, true]);
   // It is told of once.
-  await d.waited(5 * MINUTE);
-  await d.waited(MINUTE);
+  for (let n = 0; n < 2; n += 1) {
+    const before = looked();
+    await d.waited(MINUTE + 1000);
+    await until('it has looked again', () => looked() > before);
+  }
   assert.equal(x.states('dana').length, 1);
   assert.deepEqual([mails.writes(), d.rows('SELECT id FROM actions')], [[], []]);
 });

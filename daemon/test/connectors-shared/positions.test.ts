@@ -210,7 +210,8 @@ both(
     const keys = w.got.map((f) => f.key);
     const now = await inTime(
       x,
-      w.source.confirm?.(w.watch, keys, new AbortController().signal) ?? Promise.reject(),
+      w.source.confirm?.(w.watch, keys, new AbortController().signal) ??
+        Promise.reject(new Error('it looks at nothing before the work')),
     );
     assert.deepEqual(now.keys, [`mail:${id}:${stays?.id}`]);
   },

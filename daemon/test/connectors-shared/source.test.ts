@@ -92,6 +92,7 @@ test('source.event: what a firing tells is who, when and where, and no word of t
   });
   assert.deepEqual(event, {
     ...{ kind: 'mail', accountId: 'acc_1', itemId: 'm-1', conversation: 't-1', at: 5 },
+    ref: { channel: 'mail', account: 'acc_1', threadId: 't-1', messageId: 'm-1' },
     participants: [{ handle: FACTS.from }, ...FACTS.to.map((handle) => ({ handle }))],
   });
   assert.doesNotMatch(JSON.stringify(event), /Offer|percent/);

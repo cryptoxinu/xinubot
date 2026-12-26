@@ -36,6 +36,8 @@ interface State {
   position: string;
   /** When the last look that came to its end began. */
   at: number;
+  /** When the first one began: what is older was there already, and is no news either once the position is lost. */
+  began: number;
   /** Whose sign-in it was. The place in the mailbox of somebody else says nothing of this one. */
   binding: number;
   /** Short names of the mails that were looked at lately, and when. */
@@ -105,7 +107,7 @@ export class MailSource implements TriggerSource<ByMessage> {
       // The first look tells of nothing: what is there is no news (rule 10).
       if (known?.binding !== binding) {
         const position = await this.#p.mail.at(a, (b, c) => b.position(c), { binding });
-        return { firings: [], state: stateOf({ position, at, binding, seen: [] }) };
+        return { firings: [], state: stateOf({ position, at, began: at, binding, seen: [] }) };
       }
       return await this.#look(w, a, known, at);
     } catch (e) {
@@ -143,7 +145,7 @@ export class MailSource implements TriggerSource<ByMessage> {
     if (fresh.length > ids.length) return { firings, state: stateOf({ ...known, seen: all }), more: true };
     if (news.gap !== null) noteGap(this.#p, a, news.gap);
     const lately = all.filter(([, when]) => when > at - SEEN_MS);
-    return { firings, state: stateOf({ position: news.position, at, binding, seen: lately }) };
+    return { firings, state: stateOf({ ...known, position: news.position, at, seen: lately }) };
   }
 
   #newsOf(a: Account, known: State, now: number): Promise<News> {
@@ -212,7 +214,7 @@ async function newsOf(b: MailBackend, c: Credentials, known: State, now: number)
   if (!changes.lost) return { ids: changes.ids, position: changes.position, isAnew: false, gap: null };
   // The new position first: what comes while the list is read is in both, and is dropped as known the second time.
   const position = await b.position(c);
-  const wanted = known.at - SLACK_MS;
+  const wanted = Math.max(known.at - SLACK_MS, known.began);
   const since = Math.max(wanted, now - MOST_BACK_MS);
   const { ids, all } = await b.inboxSince(c, since, MOST_FOUND);
   const gap = wanted < since ? { from: known.at, to: since } : all ? null : { from: known.at, to: now };
