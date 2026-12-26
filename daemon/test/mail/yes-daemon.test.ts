@@ -50,7 +50,11 @@ test('mail.approval_binding: what is not exactly what the owner said yes to does
       `UPDATE approvals SET body = replace(body, '"once"', '"task"') WHERE action_id = ?`,
     ),
     'a yes that was used': run('UPDATE approvals SET consumed_at = 1 WHERE action_id = ?'),
-    'a card with other words': run('UPDATE drafts SET text_blob = ? WHERE action_id = ?', sha256),
+    'a card with other words': run(
+      `UPDATE cards SET body = json_set(body, '$.text', ?)
+       WHERE id = (SELECT card_id FROM drafts WHERE action_id = ?)`,
+      other,
+    ),
   };
   const s = await x.draft();
   for (const [what, change] of Object.entries(changes)) {
@@ -112,7 +116,7 @@ test('mail.paused_between: a pause of the account after the yes holds the mail, 
   assert.equal(mails.taken.length, 1);
 });
 
-test('mail.other_account: somebody else signs in after the yes, and the mail goes from neither of the two', async (t) => {
+test('mail.other_account: somebody else signs in after the yes, and nothing goes for them without a yes of its own', async (t) => {
   const draft = { op: 'draft', channel: 'mail', brief: 'the key is at the front desk', subject: 'The key' };
   const x = await mailDaemon(t, (seen) => {
     if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: WROTE, missing: [] }));
@@ -124,20 +128,19 @@ test('mail.other_account: somebody else signs in after the yes, and the mail goe
   for (const name of ['connections', 'mail', 'outbound'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   const [imap, smtp] = [await startImap(t, x.web), await startSmtp(t, x.web)];
-  const [first, second] = ['sam@acorn.example', 'alex@acorn.example'];
+  const [first, second, third] = ['sam@acorn.example', 'alex@acorn.example', 'kim@acorn.example'];
   const PASSWORD = 'the word for the mail';
-  for (const address of [first, second]) {
+  for (const address of [first, second, third]) {
     const box = new MailBox({ ...sam, id: address, email: address });
     imap.users.set(address, { password: PASSWORD, box });
     smtp.users.set(address, PASSWORD);
   }
   const phone = app(d.phone);
   const { id } = await phone.add('imap_mail', 'personal');
-  const signIn = async (address: string): Promise<void> => {
+  const signIn = async (address: string): Promise<JsonObject> => {
     for (const [entry, value] of Object.entries({ address, password: PASSWORD, server: 'imap.mail.me.com' }))
       await phone.enter(id, entry, value);
-    const said = await phone.check(id);
-    assert.equal(said['status'], 'connected', JSON.stringify(said));
+    return phone.check(id);
   };
   const card = (): DraftCard => {
     const [row] = d.rows("SELECT body FROM cards WHERE kind = 'draft' ORDER BY id DESC LIMIT 1");
@@ -145,10 +148,12 @@ test('mail.other_account: somebody else signs in after the yes, and the mail goe
     return JSON.parse(String(row['body'])) as DraftCard;
   };
 
-  await signIn(first);
+  assert.equal((await signIn(first))['status'], 'connected');
   assert.equal(await d.ask(await d.thread(), 'Tell Dana where the key is.'), 'succeeded');
   const { actionId } = await tapSend(d, card());
-  await signIn(second);
+  // Nobody had said whose the account is, so it cannot be told whether this is somebody else.
+  d.store.tx((tx) => tx.prepare('UPDATE accounts SET identity_key = NULL WHERE id = ?').run([id]));
+  assert.equal((await signIn(second))['status'], 'connected');
   // It is over with the sign-in itself, before its time comes.
   assert.deepEqual(d.rows('SELECT state FROM actions WHERE id = ?', actionId), [{ state: 'superseded' }]);
   await d.waited(UNDO_MS + 500);
@@ -159,8 +164,20 @@ test('mail.other_account: somebody else signs in after the yes, and the mail goe
   await tapSend(d, card());
   await d.waited(UNDO_MS + 500);
   await until('it has gone', () => card().state === 'sent');
-  assert.deepEqual(
-    smtp.taken.map((m) => [m.from, m.to]),
-    [[second, [DANA]]],
-  );
+  const taken = (): unknown[] => smtp.taken.map((m) => [m.from, m.to]);
+  assert.deepEqual(taken(), [[second, [DANA]]]);
+
+  // From one whose it is known, a third person gets a connection of their own, and the yes stays with the second.
+  assert.equal(await d.ask(await d.thread(), 'Tell Dana where the key is.'), 'succeeded');
+  await tapSend(d, card(), 'Kim has the key now.');
+  const asked = await signIn(third);
+  assert.deepEqual([asked['status'], asked['why']], ['pending_identity', 'other_account']);
+  const { choiceId = '' } = asked;
+  assert.equal((await phone.finish(id, { choiceId, choice: 'move' })).status, 'connected');
+  await d.waited(UNDO_MS + 500);
+  await until('the other has gone', () => card().state === 'sent');
+  assert.deepEqual(taken(), [
+    [second, [DANA]],
+    [second, [DANA]],
+  ]);
 });

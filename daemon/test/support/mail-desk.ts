@@ -28,7 +28,7 @@ export interface Desk extends MailDaemon {
 }
 /** The owner has a mail of Dana, with Kim among its readers, and a bot that drafts the answer. */
 export async function desk(t: TestContext, p: MailProvider): Promise<Desk> {
-  let [account, suite] = ['', ''];
+  let account = '';
   const answers = (seen: Seen): Turn => {
     if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: WROTE, missing: [] }));
     if (seen.blocks.at(-1)?.type === 'tool_result') return says('It is on the card.');
@@ -42,7 +42,8 @@ export async function desk(t: TestContext, p: MailProvider): Promise<Desk> {
   const x = await mailDaemon(t, answers, { spaces: ['personal', 'work'] });
   const { d, mails } = x;
   assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
-  ({ mail: account, suite } = await x.connect(p, samAtWork, 'work'));
+  const { mail, suite } = await x.connect(p, samAtWork, 'work');
+  account = mail;
   mails.box(samAtWork).put({
     ...{ id: 'm-1', thread: 't-1', at: Date.now() - HOUR, subject: 'The key', text: 'Where is the key?' },
     ...{ cc: [`Kim <${KIM}>`], headers: proofLines(p, 'firm.example') },
