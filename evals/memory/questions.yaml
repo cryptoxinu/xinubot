@@ -92,6 +92,28 @@ paraphrase:
   - { of: p23, ask: What does the man for the garden cost? }
   - { of: p24, ask: Where did I get the telescope? }
   - { of: p25, ask: Which novels would be a good present for me? }
+# Written before recall among many rows was repaired, measured once before and once after. No limit is chosen by them.
+fresh:
+  - { of: w01, ask: Who handles the legal side of Lantern? }
+  - { of: w02, ask: Who buys things in at Beta Works? }
+  - { of: w03, ask: Where should I leave a message for Nadia? }
+  - { of: w07, ask: How much money is there for our days away with the team?, apart: true }
+  - { of: w10, ask: Until when are we tied to Fennel? }
+  - { of: w12, ask: Do people in the Netherlands still get a homepage of their own?, apart: true }
+  - { of: w15, ask: How long does Beta take to settle a bill? }
+  - { of: w16, ask: What is the penalty for walking away from Lantern? }
+  - { of: w18, ask: Who keeps track of our income and expenses?, apart: true }
+  - { of: w23, ask: May an estimate for a customer be in American money?, apart: true }
+  - { of: p01, ask: Whom do I ring when Biscuit is limping? }
+  - { of: p06, ask: At which spot in the marina do I find our boat? }
+  - { of: p07, ask: In which month does somebody look over the furnace?, apart: true }
+  - { of: p10, ask: Which paint do I need to touch up the kitchen? }
+  - { of: p12, ask: Do I take the window or the corridor side when I fly?, apart: true }
+  - { of: p13, ask: "What must stay off Wren's pizza?" }
+  - { of: p17, ask: When do we celebrate being husband and wife?, apart: true }
+  - { of: p20, ask: Who minds the kids in the middle of the week?, apart: true }
+  - { of: p23, ask: What do we owe the gardener for three hours? }
+  - { of: p24, ask: Whom do I thank for the telescope? }
 # Told to one bot, asked of another one of the same space.
 continuity:
   - { of: w01, bot: primary }
