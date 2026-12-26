@@ -22,6 +22,8 @@ export class FakeNetwork implements NetworkParts {
   readonly opened: string[] = [];
   readonly asked: string[] = [];
   near: OwnNetwork[] = [];
+  /** By which addresses the internet sees the home. */
+  home?: () => Promise<string[]>;
   /** Told of each connection that begins, with 1, and that ends, with -1. */
   onOpen: (change: 1 | -1) => void = () => undefined;
 

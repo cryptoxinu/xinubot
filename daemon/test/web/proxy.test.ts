@@ -6,8 +6,9 @@ import { type AddressInfo, type Socket, connect } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
+import { gatewayIn, outerAddressIn, ownAddressesIn } from '../../src/web/egress/home-address.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
-import { type EgressCredential, Proxy } from '../../src/web/egress/proxy.ts';
+import { type EgressCredential, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
 import { until } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
@@ -160,6 +161,75 @@ test('proxy.allowed_hosts', async (t) => {
   for (const to of ['site.example', 'site.example:99999999', ':443', 'https://site.example/'])
     assert.equal(await status(chrome, to), 400, to);
   await assert.rejects(x.proxy.issue({ client: 'child', allowedHosts: ['a/b'] }), codeIs('invalid_argument'));
+});
+
+test('proxy.primed: the reserved name is answered here, to Chrome alone and only with the credential', async (t) => {
+  const x = lab(t);
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  const child = await x.proxy.issue({ client: 'child', allowedHosts: [PRIME_HOST] });
+  const get = (login: string | null) =>
+    said(
+      t,
+      chrome.port,
+      `GET http://${PRIME_HOST}/ HTTP/1.1\r\nHost: x\r\n${login === null ? '' : `Proxy-Authorization: ${login}\r\n`}\r\n`,
+    );
+  assert.equal((await get(null)).status, 407);
+  assert.equal((await get(basic(chrome.username, 'wrong'))).status, 407);
+  assert.equal((await get(loginOf(chrome))).status, 200);
+  assert.notEqual((await get(loginOf(child))).status, 200);
+  assert.deepEqual([x.net.asked, x.net.opened], [[PRIME_HOST], []], 'nothing was reached for it');
+});
+
+test('proxy.refused_hosts: Chrome does not get them, and the log names each once', async (t) => {
+  const x = lab(t);
+  const site = await listener(t);
+  for (const name of ['ads.example', 'site.example']) x.net.names.set(name, [PUBLIC.a]);
+  x.net.places.set(PUBLIC.a, site.port);
+  let on = true;
+  const refuses = (host: string): boolean => on && host === 'ads.example';
+  const chrome = await x.proxy.issue({ client: 'chrome', refuses });
+  for (let i = 0; i < 3; i++) assert.equal((await tunnel(t, chrome, 'ADS.example:443')).status, 403);
+  assert.equal(x.text().match(/advertising/g)?.length, 1);
+  assert.equal((await tunnel(t, chrome, 'site.example:443')).status, 200);
+  on = false;
+  assert.equal((await tunnel(t, chrome, 'ads.example:443')).status, 200);
+  await assert.rejects(x.proxy.issue({ client: 'child', refuses }), codeIs('invalid_argument'));
+});
+
+test('proxy.home_address: no page reaches the address of the home itself', async (t) => {
+  const x = lab(t);
+  const site = await listener(t);
+  x.net.places.set(PUBLIC.a, site.port).set(PUBLIC.b, site.port);
+  x.net.names.set('home.example', [PUBLIC.b]);
+  let known = [PUBLIC.b];
+  let asked = 0;
+  x.net.home = () => {
+    asked += 1;
+    return Promise.resolve(known);
+  };
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  const status = async (to: string): Promise<number> => (await tunnel(t, chrome, to)).status;
+  assert.equal(await status(`${PUBLIC.b}:443`), 403);
+  assert.equal(await status('home.example:80'), 403);
+  assert.equal(await status(`${PUBLIC.a}:443`), 200);
+  assert.equal(asked, 1);
+  // Later nobody answers. The last one known stays refused.
+  known = [];
+  await x.clock.advance(11 * 60_000);
+  assert.equal(await status(`${PUBLIC.b}:443`), 403);
+  assert.equal(asked, 2);
+  assert.equal(
+    gatewayIn('   route to: default\n    gateway: 192.168.7.1\n  interface: en0\n'),
+    '192.168.7.1',
+  );
+  assert.equal(gatewayIn('gateway: link#4'), null);
+  assert.equal(outerAddressIn(Uint8Array.of(0, 128, 0, 0, 0, 0, 0, 9, 45, 20, 0, 2)), PUBLIC.b);
+  assert.equal(outerAddressIn(Uint8Array.of(0, 128, 0, 3, 0, 0, 0, 9, 45, 20, 0, 2)), null);
+  assert.deepEqual(ownAddressesIn('{"Self":{"Addrs":["45.20.0.2:41641","[2a00::1]:41641","x"]}}'), [
+    PUBLIC.b,
+    '2a00::1',
+  ]);
+  assert.deepEqual(ownAddressesIn('no json'), []);
 });
 
 test('proxy.plain_http', async (t) => {
