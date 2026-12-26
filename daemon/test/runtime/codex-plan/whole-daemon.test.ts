@@ -9,7 +9,6 @@ import { codexPlanModule } from '../../../src/runtime/codex-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { signed } from '../../support/engine-start.ts';
 import { FakeCodex, type FakeCodexOptions, limitsAt } from '../../support/fake-codex.ts';
-import type { Tool } from '../../../src/tools/types.ts';
 import { PlanProbe, type Step, answers } from '../../support/plan-daemon.ts';
 import { fakeTool, words } from '../../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
@@ -30,12 +29,12 @@ interface Lab extends WholeDaemon {
 async function lab(
   t: TestContext,
   o: FakeCodexOptions = {},
-  says: { trains?: string; plan?: boolean; tools?: Tool[]; claude?: Step[] } = {},
+  says: { trains?: string; plan?: boolean; claude?: Step[] } = {},
 ): Promise<Lab> {
   const codex = new FakeCodex({ models: [{ id: 'main', window: 200_000 }], ...o });
   const desk = fakeTool('desk', { read: { does: () => words('the lamp is blue') } });
   const d = await wholeDaemon(t, [NEXT, NEXT, NEXT], {
-    ...{ tools: [desk, ...(says.tools ?? [])], signIns: [SECOND] },
+    ...{ tools: [desk], signIns: [SECOND] },
     swap: (m, root) => {
       if (m.name === 'claude-plan' && says.claude !== undefined)
         return claudePlanModule({
@@ -54,6 +53,9 @@ async function lab(
   const account = String(row?.['id']);
   const models = [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
   const billing = { plan: says.plan !== false, overage: false, account };
+  // The entry that was signed first names the model that answers first, so signing it anew keeps its place.
+  const [entry] = d.rows("SELECT created_at FROM policy_items WHERE key = 'personal/fake'");
+  const at = Number(entry?.['created_at']) - 1;
   d.store.tx((tx) => {
     tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
       JSON.stringify({ provider: { slug: 'fake', kind: 'plan_login', runtime: 'codex', models } }),
@@ -63,7 +65,7 @@ async function lab(
       ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: says.trains ?? 'no' },
       ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [account]: true }, billing },
     };
-    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at: d.host.clock.now(), version: 2 });
+    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at, version: 2 });
   });
   return { ...d, codex, account, desk };
 }
@@ -164,28 +166,13 @@ test('codex.whole: at the limit of one plan the owner’s next plan answers in t
   assert.equal(d.script.seen.length, 0, 'no key was used');
 });
 
-test('codex.whole: until the owner says that nothing trains, a private result stays here', async (t) => {
-  const vault = fakeTool('vault', {
-    peek: { labels: { readsPrivate: true, returnsUntrusted: false }, does: () => words(SECRET) },
-  });
-  let answer = '';
-  const d = await lab(
-    t,
-    {
-      plays: [
-        async (x) => {
-          answer = JSON.stringify(await x.call('vault', { operation: 'peek', args: {} }));
-          x.say('Done.');
-        },
-      ],
-    },
-    { trains: 'unknown', tools: [vault] },
-  );
+test('codex.whole: until the owner says that nothing trains, the plan hears nothing of a conversation', async (t) => {
+  const d = await lab(t, {}, { trains: 'unknown' });
   await signIn(d);
-  const { said } = await send(d, 'Look into the vault.');
-  assert.equal(vault.ran.length, 1);
-  assert.notEqual(answer, '');
-  assert.ok(!answer.includes(SECRET) && !JSON.stringify(d.codex.told).includes(SECRET), said);
+  const { run, said } = await send(d, SECRET);
+  assert.match(said, /From your next model/);
+  assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'], 'native');
+  assert.ok(!JSON.stringify(d.codex.told).includes(SECRET));
 });
 
 test('codex.whole: nothing is fetched before the owner signs in, and other bytes than the pinned never start', async (t) => {
