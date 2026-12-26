@@ -28,5 +28,14 @@
       { "adds": 3000, "writes": 200 },
       { "adds": 3000, "writes": 200 }
     ]
+  },
+  "searches": {
+    "about": "Two searches for a document, each at the end of a session of three turns (`cost.day_plus.search`): the sentence of the owner, what `tool_search` brings, and the answer of `find_file`. `daemon.find.reached` and `find.card.size` hold the real answers under these sizes.",
+    "sessions": ["12:00", "17:30"],
+    "requests": [
+      { "adds": 100, "writes": 40 },
+      { "adds": 1000, "writes": 120 },
+      { "adds": 900, "writes": 120 }
+    ]
   }
 }

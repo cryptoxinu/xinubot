@@ -833,10 +833,10 @@ searching and converting a picture are code and cost nothing here.
 |---|---|---|---|---|---|
 | One errand of 40 fields on three pages | `main` | One session. One request plans every line at once: 9,000 new tokens (the map as typed fields, the topics of the answers), 1,200 out. Two more of 2,500 new and 300 out | 0.10 | 0.25. The sheet's own limit of 0.50 is where an errand stops | L46a |
 | Two edits of a workbook | `main` | Each 2 requests of 3,000 new and 200 out | 0.04 | 0.05 an edit | L45b |
-| Two searches for a document | `main` | Each 2 requests of 1,500 new and 150 out | 0.02 | 0.02 a search | L47a |
+| Two searches for a document | `main` | Each 3 requests: 100 new for the sentence, 1,000 for the tool that `tool_search` brings, 900 for the answer, and 280 out in all | 0.04 | 0.02 a search | L47a |
 | Three pictures, one a turn | `main` | Each 1 request: the picture, 800 new, 300 out; the note comes in the same answer | 0.05 | 0.03 a picture | L48b |
 | Twelve pictures in one Send | `main` | 3 requests of 5, 5 and 2 pictures, each picture in one of them, 600 out each; the third answers | 0.08 | 0.10 | L48b |
-| **The day with all of it** | | The normal day and the five lines above | **3.31** | **3.75** | Phase 4 gate |
+| **The day with all of it** | | The normal day and the five lines above | **3.33** | **3.75** | Phase 4 gate |
 
 A picture is priced at what the provider reports; L04's fixed 5,000 tokens are what is reserved before the request.
 Until a line exists it reads `not_measured` and the others are held to their own gates.

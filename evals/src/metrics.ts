@@ -63,8 +63,8 @@ export const BUDGETS: readonly Budget[] = [
   row('cost.day_plus.edit', 'dollars', atMost(0.05), 'ci', 3),
   // The same edit in a session so long that it is compacted first.
   row('cost.day_plus.edit_long', 'dollars', null, 'ci', 3),
+  row('cost.day_plus.search', 'dollars', atMost(0.02), 'ci', 4),
   owed(row('cost.day_plus.errand', 'dollars', atMost(0.25), 'ci', 4), 'L46a'),
-  owed(row('cost.day_plus.search', 'dollars', atMost(0.02), 'ci', 4), 'L47a'),
   owed(row('cost.day_plus.picture', 'dollars', atMost(0.03), 'ci', 4), 'L48b'),
   owed(row('cost.day_plus.twelve_pictures', 'dollars', atMost(0.1), 'ci', 4), 'L48b'),
   owed(row('cost.day_plus', 'dollars', atMost(3.75), 'ci', 4), 'the whole day and its five additions'),

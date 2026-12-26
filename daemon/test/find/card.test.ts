@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { textTokens } from '../../src/prompt/estimate.ts';
+import day from '../scripts/day-chat.json' with { type: 'json' };
 import { findStart } from '../support/find-start.ts';
 
 const names = (files: readonly { name: string }[]): string[] => files.map((f) => f.name);
@@ -47,7 +49,18 @@ test('find.card.three: three are shown, "more" shows the rest on the same card, 
   assert.deepEqual([now?.body.candidates.length, now?.body.more, now?.state], [5, 0, 'open']);
 });
 
-test('find.card.not_found: that nothing was found stands there with every place, and one that did not answer is named', async (t) => {
+test('find.card.size: eight files with their places are no larger for the model than the priced day has it', async (t) => {
+  const f = await findStart(t);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    f.place.put(`l${n}`, `Lease for the flat in Harbour Street ${n}00, by both sides.pdf`, { at: n * 1000 });
+  const { value } = await f.finds(await f.chat(), ['lease']);
+  assert.deepEqual([(value['candidates'] as unknown[]).length, value['more']], [8, 1], JSON.stringify(value));
+  const size = textTokens(JSON.stringify(value));
+  t.diagnostic(`tokens of eight files: ${size}`);
+  assert.ok(size <= (day.searches.requests[2]?.adds ?? 0), String(size));
+});
+
+test('find.card.not_found:that nothing was found stands there with every place, and one that did not answer is named', async (t) => {
   const f = await findStart(t);
   f.place.error = 'offline';
   const chat = await f.chat();

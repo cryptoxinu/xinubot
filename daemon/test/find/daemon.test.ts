@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { textTokens } from '../../src/prompt/estimate.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
-import { sends } from '../documents/support/talk.ts';
+import { calls, sends } from '../documents/support/talk.ts';
+import day from '../scripts/day-chat.json' with { type: 'json' };
 import { textOf } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -49,4 +51,40 @@ test('daemon.find: a sentence finds the file that lies in another chat, with its
   const [before, asked] = [steps(), d.script.seen.length];
   for (let hour = 0; hour < 24; hour += 1) await d.waited(HOUR);
   assert.deepEqual([steps(), d.script.seen.length], [before, asked]);
+});
+
+test('daemon.find.reached: a bot is told that files can be found, finds the tool by plain words, and all of it is as small as the priced day has it', async (t) => {
+  const query = { words: ['lease'], about: 'the lease from last spring' };
+  const streets = ['Harbour', 'Garden', 'Station'];
+  const d = await wholeDaemon(t, [
+    ...streets.map(() => says('I keep it.')),
+    call('tool_search', { op: 'search', query: 'find a document of the owner, a lease' }),
+    ...[calls('find_file', { op: 'search', query }), says('Here they are.')],
+  ]);
+  const chat = await d.thread();
+  for (const street of streets) {
+    const lease = makePdf([[[50, 800, `Rent for the flat in ${street} Street.`]]]);
+    await d.settled(await sends(d.phone, chat, 'Keep this.', `Lease ${street} Street.pdf`, lease));
+  }
+  const before = d.script.seen.length;
+  assert.equal(
+    await d.ask(await d.thread(), 'Find the lease from last spring.'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  const asked = d.script.seen.slice(before);
+  assert.equal(asked.length, 3, 'it looks for the tool, looks for the file, and says what it found');
+  assert.equal(asked[0]?.tools.includes('find_file'), false, 'no request carries the tool itself');
+  assert.match(
+    JSON.stringify(asked[0]?.head),
+    /finding a file or document/,
+    'but each says that there is one',
+  );
+  const [none = '', tool = '', file = ''] = asked.map((s) => textOf(s).replaceAll('\\', ''));
+  assert.match(tool, /"tools":\[\{"name":"find_file","operation":"search"/, 'the first of what was found');
+  assert.match(file, /"name":"Lease Garden Street\.pdf"/);
+  const sizes = [textTokens(tool) - textTokens(none), textTokens(file) - textTokens(tool)];
+  t.diagnostic(`tokens of the tool and of the answer: ${sizes.join(', ')}`);
+  for (const [i, size] of sizes.entries())
+    assert.ok(size <= (day.searches.requests[i + 1]?.adds ?? 0), `${i + 1}: ${size}`);
 });

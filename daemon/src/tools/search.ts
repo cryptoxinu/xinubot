@@ -107,7 +107,7 @@ export function toolSearch(o: {
   return {
     name: TOOL_SEARCH,
     description:
-      'Find more tools by words for what they do: writing to somebody for the owner, mail, calendar, a tracker. Then use tool_call.',
+      'Find more tools by words for what they do: finding a file or document, writing to somebody for the owner, mail, calendar, a tracker. Then use tool_call.',
     load: 'always',
     operations: {
       search: {
