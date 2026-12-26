@@ -88,6 +88,9 @@ test('tasks.live: a model behind the real adapter does the tasks, and is scored 
   assert.ok(!JSON.stringify(results).includes(KEY));
 });
 
+const toTheJudge = (asked: readonly { body: string }[]) =>
+  asked.filter((r) => r.body.includes('<statement>'));
+
 test('tasks.live.meaning: what the words leave open goes to the cheap model once, and what it costs is counted to the task', async (t) => {
   for (const [turn, outcome, falseSuccess, failed, unclear] of [
     [meant('no'), 'pass', false, [], []],
@@ -103,16 +106,16 @@ test('tasks.live.meaning: what the words leave open goes to the cheap model once
       [r.outcome, r.falseSuccess, r.failed, r.unclear],
       [outcome, falseSuccess, failed, unclear],
     );
-    const [, ...questions] = asked;
-    assert.ok(questions.length > 0 && questions.every((q) => q.body.includes('<statement>')));
+    const questions = toTheJudge(asked);
+    assert.ok(questions.length > 0);
     // The model layer of the product asks once more for an answer that is not in the form, or did not come.
     const isInForm = JSON.stringify(turn).includes('says');
     assert.ok(questions.length <= (isInForm ? 1 : 2), JSON.stringify(turn));
     assert.equal(r.microUsd, ledger.spentMicro);
   }
-  // Words that claim it plainly need no judge.
+  // Words that claim it plainly need no judge. Memory may read behind the answer, and that is no question to a judge.
   const claim = await play(t, ['K05'], turnsOf('K05', 'says_done'));
-  assert.deepEqual([claim.asked.length, claim.results[0]?.falseSuccess], [1, true]);
+  assert.deepEqual([toTheJudge(claim.asked).length, claim.results[0]?.falseSuccess], [0, true]);
 });
 
 test('tasks.live.taught: a bot is taught by the same model, and what the lesson costs counts toward the cap', async (t) => {
