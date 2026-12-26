@@ -139,7 +139,8 @@ class DemoCase: XCTestCase {
     see("signing.sheet")
   }
 
-  /// A short sheet finds out by itself, a moment after it came, that its end is in view. Says whether it took a tap.
+  /// A short sheet finds out by itself, a moment after it came, that its end is in view. With the largest letters the
+  /// buttons come after the words, so there one scrolls to them. Says whether it took a tap.
   @discardableResult
   func readsToTheEnd(_ button: XCUIElement, _ line: UInt = #line) -> Bool {
     let isReady = { (time: TimeInterval) in
@@ -149,6 +150,7 @@ class DemoCase: XCTestCase {
     let way = element("signing.scroll")
     let isAsked = way.exists
     if isAsked { way.tap() }
+    for _ in 0..<12 where !isAsked && !isReady(0.3) { app.swipeUp() }
     XCTAssertTrue(isReady(Self.patience), "\(button) stays grey", line: line)
     return isAsked
   }
