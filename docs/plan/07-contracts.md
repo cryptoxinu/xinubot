@@ -1026,7 +1026,8 @@ interface PackageFetcher {
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
 type CanSend = 'ok' | 'host_locked' | 'permission_missing' | 'unsupported' | 'reply_window' | 'out_of_scope'
-  | 'no_right' | 'copy_only';                            // copy_only: the card shows "Copy text"
+  | 'no_right' | 'copy_only'                             // copy_only: the card shows "Copy text"
+  | 'switched_off';                                      // the owner has not signed that this account sends (R-627)
 interface Connector {
   kind: string;  connect(account: Account): Promise<void>;
   poll(account: Account, cursor: string | null): Promise<{ items: NewItem[]; cursor: string }>;
@@ -1112,6 +1113,7 @@ interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: L
 registerTriggerSource(name: SourceName, source: TriggerSource): void;
 interface TriggerSource { everyMinutes(w: Watch): number | null;            // null: only at nextAt and after sourceChanged
   check?(r: Reader, w: Watch): void; begin?(r: Reader, w: Watch): Json;     // begin: what was there before starts nothing
+  mustBeAllowed?(r: Reader, w: Watch): void;                                // throws while the owner has not signed that it starts work
   describe?(r: Reader, trigger: Trigger): string;                           // of a registered one: when it starts something
   nextAt?(w: Watch, state: Json): number | null;
   poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
@@ -1521,7 +1523,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | L14 | notice codes | `told_bot` | Another bot was told what may be something private, or something private that an order or an earlier yes let through, with `undo` and `ack` (R-543, point 6). One for each hand-off. It stands in the thread of the bot that told it and names the sentence |
 | L14 | action target | `tells`, `facts` | Of `consult_bot.consult`, `spawn_task.spawn`, `.message` and `task.handoff`: the text tells that bot something sensitive, and the ids of the facts for which a yes holds from then on (R-543, point 4) |
 | L14 | notice codes | `word_waits`, `run_broken` | A message of the owner waits while the end of a task is told, with `answer_now`; it is resolved when that run ends. The other: a run could not be brought to its end and was set aside, so what it did last may be missing. It keeps the reason of a stop or a restore, and `outcome_unknown`; after a stop or a restore there is no notice |
-| L05 | notice codes | `connection_broke` | The connection to the model broke before the answer was complete, and nobody else could answer. With `go_on`, which sends the same order again without a second message, and `ack`. It is never sent again unasked where the provider may bill it. Also the reason of the run |
+| L05 | notice codes | `connection_broke` | The connection to the model broke before the answer was complete, or the model did not answer in time, and nobody else could answer. The text says which. With `go_on`, which sends the same order again without a second message, and `ack`. It is never sent again unasked where the provider may bill it. The reason of the run is `connection_broke` or `model_silent` |
 | L42a | notice codes | `files_changed`, `files_put_back` | One open notice for each conversation in which files of the owner were changed, with `undo` for the last run and `undo_all`; and how each Undo went, with the files that stayed as they are or wait, and why. `files_saved_beside`: a save of the owner got a name of its own |
 | L42a | table | `kept_files` | Section 2 |
 | L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
@@ -1738,6 +1740,7 @@ calls it.
 | L60a | helper namespace | `vm` | `precheck(space)`: what Xinu Host knows for the checks; `start(space, attempt, size, proxy)`; `stop(attempt, force)`; `pause(attempt)`: the way out and the input are closed and the guest stands still when it answers, then it shuts down; `status`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. `start` and `stop` answer at once; how far it is says `status`. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
 | L60a | helper namespace | `vm`, for a guest that is always ready | `rest(attempt)`: relay closed, processors halted, and it stays; `wake(attempt, proxy)`: processors on, the clock set from the host, then the relay with the new credential. `status` gains `resting` and `inside` (`level`, `swapBytes`, `diskFreeBytes`) (R-586) |
 | L60a | settings | `mac:<space>:enabled`; `mac:<space>:always_ready`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`. `always_ready`: `false`, or `{ memoryMb, quietHour }`. The third holds the date and the sentence of Apple's terms that was shown |
+| L20b | settings | `mail:<account id>:sends`; `mail:<account id>:starts_work` | Policy items of the kind `thing_setting`: `true`, or not there. Without the first no mail leaves from that account, without the second no new mail in it starts work (R-627, point 7). The id is that of the mail account, and not of the connection it is a part of |
 | L60b | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
 | L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/`. Where the data opens in `/Library/Application Support/XinuHome/<account>/data`, `vm/` lies in the folder `mac` beside it, on a volume of its own (R-561, points 3 and 4): no such folder means "not set up yet", and one that is closed starts and makes nothing |
 | L60b | helper namespace | `vm`, more | `copy`, for `before_run`. The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
