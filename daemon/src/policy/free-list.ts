@@ -22,9 +22,11 @@ const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
 /** The change can be taken back, and the tool counts how many go unasked (R-608). */
 const comesBack = (a: ProposedAction): boolean => a.keepsEarlier === true && namesNobody(a);
+/** A file at a service, by an account that the owner has let edit. The tool names it only then. */
+const isOnline = ({ target }: ProposedAction): boolean => target['online'] === true;
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
-const keepsInFolder = (a: ProposedAction): boolean =>
-  a.keepsEarlier === true && a.plain === true && a.subject?.kind === 'folder';
+const keepsInFolder = (a: ProposedAction): boolean => keepsPlain(a) && a.subject?.kind === 'folder';
+const keepsPlain = (a: ProposedAction): boolean => a.keepsEarlier === true && a.plain === true;
 
 /**
  * What needs no approval on day one (R-155), of the effects that go to a store: adding to the owner's own, where it can be
@@ -42,9 +44,14 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['notes.append', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
-  ...['sheet.edit', 'sheet.create', 'sheet.undo', 'doc.edit', 'doc.create', 'doc.pdf'].map(
-    (operation): [string, Item] => [operation, { item: 'file', holds: keepsInFolder }],
-  ),
+  ...['sheet.create', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [
+    operation,
+    { item: 'file', holds: keepsInFolder },
+  ]),
+  ...['sheet.edit', 'sheet.undo', 'doc.edit'].map((operation): [string, Item] => [
+    operation,
+    { item: 'file', holds: (a) => (isOnline(a) ? keepsPlain(a) : keepsInFolder(a)) },
+  ]),
 ]);
 
 /**
