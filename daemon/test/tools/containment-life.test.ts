@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -20,6 +20,8 @@ import { KeeperLink } from '../../src/tools/shell/keeper-link.ts';
 import { endLeftovers } from '../../src/tools/shell/runner.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
+/** The Python of Apple's tools, which a job has as well. */
+const PY = '/Library/Developer/CommandLineTools/usr/bin/python3';
 const pidsIn = (path: string): number[] =>
   existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(Number) : [];
 const alive = (pid: number): boolean => {
@@ -40,6 +42,7 @@ test('containment.stopped_supervisor', ON_MAC, async (t) => {
   const ended = lab.run('python3 halt.py; sleep 40', { limits: { timeoutMs: 1500 } }).then((r) => r.status);
   const r = await Promise.race([ended, wait(15_000, 'never came back')]);
   assert.equal(r, 'timed_out');
+  assert.equal(pidsIn(join(lab.files, 'pids')).length, 1, 'it did try to halt it');
 });
 
 const ESCAPE = `
@@ -157,13 +160,23 @@ test('containment.jobs_side_by_side', ON_MAC, async (t) => {
 test('containment.memory_left_behind', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const py = (what: string): string => `import ctypes\nc = ctypes.CDLL(None)\n${what}\n`;
-  writeFileSync(join(lab.files, 'm.py'), py('print(c.shmget(0, 4096, 0o1600))'));
-  const id = Number((await lab.run('python3 m.py')).text);
-  if (id < 0) return;
-  const gone = spawnSync('/usr/bin/python3', ['-c', py(`print(c.shmctl(${id}, 0, None))`)], {
-    encoding: 'utf8',
-  });
-  assert.notEqual(gone.stdout.trim(), '0', 'shared memory of the job was still there after its end');
+  const outside = (what: string): string => execFileSync(PY, ['-c', py(what)], { encoding: 'utf8' });
+  const make = 'c.shmget(0, 4096, 0o1600)';
+  const remove = (id: string): string => `c.shmctl(${id}, 0, None)`;
+  // Outside the sandbox the same call makes some, and it can be taken away once.
+  assert.equal(outside(`i = ${make}\nprint(i >= 0, ${remove('i')}, ${remove('i')})`), 'True 0 -1\n');
+  writeFileSync(join(lab.files, 'm.py'), py(`print(${make})`));
+  const r = await lab.run('python3 m.py');
+  assert.deepEqual([r.status, r.exitCode], ['exited', 0], r.text);
+  assert.match(r.text, /^(?:-1|\d+)\n$/, 'the job has asked for some');
+  // It got none, or what it got went with it.
+  const id = r.text.trim();
+  if (id !== '-1')
+    assert.equal(
+      outside(`print(${remove(id)})`),
+      '-1\n',
+      'shared memory of the job was still there after its end',
+    );
 });
 
 const BAD_KEEPER = join(import.meta.dirname, '../support/bad-keeper.ts');
@@ -176,7 +189,9 @@ test('containment.silent_keeper', ON_MAC, async (t) => {
   writeFileSync(join(beside, 'bad'), 'end once');
   const r = await lab.run('sleep 20 & echo $! > pids; echo done');
   assert.deepEqual([r.status, r.text], ['exited', 'done\n']);
-  assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
+  const pids = pidsIn(join(lab.files, 'pids'));
+  assert.equal(pids.length, 1);
+  assert.deepEqual(pids.filter(alive), []);
   assert.ok(await lab.sandbox.available());
   // Nobody can see the job, so it does not go on.
   writeFileSync(join(beside, 'bad'), 'look');
@@ -235,6 +250,7 @@ test('containment.stop_has_an_end', ON_MAC, async (t) => {
   const all = [1, 2, 3].map((n) => lab.run(`echo > ready${n}; sleep 20`).catch(() => null));
   const ready = (): boolean => [1, 2, 3].every((n) => existsSync(join(lab.files, `ready${n}`)));
   for (let n = 0; n < 200 && !ready(); n++) await wait(50);
+  assert.ok(ready(), 'all three are at work');
   await wait(500);
   const began = Date.now();
   await lab.sandbox.stop();

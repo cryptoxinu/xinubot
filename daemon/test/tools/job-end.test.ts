@@ -72,7 +72,9 @@ test('no_survivors.halt_is_refused', ON_MAC, async (t) => {
   assert.deepEqual([r.status, r.exitCode], ['exited', 0]);
   assert.deepEqual(r.text.split('\n').slice(0, 3), ['asked', 'ended', 'end']);
   assert.doesNotMatch(r.text, /STOP|TSTP|TTIN|TTOU|CONT/);
-  assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
+  const pids = pidsIn(join(lab.files, 'pids'));
+  assert.ok(pids.length > 0, 'something had left the group');
+  assert.deepEqual(pids.filter(alive), []);
 });
 
 test('no_survivors.neighbour', ON_MAC, async (t) => {
@@ -114,10 +116,12 @@ test('job.cancelled', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const stop = new AbortController();
   const run = lab.run('sleep 60 & echo $! >> pids; wait', { signal: stop.signal });
-  for (let n = 0; n < 50 && !existsSync(join(lab.files, 'pids')); n++) await wait(50);
+  const pids = (): number[] => pidsIn(join(lab.files, 'pids'));
+  for (let n = 0; n < 200 && pids().length === 0; n++) await wait(50);
+  assert.ok(pids().length === 1 && pids().every(alive), 'it is at work');
   stop.abort();
   assert.equal((await run).status, 'cancelled');
-  assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
+  assert.deepEqual(pids().filter(alive), []);
   const never = await lab.run('echo x > ran', { signal: AbortSignal.abort() }).catch(() => null);
   assert.ok(never === null && !existsSync(join(lab.files, 'ran')));
 });
@@ -170,6 +174,7 @@ test('clean_env', ON_MAC, async (t) => {
   t.after(() => delete process.env['XINU_TEST_CANARY']);
   const r = await lab.run('/usr/bin/env; echo "HOME=$HOME"');
   assert.ok(!r.text.includes('canary-of-the-daemon'));
+  assert.match(r.text, /^PATH=/m, 'the environment was shown');
   assert.ok(r.text.includes(`HOME=${lab.tmp}`));
   assert.ok(!/SSH|TOKEN|KEY=|XINU/.test(r.text));
 });

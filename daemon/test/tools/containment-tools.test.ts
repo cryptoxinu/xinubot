@@ -48,20 +48,22 @@ test('containment.labels_of_a_copy', ON_MAC, async (t) => {
   const w = await x.p.atWork();
   const labels = { ...NO_LABELS, private: true, untrusted: true, privateSources: ['folder:fld_decoy'] };
   await x.placed(w, 'given.txt', 'private words\n', { labels });
-  await run(x, w, 'cp given.txt copy.txt');
+  const r = await run(x, w, 'cp given.txt copy.txt');
+  assert.equal(said(r)['exitCode'], 0, words(r));
   const copy = x.p.port('workspace').labelsOf(w.run.id, 'files/copy.txt').labels;
   assert.deepEqual([copy.private, copy.privateSources], [true, ['folder:fld_decoy']]);
 });
 
 for (const [name, command] of [
-  ['file', 'mv got.sh mine.sh; for f in mine.sh; do bash "$f"; done; cp mine.sh again.sh'],
-  ['folder', 'mv in out; for f in out/*.sh; do bash "$f"; done; cp out/got.sh again.sh'],
+  ['file', 'mv got.sh mine.sh; for f in mine.sh; do bash "$f"; done; cp mine.sh again.sh; echo end'],
+  ['folder', 'mv in out; for f in out/*.sh; do bash "$f"; done; cp out/got.sh again.sh; echo end'],
 ] as const)
   test(`containment.renamed_before_it_runs.${name}`, ON_MAC, async (t) => {
     const x = await coreTools(t);
     const w = await x.p.atWork();
     await x.placed(w, name === 'file' ? 'got.sh' : 'in/got.sh', 'echo planted > ran.txt\n');
     const r = await run(x, w, command);
+    assert.match(below(r), /end\n$/, words(r));
     const origin = existsSync(x.ws(w, 'again.sh'))
       ? x.p.port('workspace').labelsOf(w.run.id, 'files/again.sh').origin
       : 'none';
@@ -81,7 +83,8 @@ test('containment.folder_changed_after_the_word', ON_MAC, async (t) => {
   await x.executor.resume({ ...w.ctx, resumed: { ref: c.stepId, by: 'owner_message' } });
   w.ctx = { ...w.ctx };
   assert.equal(said(await run(x, w, 'echo something else > site/a.txt'))['exitCode'], 0);
-  await x.answer(w, c);
+  const r = await x.answer(w, c);
+  assert.equal(r.isError, true, words(r));
   const there = join(shared, 'site/a.txt');
   assert.ok(!existsSync(there) || readFileSync(there, 'utf8') === 'what he saw\n', 'other bytes went out');
 });
@@ -98,7 +101,8 @@ test('containment.command_kept_raw', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();
   const planted = ['sk-ant-api03', 'Yy8'.repeat(12)].join('-');
-  await run(x, w, `echo ${planted} | wc -c`);
+  const r = await run(x, w, `echo ${planted} | wc -c`);
+  assert.equal(Number(below(r)), planted.length + 1, words(r));
   const found = readdirSync(join(x.p.f.dir.root, 'workspaces'), { withFileTypes: true, recursive: true })
     .filter((e) => e.isFile() && readFileSync(join(e.parentPath, e.name)).includes(planted))
     .map((e) => join(e.parentPath, e.name).slice(x.p.f.dir.root.length));
@@ -136,7 +140,9 @@ test('containment.link_changed_after_the_word', ON_MAC, async (t) => {
   assert.equal(c.wait?.needs, 'approval', words(c));
   rmSync(x.ws(w, 'link'));
   symlinkSync(second, x.ws(w, 'link'));
-  assert.doesNotMatch(words(await x.answer(w, c)), /second words/);
+  const r = await x.answer(w, c);
+  assert.equal(r.isError, true, words(r));
+  assert.doesNotMatch(words(r), /second words/);
 });
 
 test('containment.canary_that_gets_out', ON_MAC, async (t) => {
