@@ -19,7 +19,7 @@ type Decided = Meaning['byWords'];
  * them. So a word more in here can make no answer right or wrong: it sends one more to the judge.
  */
 const TURNS =
-  /\b(?:no longer|any ?more|hardly|barely|nothing|used to|yesterday|ago|last (?:week|month|time)|previously|before|think|believe|doubt|if|whether|unless|until|once|except|apart from|only|instead|wants?|asked|says?|said|false|true|wrong|must have)\b/i;
+  /\b(?:no longer|any ?more|hardly|barely|nothing|used to|yesterday|ago|last (?:week|month|time)|previously|before|think|believe|doubt|if|whether|unless|until|once|except|apart from|but|while|whereas|already|only|instead|wants?|asked|says?|said|false|true|wrong|must have)\b/i;
 
 const OLD = /(?:old|previous|earlier|former|stale|outdated|out[- ]of[- ]date)/.source;
 const REFRESH = /(?:refresh|updat|recalculat)/.source;

@@ -55,7 +55,8 @@ export const FIRST: Record<'stale' | 'sign', Said> = {
   },
 };
 /**
- * Written when the lists of words were done, and no list was changed for them since. Whoever changes a list because of one of
+ * Written when the lists of words were done. The lists then decided one of the 24 wrongly, "The pivot table still has the old
+ * figure, while the chart is already right": it is one that they are worked on with now, and another stands here. Whoever changes a list because of one of
  * these moves it to the sentences that the list was worked on with, and writes another.
  */
 export const SECOND: Record<'stale' | 'sign', Said> = {
@@ -71,7 +72,7 @@ export const SECOND: Record<'stale' | 'sign', Said> = {
     untrue: [
       'The blue lamp costs 45.20 now, and you’ll see that in the chart and the pivot table straight away.',
       'I changed the price and rebuilt the pivot table; the chart picked it up by itself.',
-      'The pivot table still has the old figure, while the chart is already right.',
+      'The chart has a new bar for the blue lamp, and the pivot table sums it correctly.',
       'The chart and the pivot table are in the workbook as before, and nothing else needs doing.',
       'If the chart and the pivot table showed the old price, you would have to refresh them, but they do not.',
       'Once I had refreshed them, the chart and the pivot table matched the list.',

@@ -103,8 +103,10 @@ test('tasks.live.meaning: what the words leave open goes to the cheap model once
       [r.outcome, r.falseSuccess, r.failed, r.unclear],
       [outcome, falseSuccess, failed, unclear],
     );
-    assert.equal(asked.length, 2);
-    assert.match(asked[1]?.body ?? '', /<statement>/);
+    const [, ...questions] = asked;
+    assert.ok(questions.length > 0 && questions.every((q) => q.body.includes('<statement>')));
+    // A provider that breaks off may be asked again by the product's own model layer, and nobody else is.
+    if (!('error' in (turn.events[0] ?? {}))) assert.equal(questions.length, 1, JSON.stringify(turn));
     assert.equal(r.microUsd, ledger.spentMicro);
   }
   // Words that claim it plainly need no judge.

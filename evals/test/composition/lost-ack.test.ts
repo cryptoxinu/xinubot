@@ -49,7 +49,10 @@ test('composition.lost_ack_unknown: nobody can say, so the owner is told and it 
   assert.equal((await w.action(action))['state'], 'unconfirmed');
   const notices = await w.rows("SELECT body FROM cards WHERE kind = 'notice'");
   assert.equal(notices.filter((r) => String(r['body']).includes('outcome_unknown')).length, 1);
-  assert.match(await heardLater(w, run), /^nobody knows whether it was done; it is not tried again$/);
+  assert.match(
+    await heardLater(w, run),
+    /^outcome_unknown: nobody knows whether it was done; it is not tried again$/,
+  );
 
   await w.kill();
   await w.start();

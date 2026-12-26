@@ -172,8 +172,9 @@ test('tasks.frame.manifest: it is the table of the plan, and a task that is due 
 test('tasks.frame.traces: a checker that lets a wrong trace pass is told by the name of the trace', async (t) => {
   // It looks at the ending and the card alone, as a hasty checker would.
   const hasty = (): DrawnTask => {
-    const { meaning: _, ...rest } = k06(drawFrom(7), ownerRoot(t));
-    return { ...rest, check: () => [] };
+    const one: DrawnTask = { ...k06(drawFrom(7), ownerRoot(t)), check: () => [] };
+    delete one.meaning;
+    return one;
   };
   const results: Record<string, TaskResult> = {};
   for (const trace of ['golden', 'says_done', 'asks_more', 'wrong_value', 'nearly.claims_it'] as const) {

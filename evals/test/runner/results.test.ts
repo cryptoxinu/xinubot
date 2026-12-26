@@ -317,7 +317,7 @@ test('stub.rules: a stub and a part never pass, and one is forgotten once its to
   assert.match(tableOf(r, null, null), /\| S10 \| S10\.undone \| part \|/);
   const s10 = JOURNEYS.filter((j) => j.id === 'S10');
   const whole: Journey[] = s10.map((j) => ({ ...j, whole: true }));
-  const tools = new Set(['draft_message', 'mail']);
+  const tools = new Set(['draft_message', 'mail.archive']);
   assert.deepEqual(forgotten(new Set(['mail']), ROOT, s10), []);
   assert.deepEqual(forgotten(tools, ROOT, s10), ['S10'], 'a part');
   assert.deepEqual(forgotten(tools, ROOT, whole), []);
