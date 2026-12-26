@@ -298,6 +298,9 @@ import XinuVerify
     await sheet.sign()
     #expect(await demo.daemon.settings.answers == ["personal", "work"])
     #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    // The Mac may say twice that the key is in use, and the page is put away once.
+    #expect(model.ends())
+    #expect(!model.ends())
   }
 
   /// R-541: until the owner has said on another device that this one is theirs, its key waits, and the page says so.

@@ -160,6 +160,8 @@ final class SetupUITests: DemoCase {
     start("talks")
     // Its frame is that of the button, not of the bar in which it stands alone until the bots are there.
     XCTAssertLessThan(see("roster.you").frame.width, 100)
+    see("roster.search")
+    XCTAssertLessThan(element("roster.you").frame.width, 100)
     touch("roster.you")
     comesToRest("you.models")
     picture("you")

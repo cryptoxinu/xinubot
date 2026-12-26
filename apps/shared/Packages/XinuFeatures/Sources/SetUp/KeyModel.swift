@@ -146,6 +146,13 @@ final class KeyModel {
     return staged.map { OwnerAsk.policy($0) }
   }
 
+  /// The page is done when the Mac says that a key is in use. The Mac says so at every look, and only the first may put
+  /// the page away: a second one would take the page behind it too.
+  func ends() -> Bool {
+    defer { staged = nil }
+    return staged != nil
+  }
+
   private func work(_ steps: () async throws -> Void) async {
     isBusy = true
     problem = nil

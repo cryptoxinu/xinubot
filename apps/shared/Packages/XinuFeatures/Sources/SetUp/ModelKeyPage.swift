@@ -59,7 +59,7 @@ struct ModelKeyPage: View {
       await roster.setUp.read(from: workspace)
       if !roster.setUp.isDone(.modelKey) {
         await model.goOn()
-      } else if model.staged != nil {
+      } else if model.ends() {
         dismiss()
       }
     }
