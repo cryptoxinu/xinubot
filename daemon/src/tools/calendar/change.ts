@@ -10,7 +10,6 @@ import {
   type EventDraft,
   type EventTime,
   type Found,
-  type FoundEvent,
   type Response,
   type Seen,
   configOf,
@@ -18,11 +17,18 @@ import {
   ownId,
 } from '../../connectors/calendar/index.ts';
 import { countOf, lasting, movedRule, parseRule, ruleText } from '../../connectors/calendar/recurrence.ts';
-import { checkedTime, dayAfter, isSameTime, timedAt, utcOf } from '../../connectors/calendar/time.ts';
+import {
+  checkedTime,
+  dayAfter,
+  isSameClock,
+  isSameTime,
+  timedAt,
+  utcOf,
+} from '../../connectors/calendar/time.ts';
 import { ChangedMeanwhile } from '../../connectors/shared/api-writer.ts';
 import { parseHandle } from '../../connectors/shared/handles.ts';
 import { RESET_HIDDEN, SIGN_IN_HIDDEN } from '../../connectors/shared/mask.ts';
-import type { Reader } from '../../engine/rows.ts';
+import { type Reader, actionsWhere } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { handleOf } from '../../policy/case.ts';
 import { retiredAmong, writtenLately } from '../../memory/people.ts';
@@ -32,11 +38,17 @@ import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
 import { cardText } from './card.ts';
-import { shapeAfter } from './shape.ts';
 
 /** More events than this at once go only with a signature on just that, as with files (rule 9). */
 export const MOST_AT_ONCE = 20;
 const HOUR_MS = 60 * 60_000;
+/**
+ * So long after a change went out without an answer it can still come into effect. A request is given up here after half a
+ * minute, and no service holds one for so many times as long.
+ */
+export const LATE_MS = 10 * 60_000;
+/** So long the same event made once more counts as the same try, while nobody knows what came of the first one. */
+export const SAME_TRY_MS = 24 * HOUR_MS;
 
 export type Scope = 'this' | 'all';
 /** A time as a model writes it. Without a zone it is on the clock of the owner. */
@@ -114,7 +126,6 @@ export interface Aim {
   told: Told[];
   /** Rooms and things that are booked with it. Whoever keeps them hears of it. */
   rooms: string[];
-  /** Null for an answer, which writes nothing that anybody did not see before. */
   seen: AimSeen | null;
   /** Of an event to which somebody is added: the whole of it as they get it. */
   asInvited: (EventChanges & { isOnline?: true }) | null;
@@ -126,8 +137,11 @@ export interface Aim {
   comesBack: boolean;
   /** It can, and nobody else sees or hears of that. */
   canUndo: boolean;
-  /** Of the event once this is done, see `shape.ts`. */
-  expected: string | null;
+  /**
+   * An earlier try to make this very event, of which nobody knows yet what came. The service gets the number of that one
+   * again, so that the two can never make two events of it.
+   */
+  mark?: string;
 }
 
 export const SPACE_OF_TEXT = { title: 500, location: 500, notes: 8000 } as const;
@@ -266,8 +280,6 @@ interface Look {
   found: Found;
   /** The event that is written to: this one, or the one that the series is made of. */
   aimed: CalendarEvent;
-  /** The same as the service has it. */
-  whole: FoundEvent;
   scope: Scope;
   own: string;
   ahead: number;
@@ -349,14 +361,31 @@ export class Planner {
       ...{ before: null, after, attendees, hidesPeople: false, told: this.#told(a, attendees) },
       ...{ rooms: [], seen, asInvited: null, hidden: [], ahead: timesOf(after), comesBack: true },
       canUndo: attendees.length === 0 && seen.audience === 'only_owner',
-      expected: shapeAfter(null, after),
+      ...this.#sameTry(a, place.id, after),
     };
+  }
+  #sameTry(a: Account, calendarId: string, after: EventDraft): Pick<Aim, 'mark'> {
+    const { store, clock } = this.#p;
+    const now = clock.now();
+    const open = store().readTx((r) =>
+      actionsWhere(
+        r,
+        `tool = 'calendar' AND operation = 'create' AND account = ? AND created_at > ?
+           AND (state IN ('dispatched', 'unconfirmed') OR (state = 'failed' AND dispatched_at > ?))`,
+        [a.id, now - SAME_TRY_MS, now - LATE_MS],
+      ),
+    );
+    const earlier = open.findLast((x) => {
+      const aim = x.target as unknown as Partial<Aim>;
+      return aim.calendarId === calendarId && same(aim.after, after);
+    });
+    return earlier === undefined ? {} : { mark: String(earlier.target['mark'] ?? earlier.id) };
   }
 
   async #update(args: UpdateArgs, a: Account, ctx: ToolContext): Promise<Aim> {
     const { calendar } = this.#p;
     const owners = calendar.zone();
-    const { b, found, aimed, whole, scope, own, ahead, seen } = await this.#look(args, a, ctx);
+    const { b, found, aimed, scope, own, ahead, seen } = await this.#look(args, a, ctx);
     const { event } = found;
     this.#mayTouch(found, 'change');
     if (!event.isMine && isMeeting(aimed))
@@ -382,11 +411,16 @@ export class Planner {
         field: 'scope',
       });
     const now = draftOf(aimed);
+    // Of a series the first one alone says little: in another zone all the others may lie an hour beside it.
+    const isSeries =
+      (wanted.recurrence ?? aimed.recurrence ?? '') !== '' ||
+      (scope === 'all' && ownId(aimed) === aimed.seriesId);
+    const isSameMoment = isSeries ? isSameClock : isSameTime;
     const isSame = (k: keyof EventDraft): boolean =>
       k === 'attendees' && wanted.attendees !== undefined
         ? same([...wanted.attendees].sort(), now.attendees.map(handleOf).sort())
         : (k === 'start' || k === 'end') && wanted[k] !== undefined
-          ? isSameTime(wanted[k], now[k])
+          ? isSameMoment(wanted[k], now[k])
           : same(wanted[k] ?? '', now[k] ?? '');
     const changed = (Object.keys(wanted) as (keyof EventDraft)[]).filter((k) => !isSame(k));
     if (changed.length === 0) throw new XinuError('invalid_argument', 'the event is like that already');
@@ -433,7 +467,6 @@ export class Planner {
         : [],
       ahead: Math.max(ahead, after.recurrence === undefined ? 0 : timesOf({ ...now, ...after })),
       canUndo: comesBack && isOnlyOwners(people, aimed, seen),
-      expected: shapeAfter(whole, after),
     };
   }
   /** "Move it to three" says only when it begins: it lasts as long as before. */
@@ -494,7 +527,9 @@ export class Planner {
     const people = isOfOther ? [aimed.organiser ?? ''] : before.attendees;
     const isWhole = aimed.hidden.length === 0 || b.id === 'google';
     const isSeries = found.event.seriesId !== null && scope === 'all';
-    const comesBack = isWhole && !isSeries && aimed.comesBack === true;
+    // Whoever was in it has been told that it is off, and nothing takes that back.
+    const isAlone = people.length === 0 && aimed.attendeesKnown;
+    const comesBack = isWhole && !isSeries && isAlone && aimed.comesBack === true;
     return {
       ...this.#place(a, found.calendar),
       ...{ act: 'delete', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
@@ -502,7 +537,6 @@ export class Planner {
       ...{ attendees: people.map(handleOf), hidesPeople: !aimed.attendeesKnown, ahead },
       ...{ told: this.#told(a, people), rooms: aimed.rooms, seen, asInvited: null, hidden: [], comesBack },
       canUndo: comesBack && isOnlyOwners(people, aimed, seen),
-      expected: null,
     };
   }
 
@@ -510,7 +544,7 @@ export class Planner {
     // Nobody could have asked for it, and text of an invitation is no request (rule 10).
     if (!ctx.attended)
       throw new XinuError('policy_blocked', 'an invitation is answered only while the owner is there');
-    const { found, aimed, scope } = await this.#look(args, a, ctx);
+    const { found, aimed, scope, seen } = await this.#look(args, a, ctx);
     this.#mayTouch(found, 'answer');
     if (aimed.isMine || aimed.myResponse === undefined)
       throw new XinuError('invalid_argument', 'the owner is not invited to this event');
@@ -523,8 +557,7 @@ export class Planner {
       after: null,
       ...(args.comment === undefined ? {} : { comment: args.comment }),
       ...{ attendees: people.map(handleOf), hidesPeople: people.length === 0, told: this.#told(a, people) },
-      ...{ rooms: [], seen: null, asInvited: null, hidden: [], ahead: 0 },
-      ...{ comesBack: false, canUndo: false, expected: null },
+      ...{ rooms: [], seen, asInvited: null, hidden: [], ahead: 0, comesBack: false, canUndo: false },
     };
   }
 
@@ -571,7 +604,7 @@ export class Planner {
             : found;
         const ahead = isAll ? await b.ahead(c, found.calendar, series, ctx.clock.now(), MOST_AT_ONCE + 1) : 0;
         return {
-          ...{ b, found, aimed: aimed.event, whole: aimed.whole, scope, ahead, own: await b.me(c) },
+          ...{ b, found, aimed: aimed.event, scope, ahead, own: await b.me(c) },
           seen: aimSeen(await b.audience(c, found.calendar)),
         };
       },
@@ -609,7 +642,8 @@ export function subjectsOf(target: JsonObject): Subject[] {
   const handles = (aim.told ?? []).map((x) => x.handle).sort();
   if (handles.length > 0) return [{ kind: 'recipients', account: aim.account, handles }];
   const { seen, calendarId = '', calendar = '' } = aim;
-  if (seen === undefined || seen === null) return [];
+  // Where the service does not say who sees it, nobody could tell when a permission ends, so there is none.
+  if (seen === undefined || seen === null || seen.audience === 'unknown') return [];
   return [calendarSubject(aim.account, { id: calendarId, name: calendar }, seen)];
 }
 /** A calendar as a permission for it is signed: for those who see it now. */

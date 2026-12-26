@@ -15,8 +15,9 @@ import type {
   FoundEvent,
   Listed,
   Seen,
+  Wrote,
 } from '../calendar/types.ts';
-import { ofOwner } from '../calendar/seen.ts';
+import { NOBODY_SAYS, ofOwner } from '../calendar/seen.ts';
 import { ProviderRefused } from '../shared/api-reader.ts';
 import { ChangedMeanwhile, lookAfter } from '../shared/api-writer.ts';
 import { type DavClient, decoded, isOfKind, readersOf, samePlace, textOfProp } from './client.ts';
@@ -40,7 +41,7 @@ import {
   withOneBack,
   workedOut,
 } from './events.ts';
-import { componentsIn, lineOf } from './lines.ts';
+import { componentsIn, lineOf, saysTheSame } from './lines.ts';
 import { type Said, childIn, childrenIn, hrefsIn, propfind, question, xmlText } from './xml.ts';
 
 // Calendars over CalDAV (RFC 4791), as iCloud and most servers beside the two big suites have them.
@@ -82,6 +83,23 @@ interface Got {
   url: URL;
   etag: string;
 }
+/** What was written, with the mark that the server gave it if it gave one. */
+interface Sent {
+  mark: string | null;
+  body: string;
+}
+/**
+ * Whether an entry is there as this change has left it. A server names the mark only of what it keeps to the letter; where it
+ * names none, every line of the entry is compared with what was written.
+ */
+function isLeftBy(got: Got, { mark, body }: Sent): boolean {
+  if (got.etag === '') return false;
+  if (mark !== null) return got.etag === mark;
+  const [ours] = componentsIn(body);
+  return ours !== undefined && saysTheSame(got.entry.file, ours);
+}
+const hasUid = (e: Entry, uid: string): boolean =>
+  e.master !== null && lineOf(e.master, 'UID')?.value.trim() === uid;
 interface Held {
   at: number;
   stamp: string;
@@ -130,7 +148,8 @@ export class DavCalendar implements CalendarBackend {
     const [all, usual] = [await this.#collections(c), await this.#usual(c)];
     return all.map(({ said: x, url }) => {
       const may = privilegesIn(x);
-      const isOwn = isOfOwner(x, principal, url.href);
+      const whose = ownersOf(x);
+      const isOwn = whose.every((o) => samePlace(o, principal, url.href)) && !isOfKind(x, 'shared');
       const writable =
         may === null || may.has('all') || may.has('write') || (may.has('write-content') && may.has('bind'));
       const owner = isOwn ? undefined : (organiserIn(x) ?? 'somebody else');
@@ -143,6 +162,7 @@ export class DavCalendar implements CalendarBackend {
           isDefault: usual !== null && samePlace(usual, url.href, url.href),
         },
         ...(owner === undefined ? {} : { owner, ...(writable ? {} : { person: owner }) }),
+        ...(isOwn && whose.length === 0 ? { ofNobodySaid: true as const } : {}),
         ...(stamp === '' ? {} : { stamp }),
       };
     });
@@ -191,6 +211,7 @@ export class DavCalendar implements CalendarBackend {
     const { principal } = await this.#client.home(c);
     const one = (await this.#collections(c)).find((x) => x.url.pathname === cal.id);
     if (one === undefined) throw notThere();
+    if (cal.ofNobodySaid === true) return NOBODY_SAYS;
     return cal.owner === undefined ? readersOf(one.said, principal, one.url.href) : ofOwner(cal.owner);
   }
 
@@ -311,11 +332,17 @@ export class DavCalendar implements CalendarBackend {
   }
 
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
+    return (await this.#looked(c, cal, id, zone)).event;
+  }
+  /** The event, with the whole entry that it stands in. */
+  async #looked(
+    ...[c, cal, id, zone]: [Credentials, CalendarInfo, string, string]
+  ): Promise<{ got: Got; event: FoundEvent }> {
     const { name, key } = partsIn(id);
     const got = await this.#entry(c, cal, name, zone);
     const event = key === null ? wholeOf(got.entry, got.named) : await this.#one(c, cal, got, key);
     if (event === null || event.status === 'cancelled') throw notThere();
-    return event;
+    return { got, event };
   }
   async #one(c: Credentials, cal: CalendarInfo, got: Got, key: string): Promise<FoundEvent | null> {
     try {
@@ -392,20 +419,60 @@ export class DavCalendar implements CalendarBackend {
     const url = new URL(name, await this.#place(c, cal));
     const body = newFile(d, name.replace(/\.ics$/, ''), this.#clock.now());
     try {
-      await this.#client.change(c, 'PUT', url, { body, type: TYPE, none: true });
+      const mark = await this.#client.change(c, 'PUT', url, { body, type: TYPE, none: true });
+      return await this.#wrote(c, cal, idOf(name), zone, { mark, body });
     } catch (e) {
       // It is there already, made by an earlier try with the same key.
       if (!(e instanceof ChangedMeanwhile)) throw e;
     }
-    return lookAfter('event', () => this.get(c, cal, idOf(name), zone));
+    return { event: await lookAfter('event', () => this.get(c, cal, idOf(name), zone)), isOurs: false };
+  }
+  /** The event right after a change of it, for the server has said no more than that it took it. */
+  #wrote(c: Credentials, cal: CalendarInfo, id: string, zone: string, sent: Sent): Promise<Wrote> {
+    return lookAfter('event', async () => {
+      const { got, event } = await this.#looked(c, cal, id, zone);
+      return { event, isOurs: isLeftBy(got, sent) };
+    });
   }
   async made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string) {
+    const name = nameFor(key);
     try {
-      return await this.get(c, cal, idOf(nameFor(key)), zone);
+      return await this.get(c, cal, idOf(name), zone);
     } catch (e) {
-      if (e instanceof XinuError && e.code === 'not_found') return null;
+      if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+    }
+    return this.#withUid(c, cal, name.replace(/\.ics$/, ''), zone);
+  }
+  /** Another program gives an entry a name of its own when it puts it into another calendar. Its number stays. */
+  async #withUid(
+    ...[c, cal, uid, zone]: [Credentials, CalendarInfo, string, string]
+  ): Promise<FoundEvent | null | 'unknown'> {
+    const base = await this.#place(c, cal);
+    let all: Said[];
+    try {
+      all = await this.#client.said(c, {
+        ...{ method: 'REPORT', url: base, depth: 1 },
+        body: question(
+          'c:calendar-query',
+          `<d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">${xmlText(uid)}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter>`,
+        ),
+      });
+    } catch (e) {
+      // Not every server looks for a number.
+      if (e instanceof ProviderRefused || (e instanceof XinuError && e.code === 'unsupported'))
+        return 'unknown';
       throw e;
     }
+    const me = await this.#allOfMe(c);
+    for (const said of all) {
+      if (said.status === 404 || samePlace(said.href, base.href, base.href)) continue;
+      const url = this.#entryAt(c, said.href, base);
+      const got = url === null ? null : gotOf(said, url, me, { owners: zone, days: daysOf(cal, zone) });
+      if (got === null) return 'unknown';
+      if (got === 'other' || !hasUid(got.entry, uid)) continue;
+      return wholeOf(got.entry, got.named) ?? 'unknown';
+    }
+    return null;
   }
   async update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string) {
     const { got, key } = await this.#asLooked(c, cal, at, zone, 'changes');
@@ -418,14 +485,21 @@ export class DavCalendar implements CalendarBackend {
       if (one === null || one.status === 'cancelled') throw notThere();
       body = oneChanged(got.entry, key, one, d, now);
     }
-    await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
-    return lookAfter('event', () => this.get(c, cal, at.id, zone));
+    const mark = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    return this.#wrote(c, cal, at.id, zone, { mark, body });
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string | null> {
     const { got, key } = await this.#asLooked(c, cal, at, this.#zone(), 'deletes');
     const body = key === null ? null : oneTaken(got.entry, key, this.#clock.now());
-    if (body === null) await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
-    else await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    if (body === null) {
+      await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
+      return '';
+    }
+    const mark = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    if (mark !== null) return mark;
+    // The one is taken out whatever comes of this look.
+    const left = await this.#entry(c, cal, partsIn(at.id).name, this.#zone()).catch(() => null);
+    return left !== null && isLeftBy(left, { mark, body }) ? left.etag : null;
   }
   respond(): Promise<Answered> {
     return Promise.reject(
@@ -434,15 +508,21 @@ export class DavCalendar implements CalendarBackend {
       }),
     );
   }
-  async restore(c: Credentials, cal: CalendarInfo, id: string, d: EventDraft, key: string, zone: string) {
+  async restore(
+    ...[c, cal, id, d, key, zone, left]: Parameters<CalendarBackend['restore']>
+  ): Promise<FoundEvent> {
     const parts = partsIn(id);
-    if (parts.key === null)
-      return (await this.made(c, cal, d, key, zone)) ?? this.create(c, cal, d, key, zone);
+    if (parts.key === null) {
+      const there = await this.made(c, cal, d, key, zone);
+      return there === null || there === 'unknown' ? (await this.create(c, cal, d, key, zone)).event : there;
+    }
     const got = await this.#entry(c, cal, parts.name, zone);
     if (hasOthers(got.entry, got.named.me)) noRoute('puts back');
     const now = this.#clock.now();
     const back = withOneBack(got.entry, parts.key, now);
     if (back === null) return this.get(c, cal, id, zone);
+    // It goes into the series as the deletion has left it. What somebody has made of that since is another series.
+    if (left === '' || got.etag !== left) throw new ChangedMeanwhile('event');
     // The series makes it as its rule says. What was its own is laid over it in the same writing, or a stop between two
     // writings would leave it there without that.
     const one = oneIn(back, got.named, parts.key);
@@ -516,10 +596,10 @@ function privilegesIn(x: Said): Set<string> | null {
   if (set === undefined) return null;
   return new Set(childrenIn(set, 'privilege').flatMap((p) => p.children.map((e) => e.name)));
 }
-function isOfOwner(x: Said, principal: string, base: string): boolean {
-  const owners = [...hrefsIn(x.props.get('owner')), ...hrefsIn(x.props.get('owner-principal'))];
-  return owners.every((o) => samePlace(o, principal, base)) && !isOfKind(x, 'shared');
-}
+const ownersOf = (x: Said): string[] => [
+  ...hrefsIn(x.props.get('owner')),
+  ...hrefsIn(x.props.get('owner-principal')),
+];
 function organiserIn(x: Said): string | undefined {
   const by = childIn(x.props.get('invite'), 'organizer');
   const [address] = hrefsIn(by).filter((h) => /^mailto:./i.test(h));

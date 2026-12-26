@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Book, ContactCard, ContactsBackend } from '../contacts/types.ts';
-import { type DavClient, isOfKind, textOfProp } from './client.ts';
+import { type DavClient, isOfKind, samePlace, textOfProp } from './client.ts';
 import { type Component, componentsIn, lineOf, linesOf, textIn, textsIn } from './lines.ts';
 import { type Said, propfind, question, xmlText } from './xml.ts';
 
@@ -45,11 +45,17 @@ export class DavContacts implements ContactsBackend {
     let all = true;
     for (const { url } of books) {
       const said = await this.#client.said(c, { method: 'PROPFIND', url, depth: 1, body: ENTRIES });
-      const entries = said
-        .filter((x) => !isOfKind(x, 'collection') && x.props.has('getetag'))
-        .map((x) => this.#client.at(c, x.href, url.href));
-      if (entries.length > left) all = false;
-      const read = entries.slice(0, left);
+      const inside = said.filter((x) => x.status !== 404 && !isOfKind(x, 'collection'));
+      const entries = inside.flatMap((x) => {
+        const at = this.#client.at(c, x.href, url.href);
+        return samePlace(at.href, url.href, url.href) ? [] : [{ at, isRead: x.props.has('getetag') }];
+      });
+      // One of which the server says nothing is one that nobody has read.
+      if (entries.length > left || entries.some((x) => !x.isRead)) all = false;
+      const read = entries
+        .filter((x) => x.isRead)
+        .map((x) => x.at)
+        .slice(0, left);
       left -= read.length;
       for (let n = 0; n < read.length; n += AT_ONCE) {
         const got = await this.#cards(c, url, read.slice(n, n + AT_ONCE));
@@ -88,17 +94,19 @@ export class DavContacts implements ContactsBackend {
       body: question('a:addressbook-multiget', `<d:prop><d:getetag/>${DATA}</d:prop>${hrefs}`),
     });
     const out: Book = { cards: [], all: true };
-    for (const x of said) {
-      const text = x.props.get('address-data')?.text ?? '';
-      // One that went away between the two questions.
-      if (text === '') continue;
+    // Each one that was asked for is either here, or gone since the first question as the server says itself.
+    const open = new Set(entries.map((x) => x.pathname));
+    for (const x of said)
       try {
-        out.cards.push(...cardsIn(text, this.#client.at(c, x.href, url.href).pathname));
+        const { pathname } = this.#client.at(c, x.href, url.href);
+        const text = x.props.get('address-data')?.text ?? '';
+        if (text !== '') out.cards.push(...cardsIn(text, pathname));
+        else if (x.status !== 404) continue;
+        open.delete(pathname);
       } catch {
-        // Whatever is wrong with one entry, it hides no other.
-        out.all = false;
+        // Whatever is wrong with one entry, it hides no other. It stays among those that nobody has read.
       }
-    }
+    out.all = open.size === 0;
     return out;
   }
 }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import type { CalendarConnector } from '../../connectors/calendar/index.ts';
+import { XinuError } from '../../errors.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
 import {
   type Ask,
@@ -32,7 +33,8 @@ function whyAsk({ target, store, effect }: ProposedAction): Ask[] {
   // Nothing is changed yet: the owner is asked to let bots change this account.
   if (effect === 'internal_write') return [];
   const aim = aimOf(target);
-  const isTold = (aim.attendees ?? []).length > 0 || aim.hidesPeople !== false;
+  const hidesPeople = aim.hidesPeople !== false;
+  const isTold = (aim.attendees ?? []).length > 0 || hidesPeople;
   const isOwners = aim.seen?.audience === 'only_owner' && store?.access === 'only_owner';
   return [
     ...(isTold ? [term('invitation')] : []),
@@ -41,7 +43,9 @@ function whyAsk({ target, store, effect }: ProposedAction): Ask[] {
     ...((aim.ahead ?? Infinity) > MOST_AT_ONCE ? [signature('many_events')] : []),
     ...((aim.rooms ?? []).length > 0 ? [signature('books_room')] : []),
     ...((aim.hidden ?? []).length > 0 ? [signature('hidden_text')] : []),
-    ...(!isTold && aim.comesBack !== true ? [signature('no_way_back')] : []),
+    // A permission names people, and nobody can have meant somebody whom the service does not name.
+    ...(hidesPeople ? [signature('hidden_people')] : []),
+    ...(aim.comesBack === true ? [] : [signature('no_way_back')]),
   ];
 }
 const digestOf = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -77,6 +81,7 @@ export function registerCalendarPolicy(
     const { audience, readers } = aimSeen(seen);
     return {
       ref: name,
+      place: `calendar:${a.id}/${calendarId}`,
       access: audience,
       readers,
       version: digestOf([a.binding, calendarId, audience, readers]),
@@ -84,6 +89,11 @@ export function registerCalendarPolicy(
   });
   registerCalendarSubject(async (space, { account, calendar }) => {
     const { name, seen } = await p.calendar.audience(accountOf(account, space), calendar);
+    if (seen.audience === 'unknown')
+      throw new XinuError(
+        'unsupported',
+        'the service does not say who sees this calendar, so no permission can stand for it: each change there asks',
+      );
     return calendarSubject(account, { id: calendar, name }, aimSeen(seen));
   });
 }

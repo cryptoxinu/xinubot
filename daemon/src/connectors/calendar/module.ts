@@ -85,7 +85,7 @@ export function calendarModule(o: {
         registerConnection(d);
 
       const tool = calendarTool({
-        ...{ store, calendar, undo: taking },
+        ...{ clock, store, calendar, undo: taking },
         askForMore: (id) => h.port('connections').reportFailure(id, 'more_access_needed'),
         addressesOf: (space, person) => mailOf(h.store, people, space, person),
         // An event that begins in a few minutes may have just been put in.
@@ -103,6 +103,7 @@ export function calendarModule(o: {
       const times = calendarSource({ clock, store, calendar });
       registerTriggerSource('calendar:calendar', times);
       registerTriggerSource('calendar:suite', times);
+      registerBehindKey('cal', runsBehindKey);
       onNoticeAction(
         CALENDAR_CHANGED,
         (t, card, action) => {

@@ -1,4 +1,4 @@
-import { isSameTime } from './time.ts';
+import { isSameClock, isSameTime } from './time.ts';
 import type { EventChanges, FoundEvent } from './types.ts';
 
 /** As it is compared: a service may end its lines in another way, and leaves out the empty ones around a text. */
@@ -11,10 +11,11 @@ export function isLike(e: FoundEvent, d: EventChanges): boolean {
   );
   const sorted = (all: readonly string[]): string => JSON.stringify(all.map((x) => x.toLowerCase()).sort());
   const invited = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address);
+  const isSame = (e.recurrence ?? '') === '' ? isSameTime : isSameClock;
   return (
     texts &&
-    (d.start === undefined || isSameTime(e.start, d.start)) &&
-    (d.end === undefined || isSameTime(e.end, d.end)) &&
+    (d.start === undefined || isSame(e.start, d.start)) &&
+    (d.end === undefined || isSame(e.end, d.end)) &&
     (d.attendees === undefined || sorted(invited) === sorted(d.attendees))
   );
 }

@@ -11,6 +11,7 @@ import {
 import { dayIn, freeIn, joined, localIn, zoneNamed } from '../../connectors/calendar/time.ts';
 import { handleOf } from '../../policy/case.ts';
 import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import {
   askEach,
@@ -36,6 +37,7 @@ const OTHERS_MS = 60 * 24 * 60 * 60_000;
 const MINUTES = 30;
 
 export interface CalendarToolParts {
+  clock: Pick<Clock, 'now'>;
   store: () => Store;
   calendar: CalendarConnector;
   /** The mail addresses of a person of this space. Throws `not_found` for one that is not there. */

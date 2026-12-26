@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { Registry } from '../../registry.ts';
 import type { Automation, AutomationId, Trigger } from '../automation.ts';
 import type { Firing } from '../occurrences.ts';
+import type { Tx } from '../../store/tx.ts';
 import type { StillTrue } from '../registries.ts';
 
 /**
@@ -32,11 +33,18 @@ export interface Watch<T extends Trigger = Trigger> extends AutomationId {
 }
 export interface FoundFiring extends Firing {
   /**
-   * The run of ours that brought it about, as one that changed a row or did a task. What an automation has done itself,
+   * The runs of ours that brought it about, as one that changed a row or did a task. What an automation has done itself,
    * directly or through others, does not start it (rules 37 and 40).
    */
-  byRun?: string;
+  byRun?: string | readonly string[];
+  /**
+   * Why it may not start after all, for what only the transaction of the start can say, such as a limit that several
+   * automations share. Asked when nothing else speaks against it. It writes there what it has to remember.
+   */
+  mayNot?: (t: Tx) => string | null;
 }
+/** The runs of ours behind what a key of this kind is of, so that a circle through several automations is found too. */
+export type BehindKey = (r: Reader, key: string) => string[];
 export interface Look {
   /** The key is unique for each automation: the same thing starts it once, however often it is found. */
   firings: FoundFiring[];
@@ -101,6 +109,12 @@ export const registerTriggerSource = <T extends Trigger>(name: SourceName, sourc
 export const ANY_HOOK: SourceName = 'webhook:*';
 export const findSource = (name: SourceName): TriggerSource | null =>
   sources.get(name.startsWith('webhook:') ? ANY_HOOK : name) ?? null;
+
+const behind = new Registry<string, BehindKey>('origin of a key');
+/** In `wire`. `kind`: what the keys begin with, up to the first colon. */
+export const registerBehindKey = (kind: string, find: BehindKey): void => behind.add(kind, find);
+export const findBehindKey = (key: string): BehindKey | null =>
+  behind.get(key.split(':', 1)[0] ?? '') ?? null;
 
 /** Who brings what is not here yet. */
 const LANES: Readonly<Record<string, string>> = {

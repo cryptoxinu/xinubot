@@ -4,7 +4,7 @@ import type { Engine } from './engine.ts';
 import { noteUnknown, unknownActions } from './health.ts';
 import { findSpec } from './registry.ts';
 import { isBlanked, readAction } from './rows.ts';
-import type { Action, LookedUp } from './types.ts';
+import type { Action, Applied, LookedUp } from './types.ts';
 
 /** When the engine asks by itself what became of an effect: at once, and this long after that. */
 const TRIES_MS = [0, 5000, 30_000];
@@ -49,15 +49,32 @@ export class Lookups {
       e.log.error('engine.lookup', error, { action: id });
     }
     if (found === 'unknown' || e.stopping) return this.#read(id);
+    if (typeof found === 'object' && found.state === 'not_yet') {
+      const { until } = found;
+      // One look more, once nothing can come of it any more. A pause or a stop in between looks at all of them again.
+      e.wakes.set(`late:${id}`, Math.max(until, e.clock.now() + 1), () => void this.#later(id));
+      return this.#read(id);
+    }
+    const { state, ref, keep }: Applied | { state: string; ref?: never; keep?: never } =
+      typeof found === 'object' ? found : { state: found };
     return e.store.tx((t) => {
       const now = readAction(t, id);
       // The owner was first, and what the owner said stands.
       if (now.state !== 'unconfirmed') return now;
-      const to = found === 'not_applied' ? 'failed' : 'confirmed';
-      e.states.resolve(t, id, to, 'lookup', found === 'in_part');
+      const to = state === 'not_applied' ? 'failed' : 'confirmed';
+      e.states.resolve(t, id, to, 'lookup', state === 'in_part' ? { part: true } : ref);
+      keep?.(t);
       e.effects.noteReceipt(t, id);
       return readAction(t, id);
     });
+  }
+
+  async #later(id: string): Promise<void> {
+    try {
+      if (!this.#e.barrier) await this.once(id);
+    } catch (error) {
+      this.#e.log.error('engine.lookup', error, { action: id });
+    }
   }
 
   /** Asks up to three times. Whatever is still unknown then gets one card. */

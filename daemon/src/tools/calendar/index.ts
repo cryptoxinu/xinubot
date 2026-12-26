@@ -3,24 +3,26 @@ import type { Account } from '../../connections/types.ts';
 import {
   type Answered,
   type CalendarEvent,
-  type FoundEvent,
+  type Wrote,
+  eventId,
   ownId,
 } from '../../connectors/calendar/index.ts';
 import { isLike } from '../../connectors/calendar/like.ts';
+import { isWiderThan } from '../../connectors/calendar/seen.ts';
 import { checkedTime } from '../../connectors/calendar/time.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { findRun } from '../../engine/rows.ts';
-import type { Action } from '../../engine/types.ts';
+import type { Action, Applied, LookedUp } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
+import type { Tx } from '../../store/index.ts';
 import { bindingOf, noAccount, ours, readLabels, underOf, untilSignedIn } from '../account-answers.ts';
 import { requireGoing } from '../limits.ts';
 import { argsText } from '../schema.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { type Aim, Planner, accountFor, mayWrite, seenIn } from './change.ts';
+import { type Aim, LATE_MS, Planner, SAME_TRY_MS, accountFor, mayWrite, seenIn } from './change.ts';
 import { type CalendarToolParts, type FreeBusyArgs, type ListArgs, freeBusy, list } from './read.ts';
 import type { CalendarUndo, Made } from './undo.ts';
-import { shapeOf } from './shape.ts';
 import { eventFacts, whenText } from './words.ts';
 
 export const CALENDAR_TOOL = 'calendar';
@@ -124,14 +126,14 @@ export function calendarTool(p: CalendarParts): Tool {
       return { ...ours(`${e.message}. Nothing was changed`), applied: false };
     }
     p.changed();
-    const { made } = done;
+    const { left } = done;
     return ctx.commit((t) => {
-      const left = made === null ? null : { eventId: ownId(made), version: made.version };
-      p.undo.offer(t, aim, left, {
+      const o = {
         ...{ binding: under.binding, action: key, runId: ctx.runId, threadId: ctx.threadId },
         labels: labelsOf(aim, a),
-      });
-      return doneResult(aim, a, done, ctx.clock.now());
+      };
+      const canUndo = left !== null && p.undo.offer(t, aim, left, o);
+      return doneResult(aim, a, { ...done, canUndo }, ctx.clock.now());
     });
   };
   const carryOut = async (
@@ -144,17 +146,27 @@ export function calendarTool(p: CalendarParts): Tool {
     const at = { id: aim.eventId ?? '', version: aim.version ?? '' };
     // Whoever sees the calendar now is among those whom the owner, or a permission of theirs, has allowed.
     const o = { ...under, seen: seenIn(aim.seen ?? { audience: 'only_owner', readers: [] }) };
-    if (aim.act === 'create') return { made: await calendar.create(a, aim.calendarId, wholeOf(aim), key, o) };
-    if (aim.act === 'update')
-      return { made: await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o) };
+    if (aim.act === 'create')
+      return doneOf(await calendar.create(a, aim.calendarId, wholeOf(aim), aim.mark ?? key, o));
+    if (aim.act === 'update') return doneOf(await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o));
     if (aim.act === 'respond') {
       const { calendarId, response = 'tentative', comment } = aim;
-      return { made: null, answered: await calendar.respond(a, calendarId, at, response, comment, under) };
+      const answered = await calendar.respond(a, calendarId, at, response, comment, o);
+      return { made: null, left: null, answered };
     }
-    await calendar.remove(a, aim.calendarId, at, o);
-    return { made: null };
+    const version = await calendar.remove(a, aim.calendarId, at, o);
+    return { made: null, left: version === null ? null : { eventId: at.id, version } };
   };
-  const doneResult = (aim: Aim, a: Account, { made, answered }: Done, at: number): ToolResult => {
+  const doneOf = ({ event, isOurs }: Wrote<CalendarEvent>): Done => ({
+    made: event,
+    left: isOurs ? { eventId: ownId(event), version: event.version } : null,
+  });
+  const doneResult = (
+    aim: Aim,
+    a: Account,
+    { made, answered, canUndo }: Done & { canUndo: boolean },
+    at: number,
+  ): ToolResult => {
     const zone = p.calendar.zone();
     const twice = (['start', 'end'] as const).filter((k) => {
       const t = aim.after?.[k];
@@ -170,7 +182,11 @@ export function calendarTool(p: CalendarParts): Tool {
         : {
             note: `the clocks go back then, so the ${twice.join(' and the ')} comes twice; the first is meant`,
           }),
-      ...(aim.canUndo ? { undo: 'the owner has a button for it in this chat' } : {}),
+      ...(canUndo
+        ? { undo: 'the owner has a button for it in this chat' }
+        : aim.canUndo
+          ? { undo: 'there is no button for it this time: somebody else may have changed the event since' }
+          : {}),
     };
     const receipt: Receipt = {
       // What came back is the event as the service keeps it now.
@@ -273,58 +289,82 @@ export function calendarTool(p: CalendarParts): Tool {
       // A change is judged anew, with what the account allows now.
       return { ...ours('The account can be changed now. Make the same call again.'), isError: false };
     },
+    /** The owner has read who sees the calendar, or a permission names them. With others there it is another question. */
+    async precheck(_op, action) {
+      const { account, calendarId, seen } = action.target as unknown as Aim;
+      if (seen === null) return;
+      const a = read<Account>((r) => p.calendar.row(r, account));
+      // One that cannot be read now is not written to either, and says so itself.
+      const now = await p.calendar
+        .audience(a, calendarId, { binding: action.binding })
+        .catch(() => undefined);
+      if (now !== undefined && isWiderThan(now.seen, seenIn(seen)))
+        throw new XinuError(
+          'superseded',
+          'others can see this calendar who could not when it was looked at, so nothing was changed. Make the same call again: who sees it now is read then',
+        );
+    },
     /** Only looks, and says what the calendar shows (rule 12). */
     async lookup(_op, action) {
       const aim = action.target as unknown as Aim;
       const a = read<Account>((r) => p.calendar.row(r, aim.account));
       if (bindingOf(p, a) !== action.binding) return 'unknown';
-      const { state, left } = await stateOf(aim, a, action);
-      if (left !== undefined) offerLate(aim, a, left, action);
-      return state;
+      return outcomeOf(aim, a, action);
     },
   };
 
   /**
-   * What the calendar shows of a change whose answer was lost. `left` is there only when the whole event is what the change
-   * would have made of it: then nobody else has touched it since, and the owner can still take it back.
+   * What the calendar shows of a change whose answer was lost. What it shows was perhaps written over since, so there is no
+   * Undo for it; only what is gone is gone, whoever looks.
    */
-  async function stateOf(
-    aim: Aim,
-    a: Account,
-    action: Action,
-  ): Promise<{ state: 'applied' | 'not_applied' | 'unknown'; left?: Made | null }> {
+  async function outcomeOf(aim: Aim, a: Account, action: Action): Promise<LookedUp> {
     const { calendar } = p;
-    const ours = (e: FoundEvent): { left?: Made } =>
-      aim.expected !== null && shapeOf(e) === aim.expected
-        ? { left: { eventId: e.id, version: e.version } }
-        : {};
+    const went = action.dispatchedAt ?? action.createdAt;
+    const isThere = (event: string, more: JsonObject = {}): Applied => ({
+      state: 'applied',
+      ref: { account: a.id, event, ...more },
+    });
+    // Nothing of it is there, which says something only once it cannot come any more.
+    const nothing = (): LookedUp =>
+      p.clock.now() < went + LATE_MS ? { state: 'not_yet', until: went + LATE_MS } : 'not_applied';
     if (aim.act === 'create') {
       // The clocks of the service and of this machine are not the same.
-      const since = action.createdAt - APART_MS;
-      const made = await calendar.made(a, aim.calendarId, wholeOf(aim), action.id, since);
-      if (made === null) return { state: 'not_applied' };
-      return made === 'unknown' ? { state: 'unknown' } : { state: 'applied', ...ours(made) };
+      const since = action.createdAt - APART_MS - (aim.mark === undefined ? 0 : SAME_TRY_MS);
+      const key = aim.mark ?? action.id;
+      const made = await calendar.made(a, aim.calendarId, wholeOf(aim), key, since);
+      if (made === null) return nothing();
+      return made === 'unknown' ? 'unknown' : isThere(made.id);
     }
-    const now = await calendar.now(a, aim.calendarId, aim.eventId ?? '');
-    if (now === null) return aim.act === 'delete' ? { state: 'applied', left: null } : { state: 'unknown' };
-    if (now.version === aim.version) return { state: 'not_applied' };
-    if (aim.act === 'update' && isLike(now, aim.after ?? {})) return { state: 'applied', ...ours(now) };
-    return { state: aim.act === 'respond' && now.myResponse === aim.response ? 'applied' : 'unknown' };
+    const id = aim.eventId ?? '';
+    const now = await calendar.now(a, aim.calendarId, id);
+    if (now === null) {
+      if (aim.act !== 'delete') return 'unknown';
+      // One of a series is in a file with the others at some services, and what that is by now nobody can say.
+      const keep = (t: Tx): void => {
+        if (aim.scope === null) offerLate(t, aim, a, { eventId: id, version: '' }, action);
+      };
+      return { ...isThere(id), keep };
+    }
+    if (now.version === aim.version) return nothing();
+    if (aim.act === 'update' && isLike(now, aim.after ?? {})) return isThere(eventId(aim.calendarId, id));
+    // The answer was given for the event as the owner saw it, wherever it lies by now.
+    if (aim.act === 'respond' && now.myResponse === aim.response)
+      return isThere(id, aim.before?.start === undefined ? {} : { start: { ...aim.before.start } });
+    return 'unknown';
   }
-  /** The answer was lost, or the daemon ended before it was kept: the owner still gets the button. */
-  function offerLate(aim: Aim, a: Account, made: Made | null, action: Action): void {
-    p.store().tx((t) => {
-      const threadId = findRun(t, action.runId)?.threadId;
-      p.undo.offer(t, aim, made, {
-        ...{ binding: action.binding, action: action.id, runId: action.runId, labels: labelsOf(aim, a) },
-        ...(threadId === undefined ? {} : { threadId }),
-      });
+  function offerLate(t: Tx, aim: Aim, a: Account, left: Made, action: Action): void {
+    const threadId = findRun(t, action.runId)?.threadId;
+    p.undo.offer(t, aim, left, {
+      ...{ binding: action.binding, action: action.id, runId: action.runId, labels: labelsOf(aim, a) },
+      ...(threadId === undefined ? {} : { threadId }),
     });
   }
 }
 
 interface Done {
   made: CalendarEvent | null;
+  /** Null: nobody can say which version of the event is that of this change. */
+  left: Made | null;
   answered?: Answered;
 }
 /** For which time the owner's answer was given, and whether the meeting was moved at that very moment. */

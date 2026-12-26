@@ -20,6 +20,9 @@ const FRESH_MS = 15 * 60_000;
 /** Somebody who is not there may have been saved just now, on the telephone. */
 const AGAIN_MS = 60_000;
 
+/** So many cards of one search are taken in, whatever is shown of them. */
+const MOST_TAKEN = 20;
+
 interface Held {
   binding: number;
   at: number;
@@ -27,8 +30,11 @@ interface Held {
   cards: ContactCard[];
   all: boolean;
 }
+/** What a book has for a search, by what was read of it last. */
 export interface Matches {
   cards: ContactCard[];
+  /** So many more cards match. */
+  more: number;
   /** False: the book was not read whole. */
   all: boolean;
   /** Those cards of the whole book that an address was once taken from, by their refs. */
@@ -46,6 +52,8 @@ export class ContactsConnector {
   readonly #p: ContactsParts;
   readonly #work: AccountWork;
   readonly #held = new Map<string, Held>();
+  /** The look at each book that is under way, with those that wait behind it. */
+  readonly #looks = new Map<string, Promise<void>>();
   /** By the cards of a book that is held, so that none is worked out twice. */
   readonly #refs = new WeakMap<ContactCard[], ReadonlyMap<string, ContactCard>>();
 
@@ -65,20 +73,30 @@ export class ContactsConnector {
     return this.#work.at(a, (c) => work(b, c), o);
   }
 
-  async search(a: Account, query: string, limit: number, o: Under = {}): Promise<Matches> {
-    const region = regionOf(this.#p.store().readTx(ownerZone));
-    const isIt = matcher(query, region);
-    let book = await this.#book(a, FRESH_MS, o);
-    if (!book.cards.some(isIt)) book = await this.#book(a, AGAIN_MS, o);
-    const { cards, all } = book;
+  /** Reads the book, unless it was read just now. What it has for the search is said by `matches`. */
+  async look(a: Account, query: string, o: Under = {}): Promise<void> {
+    const book = await this.#book(a, FRESH_MS, o);
+    if (!book.cards.some(matcher(query, this.#region()))) await this.#book(a, AGAIN_MS, o);
+  }
+  /**
+   * In the transaction that takes people in: by the book as it was read last, whoever read it. So a search that waited long
+   * for another account never brings back what a later one has seen corrected. `names`: whoever is called so is among them
+   * too. Null: this account is that of somebody else by now, or was let go.
+   */
+  matches(r: Reader, a: Account, query: string, names: ReadonlySet<string> = new Set()): Matches | null {
+    const held = this.#held.get(a.id);
+    const row = findRow(r, a.id);
+    if (held === undefined || row === null || !isOpen(row) || held.binding !== bindingIn(r, row)) return null;
+    const region = regionOf(ownerZone(r));
+    const { cards, all } = held;
+    const found = cards.filter(matcher(query, region));
+    // Of two who are called the same both are taken in, or the one would be taken for all there is.
+    const called = new Set([...found.slice(0, MOST_TAKEN).map(nameOf), ...names]);
+    called.delete('');
+    const taken = new Set([...found.slice(0, MOST_TAKEN), ...cards.filter((x) => called.has(nameOf(x)))]);
     return {
-      ...{
-        cards: cards
-          .filter(isIt)
-          .slice(0, limit)
-          .map((x) => this.#told(x, region)),
-        all,
-      },
+      cards: [...taken].map((x) => this.#told(x, region)),
+      ...{ more: found.filter((x) => !taken.has(x)).length, all },
       known: (refs) => {
         const byRef = this.#byRef(a, cards);
         return new Map(
@@ -90,24 +108,43 @@ export class ContactsConnector {
       },
     };
   }
+  #region(): string | null {
+    return regionOf(this.#p.store().readTx(ownerZone));
+  }
   #byRef(a: Account, cards: ContactCard[]): ReadonlyMap<string, ContactCard> {
     const known = this.#refs.get(cards) ?? new Map(cards.map((x) => [cardRef(a.id, x.id), x]));
     this.#refs.set(cards, known);
     return known;
   }
 
-  /** The book, not older than this. It is read once for all who ask at the same time in a row. */
+  /** The book, not older than this. One look follows the other, so the last one that is kept is the newest. */
   async #book(a: Account, age: number, o: Under): Promise<Held> {
+    const before = this.#looks.get(a.id) ?? Promise.resolve();
+    const look = before.then(() => this.#bookNow(a, age, o));
+    // Whatever came of one, the next one goes on.
+    const over = look.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#looks.set(a.id, over);
+    try {
+      return await look;
+    } finally {
+      if (this.#looks.get(a.id) === over) this.#looks.delete(a.id);
+    }
+  }
+  async #bookNow(a: Account, age: number, o: Under): Promise<Held> {
     const now = this.#p.clock.now();
     const binding = o.binding ?? this.#p.store().readTx((r) => bindingIn(r, a));
     const held = this.#held.get(a.id);
     const isTheirs = held !== undefined && held.binding === binding && this.#stands(a.id);
-    if (isTheirs && now - held.at < age) return held;
+    // Of one that was not read whole nothing is taken for longer than need be.
+    if (isTheirs && now - held.at < (held.all ? age : Math.min(age, AGAIN_MS))) return held;
     const next = await this.at(
       a,
       async (b, c) => {
         const stamp = await b.stamp(c);
-        if (isTheirs && stamp !== null && stamp === held.stamp) return { ...held, at: now };
+        if (isTheirs && held.all && stamp !== null && stamp === held.stamp) return { ...held, at: now };
         return { binding, at: now, stamp, ...(await b.book(c)) };
       },
       { ...o, binding },
@@ -118,7 +155,7 @@ export class ContactsConnector {
   /** A pause or a removal of the account counts for what is held of it too. */
   #stands(id: string): boolean {
     const a = this.#p.store().readTx((r: Reader) => findRow(r, id));
-    return a?.state === 'ok' && !a.paused;
+    return a !== null && isOpen(a);
   }
   /** Lets go of what is held, when an account goes or the daemon ends. */
   forget(id?: string): void {
@@ -136,6 +173,8 @@ export class ContactsConnector {
   }
 }
 
+const isOpen = (a: Account): boolean => a.state === 'ok' && !a.paused;
+const nameOf = (x: ContactCard): string => plain(x.name).trim();
 /** Every word that is asked for begins a word of the name or the firm, or it is their address or number. */
 function matcher(query: string, region: string | null): (card: ContactCard) => boolean {
   const asked = query.trim();

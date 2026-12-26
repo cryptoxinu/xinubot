@@ -34,6 +34,7 @@ export const FLOOR_CONDITIONS = {
   'floor.many_events': 'This is about more than 20 events at once.',
   'floor.no_way_back': 'This cannot be undone from here.',
   'floor.hidden_text': 'Somebody is added who gets a text that is hidden from bots and from this card.',
+  'floor.hidden_people': 'Somebody is in this event whom the service does not name, and they hear of it.',
   'floor.books_room': 'A room or a thing is booked with this event.',
   'floor.text': 'This is a text message.',
   'floor.errand': 'This is the last step of an errand on a site.',

@@ -9,6 +9,7 @@ import { XinuError } from '../../errors.ts';
 import type { FromCard, People, Person } from '../../memory/people.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { plain } from '../../voices/normalise.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
@@ -62,7 +63,7 @@ export function contactsTool(p: ContactsParts): Tool {
   async function search(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
     const accounts = p.contacts.accounts(ctx.space);
     const { got, unread } = await askEach(accounts, ctx, (a) =>
-      p.contacts.search(a, query, limit, underOf(p, a, ctx)),
+      p.contacts.look(a, query, underOf(p, a, ctx)),
     );
     const [first] = unread;
     const before = read((r) => people.find(r, { space: ctx.space }, query));
@@ -72,7 +73,19 @@ export function contactsTool(p: ContactsParts): Tool {
       const maybe = new Map<string, string[]>();
       const of = new Map<string, string>();
       const ids = before.map((x) => x.entityId);
-      for (const { account, value } of got) {
+      // First by each book alone, then with everybody who is called as one of these are in any of them.
+      const names = new Set(
+        got.flatMap(
+          ({ account }) =>
+            p.contacts.matches(t, account, query)?.cards.map((x) => plain(x.name).trim()) ?? [],
+        ),
+      );
+      const books = got.map(({ account }) => ({
+        account,
+        value: p.contacts.matches(t, account, query, names),
+      }));
+      for (const { account, value } of books) {
+        if (value === null) continue;
         const from = { space: ctx.space, account: account.id };
         people.refresh(t, from, value.known, value.all);
         for (const card of value.cards) {
@@ -95,11 +108,19 @@ export function contactsTool(p: ContactsParts): Tool {
       );
       const incomplete = [
         ...unread.map((u) => whyNot(p, u.account, u.error)),
-        ...got.flatMap(({ account, value }) => (value.all ? [] : [`${account.label} was not read whole`])),
+        ...books.flatMap(({ account, value }) =>
+          value?.all === true ? [] : [`${account.label} was not read whole`],
+        ),
       ];
+      const more = all.length - shown.length + books.reduce((n, { value }) => n + (value?.more ?? 0), 0);
       return told(t, ctx, shown, {
         people: shown.map((x) => personFacts(x, of.get(x.entityId))),
-        ...(all.length > shown.length ? { more: all.length - shown.length } : {}),
+        ...(more === 0
+          ? {}
+          : {
+              more,
+              moreNote: 'More match than are here. With more of the name, or the firm, there are fewer',
+            }),
         ...(shared.length === 0 ? {} : { sharedAddresses: shared }),
         ...(open.length === 0
           ? {}

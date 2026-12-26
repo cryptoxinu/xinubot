@@ -115,6 +115,32 @@ export function written(c: Component): string {
   return `${lines(c).join('\r\n')}\r\n`;
 }
 
+/** What a server puts into an entry by itself, and what says nothing of the event. */
+const OF_SERVER: ReadonlySet<string> = new Set([
+  ...['PRODID', 'METHOD', 'CREATED', 'LAST-MODIFIED', 'DTSTAMP', 'CALSCALE'],
+]);
+/** Whether two files say the same, line for line, in whatever order: then nobody has put anything into it or taken it away. */
+export function saysTheSame(a: Component, b: Component): boolean {
+  const said = (c: Component): string =>
+    JSON.stringify([
+      ...[
+        c.name,
+        c.lines
+          .filter((l) => !OF_SERVER.has(l.name))
+          .map(plainOf)
+          .sort(),
+      ],
+      // The zones that it names are written out by each program in its own way.
+      c.parts
+        .filter((p) => p.name !== 'VTIMEZONE')
+        .map(said)
+        .sort(),
+    ]);
+  return said(a) === said(b);
+}
+const plainOf = ({ group = '', name, params, value }: Line): string =>
+  JSON.stringify([group, name, params.map(([k, all]) => [k, [...all].sort()]).sort(), value.trim()]);
+
 /** Plain text out of a value, and back. */
 export const textIn = (value: string): string =>
   value.replaceAll(/\\(.)/gs, (_, x: string) => (x === 'n' || x === 'N' ? '\n' : x));

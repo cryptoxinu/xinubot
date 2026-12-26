@@ -1,7 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { GOOGLE_CALENDAR } from '../calendar/google.ts';
-import { type ApiReader, type Provider, listIn, textIn } from '../shared/api-reader.ts';
+import { type ApiReader, type Provider, listIn, pageIn, recordsIn, textIn } from '../shared/api-reader.ts';
 import type { Book, ContactCard, ContactsBackend } from './types.ts';
 
 // The People API of Google, version 1, as Google publishes it. Only the people whom the owner has saved are read, and not
@@ -40,29 +40,37 @@ export class GoogleContacts implements ContactsBackend {
   }
   async book(c: Credentials): Promise<Book> {
     const cards: ContactCard[] = [];
+    let isWhole = true;
     let pageToken = '';
     for (let n = 0; n < MOST_PAGES; n += 1) {
       const page = await this.#client.json(c, PEOPLE, {
         ...{ personFields: FIELDS, pageSize: PAGE },
         ...(pageToken === '' ? {} : { pageToken }),
       });
-      cards.push(...listIn(page, 'connections').map(cardOf));
+      const got = pageIn(page, 'connections', { mayLack: true });
+      const read = got.items.flatMap((x) => cardOf(x) ?? []);
+      cards.push(...read);
+      isWhole &&= got.isWhole && read.length === got.items.length;
       pageToken = textIn(page, 'nextPageToken');
-      if (pageToken === '') return { cards, all: true };
+      if (pageToken === '') return { cards, all: isWhole };
     }
     return { cards, all: false };
   }
 }
 
-function cardOf(x: JsonObject): ContactCard {
+/** Null: nobody can read it, and nobody may take it for one without an address. */
+function cardOf(x: JsonObject): ContactCard | null {
+  const id = textIn(x, 'resourceName');
+  const [emails, phones] = [recordsIn(x, 'emailAddresses'), recordsIn(x, 'phoneNumbers')];
+  if (id === '' || emails === null || phones === null) return null;
   const [name] = listIn(x, 'names');
   const [organisation] = listIn(x, 'organizations');
   const firm = textIn(organisation, 'name');
   return {
-    ...{ id: textIn(x, 'resourceName'), name: textIn(name, 'displayName') },
+    ...{ id, name: textIn(name, 'displayName') },
     ...(firm === '' ? {} : { organisation: firm }),
-    emails: listIn(x, 'emailAddresses').map((e) => textIn(e, 'value')),
+    emails: emails.map((e) => textIn(e, 'value')),
     // Google knows the country of the owner's account, which is the better guess.
-    phones: listIn(x, 'phoneNumbers').map((p) => textIn(p, 'canonicalForm') || textIn(p, 'value')),
+    phones: phones.map((p) => textIn(p, 'canonicalForm') || textIn(p, 'value')),
   };
 }

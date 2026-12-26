@@ -222,14 +222,15 @@ export class DavClient {
 
   /**
    * Asked for exactly once: what comes of a change without an answer is for a look at the server to say. `is`: only over
-   * this version. `none`: only where nothing is.
+   * this version. `none`: only where nothing is. It gives the mark of what was written, or null where the server does not
+   * say it: it has then put something of its own into it, or somebody else can have written meanwhile.
    */
   async change(
     c: Credentials,
     method: 'PUT' | 'DELETE',
     url: URL,
     o: { body?: string; type?: string; is?: string; none?: true },
-  ): Promise<void> {
+  ): Promise<string | null> {
     const sent = { any: false };
     let got: Got;
     try {
@@ -249,7 +250,10 @@ export class DavClient {
       throw e;
     }
     const { status } = got;
-    if (status >= 200 && status < 300) return;
+    if (status >= 200 && status < 300) {
+      const mark = got.headers['etag'];
+      return typeof mark === 'string' && /^"[^"]*"$/.test(mark.trim()) ? mark.trim() : null;
+    }
     if (status === 412) throw new ChangedMeanwhile(WORDS[this.kind].thing);
     if (status === 401) throw new ConnectionError('key_rejected');
     // It was sent elsewhere and did nothing here.

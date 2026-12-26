@@ -5,6 +5,7 @@ import {
   type EventTime,
   type TimeRange,
   dayAfter,
+  dayIn,
   instantOf,
   isThere,
   midnightOf,
@@ -471,13 +472,14 @@ export function graphRule(r: Rule, start: EventTime): JsonObject {
 function lastDay(until: string, start: EventTime): string {
   const day = `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
   if (until.length === 8 || start.kind === 'all_day') return day;
-  const local = Temporal.PlainDateTime.from(`${day}T${until.slice(9, 11)}:${until.slice(11, 13)}`);
-  const on = until.endsWith('Z')
-    ? local.toZonedDateTime('UTC').withTimeZone(start.timeZone).toPlainDateTime()
-    : local;
+  const wall = `${until.slice(9, 11)}:${until.slice(11, 13)}`;
+  const time = start.at.slice(11);
   // The last one begins at the time of the event: an end before that time on its day leaves that day out.
-  const isIn = on.toPlainTime().toString({ smallestUnit: 'minute' }) >= start.at.slice(11);
-  return (isIn ? on.toPlainDate() : on.toPlainDate().subtract({ days: 1 })).toString();
+  if (!until.endsWith('Z')) return wall >= time ? day : dayAfter(day, -1);
+  // The clocks may show that time twice on that day, so the moments are compared and not what a clock shows.
+  const end = Date.parse(`${day}T${wall}:${until.slice(13, 15) || '00'}Z`);
+  const last = dayIn(end, start.timeZone);
+  return instantOf(`${last}T${time}`, start.timeZone) <= end ? last : dayAfter(last, -1);
 }
 
 /** What Microsoft wrote, as a rule. Null: words that nobody here knows. */

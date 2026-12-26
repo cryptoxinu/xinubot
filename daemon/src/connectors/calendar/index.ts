@@ -22,6 +22,7 @@ import type {
   FoundEvent,
   Response,
   Seen,
+  Wrote,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -39,7 +40,7 @@ const AT_ONCE = 4;
 export const configOf = (a: Pick<Account, 'config'>): CalendarConfig => a.config as unknown as CalendarConfig;
 
 /** The name of a calendar inside the id of an event: short, and the same in every look. */
-const tagOf = (calendarId: string): string =>
+export const tagOf = (calendarId: string): string =>
   createHash('sha256').update(calendarId).digest('hex').slice(0, 8);
 export const eventId = (calendarId: string, id: string): string => `${tagOf(calendarId)}.${id}`;
 const notThere = (): XinuError => new XinuError('not_found', 'there is no such event in this account');
@@ -56,6 +57,13 @@ export interface Look extends Unread {
   events: CalendarEvent[];
   /** The names of its calendars, by their ids. */
   names: Map<string, string>;
+  /** The ids of those of which nobody may take what was read for all there is. */
+  notWhole: Set<string>;
+  /** The service has named all the calendars that it has. */
+  isListed: boolean;
+  isWhole: boolean;
+  /** So many were left out because the service does not say whose they are. */
+  ofNobody: number;
 }
 export interface Found {
   event: CalendarEvent;
@@ -122,7 +130,8 @@ export class CalendarConnector {
   /**
    * The events of all its calendars that touch the range, in the order in which they begin. `whose`: `mine` leaves out those
    * of other people, and `own` everything that is not the owner's alone. `isExact`: a whole day too is where it begins in the
-   * zone of its calendar, and not the day that the owner has then.
+   * zone of its calendar, and not the day that the owner has then. One of which the service does not say whose it is takes
+   * the owner's time, and starts nothing for them.
    */
   list(
     a: Account,
@@ -140,28 +149,36 @@ export class CalendarConnector {
           (x) =>
             (o.calendarIds?.includes(x.id) ?? true) &&
             !(o.whose !== undefined && x.person !== undefined) &&
-            !(o.whose === 'own' && x.owner !== undefined),
+            !(o.whose === 'own' && (x.owner !== undefined || x.ofNobodySaid === true)),
         );
+        const ofNobody = calendars.filter((x) => x.ofNobodySaid === true && !wanted.includes(x)).length;
         const names = new Map(wanted.map((x) => [x.id, this.#p.mask(x.name).text]));
         const nameOf = (x: CalendarInfo): string => names.get(x.id) ?? '';
         const partly = isAll ? [] : ['the list of its calendars'];
-        const look: Look = { events: [], failed: [], partly, names };
+        const notWhole = new Set<string>();
+        const look: Look = {
+          ...{ events: [], failed: [], partly, names, notWhole, ofNobody },
+          ...{ isListed: isAll, isWhole: isAll },
+        };
         for (let n = 0; n < wanted.length; n += AT_ONCE)
           await Promise.all(
             wanted.slice(n, n + AT_ONCE).map(async (cal) => {
               try {
                 const { events, all } = await b.list(c, cal, wide, zone);
-                if (!all) look.partly.push(nameOf(cal));
+                if (!all) {
+                  notWhole.add(cal.id);
+                  look.partly.push(nameOf(cal));
+                }
                 const isIn = o.isExact === true ? isWithin : touches;
                 look.events.push(...events.filter((e) => isIn(e, r, zone)).map((e) => this.shown(a, cal, e)));
               } catch (e) {
-                // One that is gone meanwhile, or that this account may not read any more, stops no other.
-                const isIts = e instanceof XinuError && ['not_found', 'provider_error'].includes(e.code);
-                if (!isIts || c.signal?.aborted === true) throw e;
+                if (!isOneCalendars(e, c)) throw e;
+                notWhole.add(cal.id);
                 look.failed.push(nameOf(cal));
               }
             }),
           );
+        look.isWhole &&= notWhole.size === 0;
         look.events.sort((x, y) => x.startUtc - y.startUtc || x.endUtc - y.endUtc);
         return look;
       },
@@ -195,7 +212,9 @@ export class CalendarConnector {
       a,
       async (b, c) => {
         const known = new Map<string, Busy>();
-        const { calendars } = await this.calendarsIn(a, b, c);
+        const { calendars, all: isListed } = await this.calendarsIn(a, b, c);
+        // Those of whom a calendar is known that nobody could read: whatever else is said of them, there may be more.
+        const gaps = new Set<string>();
         for (const address of addresses)
           for (const cal of calendars.filter((x) => isAt(address, x.person ?? x.owner))) {
             const { events, all } = await b.list(c, cal, r, zone).catch((e: unknown) => {
@@ -203,9 +222,12 @@ export class CalendarConnector {
               return { events: [], all: false };
             });
             const before = known.get(address);
+            // What the service says of a person takes the place of the one that is called by their address, and of no other.
+            const isMain = isAt(address, cal.id);
+            if (!all && !isMain) gaps.add(address);
             known.set(address, {
               busy: [...(before?.busy ?? []), ...busyIn(events, zone)],
-              whole: before?.whole === true || (all && isAt(address, cal.id)),
+              whole: before?.whole === true || (all && isMain),
             });
           }
         const asked = addresses.filter((x) => known.get(x)?.whole !== true);
@@ -220,6 +242,7 @@ export class CalendarConnector {
         for (const [address, busy] of said ?? [])
           if (busy !== null)
             known.set(address, { busy: [...(known.get(address)?.busy ?? []), ...busy], whole: true });
+        for (const [address, b] of known) b.whole &&= isListed && !gaps.has(address);
         return known;
       },
       o,
@@ -248,13 +271,18 @@ export class CalendarConnector {
 
   // -- What changes something. Only an approved action, or the owner's own Undo, comes here.
 
-  create(a: Account, calendarId: string, d: EventDraft, key: string, o?: Agreed): Promise<CalendarEvent> {
+  create(
+    ...[a, calendarId, d, key, o]: [Account, string, EventDraft, string, Agreed?]
+  ): Promise<Wrote<CalendarEvent>> {
     return this.#into(a, calendarId, o, (b, c, cal) => b.create(c, cal, d, key, this.zone()));
   }
-  update(a: Account, calendarId: string, at: At, d: EventChanges, o?: Agreed): Promise<CalendarEvent> {
+  update(
+    ...[a, calendarId, at, d, o]: [Account, string, At, EventChanges, Agreed?]
+  ): Promise<Wrote<CalendarEvent>> {
     return this.#into(a, calendarId, o, (b, c, cal) => b.update(c, cal, at, d, this.zone()));
   }
-  remove(a: Account, calendarId: string, at: At, o?: Agreed): Promise<void> {
+  /** The version of what it leaves, for `restore`, or null where nobody can say which that is. */
+  remove(a: Account, calendarId: string, at: At, o?: Agreed): Promise<string | null> {
     return this.at(a, async (b, c) => b.remove(c, await this.#agreed(a, b, c, calendarId, o), at), o);
   }
   respond(
@@ -263,11 +291,11 @@ export class CalendarConnector {
     at: At,
     r: Response,
     comment?: string,
-    o?: Under,
+    o?: Agreed,
   ): Promise<Answered> {
     return this.at(
       a,
-      async (b, c) => b.respond(c, await this.#calendar(a, b, c, calendarId), at, r, comment, this.zone()),
+      async (b, c) => b.respond(c, await this.#agreed(a, b, c, calendarId, o), at, r, comment, this.zone()),
       o,
     );
   }
@@ -276,20 +304,19 @@ export class CalendarConnector {
     calendarId: string,
     id: string,
     d: EventDraft,
-    key: string,
-    o?: Agreed,
-  ): Promise<CalendarEvent> {
+    { key, left, ...o }: Agreed & { key: string; left: string },
+  ): Promise<Wrote<CalendarEvent>> {
     return this.#into(a, calendarId, o, async (b, c, cal) => {
-      const back = await b.restore(c, cal, id, d, key, this.zone());
+      const back = await b.restore(c, cal, id, d, key, this.zone(), left);
       // The service took it. That it is there again as it was is for the event itself to show.
       if (!this.isAs(back, d))
         throw new XinuError('provider_error', 'the event is there again, and not as it was before');
-      return back;
+      return { event: back, isOurs: false };
     });
   }
   /**
-   * Looks for what an earlier try has made. It changes nothing. Null: that has made none, and `unknown` where this look
-   * cannot show it.
+   * Looks for what an earlier try has made, in every calendar into which somebody can have put it since. It changes nothing.
+   * Null: it lies in none of them. `unknown`: one of them was not looked through, so nobody can say.
    */
   made(
     a: Account,
@@ -297,10 +324,28 @@ export class CalendarConnector {
     d: EventDraft,
     key: string,
     since: number,
-  ): Promise<FoundEvent | null | 'unknown'> {
-    return this.at(a, async (b, c) =>
-      b.made(c, await this.#seen(a, b, c, calendarId), d, key, this.zone(), since),
-    );
+  ): Promise<CalendarEvent | null | 'unknown'> {
+    return this.at(a, async (b, c) => {
+      const place = await this.#seen(a, b, c, calendarId);
+      const { calendars, all } = await b.calendars(c);
+      const { leftOut = [] } = configOf(a);
+      const others = calendars.filter((x) => x.id !== place.id && x.writable);
+      let isWhole = all;
+      for (const cal of [place, ...others]) {
+        // Nobody reads one that the owner has left out, and so nobody knows what is in it.
+        if (leftOut.includes(cal.id)) {
+          isWhole = false;
+          continue;
+        }
+        const found = await b.made(c, cal, d, key, this.zone(), since).catch((e: unknown) => {
+          if (cal === place || !isOneCalendars(e, c)) throw e;
+          return 'unknown' as const;
+        });
+        if (found !== null && found !== 'unknown') return this.shown(a, cal, found);
+        if (found === 'unknown') isWhole = false;
+      }
+      return isWhole ? null : 'unknown';
+    });
   }
   /** The event as its service has it, by the ids of the service. Null: it is not there. */
   now(a: Account, calendarId: string, id: string, o?: Under): Promise<FoundEvent | null> {
@@ -333,13 +378,14 @@ export class CalendarConnector {
     a: Account,
     calendarId: string,
     o: Agreed | undefined,
-    fn: (b: CalendarBackend, c: Credentials, cal: CalendarInfo) => Promise<FoundEvent>,
-  ): Promise<CalendarEvent> {
+    fn: (b: CalendarBackend, c: Credentials, cal: CalendarInfo) => Promise<Wrote>,
+  ): Promise<Wrote<CalendarEvent>> {
     return this.at(
       a,
       async (b, c) => {
         const cal = await this.#agreed(a, b, c, calendarId, o);
-        return this.shown(a, cal, await fn(b, c, cal));
+        const { event, isOurs } = await fn(b, c, cal);
+        return { event: this.shown(a, cal, event), isOurs };
       },
       o,
     );
@@ -399,6 +445,9 @@ export class CalendarConnector {
   }
 }
 
+/** A calendar that is gone meanwhile, or that this account may not read any more, stops no other. */
+const isOneCalendars = (e: unknown, c: Credentials): boolean =>
+  e instanceof XinuError && ['not_found', 'provider_error'].includes(e.code) && c.signal?.aborted !== true;
 const notWhole = (): XinuError =>
   new XinuError('provider_error', 'the service did not list every calendar of this account');
 const isAt = (address: string, x: string | undefined): boolean => x?.toLowerCase() === address.toLowerCase();

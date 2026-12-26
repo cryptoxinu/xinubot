@@ -4,6 +4,7 @@ import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
+import { staysWithout } from '../people.ts';
 import { plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
@@ -107,7 +108,9 @@ export function cameFrom(
   return [
     ...o.places.flatMap((p) => {
       const where = CAME[p.table];
-      return where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+      const refs = where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+      // Somebody whom another book or the owner knows as well only loses what came from here, see `letGoOfPeople`.
+      return p.table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs;
     }),
     ...r
       .prepare(`SELECT x.sha256 FROM blobs x WHERE ${NOT_THEIRS} AND x.sha256 NOT IN (${FROM_ELSEWHERE})`)

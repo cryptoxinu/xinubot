@@ -70,6 +70,41 @@ export const isSameTime = (a: EventTime, b: EventTime): boolean =>
     ? b.kind === 'all_day' && a.date === b.date
     : b.kind === 'timed' && utcOf(a, 'UTC') === utcOf(b, 'UTC');
 
+/** So far ahead two zones are compared: laws change more often than that. */
+const ALIKE_YEARS = 3;
+/** Whether the clocks of two zones show the same from this moment on: `Europe/Berlin` and `Europe/Vienna` do. */
+export function isOneClock(a: string, b: string, from: number): boolean {
+  if (a === b) return true;
+  const until = from + ALIKE_YEARS * 366 * 24 * 60 * MINUTE_MS;
+  const turns = (zone: string): string => {
+    const all: string[] = [];
+    let at: Temporal.ZonedDateTime | null = zoned(from, zone);
+    let offset = '';
+    while (at !== null && at.epochMilliseconds < until) {
+      // Some changes are of the name alone.
+      if (at.offset !== offset) all.push(`${at.epochMilliseconds}${at.offset}`);
+      ({ offset } = at);
+      at = at.getTimeZoneTransition('next');
+    }
+    return all.join(' ');
+  };
+  return turns(a) === turns(b);
+}
+/** The same for something that repeats: every one of it is at the same moment, and not the first alone. */
+export const isSameClock = (a: EventTime, b: EventTime): boolean =>
+  isSameTime(a, b) &&
+  (a.kind === 'all_day' || b.kind === 'all_day' || isOneClock(a.timeZone, b.timeZone, utcOf(a, 'UTC')));
+
+/** What the clocks are ahead of UTC then, for a time that they show twice: nothing else says which of the two it is. */
+export function offsetIfTwice(at: number, zone: string): string {
+  const there = zoned(at, zone);
+  const wall = there.toPlainDateTime();
+  const all = (['earlier', 'later'] as const).map((disambiguation) =>
+    wall.toZonedDateTime(zone, { disambiguation }),
+  );
+  const isTwice = new Set(all.filter((d) => d.toPlainDateTime().equals(wall)).map((d) => d.offset)).size > 1;
+  return isTwice ? there.offset : '';
+}
 /**
  * A time that somebody wants to write into a calendar (rule 3). One that the clocks skip is refused with the next one that
  * there is; of one that comes twice the first is taken, and `twice` says so.

@@ -69,6 +69,8 @@ export interface CalendarInfo {
   isDefault: boolean;
   /** Somebody else has it, and lets the owner see it. */
   owner?: string;
+  /** The service does not say whose it is. Nobody takes it for the owner's own then, nor for that of somebody else. */
+  ofNobodySaid?: true;
   /** It is the calendar of one other person: it says when they are busy, and nothing of the owner. */
   person?: string;
   /** Changes whenever anything in it does. A service that has none is read anew each time. */
@@ -103,6 +105,14 @@ export type EventChanges = Partial<EventDraft>;
 export interface At {
   id: string;
   version: string;
+}
+/**
+ * What came of a change. `isOurs`: nobody else has had a hand in the event as it is here, so its version is that of this very
+ * change. Where a service did not say what it made of it, the event was read after that, and may be that of somebody else.
+ */
+export interface Wrote<E extends FoundEvent = FoundEvent> {
+  event: E;
+  isOurs: boolean;
 }
 /** What came of an answer to an invitation. */
 export interface Answered {
@@ -139,10 +149,10 @@ export interface CalendarBackend {
   audience(c: Credentials, cal: CalendarInfo): Promise<Seen>;
   /** How many instances of a series still come, counted to `most` and no further. One that nobody can count is `most`. */
   ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number): Promise<number>;
-  create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string): Promise<FoundEvent>;
+  create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string): Promise<Wrote>;
   /**
-   * The event that `create` made with this key. Null: it has made none. `unknown`: it is not to be found, which proves
-   * nothing. It only looks. `since`: no longer ago than this it was made.
+   * The event that `create` made with this key, if it lies in this calendar now. Null: it does not. `unknown`: nobody can
+   * say. It only looks. `since`: no longer ago than this it was made.
    */
   made(
     c: Credentials,
@@ -152,8 +162,9 @@ export interface CalendarBackend {
     zone: string,
     since?: number,
   ): Promise<FoundEvent | null | 'unknown'>;
-  update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string): Promise<FoundEvent>;
-  remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void>;
+  update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string): Promise<Wrote>;
+  /** The version of what is left of it, for `restore`. Null: nobody can say which of them is that of this deletion. */
+  remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string | null>;
   /** Throws `unsupported` for what this service cannot keep, before anybody is asked. `e`: the event that is changed. */
   check(d: EventChanges, e: FoundEvent | null, start: EventTime): void;
   /** Answers the invitation as it was looked at. One that was moved since is a conflict, and nobody hears anything. */
@@ -165,7 +176,10 @@ export interface CalendarBackend {
     comment: string | undefined,
     zone: string,
   ): Promise<Answered>;
-  /** Brings a deleted event back, if it `comesBack`. `d`: as it was read. It may be asked for twice, and does it once. */
+  /**
+   * Brings a deleted event back, if it `comesBack`. `d`: as it was read. `left`: what `remove` has said. It may be asked for
+   * twice, and does it once.
+   */
   restore(
     c: Credentials,
     cal: CalendarInfo,
@@ -173,6 +187,7 @@ export interface CalendarBackend {
     d: EventDraft,
     key: string,
     zone: string,
+    left: string,
   ): Promise<FoundEvent>;
   /** When these people are busy, as far as they let the owner see it. Null for one who does not. */
   busyOf?(

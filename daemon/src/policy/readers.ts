@@ -20,6 +20,8 @@ type Calendar = Extract<Subject, { kind: 'calendar' }>;
 export function seesNoMore(now: StoreAccess | undefined, signed: Calendar): boolean {
   if (now === undefined || now.version === '') return false;
   if (now.access === 'only_owner') return true;
+  // Neither can anybody say it who has only a guess: such a one was never offered, and an old one holds no more.
+  if (now.access === 'unknown') return false;
   return now.access === signed.audience && readersFit(now.readers ?? [], signed.readers);
 }
 

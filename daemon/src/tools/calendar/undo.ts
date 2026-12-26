@@ -30,7 +30,7 @@ interface Kept {
   binding: number;
   calendarId: string;
   eventId: string;
-  /** Of the event as the change left it. Whatever was written since is not ours to take back. */
+  /** Of what the change has left. Whatever was written since is not ours to take back. */
   version: string | null;
   before: EventChanges | null;
   after: EventChanges | null;
@@ -45,7 +45,10 @@ const TRIES = 5;
 const KEPT_MS = 7 * 24 * 60 * 60_000;
 const AGAIN_MS = 20_000;
 
-/** The event as the change left it. `eventId`: of the service, and not as a bot names it. */
+/**
+ * What the change has left, by the version that is its own. `eventId`: of the service, and not as a bot names it. Where nobody
+ * can say which version that is, there is no Undo: it could be laid over what somebody else has written since.
+ */
 export interface Made {
   eventId: string;
   version: string;
@@ -70,29 +73,29 @@ export class CalendarUndo {
     this.#p = p;
   }
 
-  /** In the transaction that keeps the receipt of the change. */
+  /** In the transaction that keeps the receipt of the change. Whether the owner has a button for it now. */
   offer(
     t: Tx,
     aim: Aim,
-    made: Made | null,
+    { eventId, version }: Made,
     o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels },
-  ): void {
-    if (!aim.canUndo || aim.act === 'respond') return;
-    const eventId = aim.eventId ?? made?.eventId ?? null;
-    if (eventId === null || isOffered(t, o.action)) return;
+  ): boolean {
+    if (!aim.canUndo || aim.act === 'respond') return false;
+    if (isOffered(t, o.action)) return true;
     const text = t.clean(doneText(aim, this.#p.calendar.zone()), o.threadId ?? null);
     const card = putNotice(t, {
       ...{ code: CALENDAR_CHANGED, text },
       ...{ actions: ['undo', 'ack'], runId: o.runId, labels: o.labels },
       ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
     });
-    if (card === null) return;
+    if (card === null) return false;
     const kept: Kept = {
       ...{ action: o.action, act: aim.act, account: aim.account, binding: o.binding },
       ...{ calendarId: aim.calendarId, eventId },
-      ...{ version: made?.version ?? null, before: aim.before, after: aim.after, title: aim.title },
+      ...{ version, before: aim.before, after: aim.after, title: aim.title },
     };
     this.#keep(t, card, kept);
+    return true;
   }
   #keep(t: Tx, card: string, kept: Kept): void {
     t.prepare(
@@ -192,7 +195,8 @@ export class CalendarUndo {
       const before = k.before as EventDraft;
       // The service may still show it, or somebody has brought it back in another form.
       if (now !== null) return calendar.isAs(now, before) ? 'back' : 'changed';
-      await calendar.restore(a, k.calendarId, k.eventId, before, `undo-${card}`, under);
+      const more = { ...under, key: `undo-${card}`, left: k.version ?? '' };
+      await calendar.restore(a, k.calendarId, k.eventId, before, more);
       return 'back';
     }
     if (k.act === 'create') {

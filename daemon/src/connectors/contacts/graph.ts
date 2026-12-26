@@ -1,7 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { GRAPH_CALENDAR } from '../calendar/graph.ts';
-import { type ApiReader, type Provider, listIn, textIn } from '../shared/api-reader.ts';
+import { type ApiReader, type Provider, listIn, pageIn, recordsIn, textIn } from '../shared/api-reader.ts';
 import type { Book, ContactCard, ContactsBackend } from './types.ts';
 
 // The contacts of Microsoft Graph 1.0. Folders below the first one are left out by `/me/contacts`, so each is asked for.
@@ -48,8 +48,13 @@ export class GraphContacts implements ContactsBackend {
           await this.#pages(c, `${ME}/contactFolders/${encodeURIComponent(id)}/contacts`, query, MOST_PAGES),
         );
     }
-    const cards = new Map(books.flatMap((b) => b.items.map((x) => [textIn(x, 'id'), cardOf(x)] as const)));
-    return { cards: [...cards.values()], all: [folders, ...books].every((b) => b.all) };
+    const read = books.flatMap((b) => b.items.map(cardOf));
+    const cards = new Map(read.flatMap((x) => (x === null ? [] : [[x.id, x] as const])));
+    const isWhole =
+      [folders, ...books].every((b) => b.all) &&
+      !read.includes(null) &&
+      folders.items.every((f) => textIn(f, 'id') !== '');
+    return { cards: [...cards.values()], all: isWhole };
   }
   async #pages(
     c: Credentials,
@@ -58,11 +63,14 @@ export class GraphContacts implements ContactsBackend {
     most: number,
   ): Promise<{ items: JsonObject[]; all: boolean }> {
     const items: JsonObject[] = [];
+    let isWhole = true;
     let page = await this.#client.json(c, path, query);
     for (let n = 1; ; n += 1) {
-      items.push(...listIn(page, 'value'));
+      const got = pageIn(page, 'value');
+      items.push(...got.items);
+      isWhole &&= got.isWhole;
       const next = textIn(page, '@odata.nextLink');
-      if (next === '') return { items, all: true };
+      if (next === '') return { items, all: isWhole };
       if (n >= most) return { items, all: false };
       page = await this.#client.json(c, next);
     }
@@ -71,12 +79,20 @@ export class GraphContacts implements ContactsBackend {
 
 const textsIn = (v: Json | undefined): string[] =>
   (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string' && x !== '') as string[];
-function cardOf(x: JsonObject): ContactCard {
+/** Numbers as Microsoft gives them: one, a list of them, or none. */
+const isNumbers = (v: Json | undefined): boolean =>
+  (Array.isArray(v) ? v : [v]).every((x) => x === undefined || x === null || typeof x === 'string');
+/** Null: nobody can read it, and nobody may take it for one without an address. */
+function cardOf(x: JsonObject): ContactCard | null {
+  const id = textIn(x, 'id');
+  const emails = recordsIn(x, 'emailAddresses');
+  const phones = [x['mobilePhone'], x['businessPhones'], x['homePhones']];
+  if (id === '' || emails === null || !phones.every(isNumbers)) return null;
   const firm = textIn(x, 'companyName');
   return {
-    ...{ id: textIn(x, 'id'), name: textIn(x, 'displayName') },
+    ...{ id, name: textIn(x, 'displayName') },
     ...(firm === '' ? {} : { organisation: firm }),
-    emails: listIn(x, 'emailAddresses').map((e) => textIn(e, 'address')),
-    phones: [x['mobilePhone'], x['businessPhones'], x['homePhones']].flatMap(textsIn),
+    emails: emails.map((e) => textIn(e, 'address')),
+    phones: phones.flatMap(textsIn),
   };
 }

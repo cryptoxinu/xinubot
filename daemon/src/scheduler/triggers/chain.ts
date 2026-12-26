@@ -1,6 +1,7 @@
 import type { Reader } from '../../engine/rows.ts';
 import { type AutomationId, nameOf } from '../automation.ts';
 import { bareKey } from './kinds.ts';
+import { findBehindKey } from './port.ts';
 
 /** So many automations stand one behind the other at most (rule 40). */
 const LONGEST = 3;
@@ -25,17 +26,15 @@ function chainsOf(r: Reader, run: string, seen: readonly string[] = []): string[
   const before = r
     .prepare('SELECT trigger_key AS key FROM occurrences WHERE id = ?1 OR folded_into = ?1')
     .all([id])
-    .flatMap(({ key }) => {
-      const by = runBehind(r, bareKey(String(key)));
-      return by === null ? [] : chainsOf(r, by, [...seen, id]);
-    });
+    .flatMap(({ key }) => runsBehind(r, bareKey(String(key))))
+    .flatMap((by) => chainsOf(r, by, [...seen, id]));
   return before.length === 0 ? [[name]] : before.map((chain) => [name, ...chain]);
 }
-/** The run of ours whose work a firing was about: that of another bot, or a change in a tracker. */
-function runBehind(r: Reader, key: string): string | null {
+/** The runs of ours whose work a firing was about: that of another bot, a change in a tracker, or what a connection says. */
+function runsBehind(r: Reader, key: string): string[] {
   const [, kind, what = ''] = /^(b|r):([a-z]+_[0-9A-Z]+)/.exec(key) ?? [];
-  if (kind === undefined) return null;
-  if (what.startsWith('run_')) return what;
+  if (kind === undefined) return findBehindKey(key)?.(r, key) ?? [];
+  if (what.startsWith('run_')) return [what];
   const row = r
     .prepare(
       kind === 'b'
@@ -43,5 +42,5 @@ function runBehind(r: Reader, key: string): string | null {
         : 'SELECT run_id AS run FROM record_history WHERE id = ?',
     )
     .get([what]);
-  return typeof row?.['run'] === 'string' ? row['run'] : null;
+  return typeof row?.['run'] === 'string' ? [row['run']] : [];
 }
