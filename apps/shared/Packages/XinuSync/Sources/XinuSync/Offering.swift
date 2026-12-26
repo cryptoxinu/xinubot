@@ -37,7 +37,7 @@ public protocol HostTalk: Sendable {
 public struct OfferWays: Sendable {
   /// `secret` is the link key of this device.
   let place: @Sendable (_ secret: Data) async throws -> any OfferPlace
-  /// Whether Xinu Host is on this Mac. Then no approval can be signed here (L35, rule 5).
+  /// Whether Xinu Host is on this Mac. Then no approval can be signed here, unless the owner signed that (L35, rule 5).
   let hasHost: @MainActor @Sendable () -> Bool
   /// Hands an offer and its secret to Xinu Host on this Mac, once its signature has been checked. Nil where that is not
   /// built.
@@ -77,12 +77,31 @@ public enum OfferFailure: Error, Equatable {
   case hostRefused
   /// The two windows showed other digits.
   case differed
+  /// Touch ID cannot be reached, and this offer is about nothing else.
+  case noSensor
+  /// The host has another key than the one that this Mac knew, and did not prove that it came back from its backup.
+  case anotherHost
+}
+
+/// A Mac that is paired already and shows a code again (L35, rules 6 and 7).
+struct PairedBefore {
+  let identity: Identity
+  /// The owner signed that this Mac may approve although Xinu Host is on it.
+  let mayApprove: Bool
+  /// Whether the daemon counts this approval key as the one of this Mac. Nil when the daemon no longer knows the Mac or
+  /// cannot be reached the way it was: then the Mac comes as a new device.
+  let counts: (@MainActor (_ keyId: String) async -> Bool)?
+  /// Whether the host at this place, to which the new link key leads, holds the secret of the one before.
+  let isSuccessor: @MainActor (LinkPlace, _ daemonPub: String, _ linkSecret: Data) async -> Bool
 }
 
 /// Shows an offer that a device which can approve scans, and waits until the host calls. Nobody is asked for an address.
 /// The host is believed only when it proves with the secret of the code that the owner's other device sent it here.
 /// Until then no key counts, and any other end removes what was made. With Xinu Host on this same Mac the offer may be
 /// handed to it instead, and the owner compares six digits (L35, rule 4).
+///
+/// A Mac that is paired already uses the same way to get a new approval key, or to come back to a host that was restored.
+/// Its outbox, its ledger and what it knows of the log stay.
 @MainActor @Observable
 public final class Offering {
   public enum Step: Equatable {
@@ -107,7 +126,13 @@ public final class Offering {
   public private(set) var willApprove = false
   /// It does not, because Xinu Host runs here.
   public private(set) var hasHost = false
+  /// Only the right to approve is new. The Mac stays the device that it is.
+  public var isRenewal: Bool { before?.counts != nil }
+  public var isFirst: Bool { before == nil }
+  /// What becomes of the pairing before. It is known once the host has proved itself.
+  private(set) var reason: PairingReason
 
+  @ObservationIgnored private let before: PairedBefore?
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let ways: OfferWays
   @ObservationIgnored private let name: String
@@ -128,13 +153,15 @@ public final class Offering {
   private static let pause: Duration = .seconds(1)
 
   init(
-    name: String, vault: any KeyVault, ways: OfferWays, clock: any Clock<Duration>,
-    now: @escaping @Sendable () -> Date,
+    name: String, before: PairedBefore? = nil, vault: any KeyVault, ways: OfferWays,
+    clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
     onKeys: @escaping @MainActor (Offering, KeyRef) throws -> Void,
     onFailed: @escaping @MainActor (KeyRef) -> Void,
     onDone: @escaping @MainActor (Offering, Identity) async throws -> Void
   ) {
     self.name = name
+    self.before = before
+    reason = before == nil ? .first : .newKeys
     self.vault = vault
     self.ways = ways
     self.clock = clock
@@ -145,10 +172,12 @@ public final class Offering {
   }
 
   /// Makes a new offer with new keys. A code is good for one use, and what a host has refused once stays refused.
-  public func show() { begin(.making) { try await $0.shown($1) } }
+  public func show() {
+    begin(.making) { try await $0.isRenewal ? $0.renewed($1) : $0.shown($1) }
+  }
 
-  /// Xinu Host is on this Mac, and an offer can be handed to it.
-  public var canPairHere: Bool { hasHost && ways.hand != nil }
+  /// Xinu Host is on this Mac, and an offer can be handed to it. No right to approve ever comes that way.
+  public var canPairHere: Bool { hasHost && ways.hand != nil && !isRenewal }
 
   /// Makes a new offer that is on no screen, and hands it to Xinu Host on this Mac.
   public func pairHere() {
@@ -214,40 +243,118 @@ public final class Offering {
 
   /// `way` ends with the host that proved itself, or with nil when the time of the code is over.
   private func run(_ way: @MainActor (Offering, Made) async throws -> Found?) async {
-    // For which daemon they are, nobody knows before it has called.
-    let keys = KeyRef(for: "offer.\(UUID().uuidString)")
+    // For which daemon the first ones are, nobody knows before it has called.
+    let keys = KeyRef(for: before?.identity.pairing ?? "offer.\(UUID().uuidString)")
     var made = [keys]
     do {
       try onKeys(self, keys)
-      let signer = try vault.makeDeviceKey(keys)
       hasHost = ways.hasHost()
-      let approvePub =
-        hasHost || vault.biometry == .none ? nil : try vault.makeApprovalKey(keys).publicKey
-      let linkPub = try vault.makeLinkKey(keys)
-      guard let linkSecret = try vault.linkSecret(keys) else { throw KeyVaultError.noKeys }
-      let found = try await way(
-        self,
-        Made(signer: signer, approvePub: approvePub, linkPub: linkPub, linkSecret: linkSecret))
+      let new = try make(keys)
+      let found = try await way(self, new)
       try Task.checkCancellation()
       guard let found else {
         step = .over
         return undo(made)
       }
       step = .joining
-      let bound = KeyRef(with: found.daemonPub)
-      made.append(bound)
-      try onKeys(self, bound)
-      try vault.give(keys, to: bound)
-      try await onDone(
-        self,
-        Identity(
-          place: .link(found.place), daemonPub: found.daemonPub, deviceId: found.deviceId,
-          epoch: found.epoch, keys: bound))
+      var bound = keys
+      if before?.identity.daemonPub != found.daemonPub {
+        if let before {
+          guard await before.isSuccessor(found.place, found.daemonPub, new.linkSecret) else {
+            throw OfferFailure.anotherHost
+          }
+          reason = .afterRestore
+        }
+        bound = KeyRef(with: found.daemonPub)
+        made.append(bound)
+        try onKeys(self, bound)
+        try vault.give(keys, to: bound)
+      }
+      try await onDone(self, identity(at: found, bound))
       step = .done
     } catch {
       undo(made)
       if !(error is CancellationError), !isOver { step = .failed(Self.failure(error)) }
     }
+  }
+
+  private func make(_ keys: KeyRef) throws -> Made {
+    let mayApprove = !hasHost || before?.mayApprove == true
+    let signer: any DeviceSigner
+    let approvePub: String?
+    if let before, before.counts != nil {
+      guard mayApprove else { throw OfferFailure.refused }
+      // By its device key and its link key the daemon knows that it is the same Mac.
+      try vault.give(before.identity.keys, to: keys)
+      signer = try vault.signers(keys).device
+      approvePub = try vault.makeApprovalKey(keys).publicKey
+    } else {
+      signer = try vault.makeDeviceKey(keys)
+      approvePub =
+        mayApprove && vault.biometry != .none ? try vault.makeApprovalKey(keys).publicKey : nil
+      _ = try vault.makeLinkKey(keys)
+    }
+    guard let secret = try vault.linkSecret(keys), let linkPub = LinkKeys.publicKey(of: secret)
+    else { throw KeyVaultError.noKeys }
+    return Made(signer: signer, approvePub: approvePub, linkPub: linkPub, linkSecret: secret)
+  }
+
+  private func identity(at found: Found, _ keys: KeyRef) -> Identity {
+    if let before, isRenewal { return before.identity.with(keys: keys) }
+    var new = Identity(
+      place: .link(found.place), daemonPub: found.daemonPub, deviceId: found.deviceId,
+      epoch: found.epoch, keys: keys)
+    guard let old = before?.identity else { return new }
+    new.keep(of: old)
+    if reason == .newKeys {
+      new.hostSignPub = old.hostSignPub
+    } else {
+      new.earlier = EarlierPairing(
+        old, linkSecret: try? vault.linkSecret(old.keys), since: now().millis)
+    }
+    return new
+  }
+
+  /// The way over the owner's other device for a new approval key alone. Nobody dials here, since the daemon is on the
+  /// line, and the pinned one says itself which key it counts.
+  private func renewed(_ made: Made) async throws -> Found? {
+    guard let before, let counts = before.counts, case .link(let place) = before.identity.place,
+      let keyId = made.approvePub.flatMap(Wire.keyId)
+    else { throw OfferFailure.refused }
+    let offer = try offer(
+      by: made.signer, made.approvePub, OfferedLink(id: made.linkPub, relays: []))
+    try show(offer, LinkKeys.newSecret())
+    let asking = Task { [clock] in
+      while !Task.isCancelled {
+        if await counts(keyId) { return true }
+        try? await clock.sleep(for: Self.pause)
+      }
+      return false
+    }
+    let timer = Task { [clock] in
+      guard (try? await clock.sleep(for: .milliseconds(OfferCode.life))) != nil else { return }
+      asking.cancel()
+    }
+    defer { timer.cancel() }
+    var isIn = await withTaskCancellationHandler {
+      await asking.value
+    } onCancel: {
+      asking.cancel()
+    }
+    try Task.checkCancellation()
+    // It may have been let in with the last second of the code.
+    if !isIn { isIn = await counts(keyId) }
+    guard isIn else { return nil }
+    let known = before.identity
+    return Found(
+      daemonPub: known.daemonPub, deviceId: known.deviceId, epoch: known.epoch, place: place)
+  }
+
+  private func show(_ offer: PairingOffer, _ secret: Data) throws {
+    willApprove = offer.approvePub != nil
+    step = .shown(
+      code: try OfferCode(offer, secret: secret).text(),
+      until: Date(timeIntervalSince1970: Double(offer.expiresAt) / 1000))
   }
 
   /// The way over the owner's other device: it reads the code, and the host calls here.
@@ -257,10 +364,7 @@ public final class Offering {
     try Task.checkCancellation()
     let secret = LinkKeys.newSecret()
     let offer = try offer(by: made.signer, made.approvePub, place.link)
-    willApprove = made.approvePub != nil
-    step = .shown(
-      code: try OfferCode(offer, secret: secret).text(),
-      until: Date(timeIntervalSince1970: Double(offer.expiresAt) / 1000))
+    try show(offer, secret)
     let claim = Claim(offerId: offer.offerId, secret: secret, signer: made.signer)
     return try await called(at: place, claim)?.get()
   }
@@ -430,6 +534,7 @@ public final class Offering {
   }
 
   private static func failure(_ error: any Error) -> OfferFailure {
-    error as? OfferFailure ?? .refused
+    if case KeyVaultError.noBiometry = error { return .noSensor }
+    return error as? OfferFailure ?? .refused
   }
 }

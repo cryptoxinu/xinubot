@@ -530,7 +530,8 @@ frame, without actions; that is never an error (entry 347).
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
 `you_replied`, `thread_moved`, `other_draft` and `rough` (no model could correct the text, so code mended what it can;
-gone once the owner writes it themself), each shown as one line. With `you_replied` the button reads "Send
+gone once the owner writes it themself) and `answers_elsewhere` (the answered mail names another address than its
+sender's for answers; only the owner picks that one), each shown as one line. With `you_replied` the button reads "Send
 anyway" (R-109, R-119, R-125).
 
 The purge "card" of the plan is a screen opened from memory search, not a row in `cards`: it lists the named items and

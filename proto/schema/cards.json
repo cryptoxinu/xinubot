@@ -100,7 +100,8 @@
         "you_replied",
         "thread_moved",
         "other_draft",
-        "rough"
+        "rough",
+        "answers_elsewhere"
       ]
     },
     "RecipientName": {
