@@ -294,6 +294,7 @@
 
     private static func remove(_ state: inout State, _ id: AccountId) -> (any Encodable, AccountId?)
     {
+      state.services.removeAll { $0.id == id && $0.canRemove == true }
       if state.rows.contains(where: { $0.id == id }) {
         state.rows.removeAll { $0.id == id && $0.words == .notFinished }
         change(&state, id) { ($0.words, $0.next, $0.reason) = (.removing, nil, nil) }

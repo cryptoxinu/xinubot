@@ -20,6 +20,7 @@ import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
+import { CALLED_BY, IS_GUEST } from '../../store/guests.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { IS_CHECKPOINT, REMOVED, letGoIn } from '../../store/purge.ts';
 import { heldBy } from '../../tools/stored.ts';
@@ -197,10 +198,10 @@ const firstOf = (run: string, more = ''): string =>
 
 /**
  * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
- * when it left after that. `step`: the number of the first step after it, since no time says that once the clock was put
- * back. What a run was given counts from its first step on when nothing else says where in the run it came. `message` and
- * `run`, for what is written there with no step of its own: the number of the item when it is a message, and the number of
- * the run that had it when it is none.
+ * when it left after that, and with a guest who was called into it after that and shown what was said. `step`: the number of
+ * the first step after it, since no time says that once the clock was put back. What a run was given counts from its first
+ * step on when nothing else says where in the run it came. `message` and `run`, for what is written there with no step of
+ * its own: the number of the item when it is a message, and the number of the run that had it when it is none.
  */
 export function conversations(
   r: Reader,
@@ -235,7 +236,11 @@ export function conversations(
        had (thread_id, since, step, said, message, run) AS (SELECT * FROM first
        UNION SELECT t.id, t.created_at, 0, 0, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
          JOIN events e ON e.seq = t.forked_seq LEFT JOIN messages m ON m.id = t.forked_message
-         WHERE e.at >= had.since OR m.n >= had.said)
+         WHERE e.at >= had.since OR m.n >= had.said
+       UNION SELECT g.thread_id, g.created_at, 0, 0, 0, 0 FROM had JOIN runs h ON h.thread_id = had.thread_id
+         JOIN runs g ON g.parent_id = h.id AND ${IS_GUEST}
+         WHERE (SELECT max(s.rowid) FROM steps s WHERE s.run_id = g.id) >= had.step
+           OR (SELECT y.n FROM messages y WHERE y.id = ${CALLED_BY}) >= had.said)
        SELECT thread_id, min(since) AS since, min(step) AS step, min(message) AS message, min(run) AS run
          FROM had GROUP BY thread_id`,
     )
@@ -749,6 +754,8 @@ export interface FolderPlace {
 }
 export const FOLDERS: readonly FolderPlace[] = [
   ...['workspaces/', 'quarantine/', 'tmp/'].map((name) => ({ name, jobs: true }) as const),
+  // Copies for a job that runs. One that loses them ends, and gives out nothing.
+  { name: 'work/file-jobs/' },
   { name: 'logs/', emptied: true },
   // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
   { name: 'update/', always: /[/\\]listener[/\\]/ },

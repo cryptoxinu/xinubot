@@ -68,6 +68,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
     ...inLines(lines, count),
     ...(ask.op === 'make' ? ['', ...contentOf(ask.file)] : []),
     ...(ask.op === 'pages' ? pagesOf(ask) : []),
+    ...(ask.op === 'given' ? ask.says : []),
     ...addressesIn(textsIn(ask)),
     ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
     ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),

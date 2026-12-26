@@ -57,9 +57,9 @@ export function upcoming(
     const { a } = j;
     const { text, nag, unless, doneWhen } = reminderParams(a.job?.params ?? {});
     // As the row is now it would not come. A change of the row is told to the devices like one of the reminder.
-    const holds = (c: Condition | undefined, outside: boolean): boolean =>
-      c !== undefined && o.rows?.holds(r, s.bot, c, { outside }) === true;
-    if (holds(unless, false) || holds(doneWhen, true)) continue;
+    const holds = (c: Condition | undefined): boolean =>
+      c !== undefined && o.rows?.holds(r, s.bot, c) === true;
+    if (holds(unless) || holds(doneWhen)) continue;
     const trigger = a.trigger as TimeTrigger;
     const zone = zoneOf(trigger, owner);
     const one = (at: number, key: string, rule: string): UpcomingFiring => ({

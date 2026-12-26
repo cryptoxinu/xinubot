@@ -13,7 +13,7 @@ import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { noteGap } from './gaps.ts';
 import { type MailConnector, ownOf, reasonIn } from './index.ts';
-import type { MailBackend, Whole } from './types.ts';
+import type { Changes, MailBackend, Whole } from './types.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -76,6 +76,7 @@ const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 /** New mail as something that starts work: looked for once a minute while an automation waits for it (rules 9 and 32). */
 export class MailSource implements TriggerSource<ByMessage> {
   readonly #p: MailSourceParts;
+  readonly #changes: Shared<Changes> = new Map();
   readonly #news: Shared<News> = new Map();
   readonly #wholes: Shared<Whole | null> = new Map();
 
@@ -150,10 +151,16 @@ export class MailSource implements TriggerSource<ByMessage> {
     return { firings, state: stateOf({ ...known, position: news.position, at, seen: lately }) };
   }
 
-  #newsOf(a: Account, known: State, now: number): Promise<News> {
-    const { binding, position } = known;
-    return this.#shared(this.#news, [a.id, binding, position], () =>
-      this.#p.mail.at(a, (b, c) => newsOf(b, c, known, now), { binding }),
+  async #newsOf(a: Account, known: State, now: number): Promise<News> {
+    const { binding, position, at, began } = known;
+    const of = [a.id, binding, position];
+    const changes = await this.#shared(this.#changes, of, () =>
+      this.#p.mail.at(a, (b, c) => b.changes(c, position), { binding }),
+    );
+    if (!changes.lost) return { ids: changes.ids, position: changes.position, isAnew: false, gap: null };
+    // How far back it goes hangs on when this very watch has looked last, and on when it began.
+    return this.#shared(this.#news, [...of, at, began], () =>
+      this.#p.mail.at(a, (b, c) => anew(b, c, known, now), { binding }),
     );
   }
   /** Null for one that was deleted since it was found. */
@@ -211,9 +218,8 @@ export class MailSource implements TriggerSource<ByMessage> {
   }
 }
 
-async function newsOf(b: MailBackend, c: Credentials, known: State, now: number): Promise<News> {
-  const changes = await b.changes(c, known.position);
-  if (!changes.lost) return { ids: changes.ids, position: changes.position, isAnew: false, gap: null };
+/** For a position that the provider does not know any more. */
+async function anew(b: MailBackend, c: Credentials, known: State, now: number): Promise<News> {
   // The new position first: what comes while the list is read is in both, and is dropped as known the second time.
   const position = await b.position(c);
   const wanted = Math.max(known.at - SLACK_MS, known.began);

@@ -99,7 +99,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       const reminders = new Reminders(p, {
         ...{ versions, holds, pulse },
         rows: () => h.optional('reminderRows'),
-        seen: (t, s, text) => h.optional('reminderWords')?.tellDone(t, s, text),
+        seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
       });
       follow = () =>
         h.store.onCommit((events) => {
@@ -184,7 +184,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         pulse();
         return how;
       });
-      const held = new Held(p, { reminders, rows: () => h.optional('reminderRows') });
+      const held = new Held(p, {
+        reminders,
+        rows: () => h.optional('reminderRows'),
+        rang: (t, deviceId, firingIds) => h.optional('pushStatus')?.rang(t, deviceId, firingIds),
+      });
       h.provide('heldFirings', held);
       h.provide('inboxItems', waitingItems(p));
       mountScheduler({

@@ -124,6 +124,8 @@ interface Way {
   isTheirSheet?: boolean;
   /** Code says something about a row beside what it holds, wherever it has it from. */
   isNote?: boolean;
+  /** Code writes a field that no bot may write, as the day of the last contact. */
+  isCode?: boolean;
 }
 
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
@@ -201,7 +203,11 @@ export class RecordStore {
     const { schema } = c;
     for (const f of Object.keys({ ...w.key, ...w.values }))
       // Not even in a clean run: only a hand on a device says that something is approved (rule 34).
-      if (schema.owner_only.includes(f) && (w.deviceId === undefined || w.said !== undefined))
+      if (
+        way.isCode !== true &&
+        schema.owner_only.includes(f) &&
+        (w.deviceId === undefined || w.said !== undefined)
+      )
         throw new XinuError('policy_blocked', `only the owner sets ${f}`, { reason: 'owner_only', field: f });
     const checked = { key: checkedValues(c, w.key), values: checkedValues(c, w.values) };
     const odd = Object.keys(checked.key).find((k) => !schema.key.includes(k));

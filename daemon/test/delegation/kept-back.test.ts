@@ -214,6 +214,37 @@ test('kept_back.clock_back: a word that it stays here ends an earlier order and 
   assert.equal((await goes(x, chat, STRETCHES, FIND)).asked, 0, 'a newer order is a yes again');
 });
 
+test('kept_back.clock_back: a yes counts from the moment it is given, and no older one beats a newer word', async (t) => {
+  const x = await lab(t);
+  x.clock.set(3 * HOUR);
+  const chat = x.chat();
+  assert.deepEqual(await goes(x, chat, 'Go on.', FIND), ASKED, 'a yes');
+  x.clock.set(-HOUR);
+  await saysTo(x, chat, "Don't tell Research about my back any more.");
+  assert.deepEqual(await goes(x, chat, 'Go on.', FIND, null), ASKED, 'the older yes holds no more');
+  x.forget();
+
+  const y = await lab(t);
+  y.clock.set(3 * HOUR);
+  const other = y.chat();
+  await saysTo(y, other, "Don't tell Research about my back.");
+  y.clock.set(-HOUR);
+  assert.deepEqual(await goes(y, other, 'Go on.', FIND), ASKED, 'a newer yes, with an earlier time');
+  assert.equal(y.runs('link IS NOT NULL').length, 1, 'it goes over with that yes');
+  assert.deepEqual(await goes(y, other, 'Go on.', FIND), NONE, 'and the yes holds, of which this chat knows');
+});
+
+test('kept_back.clock_back: an order after "Undo" is a yes again, also when the clock was put back in between', async (t) => {
+  const x = await lab(t);
+  x.clock.set(3 * HOUR);
+  const chat = x.chat();
+  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
+  x.press('told_bot', 'undo');
+  await x.quiet();
+  x.clock.set(-HOUR);
+  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
+});
+
 test('kept_back.clock_back: "Undo" ends the order that let it through, also when the clock was put back since', async (t) => {
   const x = await lab(t);
   x.clock.set(3 * HOUR);

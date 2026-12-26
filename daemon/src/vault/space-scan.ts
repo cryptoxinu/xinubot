@@ -55,6 +55,11 @@ const TEXTS: readonly Texts[] = [
   { table: 'style_events', columns: ['x.diff', 'x.recipients', 'x.lint'], ...OF_DRAFT },
   // Its name is written again whenever the file is read.
   { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
+  // What a job says of its files is written when it ends.
+  {
+    ...{ table: 'file_jobs', columns: ['x.args', 'x.checks', 'x.outputs', 'x.fault'] },
+    ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
+  },
   // Another search of the same request writes it again.
   {
     ...{ table: 'find_picks', columns: ['x.request', 'x.words', 'x.candidates', 'x.picked'] },

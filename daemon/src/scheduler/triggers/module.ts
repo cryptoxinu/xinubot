@@ -20,6 +20,9 @@ import { Watcher } from './watcher.ts';
 
 const WATCHED = ['message', 'calendar', 'tracker', 'event_source', 'file', 'bot', 'group'] as const;
 
+/** A thing of the owner's own that changed (R-491). What another bot did can come from a mail, so it is not in here. */
+const OWNERS: ReadonlySet<string> = new Set(['calendar', 'tracker', 'event_source', 'file']);
+
 /** What starts work when something happens. Each lane with a connection brings a source of its own (`port.ts`). */
 export function triggersModule(o: {
   dir: Pick<DataDir, 'root'>;
@@ -44,9 +47,10 @@ export function triggersModule(o: {
       const mine = new Watcher(h.clock, { host: () => h.port('triggerHost'), fire: () => h.port('fire') });
       watcher = mine;
       const parts = watchedParts({ store, newArming: randomUUID, now: () => h.clock.now() });
-      for (const kind of WATCHED) registerTrigger(kind, parts);
+      for (const kind of WATCHED)
+        registerTrigger(kind, { ...parts, firedBy: OWNERS.has(kind) ? 'owner' : 'others' });
       // Somebody waits for what a call starts, so nothing makes it wait here.
-      registerTrigger('webhook', { ...parts, firedBy: 'webhook', immediate: true, keeps: true });
+      registerTrigger('webhook', { ...parts, firedBy: 'others', immediate: true, keeps: true });
       registerTriggerSource('time', timeSource({ store, clock: h.clock }));
       registerTriggerSource('bot', botSource({ store, roster }));
       const places = new OwnPlaces({ folders: () => h.optional('folders'), dataRoot: o.dir.root });

@@ -1,4 +1,5 @@
 import type { PushBody } from '@xinu/proto';
+import type { Tx } from '../../store/index.ts';
 
 /** How loudly a notice arrives, in the words of the phone's system. */
 export type PushLevel = 'passive' | 'active' | 'time_sensitive';
@@ -60,7 +61,14 @@ declare module '../../host.ts' {
   interface PortMap {
     push: PushSender;
     attention: Attention;
-    /** `look`: a phone gave its address, so it is time to see whether there is a push key. */
-    pushStatus: { trouble(): string | null; look(): void };
+    /**
+     * `look`: a phone gave its address, so it is time to see whether there is a push key. `rang`: these reminders stand on that
+     * device, which rang for them by itself, so nothing has to make up for them.
+     */
+    pushStatus: {
+      trouble(): string | null;
+      look(): void;
+      rang(t: Tx, deviceId: string, firingIds: readonly string[]): void;
+    };
   }
 }

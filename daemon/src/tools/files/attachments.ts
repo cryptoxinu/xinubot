@@ -2,8 +2,11 @@ import { extname } from 'node:path';
 import type { AttachmentBlock, MessageBlock } from '@xinu/proto';
 import { type Workspace, safeName } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
+import { linkedInput } from '../../runtime/linked-input.ts';
 import { TALK } from '../../store/forks.ts';
-import type { Store } from '../../store/index.ts';
+import { type KnownFile, knownFile } from '../../store/file-records.ts';
+import { isLent } from '../../store/guests.ts';
+import type { Store, Tx } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
 import { readerOf } from './previews.ts';
 
@@ -31,33 +34,46 @@ export function whereabouts(b: Attached): string {
 }
 
 /**
+ * What a run knows of a file that it names by its digest. What a guest was called with is there for that one run, and
+ * only when it was given to it.
+ */
+export function heldFile(
+  r: Pick<Tx, 'prepare'>,
+  digest: string,
+  { runId, threadId }: { runId?: string; threadId: string },
+): KnownFile | null {
+  const given = runId === undefined ? [] : (linkedInput()?.files(r, runId) ?? []);
+  const isKept = isLent(r, digest, threadId) && !given.some((f) => f.blob === digest);
+  return isKept ? null : knownFile(r, digest, threadId);
+}
+
+/**
  * Puts the attachments of the messages that the runs of this thread have taken in where the tools find them, with those of
- * the talk that it goes on from, and the files that the owner has chosen on a card of a search (L47).
+ * the talk that it goes on from, the files that the owner has chosen on a card of a search (L47), and for a guest those that
+ * it was called with (1182).
  */
 export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
   run: { runId: string; threadId: string },
 ): Promise<void> {
   await o.workspaces.open(run.runId);
-  const chosen = o.store().readTx((r) =>
-    r
+  const { rows, lent, chosen } = o.store().readTx((r) => ({
+    lent: linkedInput()?.files(r, run.runId) ?? [],
+    chosen: r
       .prepare(
         `SELECT picked ->> 'blob' AS blob, picked ->> 'name' AS name FROM find_picks
          WHERE thread_id = ? AND used_at IS NOT NULL AND goal ->> 'kind' <> 'draft' ORDER BY used_at DESC LIMIT ${MOST}`,
       )
       .all([run.threadId])
       .map((x) => ({ blob: String(x['blob']), name: String(x['name']) })),
-  );
-  const rows = o.store().readTx((r) =>
-    r
+    rows: r
       .prepare(
         `${TALK} SELECT m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
          WHERE m.run_id IS NOT NULL AND m.blocks LIKE '%"attachment"%' ORDER BY m.n DESC LIMIT ${MOST}`,
       )
       .all([run.threadId]),
-  );
-  const files = rows
-    .flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])
+  }));
+  const files = [...lent, ...rows.flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])]
     .filter((b) => b.type === 'attachment')
     .filter((b) => b.lost !== true)
     .slice(0, MOST);

@@ -167,7 +167,9 @@ public final class AuthorityVerifier: AuthorityVerifying {
   private func mismatch(_ why: String) -> HelperFailure { HelperFailure(.approvalMismatch, why) }
 
   private func switchedOn(_ op: ExpectedOperation, _ state: HelperState) throws {
-    guard state.switches.contains(op.namespace) else { throw switchedOff(op.namespace) }
+    guard op.namespace == "cred" || state.switches.contains(op.namespace) else {
+      throw switchedOff(op.namespace)
+    }
   }
 
   /// The key, when it signs for the owner: it is active, and its device is here and theirs (R-541).

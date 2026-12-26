@@ -24,7 +24,17 @@ export const DRAFT_FILES = [
 
 /** What people or a model wrote. The rest says how a draft hangs together, or has names of its own (`recipients`). */
 const WORDS: ReadonlySet<string> = new Set([
-  ...['subject', 'accountName', 'missing', 'wrote', 'answersTo', 'signature', 'modelText', 'writtenFor'],
+  ...[
+    'subject',
+    'accountName',
+    'missing',
+    'wrote',
+    'answersTo',
+    'outside',
+    'signature',
+    'modelText',
+    'writtenFor',
+  ],
   ...['wroteBefore', 'ask'],
 ]);
 const contextWithout = (context: JsonObject, swaps: readonly Swap[]): JsonObject =>

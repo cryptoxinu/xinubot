@@ -426,8 +426,12 @@ test('access.undo: what came back with one notice is not taken away with a later
     trash: (x: Full, w: AtWork) => x.trashAll(w, 'site'),
     move: (x: Full, w: AtWork) => x.move(w, 'site', 'site-old'),
   }))
-    for (const by of ['a file that it wrote', 'a folder that it moved there'] as const)
-      await t.test(`${name}, then ${by}`, async (t) => {
+    for (const [by, since] of [
+      ['a file that it wrote', 0],
+      ['a folder that it moved there', 0],
+      ['a file that it wrote', -60 * 60_000],
+    ] as const)
+      await t.test(`${name}, then ${by}, and the clock goes by ${since} ms before Undo`, async (t) => {
         const x = await full(t);
         x.put('papers/site/index.txt', 'mine');
         x.put('papers/other/index.txt', 'other');
@@ -440,6 +444,7 @@ test('access.undo: what came back with one notice is not taken away with a later
         );
         const second = x.notices('files_changed').find((c) => c.id !== first)?.id ?? assert.fail();
         const { ino } = lstatSync(x.path('site/index.txt'));
+        x.p.clock.set(since);
         await x.undo({ card: first });
         assert.equal(text(x.path('site/index.txt')), 'mine');
         const back = lstatSync(x.path('site/index.txt')).ino;

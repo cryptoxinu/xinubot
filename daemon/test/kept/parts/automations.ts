@@ -83,9 +83,16 @@ export const automations: Part = {
     const { d } = w;
     const app = automationApp(d.phone);
     const { resting = [] } = await app.list();
-    // The same signature starts the reminders of the parts behind this one.
-    const all = d.rows('SELECT 1 FROM automations').length;
-    assert.ok(all >= 3 && resting.length === all, 'what rests is not offered to be signed');
+    // The same signature starts the reminders of the parts behind this one. What the owner never allowed is no part of it.
+    const allowed = d.rows(
+      'SELECT slug FROM automations WHERE approved_version IS NOT NULL ORDER BY bot, slug',
+    );
+    assert.ok(allowed.length >= 3, 'what the owner had set up is gone');
+    assert.deepEqual(
+      resting.map((sheet) => sheet.ref.slug),
+      allowed.map((a) => a['slug']),
+      'what rests is not offered to be signed',
+    );
     assert.deepEqual(reminded(w), [], 'a reminder came before the owner let it');
     await app.restore(...resting.map((sheet) => sheet.ref));
     assert.deepEqual(lasting(partOf(await app.one(SIGNED))), lasting(signed as JsonObject));

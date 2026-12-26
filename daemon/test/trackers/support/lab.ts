@@ -7,7 +7,7 @@ import type { StoredCall } from '../../../src/tools/stored.ts';
 import type { Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
 import { trackersModule } from '../../../src/trackers/module.ts';
 import { type Revision, findRow, revisionsOf } from '../../../src/trackers/rows.ts';
-import { readTemplate } from '../../../src/trackers/schema.ts';
+import { readTemplate, writeSchema } from '../../../src/trackers/schema.ts';
 import { shippedTemplates } from '../../../src/trackers/templates.ts';
 import { type RowOf, type Template, type Values, textOf } from '../../../src/trackers/types.ts';
 import { signed } from '../../support/engine-start.ts';
@@ -79,6 +79,12 @@ export const withShipped = (own: readonly Template[] = []): Template[] => [
   ...own,
   ...shippedTemplates().filter((x) => !own.some((y) => y.slug === x.slug)),
 ];
+
+/** A tracker that ships as the file that it has in a space, for `put`. */
+export const shippedTracker = (space: string, slug: string): Record<string, string> => {
+  const found = shippedTemplates().find((x) => x.slug === slug) ?? assert.fail(slug);
+  return { [`spaces/${space}/trackers/${slug}.yaml`]: writeSchema(found) };
+};
 
 export interface Said {
   value: JsonObject & {

@@ -1,73 +1,14 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
-import type { JsonObject, Labels, MessageRecord, ThreadFilePart } from '@xinu/proto';
-import { signed } from '../support/engine-start.ts';
+import { test } from 'node:test';
+import type { Labels, ThreadFilePart } from '@xinu/proto';
 import { FakeClock } from '../support/fake-clock.ts';
+import { active, kitchen, slowly, times, words } from '../support/kitchen.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { putBot, putFact } from '../support/put-bot.ts';
-import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { putFact } from '../support/put-bot.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { posting, says, POSTS } from '../support/strangers.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-
-const isChef = (s: Seen): boolean => s.head.some((h) => h.body.includes('Chef cooks.'));
-const slowly = (ms: number, text: string): Turn => ({
-  events: [{ stall_ms: ms }, { text }, { stop: 'end' }],
-});
-const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
-
-/** A talk with the first bot, and a cook beside it. Each answers what it is asked in its own order. */
-async function kitchen(
-  t: TestContext,
-  o: { host?: Turn[]; chef?: Turn[] } & Parameters<typeof wholeDaemon>[2] = {},
-) {
-  const { host = [], chef = [], ...more } = o;
-  const left = { host: [...host], chef: [...chef] };
-  const d = await wholeDaemon(t, (s) => left[isChef(s) ? 'chef' : 'host'].shift() ?? says('Nothing more.'), {
-    spaces: ['personal', 'work'],
-    ...more,
-  });
-  for (const part of ['bots', 'delegation']) assert.equal(await d.host.need(part), 'ready', latest(d));
-  // The model may see both spaces together, or a talk that holds things of both could not go on at all.
-  const entries = d
-    .rows("SELECT key, value FROM policy_items WHERE kind = 'provider_entry'")
-    .map((e) => ({ key: String(e['key']), value: JSON.parse(String(e['value'])) as JsonObject }));
-  const profiles = Object.assign({}, ...entries.map((e) => e.value['profiles'])) as JsonObject;
-  const at = Date.now();
-  d.store.tx((tx) => {
-    for (const { key, value: was } of entries) {
-      const value = { ...was, profiles, dataClasses: ['public', 'personal', 'work'] };
-      signed(tx, { kind: 'provider_entry', key, value, at, version: 1 });
-    }
-    putBot(d.host, tx, { slug: 'chef', spaces: ['personal'], soul: 'Chef cooks.\n', at });
-    putBot(d.host, tx, { slug: 'clerk', spaces: ['work'], soul: 'Clerk files.\n', at });
-  });
-  const thread = await d.thread();
-  return {
-    ...{ d, thread },
-    chefs: () => d.script.seen.filter(isChef),
-    hosts: () => d.script.seen.filter((s) => !isChef(s)),
-    /** What a guest has left in the talk, as the phone gets it. */
-    async guests(): Promise<MessageRecord[]> {
-      await d.phone.sync();
-      return d.phone
-        .applied()
-        .flatMap((e) => (e.type === 'message.created' ? [e.payload.message] : []))
-        .filter((m) => m.threadId === thread && m.guest !== undefined);
-    },
-    /** Calls somebody, and waits until nothing works any more. */
-    async calls(text: string): Promise<void> {
-      assert.equal(await d.ask(thread, text), 'succeeded', latest(d));
-      await until('the guest is done', () => active(d).length === 0);
-    },
-  };
-}
-const active = (d: WholeDaemon) =>
-  d.rows("SELECT id, bot FROM runs WHERE state IN ('queued', 'running', 'needs_owner')");
-const words = (m: MessageRecord | undefined): string =>
-  (m?.blocks ?? []).flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
-const times = (text: string, part: string): number => text.split(part).length - 1;
 
 test('guest.called: a bot called by its name answers in the talk as itself, knows what was said, and does not stay', async (t) => {
   const x = await kitchen(t, {

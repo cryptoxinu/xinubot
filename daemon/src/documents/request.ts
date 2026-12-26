@@ -3,9 +3,18 @@ import type { Stated, Work } from './work.ts';
 
 /** What lies in the folder of a parser, beside the program: what is asked, and the files. */
 export const REQUEST = 'request.json';
-/** The file, a second one of a question or a change, and a new one that is to be checked. */
-export const INPUTS = { input: 'input', other: 'other', next: 'next' } as const;
+/** The file, a second one of a question or a change, more that pages are taken from, and a new one that is to be checked. */
+export const INPUTS = {
+  ...({ input: 'input', other: 'other', next: 'next' } as const),
+  ...({ third: 'third', fourth: 'fourth', fifth: 'fifth', sixth: 'sixth' } as const),
+  ...({ seventh: 'seventh', eighth: 'eighth', ninth: 'ninth', tenth: 'tenth' } as const),
+} as const;
 export type InputName = keyof typeof INPUTS;
+/** The files that pages are taken from, in the order of their numbers. */
+export const SOURCES = [
+  ...(['input', 'other', 'third', 'fourth', 'fifth'] as const),
+  ...(['sixth', 'seventh', 'eighth', 'ninth', 'tenth'] as const),
+] satisfies InputName[];
 /** What a writer leaves in its scratch folder. */
 export const MADE = 'tmp/made';
 export const STATED = 'tmp/stated.json';

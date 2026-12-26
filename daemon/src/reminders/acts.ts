@@ -57,6 +57,8 @@ export type InForce = Meant & { a: Automation };
 interface Done {
   line: string;
   other?: ReminderOther & { about?: string };
+  /** It tells of something that nobody did, so there is nothing to take back. */
+  isNews?: true;
 }
 interface WhichKept {
   change: ReminderChange;
@@ -172,6 +174,11 @@ export class ReminderActs implements ReminderWords {
     if (!s.enabled && 'end' in o.change && o.change.end === 'occurrence') {
       this.#p.reminders().undo(t, s, from);
       return this.#carry(t, readStored(t, s), o, from);
+    }
+    if ('anyway' in o.change) {
+      if (o.firingId === undefined) throw conflict('say which one is to come after all', 'not_possible');
+      const { line } = this.#p.reminders().anyway(t, s, o.firingId);
+      return { line };
     }
     const it = this.#one(t, s, o.firingId);
     const act = actOf(o.change, o.bare, it, { now: o.said ?? this.#p.clock.now(), zone: ownerZone(t) });
@@ -317,21 +324,25 @@ export class ReminderActs implements ReminderWords {
   // -- The line in the chat
 
   /** One line with Undo. The card knows which act it is about, so that it takes back no later one. */
-  tell(t: Tx, s: Stored, { line, other }: Done, where: { threadId?: string; runId?: string }): void {
+  tell(t: Tx, s: Stored, { line, other, isNews }: Done, where: { threadId?: string; runId?: string }): void {
     const card = putNotice(t, {
       ...{ code: REMINDER_CHANGED, text: line, labels: s.labels, ...where },
-      ...(other === undefined
-        ? { actions: ['undo', 'open'] }
-        : { actions: ['other', 'undo', 'open'], other: { label: other.label } }),
+      actions: [
+        ...(other === undefined ? [] : (['other'] as const)),
+        ...(isNews === true ? [] : (['undo'] as const)),
+        'open',
+      ],
+      ...(other === undefined ? {} : { other: { label: other.label } }),
     });
     remember(t, this.#p.clock, s, card, lastAct(t, s));
     if (other === undefined) return;
     const { change, about } = other;
     rememberOther(t, this.#p.clock, s, card, { change, ...(about === undefined ? {} : { about }) });
   }
-  tellDone(t: Tx, s: Stored, text: string): void {
+  tellDone(t: Tx, s: Stored, text: string, other?: ReminderOther & { about: string }): void {
     const threadId = s.threadId ?? s.originThread;
-    this.tell(t, s, { line: text }, threadId === null ? {} : { threadId });
+    const done: Done = other === undefined ? { line: text } : { line: text, other, isNews: true };
+    this.tell(t, s, done, threadId === null ? {} : { threadId });
   }
   onUndo: NoticeAct = (t, card, action, c) => {
     if (action === 'other') {
@@ -358,6 +369,8 @@ export class ReminderActs implements ReminderWords {
     const change = typed(kept.change);
     const done = this.#carry(t, s, { change, firingId: kept.about }, byOwner(bot, deviceId));
     t.prepare('DELETE FROM cursors WHERE stream = ?').run([`other:${cardId}`]);
+    // It comes at once, which says it.
+    if ('anyway' in change) return;
     const [card] = t.prepare('SELECT thread_id FROM cards WHERE id = ?').all([cardId]);
     this.tell(t, s, done, card === undefined ? {} : { threadId: String(card['thread_id']) });
   }
@@ -553,7 +566,7 @@ function typed(c: Typed): ReminderChange {
   const { except, ...one } = c;
   const [name, ...more] = Object.keys(one);
   const isWhen = c.when !== undefined && (c.when.at === undefined) === (c.when.every === undefined);
-  const isFalse = c.done === false || c.resume === false;
+  const isFalse = c.done === false || c.resume === false || c.anyway === false;
   if (name === undefined || more.length > 0 || isWhen || isFalse || (except !== undefined && name !== 'rule'))
     throw new XinuError('invalid_argument', 'say one change', { field: 'change' });
   return c as ReminderChange;

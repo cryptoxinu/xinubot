@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
@@ -109,8 +110,8 @@ export interface TriggerParts {
   ): StillTrue;
   /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
   confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
-  /** Who fires it, as `runs.origin` names it. */
-  firedBy: string;
+  /** Who fires it (R-491). A mail, a message or a call is somebody else's word, whatever stands here. */
+  firedBy: FiredBy;
   /** It starts right after the commit that fired it, and folds nothing. */
   immediate?: true;
   /** Whoever fired it was told that it will be done, so it never comes too late for that. */
@@ -146,6 +147,17 @@ export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
+const firedByOf = (t: Trigger): FiredBy[] =>
+  t.kind === 'group'
+    ? t.any.flatMap(firedByOf)
+    : // What a lane has registered as a source may be anybody's word.
+      [
+        t.kind === 'event_source' && t.source.type === 'registered'
+          ? 'others'
+          : firedBy(t.kind, triggers.get(t.kind)?.firedBy),
+      ];
+/** What a run of an automation with this trigger names as its cause. */
+export const causeOf = (t: Trigger): RunCause => causeOfJob(firedByOf(t));
 export const isKept = (t: Trigger): boolean => triggers.get(t.kind)?.keeps === true;
 export const findTrigger = (kind: TriggerKind): TriggerParts | null => triggers.get(kind) ?? null;
 export const triggerOf = (kind: TriggerKind): TriggerParts =>

@@ -45,6 +45,11 @@ const HEARD_MS = 7 * WORTH_MS;
 const AGAIN_MS = 15 * 60_000;
 /** So long after a wrong reminder rang there, the right words take its place. */
 const RANG_MS = 5000;
+/**
+ * A device that holds a reminder rings by itself, and it cannot say so while its app is closed. So long after, the daemon
+ * pushes it all the same: without a sound where it stands on the screen, and with one where it was lost.
+ */
+const MAKE_UP_MS = 2 * 60_000;
 /** Later than this they are of no use any more. */
 const RANG_WORTH_MS = 60 * 60_000;
 /** The subject of a firing that a device says by itself and that is wrong by now. */
@@ -80,7 +85,8 @@ const againKey = (id: string): `push_again:${string}` => `push_again:${id}`;
  * Tells the phones what happens (rule 38), and the Macs whose app runs. What goes out is a row before it goes out, one
  * for each device and subject, so nothing is told twice and a start picks up what the last one left. It is noted as
  * `sending` before Apple is asked, and whatever ends without a clear answer counts as sent: one notice too few is in the
- * inbox, and one too many is told twice. A Mac says of each that it has it, so there nothing is unclear. A push is a
+ * inbox, and one too many is told twice. Of a reminder it is the other way round: it goes out once more, and the device
+ * makes no sound for one that it shows. A Mac says of each that it has it, so there nothing is unclear. A push is a
  * hint: it changes no run and no card, and the inbox is right without it. So a failure here is logged
  * and reaches nobody else.
  */
@@ -136,6 +142,11 @@ export class Sender implements PushSender, NotifyPort {
       t.prepare(
         `UPDATE pushes SET state = 'waiting', sent_at = NULL
          WHERE state = 'sending' AND device_id IN (SELECT id FROM devices WHERE kind = 'mac')`,
+      ).run([]);
+      // A reminder may ring twice and may not be lost.
+      t.prepare(
+        `UPDATE pushes SET state = 'waiting', reason = 'unclear', sent_at = NULL WHERE state = 'sending'
+         AND subject IN (SELECT 'card:' || id FROM cards WHERE kind = 'reminder' AND state = 'open')`,
       ).run([]);
       t.prepare("UPDATE pushes SET state = 'sent', reason = 'unclear' WHERE state = 'sending'").run([]);
       t.prepare("DELETE FROM meta WHERE key LIKE 'push_again:%' AND created_at < ?").run([now - KEEP_MS]);
@@ -347,13 +358,13 @@ export class Sender implements PushSender, NotifyPort {
     }
   }
 
-  /** A device that holds a reminder rang by itself and has no row here. What it shows is over all the same. */
+  /** A device that holds a reminder rang by itself, and nothing went out to it. What it shows is over all the same. */
   #endOwn(t: Tx, card: CardRecord): void {
     if (card.kind !== 'reminder') return;
     for (const deviceId of [...this.#phones(t), ...this.#listening(t)]) {
       if (deviceId === card.resolvedBy || !new Visibility(t, deviceId).thread(card.threadId)) continue;
       const row = t
-        .prepare('SELECT 1 AS n FROM pushes WHERE device_id = ? AND subject = ?')
+        .prepare("SELECT 1 AS n FROM pushes WHERE device_id = ? AND subject = ? AND state <> 'ended'")
         .get([deviceId, `card:${card.id}`]);
       if (row === undefined) this.#takeBack(deviceId, noticeOf(card), false);
     }
@@ -436,9 +447,19 @@ export class Sender implements PushSender, NotifyPort {
       ...{ threadId: card.threadId, noticeId: noticeOf(card), expiresAt: endOf(card), but: null },
       // A device that holds this reminder rings by itself, so that it rings once.
       ...(card.kind === 'reminder' && held !== null
-        ? { ringsItself: (deviceId) => held.speaks(deviceId, card.body) }
+        ? {
+            notBefore: (deviceId) => (held.speaks(deviceId, card.body) ? card.body.dueAt + MAKE_UP_MS : 0),
+          }
         : {}),
     });
+  }
+
+  /** The app of this device says that these stand there. */
+  rang(t: Tx, deviceId: string, firingIds: readonly string[]): void {
+    t.prepare(
+      `UPDATE pushes SET state = 'ended', reason = 'rang' WHERE device_id = ? AND state = 'waiting'
+       AND subject GLOB 'card:*' AND notice_id IN (SELECT value FROM json_each(?))`,
+    ).run([deviceId, JSON.stringify(firingIds.map(noticeOfFiring))]);
   }
 
   /** One row for each phone and each Mac that may know of it. One that is there already stays as it is. */
@@ -450,7 +471,7 @@ export class Sender implements PushSender, NotifyPort {
       noticeId: string;
       expiresAt: number | null;
       but: string | null;
-      ringsItself?: (deviceId: string) => boolean;
+      notBefore?: (deviceId: string) => number;
     },
   ): void {
     const now = this.#h().clock.now();
@@ -462,14 +483,15 @@ export class Sender implements PushSender, NotifyPort {
     const hold = this.#someoneIsThere(item.kind) ? HOLD_MS : 0;
     const due = Math.max(now + hold, said.as === 'hold' ? (said.until ?? now) : now);
     for (const deviceId of [...this.#phones(t), ...this.#listening(t)]) {
-      if (deviceId === o.but || o.ringsItself?.(deviceId) === true) continue;
+      if (deviceId === o.but) continue;
       if (o.threadId !== null && !new Visibility(t, deviceId).thread(o.threadId)) continue;
+      const at = Math.max(due, o.notBefore?.(deviceId) ?? 0);
       t.prepare(
         `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?) ON CONFLICT (device_id, subject) DO NOTHING`,
       ).run([
         ...[randomUUID(), deviceId, item.subject, o.noticeId, o.threadId, level],
-        ...[due, o.expiresAt ?? due + WORTH_MS, now],
+        ...[at, o.expiresAt ?? at + WORTH_MS, now],
       ]);
     }
   }
@@ -674,14 +696,19 @@ export class Sender implements PushSender, NotifyPort {
     if (isLive) return this.#wait(id, LIVE_MS);
     const level = row['level'] as PushLevel;
     const isLate = onLine && level === 'active' && Number(row['due_at']) + LATE_MS < clock.now();
+    // A device sets some of these by itself, and one goes out twice when nobody knows whether it arrived.
+    const isReminder = found.m.kind === 'reminder';
     const answer = await this.#out(
-      ...[found.to, id, found.m],
+      ...[found.to, id, isReminder ? { ...found.m, once: true } : found.m],
       {
         ...{ level: isLate ? 'passive' : level, expiresAt: Number(row['expires_at']) },
         replaces: String(row['notice_id']),
       },
       () => this.#begins(id),
     );
+    // The second try is the last.
+    const isFirst = isReminder && row['reason'] !== 'unclear';
+    if (isFirst && answer?.was === 'unknown' && this.#later(id, BACKOFF_MS, 'unclear', true)) return;
     this.#after(row, answer);
   }
 
@@ -812,14 +839,17 @@ export class Sender implements PushSender, NotifyPort {
   }
 
   /** `isCertain`: Apple was asked and has surely not taken it. Else only one for which that was not begun goes later. */
-  #later(id: string, ms: number, reason: string, isCertain: boolean): void {
+  #later(id: string, ms: number, reason: string, isCertain: boolean): boolean {
     const due = this.#h().clock.now() + ms;
-    this.#h().store.tx((t) => {
+    return this.#h().store.tx((t) => {
       // There is no next time after its end.
-      t.prepare(
-        `UPDATE pushes SET tries = tries + 1, sent_at = NULL, due_at = ?1, reason = iif(?1 < expires_at, ?2, 'expired'),
+      const { changes } = t
+        .prepare(
+          `UPDATE pushes SET tries = tries + 1, sent_at = NULL, due_at = ?1, reason = iif(?1 < expires_at, ?2, 'expired'),
            state = iif(?1 < expires_at, 'waiting', 'ended') WHERE id = ?3 AND (state = 'waiting' OR (?4 AND state = 'sending'))`,
-      ).run([due, reason, id, Number(isCertain)]);
+        )
+        .run([due, reason, id, Number(isCertain)]);
+      return changes > 0;
     });
   }
 
@@ -870,11 +900,13 @@ export class Sender implements PushSender, NotifyPort {
 
   /** An address that Apple gave up. One that the phone registered since then is a new one and stays. */
   #forget(to: Address, since?: number): void {
-    this.#note((t) =>
-      t
+    this.#note((t) => {
+      const { changes } = t
         .prepare('DELETE FROM push_tokens WHERE token = ? AND (? IS NULL OR created_at <= ?)')
-        .run([to.token, since ?? null, since ?? null]),
-    );
+        .run([to.token, since ?? null, since ?? null]);
+      // The app is gone from there, and with it what it had set by itself.
+      if (changes > 0) this.#h().optional('heldFirings')?.distrust(t, to.deviceId);
+    });
   }
 
   /** What is written after Apple was asked. That it went out stays true when this fails. */
@@ -1015,7 +1047,9 @@ const OF_INTEREST: ReadonlySet<string> = new Set([
 
 const runRow = (r: Reader, id: string): Row | undefined =>
   r
-    .prepare('SELECT id, bot, space, source, link, link_step, parent_id, thread_id FROM runs WHERE id = ?')
+    .prepare(
+      'SELECT id, bot, space, source, link, link_step, parent_id, root_id, thread_id FROM runs WHERE id = ?',
+    )
     .get([id]);
 const isCalled = (run: Row): boolean =>
   isGuest({ link: String(run['link']), linkStep: String(run['link_step']) });
@@ -1025,7 +1059,8 @@ const talkOf = (r: Reader, run: Row): string =>
 /** The owner has called others with that message, and its own bot has nothing to say to it. */
 const isLeftToGuests = (r: Reader, run: Row): boolean =>
   r
-    .prepare('SELECT link, link_step FROM runs WHERE parent_id = ?')
+    // What was asked beside its work leaves its own end as it is.
+    .prepare('SELECT link, link_step FROM runs WHERE parent_id = ? AND root_id <> id')
     .all([String(run['id'])])
     .some(isCalled) &&
   r.prepare("SELECT 1 FROM messages WHERE run_id = ? AND role = 'bot' LIMIT 1").get([String(run['id'])]) ===

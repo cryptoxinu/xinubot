@@ -166,6 +166,11 @@ test('mail.post: SMTP that breaks before the end of the text has sent nothing, a
   server.instead.push({ when: /^the mail$/, say: null });
   await assert.rejects(send(smtp), nobodyKnows);
   assert.equal(server.taken.length, 1, 'and it was taken, once');
+  // "Later" is no "never", and an answer that fits to nothing says nothing.
+  for (const say of ['451 later', '354 what', '199 hm']) {
+    server.instead.push({ when: /^the mail$/, say });
+    await assert.rejects(send(smtp), nobodyKnows, say);
+  }
 
   server.users.set(ICLOUD, 'another password');
   await assert.rejects(send(smtp), (e: Error) => notSent(e) && e.cause instanceof ConnectionError);

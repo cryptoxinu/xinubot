@@ -162,8 +162,11 @@ actor NoticeLine {
     case "show":
       let show = try decoder.decode(NoticeShow.self, from: data)
       let (notice, badge) = (await notice(show), show.body.badge)
+      let isOnce = show.body.once == true
       await tell {
-        await $0.show(notice)
+        // This Mac has rung for it by itself, and it stands there.
+        let isThere = isOnce ? await $0.delivered().contains(notice.id) : false
+        if !isThere { await $0.show(notice) }
         if let badge { await $0.setBadge(badge) }
       }
       try Task.checkCancellation()

@@ -172,8 +172,10 @@ export class SmtpPoster implements Poster {
       isSaid = true;
       talk.write(Buffer.from('.\r\n'));
       const said = await talk.read();
-      if (!isFine(said)) throw new EffectNotApplied(`the mail service refused it with ${said.code}`);
-      return {};
+      if (isFine(said)) return {};
+      // Only "never" is a refusal of what it holds by now. "Later", or anything else, leaves open what it does with it.
+      if (said.code >= 500) throw new EffectNotApplied(`the mail service refused it with ${said.code}`);
+      throw new Error(`the mail service said ${said.code} to the whole mail`);
     } catch (e) {
       if (isSaid || e instanceof EffectNotApplied) throw e;
       throw Object.assign(new EffectNotApplied('the mail service could not take it'), { cause: e });

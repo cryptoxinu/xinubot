@@ -239,6 +239,9 @@ export class Views {
       ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
       ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
       ...(d.entries === undefined ? {} : { entries: d.entries }),
+      ...(d.drop === undefined || rows.some((a) => a.connection?.service === d.id)
+        ? {}
+        : { canRemove: true }),
       ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
     };
   }

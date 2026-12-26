@@ -1,9 +1,11 @@
-import type { DraftCard, Json, SendTarget } from '@xinu/proto';
+import type { DraftCard, Json, JsonObject, SendTarget } from '@xinu/proto';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
 import { offerOf } from '../policy/approvals.ts';
+import { oddCharacters } from '../policy/odd-characters.ts';
 import { grantMaySend } from './grant-may-send.ts';
 import type { Draft, DraftContext } from './types.ts';
+import { without } from './without.ts';
 
 const ROUGH: DraftContext['notes'][number] = {
   flag: 'rough',
@@ -14,6 +16,16 @@ export const flagsOf = ({ context: c, lint }: Draft): Pick<DraftContext, 'flags'
   c.untouched && lint.rough
     ? { flags: ['rough', ...c.flags], notes: [ROUGH, ...c.notes] }
     : { flags: c.flags, notes: c.notes };
+
+/** One line for each kind of sign that a reader would not see for what it is, in all that goes out (SEC-038). */
+export function warned(d: Draft, text: string): Pick<DraftCard, 'warnings'> {
+  const { signature } = d.context;
+  const all = d.withSignature && signature !== undefined ? `${text}\n\n${signature}` : text;
+  // What is answered is named by the service, in signs that nobody reads.
+  const target = without(d.target as JsonObject, 'replyTo');
+  const warnings = oddCharacters(all, { target, words: [] });
+  return warnings.length === 0 ? {} : { warnings };
+}
 
 type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'settles' | 'earlier'>;
 /** What the linked action says of a draft: until when it can be taken back, that it waits, or that nobody knows. */
@@ -80,6 +92,7 @@ export function cardBody(d: Draft, text: string, choices: string[], sending: Sen
     ...(c.samePerson === undefined ? {} : { samePerson: c.samePerson }),
     ...(c.canSend === undefined ? {} : { canSend: c.canSend }),
     ...(c.notSent === undefined ? {} : { notSent: c.notSent }),
+    ...warned(d, text),
     ...sending,
   };
 }

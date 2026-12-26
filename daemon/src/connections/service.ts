@@ -367,7 +367,16 @@ export class Connections {
   generationOf(id: string): number {
     return this.#p.store().readTx((r) => rowOf(r, id)).generation;
   }
+  /** An account, or a service that the owner has signed and connected nothing with. */
   remove(t: Tx, id: string): void {
+    const service = findRow(t, id) === null ? descriptorNamed(id) : undefined;
+    if (service?.drop !== undefined) {
+      if (allRows(t).some((a) => a.connection?.service === id))
+        throw new XinuError('conflict', 'an account works with this service');
+      service.drop(t);
+      this.#p.audit()?.append(t, { kind: 'sign_in', body: { service: id, removed: true } });
+      return;
+    }
     const root = rootOf(t, rowOf(t, id));
     this.#o.removals.remove(t, id);
     if (rowOf(t, root.id).state === 'removing') this.#o.flow.attempts.endAfter(t, root.id);

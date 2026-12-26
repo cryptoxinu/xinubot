@@ -543,9 +543,34 @@ public struct MailReplyTo: Codable, Sendable, Equatable {
   }
 }
 
+/// Whose mail it is, as the service of the account says it: what the readers see as the sender.
+public struct MailFrom: Codable, Sendable, Equatable {
+  public var address: String
+  public var name: String?
+
+  public init(address: String, name: String? = nil) {
+    self.address = address
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case address, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["address", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.address = try values.decode(String.self, forKey: .address)
+    try decoder.require(self.address.utf16.count <= 512, "address")
+    self.name = try values.decodeIfPresent(String.self, forKey: .name)
+    try decoder.require(self.name == nil || (self.name!.utf16.count <= 512), "name")
+  }
+}
+
 public struct MailTarget: Codable, Sendable, Equatable {
   public let channel: String
   public var account: String
+  public var from: MailFrom?
   public var to: [String]
   public var cc: [String]
   public var bcc: [String]
@@ -553,9 +578,10 @@ public struct MailTarget: Codable, Sendable, Equatable {
   public var replyTo: MailReplyTo?
   public var attachments: [SignedAttachment]
 
-  public init(account: String, to: [String], cc: [String], bcc: [String], subject: String, replyTo: MailReplyTo? = nil, attachments: [SignedAttachment]) {
+  public init(account: String, from: MailFrom? = nil, to: [String], cc: [String], bcc: [String], subject: String, replyTo: MailReplyTo? = nil, attachments: [SignedAttachment]) {
     self.channel = "mail"
     self.account = account
+    self.from = from
     self.to = to
     self.cc = cc
     self.bcc = bcc
@@ -565,16 +591,17 @@ public struct MailTarget: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case channel, account, to, cc, bcc, subject, replyTo, attachments
+    case channel, account, from, to, cc, bcc, subject, replyTo, attachments
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["channel", "account", "to", "cc", "bcc", "subject", "replyTo", "attachments"])
+    try decoder.allowOnly(["channel", "account", "from", "to", "cc", "bcc", "subject", "replyTo", "attachments"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.channel = try values.decode(String.self, forKey: .channel)
     try decoder.require(self.channel == "mail", "channel")
     self.account = try values.decode(String.self, forKey: .account)
     try decoder.require(self.account.utf16.count <= 128, "account")
+    self.from = try values.decodeIfPresent(MailFrom.self, forKey: .from)
     self.to = try values.decode([String].self, forKey: .to)
     try decoder.require(self.to.count <= 500 && self.to.allSatisfy { $0.utf16.count <= 512 }, "to")
     self.cc = try values.decode([String].self, forKey: .cc)
@@ -1360,6 +1387,65 @@ public struct OwnerHouseNoHeat: Codable, Sendable, Equatable {
   }
 }
 
+/// One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.
+public struct OwnerSiteFill: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var account: String
+  public var address: String
+  public var attempt: String
+  public var token: String
+  public var keep: Bool
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, account: String, address: String, attempt: String, token: String, keep: Bool) {
+    self.v = 1
+    self.kind = "site_fill"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.account = account
+    self.address = address
+    self.attempt = attempt
+    self.token = token
+    self.keep = keep
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, account, address, attempt, token, keep
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "address", "attempt", "token", "keep"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "site_fill", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.address = try values.decode(String.self, forKey: .address)
+    try decoder.require(self.address.utf16.count <= 2048, "address")
+    self.attempt = try values.decode(String.self, forKey: .attempt)
+    try decoder.require(self.attempt.utf16.count <= 128, "attempt")
+    self.token = try values.decode(String.self, forKey: .token)
+    try decoder.require(self.token.utf16.count <= 64, "token")
+    self.keep = try values.decode(Bool.self, forKey: .keep)
+  }
+}
+
 /// A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.
 public struct OwnerLinkRelay: Codable, Sendable, Equatable {
   public let v: Int
@@ -2018,6 +2104,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case houseRemove(OwnerHouseRemove)
   case houseNoHeat(OwnerHouseNoHeat)
   case linkRelay(OwnerLinkRelay)
+  case siteFill(OwnerSiteFill)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -2037,6 +2124,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
+    case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -2058,6 +2146,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .houseRemove(let value): try value.encode(to: encoder)
     case .houseNoHeat(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
+    case .siteFill(let value): try value.encode(to: encoder)
     }
   }
 }

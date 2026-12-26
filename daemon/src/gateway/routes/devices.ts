@@ -159,6 +159,12 @@ export function mountDevices(p: Parts): void {
       const { kind, token, environment, topic, pushKey, runId = null, buildExpiresAt } = body;
       if (!isPushKey(pushKey))
         throw new XinuError('invalid_argument', 'the push key of the app is no P-256 point');
+      // Behind another address the app may be a new one, which holds nothing of what the old one had set by itself.
+      const isSame =
+        t
+          .prepare('SELECT 1 AS n FROM push_tokens WHERE device_id = ? AND token = ? AND push_key = ?')
+          .get([c.deviceId, token, pushKey]) !== undefined;
+      if (kind === 'alert' && !isSame) h().optional('heldFirings')?.distrust(t, c.deviceId);
       // The new address of an app takes the place of its old one.
       t.prepare('DELETE FROM push_tokens WHERE device_id = ? AND kind = ? AND topic = ? AND run_id IS ?').run(
         [...[c.deviceId, kind, topic, runId]],

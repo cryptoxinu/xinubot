@@ -68,8 +68,11 @@ export function nagIn(key: string): { root: string; n: number } | null {
   const [, root, n] = /^g:(.+):(\d+)$/.exec(key) ?? [];
   return root === undefined ? null : { root, n: Number(n) };
 }
-/** Put off, brought back by Undo, or said again: it comes also after the last time that the clock brings it. */
-export const isExtra = (key: string): boolean => /^[zug]:/.test(key);
+/** Put off, brought back by Undo, wanted anyway, or said again: it comes also after the last time that the clock brings it. */
+export const isExtra = (key: string): boolean => /^[zuga]:/.test(key);
+/** The owner wants this one although its condition holds. */
+export const anywayKey = (key: string): string => `a:${key}`;
+export const isAnyway = (root: string): boolean => /^(?:u:)*a:/.test(root);
 
 /** The firings of one reminder that belong together: the first, and those that said it again. */
 export interface Chain {
@@ -148,10 +151,10 @@ export interface ReminderRows {
   /** Throws `invalid_argument` with the field when there is no such row to look at. */
   check(r: Reader, bot: string, space: string, c: Condition, field: string): void;
   /**
-   * Null: nobody can say. So it is with a row whose values came from outside, unless `outside`: what somebody else wrote keeps
-   * no reminder from the owner in silence. It may end one, as the line about that is seen and has Undo.
+   * Null: nobody can say. So it is with a row whose values came from outside: what somebody else wrote keeps no reminder from
+   * the owner, and ends none.
    */
-  holds(r: Reader, bot: string, c: Condition, o?: { outside: boolean }): boolean | null;
+  holds(r: Reader, bot: string, c: Condition): boolean | null;
 }
 declare module '../host.ts' {
   interface PortMap {

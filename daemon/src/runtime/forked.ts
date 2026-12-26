@@ -75,9 +75,14 @@ export const resetBefore = (r: Reader, threadId: string, seq: number): number =>
 
 /**
  * What was said in the talks that this one goes on from, oldest first: of each up to where the next one left it, and
- * `ROWS` messages at most in all, however long the line of them is. Null for a talk that began by itself.
+ * `ROWS` messages at most in all, however long the line of them is. Null for a talk that began by itself. `since`: the event
+ * of each of these talks after which it is wanted.
  */
-export function entriesBefore(r: Reader, threadId: string): Entry[] | null {
+export function entriesBefore(
+  r: Reader,
+  threadId: string,
+  since: (threadId: string) => number = () => 0,
+): Entry[] | null {
   let fork = forkOf(r, threadId);
   if (fork === null) return null;
   let found: Entry[] = [];
@@ -85,7 +90,10 @@ export function entriesBefore(r: Reader, threadId: string): Entry[] | null {
     const { threadId: from, seq }: Fork = fork;
     const after = resetBefore(r, from, seq);
     const about = labelsBy(r, fork);
-    const o = { threadId: from, after, upTo: seq, about, forked: { most: ROWS - found.length } };
+    const o = {
+      ...{ threadId: from, after: Math.max(after, since(from)), upTo: seq, about },
+      forked: { most: ROWS - found.length },
+    };
     found = [...entriesFromRows(r, o), ...found];
     // There it began anew after that, so what it went on from itself was over.
     fork = after > 0 ? null : forkOf(r, from);

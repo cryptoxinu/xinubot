@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { git } from '../git.ts';
 
 /** Needs no package, since the job that signs a release installs none and asks for the notes of all versions. */
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -18,3 +19,9 @@ export const releasesIn = (root: string): string[] =>
         .filter((name) => VERSION.test(name))
         .sort(byVersion)
     : [];
+
+/** Those whose own program can be built again. One that was let go on its way (`pnpm release anew`) is kept without a tag. */
+export function buildable(root: string): string[] {
+  const tags = new Set(git(root, ['tag', '--list', 'mac-v*']).split('\n'));
+  return releasesIn(root).filter((version) => tags.has(`mac-v${version}`));
+}

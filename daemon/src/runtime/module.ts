@@ -1,3 +1,4 @@
+import { BROKE, BROKE_TEXT, NOT_SENT } from '../engine/again.ts';
 import { LONG_WORK } from '../engine/go-on.ts';
 import { type Reader, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -194,6 +195,17 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         if (action !== 'go_on' && action !== 'stop_here')
           throw new XinuError('unsupported', 'a limit is raised with the signature of the owner');
         h.port('signals').answerHold(t, card, action, c.deviceId);
+        return 'stays';
+      });
+      // One tap sends the order again whose connection broke. When that cannot be, the notice says why.
+      onNoticeAction(BROKE, (t, card, action) => {
+        if (action !== 'go_on' || card.kind !== 'notice' || card.runId === undefined)
+          throw new XinuError('unsupported', 'this notice has no such button');
+        const order = h.port('signals').takeUp(t, card.runId);
+        if ('runId' in order) return 'final';
+        t.updateCard(card.id, {
+          body: { ...card.body, text: `${BROKE_TEXT}${NOT_SENT[order.not]}`, actions: ['ack'] },
+        });
         return 'stays';
       });
       h.provide('firstCost', firstCostOf({ store, pickModels, prices: () => h.port('prices') }));

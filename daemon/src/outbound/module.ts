@@ -75,7 +75,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   return {
     repair: () =>
       void h.store.tx((t) =>
-        repairDrafts(t, { drafts: drafts(), follow, states: states(), newId: idMaker(clock) }),
+        repairDrafts(t, { log, drafts: drafts(), follow, states: states(), newId: idMaker(clock) }),
       ),
     stop: () => {
       isStopping = true;

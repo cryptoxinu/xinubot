@@ -4,13 +4,13 @@ import { XinuError } from '../errors.ts';
 import type { NewId } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { roomNamed } from './adopting.ts';
+import { nameRoom, roomNamed } from './adopting.ts';
 import { classOf } from './classes.ts';
 import { languageOf } from './commands.ts';
 import { asWords } from './grammar.ts';
 import { type Ability, type Kind, LIGHT, asActs, isAct, shownText, stateOf } from './model.ts';
 import { MAX_ALIAS } from './names.ts';
-import { type PartRow, readGroups, readNames, readPart, readParts, readRooms } from './rows.ts';
+import { OWNER, type PartRow, readGroups, readNames, readPart, readParts, readRooms } from './rows.ts';
 import { needsSignature } from './runs.ts';
 import { changed, changedPart } from './values.ts';
 import * as words from './words.ts';
@@ -81,7 +81,7 @@ export class Edits {
     changedPart(t, id);
   }
   #move(t: Tx, device: string, { room, newRoom }: Pick<HousePartPatch, 'room' | 'newRoom'>): string[] {
-    const o = { now: this.#o.clock.now(), newId: this.#o.newId };
+    const o = { now: this.#o.clock.now(), newId: this.#o.newId, by: OWNER };
     const id = newRoom === undefined ? (room ?? null) : roomNamed(t, nameOf(newRoom), o).id;
     if (id !== null && !readRooms(t).some((r) => r.id === id))
       throw new XinuError('invalid_argument', 'no such room in the house');
@@ -101,7 +101,7 @@ export class Edits {
       const name = nameOf(p.name);
       if (rooms.some((r) => r.id !== id && asWords(r.name) === asWords(name)))
         throw new XinuError('conflict', 'another room has this name');
-      t.prepare('UPDATE house_rooms SET name = ? WHERE id = ?').run([name, id]);
+      nameRoom(t, id, name);
       said.push(...this.#freed(t, name, {}));
     }
     if (p.order !== undefined) t.prepare('UPDATE house_rooms SET ord = ? WHERE id = ?').run([p.order, id]);

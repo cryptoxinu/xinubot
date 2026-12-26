@@ -714,12 +714,15 @@ the page cannot touch:
 
 - Above it one line in `small` with `wand.and.stars`: "**A free page made by <name>.** It cannot reach the
   internet, your files or your vault."
-- The page itself in a panel of radius 22 on `fillSoft` with a hairline. Inside, the bot's page gets the colours,
-  type roles and corners of this file as a style sheet, the soft pill and the field. It does not get the black
-  pill, the app's mark, `seal`, a bot's avatar or the look of a sheet.
+- The page itself in a panel of radius 22 on `fillSoft` with a hairline: one canvas that the bot's script draws on. It gets
+  the colours, sizes and corners of this file as values. It does not get the black pill, the app's mark, `seal`, a bot's
+  avatar or the look of a sheet. A text field it asks for is the app's own field, in a row below the panel with its
+  label; a link it asks for is the app's sheet with the whole address.
+- When the app has stopped it: the last picture, dimmed, and in the middle one line in `body`, "This page was stopped because
+  it did not answer.", with "Start again" as a soft pill below.
 - A free page is always a whole page: never in a card, a widget, a notice or on the lock screen.
-- When it asks for an act, the sheet of section 11 rises over it; the page is dimmed and held still, and the sheet
-  says "from its page". While the owner types into it, a bar above the keys says "Typing into a page made by <name>"
+- When it asks for an act, the sheet of section 11 rises over it; a dimmed picture stands in the page's place, and
+  the sheet says "from its page". While the owner types into it, a bar above the keys says "Typing into a page made by <name>"
   with the bot's avatar at 22.
 
 ## 16. The house

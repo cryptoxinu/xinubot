@@ -150,7 +150,11 @@ test('chain.unreachable: a local server that is not there counts as out of capac
   const own = { provider: 'local', model: 'own' };
   assert.equal(textOf(await lab.ask({ chain: [own, TWO] })), 'two');
   assert.equal(lab.gate.after_[0]?.r, null);
-  assert.equal(errorOf(await lab.ask({ chain: [own] }))?.code, 'provider_capacity');
+  // With nobody else it is waited for once, as it may be back in a moment.
+  const alone = lab.ask({ chain: [own] });
+  await until('the wait', () => lab.f.lines.some((l) => l.includes('models.wait')));
+  await lab.clock.advance(5_100);
+  assert.equal(errorOf(await alone)?.code, 'provider_capacity');
 });
 
 test('chain.reasoning_only: an answer that is all reasoning is an error and the next model answers', async (t) => {
