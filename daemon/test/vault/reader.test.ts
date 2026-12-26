@@ -148,6 +148,8 @@ test('hold: the words behind the name of a secret, and not behind the first "is"
     'the wifi password is too long for me',
     'the netflix subscription is 17,99 now',
     'the spare key is with Ana, 28012 Madrid',
+    'Give me a password with 20 characters.',
+    'Ich brauche ein Passwort mit 16 Zeichen.',
   ])
     assert.deepEqual(back(plain, 'unread'), [], plain);
   assert.deepEqual(back('the netflix subscription is 17,99 now', 'late'), []);

@@ -138,24 +138,18 @@ export class StepRecords {
    * thing written, and after a crash the call counts as answered.
    */
   together(at: At, op: Operation, fn: (t: Tx) => ToolResult): ToolResult {
-    const { blob } = at;
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     let given: ToolResult | null = null;
-    try {
-      at.ctx.commit((t) => {
-        const { out, flags } = this.#cleaned(at, op, fn(t));
-        const { wait } = out;
-        const kept =
-          wait === undefined ? { ...this.over(at), result: resultOf(out, flags) } : { ...this.of(at), wait };
-        const own = wait === undefined ? flags : unionLabels(labels, flags);
-        this.replace(t, at, { ...kept, ...lateOf(at) }, own);
-        this.#mark(t, at, flags);
-        given = out;
-      });
-    } catch (e) {
-      at.blob = blob;
-      throw e;
-    }
+    at.ctx.commit((t) => {
+      const { out, flags } = this.#cleaned(at, op, fn(t));
+      const { wait } = out;
+      const kept =
+        wait === undefined ? { ...this.over(at), result: resultOf(out, flags) } : { ...this.of(at), wait };
+      const own = wait === undefined ? flags : unionLabels(labels, flags);
+      this.replace(t, at, { ...kept, ...lateOf(at) }, own);
+      this.#mark(t, at, flags);
+      given = out;
+    });
     if (given === null) throw new LeaseLost();
     return given;
   }

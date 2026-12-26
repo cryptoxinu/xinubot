@@ -228,12 +228,15 @@ test('a task that a bot has noted loses it in its title, its text, its notes and
 });
 
 test('what a taught task was run with and what its card offers lose it, and each place in the message moves with the words (R-545)', async (t) => {
-  const d = await wholeDaemon(t, [says('Good.'), says('Kept.')]);
-  const [club, talk] = [await d.thread(), await d.thread()];
+  const d = await wholeDaemon(t, [says('Good.'), says('Hello.'), says('Kept.')]);
+  const [club, desk, talk] = [await d.thread(), await d.thread(), await d.thread()];
   const [first, second] = [`Ask for ${VALUE} at the desk.`, 'The tall one there is Ann.'];
   const { messageId, runId } = (await d.phone.send(club, `${first} ${second}`)) as Record<string, string>;
   assert.ok(messageId !== undefined && runId !== undefined);
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-5).join(''));
+  // A run elsewhere was given it by what the task remembers, and nothing in that conversation says it.
+  const other = (await d.phone.send(desk, 'hello')) as Record<string, string>;
+  assert.equal(await d.settled(other['runId'] ?? ''), 'succeeded');
   const place = { start: first.length + 1, end: first.length + 1 + second.length };
   const body = { prompt: 'Keep it?', options: [`Ask for ${VALUE}`, 'No'], allowFreeText: false };
   d.store.tx((tx) => {
@@ -248,7 +251,7 @@ test('what a taught task was run with and what its card offers lose it, and each
     tx.prepare(
       `INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, 'primary', 'tsk_1', 'v', 1, ?, ?)`,
     ).run([
-      ...[idMaker(systemClock)('trn'), runId],
+      ...[idMaker(systemClock)('trn'), other['runId'] ?? ''],
       ...[JSON.stringify({ inputs: [{ name: 'who', value: VALUE }], missing: [] }), Date.now()],
     ]);
   });

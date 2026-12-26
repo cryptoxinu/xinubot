@@ -132,7 +132,9 @@ export class SecondLook {
         return out;
       });
     } catch (e) {
-      this.#o.log().error('vault.reader_unread', e);
+      // Without a reader this comes with each message, and Health says why, once.
+      if (reader.why === null) this.#o.log().error('vault.reader_unread', e);
+      else this.#o.log().info('vault.reader_unread', { why: reader.why });
       return null;
     }
   }

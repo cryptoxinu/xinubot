@@ -10,14 +10,15 @@ test('edits.between: what was put into a text is told by the two texts, and each
       'It is [vault: A b]. Go on.\nAnd [vault: A b] again. The end.',
     ],
     ['Held: [vault: Held back] and so on. Next.', 'Held: teapot and lunch and so on. Next.'],
+    [
+      'It is teapot kettle. Go on. Then abc.def! So.',
+      'It is [vault: Point.me]. Go on. Then [vault: A b]! So.',
+    ],
     ['teapot', '[vault: Note]'],
     ['The same. All of it.', 'The same. All of it.'],
   ] as const;
   const sentences = (text: string): [number, number][] =>
-    [...text.matchAll(/[^.\n]+\.?/g)].map((m) => {
-      const start = m.index + (/^\s*/.exec(m[0])?.[0].length ?? 0);
-      return [start, m.index + m[0].length];
-    });
+    [...text.matchAll(/\S(?:.*?[.!](?=\s|$)|.*)/g)].map((m) => [m.index, m.index + m[0].length]);
   for (const [one, other] of texts)
     for (const [before, after] of [
       [one, other],

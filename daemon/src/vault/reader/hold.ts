@@ -46,12 +46,16 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     isPhone(text, list, t) ||
     /^[~<>]?[$€£]/.test(t.text) ||
     (hasDigit(t.text) && UNIT.test(next)) ||
+    (/^\d{1,3}$/.test(said) && OF_A_VALUE.test(next)) ||
     (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
     isPriceOrTown(said, list, i) ||
     isYear(said, list[i - 1]) ||
     (hasDigit(t.text) && isNumberOfAThing(text, t, list))
   );
 }
+/** "Give me a password with 20 characters" */
+const OF_A_VALUE =
+  /^(?:characters?|chars?|digits?|letters?|symbols?|zeichen|ziffern|stellen|buchstaben|car[aá]cteres|caractères|cifras?|dígitos?|letras?|chiffres?|lettres?|caratteri|cifre|lettere|tekens|cijfers)$/;
 /** "Expires in 2027" */
 const isYear = (said: string, before: Token | undefined): boolean =>
   /^(?:19|20)\d\d$/.test(said) &&

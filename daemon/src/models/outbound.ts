@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { RedactHit, Redactor } from '../ports.ts';
+import { NOTES } from '../prompt/volatile.ts';
 import type { EndpointProfile } from './profiles.ts';
 import type { CanonicalMessage, ContentBlock, ModelRequest, SystemBlock, ToolSchema } from './types.ts';
 import type { WireBlock, WireMessage } from './wire.ts';
@@ -61,7 +62,8 @@ export function redactRequest(redactor: Redactor, req: ModelRequest): Clean {
     return out;
   };
   const block = (b: ContentBlock, isOwners: boolean): ContentBlock => {
-    if (b.type === 'text') return { ...b, text: text(b.text, isOwners) };
+    // What code writes beside the owner's words can repeat them, and there they are none of the owner's.
+    if (b.type === 'text') return { ...b, text: text(b.text, isOwners && !b.text.startsWith(NOTES)) };
     if (b.type === 'tool_call') return { ...b, args: json(b.args) };
     if (b.type === 'tool_result')
       return {

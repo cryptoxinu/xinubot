@@ -35,11 +35,14 @@ export function put<R extends { start: number; end: number }>(
   return { text: out + text.slice(at), ranges: moved, places };
 }
 
+/** A word with the space behind it, as a space by itself is found in every value. A stand-in is one word. */
+const WORD = /^\s+|(?:\[(?:vault|removed): [^\][\n]*\]|\S)+\s*/g;
 /** For more than so many pairs of words the changed part counts as one edit. */
 const MOST_PAIRS = 4_000_000;
+const wordsIn = (text: string): string[] => [...text.matchAll(WORD)].map(([w]) => w);
 /** What was put into a text, word by word, for whoever has only the two texts. */
 export function editsBetween(before: string, after: string): RedactEdit[] {
-  const [a, b] = [before, after].map((t) => t.match(/\s+|\S+/g) ?? []) as [string[], string[]];
+  const [a, b] = [wordsIn(before), wordsIn(after)];
   const least = Math.min(a.length, b.length);
   let lead = 0;
   while (lead < least && a[lead] === b[lead]) lead++;
@@ -56,16 +59,28 @@ export function editsBetween(before: string, after: string): RedactEdit[] {
   const edits: RedactEdit[] = [];
   let start = a.slice(0, lead).join('').length;
   let [end, length, i, j] = [start, 0, 0, 0];
+  /** So far the new text has been read. */
+  let read = start;
   const add = (): void => {
-    if (end > start || length > 0) edits.push({ start, end, length });
+    const [old, now] = [before.slice(start, end), after.slice(read - length, read)];
+    const shorter = Math.min(old.length, now.length);
+    // The signs and the space around a value stay what they were.
+    let [first, last] = [0, 0];
+    while (first < shorter && old[first] === now[first]) first++;
+    while (last < shorter - first && old.at(-1 - last) === now.at(-1 - last)) last++;
+    if (old !== now) edits.push({ start: start + first, end: end - last, length: length - first - last });
   };
   while (i < x.length || j < y.length) {
     if (!isLong && i < x.length && j < y.length && x[i] === y[j]) {
       add();
       end += x[i]!.length;
+      read += x[i]!.length;
       [start, length, i, j] = [end, 0, i + 1, j + 1];
     } else if (j >= y.length || (i < x.length && at(i + 1, j) >= at(i, j + 1))) end += x[i++]!.length;
-    else length += y[j++]!.length;
+    else {
+      length += y[j]!.length;
+      read += y[j++]!.length;
+    }
   }
   add();
   return edits;

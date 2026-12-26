@@ -13,7 +13,11 @@ import { taughtOf } from './teach/taught.ts';
 /** Below `TASK_TOKENS`, over which a run does not begin. */
 const MOST_TOKENS = 650;
 const MOST_NEWS = 6;
-const flat = (s: string, max = 300): string => s.replace(/\s+/g, ' ').trim().slice(0, max);
+/** In one line. A long one ends with a whole word, as the half of a value that is found later would stay. */
+function flat(s: string, max = 300): string {
+  const line = s.replace(/\s+/g, ' ').trim();
+  return line.length <= max ? line : line.slice(0, line.lastIndexOf(' ', max)).slice(0, max);
+}
 
 /** The task that a run works on, as it stands beside the message: the owner's rules whole, the steps as short as it takes. */
 export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>, most: number): string {
