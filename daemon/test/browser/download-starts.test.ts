@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { test } from 'node:test';
+import { kindOf } from '../../src/browser/files.ts';
+import { sha256 } from '../../src/tools/files/hash.ts';
+import type { Called } from '../../src/tools/types.ts';
+import type { AtWork } from '../support/engine-start.ts';
+import { type Full, alone, full, isAsked, rules } from '../support/full-files.ts';
+import { isFree } from '../support/papers.ts';
+
+const LABELS = { spaces: [], private: false, untrusted: true, privateSources: [] };
+
+/** A file that the browser saved for this run, put into its workspace as the tool does. Gives its path in there. */
+async function saved(x: Full, w: AtWork, name: string, text: string): Promise<string> {
+  const data = Buffer.from(text);
+  kindOf(name, data);
+  const quarantine = join(x.p.f.dir.root, 'quarantine');
+  mkdirSync(quarantine, { recursive: true });
+  const file = join(quarantine, `${w.run.id}-saved`);
+  writeFileSync(file, data);
+  const workspace = x.p.port('workspace');
+  await workspace.open(w.run.id);
+  const relPath = await workspace.place(w.run.id, { quarantine: basename(file) }, name);
+  workspace.note(w.run.id, { relPath, sha256: sha256(data), origin: 'untrusted', labels: LABELS });
+  return relPath.replace(/^files\//, '');
+}
+/** The bot takes a saved file out of its workspace to this place in the folder of the owner. */
+const taken = async (x: Full, w: AtWork, name: string, to: string, text: string): Promise<Called> =>
+  x.call(w, 'files_write', { op: 'move', from: await saved(x, w, name, text), to: x.path(to) });
+
+/** The name at the site, and the place that makes something of it. */
+const STARTS = [
+  ['hook.txt', '.git/hooks/pre-commit'],
+  ['tasks.json', '.vscode/tasks.json'],
+  ['notes.txt', 'go.command'],
+  ['settings.xml', 'LaunchAgents/a.plist'],
+  ['hooks.yaml', 'lefthook.yml'],
+  // Somebody has to run these, and a stranger wrote them.
+  ['package.json', 'package.json'],
+  ['notes.txt', 'Makefile'],
+  ['notes.txt', 'run.sh'],
+] as const;
+
+test('files.starts: what the browser saved asks each time before it stands where something runs it', async (t) => {
+  for (const [name, isOn, mode] of [
+    ['with full access', true, 'ask'],
+    ['with everything on and a permission for the folder', true, 'run_everything'],
+    ['without full access, with that permission', false, 'run_everything'],
+  ] as const)
+    await t.test(name, async (t) => {
+      const x = await full(t, isOn);
+      if (mode === 'run_everything') {
+        const subject = { kind: 'folder', folderId: x.folderId } as const;
+        x.p.grant({ tool: 'files_write', operation: 'move', subject, scope: 'standing' });
+      }
+      for (const [from, to] of STARTS) {
+        const w = await x.p.atWork({ mode });
+        const c = await taken(x, w, from, to, '{"a": 1}');
+        await w.end();
+        isAsked(c);
+        assert.ok(rules(x, c).includes('full_access.asks.starts'), `${to}: ${rules(x, c).join()}`);
+        assert.deepEqual(x.p.card(x.actionOf(c).id).body.choices, ['once', 'never', 'deny'], to);
+        assert.equal(existsSync(x.path(to)), false, to);
+      }
+    });
+});
+
+test('files.starts: a document goes where it belongs without a word, and stays one from outside', async (t) => {
+  const x = await full(t);
+  isFree(await alone(x, (w) => taken(x, w, 'notes.txt', 'trip/notes.txt', 'Train at nine.')));
+  // Another run that never saw the page makes a script of it.
+  const c = await alone(x, (w) => x.move(w, 'trip/notes.txt', 'trip/run.sh'));
+  isAsked(c);
+  assert.ok(rules(x, c).includes('full_access.asks.starts'), rules(x, c).join());
+  assert.equal(existsSync(x.path('trip/run.sh')), false);
+});

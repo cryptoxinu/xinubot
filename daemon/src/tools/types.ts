@@ -28,6 +28,11 @@ export type ActionFacts = Omit<
 export interface Operation {
   schema: JSONSchema;
   effect: EffectOf;
+  /**
+   * The widest that a call of it reaches, for the manifest of full access (R-196). Without it: `own` for what only reads
+   * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
+   */
+  reach?: 'own' | 'others';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */

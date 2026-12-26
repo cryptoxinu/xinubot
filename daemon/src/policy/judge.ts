@@ -5,6 +5,7 @@ import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
+import { type AccessAnswer, accessOf, isMet, startsByItself } from './kinds.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -42,27 +43,34 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
   const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  // What the owner chose with full access. A word of somebody else takes that away, too.
+  const access = doubt === null ? accessOf(c) : null;
   const errand = errandOf(c);
-  const before = tightenersOf(c);
-  const tight = errand === null ? before : tightenersOf(c, errand);
+  const before = tightenersOf(c, access);
+  const tight = errand === null ? before : tightenersOf(c, access, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
-  const floor = floorOf(c);
-  const start = errand === null ? startOf(c, doubt) : startOfErrand(c, errand, before);
+  const floor = floorOf(c, access);
+  const met = floor.rules.filter((r) => isMet(access, r.ruleId));
+  const asking = floor.rules.filter((r) => !met.includes(r));
+  const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
-    ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
+    ...met.map((r) => ({ ...r, answer: 'allow' as const })),
+    ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
   ];
 
-  const onFloor = floor.rules.some((r) => !signedAheadCovers(r.ruleId));
+  const onFloor = asking.some((r) => !signedAheadCovers(r.ruleId));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const told = tight.disclosure === 'ask' && !onFloor && doubt === null && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
-  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null;
+  // What runs by itself, or cannot be undone with full access, is asked for each time: no word given before answers it.
+  const isEachTime = startsByItself(c) || (access?.goes === 'own' && access.asks !== undefined);
+  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -97,7 +105,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       ...{ answer: allowed ? 'allow' : 'ask', floor: onFloor },
       // Those that only note something would hide the one that asked.
       rules: log
-        .filter((l) => l.answer === 'ask' || l.step !== 7)
+        .filter((l) => l.answer === 'ask' || (l.step !== 7 && l.step !== 4))
         .map(({ step, ruleId }) => ({ step, ruleId })),
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
@@ -108,6 +116,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
           ? errandChoices(c)
           : choicesOf(c, { onFloor, uncovered, taskFirst }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
+      ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
     },
     log,
     limited: match.limited,
@@ -119,9 +128,14 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
  * Step 5 of an act that only looks something up: the owner's yes for the task lets it go in every mode that reaches this
  * step. Without one it asks where it would have asked, once for the site and not for each act. Null: the owner said no.
  */
-function startOfErrand(c: Case, errand: Errand, before: Tight): ReturnType<typeof startOf> | null {
+function startOfErrand(
+  c: Case,
+  errand: Errand,
+  before: Tight,
+  access: AccessAnswer | null,
+): ReturnType<typeof startOf> | null {
   if (errand.yes !== null) return { answer: 'allow', rules: [{ step: 5, ruleId: `errand.${errand.yes}` }] };
-  const mode = startOf(c, null);
+  const mode = startOf(c, null, access);
   const isOver = before.typed === 'ask' || before.typed === 'refused';
   if (mode.answer === 'allow' && !before.untrusted && !isOver && before.disclosure !== 'ask') return mode;
   return errand.isRefused ? null : { answer: 'ask', rules: [{ step: 5, ruleId: 'errand.site' }] };

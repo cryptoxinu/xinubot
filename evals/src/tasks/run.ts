@@ -9,16 +9,14 @@ import { testChrome } from '../../../daemon/test/support/browser-lab.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
-import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
-import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
-import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
@@ -62,10 +60,7 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
-    const module =
-      m.name === 'core-tools'
-        ? coreToolsModule({ folder: root, volumes: oneDisk() })
-        : entry({ module: m }).module;
+    const module = m.name === 'core-tools' ? onOneDisk(m, root) : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };
 };

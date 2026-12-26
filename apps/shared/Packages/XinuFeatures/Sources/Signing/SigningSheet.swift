@@ -92,9 +92,10 @@ struct SigningPage: View {
           now: workspace.now)
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
-    case .owner(let body, let change, let connector):
+    case .limits(let limits): LimitsToSign(limits: limits)
+    case .owner(let body, let change, let words, let connector):
       OwnerPage(
-        request: body, change: change, connector: connector,
+        request: body, change: change, words: words, connector: connector,
         warning: OwnerWords.warning(body, now: workspace.now()))
     }
   }
@@ -292,10 +293,29 @@ private struct RenewalPage: View {
   }
 }
 
-private struct OwnerPage: View {
+/// Several amounts at once. Each is a request of its own, and one Face ID signs all of them.
+private struct LimitsToSign: View {
+  let limits: [OwnerLimit]
+
+  var body: some View {
+    SheetQuestion(question: "Allow these amounts?")
+    Text("Your bots stop when one of them is reached.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Facts {
+      ForEach(limits, id: \.limit) { limit in
+        SignedFact(
+          SpendingLimit(key: limit.limit).title(Words.space), Money.words(limit.ceilingMicro))
+      }
+    }
+    .padding(.top, Space.l)
+  }
+}
+
+struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
-  let connector: ChangeText?
+  var words: [String] = []
+  var connector: ChangeText?
   /// What it costs.
   let warning: String?
 
@@ -303,11 +323,27 @@ private struct OwnerPage: View {
     if let connector {
       ConnectorPage(text: connector)
     } else {
-      SheetQuestion(question: OwnerWords.title(request) + "?")
+      SheetQuestion(question: OwnerWords.title(request, change) + "?")
     }
-    Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    if words.isEmpty {
+      Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    } else {
+      VStack(alignment: .leading, spacing: Space.s) {
+        ForEach(words, id: \.self) { line in
+          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+            .foregroundStyle(Tint.ink)
+        }
+      }
+      .padding(.top, Space.s)
+    }
     if let warning { SheetWarning("\(warning)") }
-    if connector == nil, let change { DiffView(diff: change).padding(.top, Space.s) }
+    // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
+    if connector == nil, let change {
+      if !words.isEmpty, ChangeWords.isDiff(change) {
+        ChangeWords.theSame.padding(.top, Space.card)
+      }
+      WholeChange(text: change).padding(.top, Space.s)
+    }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
@@ -316,6 +352,7 @@ private struct OwnerPage: View {
         Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
         Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
           .font(Letters.second)
+        Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
         Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
       }
       .padding(.top, Space.card)
@@ -335,12 +372,13 @@ struct SigningFoot: View {
   var body: some View {
     VStack(spacing: Space.tight) {
       notes
-      if case .refused = model.content {
-        Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
-      } else if let note = model.note {
-        Text(note).font(Letters.message).foregroundStyle(Tint.ink)
-          .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
+      if let note = model.note {
+        Text(verbatim: note).font(Letters.message).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).padding(.bottom, Space.s)
+          .accessibilityIdentifier("signing.note")
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .refused = model.content {
+        Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else {
         if isTaskFirst {
           // The whole act is read here, and what is allowed for the task on the page after it.
@@ -412,7 +450,7 @@ struct SigningFoot: View {
             SheetWord("Never allow this", .danger, id: "signing.never") {
               Task { await model.never() }
             }
-            .disabled(!isLive)
+            .disabled(!isLive || !model.wasReadToTheEnd)
           }
         }
       } else {
@@ -422,7 +460,7 @@ struct SigningFoot: View {
       pair {
         SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
-          SheetWord("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+          SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
       }
     }
@@ -445,7 +483,8 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .owner(let body, _, _): return OwnerWords.act(body)
+    case .limits: return "Allow these amounts"
+    case .owner(let body, let change, _, _): return OwnerWords.act(body, change)
     case .loading, .refused: return "One moment"
     }
   }

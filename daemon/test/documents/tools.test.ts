@@ -116,7 +116,11 @@ test('labels: a document brings into the conversation what its file is, also whe
     await w.end();
     return { ...labelsOf(x, w), origin: r.origin };
   };
-  const theirs = { spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] };
+  // It lies in a folder of the owner and nothing says that it came from outside (R-535).
+  const theirs = {
+    ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    ownFiles: true,
+  };
   assert.deepEqual(await reads(() => join(x.owner, 'papers/rent.xlsx')), { ...theirs, origin: 'untrusted' });
   assert.deepEqual(await reads(() => join(x.owner, 'papers/broken.xlsx'), true), {
     ...{ ...theirs, origin: 'untrusted' },
@@ -152,6 +156,36 @@ test('labels: a document brings into the conversation what its file is, also whe
   );
   const mailed = await reads(() => theirMail);
   assert.deepEqual([mailed.untrusted, mailed.privateSources], [true, ['acc_1']]);
+});
+
+test('labels: a document that came to the Mac from outside is not the own of the owner, also in one of their folders', async (t) => {
+  const x = await documentTools(t, {
+    quarantined: (paths) => Promise.resolve(paths.some((p) => p.endsWith('/downloaded.xlsx'))),
+  });
+  for (const name of ['own', 'downloaded']) x.put(`papers/${name}.xlsx`, RENT);
+  const folder = await x.addFolder(join(x.owner, 'papers'), 'read');
+  const w = await x.p.atWork();
+  const describe = async (name: string): Promise<Labels> => {
+    const path = join(x.owner, `papers/${name}.xlsx`);
+    const r = await x.call(w, 'sheet', { op: 'describe', source: { path } });
+    assert.equal(r.isError, false, words(r));
+    return labelsOf(x, w);
+  };
+  assert.equal((await describe('own')).ownFiles, true);
+  assert.equal(
+    (await describe('downloaded')).ownFiles,
+    undefined,
+    'one of them is enough for the conversation',
+  );
+  // The search gives them back without looking at the files again, so it promises nothing.
+  assert.deepEqual(
+    x.p
+      .read((r) => r.prepare('SELECT labels FROM doc_files').all())
+      .map((r) => JSON.parse(String(r['labels'])) as Labels),
+    Array.from({ length: 2 }, () => ({
+      ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    })),
+  );
 });
 
 test('labels: a file of another space is not there for a bot', async (t) => {

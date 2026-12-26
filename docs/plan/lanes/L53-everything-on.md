@@ -134,9 +134,11 @@ apps/shared/Packages/XinuFeatures/Sources/Setup/PermissionsRow.swift
 | `manifest.local_wins` | integration | Each case of rule 7 holds under full access |
 | `manifest.never` | integration | Each row of `never` under full access is still asked, blocked or the owner's own act |
 | `guide.order` | unit, Swift | Rows in the order of R-196 for five sets of installed namespaces |
-| `guide.only_the_button` | UI, Mac | Opening the window and every probe raise no dialog; nothing on the helper channel can raise one |
+| `guide.only_the_button` (`GuideWindowTests`, on GitHub's Mac) | UI, Mac | Opening the window and every probe raise no dialog; nothing on the helper channel can raise one |
 | `guide.denied`, `guide.unknown` | unit | A denied row is not asked again; an unreadable state counts as missing |
 | `guide.stop_in_restart` | UI, Mac | Stop during the offered restart leaves everything stopped, a node job included |
+| `guide.old_press` | unit, Swift | The minute begins with the press; a refusal, the end of the minute and five minutes before a new start each end it; an answer that comes later turns nothing on |
+| `access.never` | integration | The real tools of bots and of the house under full access: each row of `never` that has a tool here asks |
 | `setup.row` | integration | `GET /setup` shows `permissions` as `next` with the count, then `done` |
 
 ## Gate

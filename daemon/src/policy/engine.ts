@@ -13,6 +13,7 @@ import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './ca
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
+import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import { repliedToRule } from './registries.ts';
@@ -143,24 +144,35 @@ export class StoredPolicy implements Policy {
     return this.#o.store().readTx((r) => authorityOf(r, readAction(r, actionId)));
   }
 
-  askedMost(since: number): { ruleId: string; count: number } | null {
-    const row = this.#o.store().readTx((r) =>
-      r
+  askedMost(since: number): ReturnType<Policy['askedMost']> {
+    const asked = "json_extract(offer, '$.asked.rule')";
+    const from = `FROM actions WHERE json_extract(offer, '$.asked.at') >= ?`;
+    return this.#o.store().readTx((r) => {
+      const row = r
         .prepare(
-          `SELECT json_extract(offer, '$.asked.rule') AS rule_id, count(*) AS n FROM actions
-           WHERE json_extract(offer, '$.asked.at') >= ? GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
+          `SELECT ${asked} AS rule_id, count(*) AS n ${from} GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
         )
-        .get([since]),
-    );
-    return row === undefined ? null : { ruleId: String(row['rule_id']), count: Number(row['n']) };
+        .get([since]);
+      if (row === undefined) return null;
+      const ruleId = String(row['rule_id']);
+      const most = r
+        .prepare(
+          `SELECT bot, tool, operation ${from} AND ${asked} = ? GROUP BY bot, tool, operation
+           ORDER BY count(*) DESC, bot, tool, operation LIMIT 1`,
+        )
+        .get([since, ruleId]);
+      const words = effectWords(`${String(most?.['tool'])}.${String(most?.['operation'])}`);
+      return { ruleId, count: Number(row['n']), bot: String(most?.['bot']), words };
+    });
   }
 }
 
-/** What the caller says of the run and of who has access is left out: the policy reads both itself. */
+/** What the caller says of the run, of who has access and of who gets it is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {
   const { payload, ...rest } = p;
   if (!(payload instanceof Uint8Array)) throw new XinuError('invalid_argument', 'an action has a payload');
   delete rest.run;
   delete rest.store;
+  delete rest.audience;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

@@ -162,11 +162,8 @@ public final class ThreadModel {
 
   /// Puts earlier words before what is in the field.
   private func showFirst(_ earlier: UnsentText) {
-    let lead = earlier.text.isEmpty || text.isEmpty ? earlier.text : earlier.text + "\n"
     show(
-      UnsentText(
-        text: lead + text, ranges: earlier.ranges + Composition.moved(ranges, by: lead),
-        attachments: earlier.attachments + attachments))
+      earlier.followed(by: UnsentText(text: text, ranges: ranges, attachments: attachments)))
     changed()
   }
   /// Until then nothing is saved, for it would take the place of what is stored.
@@ -368,6 +365,25 @@ public final class ThreadModel {
   var isStopping: Bool {
     content.outbox.contains {
       $0.mutation.kind == .cancel && [.queued, .sending, .accepted].contains($0.state)
+    }
+  }
+
+  /// The Mac left the run alone after a Stop, because the owner asked it something more since.
+  var goesOn: Bool {
+    canStop
+      && content.outbox.last { $0.mutation.kind == .cancel }.map {
+        $0.state == .refused
+          && $0.lastError?.rawValue == CancelAnswer.Reason.newerMessage.rawValue
+      } ?? false
+  }
+
+  /// The last thing the owner wrote had a key in it, and the Mac took it out before anybody read it.
+  var hidKey: Bool {
+    guard let last = content.messages.last(where: { $0.role == .owner }) else { return false }
+    // What the daemon puts in the place of a key or a password (`redact/patterns.ts`).
+    let takenOut = /\[removed: (?:api_key|password|token|private_key)\]/
+    return last.blocks.contains {
+      if case .text(let text) = $0 { text.text.contains(takenOut) } else { false }
     }
   }
 

@@ -382,7 +382,7 @@ export function browserTool(p: BrowserToolParts): Tool {
           if (isHttp(url)) return 'external_effect';
           return account === undefined || isOwn(account, url, ctx) ? 'read' : 'external_effect';
         },
-        ...{ labels: 'per_result', waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
+        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
       },
       snapshot: {
         schema: object({ tab: id, ref: REF, offset: { type: 'integer', minimum: 0 } }, ['tab']),
@@ -400,7 +400,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       download: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab', 'snapshotId', 'ref']),
         effect: (args, ctx) => effectOf('download', args, ctx),
-        ...{ labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
+        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
       },
       close: {
         schema: object({ tab: id }, ['tab']),

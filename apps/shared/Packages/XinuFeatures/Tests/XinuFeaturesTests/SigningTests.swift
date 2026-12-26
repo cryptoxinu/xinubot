@@ -52,6 +52,18 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail"])
   }
 
+  /// A rule for the time to come is read before it is signed, also one that only refuses. "Not now" needs nothing.
+  @Test func neverWaitsForTheEnd() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval(covers: [.tainted]) }
+    #expect(model.approval?.choices.contains(.never) == true)
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts }.isEmpty && !isClosed())
+    model.end(of: model.reading, isVisible: true)
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Never allow this"])
+    try await eventually("one decision") { try await decisions(demo).map(\.decision) == [.never] }
+  }
+
   @Test func aFloorCardOffersNoStandingPermission() async throws {
     let (_, model, _) = try await sheet { $0.floorApproval() }
     #expect(model.standingChoices == [.once])
@@ -415,11 +427,11 @@ import XinuVerify
     await demo.daemon.turn { $0.unreachable = nil }
     try await eventually("the link is back") { workspace.link.isLive }
     await model.linkChanged()
-    guard case .owner(_, let change?, _) = model.content else {
+    guard case .owner(_, let change?, _, _) = model.content else {
       Issue.record("it does not show the change")
       return
     }
-    #expect(change == Samples.diff)
+    #expect(change == Samples.ruleDiff)
   }
 
   @Test func automationsAreNamedWithTheirDigests() {

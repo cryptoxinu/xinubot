@@ -32,6 +32,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'connections',
       'mcp',
       'policy',
+      'access',
       'engine',
       'ledger',
       'purge',
@@ -43,6 +44,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'retention',
       'update',
       'gateway',
+      'push',
     ],
   ]);
 });

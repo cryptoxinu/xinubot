@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import { PRESENT } from '../../src/access/rows.ts';
 import { registerEffect } from '../../src/engine/registry.ts';
 import { registerFacts, registerSubjectRule, siteOfLookup } from '../../src/policy/index.ts';
-import type { Decision } from '../../src/policy/types.ts';
+import { type Decision, RECIPIENT_KINDS } from '../../src/policy/types.ts';
 import type { Call } from '../fakes/fixture-tools.ts';
 import { rest } from '../support/engine-start.ts';
+import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, accountId } from '../support/policy-start.ts';
 import { ruleIds, table } from '../support/policy-table.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -265,4 +267,36 @@ test('errand.account: in a site where the owner is signed in the yes is that the
     said(await judge(press(CARS, { account: id }), labels, { source: 'automation' })),
     /^ask errand\.site/,
   );
+});
+
+test('errand.full_access: it turns on no press on a site, and "Ask first" takes no word of the owner back', async (t) => {
+  const withAccess = async (t: TestContext) => {
+    const x = await table(t, {
+      wire(h) {
+        wire();
+        wireAccess(h, manifests(PRESENT));
+      },
+    });
+    x.p.say(x.w.run.threadId, 'Find flights from Zurich to Rome on flywell.com');
+    await rest();
+    return x;
+  };
+  await t.test('with everything on that can be turned on', async (t) => {
+    const { p, judge } = await withAccess(t);
+    turnOn(p, RECIPIENT_KINDS, PRESENT);
+    assert.equal(said(await judge(press(FLY, { is: 'write' }))), 'ask mode.ask');
+    assert.match(said(await judge(typing(FLY, 'Alex Example'), BOTH)), /^ask .*tight\.disclosure/);
+    assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
+    assert.equal(said(await judge(press(CARS), BOTH)), 'ask errand.site');
+  });
+  await t.test('with "Ask first"', async (t) => {
+    const { p, judge } = await withAccess(t);
+    p.item('thing_setting', 'full_access', 'ask_first');
+    assert.equal(said(await judge(press(FLY), BOTH, { mode: 'run_everything' })), 'allow errand.named');
+    assert.match(said(await judge(press(CARS), NO_LABELS, { mode: 'run_everything' })), /^ask errand\.site/);
+    assert.match(
+      said(await judge(press(FLY, { is: 'write' }), NO_LABELS, { mode: 'run_everything' })),
+      /^ask /,
+    );
+  });
 });

@@ -13,7 +13,8 @@ import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Step } from '../../support/plan-daemon.ts';
 import { filler } from '../../support/loop-lab.ts';
-import { SECOND } from '../../support/two-models.ts';
+import { SECOND, fixed, main, second } from '../../support/two-models.ts';
+import { accountId } from '../../support/sign-in.ts';
 import {
   type ProbeSession,
   answers,
@@ -198,6 +199,111 @@ test('LN-6: a plan limit before any output continues the same run on the native 
     'the run was planned on the plan lane',
   );
   assert.ok(d.rows('SELECT 1 AS n FROM breakers').length > 0, 'the plan limit held the sign-in at a breaker');
+});
+
+// LN-38 (fifth look): a run HELD before the plan even starts (the breaker from an earlier limit) stores no step, so the
+// owner's words sit unconsumed. The native fallback must carry them over (begins:false), not skip them as it would if
+// `begins` were hardcoded true. First message hits a plan limit and is answered natively; the second is held before the
+// start, and the native model must receive the SECOND message's text, not just the first.
+test('LN-38: a run held before the plan starts keeps the owner message on the native fallback', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [
+      {
+        expect: { provider: 'other', lastTextIncludes: 'First message' },
+        events: [{ text: 'Answer one.' }, { stop: 'end' }],
+      },
+      {
+        expect: { provider: 'other', lastTextIncludes: 'Second message' },
+        events: [{ text: 'Answer two.' }, { stop: 'end' }],
+      },
+    ],
+  });
+  makePlanSignIn(d);
+  const thread = await d.thread();
+  const run1 = (await d.phone.send(thread, 'First message'))['runId'] as string;
+  assert.equal(await d.settled(run1), 'succeeded', d.lines.slice(-12).join(''));
+  const run2 = (await d.phone.send(thread, 'Second message'))['runId'] as string;
+  assert.equal(await d.settled(run2), 'succeeded', d.lines.slice(-12).join(''));
+  // The breaker from run 1 holds run 2 before any child opens: no second plan session, and the plan stored no step for
+  // run 2 — so only the native fallback's `begins:false` can carry the owner's "Second message".
+  assert.equal(d.probe.sessions.length, 1, 'run 2 opened no plan child; it was held before the start');
+  const two = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run2);
+  assert.equal(two.length, 1, `exactly one answer for run 2; got ${two.length}`);
+  assert.match(String(two[0]?.['blocks']), /Answer two\./, 'the native model answered the second message');
+});
+
+// LN-36 (fifth look): with a full plan and a dead second key, the owner must read the second model's own lost-sign-in,
+// not the plan's "limit reached" (which would hide a dead model for days). When the native fallback's own error is a
+// lost sign-in, show THAT.
+test('LN-36: a lost sign-in on the next model is shown, not hidden behind the plan limit', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [{ expect: { provider: 'other' }, events: [{ error: { code: 'provider_auth' } }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  await d.settled(runId);
+  // The lost-sign-in sentence is an owner-facing system line, written by `screen.say` (role 'system'), as the plan
+  // limit line is (handover.test reads it the same way) -- not a model answer (role 'bot').
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'system' AND run_id = ?", runId);
+  const shown = said.map((r) => String(r['blocks'])).join('\n');
+  assert.match(shown, /sign-in of the provider is no longer good/, 'the dead second key is surfaced');
+  assert.doesNotMatch(shown, /plan limit is reached/, 'not hidden behind the plan limit');
+});
+
+// BR8-1: an attended talk with two models in a fixed order [a native endpoint, a ready plan]. The native endpoint is
+// held at a breaker, so the resolver selects the SECOND model, the plan. The plan lane must set up and admit with the
+// SELECTED plan model, not the first entry of the chain: otherwise admission sees the native provider, refuses the run
+// and the owner gets nothing. Exactly one answer, from the plan, on the runtime lane. RED before the worker threads the
+// chosen model first (it passed the raw chain, so the adapter read the held native from chain[0]).
+test('BR8-1: a held first model does not stop the plan that the resolver selected from answering', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    signIns: [SECOND],
+  });
+  makePlanSignIn(d);
+  const thread = await d.thread();
+  // The owner's fixed order: the native `other/second` first, the plan `fake/main` second.
+  await d.phone.change('POST', '/models/choice', {
+    role: 'talk',
+    scope: 'thread',
+    id: thread,
+    choice: fixed(second, main),
+  });
+  // Hold the first model (the native endpoint) at a breaker, so the resolver passes it over for the plan. The key is the
+  // native profile's own (`provider/account`), so only it is held; the plan's sign-in is untouched.
+  const until = d.host.clock.now() + 3_600_000;
+  d.store.tx((tx) =>
+    tx
+      .prepare('INSERT INTO breakers (provider, state, until, reason, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run([`other/${accountId('B')}`, 'cooling', until, 'held for the test', d.host.clock.now()]),
+  );
+  const runId = (await d.phone.send(thread, 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
+  assert.equal(said.length, 1, `exactly one answer; got ${said.length}`);
+  assert.match(String(said[0]?.['blocks']), /From the plan\./, 'the selected plan answered');
+  assert.equal(
+    d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
+    'runtime',
+    'the run went to the plan lane',
+  );
+  assert.equal(d.probe.sessions.length, 1, 'one plan child opened, for the selected plan model');
 });
 
 // audit N12: an attached picture reaches the child (the runtime builds a reader from the blob store).

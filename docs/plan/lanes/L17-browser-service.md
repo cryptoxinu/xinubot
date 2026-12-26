@@ -4,8 +4,8 @@
 |---|---|
 | Phase | 4; built in Phase 3, before L22 to L24, if the E5 condition holds |
 | Size | L |
-| Needs | E3, L06, L08, L09a, L16, L36a, L54 |
-| Unblocks | L18a, L25b, L89d |
+| Needs | E3, L06, L08, L09a, L16, L36a |
+| Unblocks | L54, L18a, L25b, L89d |
 | Branch | `lane/L17-browser-service` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -13,7 +13,9 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 ## Amended by R-194 to R-199
 
 The text below stands except where this section says otherwise; where they differ, this section and the rulings win.
-The brief is revised as a whole before the lane opens. This lane and L54 are built and gated together.
+The brief is revised as a whole before the lane opens. This lane is done without the view. L54 follows it and runs the
+view suite on real Chrome (R-581). Until then a site that wants a sign-in by hand or a puzzle is answered with
+`needs_owner`, and the owner is told that the view comes later.
 
 | In this brief | Becomes |
 |---|---|
@@ -34,7 +36,7 @@ The brief is revised as a whole before the lane opens. This lane and L54 are bui
 | The errand (R-540, R-547; CHANGES 735, 736 and 787) | (1) The class `lookup`, row 6e of rule 20. (2) A technical refusal (403, 429 or the sentence of a site about too many requests, on a short page) ends that host for the run; with an account 403 counts for its one page only. After an approved press it is no "done": a lookup is `failed`, anything else `unconfirmed`. (3) A notice against programs is a text of the page: it stops nothing and is not mentioned, and no code of the browser asks for `robots.txt`. (4) Every text a model reads from the browser names the real reason and the next step |
 | The classifier of controls | Gains two hard blocks: `hard.sign` (R-193) and `hard.password_change` (R-194). The owner does these by hand in the view |
 | Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite of `06-verification.md`, section 4.23, on this source, on real Chrome on the locked host; ST-26 as amended, ST-128 to ST-131 |
-| The gate | Gains the rows of that suite with the figures spike E16 fixed. L54 is `done` only with them |
+| The gate | Those rows, with the figures spike E16 fixed, are L54's gate |
 
 ## Goal
 
@@ -51,7 +53,7 @@ Only these. Do not load the rest of the plan.
 - `spike-results/E3.md`; `03-decisions.md` D14, D15, D16, D21, D33 (GAP-15 to GAP-17)
 - `08-rulings.md` R-020 (steps 1 and 7), R-023, R-042 (profiles), R-060 to R-064, R-082, R-098, R-101, R-110 (a), R-121
 - `07-contracts.md` section 2 rows `leases`, `accounts`, `cards`; section 3 (`lease.changed`, `run.state`, `needs`);
-  section 4 rows `WS /live/{leaseId}`, `POST /cards/{id}/answer`, `POST /accounts`; section 5 (`challenge`, `sign_in`);
+  section 4 rows `POST /cards/{id}/answer`, `POST /accounts`; section 5 (`challenge`, `sign_in`);
   section 6 rows `browser`, `sign_in`; section 7 (`BrowserService`, `Subject`, `DaemonModule`); sections 9, 11 and 12
 - `02-architecture.md` sections 3.3, 8 ("Browser actions", "Addresses"), 10
 - `04-security.md` the ids under "Security requirements"; ST-18, ST-21 to ST-26, ST-47, ST-60, ST-61, ST-84
@@ -67,7 +69,7 @@ Only these. Do not load the rest of the plan.
   actions, screenshots, downloads into quarantine, uploads of approved files.
 - The effect classifier with its labelled set; navigation rules; rungs 5 to 7; the `challenge` card.
 - Empty contexts for public pages; signed-in sites as connections with a check of who it is; Tier 0 sign-in (tool, card,
-  the hold L18a reuses). `WS /live/{leaseId}` and a minimal live view for both apps.
+  the hold L18a reuses). The browser as a source of L54's view.
 
 ## Out of scope
 
@@ -164,19 +166,13 @@ function registerSignInTier(t: SignInTier): void;                            // 
 ```
 
 `outline` has one indented line per element: role, name, state, `[ref=e12]`, a link's address. A tab is a `leases` row
-of kind `tab` whose `resource` is its address; a control session is one of kind `live_view` whose `resource` is the
-tab's lease id. Every change emits `lease.changed`.
+of kind `tab` whose `resource` is its address. Every change emits `lease.changed`.
 
 | Part | Contract |
 |---|---|
 | Site connection | , registered with L36's `registerConnection`: `id: 'site'`, `accountKind: 'site'`, `route: 'browser'`, `signIn: 'live_view'`, with `identity`, `proof` (the name shown and the page's title), `health` (the last result; it never starts Chrome), `stop` (closes its tabs), `revoke` (signs out where a sign-out address is known, then clears the site's cookies) and `removeBy`. The row has the exact `origin_url`, unique per space, `identity_key`, `tier` 0 and `config` `{signInUrl, origins[], identity?: {url, selector}, searchUrl?}`; `origins` are further hosts of the same site. The owner adds it on the Connections screen, or by naming the site: `ensureSite(space, origin, by)` makes the row in the state `needs_sign_in` for a caller that proves the origin came from his own words or from the place of a kept login (R-498; the callers are L89d, L46 and L18a, and the tool registry holds no such operation). A bot cannot. `signInUrl` is stored at his first sign-in. |
 | Module | `browser`, not core. Provides `BrowserService` and `registerSignInTier`; requires the ports of L03, L06, L08 and L16 and the registry of L36a. While it is off, L16's ladder ends at rung 4. |
-| Live view | `mountSocket('/live/{leaseId}', handler)` of L02 (SEC-009). Its messages join `proto/schema/` and are never stored. The screen is `Surface` `live-view`, registered for both apps. |
-
-| Direction | Messages |
-|---|---|
-| To the client | `hello` (`leaseId`, `url`, `width`, `height`, `control`, `focus?`: a rectangle; the client shows that part, and the daemon refuses input outside it); `frame` (`n`, `width`, `height`) followed by one binary JPEG; `control` (`holder`: `agent`, `owner`, `none`; `until`); `closed` (`reason`) |
-| To the daemon | `ack` (`n`); `take_control`; `renew_control`; `release_control`; `done`; `give_up`; `input` (`tap`, `scroll`, `text`, `key`), accepted only while this client holds control |
+| The view | None of this lane's own. The browser is registered with L54's `Computers` as the source `browser` (`07-contracts.md`, sections 13.14 and 13.15); the socket `WS /computer/{id}`, its messages and the screen are L54's |
 
 ## Behaviour
 
@@ -273,7 +269,8 @@ tab's lease id. Every change emits `lease.changed`.
     file into the workspace with the `untrusted` label. A download the bot did not ask for is cancelled. One
     counts for the tab that asked for it, or for a window that tab opened, and never for another tab. `upload` takes only
     workspace files, or files of this conversation and space under the name they came with, copied and named with digest
-    in the approval.
+    in the approval. Out of the workspace a downloaded file goes like any other from outside: where something starts it by
+    itself, or somebody would run it, the owner is asked each time, with full access or without (R-535, R-580).
 
 ### Ladder, challenges, sign-in
 
@@ -286,14 +283,10 @@ tab's lease id. Every change emits `lease.changed`.
 | 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Where a site shows no name (a site connected by naming it, until L54 lets him point at his name), "Done" does not count while the page has a field for a password or a code, a form that signs in or its first step, or a link to one that is still there when the site is opened anew, and his word stands until the site asks for a password again. Expiry gives `expired`, and the row stays `needs_sign_in`. |
 | 33 | `hold` stops screenshots, snapshots, page text and network logging of that tab for every caller; `fill` stops its live view as well. A holder that fails closes the tab. |
 
-### Live view
+### The view
 
-| Rule | |
-|---|---|
-| 34 | It serves one paired phone or Mac at a time, for one leased tab. Frames are sent only after the last was acknowledged, at most 10 a second. Frames, taps and typed text are never stored or logged. |
-| 35 | A control session lasts 15 minutes, can be renewed by the owner, and is separate from the tab lease. While it runs every agent action on that tab is `conflict`. It ends on `release_control`, `done` or time. |
-| 36 | A dropped connection does not hand control back: the session ends at its time unless it reconnects. The lease stands and nothing is submitted. Revoking the device ends it at once. |
-| 37 | The screen shows the frame, the address, the time left and buttons for take, renew and release control, done and give up. It sends no input before control is granted and covers itself when the app leaves the foreground. |
+Rules 34 to 37 are gone and their numbers are not used again. The picture, the owner's control and what ends it are L54's
+rules; what this lane answers as a source stands in the table at the top.
 
 ### Public pages, signed-in sites and Chrome's own updates
 
@@ -381,12 +374,13 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `chrome.proxy_only`, `profile.per_space` | integration, macOS | ST-60 and the browser part of ST-23: page, worker, WebSocket, WebRTC, QUIC, DNS and prefetch reach only the proxy; with it stopped nothing loads. A cookie set in Work is absent in Personal; clearing one leaves the other |
 | `snapshot.stale`, `snapshot.secrets_and_cap` | integration | Old references after navigation, re-render, new snapshot and restart touch nothing. Password value absent; cap held |
 | `act.approval_recheck`, `nav.blocked`, `files.quarantine` | integration | ST-25: a label, value or form target changed after approval; schemes and control sites by link, redirect, script and history; limits, refused types, an unasked download, a sensitive upload |
+| `files.starts` | integration | What was downloaded asks each time before it stands where something runs it, with full access, with a permission for the folder and in `run_everything`; a document goes unasked and stays one from outside |
 | `type.disclosure`, `restart.lost_challenge`, `watchdog.stop` | integration, macOS | ST-61 for typed text in each of the four contexts; the ST-22 channels of a page. SEC-148: card `lost`, `challenge_lost`, form submitted once, effect in flight `unconfirmed` |
 | `ladder.browser_rungs`; `challenge.resume` | integration; journey S6 | Code-built search pages on rungs 5 and 6; an unlisted page, a site without a connection and one this bot may not use are skipped; five failures elsewhere still leave the browser its try. Card, zero agent input, tab still open after 12 minutes, resume, cited answer, no approval prompt |
 | `challenge.embedded`, `form.facts` | integration, macOS | A form with a challenge frame: the other fields take input, 1,000 random acts send 0 inputs to the frame, the submit raises the card and goes on after the scripted owner. `form` gives label, kind, limits and value for the fields of 10 fixture forms, in frames too; `capture` gives a print with the page's labels |
 | `site.public_empty`, `site.identity_first` | integration, macOS | ST-84: a site signed in through the profile sees no cookie from a public tab, on rung 5 too. Wrong person, expired session, no name on the page, a paused row, a bot without permission: no page text in any result, event, log or blob. A foreign link does not move the account tab |
 | `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that answers wrongly is off at once; one that hangs is off after 5 and 30 seconds with the words "too slow", and is on again by itself after the scripted calm moment. Health says why, and the ladder ends at rung 4 |
-| `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
+| `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model (until L18a; then L54 point 1 holds). ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
 | `computer.browser_source` | integration, macOS | A hidden and covered window with the three switches reports `visible` and sends frames; a still page sends 0 frames in 5 seconds; with no subscription there is no screencast session; the owner's start with no run opens one tab inside the limits |
 | `line.fair`, `line.accounts` | integration, macOS | Four requests of one run and two of another over a limit of three: each is served, in turn by run, and the place is in `lease.changed`; a request leaves after 15 minutes with `busy`; `wait: false` answers at once. Two runs at one signed-in account never act in one session at once; two accounts of one site never hold tabs together; the other space gets its turn within 5 minutes and never while the owner holds control |

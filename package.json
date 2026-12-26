@@ -26,7 +26,9 @@
     "check:parity": "node tools/check-parity.ts",
     "check:descriptors": "node tools/check-descriptors.ts",
     "check:vulns": "node tools/src/vulns.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:descriptors && pnpm check:vulns",
+    "check:manifest": "node tools/src/manifest-check.ts",
+    "manifest:write": "node tools/src/manifest-check.ts --write",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:descriptors && pnpm check:manifest && pnpm check:vulns",
     "evals": "node evals/src/runner.ts",
     "evals:gate": "node evals/src/gate.ts",
     "evals:compare": "node evals/src/compare.ts",
@@ -35,7 +37,8 @@
     "host:measure": "node scripts/host-measure.mjs",
     "house": "node fakes/house/main.ts",
     "hooks:install": "node tools/src/install-hook.ts",
-    "xcode:generate": "node tools/src/xcode-generate.ts"
+    "xcode:generate": "node tools/src/xcode-generate.ts",
+    "ios:device-build": "apps/ios/Tools/device-build.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

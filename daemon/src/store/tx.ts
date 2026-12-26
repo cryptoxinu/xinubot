@@ -85,11 +85,14 @@ export const cleaned = (o: Open, v: Json): Json => o.redactor.redactJson(v, 'sto
 
 export function unionLabels(a: Labels, b: Labels): Labels {
   const both = (x: string[], y: string[]): string[] => [...new Set([...x, ...y])].sort();
+  const ownFiles = (a.untrusted || b.untrusted) && [a, b].every((l) => !l.untrusted || l.ownFiles === true);
   return {
     spaces: both(a.spaces, b.spaces),
     private: a.private || b.private,
     untrusted: a.untrusted || b.untrusted,
     privateSources: both(a.privateSources, b.privateSources),
+    // Whoever says nothing of it has read something from outside.
+    ...(ownFiles ? { ownFiles } : {}),
   };
 }
 
@@ -106,7 +109,8 @@ export function requireLabels(l: Labels): Labels {
     !lists(l.spaces) ||
     !lists(l.privateSources) ||
     typeof l.private !== 'boolean' ||
-    typeof l.untrusted !== 'boolean'
+    typeof l.untrusted !== 'boolean' ||
+    !['undefined', 'boolean'].includes(typeof l.ownFiles)
   ) {
     fail('invalid_argument', 'labels are required');
   }

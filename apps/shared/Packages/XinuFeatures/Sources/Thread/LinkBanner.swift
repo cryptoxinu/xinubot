@@ -128,3 +128,71 @@ struct KeyBanner: View {
     }
   }
 }
+
+/// Why the earlier Mac is not paused, after the owner has tried.
+struct EarlierMacRefusal: View {
+  let state: EarlierMac
+
+  var body: some View {
+    switch state {
+    case .notPaused: Text("It did not take the pause.").foregroundStyle(Tint.danger)
+    case .down:
+      Text(
+        "Xinu Bot did not come up on it, so your bots do nothing there for now. Try again later."
+      )
+      .foregroundStyle(Tint.ink)
+    case .quiet, .answers, .pausing, .paused: EmptyView()
+    }
+  }
+}
+
+/// After a restore the earlier Mac may wake up and work beside the new one (L34 rule 32). It can be paused from here for
+/// as long as it answers.
+struct EarlierMacBanner: View {
+  let earlier: EarlierMacWatch
+  @State private var explains = false
+
+  var body: some View {
+    Group {
+      if earlier.state.isUnpaused {
+        Button {
+          explains = true
+        } label: {
+          Banner(Text("Your earlier Mac still answers"), symbol: "exclamationmark.triangle")
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityHint("Says what helps")
+        .accessibilityIdentifier("earlier.banner")
+        .transition(.opacity)
+        .sheet(isPresented: $explains) { sheet.sheetLook() }
+      }
+    }
+    .animation(Motion.calm(Motion.settle), value: earlier.state)
+  }
+
+  private var sheet: some View {
+    AskSheet {
+      Avatar(.app, state: .waiting, size: Size.Avatar.sheet)
+      HeroWords(title: Text("Your earlier Mac still answers"), line: nil)
+      Text(
+        "Your bots went on with the Mac that came back from a backup. With both at work, things can happen twice."
+      )
+      .font(Letters.message).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+      EarlierMacRefusal(state: earlier.state).font(Letters.second).multilineTextAlignment(.center)
+    } buttons: {
+      Pill("Pause the earlier Mac", size: .large, id: "earlier.pause") {
+        Task {
+          await earlier.pause()
+          if earlier.state == .paused { explains = false }
+        }
+      }
+      .disabled(earlier.state == .pausing)
+      WordButton("Leave it on", id: "earlier.leave") {
+        explains = false
+        earlier.leaveOn()
+      }
+      .frame(minHeight: Size.touch).disabled(earlier.state == .pausing)
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("earlier.sheet")
+  }
+}

@@ -84,8 +84,9 @@ public final class Stage {
   @ObservationIgnored public let host: any StageHost
   public private(set) var signing: SigningItem?
   public var surface: SurfaceRoute?
-  /// A card opened full screen.
-  public var opened: CardId?
+  /// A card opened full screen, and the talk that a link named for it.
+  public private(set) var opened: CardId?
+  public private(set) var openedThread: ThreadId?
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
@@ -124,11 +125,11 @@ public final class Stage {
       do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
         where body.code == .needsApproval && request != nil
       {
-        if let request { sign(request, card) }
+        if let request { sign(Self.rule(request, body), card) }
       }
     case .atHome(let mutation): try await host.atHome(mutation)
     case .sign(let request): sign(request, card)
-    case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
+    case .open(Self.cardSurface, let parameters): open(parameters["id"] ?? card?.id)
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)
@@ -140,11 +141,27 @@ public final class Stage {
     }
   }
 
+  /// A suggestion that is a change of the rules is signed as one. The sheet reads the rest of it from the daemon.
+  private static func rule(_ request: SigningRequest, _ refusal: ErrorBody) -> SigningRequest {
+    guard case .string(let id)? = refusal.details?["pendingId"],
+      case .owner(.proposal(let proposal)) = request
+    else { return request }
+    return .owner(
+      .policy(
+        OwnerPolicy(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: id,
+          diffDigest: proposal.diffDigest, policyVersion: 0)))
+  }
+
   private func sign(_ request: SigningRequest, _ card: CardRecord?) {
     if signing == nil { signing = SigningItem(request: request, card: card) }
   }
 
   public func endSigning() { signing = nil }
+
+  public func open(_ card: CardId?, in thread: ThreadId? = nil) {
+    (opened, openedThread) = (card, thread)
+  }
 
   /// A link in text. It opens after the owner saw its whole address.
   public func follow(_ url: URL) {
