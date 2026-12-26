@@ -195,12 +195,12 @@ function long(random: Random, isWrong: boolean): Made {
 
 const MAKERS = { plan, board, way, long };
 
-/** So many pages, as many of each kind, and every second one of a kind is wrong. */
+/** So many pages, as many of each kind, and every second one is wrong, of each kind too. */
 export function pagesOf(seed: number, count = PAGES): Page[] {
   const random = seeded(seed);
   const pages = Array.from({ length: count }, (_, i): Page => {
     const kind = at(KINDS, i % KINDS.length);
-    const { title, blocks, ...made } = MAKERS[kind](random, Math.floor(i / KINDS.length) % 2 === 1);
+    const { title, blocks, ...made } = MAKERS[kind](random, (Math.floor(i / KINDS.length) + i) % 2 === 1);
     const id = `vw_01JZ2${String(i).padStart(21, '0')}`;
     const view: View = { ...{ v: 1, id, rev: 1, title }, blocks: blocks as unknown as Block[] };
     return { id, kind, ...made, view };
