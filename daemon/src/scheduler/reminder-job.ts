@@ -60,8 +60,8 @@ export interface ReminderWords {
   otherHalf(r: Reader, id: AutomationId, readAs: string | undefined): ReminderOther | undefined;
   /** The owner has given another time to one that was read as `readAs` (rule 64). */
   corrected(t: Tx, id: AutomationId, readAs: string | undefined, from: Asked): void;
-  /** One was seen to be done: a line, with the way back. */
-  tellDone(t: Tx, s: Stored, text: string): void;
+  /** One was seen to be done: a line, with the way back. Or one did not come: a line, with the tap that brings it. */
+  tellDone(t: Tx, s: Stored, text: string, other?: ReminderOther & { about: string }): void;
 }
 declare module '../host.ts' {
   interface PortMap {

@@ -22,7 +22,7 @@ import type { Connections } from '../connections/service.ts';
 import type { Account } from '../connections/types.ts';
 import { Accounts, driverOf, makerAccounts, whyStopped } from './accounts.ts';
 import { type Cause, Acts, type Started, type Target } from './acts.ts';
-import { type Adopted, adopt, adoptFrom, forget, setReach } from './adopting.ts';
+import { type Adopted, adopt, adoptFrom, forget, knowOldRooms, setReach } from './adopting.ts';
 import { houseCard } from './cards.ts';
 import type { Description } from './describe/check.ts';
 import type { Thing } from './describe/run.ts';
@@ -76,6 +76,8 @@ export interface HouseOptions {
   onReady?: (t: Tx) => void;
   /** The owner has added one. */
   onAdded?: (t: Tx) => void;
+  /** The connector that a bot wrote is in force no more: its copy in `home/` goes. */
+  onDropped?: (t: Tx, slug: string) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
 }
@@ -118,6 +120,7 @@ export class House {
             took: (t, a, d, things, began) => this.#took(t, a, d, things, began),
             silent: (t, account) => this.#silent(t, account),
             gone: (t, account) => void this.forget(t, account),
+            dropped: (t, slug) => o.onDropped?.(t, slug),
             other: () => this.#say(null),
           });
     this.keeper = new Keeper({
@@ -135,7 +138,10 @@ export class House {
   }
 
   async begin(): Promise<void> {
-    this.#o.store().tx((t) => mendCards(t, this.acts.recover(t)));
+    this.#o.store().tx((t) => {
+      mendCards(t, this.acts.recover(t));
+      knowOldRooms(t);
+    });
     await this.keeper.begin();
   }
   end = (): Promise<void> => {
@@ -542,9 +548,10 @@ export class House {
   }
   /** The rows of what was left. */
   forget(t: Tx, ref: string): string[] {
-    const { devices, parts } = forget(t, ref);
+    const { devices, parts, rooms } = forget(t, ref);
     this.acts.forget(t, parts);
-    changed(t, { parts: parts });
+    if (rooms.length > 0) this.#o.onRooms?.(t);
+    changed(t, { parts, ...(rooms.length === 0 ? {} : { rooms }) });
     queueMicrotask(() => void this.keeper.settle());
     return devices;
   }
@@ -564,6 +571,8 @@ export class House {
       }
       for (const table of ['house_groups', 'house_rooms', 'house_names', 'house_seen', 'house'])
         t.prepare(`DELETE FROM ${table}`).run([]);
+      // Those with an account go when its key has gone.
+      this.accounts?.dropUnused(t, Number.MAX_SAFE_INTEGER);
       this.#o.onRooms?.(t);
       changed(t, {});
     });

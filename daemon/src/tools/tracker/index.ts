@@ -39,6 +39,7 @@ import {
 } from '../../trackers/fill.ts';
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
+import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
 import { sumsOf } from '../../trackers/sums.ts';
@@ -46,6 +47,7 @@ import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } fr
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf, writeSchema } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
+import { FIGURES } from '../../voices/claims.ts';
 import {
   FIELD_TYPES,
   OPS,
@@ -221,9 +223,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
         {
           records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
             const [age, doubt] = [keeper?.age(r, data) ?? null, keeper?.doubt(data) ?? null];
+            const quote = slug === FIGURES ? quoteOf({ id, rev, data }) : null;
             return {
               ...{ id, collection, data: shows(data), rev, origin, updatedAt },
               ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
+              ...(quote === null ? {} : { quote }),
               ...(age === null ? {} : { old: age }),
               ...(doubt === null ? {} : { twice: doubt }),
             };
@@ -590,6 +594,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     description:
       'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. When the owner says that something happened, write it down with one define with row, or upsert, and ask nothing. For a file or a pasted list use fill and copy nothing.',
     load: 'deferred',
+    feature: 'trackers',
     operations: {
       list: { schema: object({}, []), effect: 'read', labels: 'per_result' },
       query: {

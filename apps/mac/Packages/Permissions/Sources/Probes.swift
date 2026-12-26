@@ -130,7 +130,7 @@ extension PermissionRegistry {
     all.register(
       .notes, .namespace("apple.notes", permissions),
       .init(.privacy("Privacy_Automation")) { _ = await permissions.ask("apple.notes") })
-    for row in [PermissionRow.backup, .passwords, .otherMacs, .textGrants] {
+    for row in [PermissionRow.backup, .otherMacs, .textGrants] {
       all.register(row, .namespace(row.namespace ?? "", permissions), .ours)
     }
     all.register(

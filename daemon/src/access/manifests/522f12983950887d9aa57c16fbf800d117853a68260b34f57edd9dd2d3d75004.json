@@ -978,6 +978,10 @@
       "rule": "R-319"
     },
     {
+      "what": "cred",
+      "rule": "R-619"
+    },
+    {
       "what": "connect",
       "rule": "R-154"
     },
@@ -1008,6 +1012,10 @@
     {
       "what": "house.scene",
       "rule": "R-477"
+    },
+    {
+      "what": "house.describe",
+      "rule": "R-468"
     },
     {
       "what": "browser.act",

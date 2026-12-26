@@ -1,4 +1,5 @@
 import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
+import type { Lost } from './errors.ts';
 
 export type JSONSchema = JsonObject;
 export type Wire = 'anthropic' | 'openai' | 'google' | 'openai_compatible';
@@ -218,6 +219,10 @@ export type ModelEvent =
       detail: string;
       /** When no entry of the chain answered: those that were tried or passed over, in order, then those left out. */
       skipped?: Skipped[];
+      /** A request to one of them had left and has no whole answer; of several, the last. */
+      lost?: Lost;
+      /** Those that got the request, gave no whole answer, and may bill it. None is asked again without the owner. */
+      paid?: ModelRef[];
     };
 
 export interface ModelClient {

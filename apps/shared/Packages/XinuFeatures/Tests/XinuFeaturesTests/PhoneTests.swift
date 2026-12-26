@@ -221,6 +221,14 @@ import XinuVerify
     #expect(update("trial").title == "Its version")
   }
 
+  @Test func anOpenVolumeIsFine() {
+    let part = { HealthLine(HealthComponent(component: "volume", state: $0)) }
+    #expect(part("open").isFine && part("open").line == nil)
+    #expect(part("open").title == "Where your data lies")
+    #expect(!part("locked").isFine && part("locked").needsMac && part("locked").line != nil)
+    #expect(!HealthLine(HealthComponent(component: "ports", state: "open")).isFine)
+  }
+
   @Test func aFaultHasANameAndSomebodyWhoCanHelp() {
     let part = { HealthLine(HealthComponent(component: $0, state: "degraded", detail: "Why.")) }
     let disk = part("disk")

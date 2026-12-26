@@ -224,7 +224,7 @@ final class ConnectionFlow {
     await run {
       if isOn { return try await self.signIn(part, use: .readWrite) }
       _ = try await self.host.now(
-        .connection(part, "reauth", ["mode": "check", "use": "read"]))
+        .connection(part, "reauth", ["mode": .string("check"), "use": .string("read")]))
       await self.model.load()
       self.page = .detail
     }
@@ -363,6 +363,16 @@ final class ConnectionFlow {
       } else {
         self.close()
       }
+    }
+  }
+
+  /// A connector that the owner has signed and connected nothing with. It comes back with a new signature alone.
+  func removeService() async {
+    guard let service, service.canRemove == true else { return }
+    await run {
+      _ = try await self.host.now(Mutation(kind: .other, route: "DELETE /accounts/\(service.id)"))
+      await self.model.load()
+      self.close()
     }
   }
 

@@ -81,6 +81,7 @@ struct OpenMac: MacFacts {
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 << 40 }
   func freeOutsideBytes() -> Int? { nil }
+  func volume() -> DataVolume.State? { nil }
   func memory() -> HostMemory? { nil }
 }
 struct NoSleepBlock: SleepBlocking {

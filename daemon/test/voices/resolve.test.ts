@@ -202,10 +202,13 @@ test('voice.separation: the work voices and the personal ones differ in all that
 });
 
 test('grant.may_send: only a clean first pass of a voice that knows the owner, with nothing open', () => {
-  const d = (o: { first?: boolean; accepted?: number; flags?: Flag[] }) =>
+  const d = (o: { first?: boolean; accepted?: number; flags?: Flag[]; mayHaveGone?: true }) =>
     grantMaySend({
       lint: { firstPass: o.first ?? true } as never,
-      context: { accepted: o.accepted ?? 5, flags: o.flags ?? [] },
+      context: {
+        ...{ accepted: o.accepted ?? 5, flags: o.flags ?? [] },
+        ...(o.mayHaveGone === undefined ? {} : { mayHaveGone: true }),
+      },
     });
   assert.equal(d({}), null);
   assert.equal(d({ first: false }), 'lint');
@@ -215,4 +218,7 @@ test('grant.may_send: only a clean first pass of a voice that knows the owner, w
   assert.equal(d({ flags: ['same_person'] }), 'same_person');
   assert.equal(d({ flags: ['other_draft'] }), 'other_draft');
   assert.equal(d({ first: false, flags: ['answers_elsewhere'] }), 'answers_elsewhere');
+  // A reader whom only a text from outside has named, and one that may be in the mailbox of its reader already.
+  assert.equal(d({ first: false, flags: ['from_outside'] }), 'from_outside');
+  assert.equal(d({ first: false, mayHaveGone: true }), 'may_have_gone');
 });

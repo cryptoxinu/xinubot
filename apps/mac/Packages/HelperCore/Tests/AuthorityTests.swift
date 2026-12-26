@@ -21,7 +21,7 @@ private struct Case {
   init() throws {
     host = try TestHost()
     try host.add(phone)
-    try host.state.change { $0.switches = ["apple.messages", "cred"] }
+    try host.state.change { $0.switches = ["apple.messages"] }
     verifier = AuthorityVerifier(state: host.state)
   }
 

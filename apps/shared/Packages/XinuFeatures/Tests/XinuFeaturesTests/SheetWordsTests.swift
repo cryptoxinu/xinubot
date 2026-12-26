@@ -67,6 +67,23 @@ import XinuProtocol
     #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
   }
 
+  /// The owner signs for one page, so its whole address stands there and not only the name of the site.
+  @Test func thePillsOfASignIn() {
+    let login = { (keep: Bool) in
+      OwnerBody.siteFill(
+        OwnerSiteFill(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", account: "acc_1",
+          address: "https://accounts.example/sign-in?next=/", attempt: "", token: "", keep: keep))
+    }
+    #expect(OwnerWords.title(login(false)) == "Sign in to accounts.example")
+    #expect(OwnerWords.act(login(false)) == "Sign in")
+    #expect(
+      OwnerWords.fields(login(true)).map(\.value) == [
+        "https://accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
+      ])
+    #expect(OwnerWords.fields(login(false)).last?.value == "No")
+  }
+
   @Test func thePillsOfARelay() {
     let relay = { (url: String?) in
       OwnerBody.linkRelay(
