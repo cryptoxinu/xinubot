@@ -42,7 +42,7 @@ enum OwnerPiece: Equatable {
   }
 
   /// Those of an answer on a card. What stands in the place of a thing has its name.
-  static func pieces(ofAnswer answer: String, _ ranges: [TextRange]) -> [OwnerPiece] {
+  static func pieces(ofAnswer answer: String, _ ranges: [TextSpan]) -> [OwnerPiece] {
     let text = answer as NSString
     let chips = ranges.compactMap { place -> VaultChip? in
       guard place.kind == .vault, let item = place.item, 0 <= place.start,
@@ -149,7 +149,7 @@ struct OwnerText: View {
 /// thing, and not its kind.
 struct SavedAnswer: View {
   let answer: String
-  let ranges: [TextRange]
+  let ranges: [TextSpan]
   let context: CardContext
 
   var body: some View {

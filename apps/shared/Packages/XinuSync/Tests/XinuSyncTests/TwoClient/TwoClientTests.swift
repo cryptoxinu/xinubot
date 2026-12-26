@@ -35,8 +35,10 @@ import XinuVerify
     return (mac, phone)
   }
 
-  private func card(_ body: CardRecord.Body) -> CardRecord {
-    CardRecord(id: "crd_1", threadId: thread, state: .open, createdBy: .bot, body: body)
+  private func card(
+    _ body: CardRecord.Body, by creator: CardFields.CreatedBy = .bot
+  ) -> CardRecord {
+    CardRecord(id: "crd_1", threadId: thread, state: .open, createdBy: creator, body: body)
   }
 
   private var question: CardRecord {
@@ -54,7 +56,7 @@ import XinuVerify
           actionId: "act_1", summary: "", target: content.target, machine: "host", payload: "Hi",
           digestInput: try canonicalJson(content), expiresAt: Date().millis + 600_000,
           epoch: 1, policyVersion: 1, rule: "", floor: false, earlier: [],
-          choices: [.once, .never, .deny], covers: [])))
+          choices: [.once, .never, .deny], covers: [])), by: .engine)
   }
 
   private func answer(_ side: Side, _ fields: JSONObject) async throws {

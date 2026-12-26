@@ -313,12 +313,13 @@ struct StageLayer: ViewModifier {
     Binding(get: { stage.signing }, set: { if $0 == nil { stage.endSigning() } })
   }
 
-  /// It comes back when the owner has signed or put the signature away. A screen that has its place in the window of the
-  /// Mac is no sheet, not even for a moment.
+  /// It comes back when the owner has signed or put the signature away, and on the phone when they have closed the card
+  /// that lies over it: of two sheets at once the system shows only the first. A screen that has its place in the
+  /// window of the Mac is no sheet, not even for a moment.
   private var surface: Binding<SurfaceRoute?> {
     Binding(
       get: {
-        guard stage.signing == nil else { return nil }
+        guard stage.signing == nil, !Compat.isPhone || stage.opened == nil else { return nil }
         return stage.surface.flatMap {
           let hasPlace = !Compat.isPhone && stage.catalog.place(of: $0.surface) != .sheet
           return hasPlace ? nil : $0
@@ -361,7 +362,11 @@ struct OpenedCard: View {
   var place = Place.sheet
   let close: () -> Void
   @State private var model: ThreadModel?
-  @State private var isGone = false
+  @State private var search = Search.on
+  /// Each look for the card, the first one too.
+  @State private var looks = 0
+
+  private enum Search { case on, gone, notYet }
 
   var body: some View {
     Group {
@@ -370,10 +375,15 @@ struct OpenedCard: View {
           bot: roster.face(of: card?.threadId ?? thread ?? ""),
           kind: card.map { Words.kind($0.kind) }
         ) {
-          if let whole { whole } else { noCard }
+          if let model, let card, let whole {
+            whole.modifier(Seen(cards: [card], model: model, isWhole: true))
+          } else {
+            noCard
+          }
         }
-      } else if let card, let whole {
+      } else if let model, let card, let whole {
         CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close)
+          .modifier(Seen(cards: [card], model: model, isWhole: true))
       } else {
         noCard
       }
@@ -386,14 +396,19 @@ struct OpenedCard: View {
         return .handled
       }
     )
-    .task {
-      guard let card = await workspace.find(id, in: thread) else {
-        isGone = true
-        return
+    .task(id: looks) {
+      search = .on
+      switch await workspace.find(id, in: thread) {
+      case .here(let card):
+        let model = ThreadModel(card.threadId, workspace: workspace, card: id)
+        self.model = model
+        await model.follow()
+      case .gone: search = .gone
+      case .notYet: search = .notYet
       }
-      let model = ThreadModel(card.threadId, workspace: workspace, card: id)
-      self.model = model
-      await model.follow()
+    }
+    .onChange(of: workspace.link.isLive) { _, isLive in
+      if isLive, search == .notYet { looks += 1 }
     }
   }
 
@@ -408,13 +423,23 @@ struct OpenedCard: View {
   }
 
   @ViewBuilder private var noCard: some View {
-    if isGone || model?.isLoaded == true {
+    if search == .gone || model?.isLoaded == true {
       VStack {
         Hero(
           .app, state: .idle, title: Text("This item is no longer here"),
           line: Text("It was answered, or it ran out."))
       }
       .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+    } else if search == .notYet {
+      VStack(spacing: Space.l) {
+        Hero(
+          .app, state: .idle, title: Text("Not found yet"),
+          line: workspace.link.isLive
+            ? Text("It may be further back in its talk.")
+            : Text("Your Mac cannot be reached. This item shows up when it is back."))
+        Pill("Look again", id: "card.look_again") { looks += 1 }
+      }
+      .frame(maxHeight: .infinity)
     } else {
       ProgressView().frame(maxWidth: .infinity)
     }

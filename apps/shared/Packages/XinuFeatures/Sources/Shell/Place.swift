@@ -163,10 +163,16 @@ struct PhoneShell: View {
   }
 
   #if DEBUG
-    /// "sign.<slug>" opens the talk of the bot and the signing sheet of what waits there.
+    /// "sign.<slug>" opens the talk of the bot and the signing sheet of what waits there. "card.<slug>" opens that card
+    /// whole, as its notice does.
     private func signAtStart() async {
       if opensAtStart == "sign.rules" {
         return await stage.perform(.sign(.owner(Samples.rules)), card: nil)
+      }
+      if let slug = opensAtStart, slug.hasPrefix("card."), stage.opened == nil, stage.surface == nil
+      {
+        guard let card = roster.entry(String(slug.dropFirst(5)))?.needs.first else { return }
+        return stage.open(card.id, in: card.threadId)
       }
       guard let slug = opensAtStart.flatMap(Self.signs), roster.isLoaded,
         let card = roster.entry(slug)?.needs.first,
@@ -239,7 +245,7 @@ struct PhoneShell: View {
     /// "models", "waiting", "folder", "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a
     /// rule>", "allow", "memory", "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>",
     /// "history.<path>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
-    /// "sign.rules" is that of a change of the rules.
+    /// "sign.rules" is that of a change of the rules, and "card.<slug>" the first card that waits there, whole.
     @Entry public var opensAtStart: String?
   }
 #endif
