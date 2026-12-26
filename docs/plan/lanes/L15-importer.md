@@ -225,7 +225,7 @@ defaults.
 ### The template adapter
 | # | Rule |
 |---|---|
-| 23 | The lane writes the exact field mapping from the owner's real export, found by reading it, not from memory of any product. The export stays in `docs/research/`, which is private: only field names and types leave it, and no value or text from it enters code, fixtures, commits, logs or the lane report, and nothing public says which product it came from. |
+| 23 | The lane writes the exact field mapping from the owner's real export, found by reading it, not from memory of any product. The export stays outside the repository: only field names and types leave it, and no value or text from it enters code, fixtures, commits, logs or the lane report. |
 | 24 | **Nothing is guessed.** A field is mapped only when its path and type were seen in that export. A renamed, retyped or new field is `unknown_field`. An export without the required fields is `unsupported_format` and makes no proposal. |
 | 25 | Limits, redaction, sensitivity, one space, repeats and accounting (rules 4 to 7, 9, 10, 15 to 20) hold for a template too; each field path counts as a source. |
 | 26 | If no export exists when the lane runs, the adapter is not built: the import sheet does not offer it, `template` gives `invalid_argument`, and the lane report says "template adapter: not built, no export". |
