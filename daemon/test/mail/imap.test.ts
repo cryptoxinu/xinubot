@@ -169,7 +169,7 @@ cloudTest('imap.news: a new mail is told once, also when the server has numbered
   const { x, imap, box } = c;
   const w = new MailWatch(x, id);
   await w.look();
-  assert.deepEqual(w.got, []);
+  assert.equal(w.got.length, 0);
   box.put({ subject: 'First', at: x.clock.now() });
   box.sent({ subject: 'Of the owner', at: x.clock.now() });
   await w.look();

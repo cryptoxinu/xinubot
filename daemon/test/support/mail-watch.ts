@@ -56,6 +56,6 @@ export class MailWatch {
   }
   /** The mails that it was told of, by their ids. */
   ids(): string[] {
-    return this.got.map((f) => String(f.event?.['itemId']));
+    return this.got.map((f) => (f.event as { itemId: string } | undefined)?.itemId ?? '');
   }
 }
