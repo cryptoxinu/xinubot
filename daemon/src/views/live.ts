@@ -128,9 +128,12 @@ export class LiveViews {
     const { clock, store, log } = h;
     const row = store.readTx((r) => r.prepare('SELECT run_id FROM cards WHERE id = ?').get([before.cardId]));
     const runId = typeof row?.['run_id'] === 'string' ? row['run_id'] : '';
-    const signal = AbortSignal.timeout(READ_MS);
-    const call = { runId, bot, space, threadId, clock, signal, blobs: h.port('blobs') };
-    const { answers, labels } = await readSources(h, was as unknown as Json, call, { again: true });
+    const late = new AbortController();
+    const timer = clock.setTimer(READ_MS, () => late.abort());
+    const call = { runId, bot, space, threadId, clock, signal: late.signal, blobs: h.port('blobs') };
+    const { answers, labels } = await readSources(h, was as unknown as Json, call, { again: true }).finally(
+      () => timer.cancel(),
+    );
     const unread = sources.flatMap(({ id }) => {
       const got = answers.get(id) ?? null;
       return got === null || 'refused' in got ? [id] : [];
@@ -231,7 +234,7 @@ const touchedIn = (v: Standing, events: readonly EventRow[]): ReadonlySet<string
         return events.some(
           (e) =>
             source?.changedOn.includes(e.type) === true &&
-            source.touches?.((query ?? {}) as JsonObject, e.payload as unknown as JsonObject, v) !== false,
+            source.touches?.(query ?? {}, e.payload as unknown as JsonObject, v) !== false,
         );
       })
       .map((s) => s.id),
@@ -252,25 +255,13 @@ function atFault(view: View, sources: readonly Source[], path: string): string[]
   return own.length > 0 ? own : ids;
 }
 
+/** Kinds that no source fills. */
+const TYPED: ReadonlySet<Block['type']> = new Set(['timeline', 'board', 'map', 'tree', 'drawing', 'media']);
+
 /** Whether a block holds data that the bot gave and no source did. */
 function isTyped(b: Block): boolean {
-  switch (b.type) {
-    case 'list':
-    case 'table':
-      return b.source === undefined;
-    case 'stat':
-      return !isWorked(b.value);
-    case 'chart':
-    case 'calendar':
-      return b.rows === undefined;
-    case 'timeline':
-    case 'board':
-    case 'map':
-    case 'tree':
-    case 'drawing':
-    case 'media':
-      return true;
-    default:
-      return false;
-  }
+  if (b.type === 'list' || b.type === 'table') return b.source === undefined;
+  if (b.type === 'stat') return !isWorked(b.value);
+  if (b.type === 'chart' || b.type === 'calendar') return b.rows === undefined;
+  return TYPED.has(b.type);
 }
