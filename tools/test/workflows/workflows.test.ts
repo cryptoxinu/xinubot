@@ -609,12 +609,12 @@ test(
     };
     assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
     assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
-    const eight = Array.from({ length: 8 }, (_, i) => `part_${String(i + 1)}`);
+    const ten = Array.from({ length: 10 }, (_, i) => `part_${String(i + 1)}`);
     assert.deepEqual(
       jobs.test.outputs,
-      Object.fromEntries(eight.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+      Object.fromEntries(ten.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
     );
-    assert.equal(said(last(jobs.test), { PART: '3/8' }).output, 'part_3=3/8\n');
+    assert.equal(said(last(jobs.test), { PART: '10/10' }).output, 'part_10=10/10\n');
 
     assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
     assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
@@ -622,15 +622,15 @@ test(
     assert.equal(count?.id, 'count');
     assert.deepEqual(count.env, {
       STATIC: '${{ needs.static.outputs.passed }}',
-      TESTS: eight.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+      TESTS: ten.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
     });
     const passed = (STATIC: string, parts: readonly string[]): boolean => {
-      const TESTS = eight.map((_, i) => parts[i] ?? '').join(' ');
+      const TESTS = ten.map((_, i) => parts[i] ?? '').join(' ');
       const { status, output } = said(count.run ?? '', { STATIC, TESTS });
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [4, 8]) {
+    for (const many of [8, 10]) {
       const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
       assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
@@ -860,7 +860,7 @@ test(
       }
     }
     assert.deepEqual(several, [
-      ...['ci.yml/static', 'ci.yml/supply'],
+      ...['ci.yml/static', 'ci.yml/supply', 'ci.yml/relay'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
       ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],

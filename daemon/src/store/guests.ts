@@ -29,15 +29,35 @@ const AFTER_GUEST = `substr(g.link_step, ${GUEST.length + 1})`;
 /** SQL for a guest `g`: the id of the message that has called it. */
 export const CALLED_BY = `substr(${AFTER_GUEST}, 1, instr(${AFTER_GUEST}, ':') - 1)`;
 
-/** Whether a file is one of the talk that the bot of this conversation was called into, and of no talk of its own. */
-export const isLent = (db: Pick<SqlDriver, 'prepare'>, sha256: string, threadId: string): boolean =>
+/** SQL for a guest `g` and the run `h` that its message was for. The bot of the talk itself, asked beside its work, is none. */
+const FROM_ELSEWHERE = `runs g LEFT JOIN runs h ON h.id = g.parent_id WHERE ${IS_GUEST} AND h.bot IS NOT g.bot`;
+
+/** Whether the bot of this conversation is a guest there, called into the talk of another one. */
+export const isAsGuest = (db: Pick<SqlDriver, 'prepare'>, threadId: string): boolean =>
+  db.prepare(`SELECT 1 FROM ${FROM_ELSEWHERE} AND g.thread_id = ? LIMIT 1`).get([threadId]) !== undefined;
+
+/** SQL: a message, a card or a step of the conversations `x` that `which` names has the file ?1. */
+const inMessage = (which: string): string =>
+  `EXISTS (SELECT 1 FROM file_refs f JOIN threads x ON x.id = f.thread_id WHERE f.sha256 = ?1 AND ${which})`;
+const onCard = (which: string): string => `EXISTS (SELECT 1 FROM cards c JOIN threads x ON x.id = c.thread_id
+  WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1 AND ${which})`;
+const inStep = (which: string): string =>
+  `EXISTS (SELECT 1 FROM file_records k JOIN threads x ON x.id = k.thread_id WHERE k.sha256 = ?1 AND ${which})`;
+
+/** SQL: what a step of `x` brought up there is of the talk that its bot was called into, and was lent for one call. */
+const WAS_LENT = `EXISTS (SELECT 1 FROM ${FROM_ELSEWHERE} AND g.thread_id = x.id
+  AND (${[inMessage, onCard, inStep].map((has) => has('x.id = h.thread_id')).join(' OR ')}))`;
+
+/**
+ * Whether a file is none of the bot's own in a conversation in which it is a guest (1223). Its own is what came into a talk
+ * of that bot, in a message, on a card or by a step. All else is not for it, whichever way it came to somebody else: so a
+ * way that is added later is closed as well.
+ */
+export const isForeign = (db: Pick<SqlDriver, 'prepare'>, sha256: string, threadId: string): boolean =>
   db
     .prepare(
-      `SELECT 1 FROM runs g JOIN runs h ON h.id = g.parent_id
-         JOIN file_refs f ON f.sha256 = ?1 AND f.thread_id = h.thread_id
-       WHERE g.thread_id = ?2 AND ${IS_GUEST} AND NOT EXISTS (
-         SELECT 1 FROM file_refs o JOIN threads x ON x.id = o.thread_id WHERE o.sha256 = ?1 AND x.bot = g.bot)
-       LIMIT 1`,
+      `SELECT 1 FROM ${FROM_ELSEWHERE} AND g.thread_id = ?2 AND NOT (${inMessage('x.bot = g.bot')}
+         OR ${onCard('x.bot = g.bot')} OR ${inStep(`x.bot = g.bot AND NOT ${WAS_LENT}`)}) LIMIT 1`,
     )
     .get([sha256, threadId]) !== undefined;
 

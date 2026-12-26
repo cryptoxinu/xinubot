@@ -267,7 +267,9 @@ private actor JoinedMac: Starting {
 }
 
 /// The two halves of an update in one test: no part of it plays the other one.
-@Suite("joined", .enabled(if: node != nil), .serialized, .timeLimit(.minutes(3)))
+@Suite(
+  "joined", .enabled(if: node != nil, "needs Node; runs on GitHub's Mac"), .serialized,
+  .timeLimit(.minutes(3)))
 struct JoinedTests {
   private func on(_ mac: JoinedMac, _ work: () async throws -> Void) async throws {
     do { try await work() } catch {
