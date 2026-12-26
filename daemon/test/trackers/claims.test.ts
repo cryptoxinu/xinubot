@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Claim } from '../../src/voices/claims.ts';
-import type { Values } from '../../src/trackers/types.ts';
+import { type Values, textOf } from '../../src/trackers/types.ts';
 import { type TrackerLab, trackerLab } from './support/lab.ts';
 
 const METRICS = 'work/company-metrics';
@@ -14,20 +14,20 @@ async function figure(x: TrackerLab, [metric, period, value, unit, asOf]: Row): 
     ...(asOf === null ? { status: 'draft' } : { status: 'approved', as_of: asOf }),
   };
   const { id } = await x.edit({ type: 'upsert', values }, METRICS);
-  return String(id);
+  return textOf(id);
 }
 /** A first row by a bot makes the tracker. */
 async function lab(
   t: Parameters<typeof trackerLab>[0],
   ...rows: Row[]
-): Promise<TrackerLab & { thread: string }> {
+): Promise<TrackerLab & { talk: string }> {
   const x = await trackerLab(t);
   const thread = x.chat();
-  await x.tell(thread, 'Our churn was 9 in 2019.');
+  await x.tell(thread, 'Our churn was 9 % in 2019. Our revenue in December 2026 is 4.4 EUR m so far.');
   const key = { metric: 'churn', period: '2019' };
   await x.use(thread, 'upsert', { collection: 'company-metrics', key, values: { value: 9, unit: '%' } });
   for (const row of rows) await figure(x, row);
-  return Object.assign(x, { thread });
+  return Object.assign(x, { talk: thread });
 }
 const open = (x: TrackerLab, text: string, claims: Claim[] = []): string[] =>
   x
@@ -37,7 +37,7 @@ const open = (x: TrackerLab, text: string, claims: Claim[] = []): string[] =>
 
 test('metrics.approved: a bot gets the approved figures with the words to quote, and only the owner approves one', async (t) => {
   const x = await lab(t, ['revenue', 'November 2026', 3.9, 'EUR m', '2026-11-30']);
-  const { thread } = x;
+  const { talk: thread } = x;
   const add = { collection: 'company-metrics', key: { metric: 'revenue', period: 'December 2026' } };
   await x.use(thread, 'upsert', { ...add, values: { value: 4.4, unit: 'EUR m' } });
   for (const values of [{ status: 'approved' }, { as_of: '2026-12-31' }])
@@ -61,7 +61,8 @@ test('metrics.approved: a bot gets the approved figures with the words to quote,
 
 test('metrics.claims: a figure in digits or in words is held against the approved value, its unit and its time', async (t) => {
   const x = await lab(
-    ...([t, ['revenue', 'November 2026', 3.9, 'EUR m', '2026-11-30']] as const),
+    t,
+    ['revenue', 'November 2026', 3.9, 'EUR m', '2026-11-30'],
     ['revenue', 'October 2026', 3.5, 'EUR m', '2026-10-31'],
     ['recurring revenue', 'Q3 2026', 41, 'EUR m', '2026-09-30'],
     ['customers', 'November 2026', 1200, 'customers', '2026-11-30'],
@@ -116,9 +117,9 @@ test('metrics.claims: a figure in digits or in words is held against the approve
     assert.ok(found.length > 0 && found.some((o) => why.test(o)), `${text} gave ${JSON.stringify(found)}`);
   }
   // Every quote that code writes passes its own check.
-  const { value } = await x.use(x.thread, 'query', { collection: 'company-metrics' });
+  const { value } = await x.use(x.talk, 'query', { collection: 'company-metrics' });
   for (const r of value.records ?? []) {
-    const text = `Here is what you asked for: our ${String(r.data['metric'])} is ${String(r['quote'])}.`;
+    const text = `Here is what you asked for: our ${textOf(r.data['metric'])} is ${textOf(r['quote'])}.`;
     const isOld = r.data['period'] === 'October 2026';
     assert.deepEqual(open(x, text), [], `${text} ${isOld}`);
   }

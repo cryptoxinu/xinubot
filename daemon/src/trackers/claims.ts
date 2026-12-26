@@ -196,13 +196,15 @@ function checked(text: string, book: Book, claims: readonly Claim[]): ReturnType
   const lang = languageOf(text);
   const { times, rest } = timesIn(text, (word) => book.nouns.has(word));
   const open: ReturnType<MetricClaims['check']>['open'] = [];
+  // A figure whose row is gone is still one of its metric.
+  const metrics = [...new Set([...book.metrics, ...claims.map((c) => c.metric)])];
   const stated = new Set<Claim>();
   let last: string | null = null;
   for (const part of rest.matchAll(/(?:[^.!?\n]|[.!?](?=\S))+/gu)) {
     const [from, to] = [part.index, part.index + part[0].length];
     const all = tokensOf(part[0]);
     const words = new Set(all.map((x) => x.word));
-    const named = namedIn(all, book.metrics);
+    const named = namedIn(all, metrics);
     const isBeside = (f: Figure): boolean =>
       named.some((n) => (n.begin === f.end ? true : n.end <= f.begin && f.begin - n.end <= BESIDE)) ||
       book.nouns.has(all[f.end]?.word ?? '');

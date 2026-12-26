@@ -147,12 +147,15 @@ async function story(t: TestContext): Promise<Story> {
         track('query', { collection: 'company-metrics' }),
         calls('draft_message', {
           ...{ op: 'draft', channel: 'mail', recipients: [{ handle: DANA }], thread: ref },
-          ...{ brief: 'give the revenue that they asked for', points: [`revenue ${FIGURE}`] },
+          ...{
+            brief: 'give the revenue that they asked for',
+            points: [`revenue ${FIGURE}`, 'the full report follows on Friday this week'],
+          },
           intent: 'send_if_allowed',
         }),
       );
       const { runId } = await d.phone.send(await thread(), ASKS);
-      run = String(runId);
+      run = runId as string;
       assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
       assert.equal(next.length, 0);
     },

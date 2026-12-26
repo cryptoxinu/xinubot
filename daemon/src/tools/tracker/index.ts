@@ -47,6 +47,7 @@ import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } fr
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf, writeSchema } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
+import { FIGURES } from '../../voices/claims.ts';
 import {
   FIELD_TYPES,
   OPS,

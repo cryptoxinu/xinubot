@@ -112,6 +112,18 @@ test('lint.sources: what no source says, and what belongs to an earlier message,
   assert.deepEqual(see(good, { sources: { ...facts, answers } }), []);
 });
 
+test('lint.sources: an approved figure as a table has it is the one that a person writes', () => {
+  const sources = {
+    brief: 'say what the revenue was',
+    points: ['revenue 3.9 EUR m, as of 30 November 2026'],
+  };
+  const see = (figure: string): string[] =>
+    rules(`Our revenue was ${figure} as of 30 November 2026, and we are on plan.`, { sources });
+  for (const good of ['€3.9m', '3.9 EUR m', '3.9 million euros', '3,900,000 euros'])
+    assert.deepEqual(see(good), [], good);
+  for (const bad of ['€3.9', '€3.9bn', '€4.1m']) assert.ok(see(bad).includes('LN-11'), bad);
+});
+
 test('lint.sources: "May we" asks for something, and "in May" is a month', () => {
   const sources = { brief: 'ask whether we can print the map' };
   assert.deepEqual(rules('We like your map of the old town. May we print it?', { sources }), []);
