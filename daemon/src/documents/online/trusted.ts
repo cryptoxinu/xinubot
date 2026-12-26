@@ -155,7 +155,7 @@ function ofBack(watched: readonly Watched[]): Allowed {
     } else {
       const { sheetId } = w;
       const { put: way, runs } = w.back;
-      for (const c of w.gone ?? []) put(sheetId, c.column, c.holds);
+      if (way === 'in') for (const c of w.gone ?? []) put(sheetId, c.column, c.holds);
       for (const { spot, before } of w.shorter ?? []) put(spot.sheetId, spot.column, before);
       for (const { count } of runs)
         out.others.push(

@@ -109,12 +109,12 @@ test('online.beside: a row that went because somebody else had just taken out th
 
 test('online.beside: in a workbook a row that went while others were sorted is named', async (t) => {
   const [data] = STOCK;
-  const rows = [...(data?.rows ?? []), ['A-4', null, 6, 2, { f: 'C5*D5', v: 12 }]];
+  const rows = [...(data?.rows ?? []), ['A-4', { v: 46114, z: 'yyyy-mm-dd' }, 6, 2, { f: 'C5*D5', v: 12 }]];
   const x = await excelLab(t, {
-    sheets: [{ name: 'Data', rows, tables: [{ name: 'Orders', ref: 'A1:E5' }] }],
+    sheets: [{ name: 'Data', rows }],
   });
   const c = await x.edit(x.w, x.source, {
-    ...{ op: 'arrange', table: 'Orders', sort: [{ field: 'Pieces', dir: 'desc' }] },
+    ...{ op: 'arrange', table: { ...table, range: 'A1:E5' }, sort: [{ field: 'Pieces', dir: 'desc' }] },
     remove: [{ field: 'Order', op: 'eq', value: 'A-2' }],
   });
   x.excel.before = (w) => w.remove(3, 1);

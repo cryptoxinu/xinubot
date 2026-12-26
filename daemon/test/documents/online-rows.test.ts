@@ -156,6 +156,12 @@ test("online.undo: rows that an undo has put back go again only after a yes, for
   assert.deepEqual([x.sent(), orders(x)[2]], [2, 'A-2']);
   done(await x.answer(x.w, again));
   assert.deepEqual(orders(x), ['Order', 'A-1', 'A-3']);
+  // Somebody has written into a row that came back, so it stays.
+  const second = await allowed(x, await x.edit(x.w, x.source, structure('delete_rows', '3')));
+  assert.deepEqual(orders(x), ['Order', 'A-1']);
+  const third = done(await x.undo(x.w, second));
+  x.s.type('C3', 11);
+  refusedWith(await x.undo(x.w, third), 'conflict', /changed these rows since/);
   // What the edit itself has added goes without a question.
   const more = done(await x.edit(x.w, x.source, append([order(1)])));
   assert.equal(done(await x.undo(x.w, more))['state'], 'done');

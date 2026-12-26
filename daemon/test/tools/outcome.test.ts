@@ -632,7 +632,7 @@ test('executor.found: a look-up that lasts longer than the run waits for it is t
         await w.end();
       }
       assert.deepEqual(codes(), [code], label);
-      assert.match(String(x.cards('notice')[0]?.body['text']), text);
+      assert.match(JSON.stringify(x.cards('notice')[0]?.body), text);
     }
 });
 

@@ -269,10 +269,11 @@ function blockBack(
   const { runs } = back;
   if (back.put === 'out') {
     if (blockState(page, w, CARRIED_OUT) !== 'after') return null;
-    // Somebody may have written into the rows that were empty: their print would say so, and a formula has none.
-    return cellsOf(page, runs).length > 0 || runs.some((r) => anyMarks(page, r))
-      ? null
-      : takenOut(now, pages, page, runs);
+    // Somebody may have written into them: the print of a row that was empty would say so, and a formula has none.
+    const own = new Map((w.gone ?? []).map((c) => [`${c.row},${c.column}`, c.holds]));
+    const held = cellsOf(page, runs);
+    const isOwn = held.length === own.size && held.every((c) => own.get(`${c.row},${c.column}`) === c.holds);
+    return isOwn && !runs.some((r) => anyMarks(page, r)) ? takenOut(now, pages, page, runs) : null;
   }
   if (w.gone === undefined)
     throw needsApp('what these rows held was not kept. The history of versions at the service has it');
@@ -324,7 +325,7 @@ function blockBack(
     steps: [...inserts, ...putsOf(missing, sheetId, first), ...longer],
     watched: {
       ...{ is: 'block', name: w.name, sheetId, top: w.top, before, after: w.before },
-      ...{ back: { put: 'out', runs }, ...lastOf(page, w.top, before) },
+      ...{ back: { put: 'out', runs }, gone: w.gone, ...lastOf(page, w.top, before) },
       ...(w.forms === undefined
         ? {}
         : { forms: { before: formsOf(page, w.top, to), after: w.forms.before } }),

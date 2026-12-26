@@ -81,7 +81,7 @@ export async function strayed(
     // Rows in another order stand beside others than before.
     all.push(sort === undefined ? moved(c) : sorted(c, sort));
   }
-  const join = (key: keyof Strayed): string[] => all.flatMap((s) => s[key]).slice(0, MOST);
+  const join = (key: 'hit' | 'misplaced' | 'notKnown'): string[] => all.flatMap((s) => s[key]).slice(0, MOST);
   const isRowLost = all.some((s) => s.isRowLost === true);
   return {
     ...{ hit: join('hit'), misplaced: join('misplaced'), notKnown: join('notKnown') },

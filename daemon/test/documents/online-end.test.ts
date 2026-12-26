@@ -115,8 +115,10 @@ test('online.end: after a stop a value in the row of a neighbour is not told as 
   assert.equal(x.edits()[0]?.['state'], 'staged', 'and it stays open');
 });
 
+/** The orders without a table that the workbook names: the row at the end of one has no way back. */
+const PLAIN: SheetMade = { name: 'Data', rows: STOCK[0]?.rows ?? [] };
 const summary = (isProtected: boolean): SheetMade[] => [
-  ...STOCK,
+  PLAIN,
   {
     ...{ name: 'Summary', isProtected },
     rows: [
@@ -151,10 +153,9 @@ test('online.excel: an undo without the sum on another sheet is not done, says s
 });
 
 test('online.excel: a half undo among empty rows puts the row in once, however often it is asked for', async (t) => {
-  const [data] = STOCK;
-  const rows = [...(data?.rows ?? []), [], [null, null, { f: 'SUM(C2:C4)', v: 17 }]];
+  const rows = [...PLAIN.rows, [], [null, null, { f: 'SUM(C2:C4)', v: 17 }]];
   for (const isLost of [false, true]) {
-    const x = await excelLab(t, { sheets: [{ ...STOCK[0], name: 'Data', rows }] });
+    const x = await excelLab(t, { sheets: [{ ...PLAIN, rows }] });
     const answer = await allowed(x, await x.edit(x.w, x.source, gone('4')));
     assert.equal(x.book.at('C5'), '=SUM(C2:C3)', JSON.stringify(answer));
     x.excel.refuses = (n) => (n === 2 ? 400 : null);
@@ -172,8 +173,8 @@ test('online.excel: a half undo among empty rows puts the row in once, however o
 });
 
 test('online.excel: where nobody can say how much of an undo is there, it does not go on', async (t) => {
-  const x = await excelLab(t);
-  const few = { op: 'arrange', table: 'Orders', remove: [{ field: 'Pieces', op: 'lt', value: 5 }] };
+  const x = await excelLab(t, { sheets: [PLAIN] });
+  const few = { op: 'arrange', table, remove: [{ field: 'Pieces', op: 'lt', value: 5 }] };
   const answer = await allowed(x, await x.edit(x.w, x.source, few));
   assert.deepEqual(inBook(x, 3), ['Order', 'A-2', null], JSON.stringify(answer));
   // Both rows are in, and nothing stands below the last one that would show it.
