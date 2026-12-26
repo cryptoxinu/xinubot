@@ -26,6 +26,7 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
     JSON.stringify(how('POST /threads')),
   );
   const [anew, writing] = [how('POST /threads/{id}/reset').length, how('PUT /threads/{id}/model').length];
+  const moved = new Set(how('PUT /threads/{id}/place')).size;
   const stopped = many(
     `SELECT count(*) AS n FROM runs WHERE id IN (SELECT value FROM json_each(?1))
        AND id NOT IN (SELECT value FROM json_each(?2))`,
@@ -113,6 +114,11 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
     ...said(
       anew,
       () => `It began ${count(anew, 'talk', 'talks')} anew. What was said is still there to read.`,
+    ),
+    ...said(
+      moved,
+      () =>
+        `It put away, pinned or put to sleep ${count(moved, 'talk', 'talks')}. Look among those that are put away.`,
     ),
     ...said(talks, () => `It opened ${count(talks, 'talk', 'talks')}, which stay in your list.`),
     ...said(
