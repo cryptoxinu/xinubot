@@ -74,8 +74,10 @@ function lab(o: FakeCodexOptions = {}, more: { maxTurns?: number; denies?: strin
     },
   };
 }
-const words = (text: string): SdkUserMessage =>
-  ({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) as SdkUserMessage;
+const words = (text: string): SdkUserMessage => ({
+  type: 'user',
+  message: { role: 'user', content: [{ type: 'text', text }] },
+});
 const saidIn = (all: SdkMessage[]): string =>
   all.flatMap((m) => (m.type === 'stream_event' ? [m.event.delta?.text ?? ''] : [])).join('');
 const kinds = (all: SdkMessage[]): string[] =>
@@ -162,7 +164,10 @@ const LIES: Record<string, [FakeCodexOptions, RegExp]> = {
     /tool list other/,
   ],
   'does not confirm': [{ says: (a) => ({ ...a, isolatedDynamicTools: false }) }, /did not confirm/],
-  'does not know the switch': [{ says: ({ isolatedDynamicTools: _, ...a }) => a }, /did not confirm/],
+  'does not know the switch': [
+    { says: (a) => Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'isolatedDynamicTools')) },
+    /did not confirm/,
+  ],
   'confirms the test alone': [
     { says: (a, p) => (p['modelProvider'] === 'openai' ? { ...a, isolatedDynamicTools: false } : a) },
     /did not confirm/,

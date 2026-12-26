@@ -9,7 +9,7 @@ import type { Clock } from '../../ports.ts';
 import type { ServerChild } from '../../tools/shell/runner.ts';
 import { CHECK_WORDS, CheckModel } from './check.ts';
 import { Limits } from './limits.ts';
-import { AppServerLine, objectOf } from './rpc.ts';
+import { AppServerLine, objectOf, wordOf } from './rpc.ts';
 import { CHECK, type DynamicTool, WHO, threadOf, wrongThread } from './settings.ts';
 
 /** A process of it, however it was put up. */
@@ -59,7 +59,7 @@ export function strangerIn(item: Json, ours: ReadonlySet<string>): string | null
   if (HARMLESS.has(type)) return null;
   if (type !== 'dynamicToolCall') return type;
   const { tool, namespace = null } = i;
-  return typeof tool === 'string' && ours.has(tool) && namespace === null ? null : `tool ${String(tool)}`;
+  return typeof tool === 'string' && ours.has(tool) && namespace === null ? null : `tool ${wordOf(tool)}`;
 }
 
 export class Program {
@@ -182,7 +182,7 @@ export class Program {
       request: (id, method, params) => {
         if (method !== 'item/tool/call' || thread === null || params['threadId'] !== thread) return false;
         if (params['tool'] !== calls || (params['namespace'] ?? null) !== null)
-          over.resolve(`it called ${String(params['tool'])} by itself`);
+          over.resolve(`it called ${wordOf(params['tool'])} by itself`);
         this.line.answer(id, { contentItems: [{ type: 'inputText', text: 'All right.' }], success: true });
         return true;
       },
@@ -235,7 +235,7 @@ export const refused = (why: string): XinuError => new XinuError('tool_failed', 
 function accountOf(raw: Json): Account {
   const a = objectOf(raw);
   if (a === null) return { kind: 'none' };
-  if (a['type'] !== 'chatgpt') return { kind: 'other', what: String(a['type']) };
+  if (a['type'] !== 'chatgpt') return { kind: 'other', what: wordOf(a['type']) };
   const { email, planType, workspaceName } = a;
   return {
     ...{ kind: 'plan', plan: typeof planType === 'string' ? planType : 'unknown' },

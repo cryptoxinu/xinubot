@@ -6,6 +6,7 @@ import { readRun } from '../../../src/engine/rows.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
 import { claudePlanModule } from '../../../src/runtime/claude-plan/module.ts';
 import { codexPlanModule } from '../../../src/runtime/codex-plan/index.ts';
+import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { signed } from '../../support/engine-start.ts';
 import { FakeCodex, type FakeCodexOptions, limitsAt } from '../../support/fake-codex.ts';
 import type { Tool } from '../../../src/tools/types.ts';
@@ -79,7 +80,7 @@ async function send(
   text: string,
   thread?: string,
 ): Promise<{ run: string; state: string; said: string }> {
-  const run = String((await d.phone.send(thread ?? (await d.thread()), text))['runId']);
+  const run = wordOf((await d.phone.send(thread ?? (await d.thread()), text))['runId']);
   const state = await d.settled(run);
   const said = d
     .rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run)
@@ -101,7 +102,7 @@ test('codex.whole: the owner signs in once, and a bot answers from the plan with
   });
   const r = await signIn(d);
   assert.deepEqual([r['done'], r['state']], [true, 'signed_in'], JSON.stringify(r));
-  assert.match(String(r['step']), /signed in as o…@example\.test, plan plus/);
+  assert.match(wordOf(r['step']), /signed in as o…@example\.test, plan plus/);
   const { run, state, said } = await send(d, 'What is on the desk?');
   assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
   assert.match(said, /the lamp is blue/);

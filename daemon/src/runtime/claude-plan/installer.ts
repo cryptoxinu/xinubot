@@ -121,5 +121,5 @@ export interface InstallerParts {
   platform?: string;
   fetch: FetchTarball;
   log: () => Host['log'];
-  onInstalled(done: Installed): Promise<void> | void;
+  onInstalled: (done: Installed) => Promise<void> | void;
 }

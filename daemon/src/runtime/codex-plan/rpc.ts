@@ -33,6 +33,10 @@ export interface Heard {
 export const objectOf = (v: unknown): JsonObject | null =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as JsonObject) : null;
 
+/** A name that the program gave, to be compared or put in a log. Anything but a text stays visible as what it is. */
+export const wordOf = (v: Json | undefined): string =>
+  typeof v === 'string' ? v : JSON.stringify(v ?? null);
+
 export class AppServerLine {
   /** Settles when nothing more can come. Null: it ended by itself or was ended. */
   readonly over: Promise<XinuError | null>;
@@ -65,12 +69,12 @@ export class AppServerLine {
   ask(method: string, params?: JsonObject, timeoutMs = ASK_MS): Promise<JsonObject> {
     const id = ++this.#id;
     const { promise, resolve, reject } = Promise.withResolvers<JsonObject>();
-    if (!this.#write({ method, id, ...(params === undefined ? {} : { params }) }))
-      return Promise.reject(gone());
+    // Noted before it is asked: an answer can come within the writing itself.
     this.#pending.set(id, { resolve, reject });
     const timer = this.#clock.setTimer(timeoutMs, () =>
       reject(new XinuError('timeout', `the program did not answer ${method}`)),
     );
+    if (!this.#write({ method, id, ...(params === undefined ? {} : { params }) })) reject(gone());
     return promise.finally(() => {
       this.#pending.delete(id);
       timer.cancel();

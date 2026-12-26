@@ -10,6 +10,7 @@ import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { StartProgram } from '../../src/runtime/codex-plan/program.ts';
+import { wordOf } from '../../src/runtime/codex-plan/rpc.ts';
 import type { JobResult } from '../../src/tools/shell/runner.ts';
 
 export const VERSION = '0.180.0';
@@ -203,7 +204,7 @@ class Process {
         return this.#turn(params, answer);
       case 'turn/interrupt':
         answer({});
-        this.#stops.get(String(params['turnId']))?.();
+        this.#stops.get(wordOf(params['turnId']))?.();
         return;
       default:
         return this.#send({ id, error: { code: -32601, message: `unknown ${method}` } });
@@ -243,7 +244,7 @@ class Process {
 
   #thread(p: JsonObject, answer: (r: JsonObject) => void): void {
     const thread: Thread = {
-      ...{ id: `thread-${++this.#n}`, model: String(p['model']), provider: String(p['modelProvider']) },
+      ...{ id: `thread-${++this.#n}`, model: wordOf(p['model']), provider: wordOf(p['modelProvider']) },
       ...{ tools: p['dynamicTools'] as JsonObject[], total: { input: 0, output: 0, cached: 0 } },
     };
     this.#threads.set(thread.id, thread);
@@ -255,7 +256,7 @@ class Process {
   }
 
   #turn(p: JsonObject, answer: (r: JsonObject) => void): void {
-    const thread = this.#threads.get(String(p['threadId']));
+    const thread = this.#threads.get(wordOf(p['threadId']));
     if (thread === undefined) throw new Error('a turn without a thread');
     const turn = `turn-${++this.#n}`;
     const about = { threadId: thread.id, turnId: turn };
@@ -273,7 +274,7 @@ class Process {
     const input = p['input'] as Json[];
     const talk: Talk = {
       ...{ input, stopped: stop.promise, end, die: this.#die },
-      words: input.map((i) => String((i as JsonObject)['text'] ?? '')).join(''),
+      words: input.map((i) => wordOf((i as JsonObject)['text'] ?? '')).join(''),
       say: (delta, item = 'msg') => this.#tell('item/agentMessage/delta', { ...about, itemId: item, delta }),
       tell: (method, params) => this.#tell(method, { ...about, ...params }),
       ask: (method, params) => this.#ask(method, { ...about, ...params }),

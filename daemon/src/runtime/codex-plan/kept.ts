@@ -1,5 +1,4 @@
 /** What stays known of a sign-in at the owner's ChatGPT plan between two starts of the program. No secret is in it. */
-import type { JsonObject } from '@xinu/proto';
 import type { PlanModel } from '../../models/plan-door.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
 
@@ -23,7 +22,7 @@ export function readKept(r: Reader, account: string): Kept | null {
 export function writeKept(t: Tx, account: string, kept: Kept, now: number): void {
   t.prepare(
     'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
-  ).run([PREFIX + account, JSON.stringify(kept as unknown as JsonObject), now]);
+  ).run([PREFIX + account, JSON.stringify(kept), now]);
 }
 export function dropKept(t: Tx, account: string): void {
   t.prepare('DELETE FROM meta WHERE key = ?').run([PREFIX + account]);

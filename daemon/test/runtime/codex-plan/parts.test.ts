@@ -13,6 +13,7 @@ import { FakeClock } from '../../support/fake-clock.ts';
 function line(): {
   line: AppServerLine;
   clock: FakeClock;
+  stdin: PassThrough;
   out: PassThrough;
   sent: () => JsonObject[];
   heard: { notices: [string, JsonObject][]; requests: [Json, string][] };
@@ -24,7 +25,7 @@ function line(): {
   stdin.on('data', (b: Buffer) => written.push(b));
   const exited = new Promise<JobResult>(() => undefined);
   return {
-    ...{ clock, out, heard },
+    ...{ clock, stdin, out, heard },
     line: new AppServerLine({ stdin, stdout: out, stderr, exited }, clock, {
       onNotice: (method, params) => heard.notices.push([method, params]),
       onRequest: (id, method) => heard.requests.push([id, method]),
@@ -50,6 +51,13 @@ test('codex.rpc: answers find their question, in any order and in any pieces', a
     { method: 'one', id: 1 },
     { method: 'two', id: 2, params: { n: 1 } },
   ]);
+});
+
+test('codex.rpc: an answer that comes while the question is still being written is not lost', async () => {
+  const x = line();
+  x.stdin.on('data', () => x.out.write('{"id":1,"result":{"who":"quick"}}\n'));
+  assert.deepEqual(await x.line.ask('one', {}, 1000), { who: 'quick' });
+  assert.equal(x.clock.waiting, 0);
 });
 
 test('codex.rpc: an error, a silence and an end each reject', async () => {

@@ -9,6 +9,7 @@
  * really offers a model is looked at by `check.ts` before the owner's words go in.
  */
 import type { JsonObject } from '@xinu/proto';
+import { wordOf } from './rpc.ts';
 
 /** The vendor's own service, and our stand-in for the look at the tool list. */
 export const OPENAI = 'openai';
@@ -136,7 +137,7 @@ export function wrongThread(r: JsonObject, want: { model: string; provider: stri
   if (r['isolatedDynamicTools'] !== true) return 'the program did not confirm that only our tools are there';
   if (r['modelProvider'] !== want.provider)
     return 'the program asks another provider than the one it was told';
-  if (r['model'] !== want.model) return `the program chose ${String(r['model'])}, not ${want.model}`;
+  if (r['model'] !== want.model) return `the program chose ${wordOf(r['model'])}, not ${want.model}`;
   if (r['approvalPolicy'] !== 'never') return 'the program would ask for leave to do things of its own';
   const sources = r['instructionSources'];
   if (!Array.isArray(sources) || sources.length > 0) return 'the program read instructions from a file';

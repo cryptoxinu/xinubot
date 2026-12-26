@@ -127,27 +127,24 @@ export class SignIns {
   async begin(account: string): Promise<void> {
     await this.#ending.get(account);
     this.#keyOf(account);
-    let pending = this.#pending.get(account);
-    if (pending === undefined) {
-      this.#failed.delete(account);
-      const isShown = Promise.withResolvers<void>();
-      const fresh: Pending = { stop: new AbortController(), shown: null, done: Promise.resolve() };
-      pending = fresh;
-      this.#pending.set(account, fresh);
-      fresh.done = this.#byCode(account, fresh, isShown.resolve)
-        .catch((e: unknown) => {
-          if (fresh.stop.signal.aborted) return;
-          this.#p.log().error('codex_plan.sign_in', e);
-          this.#failed.set(account, whyNot(e));
-        })
-        .finally(() => {
-          this.#pending.delete(account);
-          isShown.resolve();
-        });
-      const late = this.#p.clock.setTimer(SHOWN_MS, isShown.resolve);
-      await isShown.promise;
-      late.cancel();
-    }
+    if (this.#pending.has(account)) return;
+    this.#failed.delete(account);
+    const isShown = Promise.withResolvers<void>();
+    const fresh: Pending = { stop: new AbortController(), shown: null, done: Promise.resolve() };
+    this.#pending.set(account, fresh);
+    fresh.done = this.#byCode(account, fresh, isShown.resolve)
+      .catch((e: unknown) => {
+        if (fresh.stop.signal.aborted) return;
+        this.#p.log().error('codex_plan.sign_in', e);
+        this.#failed.set(account, whyNot(e));
+      })
+      .finally(() => {
+        this.#pending.delete(account);
+        isShown.resolve();
+      });
+    const late = this.#p.clock.setTimer(SHOWN_MS, isShown.resolve);
+    await isShown.promise;
+    late.cancel();
   }
 
   async #byCode(account: string, pending: Pending, shown: () => void): Promise<void> {

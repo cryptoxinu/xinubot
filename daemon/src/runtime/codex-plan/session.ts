@@ -22,7 +22,7 @@ import { mcpName } from '../claude-plan/tool-server.ts';
 import { failureOf } from './errors.ts';
 import type { Room } from './limits.ts';
 import { Program, type ProgramParts, refused, strangerIn, textInput, threadIdOf } from './program.ts';
-import { objectOf } from './rpc.ts';
+import { objectOf, wordOf } from './rpc.ts';
 import { OPENAI, threadOf, wrongThread } from './settings.ts';
 
 export interface SessionOptions {
@@ -297,7 +297,7 @@ class CodexSession implements SubscriptionSession {
     if (method !== 'error') this.#alive(turn);
     switch (method) {
       case 'item/agentMessage/delta':
-        if (typeof params['delta'] === 'string') this.#say(turn, String(params['itemId']), params['delta']);
+        if (typeof params['delta'] === 'string') this.#say(turn, wordOf(params['itemId']), params['delta']);
         return;
       case 'item/completed': {
         // One whose words did not come piece by piece.
@@ -305,9 +305,9 @@ class CodexSession implements SubscriptionSession {
         if (
           item?.['type'] === 'agentMessage' &&
           typeof item['text'] === 'string' &&
-          !turn.said.has(String(item['id']))
+          !turn.said.has(wordOf(item['id']))
         )
-          this.#say(turn, String(item['id']), item['text']);
+          this.#say(turn, wordOf(item['id']), item['text']);
         break;
       }
       case 'thread/tokenUsage/updated':
@@ -324,7 +324,7 @@ class CodexSession implements SubscriptionSession {
       }
       case 'model/rerouted':
         // Another model than the owner's would answer. The runtime holds each `init` to what was asked for.
-        this.#frames.push(this.#init(String(params['toModel'])));
+        this.#frames.push(this.#init(wordOf(params['toModel'])));
         return;
       case 'turn/completed':
         return this.#over(turn, objectOf(params['turn']) ?? {});
@@ -411,7 +411,7 @@ class CodexSession implements SubscriptionSession {
     const turn = this.#turn;
     const tool = typeof name === 'string' ? this.#tools.get(name) : undefined;
     if (line === undefined) return;
-    if (tool === undefined || namespace !== null) return this.#breach(`tool ${String(name)}`);
+    if (tool === undefined || namespace !== null) return this.#breach(`tool ${wordOf(name)}`);
     // A call outside a turn has no message of the owner behind it, and one that comes twice must not run twice.
     if (turn !== null) turn.id ??= typeof turnId === 'string' ? turnId : null;
     if (turn === null || turn.id !== turnId || typeof callId !== 'string' || this.#calls.has(callId))
@@ -485,7 +485,10 @@ const limitFrame = (room: Room | null): SdkMessage => ({
 });
 function countsOf(raw: Json): Counts {
   const o = objectOf(raw);
-  const n = (key: string): number => (typeof o?.[key] === 'number' ? (o[key] as number) : 0);
+  const n = (key: string): number => {
+    const count = o?.[key];
+    return typeof count === 'number' ? count : 0;
+  };
   return {
     ...{ input: n('inputTokens'), cached: n('cachedInputTokens') },
     ...{ written: n('cacheWriteInputTokens'), output: n('outputTokens') },
