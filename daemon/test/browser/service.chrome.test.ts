@@ -287,8 +287,10 @@ describe('the browser service', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('lifecycle.pause_in_start: a pause ends a Chrome that is only starting', async () => {
-    for (const ms of [0, 200, 500]) {
+  test('lifecycle.pause_in_start: a pause ends a Chrome that is only starting, at whatever moment of the start it comes', async () => {
+    // Closer together where the first page is made: the library forgets one that is under way when its Chrome ends.
+    const close = Array.from({ length: 16 }, (_, n) => 260 + 20 * n);
+    for (const ms of [0, 100, 200, ...close, 700, 1000]) {
       await x.browser.running.close();
       assert.deepEqual(await running(), []);
       const o = await own('work');
@@ -300,8 +302,13 @@ describe('the browser service', { skip: noChrome }, () => {
       while ((await running()).length === 0)
         await new Promise((ok) => void systemClock.setTimer(5, () => ok(null)));
       await new Promise<void>((ok) => void systemClock.setTimer(ms, ok));
-      await x.browser.pause();
-      const how = await opening;
+      const both = Promise.all([opening, x.browser.pause()]);
+      const [how] = await withDeadline(
+        systemClock,
+        20_000,
+        both,
+        () => new Error(`a pause at ${ms} ms hangs`),
+      );
       if (ms === 0) assert.equal(how, 'ended');
       assert.deepEqual([x.browser.running.state('work'), await running()], ['stopped', []], `${ms} ms`);
     }
