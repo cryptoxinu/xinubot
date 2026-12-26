@@ -22,7 +22,7 @@ import { type EventRow, type Tx, openOf } from '../store/index.ts';
 import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/types.ts';
 import type { Http } from '../web/http.ts';
 import { isIdOnly, isPlainWord } from './address.ts';
-import { type Beginning, begin } from './begin.ts';
+import { type Beginning, begin, beside } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
 import { type HubPart, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
 import { isOfAddress } from './config.ts';
@@ -197,6 +197,15 @@ export class McpHub implements DeferredSource, HubPart {
     const given = { mcpServers: { [listed.entry.id]: listed.server } };
     return begin(p, given, q, this.#end.signal, listed);
   }
+  another(t: Tx, s: Server): Pick<Begun, 'config' | 'made'> {
+    // Who signed in was found out with the tools, and those now stand in the row of the first.
+    if (isAtWork(s))
+      openOf(t).afterCommit.push(() => {
+        this.#p.lists.flag(s.server);
+        this.#begin(() => this.catchUp(s));
+      });
+    return beside({ ...this.#p, settle: (tx, made) => void this.#p.sheets.settle(tx, made) }, t, s);
+  }
   /** When the key store is away the form asks for the value, as it does for any other. */
   async #keep(id: string, values: Record<string, string>): Promise<void> {
     const work = this.#p.connections().keep(id, values);
@@ -208,6 +217,10 @@ export class McpHub implements DeferredSource, HubPart {
   }
   mayAsk(s: Server): boolean {
     return this.#p.store().readTx((r) => this.#p.sheets.mayAsk(r, s));
+  }
+  /** Signed, or known to our own list and never read: its one sheet needs the tools first. */
+  #mayRead(s: Server): boolean {
+    return this.isSigned(s) || (s.tools === undefined && this.mayAsk(s));
   }
   waits(r: Reader, s: Server): string | null {
     return this.#p.sheets.waiting(r, s);
@@ -322,7 +335,7 @@ export class McpHub implements DeferredSource, HubPart {
 
   async health(s: Server, c: Credentials): Promise<ConnectionReason | null> {
     // What nobody has signed is not asked, and a server that was switched off is well.
-    if (!this.isSigned(s)) return null;
+    if (!this.#mayRead(s)) return null;
     if (s.definition.kind === 'local') {
       // It has a sheet and a card of its own, and no sign-in would make it better.
       await this.#isIntact(s);
@@ -422,7 +435,7 @@ export class McpHub implements DeferredSource, HubPart {
 
   async catchUp(s: Server): Promise<void> {
     // A sign-in has just read the list. A pause and a stop have marked it as old.
-    if (!this.isSigned(s) || !this.#p.lists.isStale(s.server)) return;
+    if (!this.#mayRead(s) || !this.#p.lists.isStale(s.server)) return;
     await this.#p
       .connections()
       .use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), this.#end.signal);
@@ -474,7 +487,8 @@ export class McpHub implements DeferredSource, HubPart {
       if (!isInForce(t, s)) continue;
       if (s.tools !== undefined && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
         changeServer(t, this.#p.clock, s.id, { toolsBinding: s.account.binding });
-      if (isReady(s)) openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
+      if (isReady(s) || isUnread(s))
+        openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
     }
   }
   /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
@@ -494,7 +508,7 @@ export class McpHub implements DeferredSource, HubPart {
       (x) => now.includes(x.name) || signedTool(r, s.server, x.name)?.setting !== 'allow',
     );
   }
-  /** A server that wants neither a sign-in nor a key that has yet to be typed is there once it is signed. */
+  /** A server that wants neither a sign-in nor a key that has yet to be typed, or has them, is there once it is signed. */
   async #connect(accountId: string, deviceId: string): Promise<void> {
     await this.#keeping.get(accountId)?.catch(() => undefined);
     try {
@@ -611,7 +625,7 @@ export class McpHub implements DeferredSource, HubPart {
       if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
       // A crash can have come between the signature and the first connection.
       const isOff = s.account.paused || stateOf(s.account).reason === 'interrupted';
-      if (isReady(s) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
+      if ((isReady(s) || isUnread(s)) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
     }
   }
   /** Rule 8. What was signed is these files and no others. */
@@ -684,6 +698,8 @@ export class McpHub implements DeferredSource, HubPart {
 const isAtWork = (s: Server): boolean => hasWorked(s) && s.account.state === 'ok' && !s.account.paused;
 const isReady = (s: Server): boolean =>
   s.signIn === undefined && (s.asks ?? []).every(isOfAddress) && !hasWorked(s);
+/** Signed in beside another account of the same server: nobody has asked it for its tools yet. */
+const isUnread = (s: Server): boolean => isAtWork(s) && s.tools === undefined;
 /** What it gets of the owner, without the numbers of projects that stand in its address. */
 const keysOf = ({ asks = [] }: Server): string[] =>
   asks.filter((name) => !(isOfAddress(name) && isIdOnly(name.slice(4))));

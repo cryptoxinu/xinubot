@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { descriptorOfRow } from '../../src/mcp/descriptors.ts';
+import { allServers } from '../../src/mcp/rows.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { refused } from '../support/connections-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
@@ -277,6 +278,82 @@ test('identity.unknown: whoever signs in again unnamed may be somebody else, so 
   assert.equal(s.calls.length, 2);
   // The owner confirms that it still may, and then it does.
   assert.match((await x.sheet(id))?.diff ?? '', /list_tasks/);
+});
+
+test('identity.another: whoever is added beside the first is a server of their own, and neither takes from the other', async (t) => {
+  const { x, desk, id, s } = await lab(t, { more: named() });
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, withTool('list_tasks', { effect: 'read', setting: 'allow' }));
+  const w = await x.atWork();
+  await x.answer(w, await x.call(w, 'mcp:tasks:make_task'), 'always');
+  await w.end();
+  /** Who the server was last asked for a tool as. */
+  const asWhom = () => {
+    const token = (s.calls.at(-1)?.headers.authorization ?? '').replace(/^Bearer /, '');
+    return desk.auth.grants.find((g) => g.access.has(token))?.person.id;
+  };
+  /** Both tools of Sam run, and nobody is asked. */
+  const samsRun = async (): Promise<void> => {
+    for (const tool of ['make_task', 'list_tasks']) {
+      const later = await x.atWork({ thread: x.thread() });
+      assert.match(words(await x.call(later, `mcp:tasks:${tool}`)), /is done/);
+      assert.equal(asWhom(), sam.id);
+      await later.end();
+    }
+  };
+  await samsRun();
+
+  // What Alex may see there is not what Sam may.
+  const all = s.tools;
+  s.tools = all.filter((y) => y.name === 'list_tasks');
+  const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
+    ...{ mode: 'oauth', redirect: { kind: 'loopback', port: 49391 } },
+  });
+  const asked = await x.finish(id, desk.auth.consent(url, { as: alex }));
+  if (asked.status !== 'pending_identity') assert.fail('nothing is asked');
+  assert.equal(asked.why, 'other_account');
+  s.tools = all;
+  const added = await x.finish(id, { choiceId: asked.choiceId, choice: 'move' });
+  assert.equal(added.status, 'connected');
+  await x.rest();
+  const servers = x.read((r) => allServers(r));
+  assert.deepEqual(
+    servers.map((y) => [y.server, y.label, y.account.connection?.shown]),
+    [
+      ['tasks', 'tasks', sam.email],
+      ['tasks-2', 'tasks', alex.email],
+    ],
+  );
+  const other = servers[1]?.id ?? '';
+
+  // Nothing that was signed for Sam counts for Alex.
+  assert.equal(x.mcp(other).tools, undefined);
+  const before = s.calls.length;
+  const early = await x.atWork({ thread: x.thread() });
+  assert.equal((await x.call(early, 'mcp:tasks-2:list_tasks')).isError, true);
+  assert.doesNotMatch(words(await x.search(early, 'list tasks')), /mcp:tasks-2/);
+  assert.equal(s.calls.length, before);
+  await early.end();
+  await samsRun();
+
+  await x.sign(other);
+  assert.deepEqual(
+    x.mcp(other).tools?.list.map((y) => y.name),
+    ['list_tasks', 'make_task'],
+  );
+  await x.sign(other, reads);
+  const theirs = await x.atWork({ thread: x.thread() });
+  assert.match(words(await x.call(theirs, 'mcp:tasks-2:list_tasks')), /is done/);
+  assert.equal(asWhom(), alex.id);
+  assert.equal(x.actionOf(await x.call(theirs, 'mcp:tasks-2:make_task')).state, 'proposed');
+  await theirs.end();
+
+  await x.route('DELETE /accounts/{id}', { params: { id: other } });
+  await until('it is gone', () => x.row(other)['id'] === undefined);
+  await x.rest();
+  await samsRun();
+  assert.equal(await x.sheet(id), null);
 });
 
 const q = { type: 'object', properties: { q: { type: 'string' } } };

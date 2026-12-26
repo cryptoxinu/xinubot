@@ -4,6 +4,7 @@ import { LOOPBACK_PORTS } from '../connections/oauth.ts';
 import { stateOf } from '../connections/rows.ts';
 import type {
   Account,
+  Begun,
   ConnectionDescriptor,
   Credentials,
   Entry,
@@ -18,6 +19,7 @@ import type { ConnectionReason } from '../connections/types.ts';
 import { guideOf } from '../connections/registry.ts';
 import { guideId } from '../connections/directory.ts';
 import { type Listed, knownOf } from './entry.ts';
+import type { Tx } from '../store/index.ts';
 import { type Server, keyOf, serverOf } from './rows.ts';
 
 /** What the descriptors of servers ask the hub. */
@@ -31,6 +33,8 @@ export interface HubPart {
   stop(server: string, reason: string): Promise<void>;
   forget(server: string): Promise<void>;
   waits(r: Reader, s: Server): string | null;
+  /** A second row of this server, for somebody else who signed in there. */
+  another(t: Tx, s: Server): Pick<Begun, 'config' | 'made'>;
   /** Ends the access where the owner signed in. */
   revoke(s: Server, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   /** Whether our own list has this service today. */
@@ -142,6 +146,7 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
   const hasAccess = s.signIn !== undefined || (s.asks ?? []).length > 0;
   const d = {
     ...{ ...common(hub), id: service, name: a.label },
+    another: (t: Tx) => hub.another(t, s),
     ...(hasAccess ? { removeBy: REMOVE_BY } : {}),
     ...s.entry?.words,
   };

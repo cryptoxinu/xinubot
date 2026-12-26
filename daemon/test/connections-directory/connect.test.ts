@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { allServers } from '../../src/mcp/rows.ts';
 import { refused } from '../support/connections-start.ts';
 import { dayBefore, keyEntry, rawEntry, closedEntry } from '../support/directory.ts';
-import { tokensOf } from '../support/mcp-auth.ts';
+import { alex, sam } from '../support/fake-auth/profiles.ts';
+import { named, tokensOf } from '../support/mcp-auth.ts';
 import { until } from '../support/model-lab.ts';
 import { words } from '../support/mcp-start.ts';
 import { NOTHING, NOW, lab, leftBy } from '../support/directory-lab.ts';
@@ -34,6 +36,36 @@ test('directory.connect: a service of the list is one tap, one sign-in and one s
   assert.match(words(await x.call(await x.atWork(), TOOL, { q: 'paint' })), /is done/);
   // The one question of the look had no token, and all that came after it had one.
   assert.equal(tokensOf(s).filter((token) => token === '').length, 1);
+});
+
+test('directory.another: somebody else who is added gets one sheet of their own, with the tools that they have', async (t) => {
+  const { x, s, desk, connected } = await lab(t, rawEntry(NOW), { desk: { more: named() } });
+  const id = await connected();
+  const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
+    ...{ mode: 'oauth', redirect: { kind: 'loopback', port: 49391 } },
+  });
+  const asked = await x.finish(id, desk.auth.consent(url, { as: alex }));
+  if (asked.status !== 'pending_identity') assert.fail('nothing is asked');
+  await x.finish(id, { choiceId: asked.choiceId, choice: 'move' });
+  await x.rest();
+  const other = x.read((r) => allServers(r)).find((y) => y.id !== id) ?? assert.fail('nobody was added');
+  assert.equal(other.server, 'example-tasks-2');
+  const theirs = TOOL.replace('example-tasks', 'example-tasks-2');
+  const early = await x.atWork({ thread: x.thread() });
+  assert.equal((await x.call(early, theirs, { q: 'paint' })).isError, true);
+  assert.equal(s.calls.length, 0);
+  assert.match((await x.sheet(other.id))?.diff ?? '', /Our words for find tasks/);
+  await x.sign(other.id);
+  assert.equal((await x.view(other.id)).pendingId, undefined);
+  for (const [tool, who] of [
+    [theirs, alex],
+    [TOOL, sam],
+  ] as const) {
+    const w = await x.atWork({ thread: x.thread() });
+    assert.match(words(await x.call(w, tool, { q: 'paint' })), /is done/);
+    const token = (s.calls.at(-1)?.headers.authorization ?? '').replace(/^Bearer /, '');
+    assert.equal(desk.auth.grants.find((g) => g.access.has(token))?.person.id, who.id);
+  }
 });
 
 test('directory.connect: a service with a key asks for the key on its own page, and one signature follows', async (t) => {

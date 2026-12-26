@@ -205,6 +205,11 @@ export interface ConnectionDescriptor {
   waits?(r: Reader, a: Account): string | null;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
   settings?(a: Account): string | null;
+  /**
+   * How a row beside this one is made, for somebody else who signed in there and whom the owner adds. For a connector
+   * whose config names what was signed of this one row. Without it the second row begins with the config of the first.
+   */
+  another?(t: Tx): Pick<Begun, 'config' | 'made'>;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
