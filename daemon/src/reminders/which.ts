@@ -76,10 +76,12 @@ function isAbove(
   const at = Number(row['created_at']);
   const spoken = r
     .prepare(
-      `SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ?
-         AND run_id IS NOT ? LIMIT 1`,
+      `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'bot' AND m.run_id IS NOT ?3
+         AND e.seq > ifnull((SELECT k.seq FROM events k WHERE k.thread_id = ?1 AND k.type = 'card.created'
+           AND k.payload ->> '$.card.id' = ?2), 0) LIMIT 1`,
     )
-    .get([threadId, at, typeof row['run_id'] === 'string' ? row['run_id'] : '']);
+    .get([threadId, String(row['id']), typeof row['run_id'] === 'string' ? row['run_id'] : '']);
   if (spoken !== undefined) return null;
   const card = cardRecord(row);
   if (card.kind === 'reminder') {
