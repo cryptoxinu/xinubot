@@ -3,6 +3,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
+import { sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { EngineSignals, ReviewEnd, TakenUp } from './types.ts';
@@ -41,6 +42,13 @@ export class Signals implements EngineSignals {
   bindingChanged(t: Tx, account: string): void {
     for (const a of actionsWhere(t, "account = ? AND state IN ('proposed', 'approved')", [account]))
       this.#e.states.supersede(t, a.id, 'superseded');
+  }
+
+  accountPaused(t: Tx, account: string): void {
+    for (const a of actionsWhere(t, "account = ? AND state = 'approved' AND undo_until IS NOT NULL", [
+      account,
+    ]))
+      if (sentByEngine(a)) this.#e.states.hold(t, a.id);
   }
 
   limitChanged(): void {

@@ -1,81 +1,17 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { desktopDestination, sendKeys } from '../../src/engine/module.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
-import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
+import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
-import {
-  type MailDaemon,
-  allowMail,
-  draftOnPhone,
-  mailDaemon,
-  sameInternet,
-  tapSend,
-} from '../support/mail-daemon.ts';
+import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
+import { DANA, KIM, UNDO_MS, desk, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
-import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-
-const HOUR = 60 * 60_000;
-const UNDO_MS = 10_000;
-const [DANA, KIM] = ['dana@firm.example', 'kim@other.example'];
-const WROTE = "The key's at the front desk, so just ask there.";
-const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
-
-type Shown = DraftCard & { cardId: string; cardState: string };
-interface Desk extends MailDaemon {
-  account: string;
-  /** The bot drafts an answer to Dana's mail once more. */
-  draft(): Promise<Shown>;
-  now(s: Shown): Shown;
-  /** One tap on "Send": the phone prepares, and signs what came back. */
-  send(s: Shown, text?: string): Promise<PrepareAnswer>;
-  action(id: string): Record<string, unknown>;
-}
-async function desk(t: TestContext, p: MailProvider): Promise<Desk> {
-  let account = '';
-  const answers = (seen: Seen): Turn => {
-    if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: WROTE, missing: [] }));
-    if (seen.blocks.at(-1)?.type === 'tool_result') return says('It is on the card.');
-    const args = {
-      ...{ op: 'draft', channel: 'mail', brief: 'the key is at the front desk' },
-      recipients: [{ handle: DANA }],
-      thread: { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' },
-    };
-    return { events: [{ tool_call: { name: 'draft_message', args } }, { stop: 'tool_calls' }] };
-  };
-  const x = await mailDaemon(t, answers, { spaces: ['personal', 'work'] });
-  const { d, mails } = x;
-  assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
-  ({ mail: account } = await x.connect(p, samAtWork, 'work'));
-  mails.box(samAtWork).put({
-    ...{ id: 'm-1', thread: 't-1', at: Date.now() - HOUR, subject: 'The key', text: 'Where is the key?' },
-    ...{ cc: [`Kim <${KIM}>`], headers: proofLines(p, 'firm.example') },
-  });
-  const cardOf = (where: string, value: string): Shown => {
-    const sql = `SELECT id, state, body FROM cards WHERE kind = 'draft' AND ${where} ORDER BY id DESC LIMIT 1`;
-    const [row] = d.rows(sql, value);
-    assert.ok(row !== undefined, d.lines.slice(-8).join(''));
-    const body = JSON.parse(String(row['body'])) as DraftCard;
-    return { ...body, cardId: String(row['id']), cardState: String(row['state']) };
-  };
-  return {
-    ...{ ...x, account },
-    async draft() {
-      const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-      const { id } = thread as { id: string };
-      assert.equal(await d.ask(id, 'Tell Dana where the key is.'), 'succeeded', d.lines.slice(-8).join(''));
-      return cardOf('thread_id = ?', id);
-    },
-    now: (s) => cardOf('id = ?', s.cardId),
-    send: (s, text) => tapSend(d, s, text),
-    action: (id) =>
-      d.rows('SELECT * FROM actions WHERE id = ?', id)[0] ?? assert.fail('there is no such send'),
-  };
-}
+import type { Turn } from '../support/scripted-provider/script.ts';
 
 for (const p of ['google', 'microsoft'] as const)
   test(`mail.goes_out: one tap sends the answer once, as it stood on the card; undone it stays, and one whose answer was lost is found: ${p}`, async (t) => {
@@ -131,8 +67,11 @@ for (const p of ['google', 'microsoft'] as const)
     await d.waited(UNDO_MS + 2000);
     assert.deepEqual([x.now(second).state, mails.taken.length], ['open', 1]);
 
-    // It is taken, and the service breaks before it says so: it is looked for by its mark and is not sent again.
-    mails.thenSays.push({ status: 503, body: '' });
+    // It is taken, and the service breaks or the line is cut before it says so: it is looked for by its mark and is not
+    // sent again.
+    mails.thenSays.push(
+      p === 'google' ? { status: 503, body: '' } : { body: '{"id":"sent-2"}', stall: 'cut' },
+    );
     const lost = await x.send(x.now(second));
     await d.waited(UNDO_MS + 500);
     await until('it was found', () => x.now(second).state === 'sent');

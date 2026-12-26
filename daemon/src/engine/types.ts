@@ -274,6 +274,11 @@ export interface EngineSignals {
   reviewEnded(t: Tx, e: ReviewEnd): void;
   /** In the transaction that raises `accounts.binding`. */
   bindingChanged(t: Tx, account: string): void;
+  /**
+   * In the transaction that pauses an account. A send of it that the owner has approved goes no more by itself, also not
+   * when the pause ends before its undo time does: it waits for "Send now", as after a pause of everything.
+   */
+  accountPaused(t: Tx, account: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
   /**
