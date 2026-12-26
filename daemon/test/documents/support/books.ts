@@ -38,11 +38,11 @@ export async function describe(
   );
 }
 /** All tables of all sheets, from a map that fits in one answer. */
-export const tablesIn = async (bytes: Buffer): Promise<TableInfo[]> =>
-  (await describe(bytes)).sheets.flatMap((s) => s.tables);
+export const tablesIn = async (bytes: Buffer, name?: string): Promise<TableInfo[]> =>
+  (await describe(bytes, name === undefined ? {} : { name })).sheets.flatMap((s) => s.tables);
 
-export const ask = async (bytes: Buffer, q: SheetQuery): Promise<QueryResult> =>
-  runQuery(await openBook(bytes), tagOf(bytes), q);
+export const ask = async (bytes: Buffer, q: SheetQuery, name?: string): Promise<QueryResult> =>
+  runQuery(await openBook(bytes, name), tagOf(bytes), q);
 
 /** What `doc.read` answers, and that it is never more than a model may get at once. */
 export async function readFile(bytes: Buffer, o: ReadArgs = {}, name = 'file'): Promise<DocResult> {

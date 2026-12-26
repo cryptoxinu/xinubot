@@ -6,13 +6,13 @@ import { googleNo } from '../../support/fake-cloud.ts';
 import { DRIVE, GRAPH, PAPERS, filesLab } from '../../support/files-lab.ts';
 
 const SERVICES = [
-  ['google', DRIVE],
-  ['microsoft', GRAPH],
+  ['google', DRIVE, 'the-top-of-the-drive'],
+  ['microsoft', GRAPH, 'the-root'],
 ] as const;
 
 test('files.search: one request for a query, facts and no content, and the right files', async (t) => {
   const x = await filesLab(t);
-  for (const [suite, host] of SERVICES) {
+  for (const [suite, host, folder] of SERVICES) {
     const service = x[suite];
     for (const p of PAPERS) service.add(p);
     const a = await x.joined(suite);
@@ -46,7 +46,7 @@ test('files.search: one request for a query, facts and no content, and the right
           ...{ fileId: 'plan', name: 'Rent plan.pdf', mediaType: 'application/pdf', size: 17 },
           dates: { made: Date.parse('2026-01-02T03:04:05Z'), changed: Date.parse('2026-05-01T23:30:00Z') },
           ...{ owner: 'Álex Moss <alex@home.example>', sharedBy: 'Álex Moss <alex@home.example>' },
-          ...{ nativeSheet: false, version: 'some' },
+          ...{ nativeSheet: false, version: 'some', folder },
         },
       ],
     );

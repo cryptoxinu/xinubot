@@ -22,7 +22,7 @@ opens each page for you; the addresses stand here for those who do it at another
 1. Open <https://console.cloud.google.com/projectcreate>. You see a form for a new project, which is only a name at
    Google. Write Xinu Bot in the box "Project name" and press "Create".
 2. In the app press "Open Google". You see the question which project this is for. Choose Xinu Bot and press "Next".
-3. You see the names of Gmail, Calendar and Drive. Press "Enable".
+3. You see the names of Gmail, Calendar, Drive and Sheets. Press "Enable".
 4. Open <https://console.cloud.google.com/auth/overview>. You see that nothing is set up here yet. Press "Get started".
 5. You see a short form in four parts. Call the app Xinu Bot, choose "External", and give your own address both times.
    At its end press "Create".

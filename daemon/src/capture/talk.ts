@@ -299,14 +299,16 @@ function trackerOf(r: Reader, cardId: string): Collection | null {
 }
 /** The tracker of the newest card of a talk, when that says that one was stopped or goes on. */
 function trackerAbove(r: Reader, threadId: string): Collection | null {
-  const card = r.prepare('SELECT id FROM cards WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]);
+  const card = r
+    .prepare('SELECT id FROM cards WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1')
+    .get([threadId]);
   return card === undefined ? null : trackerOf(r, String(card['id']));
 }
 
 /** Whether a reminder stands right above, so that these words may be its answer. */
 function answersReminder(r: Reader, threadId: string): boolean {
   const card = r
-    .prepare('SELECT kind, state FROM cards WHERE thread_id = ? ORDER BY id DESC LIMIT 1')
+    .prepare('SELECT kind, state FROM cards WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1')
     .get([threadId]);
   return card?.['kind'] === 'reminder' && card['state'] === 'open';
 }

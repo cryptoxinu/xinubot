@@ -96,10 +96,10 @@ export interface EngineTest {
 const SOON_MS = 60_000;
 
 /** Waits, without a timer, until something is so. */
-export async function until(what: string, fn: () => boolean): Promise<void> {
+export async function until(what: string, fn: () => boolean, most = 10_000): Promise<void> {
   const began = performance.now();
   while (!fn()) {
-    if (performance.now() - began > 10_000) throw new Error(`it never happened: ${what}`);
+    if (performance.now() - began > most) throw new Error(`it never happened: ${what}`);
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
@@ -107,7 +107,12 @@ export async function until(what: string, fn: () => boolean): Promise<void> {
  * Lets time go on in small steps until something is so. The steps are not counted: how many it takes depends on what works
  * outside the thread meanwhile.
  */
-export async function soon(x: EngineTest, what: string, fn: () => boolean, step = 100): Promise<void> {
+export async function soon(
+  x: Pick<EngineTest, 'f' | 'clock'>,
+  what: string,
+  fn: () => boolean,
+  step = 100,
+): Promise<void> {
   const began = performance.now();
   while (!fn()) {
     if (performance.now() - began > SOON_MS)

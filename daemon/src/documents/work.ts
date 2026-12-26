@@ -31,7 +31,9 @@ import { type PagesAsk, checkGone, checkShown, withoutSigned } from './pdf/signe
 import { choiceIn } from './pdf/captions.ts';
 import { withoutShown } from './pdf/fields.ts';
 import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
+import { type OnlineAsk, onlineWork } from './online/work.ts';
 import type { Given, InputName, Request } from './request.ts';
+import { isSameContent } from './same.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Doc } from './text.ts';
 import { verifyText } from './verify-text.ts';
@@ -40,6 +42,7 @@ import { checkUnsigned } from './unsign/unsign.ts';
 import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
 import { verifyArranged } from './verify-arrange.ts';
 import { verifyRows } from './verify-rows.ts';
+import type { Book } from './xlsx/workbook.ts';
 
 export interface PagesArgs extends PagesAsk {
   keep?: string;
@@ -61,7 +64,13 @@ export type Change =
   | ({ op: 'pages' } & PagesArgs)
   | { op: 'make'; file: NewFile; isUntrusted: boolean };
 /** Work is done by one process and checked by another one, which shares no memory with the first (rule 18). */
-export type Work = { is: 'write'; change: Change } | { is: 'check'; change: Change };
+export type Work =
+  | { is: 'write'; change: Change }
+  | { is: 'check'; change: Change }
+  /** Of a sheet that exists at a service alone. No file comes of it (L45c). */
+  | { is: 'online'; ask: OnlineAsk }
+  /** Whether two files hold the same. No file comes of it (L45c). */
+  | { is: 'same' };
 
 /** What the writer states of its work. Whoever checks it believes nothing of it. */
 export interface Stated {
@@ -94,6 +103,15 @@ export async function carryOut(
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
     return { bytes, given, today };
   };
+  if (work.is === 'online') {
+    const now = await sheetIn(read('input'));
+    const base = files.other === undefined ? now : await sheetIn(read('other'));
+    return { kind: now.kind, answer: json(await onlineWork(work.ask, now, base)) };
+  }
+  if (work.is === 'same') {
+    const [a, b] = [await opened(read('input')), await opened(read('other'))];
+    return { kind: 'book' in a ? a.book.kind : a.doc.kind, answer: { isSame: await isSameContent(a, b) } };
+  }
   if (work.is === 'check')
     return check(work.change, request.stated ?? { manifest: [] }, read).catch((e: unknown) => {
       // The old file was read before, so it is ours that is not sound.
@@ -109,6 +127,11 @@ export async function carryOut(
 type Read = (name: InputName) => { bytes: Buffer; given: Given; today: string };
 const opened = ({ bytes, given, today }: ReturnType<Read>, separator?: Separator): Promise<Opened> =>
   open(bytes, given.name, { ...given, today, separator });
+async function sheetIn(given: ReturnType<Read>): Promise<Book> {
+  const file = await opened(given);
+  if (!('book' in file)) throw new DocFault('unsupported', 'this is no table');
+  return file.book;
+}
 const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';
 const json = (value: object): JsonObject => value as JsonObject;
 

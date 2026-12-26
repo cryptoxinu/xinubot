@@ -26,7 +26,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   views: ['title', 'body', 'name'],
   view_revs: ['body', 'change'],
   view_state: ['state'],
-  doc_edits: ['path', 'diff'],
+  doc_edits: ['path', 'diff', 'online'],
   doc_files: ['place', 'name'],
   facts: ['subject', 'predicate', 'value', 'reason', 'search_terms'],
   proposals: ['target', 'diff', 'diff_blob', 'source', 'change'],
