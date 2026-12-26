@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { CardRecord } from '@xinu/proto';
 import { noticeOf } from '../../src/gateway/push/words.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../support/fake-push.ts';
 import { until } from '../support/model-lab.ts';
+import { itIsMine, letIn } from '../support/strangers.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const MINUTE = 60_000;
@@ -65,19 +67,21 @@ test('push: a reminder rings on a closed phone, with its words sealed, and not w
   assert.equal(link.searchParams.get('reminder'), `${cat.body.bot}/${cat.body.slug}`);
 
   // Both are done on the Mac. The phone's own notice goes as well, of which there is no row here.
-  const mac = x.clients.device('mac');
-  mac.daemonPub = x.phone.daemonPub;
-  await x.phone.enrol(mac.offer({ hostInstalled: true }));
-  await mac.wait();
+  const mac = await letIn(x, x.phone);
+  await itIsMine(x, mac);
   for (const { body } of [cat, plants])
     await mac.change('POST', `/reminders/${body.bot}/${body.slug}/state`, {
       ...{ state: 'done', firingId: body.firingId },
     });
   const wanted = [noticeOf(cat), noticeOf(plants)].sort();
   const gone = async () =>
-    (await Promise.all(apple.quiet.map((p) => box.open(x.phone.id, p.payload)))).flatMap((b) => b.ids ?? []);
+    (await Promise.all(apple.quiet.map((p) => box.open(x.phone.id, p.payload))))
+      .flatMap((b) => b.ids ?? [])
+      // The question whose the Mac is has its answer as well.
+      .filter((id) => id.startsWith('rem_'));
   // They are gathered for a second before they go out together.
-  for (let n = 0; n < 50 && (await gone()).length < wanted.length; n++) await x.waited(1000);
+  await x.waited(1000);
+  for (let n = 0; n < 200 && (await gone()).length < wanted.length; n++) await sleep(50);
   assert.deepEqual([...new Set(await gone())].sort(), wanted);
 });
 
