@@ -6,6 +6,7 @@ import { type Http, retryAfter } from '../../web/http.ts';
 import { ConnectionError, reasonOf } from '../oauth.ts';
 import { tooBusy } from '../turns.ts';
 import type { Credentials } from '../types.ts';
+import { notSwitchedOn } from './google-sheets.ts';
 import type { Meaning, Taking } from './types.ts';
 
 const ANSWER_MS = 30_000;
@@ -22,8 +23,11 @@ export const noSuchFile = (): XinuError =>
 export const unreadable = (): XinuError =>
   new XinuError('tool_failed', 'the service answered in a way that nobody can read');
 
-/** `account`: about no single file, so a no is one to the whole account. */
-type About = 'file' | 'account';
+/**
+ * `account`: about no single file, so a no is one to the whole account. `sheet`: by the program for sheets, which can be
+ * switched off while the files are there.
+ */
+type About = 'file' | 'account' | 'sheet';
 interface Way {
   about: About;
   /** An address that the service made for this one download. It gets no token: the address is the permission. */
@@ -81,9 +85,8 @@ export class Line {
     return to;
   }
 
-  async bytes(url: URL, taking: Taking, bare?: true): Promise<void> {
-    const way: Way = { about: 'file', taking, ...(bare === undefined ? {} : { bare }) };
-    if ((await this.#ask(url, way)).status !== 200) throw unreadable();
+  async bytes(url: URL, taking: Taking, way: Partial<Pick<Way, 'about' | 'bare'>> = {}): Promise<void> {
+    if ((await this.#ask(url, { about: 'file', taking, ...way })).status !== 200) throw unreadable();
   }
 
   async #ask(url: URL, way: Way): Promise<Said> {
@@ -146,12 +149,13 @@ export class Line {
     if (status === 401) return new Met('expired');
     // There may be an account and no place for files in it.
     if (status === 404 || status === 410)
-      return about === 'file' ? noSuchFile() : new ConnectionError('not_supported');
+      return about === 'account' ? new ConnectionError('not_supported') : noSuchFile();
     if (status !== 403) return unreadable();
     const means = this.#p.meaning(jsonOf(body));
     if (means === 'busy') return later();
+    if (means === 'setup_incomplete' && about === 'sheet') return notSwitchedOn();
     if (means !== null) return new Met(means);
-    return about === 'file' ? noSuchFile() : new Met('more_access_needed');
+    return about === 'account' ? new Met('more_access_needed') : noSuchFile();
   }
 }
 

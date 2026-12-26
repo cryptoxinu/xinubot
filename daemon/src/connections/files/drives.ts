@@ -12,17 +12,20 @@ import { findRow, rootOf, stateOf } from '../rows.ts';
 import type { Connections } from '../service.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../types.ts';
 import { isOnlyThere } from './google.ts';
-import { Line, Met } from './line.ts';
+import { Line, Met, noSuchFile } from './line.ts';
 import {
   type CloudAccount,
   type CloudFile,
   type CloudFiles,
   type CloudQuery,
+  type Content,
   type Drive,
+  type Taking,
   type WhoCanOpen,
   asked,
   isFileId,
 } from './types.ts';
+import { type FilesAccount, type NamedFile, filesAccounts, meant, namedIn, several } from './which.ts';
 
 /** The largest file that is taken, whatever is asked for (rule 55). */
 export const MOST_BYTES = 50 * 1024 * 1024;
@@ -40,6 +43,18 @@ export interface DrivesParts {
 
 const tooLarge = (maxBytes: number): XinuError =>
   new XinuError('unsupported', 'this file is larger than what is downloaded', { maxBytes });
+
+const onlyThere = (): XinuError =>
+  new XinuError('unsupported', 'this exists at the service only, and is no file to download');
+
+/** The bytes of one version of a file. */
+async function wholeOf(drive: Drive, line: Line, file: CloudFile, taking: Taking): Promise<void> {
+  if (file.size > taking.maxBytes) throw tooLarge(taking.maxBytes);
+  await drive.bytes(line, file.fileId, taking);
+  // Somebody may have written to it while it was read: then the bytes are of neither version.
+  if ((await drive.meta(line, file.fileId)).version !== file.version)
+    throw new XinuError('conflict', 'the file was changed while it was read; nothing of it was kept');
+}
 
 /** Every account with files, whichever service has them. It reads, and it asks only when somebody asks it. */
 export class Drives implements CloudFiles {
@@ -97,16 +112,11 @@ export class Drives implements CloudFiles {
     const maxBytes = Math.min(o.maxBytes, MOST_BYTES);
     return this.#work(a, { fileId, signal, runId }, async (drive, line) => {
       const before = await drive.meta(line, fileId);
-      if (isOnlyThere(before))
-        throw new XinuError('unsupported', 'this exists at the service only, and is no file to download');
-      if (before.size > maxBytes) throw tooLarge(maxBytes);
+      if (isOnlyThere(before)) throw onlyThere();
       const quarantine = this.#mine + randomUUID();
       const path = join(this.#p.quarantine, quarantine);
       try {
-        await this.#take(path, (into) => drive.bytes(line, fileId, { maxBytes, into }));
-        // Somebody may have written to it while it was read: then the bytes are of neither version.
-        if ((await drive.meta(line, fileId)).version !== before.version)
-          throw new XinuError('conflict', 'the file was changed while it was read; nothing of it was kept');
+        await this.#take(path, (into) => wholeOf(drive, line, before, { maxBytes, into }));
         line.goOn();
         const labels = {
           ...{ spaces: [a.space], private: true, untrusted: true },
@@ -118,6 +128,60 @@ export class Drives implements CloudFiles {
         rmSync(path, { force: true });
       }
     });
+  }
+
+  async locate(
+    space: string,
+    { account, fileId }: NamedFile,
+    signal?: AbortSignal,
+  ): Promise<{ account: FilesAccount; file: CloudFile }> {
+    const named = namedIn(fileId);
+    const services = new Map(this.#drives.map((d) => [d.id, d.suite]));
+    const all = this.#p.store().readTx((r) => filesAccounts(r, space, services));
+    const look = (a: CloudAccount): Promise<CloudFile> =>
+      this.#work(a, { signal }, async (drive, line) => {
+        if ('id' in named) return drive.meta(line, named.id);
+        if (drive.linked === undefined) throw noSuchFile();
+        return drive.meta(line, await drive.linked(line, named.link));
+      });
+    const can = meant(all, account, named.suite);
+    const [only] = can;
+    if (only !== undefined && can.length === 1) return { account: only, file: await look(only) };
+    // Each is asked, as nobody can see at an id whose it is.
+    const found: { account: FilesAccount; file: CloudFile }[] = [];
+    let missed: unknown = noSuchFile();
+    for (const a of can)
+      try {
+        found.push({ account: a, file: await look(a) });
+      } catch (e) {
+        if (signal?.aborted === true || !(e instanceof XinuError)) throw e;
+        if (e.code !== 'not_found') missed = e;
+      }
+    const [first] = found;
+    if (first === undefined) throw missed;
+    if (found.length > 1) throw several(found.map((f) => f.account));
+    return first;
+  }
+
+  read(
+    a: CloudAccount,
+    file: CloudFile,
+    { runId, signal }: { runId?: string; signal?: AbortSignal },
+  ): Promise<Content> {
+    const { fileId } = file;
+    return this.#work(
+      a,
+      { fileId, signal, ...(runId === undefined ? {} : { runId }) },
+      async (drive, line) => {
+        const parts: Buffer[] = [];
+        const taking = { maxBytes: MOST_BYTES, into: (part: Buffer): void => void parts.push(part) };
+        const own = isOnlyThere(file) ? await drive.own?.(line, file, taking) : undefined;
+        if (own === null) throw onlyThere();
+        if (own === undefined) await wholeOf(drive, line, file, taking);
+        line.goOn();
+        return { bytes: Buffer.concat(parts), ...own };
+      },
+    );
   }
 
   async #take(path: string, fn: (into: (part: Buffer) => void) => Promise<void>): Promise<void> {

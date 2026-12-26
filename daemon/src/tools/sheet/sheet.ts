@@ -8,7 +8,8 @@ import type { SheetAsk, Workbooks } from '../../documents/reader.ts';
 import type { OwnersWord } from '../../documents/signed.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
-import { type Given, SIGNED, SOURCE, documentTool, localPath } from '../files/document-tool.ts';
+import type { Given } from '../../documents/source-of.ts';
+import { SIGNED, SOURCE, documentTool, localPath } from '../files/document-tool.ts';
 import type { WriteOperation } from '../files/document-writes.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
@@ -251,5 +252,5 @@ export const sheetTool = (o: {
     },
     summary: 'Reading a table',
     // The schema of the operation has been checked.
-    read: (op, path, args, ctx) => o.workbooks.ask(path, { op, ...args } as unknown as SheetAsk, ctx),
+    read: (op, from, args, ctx) => o.workbooks.ask(from, { op, ...args } as unknown as SheetAsk, ctx),
   });

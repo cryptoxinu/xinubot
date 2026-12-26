@@ -1,19 +1,13 @@
 import type { Effect, JsonObject } from '@xinu/proto';
-import { XinuError } from '../../errors.ts';
 import type { DocumentEditor } from '../../documents/editor.ts';
-import type { Answer } from '../../documents/reader.ts';
+import type { Answer, DocSource } from '../../documents/reader.ts';
+import { type Given, sourceOf } from '../../documents/source-of.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { type WriteOperation, effectOf, writeFacts, writeOnce } from './document-writes.ts';
 import { type FileParts, bytes, facts } from './parts.ts';
 import { readEffect, readFacts, readOnce } from './reading.ts';
 
-/** A file on this Mac, or one of a cloud account. */
-export interface Given {
-  path?: string;
-  account?: string;
-  fileId?: string;
-}
 interface OfFile {
   source: Given;
 }
@@ -26,11 +20,12 @@ export const SOURCE: JSONSchema = {
   type: 'object',
   properties: {
     path: { type: 'string', minLength: 1, maxLength: 4096 },
-    account: { type: 'string', minLength: 1, maxLength: 64 },
-    fileId: { type: 'string', minLength: 1, maxLength: 256 },
+    fileId: { type: 'string', minLength: 1, maxLength: 2048 },
+    account: { type: 'string', minLength: 1, maxLength: 200 },
   },
   additionalProperties: false,
-  description: 'path: as in `files`, or the digest of an attachment',
+  description:
+    'path: as in `files`, or the digest of an attachment. Or fileId: the link or id of a file at Google Drive or OneDrive, with account when several can open it',
 };
 /** For its turn, as one file is read at a time, and for the reading itself. */
 const CALL_MS = 150_000;
@@ -44,7 +39,7 @@ export function documentTool(o: {
   description: string;
   schemas: Record<string, JSONSchema>;
   summary: string;
-  read(op: string, path: string, args: JsonObject, ctx: ToolContext): Promise<Answer>;
+  read(op: string, from: DocSource, args: JsonObject, ctx: ToolContext): Promise<Answer>;
   writes: Record<string, WriteOperation>;
   editor: DocumentEditor;
 }): Tool {
@@ -60,19 +55,17 @@ export function documentTool(o: {
     { source, ...args }: OfFile & JsonObject,
     ctx: ToolContext,
   ): Promise<ToolResult> {
-    const path = localPath(source);
-    if (path === null)
-      return { content: [], origin: 'system', labels: NOTHING, isError: true, notYet: 'online' };
-    const { known, ...got } = await o.read(op, path, args, ctx);
+    const { known, ...got } = await o.read(op, sourceOf(source), args, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
       return { ...known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
     }
-    const { path: at, answer } = got;
+    const { path, online, answer } = got;
     const { text, ...rest } = answer;
+    const at = online === undefined ? { path } : { name: path, ...online };
     return {
       ...known,
-      content: typeof text === 'string' ? facts({ path: at, ...rest }, text) : facts({ path: at, ...answer }),
+      content: typeof text === 'string' ? facts({ ...at, ...rest }, text) : facts({ ...at, ...answer }),
     };
   }
 
@@ -94,8 +87,8 @@ export function documentTool(o: {
     notYet: {
       online: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot open files of Google Drive or OneDrive yet. A copy that the owner attaches or puts into an opened folder can be read and changed.',
-        lane: 'L36c',
+        what: 'Xinu Bot reads files of Google Drive and OneDrive and cannot change them yet. A copy that the owner attaches or puts into an opened folder can be changed.',
+        lane: 'L45c',
       },
     },
     run(op, given, ctx) {
@@ -116,11 +109,10 @@ export function documentTool(o: {
           : writeFacts({ files: o.files(), editor: o.editor }, ask, ctx);
       }
       const { source } = given as OfFile;
-      const path = localPath(source);
-      return path === null
-        ? // No account is touched, as the answer is that this is not built.
-          Promise.resolve({ ...NO_RISK, target: { file: source.fileId ?? '' }, payload: bytes('') })
-        : readFacts(o.files(), { path, says: 'Read this file' }, ctx);
+      const from = sourceOf(source);
+      return typeof from === 'string'
+        ? readFacts(o.files(), { path: from, says: 'Read this file' }, ctx)
+        : Promise.resolve({ ...NO_RISK, target: { online: { ...from } }, payload: bytes('') });
     },
     summary: (op) => (writeOf(op) === undefined ? o.summary : (WRITING[op] ?? 'Writing a document')),
   };
@@ -129,10 +121,9 @@ const WRITING: Readonly<Record<string, string>> = {
   ...{ edit: 'Changing a document', undo: 'Putting back a document' },
 };
 /** Null for a file online. */
-export function localPath({ path, account, fileId }: Given): string | null {
-  if (path !== undefined && account === undefined && fileId === undefined) return path;
-  if (path === undefined && account !== undefined && fileId !== undefined) return null;
-  throw new XinuError('invalid_argument', 'source is {path}, or {account, fileId} for a file online');
+export function localPath(given: Given): string | null {
+  const from = sourceOf(given);
+  return typeof from === 'string' ? from : null;
 }
 const NO_RISK = { subject: null, risks: [], account: null, machine: 'host' };
 const NOTHING = { spaces: [], private: false, untrusted: false, privateSources: [] };

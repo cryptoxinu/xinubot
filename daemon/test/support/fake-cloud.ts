@@ -123,10 +123,16 @@ export class FakeGoogleDrive extends FakeCloud {
     return json({ ...more, files: all.slice(0, most).map((f) => this.#facts(f, fields)) });
   }
 
-  async #one(id: string, q: URLSearchParams): Promise<Answer> {
+  async #one(path: string, q: URLSearchParams): Promise<Answer> {
+    const [id, what] = path.split('/');
     const f = this.files.find((x) => x.id === id);
     if (f === undefined || (f.drive !== undefined && q.get('supportsAllDrives') !== 'true'))
       return googleNo('notFound', 404);
+    if (what === 'export') {
+      const isOffice =
+        q.get('mimeType')?.startsWith('application/vnd.openxmlformats-officedocument.') === true;
+      return isOffice ? { type: q.get('mimeType') ?? '', body: f.body } : googleNo('badRequest', 400);
+    }
     if (q.get('alt') !== 'media') return json(this.#facts(f, q.get('fields') ?? 'id,name,mimeType'));
     if (f.type.startsWith('application/vnd.google-apps.')) return googleNo('fileNotDownloadable');
     await this.beforeBytes(f);

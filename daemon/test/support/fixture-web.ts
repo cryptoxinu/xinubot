@@ -63,7 +63,7 @@ const SIGN_INS = [
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
   // Their files (`fake-cloud.ts`), and where they keep the mail (`fake-mail`).
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
-  ...['gmail.googleapis.com', 'mail.me.com'],
+  ...['gmail.googleapis.com', 'mail.me.com', 'sheets.googleapis.com'],
 ];
 
 let made: { key: string; cert: string } | null = null;

@@ -5,6 +5,7 @@ import { openWord } from './docx/read.ts';
 import { type EntryDraft, bookEntries, docEntries } from './entries.ts';
 import { DocFault, LIMITS, broken } from './limits.ts';
 import { Package } from './package.ts';
+import { openGoogleSheet } from './online/google.ts';
 import { openPdf } from './pdf/read.ts';
 import { isHtml, openHtml } from './plain/html.ts';
 import { openText } from './plain/text.ts';
@@ -62,12 +63,13 @@ const locked = (): DocFault =>
 
 export type Opened = { book: Book } | { doc: Doc };
 /** How a file is opened: the day on which that is, and the mark between the fields of a CSV when somebody states it. */
-export interface Opening extends Pick<Given, 'hasOwnFlag'> {
+export interface Opening extends Pick<Given, 'hasOwnFlag' | 'form'> {
   today: string;
   separator?: Separator | undefined;
 }
 /** Decides by the bytes what a file is. A name can say anything. */
 export async function open(bytes: Buffer, name: string, o: Opening): Promise<Opened> {
+  if (o.form === 'gsheet') return { book: openGoogleSheet(bytes, o.today) };
   const head = bytes.subarray(0, 8).toString('hex');
   const suffix = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase() ?? '';
   if (head.startsWith(START.ole)) {

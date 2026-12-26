@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { plain } from '../identity.ts';
 import type { Account, ConnectionReason } from '../types.ts';
 import type { Line } from './line.ts';
+import type { NamedFile } from './which.ts';
 
 /** What a search and a look tell of a file. Every text in it is one from outside. */
 export interface CloudFile {
@@ -48,12 +49,27 @@ export interface CloudFiles {
   meta(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<CloudFile>;
   /** By the service's own list of permissions. It is asked again at each use, for it changes at any time. */
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
+  /** The file that a call names by its id or a link, and the account that can open it. */
+  locate(
+    space: string,
+    f: NamedFile,
+    signal?: AbortSignal,
+  ): Promise<{ account: CloudAccount & { label: string }; file: CloudFile }>;
+  /** What is in it at one moment, for a reader of ours. `file`: as `locate` or `meta` has just told it. */
+  read(a: CloudAccount, file: CloudFile, o: { runId?: string; signal?: AbortSignal }): Promise<Content>;
   /** Into the workspace of this run. */
   download(
     a: CloudAccount,
     fileId: string,
     o: { runId: string; maxBytes: number; signal?: AbortSignal },
   ): Promise<FileRecord>;
+}
+
+/** `gsheet`: no file but the answer of the service on a sheet of its own. `suffix`: of what it made a file of. */
+export interface Content {
+  bytes: Buffer;
+  form?: 'gsheet';
+  suffix?: string;
 }
 
 /** One service with files. */
@@ -70,6 +86,10 @@ export interface Drive {
   meta(line: Line, fileId: string): Promise<CloudFile>;
   access(line: Line, fileId: string): Promise<WhoCanOpen>;
   bytes(line: Line, fileId: string, o: Taking): Promise<void>;
+  /** What exists at this service alone, as far as it can be read. Null: it cannot. */
+  own?(line: Line, file: CloudFile, o: Taking): Promise<Omit<Content, 'bytes'> | null>;
+  /** The id in the drive of this account of what a link leads to. */
+  linked?(line: Line, link: URL): Promise<string>;
   /** The name of the file that was changed last, for the proof that the sign-in works. */
   newest(line: Line): Promise<string | null>;
 }

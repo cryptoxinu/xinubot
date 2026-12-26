@@ -19,6 +19,7 @@ import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex } from './index.ts';
 import { documentLinks } from './links.ts';
+import { Snapshots } from './online/source.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
 
@@ -132,7 +133,9 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         ...{ folder: o.folder, clock: h.clock, sandbox: () => o.sandbox ?? proven(h) },
         isOurFlag: (tag) => journal.isOurFlag(tag),
       });
+      const seen = new Snapshots(h.clock);
       const made = new DocumentReader({
+        ...{ cloud: () => h.optional('cloudFiles'), seen },
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job), parser },
       });
       const editor = new DocumentEditor({
@@ -162,6 +165,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         registerFilePreview(suffix, () => Promise.resolve(null), by);
       registerSystemJob('documents.upkeep', 'every@10m', async () => {
         references.tidy();
+        seen.tidy();
         await editor.tidy();
       });
     },

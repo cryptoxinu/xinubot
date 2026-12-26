@@ -2,6 +2,7 @@ import { broken } from '../limits.ts';
 import type { Format } from '../formats.ts';
 import { formatOf } from '../formats.ts';
 import { Grid, Room, type Shared } from '../grid.ts';
+import type { OnlineSheet } from '../online/google.ts';
 import type { Package } from '../package.ts';
 import { type Range, parseRange } from '../refs.ts';
 import type { Kept } from '../types.ts';
@@ -45,6 +46,8 @@ export interface Book {
   keeps: ReadonlySet<Kept>;
   /** Of a text file: the mark between its fields, and the bytes of a first line that only names it. */
   fields?: { mark: string; skip: number };
+  /** Of a sheet online: what its service says of each of its sheets, by name. */
+  online?: ReadonlyMap<string, OnlineSheet>;
   /** What was guessed about the file itself, and what is known of it. */
   doubts: readonly string[];
   notes: readonly string[];

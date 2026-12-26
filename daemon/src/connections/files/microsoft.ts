@@ -113,7 +113,16 @@ export const microsoftDrive: Drive = {
   async bytes(line, fileId, o) {
     const at = await line.leadsTo(new URL(`${DRIVE}/items/${fileId}/content`));
     if (!handsOut(at)) throw unreadable();
-    await line.bytes(at, o, true);
+    await line.bytes(at, o, { bare: true });
+  },
+
+  async linked(line, link) {
+    const mark = Buffer.from(link.href).toString('base64url');
+    const url = new URL(`https://graph.microsoft.com/v1.0/shares/u!${mark}/driveItem`);
+    url.searchParams.set('$select', 'id');
+    const id = textOf((await line.json(url, 'file'))['id']);
+    if (!isFileId(id)) throw unreadable();
+    return id;
   },
 
   async newest(line) {

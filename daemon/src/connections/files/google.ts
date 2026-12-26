@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { readSheet } from './google-sheets.ts';
 import { noSuchFile, unreadable } from './line.ts';
 import {
   type Asked,
@@ -21,6 +22,15 @@ const FILES = 'https://www.googleapis.com/drive/v3/files';
 const OWN = 'application/vnd.google-apps.';
 const PEOPLE = 'owners(displayName,emailAddress),sharingUser(displayName,emailAddress)';
 const FACTS = `id,name,mimeType,size,version,headRevisionId,createdTime,modifiedTime,${PEOPLE}`;
+/** Of a text and a deck of its own Google makes a file of Office when it is asked to. */
+const MADE_OF: Readonly<Record<string, { type: string; suffix: string } | undefined>> = {
+  [`${OWN}document`]: {
+    ...{ type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', suffix: '.docx' },
+  },
+  [`${OWN}presentation`]: {
+    ...{ type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', suffix: '.pptx' },
+  },
+};
 /** So many are read when a name has to be looked for in the answer. */
 const WIDE = 100;
 
@@ -123,6 +133,17 @@ export const googleDrive: Drive = {
   },
 
   bytes: (line, fileId, o) => line.bytes(address(`/${fileId}`, { alt: 'media' }), o),
+
+  async own(line, { fileId, mediaType, nativeSheet }, o) {
+    if (nativeSheet) {
+      await readSheet(line, fileId, o);
+      return { form: 'gsheet' };
+    }
+    const made = MADE_OF[mediaType];
+    if (made === undefined) return null;
+    await line.bytes(address(`/${fileId}/export`, { mimeType: made.type }), o);
+    return { suffix: made.suffix };
+  },
 
   async newest(line) {
     const url = address('', {
