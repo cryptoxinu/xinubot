@@ -111,12 +111,16 @@ test('recall.meant: a trade or an animal in a message finds who does the work, t
   filler(s, 20);
   for (let i = 0; i < 12; i++)
     s.keep({ subject: `Helper ${i}`, predicate: 'role', value: `sorts letters in room ${i}` });
-  s.keep({ subject: 'Oda Lind', predicate: 'role', value: 'does our books' });
+  // By the words alone a longer name comes last.
+  const oda = 'Oda Lind of the old mill at the end of the harbour road';
+  s.keep({ subject: oda, predicate: 'role', value: 'does our books' });
   s.keep({ subject: 'owner', predicate: 'vet', value: 'Dr Moss on Hill Road' });
-  assert.equal(values(await s.find('Send this to the accountant')).length, 5, 'without vectors any five');
+  const any = values(await s.find('Send this to the accountant'));
+  assert.equal(any.length, 5, 'without vectors any five');
+  assert.ok(!any.includes('does our books'));
   await s.embedAll();
   // The nearest of the kind, though it is far from the question.
-  const row = s.embedder.of('Oda Lind role: does our books');
+  const row = s.embedder.of(`${oda} role: does our books`);
   const else_ = s.embedder.of('gravel plum anchor');
   s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * 0.2 + (else_[i] ?? 0)))]);
   const found = values(await s.find('Send this to the accountants'));
