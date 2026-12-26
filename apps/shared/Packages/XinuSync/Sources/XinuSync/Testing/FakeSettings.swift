@@ -71,6 +71,11 @@
     public var askedMost: (count: Int, words: String)?
     /// Drafts stay on the device that wrote them.
     public var keepsDraftsApart = false
+    /// What the owner chose of full access, by the key of the setting.
+    public var choices: [String: JSONValue] = [:]
+    /// "Set up" is past that choice, whatever `choices` holds.
+    public var hasChosen = true
+    public var hasPermissions = true
     /// The log of what was done, from entry 1.
     public var audit: [AuditEntry] = []
 
@@ -80,6 +85,7 @@
     public static var fresh: FakeSettings {
       var new = FakeSettings()
       (new.limits, new.answers, new.hasAsked) = ([:], [], false)
+      (new.hasChosen, new.hasPermissions) = (false, false)
       return new
     }
 
@@ -106,6 +112,12 @@
         hasAsked || canAnswer
           ? row(.ask, hasAsked, "Ask your first question.")
           : SetupRow(name: .ask, state: .later, reason: "After a model can answer."),
+        row(
+          .access, hasChosen || choices[FakeAccess.every] != nil,
+          "Choose whether bots ask you first, or work with full access."),
+        row(
+          .permissions, hasPermissions,
+          "2 permissions are still to give. Open \"Permissions\" in Xinu Host on the Mac."),
         SetupRow(name: .backup, state: .later), SetupRow(name: .accounts, state: .later),
         SetupRow(name: .voices, state: .later),
       ]
@@ -208,7 +220,7 @@
         if case .string(let model)? = entry["model"] { settings.unpriced.removeAll { $0 == model } }
       case ("policy", "pending"): return try stage(fields)
       case ("policy", "decline"):
-        if rulesBeside?.drop(words[2]) == true { break }
+        if rulesBeside?.drop(words[2]) == true || dropAccess(words[2]) { break }
         guard settings.waiting.contains(where: { $0.id == words[2] }) else {
           throw refusal(.notFound)
         }
@@ -218,7 +230,7 @@
         guard case .policy(let body) = try owner(fields, [.policy, .folder], device) else {
           throw refusal(.unsupported)
         }
-        if rulesBeside?.sign(body) == true {
+        if try rulesBeside?.sign(body) == true || signAccess(body, by: device) {
           if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
           break
         }
@@ -249,6 +261,7 @@
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
         throw refusal(.invalidArgument)
       }
+      if let answer = try stageAccess(items) { return answer }
       let id = id("prp")
       var lines: [String] = []
       var words: [String] = []
@@ -304,15 +317,19 @@
           $0.merging(["createdAt": now().millis, "fromDisk": false]) { given, _ in given }
         }
         var all: [String: Any] = [
-          "policyVersion": settings.policyVersion, "items": try loose(others?.items ?? []),
-          "pending": waiting + asked,
+          "policyVersion": settings.policyVersion,
+          "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
+            $0.merging(["counts": true]) { given, _ in given }
+          },
+          "pending": waiting + asked + accessPending,
+          "fullAccess": try loose([fullAccess])[0],
         ]
         if let folders = others?.folders { all["folders"] = try loose(folders) }
         return all
       }
     }
 
-    private func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
+    func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 

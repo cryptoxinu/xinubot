@@ -1229,7 +1229,7 @@ return errors === 0;
 }
 
 const checkLabels = validate67;
-const schema52 = {"type":"object","additionalProperties":false,"required":["spaces","private","untrusted","privateSources"],"properties":{"spaces":{"type":"array","items":{"$ref":"#/$defs/Slug"},"maxItems":64},"private":{"type":"boolean"},"untrusted":{"type":"boolean"},"privateSources":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":1000}}};
+const schema52 = {"type":"object","additionalProperties":false,"required":["spaces","private","untrusted","privateSources"],"properties":{"spaces":{"type":"array","items":{"$ref":"#/$defs/Slug"},"maxItems":64},"private":{"type":"boolean"},"untrusted":{"type":"boolean"},"privateSources":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":1000},"ownFiles":{"type":"boolean"}}};
 
 function validate67(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -1244,7 +1244,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "spaces") || (key0 === "private")) || (key0 === "untrusted")) || (key0 === "privateSources"))){
+if(!(((((key0 === "spaces") || (key0 === "private")) || (key0 === "untrusted")) || (key0 === "privateSources")) || (key0 === "ownFiles"))){
 validate67.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -1354,6 +1354,19 @@ var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.ownFiles !== undefined){
+const _errs13 = errors;
+if(typeof data.ownFiles !== "boolean"){
+validate67.errors = [{instancePath:instancePath+"/ownFiles",schemaPath:"#/properties/ownFiles/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs13 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -29484,7 +29497,7 @@ validate796.errors = vErrors;
 return errors === 0;
 }
 
-const schema263 = {"type":"object","additionalProperties":false,"required":["proposalId","diff"],"properties":{"proposalId":{"$ref":"#/$defs/ProposalId"},"diff":{"type":"string"},"diffBlob":{"$ref":"#/$defs/Sha256"},"contradicts":{"type":"string"},"oneLine":{"type":"string"}}};
+const schema263 = {"type":"object","additionalProperties":false,"required":["proposalId","diff"],"properties":{"proposalId":{"$ref":"#/$defs/ProposalId"},"diff":{"type":"string"},"diffBlob":{"$ref":"#/$defs/Sha256"},"contradicts":{"type":"string"},"oneLine":{"type":"string"},"fullAccess":{"type":"boolean"}}};
 
 function validate806(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -29499,7 +29512,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine"))){
+if(!((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
 validate806.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -29564,6 +29577,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.fullAccess !== undefined){
+const _errs10 = errors;
+if(typeof data.fullAccess !== "boolean"){
+validate806.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -40279,7 +40305,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine"))){
+if(!((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
 validate1082.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -40344,6 +40370,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.fullAccess !== undefined){
+const _errs10 = errors;
+if(typeof data.fullAccess !== "boolean"){
+validate1082.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs10 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -54199,7 +54238,7 @@ return errors === 0;
 }
 
 const checkSetupRow = validate1425;
-const schema426 = {"type":"object","additionalProperties":false,"required":["name","state"],"properties":{"name":{"type":"string","enum":["host","pair","limits","model_key","ask","backup","accounts","voices"]},"state":{"type":"string","enum":["done","next","later"]},"reason":{"type":"string"}}};
+const schema426 = {"type":"object","additionalProperties":false,"required":["name","state"],"properties":{"name":{"type":"string","enum":["host","pair","limits","model_key","ask","access","permissions","backup","accounts","voices"]},"state":{"type":"string","enum":["done","next","later"]},"reason":{"type":"string"}}};
 
 function validate1425(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -54228,7 +54267,7 @@ if(typeof data0 !== "string"){
 validate1425.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data0 === "host") || (data0 === "pair")) || (data0 === "limits")) || (data0 === "model_key")) || (data0 === "ask")) || (data0 === "backup")) || (data0 === "accounts")) || (data0 === "voices"))){
+if(!((((((((((data0 === "host") || (data0 === "pair")) || (data0 === "limits")) || (data0 === "model_key")) || (data0 === "ask")) || (data0 === "access")) || (data0 === "permissions")) || (data0 === "backup")) || (data0 === "accounts")) || (data0 === "voices"))){
 validate1425.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema426.properties.name.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

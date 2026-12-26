@@ -1,4 +1,5 @@
 import Testing
+import XinuProtocol
 
 @testable import HelperCore
 
@@ -12,12 +13,15 @@ import Testing
       .map { finding($0, .ok) }
     inputs.address.route = .published("mac.example.net")
     inputs.daemon = .running
+    inputs.permissions = Switches.namespaces.map {
+      HelperNamespace(name: $0, switchOn: false, permission: .notAsked)
+    }
     return inputs
   }
 
   @Test func aFinishedSetupHasNothingLeft() {
     let steps = setupSteps(good, startsAtLogin: true)
-    #expect(steps.count == 8)
+    #expect(steps.count == 9)
     #expect(steps.allSatisfy { $0.isDone })
   }
 
@@ -37,6 +41,19 @@ import Testing
     let left = setupSteps(inputs, startsAtLogin: true).filter { !$0.isDone }
     #expect(left.map(\.id) == ["address"])
     #expect(left.first?.sentence.contains("serve --bg") == true)
+  }
+
+  /// Only what the owner switched on is missing, and Health says the same.
+  @Test func aPermissionThatMacOSTookAwayIsNamed() {
+    var inputs = good
+    inputs.permissions = [
+      .init(name: "apple.calendar", switchOn: true, permission: .missing),
+      .init(name: "apple.contacts", switchOn: true, permission: .ok),
+      .init(name: "apple.notes", switchOn: false, permission: .missing),
+    ]
+    let left = setupSteps(inputs, startsAtLogin: true).filter { !$0.isDone }
+    #expect(left.map(\.id) == ["permissions"] && left.first?.sentence == "Still missing: Calendar.")
+    #expect(healthRows(inputs).filter { $0.isPermission && $0.weight == .fault }.count == 1)
   }
 
   @Test func whatWasNotLookedAtIsNotDone() {

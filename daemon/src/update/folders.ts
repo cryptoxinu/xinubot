@@ -31,6 +31,9 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'house/': { stays: /^simulated/ },
   'ledger/revocations.jsonl': { out: 'it only grows, and is what a way back is measured by' },
   'workspaces/<run>/': { out: 'scratch of a run, and a way back ends every run' },
+  // `copyFolder` leaves out links and halves, and these are the owner's own folders, whole. The rows of before find them
+  // there, and those of after are swept.
+  'kept/<row>/': { out: 'copies of what went to the Trash, which stay in their place for Undo' },
   'quarantine/': { out: 'downloads that nobody trusts, for a short time' },
   'extensions/<id>/<digest>/': { out: 'pinned by their digest, so an older one lies beside a newer one' },
   'profiles/<space>/': { out: 'no build keeps one yet; who brings them decides' },
