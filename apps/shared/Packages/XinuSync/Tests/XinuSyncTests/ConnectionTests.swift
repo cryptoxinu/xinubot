@@ -146,18 +146,34 @@ extension Workspace {
 
   @Test("link.switch: the owner's choice holds for the question to an earlier Mac as well")
   func earlierMac() async throws {
-    let device = try await device()
+    let place = HostPlace.link(
+      LinkPlace(id: LinkKeys.publicKey(of: LinkKeys.newSecret())!, relays: [free, own]))
+    let (secret, then) = (LinkKeys.newSecret(), FakeLine.Net())
+    let earlier = FakeLine(daemon.transport, then, LinkPlan(relays: [free]))
+    let present = line()
+    // As `AppWays` does it: without its secret there is no way to that Mac.
+    let device = try await Device(
+      daemon, id: "dev_1", clock: ContinuousClock(),
+      place: .link(LinkPlace(id: host, relays: [free])),
+      ways: { asked, key in asked != place ? present : key == secret ? earlier : nil })
     var identity = try #require(try device.identities.identity())
     var before = identity
     before.link = link(.own)
-    before.place = .link(LinkPlace(id: host, relays: [free, own]))
-    identity.earlier = EarlierPairing(
-      before, linkSecret: nil, since: Millis(Date().timeIntervalSince1970 * 1000))
+    before.place = place
+    let since = Millis(Date().timeIntervalSince1970 * 1000)
+    identity.earlier = EarlierPairing(before, linkSecret: secret, since: since)
     try device.identities.save(.paired(identity))
     let workspace = try await device.open()
     #expect(workspace.earlier != nil)
-    #expect(net.plans.withLock { $0 }.contains(LinkPlan(choice: .own, relays: [free, own])))
+    #expect(then.plans.withLock { $0 } == [LinkPlan(choice: .own, relays: [free, own])])
+    #expect(!net.plans.withLock { $0 }.contains(LinkPlan(choice: .own, relays: [free, own])))
     await workspace.close()
+
+    identity.earlier = EarlierPairing(before, linkSecret: nil, since: since)
+    try device.identities.save(.paired(identity))
+    let without = try await device.relaunched().open()
+    #expect(without.earlier == nil, "nobody asks where there is no way")
+    await without.close()
   }
 
   @Test("link.changed: a choice on one device is the other's within a moment")
@@ -243,6 +259,83 @@ extension Workspace {
     #expect(net.took("free PUT /v1/link/choice"))
     #expect(workspace.connection.view?.choice == .auto)
     try await eventually("the free relay carries everything now") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  /// This phone is away from home, its one way is gone, and it did not hear what was changed at the Mac.
+  private func cutOff(_ now: LinkView) async throws -> Workspace {
+    await daemon.set(link: link(.own))
+    let workspace = try await device().open()
+    try await eventually("it knows") { workspace.connection.view != nil }
+    net.kill([.own])
+    await daemon.cut()
+    try await eventually("no way") { !workspace.link.isLive }
+    await daemon.quietly(link: now)
+    return workspace
+  }
+
+  @Test("link.cut_off: a choice refused as outdated brings what holds, over the way that answered")
+  func outdated() async throws {
+    let workspace = try await cutOff(link(.free, rev: 9))
+    await #expect(throws: Connection.Failure.changedMeanwhile) {
+      try await workspace.connection.choose(.auto)
+    }
+    #expect(workspace.connection.view == link(.free, rev: 9))
+    try await eventually("and it is followed") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  @Test("link.cut_off: when the dead relay is still the choice, the next tap counts")
+  func outdatedTwice() async throws {
+    let workspace = try await cutOff(link(.own, rev: 9))
+    await #expect(throws: Connection.Failure.changedMeanwhile) {
+      try await workspace.connection.choose(.auto)
+    }
+    #expect(!workspace.link.isLive)
+    try await workspace.connection.choose(.auto)
+    #expect(workspace.connection.view?.choice == .auto)
+    try await eventually("live") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  @Test("link.cut_off: 10 GB more are never asked for twice by one tap")
+  func outdatedMore() async throws {
+    let workspace = try await cutOff(link(.own, rev: 9, spent: true))
+    await #expect(throws: Connection.Failure.changedMeanwhile) {
+      try await workspace.connection.allowMore()
+    }
+    #expect(await daemon.link == link(.own, rev: 9, spent: true))
+    #expect(workspace.connection.view?.rev == 9)
+    try await workspace.connection.allowMore()
+    #expect(workspace.connection.view?.spend?.limit == 30_000_000_000)
+    await workspace.close()
+  }
+
+  @Test("what the daemon says while an answer is on its way counts, also before the first answer")
+  func eventBeforeTheAnswer() async throws {
+    await daemon.quietly(link: link())
+    await daemon.turn { $0.holdsAnswers = "/link" }
+    let workspace = try await device().open()
+    try await eventually("asked") { await daemon.seen.contains { $0.path == "/link" } }
+    #expect(workspace.connection.view == nil)
+    await daemon.set(link: link(.own, rev: 9))
+    try await eventually("heard") { workspace.connection.view == link(.own, rev: 9) }
+    // What it had answered before that is an old word by now.
+    await daemon.letGo()
+    try await eventually("asked again") {
+      await daemon.seen.count { $0.path == "/link" } == 2
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(workspace.connection.view == link(.own, rev: 9))
+    await workspace.close()
+  }
+
+  @Test("a first answer that is lost is asked for once more")
+  func lostAnswer() async throws {
+    await daemon.quietly(link: link(.own))
+    await daemon.turn { $0.lostRoutes = ["/link": 1] }
+    let workspace = try await device().open()
+    try await eventually("it knows") { workspace.connection.view == link(.own) }
     await workspace.close()
   }
 

@@ -1191,6 +1191,11 @@
           "description": "It did not, because the time in the list is not its own: the clock of this Mac is wrong.",
           "type": "boolean"
         },
+        "own": {
+          "description": "The address of our relay that ownOn, ownRefused, clockOff and month are of. The daemon passes over them when it is another by now.",
+          "type": "string",
+          "maxLength": 200
+        },
         "month": { "$ref": "#/$defs/LinkMonth" }
       }
     },

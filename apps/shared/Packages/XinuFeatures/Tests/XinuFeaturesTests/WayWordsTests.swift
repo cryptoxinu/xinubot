@@ -45,6 +45,14 @@ import XinuSync
     #expect(LinkWords(.live, only: .own) == nil)
   }
 
+  @Test func aRelayIsTriedFromHereOnlyOnceTheMacIsThere() {
+    #expect(WayWords.trial(isOn: false, leads: nil).title == "Waiting for your Mac")
+    #expect(!WayWords.trial(isOn: false, leads: nil).device.contains("Trying"))
+    #expect(WayWords.trial(isOn: true, leads: nil).device == "Trying it")
+    #expect(WayWords.trial(isOn: true, leads: true).title == "Both ends have used it")
+    #expect(WayWords.trial(isOn: true, leads: false).device == "It does not get through")
+  }
+
   @Test func anAddressIsHttpsAndANameWithNothingBehindIt() {
     for good in [
       "relay.example", " https://relay.example ", "https://relay.example/", "HTTPS://Relay.Example",

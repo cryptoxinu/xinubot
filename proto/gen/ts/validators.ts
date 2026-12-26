@@ -82513,7 +82513,7 @@ return errors === 0;
 }
 
 const checkLinkSeen = validate2099;
-const schema738 = {"type":"object","additionalProperties":false,"required":["freeOn","ownOn"],"properties":{"free":{"type":"string","maxLength":256},"freeOn":{"type":"boolean"},"ownOn":{"type":"boolean"},"ownRefused":{"type":"boolean"},"clockOff":{"type":"boolean"},"month":{"$ref":"#/$defs/LinkMonth"}}};
+const schema738 = {"type":"object","additionalProperties":false,"required":["freeOn","ownOn"],"properties":{"free":{"type":"string","maxLength":256},"freeOn":{"type":"boolean"},"ownOn":{"type":"boolean"},"ownRefused":{"type":"boolean"},"clockOff":{"type":"boolean"},"own":{"type":"string","maxLength":200},"month":{"$ref":"#/$defs/LinkMonth"}}};
 
 function validate2099(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -82528,7 +82528,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "free") || (key0 === "freeOn")) || (key0 === "ownOn")) || (key0 === "ownRefused")) || (key0 === "clockOff")) || (key0 === "month"))){
+if(!(((((((key0 === "free") || (key0 === "freeOn")) || (key0 === "ownOn")) || (key0 === "ownRefused")) || (key0 === "clockOff")) || (key0 === "own")) || (key0 === "month"))){
 validate2099.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -82604,16 +82604,38 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.month !== undefined){
+if(data.own !== undefined){
+let data5 = data.own;
 const _errs12 = errors;
-if(!(validate2097(data.month, {instancePath:instancePath+"/month",parentData:data,parentDataProperty:"month",rootData}))){
-vErrors = vErrors === null ? validate2097.errors : vErrors.concat(validate2097.errors);
-errors = vErrors.length;
+if(errors === _errs12){
+if(typeof data5 === "string"){
+if(data5.length > 200){
+validate2099.errors = [{instancePath:instancePath+"/own",schemaPath:"#/properties/own/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"}];
+return false;
+}
+}
+else {
+validate2099.errors = [{instancePath:instancePath+"/own",schemaPath:"#/properties/own/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
 }
 var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.month !== undefined){
+const _errs14 = errors;
+if(!(validate2097(data.month, {instancePath:instancePath+"/month",parentData:data,parentDataProperty:"month",rootData}))){
+vErrors = vErrors === null ? validate2097.errors : vErrors.concat(validate2097.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

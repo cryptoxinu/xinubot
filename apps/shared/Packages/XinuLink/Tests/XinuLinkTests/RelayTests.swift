@@ -286,6 +286,13 @@ struct RelayTests {
     try await ask(way)
     #expect(way.way == .free)
     #expect(net.dialled.count == 3 && net.dialled.count { $0 == "free" } == 1)
+    // A try beside the line looks there as well, or a phone that slept through the move could not choose the free one.
+    let plan = try #require(LinkPlan(choice: .own, relays: [Self.free, Self.own]).only(.free))
+    let trial = way.apart(plan)
+    defer { trial.close() }
+    try await eventually("found there") {
+      (try? await trial.send(request("GET", "/bytes/1")).status) == 200
+    }
   }
 
   @Test("link.revoked: also after a loss the phone hears that it is out, with one relay silent")

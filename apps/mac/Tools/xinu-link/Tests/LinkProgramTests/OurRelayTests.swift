@@ -113,7 +113,7 @@ extension Bench {
     b.ours.says(.taken(december(1000, 5000)))
     #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
     try await eventually("the host hears of it") {
-      b.reports.now.contains { $0.month == december(1000, 5000) }
+      b.reports.now.contains { $0.month == december(1000, 5000) && $0.monthOf == b.own.url }
     }
     try await eventually("no place there") { b.state == .init(free: true) }
     // One that was restarted begins at nothing, and is told what it had.
@@ -226,6 +226,30 @@ extension Bench {
     let sent = try words().count
     try await Task.sleep(for: .milliseconds(1500))
     #expect(try words().count <= sent + 1, "it has heard it")
+    await b.program.end()
+  }
+
+  @Test(
+    "link.direct: a relay that is left cuts nobody off who is on it directly, and takes nobody new")
+  func leftDirectly() async throws {
+    let b = Bench(clock: HundredTimes())
+    let (phone, late) = (LinkKeys.newSecret(), LinkKeys.newSecret())
+    let list = LinkAdmitParams(devices: [phone, late].map { LinkKeys.publicKey(of: $0)! })
+    #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
+    try await eventually("ready") { b.reports.now.contains { $0.ready != nil } }
+    b.net.change { $0.isDirect = true }
+    let connection = try await b.net.endpoint(secret: phone, relay: b.relay, accepts: false)
+      .dial(b.id)
+    try await eventually("it is open") { b.state?.open == 1 }
+    #expect(try await b.give(LinkOrder(relays: [LinkRelay(kind: .free, url: "two")])))
+    try await eventually("two places taken") { b.net.endpointsMade >= 3 }
+    // Longer than between two looks.
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(b.net.open == 1)
+    let second = try await b.net.endpoint(secret: late, relay: b.relay, accepts: false)
+    await #expect(throws: LinkError.self) { try await second.dial(b.id) }
+    connection.close(.done)
+    try await eventually("then it is over") { b.net.open == 0 && b.state?.open == 0 }
     await b.program.end()
   }
 

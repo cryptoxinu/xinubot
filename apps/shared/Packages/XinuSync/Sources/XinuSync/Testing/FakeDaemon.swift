@@ -78,6 +78,8 @@
     public var countsLater = false
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
+    /// Its answers to these are made at once, and leave only with `letGo`.
+    public var holdsAnswers: String?
     private var held: [CheckedContinuation<Void, Never>] = []
     /// No stream hears of a change of the owner's state.
     public var keepsStateQuiet = false
@@ -269,7 +271,7 @@
     public private(set) var cuts = 0
 
     public func letGo() {
-      holds = nil
+      (holds, holdsAnswers) = (nil, nil)
       for waiting in held { waiting.resume() }
       held = []
     }
@@ -477,6 +479,7 @@
       do {
         try check(request, path, nonce, device)
         let body = try await answer(request.method, path, request.body.whole(), device)
+        if holdsAnswers == path { await withCheckedContinuation { held.append($0) } }
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -869,10 +872,15 @@
         guard case .linkRelay(let signed) = try owner(fields, [.linkRelay], device) else {
           throw refusal(.approvalMismatch)
         }
-        link.relays.removeAll { $0.kind == .own }
-        if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
-        (link.ownOn, link.billDay) = (signed.url.map { _ in false }, signed.billDay)
-        (link.spend, link.spent, link.choice) = (nil, false, .auto)
+        let before = link.relays.first { $0.kind == .own }?.url
+        link.billDay = signed.billDay
+        if signed.url == nil || signed.url != before {
+          link.relays.removeAll { $0.kind == .own }
+          if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
+          (link.ownOn, link.spend, link.spent) = (signed.url.map { _ in false }, nil, false)
+          let stays = link.choice == .free && before != nil && signed.url != nil
+          link.choice = stays ? .free : .auto
+        }
       }
       link.rev += 1
       set(link: link)

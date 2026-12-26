@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { DateRow, HealthComponent, JsonObject, LinkView } from '@xinu/proto';
 import type { LinkHost } from '../../src/gateway/ports.ts';
 import { DateList } from '../../src/helper/dates.ts';
-import { relayUrl } from '../../src/link/choice.ts';
+import { LinkSetting, relayUrl } from '../../src/link/choice.ts';
 import { type Paired, paired } from '../support/paired.ts';
 import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -109,6 +109,31 @@ test('link.switch: a choice counts only where this Mac is as well, and the other
   assert.equal((await enter(p.phone, { url: 'https://other.example/' })).choice, 'auto');
 });
 
+test('link.switch: a first relay takes over by itself, and a new address leaves "free only" as it is', async (t) => {
+  const p = await start(t);
+  seen(p, { ownOn: false });
+  await choose(p.phone, 'free', 0);
+  assert.equal((await enter(p.phone)).choice, 'auto', 'as its page offers it');
+  seen(p);
+  const { rev } = await link(p.phone);
+  await choose(p.phone, 'free', rev);
+  assert.equal((await enter(p.phone, { url: 'https://other.example/' })).choice, 'free');
+  assert.equal((await enter(p.phone, {})).choice, 'auto', 'nothing is left to choose');
+});
+
+test('relay.month: what the relay before said late is not counted for the new one', async (t) => {
+  const p = await start(t);
+  await enter(p.phone);
+  const word = { own: OURS, month: { month: month(p), bytes: 5 * GB, limit: 40 * GB } };
+  assert.equal(seen(p, word).spend?.bytes, 5 * GB);
+  const other = 'https://other.example/';
+  await enter(p.phone, { url: other });
+  const late = seen(p, word);
+  assert.deepEqual([late.ownOn, late.spend?.bytes], [false, 0]);
+  const now = seen(p, { ...word, own: other });
+  assert.deepEqual([now.ownOn, now.spend?.bytes], [true, 5 * GB]);
+});
+
 test('link.switch: what stays the same is told once', async (t) => {
   const p = await start(t);
   await enter(p.phone);
@@ -120,6 +145,52 @@ test('link.switch: what stays the same is told once', async (t) => {
   assert.equal((await link(p.phone)).spend?.bytes, 900_000_000);
   seen(p, { ownOn: false });
   assert.equal(events(p).length, before + 1);
+});
+
+test('link.switch: a change that was rolled back is told when it is made again', async (t) => {
+  const p = await start(t);
+  const setting = new LinkSetting(
+    () => p.g.host,
+    () => undefined,
+  );
+  setting.seen({ free: FREE, freeOn: true, ownOn: false });
+  const before = events(p).length;
+  assert.throws(
+    () =>
+      p.g.host.store.tx((tx) => {
+        setting.choose(tx, 'free', 0);
+        throw new Error('the disk is full');
+      }),
+    /the disk is full/,
+  );
+  assert.equal(events(p).length, before);
+  p.g.host.store.tx((tx) => setting.choose(tx, 'free', 0));
+  assert.deepEqual(
+    events(p)
+      .slice(before)
+      .map((v) => v.choice),
+    ['free'],
+  );
+});
+
+test('relay.limit: a tap adds no more than the relay has, and another bill day is no new notice', async (t) => {
+  const p = await start(t);
+  await p.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  await enter(p.phone);
+  const at = (limit: number): LinkView => seen(p, { month: { month: month(p), bytes: 20 * GB, limit } });
+  const notices = (): number =>
+    p.g
+      .rows("SELECT body FROM cards WHERE kind = 'notice'")
+      .filter((r) => String(r['body']).includes('relay_spent')).length;
+  assert.equal(at(25 * GB).spent, true);
+  assert.equal(notices(), 1);
+  const { rev } = await enter(p.phone, { url: OURS, billDay: 20 });
+  assert.equal(notices(), 1);
+
+  const more = { month: month(p), rev };
+  const now = (await p.phone.change('POST', '/link/more', more)) as unknown as LinkView;
+  assert.equal(now.spend?.limit, 25 * GB);
+  assert.equal(at(60 * GB).spend?.limit, 25 * GB, 'the other 5 GB were not asked for');
 });
 
 test('relay.limit: at 20 GB the way over our relay ends, the owner hears it once, and a tap adds 10 GB', async (t) => {

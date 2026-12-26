@@ -49,6 +49,7 @@ struct OwnRelayPage: View {
     }
     .onAppear(perform: fill)
     .onChange(of: relay) { fill() }
+    .onChange(of: connection.view?.billDay) { fillDay() }
   }
 
   // MARK: Before there is one
@@ -98,22 +99,20 @@ struct OwnRelayPage: View {
 
   private func present(_ relay: LinkRelay) -> some View {
     let isOn = connection.view?.ownOn == true
+    let words = WayWords.trial(isOn: isOn, leads: leads)
     return VStack(alignment: .leading, spacing: Space.l) {
       Hero(
         .app, state: isOn && leads == true ? .done : .waiting,
-        title: Text(isOn && leads == true ? "Both ends have used it" : "Being tried"),
+        title: Text(verbatim: words.title),
         line: Text(verbatim: relay.url).exactly())
       Facts {
         FactRow(Text("Your Mac")) {
           Text(verbatim: isOn ? "It is there" : connection.view?.ownLine ?? "")
         }
         FactRow(Text("This \(Compat.deviceWord)")) {
-          switch leads {
-          case nil: Text("Trying it")
-          case true?: Text("It gets through")
-          case false?:
-            VStack(alignment: .leading, spacing: Space.s) {
-              Text("It does not get through")
+          VStack(alignment: .leading, spacing: Space.s) {
+            Text(verbatim: words.device)
+            if isOn, leads == false {
               WordButton("Try again", .ink, id: "relay.again") { tries += 1 }
             }
           }
@@ -163,8 +162,10 @@ struct OwnRelayPage: View {
 
   private func fill() {
     address = relay?.url ?? ""
-    day = connection.view?.billDay.map(String.init) ?? ""
+    fillDay()
   }
+
+  private func fillDay() { day = connection.view?.billDay.map(String.init) ?? "" }
 
   private func save() {
     guard let url = WayWords.address(address), let day = WayWords.day(day) else {

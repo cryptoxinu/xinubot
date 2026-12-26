@@ -4039,6 +4039,7 @@ export interface LinkSeen {
   ownOn: boolean;
   ownRefused?: boolean;
   clockOff?: boolean;
+  own?: string;
   month?: LinkMonth;
 }
 

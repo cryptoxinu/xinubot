@@ -2034,14 +2034,16 @@ public struct LinkSeen: Codable, Sendable, Equatable {
   public var ownOn: Bool
   public var ownRefused: Bool?
   public var clockOff: Bool?
+  public var own: String?
   public var month: LinkMonth?
 
-  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, clockOff: Bool? = nil, month: LinkMonth? = nil) {
+  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, clockOff: Bool? = nil, own: String? = nil, month: LinkMonth? = nil) {
     self.free = free
     self.freeOn = freeOn
     self.ownOn = ownOn
     self.ownRefused = ownRefused
     self.clockOff = clockOff
+    self.own = own
     self.month = month
   }
 }

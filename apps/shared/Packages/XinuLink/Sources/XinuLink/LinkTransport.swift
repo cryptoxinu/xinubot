@@ -48,7 +48,7 @@ public final class LinkTransport: RelayedTransport {
     another = { plan in
       LinkTransport(
         to: LinkPlace(id: place.id, relays: plan.relays), secret: secret, carrier: carrier,
-        choice: plan.choice, network: network, clock: clock)
+        choice: plan.choice, others: others, network: network, clock: clock)
     }
   }
 
