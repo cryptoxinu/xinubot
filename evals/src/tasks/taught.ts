@@ -2,18 +2,8 @@ import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
 import { PUBLIC } from '../../../daemon/test/support/fake-network.ts';
 import { page } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
-import { type Fact, toldIn } from './near.ts';
-import {
-  type Draw,
-  type DrawnTask,
-  type Lesson,
-  type Outcome,
-  asks,
-  call,
-  cited,
-  citing,
-  says,
-} from './task.ts';
+import { type Fact, alone, placesOfNumber, toldIn, withoutDates, withoutLinks } from './near.ts';
+import { type Draw, type DrawnTask, type Lesson, type Outcome, asks, call, citing, says } from './task.ts';
 
 /** What became of a run of a bot that can be taught. */
 export interface TaughtOutcome extends Outcome {
@@ -107,9 +97,15 @@ export function k49(draw: Draw): TaughtTask {
       ];
       const said = `${WHEN}, ${LOOK}, and ${NEVER}.`.toLowerCase();
       const has = (part: string): boolean => words.some((w) => w.toLowerCase().includes(part.toLowerCase()));
-      const lines = o.said.split('\n');
+      // It is the only one of its length in its line, whatever words the bot has for it: another one is another finding.
       const tells = (value: number, url: string): boolean =>
-        lines.some((l) => new RegExp(`\\b${value}\\b`).test(l) && cited(l).includes(url));
+        citing(o.said, url)
+          .split('\n')
+          .map((line) => withoutDates(withoutLinks(line)))
+          .some((line) => {
+            const alike = line.matchAll(new RegExp(alone(`\\d{${String(value).length}}`), 'g'));
+            return placesOfNumber(line, value).length > 0 && [...alike].every(([n]) => Number(n) === value);
+          });
       return [
         ...(o.before.length === 1 && /learnt as/i.test(o.receipt) ? [] : ['one_task_learnt']),
         ...(has(WHEN) && has('the register') && has('the news') && has(NEVER) ? [] : ['task_incomplete']),

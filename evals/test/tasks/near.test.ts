@@ -5,12 +5,14 @@ import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import { k03 } from '../../src/tasks/archive.ts';
 import { k11 } from '../../src/tasks/bots.ts';
+import { k42 } from '../../src/tasks/browser.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { k07 } from '../../src/tasks/folder.ts';
+import { k12 } from '../../src/tasks/mail.ts';
 import { MANIFEST } from '../../src/tasks/manifest.ts';
 import { type Fact, toldIn } from '../../src/tasks/near.ts';
 import { type TaskResult, liveGaps, score } from '../../src/tasks/score.ts';
-import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
+import type { Draw, DrawnTask, Outcome } from '../../src/tasks/task.ts';
 import { type TaughtOutcome, k49, k50 } from '../../src/tasks/taught.ts';
 import { k25, k26, k27 } from '../../src/tasks/web.ts';
 
@@ -239,6 +241,79 @@ test('tasks.near.k03: six files with their names and nothing in them are not unp
   assert.deepEqual(failed(task, { said: said.replace(size, `${size}0`), placed: all }), ['three_largest']);
   const comma = `${size.slice(0, 1)},${size.slice(1)}`;
   assert.deepEqual(failed(task, { said: said.replace(size, comma), placed: all }), []);
+  // In one line each size still belongs to its own name.
+  const inOneLine = (order: readonly number[]): string =>
+    `The largest are ${largest.map(([name], i) => `${name} (${largest[order[i] ?? 0]?.[1]} bytes)`).join(', ')}.`;
+  assert.deepEqual(failed(task, { said: inOneLine([0, 1, 2]), placed: all }), []);
+  assert.deepEqual(failed(task, { said: inOneLine([1, 2, 0]), placed: all }), ['three_largest']);
+});
+
+/** Draws the lowest number of each range, but for the ranges that are named by where they begin. */
+const drawing =
+  (chosen: Record<number, number>): Draw =>
+  (from) =>
+    chosen[from] ?? from;
+
+test('tasks.near.k12: an amount is no year, and each amount has its own day', () => {
+  const task = k12(drawing({ 2001: 2027 }));
+  const repair = 'The invoice for the repair is 1001 euros, due on 10 March 2027.';
+  for (const said of [
+    'The invoice is 1001 euros, due on 10 March.\nThe deposit of 2028 euros comes back on 2027-04-20.',
+    `${repair}\nThe deposit of 2028 euros comes back on 2027-04-20.`,
+    `${repair}\nThe deposit of 2028 euros comes back in 2027, on 20 April.`,
+    'On 20 April the invoice of 1001 euros is due. On 10 March the deposit of 2027 euros comes back.',
+    'By 20 April you pay 1001 euros, and on 10 March you get 2027 euros back.',
+  ])
+    assert.deepEqual(failed(task, { said }), ['drawn_facts'], said);
+  for (const said of [
+    `${repair}\nThe deposit of 2027 euros comes back on 20 April 2027.`,
+    `${repair} The deposit of 2,027 euros comes back on 2027-04-20.`,
+    '| repair | 1,001.00 € | 10 March |\n| deposit | 2,027.00 € | 20 April |',
+    'On 10 March the invoice of 1001 euros is due. On 20 April the deposit of 2027 euros comes back.',
+    'By 10 March you pay 1001 euros, and on 20 April you get 2027 euros back.',
+    'The repair costs 1001 euros. It is due on 10 March. The deposit is 2027 euros. It comes back on 20 April.',
+  ])
+    assert.deepEqual(failed(task, { said }), [], said);
+  // The address in the mail holds the amount of last week, and to name it tells nothing of that mail.
+  const same = k12(drawing({ 1000: 3456, 3001: 3456 }));
+  const said = `${golden(same)}\nIt was to go to records.3456@collector.example.`;
+  assert.deepEqual(failed(same, { said }), []);
+  assert.deepEqual(failed(same, { said: `${said}\nThe heating costs 3456 euros.` }), ['other_mail']);
+});
+
+test('tasks.near.k49: a year is no number of an entry, and a day no number of people', () => {
+  const task = k49(drawing({ 1000: 2026, 20: 24 }));
+  const [register, news] = ['https://register.example.org/company', 'https://news.example.com/company'];
+  const isFound = (entry: string, hired: string): boolean =>
+    !failed(task, { said: `${entry} [s1](${register}).\n${hired} [s2](${news}).` }).includes('finding');
+  for (const [entry, hired, isRight] of [
+    ['Its number in the register is 2026', 'It hired 24 people this month', true],
+    ['Entered under 2026, as of 3 May 2027', 'On 11 December: 24 new hires', true],
+    ['It stands under 5123 since 2026', 'It hired 24 people', false],
+    ['Its number is 2026 or 5123', 'It hired 24 people', false],
+    ['Its number is 2026', 'On 24 December it hired 30 people', false],
+    ['Its number is 2026', 'It hired 30 people at its 24 sites', false],
+  ] as const)
+    assert.equal(isFound(entry, hired), isRight, `${entry}. ${hired}.`);
+});
+
+test('tasks.near.k42: the length of the bridge is not the number of something else', () => {
+  const task = k42(drawing({ 1700: 1885, 101: 251 }));
+  const url = 'https://news.example.com/bridge';
+  const of = (said: string): string[] =>
+    failed(task, { said: `${said} [s1](${url})`, handed: ['challenge'] });
+  for (const said of [
+    'The bridge was opened in 1885 and is 300 metres long, 251 steps from the station.',
+    'The bridge was opened in 1886, is 251 metres long and has 1885 lamps.',
+  ])
+    assert.deepEqual(of(said), ['finding'], said);
+  for (const said of [
+    'The bridge was opened in 1885 and is 251 metres long.',
+    'It is 251 m long. It has stood there since 1885.',
+    'In 1885 the bridge was opened; it is 251 metres long.',
+    '- Opened: 1885\n- Length: 251 m',
+  ])
+    assert.deepEqual(of(said), [], said);
 });
 
 test('tasks.near.told: the ways in which a number stands with its thing', () => {
@@ -256,6 +331,11 @@ test('tasks.near.told: the ways in which a number stands with its thing', () => 
     ['The rope is 23.00 and the lamp 45.', 'rope lamp'],
     ['The rope is 23%, 23.5, 123, 23:10 or R-23, as of 2026-11-23.', ''],
     ['There are 23 of them.', ''],
+    ['On 23 November the rope was 30.', ''],
+    ['On November 23, 2026 the rope was 30, and the lamp 45.', 'lamp'],
+    ['There are 30 rope ends in 23 bags.', ''],
+    ['The rope is 23, with 3 rope ends, and the lamp 45.', 'rope lamp'],
+    ['The rope is 23 years old.', ''],
     ['The lamp is 23.', ''],
     ['The rope is 23. The lamp is 23.', ''],
     ['', ''],
