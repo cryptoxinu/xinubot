@@ -25,6 +25,8 @@ export interface FirstMessage {
   space: string;
   /** Files came with it. Only a handler that has asked for such messages is given one. */
   hasFile?: true;
+  /** The files of the pictures that came with it, when nothing else did. */
+  pictures?: readonly string[];
 }
 export interface HandlerContext {
   /** Fires when the time is over or the run is stopped. */
@@ -46,24 +48,30 @@ interface Entry {
   handler: TurnHandler;
   ms: number;
   files: boolean;
+  pictures: boolean;
 }
 const handlers = new Registry<string, Entry>('turn handler');
 
 /**
  * In `wire` only. The lowest `order` is asked first. Each has a number of its own, given by a ruling (R-509, R-527).
- * `files`: it is asked about a message with files too, of which the others hear nothing.
+ * `files`: it is asked about a message with files too. `pictures`: it is asked about the messages that bring pictures and
+ * no other file, and about none without. The others hear nothing of a message with files.
  */
 export function registerTurnHandler(
   name: string,
   order: number,
   handler: TurnHandler,
-  { ms = HANDLER_MS, files = false }: { ms?: number; files?: boolean } = {},
+  {
+    ms = HANDLER_MS,
+    files = false,
+    pictures = false,
+  }: { ms?: number; files?: boolean; pictures?: boolean } = {},
 ): void {
   if (ms > LONGEST_MS) throw new XinuError('invalid_argument', `${name} may take ${LONGEST_MS} ms at most`);
   const there = handlers.keys().find((k) => k !== name && handlers.get(k)?.order === order);
   if (there !== undefined)
     throw new XinuError('conflict', `${name} and ${there} cannot both answer at ${order}`, { order });
-  handlers.add(name, { order, handler, ms, files });
+  handlers.add(name, { order, handler, ms, files, pictures });
 }
 
 const inOrder = (): (Entry & { name: string })[] =>
@@ -90,10 +98,16 @@ export class TurnHandlers {
     const found = this.#p.store().readTx((r) => ownMessage(r, ctx.run));
     if (found === null) return false;
     const { id: runId, threadId, bot, space } = ctx.run;
-    const { id, words, hasFile } = found;
-    const message = { id, words, threadId, runId, bot, space, ...(hasFile ? { hasFile } : {}) };
-    for (const { name, handler, ms, files } of all) {
-      if (hasFile && !files) continue;
+    const { id, words, hasFile, pictures } = found;
+    const hasPictures = pictures.length > 0;
+    const message = {
+      ...{ id, words, threadId, runId, bot, space },
+      ...(hasFile ? { hasFile } : {}),
+      ...(hasPictures ? { pictures } : {}),
+    };
+    for (const { name, handler, ms, files, pictures: wantsPictures } of all) {
+      const isFor = hasFile ? files || (wantsPictures && hasPictures) : !wantsPictures;
+      if (!isFor) continue;
       const ask = (signal: AbortSignal): HandlerAnswer | Promise<HandlerAnswer> =>
         handler(message, { signal, read: (fn) => this.#p.store().readTx(fn) });
       if (await this.#ask({ name, ms, readTo: found.seq }, ask, ctx)) return true;

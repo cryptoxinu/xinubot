@@ -272,7 +272,7 @@ export const answeredWords = (e: Entry): string[] =>
 export function ownMessage(
   r: Reader,
   run: Pick<Run, 'id' | 'threadId' | 'link'>,
-): { id: string; seq: number; words: string; hasFile: boolean } | null {
+): { id: string; seq: number; words: string; pictures: string[]; hasFile: boolean } | null {
   if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
@@ -295,12 +295,15 @@ export function ownMessage(
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
   if (row === undefined) return null;
+  const message = { blocks: row['blocks'], kind: row['kind'] };
   const blocks = blocksOf(row);
   const written = blocks.filter((b) => b.type !== 'attachment');
   const words = ownWords(written, row['kind']);
-  return words === null
+  // Pictures may come without a word. With any other file it is the words that count.
+  const said = picturesIn(message) ?? (words === null ? null : { words, pictures: [] });
+  return said === null
     ? null
-    : { id, seq: Number(first['seq']), words, hasFile: written.length < blocks.length };
+    : { id, seq: Number(first['seq']), ...said, hasFile: written.length < blocks.length };
 }
 /** Devices at which nobody but the owner writes. */
 export const FULL_VOICE: ReadonlySet<string> = new Set(['phone', 'mac']);
@@ -314,6 +317,24 @@ function ownWords(blocks: readonly MessageBlock[], kind: unknown): string | null
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;
   return said.map(({ text }) => text).join('\n');
+}
+
+/** The pictures of a message, and its words, when nothing in it but the pictures is from another hand. */
+export function picturesIn(message: {
+  blocks: unknown;
+  kind: unknown;
+}): { words: string; pictures: string[] } | null {
+  const blocks = JSON.parse(String(message.blocks)) as MessageBlock[];
+  const pictures = blocks.flatMap((b) =>
+    b.type === 'attachment' && isPictureFile(b.name, b.mediaType) && b.lost !== true ? [b.blob] : [],
+  );
+  const others = blocks.filter(
+    (b) => (b.type !== 'attachment' || !pictures.includes(b.blob)) && (b.type !== 'text' || b.text !== ''),
+  );
+  if (pictures.length === 0 || !FULL_VOICE.has(String(message.kind))) return null;
+  if (others.length === 0) return { words: '', pictures };
+  const words = ownWordsIn({ blocks: JSON.stringify(others), kind: message.kind });
+  return words === null ? null : { words, pictures };
 }
 
 /** What waits for the next answer in a thread, or has gone to this run already. */

@@ -7,7 +7,7 @@ import type { Entry } from './base.ts';
 
 /** Why a sheet is not what it was: then nothing of it is written (rule 7). */
 export interface Odd {
-  shape: 'column_gone' | 'key_changed' | 'too_many_gone';
+  shape: 'column_gone' | 'key_changed' | 'too_many_gone' | 'still_there';
   detail: string;
 }
 /** A line of the sheet as the values of a row. */

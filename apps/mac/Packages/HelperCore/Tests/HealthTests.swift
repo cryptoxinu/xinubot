@@ -476,6 +476,14 @@ private func findings(
     #expect(row(inputs)?.state == "ok")
   }
 
+  /// A Mac whose only addresses are of IPv6 has internet and direct ways, and reaches no relay (change 1184).
+  @Test func withoutARelayTheDirectWayIsNamed() {
+    let sentence = LinkHealth.noRelay.sentence
+    #expect(sentence.hasPrefix("No relay can be reached from this Mac now"))
+    #expect(sentence.contains("a direct way leads here"))
+    #expect(!sentence.contains("internet"))
+  }
+
   /// With the link there is nothing for the owner to set up, and no text names a private network.
   @Test func theLinkTakesThePlaceOfTheAddress() {
     var inputs = HealthInputs()

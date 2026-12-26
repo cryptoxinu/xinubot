@@ -10,8 +10,7 @@ import { HouseClient } from '../../src/house/links.ts';
 import { loopbackDialer } from '../../src/house/local/dialer.ts';
 import { HouseProgram } from '../../src/house/local/program.ts';
 import { secretsOver, serveSecrets } from '../../src/house/local/secrets.ts';
-import { dialedSigns } from '../../src/house/local/signs.ts';
-import type { DatagramSocket, LocalDialer } from '../../src/house/ports.ts';
+import type { DatagramSocket } from '../../src/house/ports.ts';
 import { until } from '../support/scripted-client.ts';
 import { lines, runningHouse, secrets } from './support/program.ts';
 
@@ -50,29 +49,9 @@ test('house.ends: a group that cannot be left or joined leaves no socket behind'
   const back = noNetwork(t);
   await group.close();
   await until(() => open() <= before, 'the end of a socket that could not say goodbye');
-  await assert.rejects(dialer.udp('ssdp'), /ENETDOWN/);
+  await assert.rejects(dialer.udp('mdns'), /ENETDOWN/);
   await until(() => open() <= before, 'the end of a socket that joined nothing');
   back();
-});
-
-test('house.ends: of two groups the one that was joined is closed when the other cannot be', async () => {
-  let closed = 0;
-  const joined: DatagramSocket = {
-    ...{ port: 1, family: 4, send: () => Promise.resolve(), onDatagram: () => () => undefined },
-    close: () => Promise.resolve(void closed++),
-  };
-  const dialer: LocalDialer = {
-    ...{
-      own: () => [],
-      interface: () => null,
-      connect: () => Promise.reject(new Error('nothing is dialled here')),
-    },
-    udp: (to) => (to === 'mdns' ? Promise.resolve(joined) : Promise.reject(new Error('no'))),
-  };
-  const log = lines();
-  dialedSigns({ dialer, clock: systemClock, log }).open([], () => undefined);
-  await until(() => log.said.some((l) => l.includes('house.listen_failed')), 'the failure is said');
-  assert.equal(closed, 1);
 });
 
 test('house.ends: a controller that does not close holds up neither the last removal nor the next adding', async (t) => {
@@ -180,14 +159,7 @@ test('house.ends: a channel that breaks off under one program does not end the o
     ['the daemon', (stream) => client(stream)],
     ['the keeper of the secrets', (stream) => serveSecrets(stream, secrets())],
     ['who asks for a secret', (stream) => secretsOver(stream)],
-    [
-      'the house',
-      (stream) =>
-        new HouseProgram({
-          ...{ ...base, stream, signs: silent, drivers: [] },
-          dialer: loopbackDialer({ log: base.log, hub: 1 }),
-        }).start(),
-    ],
+    ['the house', (stream) => new HouseProgram({ ...base, stream, signs: silent, drivers: [] }).start()],
   ];
   const client = (stream: Duplex): HouseClient =>
     new HouseClient({

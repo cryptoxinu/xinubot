@@ -4,12 +4,14 @@ import { sha256Hex } from '@xinu/proto/signing';
 const MOST_CHARS = 32_000;
 const MOST_FILES = 200;
 
+export const isLong = (diff: string): boolean => diff.length > MOST_CHARS;
+
 /**
  * What the owner is shown of a change, and signs. In the place of a long text stands a short one that ends with the
  * digest of the whole, so a signature on the short one is one on all of it.
  */
 export function shownDiff(whole: string, short: string): { diff: string; file: Uint8Array | null } {
-  if (whole.length <= MOST_CHARS) return { diff: whole, file: null };
+  if (!isLong(whole)) return { diff: whole, file: null };
   const file = new TextEncoder().encode(whole);
   return {
     diff: `${short}\nThe whole text is a file of ${file.byteLength} bytes with the digest ${sha256Hex(file)}\n`,
