@@ -71,6 +71,12 @@ async function purge(x: MemoryTest, refs: string[]): Promise<string> {
   await p.idle();
   return id;
 }
+const messageOf = (x: MemoryTest, words: string): string =>
+  String(
+    x.store.readTx((r) => r.prepare('SELECT id FROM messages WHERE instr(blocks, ?) > 0').get([words]))?.[
+      'id'
+    ],
+  );
 const everywhere = async (x: MemoryTest, ref: string): Promise<string[]> => [
   ref,
   ...(await x.port('purger').card([ref], '')).places.map((p) => p.ref),
@@ -666,4 +672,39 @@ test('purge.links: a link in a workspace or in logs/ leads a purge to no file of
     files.map((path) => readFileSync(path, 'utf8')),
     [SAID, SAID],
   );
+});
+
+test('purge.own_message: of two facts with the same value, the purge of a message takes the one that was said in it', async (t) => {
+  for (const gone of ['painters', 'plumber']) {
+    const ledger = new FakeLedger();
+    const x = await memoryStart(t, { extend: ledger.extend });
+    const thread = x.chat();
+    await x.tell(thread, 'The painters come tomorrow');
+    await x.tell(thread, 'The plumber comes tomorrow');
+    // The chat has been still, and both are read together.
+    x.writer = (said) =>
+      ['The painters come tomorrow', 'The plumber comes tomorrow']
+        .filter((span) => said.includes(span))
+        .map((span) =>
+          item({
+            ...{ subject: span.split(' ')[1] ?? '', predicate: 'come', value: 'tomorrow', span },
+          }),
+        );
+    await x.wait(16 * 60_000);
+    assert.deepEqual(
+      x.rows().map((r) => r.subject),
+      ['painters', 'plumber'],
+    );
+    await purge(x, [messageOf(x, gone)]);
+    const left = ['painters', 'plumber'].filter((w) => w !== gone);
+    assert.deepEqual(
+      x.rows().map((r) => r.subject),
+      left,
+      gone,
+    );
+    const found = ['painters', 'plumber'].filter(
+      (w) => x.count('SELECT count(*) FROM recall_fts WHERE recall_fts MATCH ?', w) > 0,
+    );
+    assert.deepEqual(found, left, gone);
+  }
 });

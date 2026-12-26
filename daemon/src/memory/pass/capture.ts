@@ -250,9 +250,7 @@ export class Capture {
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster.
       if (!messages.every((m) => isUnread(t, m.id))) return [];
-      const mine = decisions.filter(
-        (d) => d.do !== 'keep' || !this.#isElsewhere(t, group, turn.words, d.quote),
-      );
+      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
       const steered = decisions.some((d) => d.do === 'forget' || d.do === 'audience');
       const done = apply(t, ledger, group, mine);
       for (const m of messages) {
@@ -307,9 +305,11 @@ export class Capture {
     const previous = first === undefined ? null : lastOfBot(r, g.threadId, first.at);
     const at = first?.at ?? this.#p.clock.now();
     const days = g.messages.map((m) => ledger.dayOf(r, m.at));
-    const dayAt = (spot: { start: number }): string =>
-      days[g.messages.findLastIndex((m) => offsetOf(g, m) <= spot.start)] ?? today;
     const today = days.at(-1) ?? ledger.today(r);
+    const parts = g.messages.map((m, i) => {
+      const start = offsetOf(g, m);
+      return { id: m.id, start, end: start + m.words.length, day: days[i] ?? today };
+    });
     // A row ends only when the reading names it, so it is shown what the owner's words touch.
     const shown = [
       ...justKept(r, g.threadId, at, 2, ledger),
@@ -322,7 +322,7 @@ export class Capture {
       previous: previous?.text ?? '',
       phrases: phrasesIn(words, { answersBot: previous !== null }),
       shown: [...new Map(shown.map((f) => [f.id, f])).values()].slice(0, SHOWN),
-      ...{ today, shared: (predicate) => this.#p.shared(g.space, predicate) },
+      ...{ today, parts, shared: (predicate) => this.#p.shared(g.space, predicate) },
       known: (kind) => this.#p.store().readTx((x) => ledger.ofKind(x, g, kind)),
       saidOf: (f) => this.#p.store().readTx((x) => saidOf(x, ledger, f)),
       ...(new Set(days).size < 2
@@ -330,20 +330,18 @@ export class Capture {
         : {
             dated: g.messages.map((m, i) => withIsoDays(m.words, days[i] ?? today)).join('\n'),
             heard: g.messages.map((m, i) => `(said on ${days[i] ?? today})\n${m.words}`).join('\n'),
-            dayAt,
           }),
     };
   }
 
-  #isElsewhere(r: Reader, g: Group, words: string, quote: string): boolean {
-    const from = words.indexOf(quote);
+  /** Whether what was found stands in words that another part has taken. The same words elsewhere are no such ones. */
+  #isElsewhere(r: Reader, g: Group, { from }: Decision): boolean {
+    const m = g.messages.find((x) => x.id === from?.message);
+    const place = from?.place ?? null;
     const { elsewhere } = this.#p.sinks;
-    if (elsewhere === null || from < 0) return false;
-    return g.messages.some((m) =>
-      elsewhere(r, m.id).some(
-        (x) => offsetOf(g, m) + x.start <= from && from + quote.length <= offsetOf(g, m) + x.end,
-      ),
-    );
+    if (elsewhere === null || m === undefined || place === null) return false;
+    const start = offsetOf(g, m);
+    return elsewhere(r, m.id).some((x) => start + x.start <= place.start && place.end <= start + x.end);
   }
 
   #tell(t: Tx, g: Group, m: Said, results: readonly Result[]): void {

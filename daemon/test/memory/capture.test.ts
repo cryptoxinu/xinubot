@@ -124,6 +124,32 @@ test('capture.what_counts: only what the owner says themselves, and as they say 
     });
 });
 
+/** What the owner wrote, what the reading makes of it, and whether that is what they said. */
+const SIGNED: [text: string, predicate: string, value: string, isKept: boolean, span?: string][] = [
+  ['My blood type is O−', 'blood_type', 'O+', false],
+  ['My blood type is O−', 'blood_type', 'O', false],
+  ['My blood type is O−', 'blood_type', 'O−', true],
+  ['My blood type is O−', 'blood_type', 'O negative', true],
+  ['My blood type is O negative', 'blood_type', 'O−', true],
+  ['Mara is O+ and I am O−', 'blood_type', 'O+', false, 'I am O−'],
+  ['My salary is €5000', 'salary', '$5000', false],
+  ['My salary is €5000', 'salary', '€5000', true],
+  ['I take 1.5 mg Quokkaril', 'medication', '5 mg Quokkaril', false],
+  ['I take 1.5 mg Quokkaril', 'medication', '1.5 mg Quokkaril', true],
+];
+test('capture.what_counts: a plus, a minus, a currency and a dose are kept as the owner wrote them, or not at all', async (t) => {
+  for (const [text, predicate, value, isKept, span = text] of SIGNED)
+    await t.test(`${text}: ${value}`, async (t2) => {
+      const s = captureLab(t2);
+      s.writer = finds(item({ predicate, value, span, sensitive: true }));
+      await s.say(s.chat(), text);
+      const told = s.store.readTx((r) =>
+        r.prepare("SELECT count(*) AS n FROM events WHERE type = 'memory.kept'").get(),
+      );
+      assert.deepEqual([s.facts().map((f) => f.value), told?.['n']], isKept ? [[value], 1] : [[], 0]);
+    });
+});
+
 test('capture.what_counts: a guess replaces nothing, and a reason in other words is dropped', async (t) => {
   const s = captureLab(t);
   const chat = s.chat();

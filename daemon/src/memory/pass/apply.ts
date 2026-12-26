@@ -70,12 +70,14 @@ export function apply(
     const day = ledger.dayOf(t, m.at);
     return { m, day, words: plain(withIsoDays(m.words, day)) };
   });
-  const sourceOf = (quote: string): Said =>
-    dated.find((d) => holds(d.words, plain(withIsoDays(quote, d.day))))?.m ?? last;
+  const sourceOf = (d: Decision, quote: string): Said =>
+    g.messages.find((m) => m.id === d.from?.message) ??
+    dated.find((x) => holds(x.words, plain(withIsoDays(quote, x.day))))?.m ??
+    last;
 
   for (const given of decisions) {
     if (given.do === 'teach' || given.do === 'forget' || given.do === 'audience') continue;
-    const m = sourceOf(given.do === 'which' ? given.statement.quote : given.quote);
+    const m = sourceOf(given, given.do === 'which' ? given.statement.quote : given.quote);
     // One card for a message, whatever it leaves open, and none where there is no talk to put it in.
     const isAsked = asked.has(m.id) || g.threadId === '';
     try {
