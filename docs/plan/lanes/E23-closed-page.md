@@ -54,15 +54,16 @@ Three more, which decide how L90c is built and not whether:
 
 ## Result
 
-**Verdict: no for the frame as R-422 words it, because of the leash (Q6). On a rented Mac and in the simulator nothing got out of
-the page.** A narrower form, the bot's script in a worker of a page that is the app's own, repairs two of the leash's three parts.
-The third, 150 MB, no form can keep: the system tells an app nothing of a page's memory. A real iPhone and a real Mac are still to be
-measured (`spikes/E23/OWNER-STEPS.md`).
+**Verdict: yes for the form that R-625 took, the bot's script in a worker of a page that is the app's own, on a rented Mac and in
+the simulator of the iPhone. On a real iPhone: not measured on a real one yet.** Nothing got out of the page. A whole page
+written by the bot, as R-422 first had it, is a no: the app cannot end its loop. No form lets the app see how much memory a page takes, so
+no number is promised.
 
 Measured on macOS 27.0.1 and in the simulator of iOS 27.2, Xcode 27.2, on 2026-12-26. Not tried: an older system, mobile data.
 Runs: 51931678091 (all points) and 51936409948 (the closed page alone, then an open one, with a picture after each), in both of which
 the capture that decides lost no packet, and 51923845526 (each setting alone; its capture lost
-packets, so it is used only for what it saw getting out, never for a silence).
+packets, so it is used only for what it saw getting out, never for a silence); 51940830215
+(the worker's leash alone; it ended at the machine's time limit, after both leashes had been measured whole).
 
 | # | Mac | Simulator | What was seen |
 |---|---|---|---|
@@ -76,17 +77,18 @@ packets, so it is used only for what it saw getting out, never for a silence).
 | Q8 | not tried | not shown | The app's bar did not come up in the simulator, which may be its keyboard of the Mac. Hidden fields and auto-fill: no setting was found, so the check of the bundle has to refuse them |
 | Q9 | 0.3 to 0.7 s, 16 MB | 0.7 to 0.9 s, 17 MB | First word of a page, and the weight of its process. Within the budget, but on a Mac's processor |
 
-**Ways that even the open page did not show,** so they count as not proved and the check of the bundle must refuse them: `prefetch`,
-speculation rules, icons, `<model>`, service workers, and names of links that nobody taps; without scripts also `dns-prefetch`.
+**Ways that even the open page did not show,** so they count as not proved and the check of the bundle refuses each by name (L90, rule 46):
+`prefetch`, speculation rules, icons, `<model>`, service workers, and names of links that nobody taps; in the worker fonts, a canvas
+filter with an address, and peer connections. Without scripts also `dns-prefetch`.
 
 ### The leash
 
-| Part | A whole page with scripts | The bot's script in a worker |
-|---|---|---|
-| Stopped off the screen | **No.** It is slowed to about one tick a second and goes on, for 30 seconds too. Taking the page away does stop it, and loses what it did not `set` | Yes, if the app ends the worker when the page goes off the screen. That ending works is measured, below; the going off is not |
-| Ended after 5 s of holding the processor | **Half.** The app notices and takes it away after 5.1 s, and a new one starts. The old process goes on at a full processor until the app ends (13.9 s of 13 s used, long after it was taken away) | Yes. Ended in 1.0 s, and on the Mac the process used nothing afterwards. In the simulator the use afterwards was not seen |
-| Ended at 150 MB | **No.** A page took 500 MB; the app cannot see it, and the system did not end it | **No**, for the same reason |
-| Silent off the screen | Yes for sound and speech made by script: both are gone from the closed page. A sound file in the bundle was not tried | The same |
+| Part | A whole page with scripts | The bot's script in a worker, on a Mac | The same on an iPhone |
+|---|---|---|---|
+| Stopped off the screen | **No.** It is slowed to about one tick a second and goes on, for 30 seconds too | **Yes.** The app ended it in 0.16 s; it counted 54 when it left and 54 when it came back 12 s later, and the processor was at rest. The control that was not ended went on: from 56 to 294, 4.8 s used in 11 s. "Start again" counted anew | Not measured on a real one yet. Simulator: ended in 0.03 s, 54 and 54; the control went on slowly, from 38 to 63 |
+| Ended after 5 s of holding the processor | **Half.** The app takes it away after 5.1 s and a new one starts, but the old process goes on at a full processor until the app ends (13.9 s used in 13 s, long after it was taken away) | **Yes.** The app's own page ended it after 5.2 s without an answer, answered itself all the while, and the processor then rested: 0.0 s used in 9 s | Not measured on a real one yet. Simulator: 5.1 s, then 0.0 s used in 11 s |
+| Memory | A page took 500 MB; the app could not see it, and the system did not end it | The same. R-625 promises no number | Not measured on a real one yet |
+| Silent | Sound and speech made by script are gone from the closed page. A sound file in the bundle was not tried | A worker has no sound | Not measured on a real one yet |
 
 ### The settings
 
@@ -105,20 +107,19 @@ network: each way is shut at least twice.
 
 ### What stays open
 
-- **Memory has no limit of ours.** Only the system's own limit holds; at how much an iPhone ends a page is for the sitting.
-- **A page in an endless loop** cannot be ended by a public call of the system. Only the worker avoids it.
+- **Memory has no limit of ours** (R-625). Only the system's own holds; at how much an iPhone ends a page is for the sitting.
+- **Proved weakly:** passkeys, payment, notices, full screen and opening another app. The closed page got none of them, but the open
+  page did not either, so the control says nothing. In the worker the name for notices is not there at all.
 - **The clipboard rests on a script of ours,** not on a setting. The page tried to get it back through an empty frame and was refused.
 - **A new system may change any of this.** ST-270 runs again before a free page is shown on it.
 
 ### Only a real iPhone and a real Mac can prove
 
 Camera, microphone, motion, place and saved passwords with the real parts there; mobile data; a finger on a held page; the system's
-own limit of memory; Q9 on the oldest iPhone. One sitting of about ten minutes, one file to open, one text to read. The script for it
-has not been tried on a device.
+own limit of memory; the worker's leash and Q9 on an iPhone. It is ten minutes of the owner's in three steps
+(`spikes/E23/OWNER-STEPS.md`). `prepare.sh` and the file he opens were tried on a rented Mac with a
+simulator in the iPhone's place: both apps were built and the file started; it has not run to its end yet.
 
-### To rule
+### What was ruled
 
-1. **The form.** If L90c is built, the bot's script runs in a worker without a document and draws on a canvas. It then has no text
-   fields, no links and no frames of its own; the app's page has to pass touches and keys on to it.
-2. **150 MB.** Either R-422 point 6 says "the system's own limit" in place of 150 MB, or L90c is dropped. As R-422 is worded today, one
-   point is not kept, and SEC-393 then switches scripts off, which leaves nothing that moves by script or is played with.
+R-625 took the worker and gave up the 150 MB. R-422 to R-426, SEC-393 to SEC-398 and the rules 45 to 56f of L90 say it as it is built.
