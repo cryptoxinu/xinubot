@@ -83,7 +83,7 @@ test('under_question.refused: what waits for the word of the owner is refused th
   // The device that let it in is the owner's own, and so is one whose code was read from Xinu Host itself.
   const told = await mac.raw('GET', '/restore');
   assert.equal(told.body['code'], 'policy_blocked');
-  assert.match(String(told.body['message']), /^First say on your other device/);
+  assert.match(JSON.stringify(told.body), /"message":"First say on your other device/);
   assert.deepEqual(await waiting(p.phone), []);
   const own = await p.add('phone');
   assert.deepEqual(await waiting(own), []);

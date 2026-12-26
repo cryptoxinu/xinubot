@@ -1,11 +1,4 @@
-import type {
-  GrantBody,
-  Json,
-  JsonObject,
-  RestoreAnswer,
-  RestoreSeenRequest,
-  RestoreView,
-} from '@xinu/proto';
+import type { GrantBody, JsonObject, RestoreAnswer, RestoreSeenRequest, RestoreView } from '@xinu/proto';
 import { allRows, isRoot, isUnfinished, stateOf } from '../connections/rows.ts';
 import { descriptorNamed, descriptorNow } from '../connections/registry.ts';
 import { lineOf, nameOf } from '../connections/words.ts';
@@ -50,7 +43,7 @@ function viewOf(r: Reader): RestoreView | null {
       .map((a) => ({ bot: String(a['bot']), slug: String(a['slug']), alsoStopped: a['stopped'] === 1 })),
     settings: itemsInForce(r)
       .filter((i) => i.trust === 'lapsed')
-      .map((i) => ({ id: i.id, kind: i.kind, key: i.key, value: i.value as Json })),
+      .map((i) => ({ id: i.id, kind: i.kind, key: i.key, value: i.value })),
   };
 }
 

@@ -70,7 +70,7 @@ export function seedWork(store: OpenedStore, thread: string): void {
         bot: 'primary',
       },
       ...{ space: 'personal', coversTainted: false, coversDisclosure: false, scope, issuedAt: now },
-      ...{ notAfter: now + 1e9, epoch: 1, deviceId: 'x', nonce: 'x' },
+      ...{ notAfter: now + 1e9, epoch: 1, deviceId: 'x', nonce: scope },
     };
     return JSON.stringify(body);
   };

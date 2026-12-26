@@ -54,15 +54,18 @@ async function backOnNewMac(t: TestContext): Promise<{
   d: WholeDaemon;
   phone: ScriptedDevice;
   used: Awaited<ReturnType<typeof usedDaemon>>;
+  /** Before the new Mac did anything. */
+  began: number;
 }> {
   const used = await usedDaemon(t);
   const mac = newMac(t, used);
+  const began = Date.now();
   const d = await onNewMac(t, mac, []);
-  return { ...{ used, old: used.d, mac, d }, phone: await pairAgain(d, used.d.phone) };
+  return { ...{ used, old: used.d, mac, d, began }, phone: await pairAgain(d, used.d.phone) };
 }
 
 test('restore.unread: until the owner has read what a restore changed, no way to go on does, also after a restart', async (t) => {
-  const { old, mac, d, phone, used } = await backOnNewMac(t);
+  const { old, mac, d, phone, used, began } = await backOnNewMac(t);
   await nothingGoesOn(d, phone);
 
   // A device that is no longer known, or was revoked, is told nothing of the set.
@@ -81,9 +84,9 @@ test('restore.unread: until the owner has read what a restore changed, no way to
   assert.deepEqual([view.id, view.kind, view.seen, view.paused], [report.epoch, 'restore', false, true]);
   assert.equal(view.setAt, report.setAt);
   assert.ok(view.restoredAt >= view.setAt);
-  // The last row that came back, from which a phone counts what it had seen beyond.
-  const [row] = d.rows("SELECT n, body FROM audit_log WHERE kind = 'restore'");
-  assert.equal(view.auditN, Number(row?.['n']) - 1);
+  // The last row that came back, from which a phone counts what it had seen beyond. The rows after it are of this Mac.
+  const [last] = d.rows(`SELECT max(n) AS n FROM audit_log WHERE at < ${began}`);
+  assert.equal(view.auditN, Number(last?.['n']));
   assert.ok(view.auditN > 0);
   assert.deepEqual(new Set(view.settings.map((s) => s.id)), new Set(report.settingsToSign));
 
