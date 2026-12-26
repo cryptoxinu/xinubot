@@ -216,7 +216,7 @@ export async function liveLab(
       async function* once(): AsyncGenerator<Buffer> {
         yield await Promise.resolve(png);
       }
-      const o = { mediaType: 'image/png', origin: 'owner', labels: NO_LABELS, maxBytes: 100_000 } as const;
+      const o = { mediaType: 'image/png', origin: 'owner', labels: NO_LABELS, maxBytes: 5_000_000 } as const;
       return (await host.port('blobs').put(once(), o)).sha256;
     },
     async rested() {

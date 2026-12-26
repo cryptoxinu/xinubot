@@ -7,6 +7,7 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { SENTENCES, tokensOf } from '../live/skills/find.ts';
+import { lookLoad } from '../live/look/look.ts';
 import { keptSetLoad } from '../live/skills/set.ts';
 import { runsFor } from '../live/skills/share.ts';
 import { LOOKUPS } from '../live/skills/lookups.ts';
@@ -118,6 +119,7 @@ const ONE_PROVIDER: ReadonlySet<string> = new Set([
   'task-picks',
   'task-routes',
   'vault',
+  'look',
 ]);
 const IN_PARTS: ReadonlySet<string> = new Set(['task-routes']);
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
@@ -132,6 +134,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   tasks: tasksLoad,
   told: toldLoad,
   vault: () => loadOf(),
+  look: lookLoad,
   models: () => null,
   memory: () => null,
   style: () => null,

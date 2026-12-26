@@ -23,6 +23,7 @@ on:
             task-picks,
             task-routes,
             vault,
+            look,
           ]
       cap_dollars:
         description: The most this run may spend, in dollars (at most 5)
@@ -30,7 +31,7 @@ on:
         type: choice
         options: ['1', '2', '3', '4', '5']
       only:
-        description: One provider alone (skills, skills-set, lookups, task-picks, task-routes and vault)
+        description: One provider alone (skills, skills-set, lookups, task-picks, task-routes, vault and look)
         default: all
         type: choice
         options: [all, anthropic, openai, google, ambient]
@@ -384,3 +385,43 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/vault/catch.live.ts
+
+  look:
+    if: inputs.suite == 'look'
+    needs: sentinel
+    environment: live
+    # The kit of the apps draws the pages.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      # The number of the run makes the pages, so nobody has seen them before.
+      - env:
+          NUMBER: ${{ github.run_id }}
+        run: |
+          node evals/live/look/draw.ts "$NUMBER" "$RUNNER_TEMP/look"
+          XINU_LOOK_PAGES="$RUNNER_TEMP/look" swift test --package-path apps/shared/Packages/XinuKit \
+            --scratch-path "$RUNNER_TEMP/kit" --filter LookPagesTests
+      # Only this step has the keys.
+      - timeout-minutes: 30
+        env:
+          NUMBER: ${{ github.run_id }}
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/look/look.live.ts "$NUMBER" "$RUNNER_TEMP/look"
+      # Counts, and the number that makes the same pages again.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-look
+          path: evals/out/look.json
+          retention-days: 90
+          if-no-files-found: warn

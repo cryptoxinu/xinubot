@@ -20,18 +20,19 @@ export const perfect = ({ find }: Said): Turn => (find === null ? talk : load(fi
 export async function scriptedLab(
   t: TestContext,
   script: Pick<ConstructorParameters<typeof ScriptedProvider>[0], 'turns' | 'answer'>,
-  o: { cap?: number } = {},
+  o: { cap?: number; sees?: true } = {},
 ) {
   const clock = new FakeClock();
   const limits = { contextTokens: 200_000, maxOutputTokens: 8_000 };
-  const model = { provider: 'fake', model: 'main', ...limits, capabilities: [], bindsHistory: false };
+  const capabilities: 'images'[] = o.sees === true ? ['images'] : [];
+  const model = { provider: 'fake', model: 'main', ...limits, capabilities, bindsHistory: false };
   const plays = new ScriptedProvider({ models: [model], ...script }, clock);
   const server = await wireServer(t, { script: plays, clock, provider: { anthropic: 'fake' } });
   const ledger = new Ledger({ capMicro: (o.cap ?? 5) * 1_000_000, warnMicro: 5_000_000, warn: () => {} });
   const spec = {
     ...{ slug: 'fake', wire: 'anthropic' as const, baseUrl: server.baseUrl('anthropic') },
     ...{ prices: { main: [2, 10] as [number, number] }, roles: { main: 'main' } },
-    models: [{ id: 'main', ...limits, capabilities: [], efforts: [] }],
+    models: [{ id: 'main', ...limits, capabilities, efforts: [] }],
   };
   const lab = await liveLab(t, { spec, key: fake('key-', 40, 1), ledger });
   const { main } = lab.roles;
