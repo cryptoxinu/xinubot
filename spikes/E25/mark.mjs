@@ -14,7 +14,7 @@ const run = (program, ...args) => {
   }
 };
 const rows = (family) =>
-  run('/usr/sbin/netstat', '-rn', '-f', family).split('\n').map((l) => l.trim().split(/\s+/));
+  run('/usr/sbin/netstat', '-rnW', '-f', family).split('\n').map((l) => l.trim().split(/\s+/));
 // The entry named "default" on a physical interface. `route get default` would follow a VPN that lays two halves over it.
 const physical = (on) => /^en\d+$/.test(on ?? '');
 const v4 = rows('inet');
@@ -27,7 +27,14 @@ const net = subnet && [subnet[1].split('.').map((b, i) => Number(b) & Number(`0x
 const v6 = rows('inet6').filter((r) => r[3] === on && /\/\d+$/.test(r[0] ?? '') && !/^(fe80|ff)/.test(r[0]));
 const direct = v6.filter((r) => /^link#/.test(r[1] ?? '')).map((r) => r[0]).sort();
 // A border router of Thread announces a way to its devices: a prefix that is reached through another device of the home.
-const through = v6.filter((r) => !/^link#/.test(r[1] ?? '')).length;
+const through = v6.filter((r) => !/^link#/.test(r[1] ?? ''));
+// R-614 counts a private one of 64 bits from a neighbour alone. `route get` only reads the table: it says which way an
+// address of that network would go, and nothing is sent. The address is made up, so it is no device's.
+const counts = through.filter((r) => /^f[cd].*\/64$/i.test(r[0]) && new RegExp(`^fe80:.*%${on}$`).test(r[1]));
+const taken = counts.filter((r) => {
+  const said = run('/sbin/route', '-n', 'get', '-inet6', r[0].replace(/(::)?\/64$/, '::1'));
+  return new RegExp(`interface: ${on}\\b`).test(said) && said.includes(`gateway: ${r[1]}`);
+}).length;
 const kind = on && new RegExp(`Hardware Port: (.*)\\nDevice: ${on}\\n`).exec(run('/usr/sbin/networksetup', '-listallhardwareports'))?.[1];
 const tunnels = v4.filter((r) => /^(utun|ipsec|ppp)/.test(r[3] ?? ''));
 
@@ -42,7 +49,7 @@ if (hardware && net && folder) {
 }
 console.log(`E25 mark ${JSON.stringify({
   physicalDefault: Boolean(way), routerHardwareAddress: Boolean(hardware), subnet: Boolean(net),
-  prefixesOnTheLink: direct.length, prefixesThroughADevice: through, kind: kind ? (/wi-?fi/i.test(kind) ? 'wifi' : 'ethernet') : 'not known',
+  prefixesOnTheLink: direct.length, prefixesThroughADevice: through.length, thatCountForThread: counts.length, takenByTheSystem: taken, kind: kind ? (/wi-?fi/i.test(kind) ? 'wifi' : 'ethernet') : 'not known',
   tunnelRoutes: tunnels.length, tunnelTakesAll: tunnels.some((r) => /^(default|0\/1|0.0.0.0\/1|128.0\/1)$/.test(r[0])),
   asTheLastRun: same,
 })}`);
