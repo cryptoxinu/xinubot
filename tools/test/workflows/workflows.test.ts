@@ -404,7 +404,7 @@ test('workflows.draft: the job that tells for all is green only for what was tri
     const isTried = CHANGED === 'true' && DRAFT === 'false';
     const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
     const SHARED = isTried ? 'mac phone' : ' ';
-    const DAEMON = isTried ? '1/2 2/2' : ' ';
+    const DAEMON = isTried ? '1/3 2/3 3/3' : '  ';
     const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
