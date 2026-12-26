@@ -55,7 +55,7 @@ test('released.long_values: a word is read whole, wherever the pages of its data
     );
 });
 
-test('released.long_values: a page that lies there alone and begins within an id of ours is no find, any other is', (t) => {
+test('released.long_values: a page that lies there alone and holds a piece of an id of ours is no find, any other is', (t) => {
   const repo = scratchRepo(t);
   const end = OURS.slice(OURS.indexOf('T0'));
   const theirs = THEIRS.slice(THEIRS.indexOf('C'));
@@ -76,6 +76,11 @@ test('released.long_values: a page that lies there alone and begins within an id
   assert.deepEqual(foundAt(0x3a, OURS, theirs), ['account-id']);
   assert.deepEqual(found(end), ['account-id'], 'nothing says that it is ours');
   assert.deepEqual(found(OURS, theirs), ['account-id']);
+  // What is left of an id when both its ends were written over.
+  const middle = end.slice(0, 9);
+  assert.deepEqual(found(OURS, middle), []);
+  assert.deepEqual(foundAt(0x41, OURS, middle.slice(1)), []);
+  assert.deepEqual(found(middle), ['account-id'], 'nothing says that it is ours');
 });
 
 test('released.long_values: what belongs to no whole value stays where it is, and nothing is lost', (t) => {
