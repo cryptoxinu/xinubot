@@ -23,7 +23,7 @@ import { ocr } from './kinds/ocr.ts';
 import { pages } from './kinds/pages.ts';
 import { toImages } from './kinds/to-images.ts';
 import { type RouteRow, SAME_BYTES } from './routes.ts';
-import { JobRows } from './rows.ts';
+import { type Given, JobRows } from './rows.ts';
 import type {
   Check,
   Input,
@@ -77,6 +77,7 @@ interface Running {
   isOut: boolean;
   line: string;
   hears: Set<(line: string) => void>;
+  /** It is over, and its folder is gone if it had begun. */
   over: PromiseWithResolvers<void>;
 }
 
@@ -207,7 +208,7 @@ export class FileJobs {
       state: 'done' | 'declined' | 'failed' | 'cancelled' | 'unknown';
       checks?: Check[];
       fault?: JobFault;
-      given?: Parameters<JobRows['end']>[2]['given'];
+      given?: Given;
     },
     may?: () => boolean,
   ): boolean {
@@ -221,7 +222,7 @@ export class FileJobs {
     const facts = { jobId: job.id, kind, route: 'library', state, failed: failed.join(', ') };
     this.#p.log().info('filejob.ended', facts);
     this.#open.delete(job.id);
-    job.over.resolve();
+    if (!job.hasBegun) job.over.resolve();
     return true;
   }
 
@@ -246,6 +247,7 @@ export class FileJobs {
     } finally {
       late.cancel();
       await dropFolder(this.#p.data, job.id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
+      job.over.resolve();
     }
   }
 

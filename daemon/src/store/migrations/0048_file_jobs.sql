@@ -8,8 +8,7 @@ CREATE TABLE file_jobs (
   space TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('pdf.pages', 'pdf.ocr', 'pdf.to_images', 'pdf.compare')),
   route TEXT NOT NULL CHECK (route IN ('library', 'owner')),
-  state TEXT NOT NULL CHECK (state IN
-    ('queued', 'running', 'review', 'stopping', 'done', 'declined', 'failed', 'cancelled', 'unknown')),
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'review', 'stopping', 'done', 'declined', 'failed', 'cancelled', 'unknown')),
   draft INTEGER NOT NULL CHECK (draft IN (0, 1)),
   labels TEXT NOT NULL CHECK (json_valid(labels)),
   -- The options, the inputs in their order with their digests, and where the result is to go.

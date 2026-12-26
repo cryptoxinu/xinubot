@@ -11,7 +11,7 @@ import { accessIn } from '../tools/files/place.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocsWorker } from './docs.ts';
 import { FileJobs, type JobParts } from './job.ts';
-import { fileJobTool } from './tool.ts';
+import { type ToolParts, fileJobTool } from './tool.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -24,7 +24,7 @@ export interface FileJobsOptions {
   folder: string;
   /** For tests: the version of macOS, how long a call holds, and another way to do a kind. */
   version?: string;
-  holdMs?: number;
+  holdMs?: NonNullable<ToolParts['holdMs']>;
   kinds?: JobParts['kinds'];
 }
 

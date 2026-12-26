@@ -55,7 +55,7 @@ export const stem = (name: string): string => {
   const own = name.slice(0, name.length - extname(name).length);
   return own === '' ? 'file' : own.slice(0, 120);
 };
-const nameOf = ({ inputs }: JobWork): string =>
+const nameOf = ({ inputs }: Pick<JobWork, 'inputs'>): string =>
   inputs.length === 1
     ? `${stem(inputs[0]?.name ?? '')} pages.pdf`
     : `${stem(inputs[0]?.name ?? '')} and more.pdf`;

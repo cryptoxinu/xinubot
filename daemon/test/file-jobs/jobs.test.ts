@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, test } from 'node:test';
+import { type TestContext, describe, it, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
 import { openPdf } from '../../src/documents/pdf/read.ts';
 import { withWords } from '../../src/documents/pdf/words.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
@@ -12,8 +13,10 @@ import { ocr } from '../../src/file-jobs/kinds/ocr.ts';
 import { pages } from '../../src/file-jobs/kinds/pages.ts';
 import { toImages } from '../../src/file-jobs/kinds/to-images.ts';
 import { ROUTES, SAME_BYTES } from '../../src/file-jobs/routes.ts';
+import { HOLD_MS } from '../../src/file-jobs/tool.ts';
 import type { JobWork, Made } from '../../src/file-jobs/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import type { Called } from '../../src/tools/types.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -359,13 +362,14 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
   ) as JobParts['kinds'];
   const x = await jobLab(t, { kinds: kinds ?? {} });
   x.desk.words = () => [line('found')];
-  const w = await x.p.atWork();
   const before = x.blobs();
   for (const row of ROUTES)
     for (const name of row.checks)
       for (const [way, spoil] of ways) {
         now.spoil = (m) => spoil(m, name);
         const [options, count] = asked[row.kind] ?? assert.fail(row.kind);
+        // Each in a run of its own, as a run ends that asks for the same thing over and over.
+        const w = await x.p.atWork();
         const c = await x.job(
           w,
           Array.from({ length: count }, () => file),
@@ -376,6 +380,7 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
           ['declined', [name]],
           `${row.kind}: ${name} ${way}`,
         );
+        await w.end();
       }
   nothingOut(x, before);
 });
@@ -506,11 +511,15 @@ test('save: the checked bytes go to a new place of the owner, judged at that mom
   const c = answerOf(await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)));
   const [file] = outputs(c);
   const to = join(x.owner, 'first page.pdf');
-  const saved = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to });
+  const save = async (): Promise<Called> => {
+    const asked = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to });
+    return asked.wait === undefined ? asked : x.answer(w, asked);
+  };
+  const saved = await save();
   assert.notEqual(saved.isError, true, words(saved));
   assert.equal(sha256(readFileSync(to)), file?.sha256);
-  const again = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to });
-  assert.equal(again.isError, true);
+  const again = await save();
+  assert.equal(again.isError, true, words(again));
   assert.equal(sha256(readFileSync(to)), file?.sha256);
   // A folder that the owner has opened for reading alone: nobody writes there without a yes.
   const other = join(x.owner, '..', 'nowhere.pdf');
@@ -521,7 +530,7 @@ test('save: the checked bytes go to a new place of the owner, judged at that mom
 
 describe('stop.fence', () => {
   it('nothing more is asked for and nothing is given out, and the job is cancelled once the worker has ended', async (t) => {
-    const x = await jobLab(t, { holdMs: 50 });
+    const x = await jobLab(t, { holdMs: { start: 50 } });
     x.desk.isStuck = true;
     const w = await x.p.atWork();
     const before = x.blobs();
@@ -539,7 +548,7 @@ describe('stop.fence', () => {
     nothingOut(x, before);
   });
   it('one that waits behind another ends at once, and the other goes on', async (t) => {
-    const x = await jobLab(t, { holdMs: 20 });
+    const x = await jobLab(t, { holdMs: { start: 20 } });
     x.desk.stepMs = 200;
     const w = await x.p.atWork();
     const file = await textPdf(['one', 'two']);
@@ -553,7 +562,7 @@ describe('stop.fence', () => {
     await until('the first is done', () => x.jobs.rows.read(String(a['jobId']))?.state === 'done');
   });
   it('the end of its run and the pause stop it as well', async (t) => {
-    const x = await jobLab(t, { holdMs: 20 });
+    const x = await jobLab(t, { holdMs: { start: 20 } });
     x.desk.isStuck = true;
     const w = await x.p.atWork();
     const file = await textPdf(['one', 'two']);
@@ -586,14 +595,36 @@ test('untrusted.library_only: a file of a stranger is read by the library, and w
 test('idle.zero: with no job nothing is asked, no timer waits and no process is there', async (t) => {
   const x = await jobLab(t);
   const w = await x.p.atWork();
+  const timers = watchTimers(t);
   await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST));
-  const [calls, jobs, timers] = [x.desk.calls.length, x.runner.jobs.length, timersNow()];
-  assert.equal(timers, 0);
+  assert.ok(timers.set > 0, 'a job has timers');
+  assert.equal(timers.open.size, 0);
+  const [calls, jobs, set] = [x.desk.calls.length, x.runner.jobs.length, timers.set];
   await x.p.clock.advance(60 * 60 * 1000);
   await new Promise((done) => setTimeout(done, 1500));
-  assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timersNow()], [calls, jobs, 0]);
+  assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timers.set], [calls, jobs, set]);
 });
-const timersNow = (): number => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+/** The timers of the clock that the module has, and which of them still wait. */
+function watchTimers(t: TestContext): { set: number; open: Set<object> } {
+  const all = { set: 0, open: new Set<object>() };
+  const own = systemClock.setTimer.bind(systemClock);
+  t.mock.method(systemClock, 'setTimer', (ms: number, fn: () => void) => {
+    all.set += 1;
+    const one = {};
+    all.open.add(one);
+    const timer = own(ms, () => {
+      all.open.delete(one);
+      fn();
+    });
+    return {
+      cancel: () => {
+        all.open.delete(one);
+        timer.cancel();
+      },
+    };
+  });
+  return all;
+}
 
 describe('job.says_why', () => {
   const start = async (x: JobLab, more: JsonObject) => {
@@ -635,14 +666,18 @@ test('job.no_polling: a call holds while the job runs, and one that is longer th
   const c = await x.job(w, [await scanPdf([1, 2, 3])], PAGES({ input: 1, pages: '1-3' }));
   assert.equal(answerOf(c)['state'], 'done', 'one call and its result');
   // A job that is longer than a call is told so, and the next call holds again.
-  const y = await jobLab(t, { holdMs: 700 });
+  const y = await jobLab(t, { holdMs: { start: 700 } });
   y.desk.stepMs = 500;
   const v = await y.p.atWork();
-  let now = answerOf(await y.job(v, [await scanPdf([1, 2])], PAGES({ input: 1, pages: '1-2' })));
-  let calls = 1;
-  for (; now['state'] !== 'done' && calls < 9; calls++)
-    now = answerOf(await y.call(v, 'file_job', { op: 'status', jobId: now['jobId'] ?? '' }));
-  assert.equal(now['state'], 'done');
-  assert.ok(calls >= 2 && calls <= 5, `${calls} calls`);
+  const first = answerOf(await y.job(v, [await scanPdf([1, 2])], PAGES({ input: 1, pages: '1-2' })));
+  assert.equal(first['state'], 'running');
+  const now = answerOf(await y.call(v, 'file_job', { op: 'status', jobId: first['jobId'] ?? '' }));
+  assert.equal(now['state'], 'done', 'the next call holds until it is over');
   assert.equal(y.shown().length, 1);
+});
+test('job.no_polling: a run is never ended for asking after a job, however long that takes', () => {
+  // The engine ends a run at its fourth call in a row that is the same as the one before (`repeated_call`).
+  const SAME = 3;
+  const longest = Math.max(...ROUTES.map((r) => r.maxSeconds)) * 1000;
+  assert.ok(HOLD_MS.start + SAME * HOLD_MS.status >= 2 * longest, 'the longest job, behind another one');
 });

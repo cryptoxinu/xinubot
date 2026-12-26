@@ -174,7 +174,7 @@ test('daemon.purge: what goes in one space stays in the other, and stays while a
 
   // The same while the module is off: the reference goes, and the words of the file with it.
   await d.stop();
-  const off = await started(t, () => fine, undefined, { root: d.root, without: ['documents'] });
+  const off = await started(t, () => fine, undefined, { root: d.root, without: ['documents', 'file-jobs'] });
   const left = (): number =>
     off.rows("SELECT id FROM doc_files UNION ALL SELECT id FROM chunks WHERE kind = 'document'").length;
   assert.ok(left() > 1);
@@ -220,7 +220,7 @@ test('daemon.purge: what an account brought goes with it, and what the owner sen
   assert.deepEqual(names(on), ['mail-2.csv', 'trip.pdf']);
 
   await on.stop();
-  const off = await started(t, () => fine, undefined, { root: on.root, without: ['documents'] });
+  const off = await started(t, () => fine, undefined, { root: on.root, without: ['documents', 'file-jobs'] });
   cameWith(off, account, 3);
   await forgets(off);
   assert.deepEqual(names(off), ['mail-2.csv', 'trip.pdf']);

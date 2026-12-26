@@ -213,6 +213,8 @@ function paint(dots: Buffer, wide: number, high: number, [l, t, r, b]: Rect, loo
     for (let x = Math.floor(l * wide); x < r * wide; x++)
       for (const k of [0, 1, 2]) dots[(y * wide + x) * 3 + k] = seed[k] ?? 0;
 }
+/** What a page calls its letters and pictures. The writer names them anew on each page, and nobody sees it. */
+const NAMES = /\/\S+(?=\s+(?:[\d.]+\s+Tf|Do)\b)/g;
 function lookOf(l: Library, pdf: PDFDocument, page: PDFPage): { look: string; over: Over[] } {
   const hash = createHash('sha256');
   const bytesOf = (ref: unknown): Buffer => {
@@ -224,7 +226,7 @@ function lookOf(l: Library, pdf: PDFDocument, page: PDFPage): { look: string; ov
     contents instanceof l.PDFArray ? contents.asArray() : [page.node.get(l.PDFName.of('Contents'))];
   // What draws nothing: the words behind a scan, and the marks that a writer puts around the steps of others.
   for (const text of steps.map((ref) => bytesOf(ref).toString('latin1').trim()))
-    if (!/^(?:q|Q)?$|^q\s+BT\s+3 Tr/.test(text)) hash.update(text);
+    if (!/^(?:q|Q)?$|^q\s+BT\s+3 Tr/.test(text)) hash.update(text.replaceAll(NAMES, '/x'));
   const pictures = (at: PDFDict | undefined): void => {
     const all = at?.lookup(l.PDFName.of('XObject'));
     if (!(all instanceof l.PDFDict)) return;

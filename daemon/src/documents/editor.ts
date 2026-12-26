@@ -295,7 +295,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       const at = this.#newPlace(to, kind, ctx);
       return this.#placed(ask, ctx, {
         ...{ kind: 'new', at, beforeTag: null, origin, isAltered, lines: [], ownFlag: false, pictures: [] },
-        ...{ labels: joined([context, ask.labels]), next: await this.#earlier(tag, ctx, notThere), tag, told: {} },
+        ...{
+          labels: joined([context, ask.labels]),
+          next: await this.#earlier(tag, ctx, notThere),
+          tag,
+          told: {},
+        },
       });
     }
     if (ask.op === 'make') {

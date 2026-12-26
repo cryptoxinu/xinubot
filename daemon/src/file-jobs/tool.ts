@@ -17,10 +17,14 @@ import { APPS, type HostState, NOT_YET, choose } from './routes.ts';
 import { JobRows } from './rows.ts';
 import { type JobRow, isOver } from './types.ts';
 
-/** How long a call holds its answer while the job runs (rule 33). */
-export const HOLD_MS = 50_000;
+/**
+ * How long a call holds its answer while the job runs (rule 33). `start` answers soon, so that the bot can say that it
+ * takes a while. `status` holds long: the engine ends a run at the fourth call in a row that is the same as the one before,
+ * so three of them have to last for the longest job and one before it.
+ */
+export const HOLD_MS = { start: 50_000, status: 600_000 };
 /** The files are copied before that, and the cards are made after it. */
-const CALL_MS = 100_000;
+const AROUND_MS = 50_000;
 /** The check and the writing at the place, as for every document. */
 const SAVE_MS = 330_000;
 
@@ -65,7 +69,7 @@ export interface ToolParts {
   store: () => Store;
   /** For tests: the version of macOS, and how long a call holds. */
   version?: string;
-  holdMs?: number;
+  holdMs?: Partial<typeof HOLD_MS>;
 }
 const DESCRIPTION =
   'Work on whole PDFs, checked by a second reader before you get it: `pdf.pages` takes pages of one or more files in order, `pdf.ocr` makes a scan searchable, `pdf.to_images` draws pages, `pdf.compare` tells what changed between two versions. The owner sees each new file by itself: no `card`. Still `running`: call `status`, which waits for you. `declined`: a check failed and there is no file; say which one. `save` writes a result to a place the owner named. Pages of a file for reading: `doc`.';
@@ -77,7 +81,7 @@ const no = (row: string): ToolResult => ({
 /** Jobs on files: pages of PDFs, words for scans, pictures and a comparison (L50a). */
 export function fileJobTool(p: ToolParts): Tool {
   const version = p.version ?? release();
-  const holdMs = p.holdMs ?? HOLD_MS;
+  const holdMs = { ...HOLD_MS, ...p.holdMs };
   const operation = (schema: JSONSchema, effect: Operation['effect'], timeoutMs: number): Operation => ({
     ...{ schema, effect, reach: 'own', labels: 'per_result', timeoutMs },
   });
@@ -117,13 +121,13 @@ export function fileJobTool(p: ToolParts): Tool {
     const id = await p
       .jobs()
       .start({ ...{ threadId, runId, bot, space, options, files, going }, row: chosen.row });
-    return held(id, ctx);
+    return held(id, ctx, holdMs.start);
   }
 
-  async function held(id: string, ctx: ToolContext): Promise<ToolResult> {
+  async function held(id: string, ctx: ToolContext, ms: number): Promise<ToolResult> {
     const signal = AbortSignal.any([ctx.signal, ctx.stopping]);
     const progress = (line: string): void => (signal.aborted ? undefined : ctx.progress(line));
-    const row = await p.jobs().hold(id, holdMs, { signal, progress });
+    const row = await p.jobs().hold(id, ms, { signal, progress });
     if (row === null) throw new XinuError('not_found', 'there is no such job any more');
     signal.throwIfAborted();
     return told(shown(row, ctx));
@@ -205,9 +209,12 @@ export function fileJobTool(p: ToolParts): Tool {
   return {
     ...{ name: 'file_job', description: DESCRIPTION, load: 'deferred', notYet: NOT_YET },
     operations: {
-      start: operation(START, 'internal_write', CALL_MS),
-      status: { ...operation(object({ jobId }, ['jobId']), 'read', CALL_MS), idempotent: true },
-      cancel: operation(object({ jobId }, ['jobId']), 'internal_write', CALL_MS),
+      start: operation(START, 'internal_write', HOLD_MS.start + AROUND_MS),
+      status: {
+        ...operation(object({ jobId }, ['jobId']), 'read', HOLD_MS.status + AROUND_MS),
+        idempotent: true,
+      },
+      cancel: operation(object({ jobId }, ['jobId']), 'internal_write', 2 * AROUND_MS),
       save: operation(
         SAVE,
         (args, ctx) => {
@@ -226,7 +233,7 @@ export function fileJobTool(p: ToolParts): Tool {
         case 'start':
           return start(args as JsonObject, ctx);
         case 'status':
-          return held(rowOf(id, ctx).id, ctx);
+          return held(rowOf(id, ctx).id, ctx, holdMs.status);
         case 'cancel': {
           if (rowOf(id, ctx).runId !== ctx.runId)
             throw new XinuError('policy_blocked', 'this job belongs to another run, which alone can stop it');

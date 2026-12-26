@@ -145,6 +145,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'backup'));
       return answer(other({ operation: 'turn_off', target: { path: '/backups' } }));
     },
+    // No tool of a bot starts or steers a program of a vendor, and a tool that did would be on no list.
+    async docs({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'docs'));
+      return answer(other({ operation: 'steer_app', target: { path: '/apps' } }));
+    },
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),
