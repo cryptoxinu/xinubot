@@ -102,8 +102,9 @@ function dataIn(root: string): Record<string, string> {
       .map(([path, digest]) => [join(name, path), digest]);
   return {
     ...rowsIn(root),
-    // The history comes back in one piece, and the files as its last commit has them.
-    ...Object.fromEntries(of('home', (path) => !path.startsWith('.git/'))),
+    // The history comes back in one piece, and the files as its last commit has them. `rules/` is in no commit: it shows
+    // the rows of the policy, and a daemon that finds nothing there writes it anew.
+    ...Object.fromEntries(of('home', (path) => !/^(?:\.git|rules)\//.test(path))),
     ...Object.fromEntries(
       Object.entries(HELD).flatMap(([name, { stays }]) =>
         of(name, (path) => stays?.test(basename(path)) !== true),

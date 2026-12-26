@@ -73,7 +73,7 @@ export function decide(f: Facts, isAnew = false): Answer {
       'Nothing was done. Where it stands: pnpm release state. The next step: pnpm release.',
     );
   if (now.tag !== undefined) return afterTag(f, now, answer);
-  return beforeTag(f, now, answer);
+  return beforeTag(now, answer);
 }
 
 /** A version that has its place in main or its tag, and can never be built as it was proved. */
@@ -115,7 +115,7 @@ function begins(f: Facts): Answer {
   };
 }
 
-function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
+function beforeTag(now: UnderWay, answer: Says): Answer {
   const proved = now.checks['prove'];
   const redProof = reds(now.checks, ['prove']);
   if (redProof.length > 0)

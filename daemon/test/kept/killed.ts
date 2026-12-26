@@ -57,7 +57,12 @@ function takesBack(database: string, rows: number): void {
     const its = db.prepare('SELECT count(*) AS n, count(DISTINCT seq) AS each FROM test_moved').get();
     if (its?.['n'] !== rows || its['each'] !== rows)
       throw new Error(`${rows} rows were to be moved: ${JSON.stringify(its)}`);
-    db.exec(`DROP TABLE test_moved; DELETE FROM meta WHERE key = 'migration:${OWN}'`);
+    // A migration is never forgotten, and this one never was.
+    const guard = String(
+      db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'meta_no_delete'").get()?.['sql'],
+    );
+    db.exec(`DROP TABLE test_moved; DROP TRIGGER meta_no_delete;
+      DELETE FROM meta WHERE key = 'migration:${OWN}'; ${guard}`);
     db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(newestSchema()));
   } finally {
     db.close();

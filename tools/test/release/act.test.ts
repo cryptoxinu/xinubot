@@ -7,7 +7,8 @@ import { type MadeFrom, MADE_FROM, digestOf, releasesIn } from '../../src/releas
 import { buildable } from '../../src/released/versions.ts';
 import { type Lab, releaseLab } from './stand-in.ts';
 
-const NOTE = 'for: owner\n\nYou can ask for a table of trips.\n';
+const noteOf = (what: string): string => `for: owner\n\nYou can ask for a table of ${what}.\n`;
+const NOTE = noteOf('trips');
 const DRAFT = /^Still a draft\. No Mac is offered 0\.1\.0 yet\.$/;
 
 const last = ({ remote }: Lab): string | undefined => remote.did.at(-1);
@@ -252,7 +253,7 @@ test('release.refuses: a red proof, a main that has moved, and a build that fail
   hears(failed, /Xinu Host failed: host_app/);
   hears(failed, /pnpm release anew/);
   // The number is used up. Whoever goes on takes the next one.
-  m.lands({ 'releases/next/more.md': NOTE });
+  m.lands({ 'releases/next/more.md': noteOf('rooms') });
   hears(await go(m.desk, { isAnew: true }), /^Release 0\.2\.0 begins\.$/);
   assert.equal(last(m), 'branch release/0.2.0');
 });
@@ -429,14 +430,14 @@ test('release.draft: going back offers the version before, and deletes nothing',
   const first = goBack(l.desk, '0.1.0');
   assert.equal(first.isRefused, true);
   hears(first, /is the first one/);
-  l.lands({ 'releases/next/more.md': NOTE });
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   assert.equal(goBack(l.desk, '0.1.0').isRefused, true);
   hears(goBack(l.desk, '0.2.0'), /0\.1\.0 is offered again/);
   assert.equal(last(l), 'offer mac-v0.1.0');
   assert.equal(l.remote.shown.length, 2);
   // The one that was taken back is not under way, and its number is not used again.
-  l.lands({ 'releases/next/third.md': NOTE });
+  l.lands({ 'releases/next/third.md': noteOf('plants') });
   hears(await go(l.desk), /^Release 0\.3\.0 begins\.$/);
 });
 
@@ -458,7 +459,7 @@ test('release.repair: of the version that is offered again, while a newer one is
   const l = releaseLab(t);
   l.lands({ 'releases/next/table.md': NOTE });
   await release(l, '0.1.0');
-  l.lands({ 'releases/next/more.md': NOTE.replace('trips', 'rooms') });
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   goBack(l.desk, '0.2.0');
   const fix = l.lands({ 'daemon/src/one.ts': '1 repaired' });
@@ -473,7 +474,7 @@ test('release.repair: of the version that is offered again, while a newer one is
   // It cannot be built either, so the next number goes on and nothing older comes back.
   l.remote.ends(buildOf(l.there, '0.1.1'), 'red', ['host_app']);
   hears(await go(l.desk), /Xinu Host failed: host_app/);
-  l.lands({ 'releases/next/third.md': NOTE.replace('trips', 'plants') });
+  l.lands({ 'releases/next/third.md': noteOf('plants') });
   hears(await go(l.desk, { isAnew: true }), /^Release 0\.3\.0 begins\.$/);
   assert.equal((await go(l.desk)).says[0], 'Still a draft. No Mac is offered 0.3.0 yet.');
 });
@@ -482,7 +483,7 @@ test('release.repair: while a newer version can never be built, and what it told
   const l = releaseLab(t);
   l.lands({ 'releases/next/table.md': NOTE });
   await release(l, '0.1.0');
-  l.lands({ 'releases/next/more.md': NOTE.replace('trips', 'rooms') });
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   l.remote.shown.shift();
   l.remote.latest = '0.1.0';
@@ -522,7 +523,7 @@ test('release.anew: a version that main has overtaken is kept, and no later proo
   const late = await go(l.desk);
   assert.equal(late.isRefused, true);
   hears(late, /^main changed in the moment/);
-  l.lands({ 'releases/next/more.md': NOTE.replace('trips', 'rooms') });
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
   hears(await go(l.desk, { isAnew: true }), /^Release 0\.2\.0 begins\.$/);
   assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir)], [['0.1.0'], []]);
   await release(l, '0.2.0');
