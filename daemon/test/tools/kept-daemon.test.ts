@@ -117,13 +117,13 @@ test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unl
     },
   );
   assert.equal(await d.host.need('core-tools'), 'ready');
-  await openFolder(d, folder, { copiedBy: 'iCloud' });
+  await openFolder(d, folder);
   assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'needs_owner');
   assert.deepEqual([text(), approvals(d).length], ['old\n', 1]);
 
   const inner = join(folder, 'mine');
   mkdirSync(inner);
-  await openFolder(d, inner, { copiedBy: 'iCloud', editsCopied: true });
+  await openFolder(d, inner, { editsCopied: true });
   const file = join(inner, 'plan.md');
   writeFileSync(file, 'old\n');
   assert.equal(await d.ask(await d.thread(), 'Bring my other plan up to date.'), 'succeeded');

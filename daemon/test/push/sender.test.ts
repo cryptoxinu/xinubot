@@ -264,6 +264,12 @@ test('push: what was forgotten leaves the lock screen of a phone that counts as 
 /** What each answer of a thread became, in the order they were given. */
 const became = (x: PushLab, thread: string): unknown[] =>
   x.g.rows('SELECT state FROM pushes WHERE thread_id = ? ORDER BY rowid', thread).map((r) => r['state']);
+/** One answer after the other: a thread has one run at a time. */
+function answers(x: PushLab, thread: string, words: string): string {
+  const run = x.run(thread);
+  x.ends(run, words);
+  return run;
+}
 /** Another device has read this thread through the answer of this run, and says so now. */
 async function readThrough(x: PushLab, by: ScriptedDevice, thread: string, run: string): Promise<void> {
   const [row] = x.g.rows(
@@ -279,9 +285,8 @@ test('PushRead: a late mark through an older answer leaves the notice of a newer
   await x.told(1);
   await there(x, mac);
   const thread = x.g.thread();
-  const [first, second] = [x.run(thread), x.run(thread)];
-  x.ends(first, 'The first.');
-  x.ends(second, 'The second.');
+  const first = answers(x, thread, 'The first.');
+  const second = answers(x, thread, 'The second.');
   await readThrough(x, mac, thread, first);
   assert.deepEqual(became(x, thread), ['ended', 'waiting']);
   await x.g.clock.advance(20_000);
@@ -297,10 +302,10 @@ test('PushRead: of two that went out the newer stays on the screen until it was 
   const cli = await x.add('cli');
   await x.told(1);
   const thread = x.g.thread();
-  const [first, second, wordless] = [x.run(thread), x.run(thread), x.run(x.g.thread())];
-  x.ends(first, 'The first.');
+  const wordless = x.run(x.g.thread());
+  const first = answers(x, thread, 'The first.');
   await x.told(2);
-  x.ends(second, 'The second.');
+  const second = answers(x, thread, 'The second.');
   await x.told(3);
   await readThrough(x, cli, thread, first);
   await x.g.clock.advance(1000);
@@ -325,13 +330,12 @@ test('PushRead: a newer answer that goes out in that second is not taken away wi
   const cli = await x.add('cli');
   await x.told(1);
   const thread = x.g.thread();
-  const [first, second] = [x.run(thread), x.run(thread)];
-  x.ends(first, 'The first.');
+  const first = answers(x, thread, 'The first.');
   await x.told(2);
   await readThrough(x, cli, thread, first);
   const { promise, resolve } = Promise.withResolvers<void>();
   x.apple.next.push({ later: promise });
-  x.ends(second, 'The second.');
+  answers(x, thread, 'The second.');
   await until(() => x.apple.alerts.length === 3);
   await x.g.clock.advance(1000);
   assert.equal(x.apple.quiet.length, 0, 'nobody knows yet which of the two is shown');
@@ -341,6 +345,20 @@ test('PushRead: a newer answer that goes out in that second is not taken away wi
   await x.calm();
   assert.equal(x.apple.quiet.length, 0);
   assert.deepEqual(became(x, thread), ['taken_back', 'sent']);
+});
+
+test('push: more than forty that end together are all taken away', async (t) => {
+  const x = await pushLab(t);
+  const cli = await x.add('cli');
+  const thread = x.g.thread();
+  const cards = Array.from({ length: 41 }, (_, i) => putCard(x.g, thread, question(`${String(i)}?`)));
+  await x.told(42);
+  x.forgets(cards);
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 2);
+  const ids = (await Promise.all(x.apple.quiet.map((p) => x.open(p)))).flatMap((said) => said.ids ?? []);
+  assert.deepEqual(ids.sort(), [...cards].sort());
+  assert.ok(!ids.includes(cli.id));
 });
 
 test('push: a thread that is private to another device is not told here', async (t) => {

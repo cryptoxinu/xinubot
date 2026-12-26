@@ -24,6 +24,8 @@ const WORTH_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 30 * WORTH_MS;
 /** What is taken back is gathered for so long, as Apple allows few pushes without a sound. */
 const GATHER_MS = 1000;
+/** So many ids fit into one of them. */
+const IDS_AT_ONCE = 40;
 /** Without a push key, or when nothing can be written: when it is tried again. */
 const NO_KEY_MS = 60_000;
 /** A stream that is dead still counts for so long. An answer waits until that is known. */
@@ -75,6 +77,8 @@ export class Sender implements PushSender, NotifyPort {
   /** Why there is no key to go out with, and what Apple minds in the key or the build of the app. */
   #noKey: string | null = null;
   #minds: string | null = null;
+  /** The `trouble` that the screens were told of. */
+  #told: string | null = null;
 
   constructor(o: { host: () => Host; gate: Gate; apns: Apns }) {
     this.#h = o.host;
@@ -128,8 +132,10 @@ export class Sender implements PushSender, NotifyPort {
 
   async #look(): Promise<void> {
     // Without a phone that wants notices nothing is missing.
-    if (this.#h().store.readTx((r) => this.#phones(r)).length === 0) this.#noKey = null;
-    else if (!(await this.#hasKey()) && this.#open)
+    if (this.#h().store.readTx((r) => this.#phones(r)).length === 0) {
+      this.#noKey = null;
+      this.#tell();
+    } else if (!(await this.#hasKey()) && this.#open)
       this.#lookTimer = this.#h().clock.setTimer(NO_KEY_MS, () => this.look());
   }
 
@@ -140,7 +146,17 @@ export class Sender implements PushSender, NotifyPort {
     } catch (e) {
       this.#noKey = e instanceof XinuError ? e.message : 'the push key cannot be read';
     }
+    this.#tell();
     return this.#noKey === null;
+  }
+
+  /** A page that is open reads the health again when what is in the way of a notice comes, changes or goes. */
+  #tell(): void {
+    const { trouble } = this;
+    if (!this.#open || trouble === this.#told) return;
+    this.#told = trouble;
+    const how = trouble === null ? { state: 'ok' } : { state: 'degraded', detail: trouble };
+    this.#note((t) => t.append({ type: 'health.changed', payload: { component: 'push.key', ...how } }));
   }
 
   /** Lets go of Apple and waits for what was on its way. */
@@ -363,8 +379,8 @@ export class Sender implements PushSender, NotifyPort {
       );
       for (const id of notices) if (going.has(id)) this.#takeBack(deviceId, id, true);
       const now = [...notices].filter((id) => !going.has(id));
-      if (now.length > 0)
-        void this.#track(this.#quietly(deviceId, now)).catch((e: unknown) =>
+      for (let i = 0; i < now.length; i += IDS_AT_ONCE)
+        void this.#track(this.#quietly(deviceId, now.slice(i, i + IDS_AT_ONCE))).catch((e: unknown) =>
           this.#h().log.error('push.take_back', e),
         );
     }
@@ -376,7 +392,7 @@ export class Sender implements PushSender, NotifyPort {
     if (to === null) return;
     const id = randomUUID();
     const badge = this.#h().store.inbox(deviceId).badge;
-    const body: PushBody = { kind: 'withdraw', title: '', body: '', url: '', badge, ids: ids.slice(0, 40) };
+    const body: PushBody = { kind: 'withdraw', title: '', body: '', url: '', badge, ids };
     const payload = { aps: { 'content-available': 1 }, x: seal(to, id, body) } as unknown as JsonObject;
     const expiresAt = this.#h().clock.now() + WORTH_MS;
     await this.#apns.send({ ...to, id, type: 'background', expiresAt, payload });
@@ -553,6 +569,7 @@ export class Sender implements PushSender, NotifyPort {
         answer.about === 'key'
           ? 'Apple does not accept the push key'
           : 'Apple takes no notices for this build of the app';
+    this.#tell();
     // Nothing of the words, and not the address, which names the phone at Apple.
     log.info('push.sent', { id, deviceId: to.deviceId, was: answer.was });
     if (answer.was === 'gone') this.#forget(to, answer.since);

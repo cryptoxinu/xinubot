@@ -22,6 +22,8 @@ class DemoCase: XCTestCase {
       "XINU_DEMO": scenario, "XINU_TROUBLE": trouble, "XINU_FACTS": "1", "XINU_PACE": "\(pace)",
       // Faces that move all the time would keep the tests waiting for a quiet screen.
       "XINU_STILL": "1",
+      // The demo decides this itself. `TEST_RUNNER_XINU_DARK=1 xcodebuild …` makes every picture a dark one.
+      "XINU_DARK": ProcessInfo.processInfo.environment["XINU_DARK"] ?? "0",
     ].merging(more) { $1 }
     app.launch()
   }
