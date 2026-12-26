@@ -1,4 +1,4 @@
-import type { JsonObject, ReminderAnswer } from '@xinu/proto';
+import type { ReminderAnswer } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -238,7 +238,7 @@ const lastAct = (t: Tx, { bot, slug }: { bot: string; slug: string }): string =>
 export const putTime = (t: Tx, now: DayParts, o: { part: DayPart; time: string }, deviceId: string): void =>
   void t.putState({
     ...{ key: DAYPARTS, deviceId },
-    value: { ...now, times: { ...now.times, [o.part]: o.time } } as unknown as JsonObject,
+    value: { ...now, times: { ...now.times, [o.part]: o.time } },
   });
 const keepBefore = (t: Tx, cardId: string, kept: object, now: number): void =>
   void t

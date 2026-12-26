@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { NoticeCard } from '@xinu/proto';
 import type { KnownLine } from '../../src/memory/known-lines.ts';
+import { partsOf } from '../../src/reminders/dayparts.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -42,12 +43,15 @@ test('reminders.said: made, moved, put off and done in the owner’s own words, 
 
   await x.waited(21 * MINUTE);
   await until('it comes', () => open(x) === 1);
-  assert.equal(await x.ask(thread, 'in 10 minutes'), 'succeeded');
+  // It comes in the talk that all reminders share, and is answered there.
+  const [card] = x.rows("SELECT thread_id FROM cards WHERE kind = 'reminder'");
+  const there = String(card?.['thread_id']);
+  assert.equal(await x.ask(there, 'in 10 minutes'), 'succeeded');
   assert.match(last(x).text, /^“Water the plants” comes again on /);
   assert.equal(open(x), 0, 'the card has its answer');
   await x.waited(11 * MINUTE);
   await until('it comes again', () => open(x) === 1);
-  assert.equal(await x.ask(thread, 'done'), 'succeeded');
+  assert.equal(await x.ask(there, 'done'), 'succeeded');
   assert.equal(last(x).text, '“Water the plants” is done.');
   assert.deepEqual([await app.upcoming(), open(x)], [[], 0]);
   assert.equal(x.script.seen.length, 0, 'no model was asked');
@@ -110,10 +114,8 @@ test('reminders.dayparts: "morning means 7 for me" holds from then on, and Undo 
   assert.match(JSON.stringify(local), /07:00/);
   const card = notices(x).find((n) => n.code === 'daypart_changed') ?? assert.fail();
   await x.phone.answer(card.id, { action: 'undo' });
-  const [row] = x.rows(
-    "SELECT json_extract(value, '$.times.morning') AS at FROM owner_state WHERE key = 'dayparts'",
-  );
-  assert.equal(row?.['at'], '08:00');
+  const [row] = x.host.store.ownerState({ key: 'dayparts' });
+  assert.equal(partsOf(row?.value).times.morning, '08:00');
 
   const lines = async () =>
     ((await x.phone.call('GET', '/memory/search?space=work'))['lines'] ?? []) as unknown as KnownLine[];

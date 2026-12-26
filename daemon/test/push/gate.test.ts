@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Gate } from '../../src/gateway/push/gate.ts';
 import type { AttentionItem } from '../../src/gateway/push/types.ts';
@@ -65,4 +66,13 @@ test('attention: one gate of a later part decides over every card, those of a to
   await x.told(1);
   assert.deepEqual(asked, ['question time_sensitive']);
   assert.throws(() => x.g.host.port('attention').install(() => ({ as: 'card' })), { code: 'conflict' });
+});
+
+test('attention.single_path: nothing outside the folder of the sender sends a push itself', () => {
+  const others = globSync('daemon/src/**/*.ts')
+    .filter((f) => !f.startsWith('daemon/src/gateway/push/'))
+    .filter((f) =>
+      /\bPushSender\b|push\/sender\.ts|\b(?:port|optional)\('push'\)/.test(readFileSync(f, 'utf8')),
+    );
+  assert.deepEqual(others, []);
 });
