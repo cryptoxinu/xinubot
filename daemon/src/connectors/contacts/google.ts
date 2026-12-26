@@ -61,7 +61,9 @@ export class GoogleContacts implements ContactsBackend {
     const claims = c.claims();
     const ownersAlone = claims !== null && claims['hd'] === undefined;
     return {
-      cards: people.items.map((x) => cardOf({ ...x, emailAddresses: listIn(x, 'emailAddresses').filter(isOwn) })),
+      cards: people.items.map((x) =>
+        cardOf({ ...x, emailAddresses: listIn(x, 'emailAddresses').filter(isOwn) }),
+      ),
       all: groups.all && people.all,
       // The others are Google's own, and it puts people in them by itself.
       groups: groups.items

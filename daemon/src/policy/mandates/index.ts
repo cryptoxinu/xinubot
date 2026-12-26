@@ -17,6 +17,7 @@ import type { Action, ActionStates, LimitName } from '../../engine/types.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import { noteWrongClock } from '../../engine/wrong-clock.ts';
 import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
 import type { Disowned } from '../../gateway/ports.ts';
 import type { Row, Store, Tx } from '../../store/index.ts';
 import { findAccount, omit } from '../case.ts';
@@ -26,6 +27,7 @@ import { commit } from './commit.ts';
 import { perDayOf, usedToday } from './counts.ts';
 import { type Draft, closeDraft, draftsWhere, openDraft, settleCard } from './drafts.ts';
 import { finite } from './draw.ts';
+import { dropTold, readAllGroups, readGroupsOf } from './groups.ts';
 import { type FromNowOn, fromNowOn } from './from-now-on.ts';
 import type { MandateParts } from './parts.ts';
 import { type Proposer, propose } from './propose.ts';
@@ -59,6 +61,8 @@ const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privat
 
 /** What the rest of the daemon asks of the mandates (L42, port `mandates`). */
 export interface Mandates {
+  /** Before a sheet about groups of contacts is drawn, so that it says who is in them now (R-630). It never throws. */
+  readGroups(draft: Pick<MandateDraft, 'add'>): Promise<void>;
   stage(t: Tx, draft: MandateDraft, from: { labels: Labels }): MandateOffer;
   propose(t: Tx, draft: MandateDraft, from: Proposer): { pendingId: string; cardId: string };
   /** The one way a mandate comes or grows. */
@@ -118,16 +122,28 @@ const nameOf = (m: Mandate): string =>
 export class StoredMandates implements Mandates, OfMandates {
   readonly #p: MandateParts;
   readonly #store: () => Store;
+  readonly #log: Logger;
   readonly #states: () => ActionStates;
   readonly #onStop: OnStop[] = [];
   readonly #onSigned: OnSigned[] = [];
 
-  constructor(o: MandateParts & { store: () => Store; states: () => ActionStates }) {
+  constructor(o: MandateParts & { store: () => Store; states: () => ActionStates; log: Logger }) {
     this.#p = o;
     this.#store = o.store;
+    this.#log = o.log;
     this.#states = o.states;
   }
 
+  readGroups({ add = [] }: Pick<MandateDraft, 'add'>): Promise<void> {
+    return readGroupsOf(this.#reading(), add);
+  }
+  /** Reads the groups of every term in force, so that the owner hears of somebody new before the first act. */
+  async readAllGroups(): Promise<void> {
+    await readAllGroups(this.#reading());
+  }
+  #reading(): { store: Store; clock: MandateParts['clock']; log: Logger } {
+    return { store: this.#store(), clock: this.#p.clock, log: this.#log };
+  }
   stage(t: Tx, draft: MandateDraft, from: StagedFrom): MandateOffer {
     return stage(this.#p, t, draft, from);
   }
@@ -275,6 +291,7 @@ export class StoredMandates implements Mandates, OfMandates {
   upkeep(t: Tx): void {
     const now = this.#p.clock.now();
     noteWrongClock(t, now);
+    dropTold(t);
     if (isSetBack(t, now)) return;
     const at = countingTime(t, now);
     for (const id of openIds(t, "state = 'in_force' AND not_after <= ?", [at])) this.#rest(t, id);

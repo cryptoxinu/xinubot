@@ -149,7 +149,9 @@ export class DavContacts implements ContactsBackend {
 function mayWrite(x: Said): boolean {
   const set = x.props.get('current-user-privilege-set');
   if (set === undefined) return true;
-  return childrenIn(set, 'privilege').some((p) => ['write', 'write-content', 'all'].some((n) => childIn(p, n)));
+  return childrenIn(set, 'privilege').some((p) =>
+    ['write', 'write-content', 'all'].some((n) => childIn(p, n)),
+  );
 }
 
 /** One card of a book: somebody, or a list of others. */
@@ -160,12 +162,19 @@ interface Entry {
   words: string[];
   list?: { name: string; members: string[] };
 }
-const plainUid = (s: string): string => s.trim().replace(/^urn:uuid:/i, '').toLowerCase();
+const plainUid = (s: string): string =>
+  s
+    .trim()
+    .replace(/^urn:uuid:/i, '')
+    .toLowerCase();
 
 function entriesIn(text: string, path: string): Entry[] {
   const all = componentsIn(text).filter((c) => c.name === 'VCARD');
   const said = (c: Component, name: string): string => textIn(lineOf(c, name)?.value ?? '').trim();
-  const cards = cardsOf(all.filter((c) => !isList(c)), path);
+  const cards = cardsOf(
+    all.filter((c) => !isList(c)),
+    path,
+  );
   return all.flatMap((c): Entry[] => {
     const uid = plainUid(said(c, 'UID'));
     if (isList(c)) {

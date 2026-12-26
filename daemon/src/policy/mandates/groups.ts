@@ -7,8 +7,10 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
+import { recipientsOf, sendTargetOf } from '../case.ts';
 import { visible } from '../odd-characters.ts';
 import { type GroupNow, type NoGroup, contactGroups } from '../registries.ts';
+import type { ProposedAction } from '../types.ts';
 
 // What a permission about a group of contacts reaches (R-630). The sheet that is signed names the group, and the group grows
 // and shrinks afterwards. So beside each such term stands whom the owner has been told of, and it reaches nobody else.
@@ -93,11 +95,13 @@ export function noteDrawn(t: Tx, offer: MandateOffer, now: number): void {
   for (const { grant, digest: signed, replaces } of offer.terms) {
     const { grantId, subject } = grant;
     if (signed !== undefined || !isOfGroup(subject)) continue;
-    const g = nowOf(t, subject);
+    const [g, before] = [nowOf(t, subject), toldOf(t, grantId)];
     if (typeof g !== 'string') {
-      const known = [...g.reached.keys()].map((a) => digest(grantId, a));
+      // The same sheet drawn again: a device may still show the one of before, so whoever came since is told of.
+      if (before !== null && isSame(g, subject, before)) continue;
+      const known = before === null ? [...g.reached.keys()].map((a) => digest(grantId, a)) : [];
       putTold(t, grantId, subject.account, { group: g.id, book: g.book, known }, now);
-    } else if (replaces !== undefined && toldOf(t, grantId) === null) {
+    } else if (replaces !== undefined && before === null) {
       const old = toldOf(t, replaces);
       // The digests are of the other term, so its people are told of anew; the group stays the one that it was.
       if (old !== null)
@@ -220,10 +224,22 @@ async function look(o: Parts, accounts: Iterable<string>): Promise<void> {
   };
   await Promise.all([...new Set(accounts)].map(one));
 }
-/** Before an action with this account is judged, and again before it goes out: only where a term about a group stands. */
-export async function readGroups(o: Parts, account: string | null | undefined): Promise<void> {
-  if (account === null || account === undefined) return;
-  if (o.store.readTx((r) => standing(r, account)).length > 0) await look(o, [account]);
+/** Before an act is judged, and again before it goes out: only where it tells somebody and a term about a group stands. */
+export async function readGroups(
+  o: Parts,
+  act: Pick<ProposedAction, 'target' | 'recipients'>,
+): Promise<void> {
+  let accounts: Set<string>;
+  try {
+    accounts = new Set(recipientsOf(sendTargetOf(act.target), act.recipients ?? []).map((p) => p.account));
+  } catch {
+    return; // a target that names nobody rightly is refused where it is judged
+  }
+  if (accounts.size === 0 || contactGroups() === undefined) return;
+  await look(
+    o,
+    o.store.readTx((r) => [...accounts].filter((a) => standing(r, a).length > 0)),
+  );
 }
 /** For a sheet about groups: the count on it is one of now. */
 export const readGroupsOf = (o: Parts, terms: readonly Pick<TermDraft, 'subject'>[]): Promise<void> =>

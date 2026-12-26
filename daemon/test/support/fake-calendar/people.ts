@@ -2,7 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
 import { json } from '../fake-mail/box.ts';
 import { no as noGraph } from '../fake-mail/graph.ts';
-import type { Book, Card } from './book.ts';
+import type { Book, Card, CardGroup } from './book.ts';
 import { type Question, no as noGoogle } from './google.ts';
 
 // The address books of Google (People API, version 1) and Microsoft (Graph 1.0) as their public references describe them.
@@ -12,6 +12,16 @@ const PEOPLE = 'https://www.googleapis.com/auth/contacts';
 export function answerPeople(book: Book, q: Question): Answer {
   if (!q.scopes.some((s) => s === PEOPLE || s === `${PEOPLE}.readonly`))
     return noGoogle(403, 'insufficientPermissions');
+  if (q.method === 'GET' && q.path === '/contactGroups') {
+    if (!['name', 'groupType'].every((f) => q.query.get('groupFields')?.split(',').includes(f)))
+      return noGoogle(400, 'badRequest');
+    return json({
+      contactGroups: book.cardGroups.map((g) => ({
+        ...{ resourceName: g.id, name: g.name },
+        groupType: g.system === true ? 'SYSTEM_CONTACT_GROUP' : 'USER_CONTACT_GROUP',
+      })),
+    });
+  }
   if (q.method !== 'GET' || q.path !== '/people/me/connections') return noGoogle(404, 'notFound');
   const fields = (q.query.get('personFields') ?? '').split(',');
   if (!fields.includes('names')) return noGoogle(400, 'badRequest');
@@ -34,7 +44,17 @@ const googleCard = (x: Card, n: number, has: (f: string, v: JsonObject) => JsonO
   resourceName: `people/c${n + 1}`,
   ...has('names', { names: [{ displayName: x.name }] }),
   ...has('organizations', x.firm === undefined ? {} : { organizations: [{ name: x.firm }] }),
-  ...has('emailAddresses', { emailAddresses: (x.mails ?? []).map((value) => ({ value })) }),
+  ...has('emailAddresses', {
+    emailAddresses: [
+      ...(x.mails ?? []).map((value) => ({ value, metadata: { source: { type: 'CONTACT' } } })),
+      ...(x.inProfile ?? []).map((value) => ({ value, metadata: { source: { type: 'PROFILE' } } })),
+    ],
+  }),
+  ...has('memberships', {
+    memberships: (x.groups ?? []).map((id) => ({
+      contactGroupMembership: { contactGroupId: id.split('/')[1] ?? '', contactGroupResourceName: id },
+    })),
+  }),
   ...has('phoneNumbers', {
     phoneNumbers: (x.phones ?? []).map((value) => ({
       value,
@@ -49,8 +69,17 @@ export function answerContacts(book: Book, q: Question): Answer | null {
   if (!/^\/contact/.test(path)) return null;
   if (!q.scopes.some((s) => /contacts\.read(?:write)?$/i.test(s))) return noGraph(403, 'ErrorAccessDenied');
   if (q.method !== 'GET') return noGraph(405, 'ErrorInvalidRequest');
-  const folders = [...new Set(book.people.flatMap((x) => x.folder ?? []))];
-  if (path === '/contactFolders') return json({ value: folders.map((id) => ({ id })) });
+  const named: CardGroup[] = book.cardGroups;
+  const unnamed = book.people.flatMap((x) => x.folder ?? []).filter((id) => !named.some((g) => g.id === id));
+  const places = [...named, ...[...new Set(unnamed)].map((id): CardGroup => ({ id, name: id }))];
+  const folders = places.map((g) => g.id);
+  const below = /^\/contactFolders\/([^/]+)\/childFolders$/.exec(path)?.[1];
+  if (path === '/contactFolders' || below !== undefined)
+    return json({
+      value: places
+        .filter((g) => g.within === below)
+        .map((g) => ({ id: g.id, displayName: g.name, parentFolderId: g.within ?? 'the first one' })),
+    });
   const folder = /^\/contactFolders\/([^/]+)\/contacts$/.exec(path)?.[1];
   if (path !== '/contacts' && !folders.includes(folder ?? '')) return noGraph(404, 'ErrorItemNotFound');
   const fields = (q.query.get('$select') ?? '').split(',');
@@ -74,6 +103,7 @@ const graphCard = (x: Card, n: number, fields: string[]): JsonObject =>
     Object.entries({
       ...{ id: `AAcontact${n}=`, displayName: x.name, companyName: x.firm ?? null },
       emailAddresses: (x.mails ?? []).map((address) => ({ name: x.name, address })),
+      categories: x.groups ?? [],
       ...{ mobilePhone: x.phones?.[0] ?? null, businessPhones: x.phones?.slice(1) ?? [], homePhones: [] },
     } as JsonObject).filter(([k]) => fields.includes(k)),
   );
