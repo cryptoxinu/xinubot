@@ -24,7 +24,7 @@ type Case = {
   /** Vision reads the pictures. Its careful reader waits for a part that a virtual Mac does not have. */
   isReading?: true;
   /** What has to be true beside every check of the job. */
-  holds: (this: void, answer: JsonObject, bytes: (blob: string) => Promise<Buffer>) => Promise<void> | void;
+  holds: (answer: JsonObject, bytes: (blob: string) => Promise<Buffer>) => Promise<void> | void;
 };
 type Out = { blob: string; pages?: number }[];
 const outputs = (answer: JsonObject): Out => (answer['outputs'] ?? []) as unknown as Out;
@@ -131,7 +131,7 @@ for (const [name, { files, options, words, isReading, holds }] of Object.entries
       const answer = answerOf(c);
       assert.equal(answer['state'], 'done', `round ${i + 1}: ${JSON.stringify(answer).slice(0, 600)}`);
       assert.deepEqual(failedIn(c), []);
-      await holds(answer, x.bytes);
+      await holds(answer, (blob) => x.bytes(blob));
       costs.push({ cpu: cost.cpu, wall: (performance.now() - began) / 1000 });
     }
     const [cpu, wall] = [costs.map((c) => c.cpu), costs.map((c) => c.wall)];

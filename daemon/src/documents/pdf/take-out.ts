@@ -30,8 +30,23 @@ const OF_SIGNATURE = ['V', 'RV', 'AP', 'AS', 'I', 'RI', 'IX'];
 function fieldsIn(l: Library, pdf: PDFDocument): PDFField[] {
   const fields = pdf.getForm().getFields();
   const known = new Set(fields.flatMap(({ acroField: f }) => [f.dict, ...f.getWidgets().map((w) => w.dict)]));
-  const loose = (d: PDFDict, ref: PDFRef): PDFField[] => {
-    switch (String(at(l, d, 'FT'))) {
+  /** What a place belongs to: itself where it has a name, and otherwise the field above it. */
+  const fieldOf = (d: PDFDict, ref: PDFRef): [PDFDict, PDFRef] => {
+    const [above, to] = [at(l, d, 'Parent'), d.get(l.PDFName.of('Parent'))];
+    const isBelow = !d.has(l.PDFName.of('T')) && above instanceof l.PDFDict && to instanceof l.PDFRef;
+    return isBelow ? [above, to] : [d, ref];
+  };
+  const kindOf = (d: PDFDict): string => {
+    let field: PDFObject | undefined = d;
+    for (let n = 0; field instanceof l.PDFDict && n < 32; n++, field = at(l, field, 'Parent'))
+      if (at(l, field, 'FT') !== undefined) return String(at(l, field, 'FT'));
+    return '';
+  };
+  const loose = (place: PDFDict, to: PDFRef): PDFField[] => {
+    const [d, ref] = fieldOf(place, to);
+    if (known.has(d)) return [];
+    known.add(d);
+    switch (kindOf(d)) {
       case '/Tx':
         return [l.PDFTextField.of(l.PDFAcroText.fromDict(d, ref), ref, pdf)];
       case '/Sig':

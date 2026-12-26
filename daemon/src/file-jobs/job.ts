@@ -376,7 +376,7 @@ export class FileJobs {
         );
         const told = done.answer['notes'];
         const notes = Array.isArray(told) ? told.filter((n): n is string => typeof n === 'string') : [];
-        return { bytes: made, notes, problem, answer: answer as JsonObject };
+        return { bytes: made, notes, problem, answer };
       },
       texts: async (input) => {
         this.#says(job, 'Reading the file');

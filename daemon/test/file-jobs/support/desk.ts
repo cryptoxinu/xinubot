@@ -70,7 +70,7 @@ export class Desk {
       if (!params(p)) throw new XinuError('invalid_argument', `${m} got a wrong argument`);
       const answer = await this.#noted(m, p);
       if (!result(answer)) throw new XinuError('tool_failed', `${m} gave another form`);
-      return answer as never;
+      return answer;
     },
   };
   of(method: string): { at: number; params: Json }[] {

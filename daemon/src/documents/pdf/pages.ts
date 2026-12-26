@@ -140,7 +140,7 @@ function alone(l: Library, pdf: PDFDocument, ref: PDFObject, d: PDFDict): void {
   const whole = nameOf(l, d);
   d.delete(PARENT);
   if (!(above instanceof l.PDFDict) || String(d.lookup(l.PDFName.of('Subtype'))) !== '/Widget') return;
-  const field = pdf.context.obj({}) as PDFDict;
+  const field = pdf.context.obj({});
   for (let n = 0; above instanceof l.PDFDict && n < 32; n++, above = above.lookup(PARENT))
     for (const name of FROM_FIELD.map((x) => l.PDFName.of(x))) {
       const value = above.get(name);
