@@ -96,7 +96,9 @@ export class GitHubRemote implements Remote {
       const query = new URLSearchParams({ event, branch, per_page: '100' });
       if (commit !== undefined) query.set('head_sha', commit);
       // A workflow that was never on the first branch of the repository is not known there.
-      const answer = this.#find<{ workflow_runs: RunSeen[] }>(`actions/workflows/${workflow}/runs?${query}`);
+      const answer = this.#find<{ workflow_runs: RunSeen[] }>(
+        `actions/workflows/${workflow}/runs?${query.toString()}`,
+      );
       return (answer?.workflow_runs ?? []).filter((r) => r.event === event);
     });
     const isMeant = (r: RunSeen): boolean =>
