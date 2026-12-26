@@ -647,16 +647,20 @@ both('source.owed: another watch can pay the whole backlog under its original na
   assert.match(toldOf(x)[0] ?? '', /“The on-mail” started nothing for 1001 mails/);
 });
 
-both('source.owed: a switch notice waits for the first conversation', async ({ x, id }) => {
+both('source.owed: a delayed switch notice describes the past after reactivation', async ({ x, id }) => {
   const a = x.account(id);
   x.tx((tx) => endSwitches(tx, a, 'person'));
   assert.deepEqual(toldOf(x, 'mail_switched_off'), []);
+  x.may(id, 'starts_work');
   const threadId = x.thread();
   x.tx((tx) => {
     const thread = threadRecord(tx.prepare('SELECT * FROM threads WHERE id = ?').get([threadId]) ?? {});
     tx.append({ type: 'thread.created', threadId, payload: { thread } });
   });
-  assert.equal(toldOf(x, 'mail_switched_off').length, 1);
+  assert.deepEqual(toldOf(x, 'mail_switched_off'), [
+    'We switched off automations triggered by new mail because a mail account may have changed hands.',
+  ]);
+  assert.ok(x.read((r) => isOn(r, id, 'starts_work')));
 });
 
 both('source.confirm: cancellation reaches the address lookup', async ({ x, id, w }) => {

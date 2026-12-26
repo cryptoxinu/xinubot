@@ -75,12 +75,15 @@ export function endSwitches(t: Tx, { id, label, space }: Account, other: 'person
         },
   );
   if (card !== null) return;
-  // No conversation anywhere. Retain only the generic wording, even if this account changes space.
+  // No conversation yet. By delivery the account may have moved spaces or been switched back on.
+  const actions = were.map((of) => (of === 'sends' ? 'mail sending' : 'automations triggered by new mail'));
+  const change = other === 'person' ? 'may have changed hands' : 'changed its address';
+  const past = `We switched off ${actions.join(' and ')} because a mail account ${change}.`;
   t.prepare(
     `INSERT INTO cursors (account_id, stream, position, created_at)
      SELECT id, ?, json_array(?), created_at FROM accounts WHERE id = ?
      ON CONFLICT (account_id, stream) DO UPDATE SET position = json_insert(position, '$[#]', ?)`,
-  ).run([OFF, text('A mail account'), id, text('A mail account')]);
+  ).run([OFF, past, id, past]);
 }
 const OFF = 'mail.switched_off';
 
@@ -90,7 +93,11 @@ export function resumeSwitches(t: Tx): void {
   const rows = t.prepare('SELECT account_id, position FROM cursors WHERE stream = ?').all([OFF]);
   for (const row of rows) {
     const texts = JSON.parse(String(row['position'])) as string[];
-    for (const text of texts) putNotice(t, { code: 'mail_switched_off', text, threadId });
+    for (const saved of texts) {
+      // Older versions queued the same present-tense wording as an immediate notice.
+      const text = saved.startsWith('A mail account ') ? `An earlier notice said “${saved}”` : saved;
+      putNotice(t, { code: 'mail_switched_off', text, threadId });
+    }
     t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([
       String(row['account_id']),
       OFF,

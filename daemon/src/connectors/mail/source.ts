@@ -408,7 +408,7 @@ async function whereNow(
       return;
     }
     const previous = candidates.get(named) ?? null;
-    if (m.body.cut || !named.mark?.body) ambiguous.add(named);
+    if (!canCompareBody(m) || !named.mark?.body) ambiguous.add(named);
     else if (bodyOf(m) === named.mark.body) {
       if (previous !== null && previous.id !== m.id) ambiguous.add(named);
       candidates.set(named, m);
@@ -424,6 +424,8 @@ async function whereNow(
     }
     complete = lost.size === 0 || b.moved === undefined || (await b.moved(under, [...lost.keys()], found));
   } catch (e) {
+    // Without a confirmed mail, let the scheduler retry the firing instead of treating it as gone.
+    if (here.size === 0) throw e;
     if (c.signal?.aborted === true || (!over.aborted && reasonIn(e) !== 'server_unreachable')) throw e;
   }
   const unsure: (Named & { why: Why })[] = [...left.values()].map((n) => ({ ...n, why: 'unread' as const }));
@@ -443,6 +445,10 @@ interface Named {
   id: string;
   mark: { name: string; date: number; body: string | null } | null;
 }
+// Covering text says nothing about the bytes of an attachment, even one with the same name and size.
+function canCompareBody(m: Whole): boolean {
+  return !m.body.cut && m.attachments.length === 0;
+}
 function bodyOf(m: Whole): string {
   return short(JSON.stringify([m.body.text, m.body.html]));
 }
@@ -452,7 +458,7 @@ function bodyOf(m: Whole): string {
  */
 function keyOf(account: string, activation: string, m: Whole): string {
   const mark = markOf(m);
-  const body = m.alike === undefined || m.body.cut ? '' : `.${bodyOf(m)}`;
+  const body = m.alike === undefined || !canCompareBody(m) ? '' : `.${bodyOf(m)}`;
   return `${prefixOf(account, activation)}${mark === null ? '' : `~${mark}.${m.date}${body}:`}${m.id}`;
 }
 const prefixOf = (account: string, activation: string): string => `mail:${account}:${activation}:`;

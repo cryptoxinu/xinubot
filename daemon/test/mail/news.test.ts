@@ -10,6 +10,7 @@ import {
   namesOf,
   short,
 } from '../../src/connectors/mail/news.ts';
+import { refused } from '../support/connections-start.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import { type Cloud, cloudTest } from '../support/mail-cloud.ts';
 import { MailWatch, toldOf } from '../support/mail-watch.ts';
@@ -343,6 +344,19 @@ cloudTest('news.search: one that does not end keeps no other mail waiting, and i
   assert.deepEqual([imap.open, toldOf(x).length], [0, 1]);
 });
 
+cloudTest('news.confirm: an initial outage leaves the firing for retry', async ({ x, box, imap }, id) => {
+  x.thread();
+  const w = new MailWatch(x, id);
+  await w.look();
+  box.put({ at: x.clock.now() });
+  await w.look();
+  const key = w.got[0]?.key ?? assert.fail('no firing');
+  imap.instead.push({ when: /^UID FETCH/, say: '* BYE unavailable\r\n' });
+  await assert.rejects(w.confirm(), refused('server_unreachable'));
+  assert.deepEqual(toldOf(x), []);
+  assert.deepEqual((await w.confirm()).keys, [key]);
+});
+
 cloudTest('news.confirm: a slow original leaves completed answers in order', async ({ x, box, imap }, id) => {
   x.thread();
   const w = new MailWatch(x, id);
@@ -410,3 +424,21 @@ cloudTest(
     assert.equal(toldOf(x).length, 1);
   },
 );
+
+cloudTest('news.confirm: matching text cannot identify a moved attachment', async ({ x, box }, id) => {
+  x.thread();
+  const w = new MailWatch(x, id);
+  await w.look();
+  const report = { at: x.clock.now(), headers: NO_ID, text: 'See attached.' };
+  const files = (data: string) => [{ name: 'report.txt', type: 'text/plain', data: Buffer.from(data) }];
+  const original = box.put({ ...report, files: files('PASS') });
+  await w.look();
+  const key = w.got[0]?.key ?? assert.fail('no firing');
+  assert.deepEqual((await w.confirm()).keys, [key]);
+  box.remove(original.id);
+  box.put({ ...report, files: files('FAIL'), folder: 'archive' });
+  const answer = await w.confirm();
+  assert.deepEqual(answer.keys, []);
+  assert.equal(answer.as?.[key], undefined);
+  assert.match(toldOf(x)[0] ?? '', /could not be confirmed as the same mail/);
+});

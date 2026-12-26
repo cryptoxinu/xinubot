@@ -254,16 +254,15 @@ struct DraftTyping: Equatable {
   private mutating func meet(_ next: Fields) {
     if let sent = submitted, revision > sent.rev {
       submitted = nil
-      if revision == sent.rev + 1 {
-        for (field, typed) in [
-          (\Fields.to, sent.to), (\Fields.copies, sent.copies), (\Fields.hidden, sent.hidden),
-        ] {
-          guard typed != card[keyPath: field],
-            Self.readers(typed) == Self.list(next[keyPath: field])
-          else { continue }
-          if now[keyPath: field] == typed { now[keyPath: field] = next[keyPath: field] }
-          card[keyPath: field] = next[keyPath: field]
-        }
+      // Reopening can skip revisions. Only follow recipients that still match the submitted list.
+      for (field, typed) in [
+        (\Fields.to, sent.to), (\Fields.copies, sent.copies), (\Fields.hidden, sent.hidden),
+      ] {
+        guard typed != card[keyPath: field],
+          Self.readers(typed) == Self.list(next[keyPath: field])
+        else { continue }
+        if now[keyPath: field] == typed { now[keyPath: field] = next[keyPath: field] }
+        card[keyPath: field] = next[keyPath: field]
       }
     }
 

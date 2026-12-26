@@ -135,7 +135,8 @@ import XinuProtocol
     #expect(!typing.isBehind)
   }
 
-  @Test func savedReadersFollowTheCardUnlessEditedAgain() throws {
+  @Test(arguments: [4, 5])
+  func savedReadersFollowTheCardUnlessEditedAgain(revision: Int) throws {
     let original = draft(rev: 3)
     var typing = DraftTyping(original)
     typing.now.to = "Sam@Bücher.example"
@@ -143,7 +144,8 @@ import XinuProtocol
     typing.now.hidden = "Kim@Firm.example"
     typing.submitting(rev: original.rev)
     let kept = try #require(typing.kept)
-    var saved = draft(rev: 4)
+    var saved = draft(rev: revision)
+    if revision == 5 { saved.text = "Updated elsewhere." }
     var mail = Samples.mail
     mail.to = ["sam@xn--bcher-kva.example"]
     mail.cc = ["ann@firm.example"]
