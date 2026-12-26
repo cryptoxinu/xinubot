@@ -24,6 +24,7 @@ export function progressOf(task: Pick<TaskJson, 'steps'>, now: Reached): Progres
   const at = nOf(now.at);
   return {
     over: new Set(now.steps.flatMap((s) => nOf(s.id) ?? [])),
+    closed: new Set(now.steps.flatMap((s) => (s.state === 'closed' ? (nOf(s.id) ?? []) : []))),
     ...(at === undefined ? {} : { at }),
   };
 }

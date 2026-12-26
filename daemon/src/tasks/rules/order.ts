@@ -6,6 +6,8 @@ import { hasPlace, isAt, isConnected, placesOf } from './places.ts';
 /** How far the steps of a run are. A step is over when it is done, or closed with a reason. */
 export interface Progress {
   over: ReadonlySet<number>;
+  /** Those of them whose place could not be read: it may be tried again at any time. */
+  closed?: ReadonlySet<number>;
   /** The step at work: a second page of it is still the same step. */
   at?: number;
 }
@@ -39,10 +41,10 @@ export function stepsOf(task: Ordered, p: Proposed): TaskStep[] {
   });
 }
 /** The step that has to be over before this call: the first one in front of it that is still open. Null: it may go on. */
-export function stepInFront(task: Ordered, { over, at }: Progress, p: Proposed): TaskStep | null {
+export function stepInFront(task: Ordered, { over, closed, at }: Progress, p: Proposed): TaskStep | null {
   if (!isInOrder(task)) return null;
   const mine = stepsOf(task, p);
-  if (mine.some((s) => s.n === at)) return null;
+  if (mine.some((s) => s.n === at || closed?.has(s.n) === true)) return null;
   const next = mine.find((s) => !over.has(s.n));
   if (next === undefined) return null;
   return task.steps.find((s) => s.n < next.n && !over.has(s.n) && isSeen(task, s)) ?? null;

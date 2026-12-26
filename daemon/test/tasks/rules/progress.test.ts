@@ -88,11 +88,23 @@ test('progress: a place that could not be read closes its step with the reason, 
   // These say nothing of the place: the call was wrong, or the owner has to be asked in a call of its own.
   for (const code of ['invalid_argument', 'needs_approval', 'conflict', 'use_search'] as const)
     assert.equal(states(TASK, after(TASK, [look(KESTREL), failed(code)])), 'open, open, open', code);
+  // The same place comes again in step 3, and step 2 is still open: this is step 1 once more.
+  const timedOut = after(TASK, [look(KESTREL), failed('timeout')]);
+  assert.equal(says(TASK, timedOut, look(KESTREL)), 'ok');
   const late = after(TASK, [look(KESTREL), failed('timeout')], [look(KESTREL), DONE]);
   assert.equal(states(TASK, late), 'done, open, open');
   // What was read stays read when a second page of it fails.
   const second = after(TASK, [look(KESTREL), DONE], [look(`${KESTREL}/2`), failed('timeout')]);
   assert.equal(states(TASK, second), 'done, open, open');
+});
+
+test('progress: words on the order itself are no act of ordering, so they hold up nothing', () => {
+  for (const words of ['Do it in exactly this order', 'In the following order', 'In this exact order']) {
+    const task = taskOf(step(1, words), step(2, 'Look at Kestrel', 'kestrel'));
+    assert.equal(says(task, NONE, look(KESTREL)), 'ok', words);
+  }
+  const buys = taskOf(step(1, 'Order the tickets'), step(2, 'Look at Kestrel', 'kestrel'));
+  assert.equal(says(buys, NONE, look(KESTREL)), 'too_early 1');
 });
 
 test('progress: a look begins an act and does not end it, and one that failed leaves it open', () => {

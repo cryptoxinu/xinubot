@@ -21,7 +21,8 @@ import { factsOf, fakeTool } from '../support/tool-start.ts';
 // Whatever ends the run of a task, code has the last word on it: what is missing and how each rule stands.
 
 const CHEAP = 'Never above 900 euros.';
-const TEACHES = `Whenever I ask for a trip, check fares at example.org and then at example.com. ${CHEAP} Leave out anything with 2 stops.`;
+const NO_BASIC = 'Leave out the Basic cabin.';
+const TEACHES = `Whenever I ask for a trip, check fares at example.org and then at example.com. ${CHEAP} ${NO_BASIC}`;
 const TRIP: JsonObject = proposal({
   ...{ title: 'Trip', when: 'Whenever I ask for a trip' },
   sources: ['example.org', 'example.com'].map((x) => ({ label: x, name: x, site: x })),
@@ -32,8 +33,8 @@ const TRIP: JsonObject = proposal({
   rules: [
     { words: CHEAP, check: JSON.stringify({ kind: 'limit', field: 'price', op: 'max', value: '900 euros' }) },
     {
-      words: 'Leave out anything with 2 stops.',
-      check: JSON.stringify({ kind: 'leave_out', field: 'stops', op: 'eq', value: '2' }),
+      words: NO_BASIC,
+      check: JSON.stringify({ kind: 'leave_out', field: 'cabin', op: 'eq', value: 'Basic' }),
     },
   ],
 });
@@ -41,11 +42,11 @@ const [ORG, COM] = ['https://example.org/fares', 'https://example.com/fares'];
 const teaches: Decides = (words) => (words.startsWith('Whenever') ? { as: 'task' } : null);
 const fetches = (...urls: string[]): Turn => calls('web_fetch', { op: 'fetch', urls });
 const TABLE = [
-  '| Where | Price | Stops |',
+  '| Where | Price | Cabin |',
   '|---|---|---|',
-  '| example.org | 950 EUR | 0 stops |',
-  '| example.com | 400 EUR | 2 stops |',
-  '| example.com | 600 EUR | 1 stop |',
+  '| example.org | 950 EUR | Economy |',
+  '| example.com | 400 EUR | Basic |',
+  '| example.com | 600 EUR | Economy |',
 ].join('\n');
 
 interface Plan {
@@ -142,10 +143,11 @@ test('close: what one leg has checked is in the row, and the end in a later leg 
   // The table comes with a call in the first leg, and the last answer has none.
   const run = await trip(
     { events: [{ text: TABLE }, ...(fetches(ORG).events ?? [])] },
-    ...[fetches(COM), fetches(ORG), fetches(COM)],
+    fetches(COM),
     says('That is all.'),
   );
-  assert.ok(Number(d.rows('SELECT leg FROM runs WHERE id = ?', run)[0]?.['leg']) >= 2);
+  const [now] = d.rows('SELECT state, leg FROM runs WHERE id = ?', run);
+  assert.deepEqual([now?.['state'], Number(now?.['leg']) >= 2], ['succeeded', true], JSON.stringify(now));
   assert.match(lines(run), /Not kept: "Never above 900 euros", by .*950 EUR/);
   assert.deepEqual(
     row(run).plan.rules?.map((r) => r.state),

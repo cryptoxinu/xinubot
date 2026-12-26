@@ -174,9 +174,12 @@ export const NO = BAN;
 /** Whether some words refuse anything. */
 export const saysNo = (words: string): boolean => new RegExp(BAN, 'iu').test(words);
 
+/** "Do it in exactly this order" orders nothing. */
+const SEQUENCE =
+  /(?<!\p{L})in (?:(?:exactly|precisely|strictly|this|that|the|exact|same|right|given|following) ){0,4}order(?!\p{L})/giu;
 /** The acts that some words name, in the order of the list. */
 export const actsNamed = (words: string): Act[] => {
-  const said = words.replace(FEES, ' ');
+  const said = words.replace(FEES, ' ').replace(SEQUENCE, ' ');
   return ACTS.filter(([form]) => new RegExp(form.source + TO_OWNER, 'iu').test(said)).map(([, act]) => act);
 };
 export const inOrder = (acts: readonly Act[]): Act[] =>
