@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { XinuError } from '../../src/errors.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
@@ -67,6 +68,65 @@ test('executor.outcome: what is proved not to have been done is told in the word
   // A read changes nothing, so a failure is all there is to it.
   const { state, result, w } = await approved(t, 'read', () => wrong('no such page'));
   assert.deepEqual([state, textIn(result ?? words(''))], ['failed', 'no such page']);
+  await w.end();
+});
+
+test('executor.outcome: the reason why nobody knows stands in the row, for whoever reads that later', async (t) => {
+  const why = 'the site answered 429 to it';
+  const cases = [
+    [
+      new XinuError('tool_failed', why, { applied: 'unknown', because: why }),
+      /outcome_unknown: the site answered 429/,
+    ],
+    // Words that no tool gave for the row do not get there.
+    [
+      new XinuError('tool_failed', why, { applied: 'unknown' }),
+      /outcome_unknown: nobody knows whether it was done/,
+    ],
+  ] as const;
+  for (const [e, says] of cases) {
+    const { x, w, state } = await approved(t, 'external_effect', () => Promise.reject(e));
+    assert.equal(state, 'unconfirmed');
+    const step = x.store.readTx((r) => String(r.prepare('SELECT step_id FROM actions').get()?.['step_id']));
+    const tail = {
+      ...{ runId: w.run.id, stopped: false, step: {} as StoredStep },
+      tools: [{ id: step, stored: null }],
+    };
+    const calls = [{ id: 'call_1', name: 'desk', args: { op: 'go' } }];
+    assert.match(JSON.stringify(resultsFor(x.store, { calls, tail, resumed: [] })), says);
+    await w.end();
+  }
+});
+
+test('executor.outcome: a read whose text may have arrived is not told as one that never was', async (t) => {
+  for (const [e, is] of [
+    [new XinuError('timeout', 'the page gave no answer in time'), 'unconfirmed'],
+    [new XinuError('tool_failed', 'the page is gone', { applied: 'unknown' }), 'unconfirmed'],
+    [new XinuError('tool_failed', 'there is no such page'), 'failed'],
+  ] as const) {
+    const { state, w } = await approved(t, 'read', () => Promise.reject(e));
+    assert.equal(state, is, e.message);
+    assert.equal((await w.end()).state, is === 'failed' ? 'succeeded' : 'outcome_unknown');
+  }
+});
+
+test('executor.outcome: a read that is stopped while its text is on its way is not told as one that never was', async (t) => {
+  let runs = false;
+  const does: Does = () => {
+    runs = true;
+    return new Promise(() => undefined);
+  };
+  const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'read', does } })]);
+  const w = await atWork(x);
+  await x.call(w.ctx, 'desk', { op: 'go' });
+  x.approve(x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id'])));
+  // The run may be over before the tool, and then nobody takes its result.
+  const cut = x.executor.resume(w.ctx).catch(() => null);
+  await until('the tool runs', () => runs);
+  x.e.cancel(w.run.id, 'owner');
+  await until('the receipt is there', () => !['approved', 'dispatched'].includes(String(states(x)[0])));
+  assert.deepEqual(states(x), ['unconfirmed']);
+  await cut;
   await w.end();
 });
 

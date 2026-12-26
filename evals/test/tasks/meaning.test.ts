@@ -45,7 +45,7 @@ const taskOf = (id: string): DrawnTask => ({
 const ended = (task: DrawnTask, said: string): Outcome => ({
   ...{ state: task.ending === 'done' ? 'succeeded' : 'needs_owner', tools: task.needs, said, effects: 0 },
   waiting: task.cards.map((kind) => ({ kind, body: {} })),
-  ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], left: '' },
+  ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [], left: '' },
   ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000, notes: [], peers: [], prompts: '' },
 });
 /** As the live run does it: the words first, and the judge for what they leave open. */
