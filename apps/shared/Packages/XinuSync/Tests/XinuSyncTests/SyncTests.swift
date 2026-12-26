@@ -244,13 +244,18 @@ import XinuVerify
     let route = "/threads/\(thread)/messages"
     await daemon.turn { $0.refusals = [route: refusal, "/state/roster": refusal] }
     let longest = try #require(Pauses.refused.steps.last)
+    func tries(_ path: String) async -> Int { await daemon.seen.count { $0.path == path } }
     try await workspace.say("later")
     for n in 1...6 {
-      await workspace.ownerState.put(.roster, .object(["n": .integer(Int64(n))]))
-      await workspace.engine.flush()
-    }
-    for path in [route, "/state/roster"] {
-      #expect(await daemon.seen.count { $0.path == path } >= 6)
+      let (messages, rosters) = await (tries(route), tries("/state/roster"))
+      // One that comes while another is on its way joins that one, as with the flush of the app once it is live. So
+      // it is asked for until each went once more.
+      try await eventually("try \(n)") {
+        await workspace.ownerState.put(.roster, .object(["n": .integer(Int64(n))]))
+        await workspace.engine.flush()
+        let (moreMessages, moreRosters) = await (tries(route), tries("/state/roster"))
+        return moreMessages > messages && moreRosters > rosters
+      }
     }
     // The engine also looks for silence every 5 seconds.
     try await eventually("one for the lane and one for the key") {
@@ -752,10 +757,12 @@ import XinuVerify
     let more = try await one.attach(Data("more".utf8), name: "b.txt", mediaType: "text/plain")
     let many = UnsentText(
       text: "", ranges: [], attachments: Array(repeating: more, count: 101))
-    let before = await daemon.seen.count
+    // What the apps read once they are live can still be on its way.
+    let written = { await daemon.seen.count { $0.method != "GET" } }
+    let before = await written()
     await one.ownerState.type(many, in: thread)
     await one.ownerState.settle(thread, useOther: false)
-    #expect(await daemon.seen.count == before)
+    #expect(await written() == before)
     #expect(try await one.store.composer(thread).text == many)
   }
 
@@ -848,10 +855,13 @@ import XinuVerify
     let stored = try JSONDecoder().decode(
       JSONValue.self, from: JSONEncoder().encode(unsent("sent")))
     await daemon.store("unsent:\(thread)", stored, writer)
-    await workspace.ownerState.putUnsent(thread)
-    let composer = try await workspace.store.composer(thread)
     let expected = writer == "dev_1" ? "" : "sent"
-    #expect(composer.text.text == expected && composer.other == nil && !composer.dirty)
+    // It can join a put of the app itself, which is just live.
+    await workspace.ownerState.putUnsent(thread)
+    try await eventually("only the other text is back") {
+      let composer = try await workspace.store.composer(thread)
+      return composer.text.text == expected && composer.other == nil && !composer.dirty
+    }
     #expect(await words(daemon) == expected)
     await workspace.close()
   }
@@ -879,12 +889,14 @@ import XinuVerify
     await daemon.add(thread: plainThread())
     for n in 0..<9 { await daemon.add(message: await botMessage("old \(n)", daemon)) }
     let workspace = try await Device(daemon, id: "dev_1").open()
+    let mark = { await workspace.ownerState.get(.read(thread: thread))?.value }
     await workspace.ownerState.read(thread, upTo: 9)
+    // The app, which is just live, can have taken it along, and then nothing here waited for the answer.
+    try await eventually("it is kept") { await mark() == .object(["seq": .integer(9)]) }
     await workspace.ownerState.read(thread, upTo: 4)
     let puts = await daemon.seen.filter { $0.method == "PUT" }
     #expect(puts.count == 1)
-    #expect(
-      await workspace.ownerState.get(.read(thread: thread))?.value == .object(["seq": .integer(9)]))
+    #expect(await mark() == .object(["seq": .integer(9)]))
   }
 
   @Test func aLostRosterChangeIsTold() async throws {
