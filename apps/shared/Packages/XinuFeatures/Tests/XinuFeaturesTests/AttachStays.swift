@@ -382,6 +382,8 @@ import XinuSync
     func keep(state: JSONObject, of view: ViewId) async {}
     func revisions(of view: ViewId) -> AsyncStream<Int?> { AsyncStream { $0.finish() } }
     func updateStatus() async throws -> UpdateStatus { throw CancellationError() }
+    func features() async throws -> [FeatureState] { throw CancellationError() }
+    func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
     func tasks(of bot: Slug) async throws -> TaskList { throw CancellationError() }
     func task(_ name: Slug, of bot: Slug) async throws -> TaskNote { throw CancellationError() }
     func browse(_ url: URL) async -> Bool { false }
