@@ -172,6 +172,7 @@ export function readCsv(file: PlainText, isTabs: boolean, today: string, stated?
     ...{ kind: isTabs ? 'tsv' : 'csv', dates: '1900', calc: 'auto', signed: false, today },
     entries: [{ name: CSV_SHEET, hidden: false, part: null }],
     ...{ tables: [], keeps: new Set(), doubts, notes: file.notes },
+    fields: { mark, skip: said?.[0].length ?? 0 },
     sheet: (name) =>
       Promise.resolve(
         name.toLowerCase() === CSV_SHEET.toLowerCase()

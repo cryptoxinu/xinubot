@@ -36,6 +36,8 @@
       let diff: String
       public let words: [String]
       var spaces: Set<Slug> = []
+      /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
+      var version: Int?
       public init(id: String, diff: String, words: [String] = []) {
         (self.id, self.diff, self.words) = (id, diff, words)
       }
@@ -46,6 +48,12 @@
       "unattended_day": Limit(2_000_000, spent: 400_000),
     ]
     public var waiting: [Waiting] = []
+    /// The folders that bots may use, and what they may do without asking.
+    public var folders: [Rules.Folder] = []
+    public var grants: [Rules.Grant] = []
+    var shares: [FakeShare] = []
+    /// Which service copies a folder, by its path.
+    public var copiedBy: [String: String] = [:]
     public var policyVersion = 3
     /// The spaces in which a model may answer.
     public var answers: Set<Slug> = ["personal", "work"]
@@ -63,6 +71,8 @@
     public var keysWait = false
     /// Devices that the owner has still to answer for, and that no other than this one could ask about.
     public var inQuestion: [DeviceId] = []
+    /// What each device has at work.
+    public var work: [DeviceId: [DeviceWork]] = [:]
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.
@@ -167,6 +177,8 @@
         return try json(AuditPage(entries: found, more: false))
       case ["devices"]:
         return try json(["devices": devices.keys.sorted().map(record)])
+      case _ where words.first == "devices" && words.last == "work":
+        return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
       case ["policy"]:
         return try plain(rules)
       case ["usage"]: return try plain(usage)
@@ -192,11 +204,16 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
+        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         _ = try owner(fields, [.resume], device)
+        if restored?.seen == false {
+          throw refusal(.conflict, ["reason": .string("restore_unread")])
+        }
         guard settings.isPaused else { break }
         settings.isPaused = false
+        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("limits", "raise"):
         guard case .limit(let body) = try owner(fields, [.limit], device) else { break }
@@ -214,22 +231,36 @@
           guard !settings.silentVendor else { throw refusal(.providerError) }
         }
         settings.secrets[name] = value
+      case ("grants", "revoke"):
+        guard let grant = settings.grants.first(where: { $0.id == words[1] }) else {
+          throw refusal(.notFound)
+        }
+        revoke(grant: grant.id)
+        append(
+          .grantChanged(
+            GrantChanged(grantId: grant.id, state: .revoked, uses: 0, notAfter: end(of: grant))),
+          in: nil)
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
         settings.prices.append(entry)
         if case .string(let model)? = entry["model"] { settings.unpriced.removeAll { $0 == model } }
       case ("policy", "pending"): return try stage(fields)
       case ("policy", "decline"):
-        if rulesBeside?.drop(words[2]) == true || dropAccess(words[2]) { break }
+        if rulesBeside?.drop(words[2]) == true || dropAccess(words[2]) || dropShare(words[2]) {
+          break
+        }
         guard settings.waiting.contains(where: { $0.id == words[2] }) else {
           throw refusal(.notFound)
         }
         settings.waiting.removeAll { $0.id == words[2] }
       case ("policy", "confirm"):
         guard fields["authority"] != nil else { return nil }
-        guard case .policy(let body) = try owner(fields, [.policy, .folder], device) else {
-          throw refusal(.unsupported)
+        let signed = try owner(fields, [.policy, .folder], device)
+        if case .folder(let folder) = signed {
+          try sign(folder)
+          break
         }
+        guard case .policy(let body) = signed else { throw refusal(.unsupported) }
         if try rulesBeside?.sign(body) == true || signAccess(body, by: device) {
           if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
           break
@@ -237,7 +268,7 @@
         guard let change = settings.waiting.first(where: { $0.id == body.pendingId }),
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
-        guard body.policyVersion == settings.policyVersion else { throw refusal(.conflict) }
+        try check(body, over: change.version)
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
@@ -245,6 +276,7 @@
           $0.note("policy")
         }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
+      case ("folders", "close"): close(folder: words[1])
       case ("threads", "model"):
         let isStronger = fields["choice"] == .string("writing")
         return try plain([
@@ -257,11 +289,19 @@
 
     // MARK: The rules
 
+    /// As in the daemon: neither what was put down nor what was signed may be of other rules than those of today.
+    func check(_ signed: OwnerPolicy, over version: Int?) throws {
+      let today = settings.policyVersion
+      guard signed.policyVersion == today, version ?? today == today else {
+        throw refusal(.conflict)
+      }
+    }
+
     private func stage(_ fields: JSONObject) throws -> Data {
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
         throw refusal(.invalidArgument)
       }
-      if let answer = try stageAccess(items) { return answer }
+      if let answer = try stageAccess(items) ?? stageShare(items) { return answer }
       let id = id("prp")
       var lines: [String] = []
       var words: [String] = []
@@ -281,6 +321,7 @@
       }
       var change = FakeSettings.Waiting(id: id, diff: lines.joined(separator: "\n"), words: words)
       change.spaces = spaces
+      change.version = settings.policyVersion
       settings.waiting.append(change)
       return try json(
         PolicyPendingAnswer(
@@ -321,24 +362,36 @@
           "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waiting + asked + accessPending,
+          "pending": waitingChanges + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
-        if let folders = others?.folders { all["folders"] = try loose(folders) }
+        all["folders"] =
+          try loose(settings.folders)
+          + loose(others?.folders ?? []).map {
+            $0.merging(["path": "/Shared", "access": "read"]) { given, _ in given }
+          }
+        all["grants"] = try zip(settings.grants, loose(settings.grants)).map { grant, shown in
+          shown.merging(["state": "in_force", "uses": 0, "notAfter": end(of: grant)]) { $1 }
+        }
         return all
       }
+    }
+
+    /// One that nobody can read here has an end all the same.
+    private func end(of grant: Rules.Grant) -> Millis {
+      grant.body?.notAfter ?? now().addingTimeInterval(90 * 86_400).millis
     }
 
     func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 
-    private var waiting: [[String: Any]] {
+    private var waitingChanges: [[String: Any]] {
       settings.waiting.map {
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false, "policyVersion": settings.policyVersion,
-          "words": $0.words,
+          "createdAt": now().millis, "fromDisk": false,
+          "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
         ]
       }
     }

@@ -130,6 +130,20 @@ test('grants.thread', async (t) => {
       await confirm();
       assert.equal(p.grantRow(body.grantId).state, 'in_force');
       await assert.rejects(confirm(), { code: 'not_found' });
+
+      // Signed anew for the same thing, it takes the place of the one before.
+      await p.route('POST /policy/pending', { body: { items: [{ ...item, coversTainted: true }] } });
+      const wider = { ...waitingGrant(p), deviceId: p.phone.deviceId, issuedAt: p.clock.now() };
+      const nonce = `nonce-of-the-change-${wider.grantId}`;
+      const changed = p.phone.authority('grant', { ...wider, nonce, coversTainted: true });
+      await p.route('POST /policy/confirm', { body: { grants: [changed] } });
+      assert.deepEqual(
+        [body.grantId, wider.grantId].map((id) => [p.grantRow(id).state, p.grantRow(id).reason]),
+        [
+          ['revoked', 'replaced'],
+          ['in_force', null],
+        ],
+      );
     }
     const inAnyThread = await p.judge(w.ctx, send(reply(p.mail, 'th-9'), 'Yes'));
     assert.equal(inAnyThread.answer, 'allow');
@@ -442,6 +456,7 @@ test('grants.private: one for a task of a talk that is private to another device
     id: string;
     words?: string;
     body?: JsonObject;
+    place?: string;
   }
   const shown = async (by = p.phone): Promise<Record<string, Shown>> => {
     const { grants } = await p.route<{ grants: Shown[] }>('GET /policy', {}, p.context(by));
@@ -449,6 +464,9 @@ test('grants.private: one for a task of a talk that is private to another device
   };
   const [here, there] = [await shown(), await shown(mac)];
   assert.ok(here[own]?.body && here[standing]?.body && there[standing]?.body);
+  // The list on the phone says the owner's name for the account, never its id.
+  const { label } = p.tx((tx) => tx.prepare('SELECT label FROM accounts WHERE id = ?').get([p.mail])) ?? {};
+  assert.ok(typeof label === 'string' && here[standing].place === label && here[own].place === label);
   const { words = '', ...rest } = there[own] ?? { id: own };
   assert.match(words, /^A permission for one task/);
   assert.deepEqual(Object.keys(rest).sort(), ['counts', 'id', 'notAfter', 'state', 'uses']);

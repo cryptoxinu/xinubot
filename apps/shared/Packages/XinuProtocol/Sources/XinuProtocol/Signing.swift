@@ -1062,6 +1062,54 @@ public struct OwnerHouseNoHeat: Codable, Sendable, Equatable {
   }
 }
 
+/// A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.
+public struct OwnerLinkRelay: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var url: String?
+  public var billDay: Int?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, url: String? = nil, billDay: Int? = nil) {
+    self.v = 1
+    self.kind = "link_relay"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.url = url
+    self.billDay = billDay
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, url, billDay
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "url", "billDay"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "link_relay", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.url = try values.decodeIfPresent(String.self, forKey: .url)
+    try decoder.require(self.url == nil || (self.url!.utf16.count <= 256), "url")
+    self.billDay = try values.decodeIfPresent(Int.self, forKey: .billDay)
+    try decoder.require(self.billDay == nil || ((1...31).contains(self.billDay!)), "billDay")
+  }
+}
+
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1412,6 +1460,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case device(OwnerDevice)
   case houseRemove(OwnerHouseRemove)
   case houseNoHeat(OwnerHouseNoHeat)
+  case linkRelay(OwnerLinkRelay)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -1429,6 +1478,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "device": self = .device(try OwnerDevice(from: decoder))
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
+    case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -1448,6 +1498,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .device(let value): try value.encode(to: encoder)
     case .houseRemove(let value): try value.encode(to: encoder)
     case .houseNoHeat(let value): try value.encode(to: encoder)
+    case .linkRelay(let value): try value.encode(to: encoder)
     }
   }
 }

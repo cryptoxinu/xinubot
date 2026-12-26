@@ -24,10 +24,13 @@ final class HostModel {
   private(set) var setup: [SetupStep]?
   var stepsLeft: Int? { setup.map { $0.count { $0.state == .open } } }
   var isStopped: Bool { state == .stopped || state == .stopIncomplete }
+  /// A relay that the owner chose is being tried.
+  private(set) var isConnecting = false
   /// One sentence when something the owner asked for did not work. The app shows it, whether a window is open or not.
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
+  @ObservationIgnored private let watch: DaemonWatch
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
   @ObservationIgnored var tell: (String) -> Void = { _ in }
@@ -35,8 +38,9 @@ final class HostModel {
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, backup: BackupModel) {
+  init(core: HostCore, watch: DaemonWatch, backup: BackupModel) {
     self.core = core
+    self.watch = watch
     self.backup = backup
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
@@ -46,6 +50,7 @@ final class HostModel {
   func run() async {
     async let _: Void = core.monitor.run()
     async let _: Void = poll()
+    async let _: Void = watch.run()
     await core.begin()
     for await _ in await core.supervisor.conditions() { await refresh() }
   }
@@ -192,6 +197,14 @@ final class HostModel {
 
   func rejoin() async {
     await attempt { try await self.core.rejoin() }
+    await refresh()
+  }
+
+  func connect(by choice: LinkChoice) async {
+    guard !isConnecting else { return }
+    isConnecting = true
+    await attempt { try await self.core.connect(by: choice) }
+    isConnecting = false
     await refresh()
   }
 

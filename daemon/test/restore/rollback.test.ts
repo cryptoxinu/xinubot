@@ -2,15 +2,24 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { RestoreAnswer, RestoreView } from '@xinu/proto';
 import type { AccountNote } from '../../src/restore/journal.ts';
 import { RestoreFiles, isPast } from '../../src/restore/journal.ts';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { snapshotOf } from '../../src/restore/fetch.ts';
+import { restoresIn } from '../../src/restore/restored.ts';
 import { openOf } from '../../src/store/index.ts';
 import type { NewMac } from '../support/new-mac.ts';
 import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
 import { until } from '../support/scripted-client.ts';
-import { postTool, resume, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
+import {
+  onlyOurRelay,
+  postTool,
+  resumeUnread,
+  says,
+  tryRestore,
+  usedDaemon,
+} from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 /** What L33 leaves before it changes the program. */
@@ -31,7 +40,8 @@ const slot = (n: number): object => ({ connection: { inForce: n } });
 async function takenBack(t: TestContext, readable: boolean) {
   let notes: AccountNote[] = [];
   const used = await usedDaemon(t, {
-    before(d) {
+    async before(d) {
+      await onlyOurRelay(d);
       insert(d.store, 'accounts', [
         accountRow(ACCOUNT.suite, 'suite', slot(1)),
         accountRow(ACCOUNT.mail, 'mail', part),
@@ -70,7 +80,11 @@ async function takenBack(t: TestContext, readable: boolean) {
     ...{ v: 1, kind: 'rollback', set: 'before-update', minEpoch: 2, startedAt: 5, step: 'begun' },
     accounts: readable ? notes : null,
   });
-  const secrets = Object.fromEntries(old.mac.secrets);
+  const signIn = (id: string): [string, string] => [
+    `connector.${id}`,
+    JSON.stringify({ entered: { a: 'b' } }),
+  ];
+  const secrets = Object.fromEntries([...old.mac.secrets, ...[ACCOUNT.telegram, ACCOUNT.later].map(signIn)]);
   const mac: NewMac = { root: old.root, files, secrets, backup: { root: disk, data: old.root } };
   return { used, mac, disk, key };
 }
@@ -79,6 +93,7 @@ const again = (t: TestContext, mac: NewMac, o: { key: unknown; disk: string }) =
     ...{ tools: [postTool()], backup: { root: o.disk, key: JSON.stringify(o.key) } },
     again: { root: mac.root, secrets: mac.secrets },
   });
+const restores = (d: WholeDaemon) => d.store.readTx(restoresIn);
 const accounts = (d: WholeDaemon): string[] =>
   d
     .rows(
@@ -110,6 +125,11 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
     report: RestoreReport;
   };
   assert.deepEqual([said.kind, said.devicesRevoked, said.replayed], ['rollback', 0, 1]);
+  // What was connected after the update has no row any more. The owner is told, and its sign-in is to go.
+  assert.deepEqual(said.accountsToSignIn, [ACCOUNT.later]);
+  const signedIn = (): string[] => [...d.mac.secrets.keys()].filter((name) => name.startsWith('connector.'));
+  const isOrdered = (): boolean => d.rows("SELECT 1 FROM meta WHERE key = 'connections_left'").length === 1;
+  assert.ok(isOrdered(), 'nothing works before the owner goes on, and the order stands until then');
   assert.equal(readFileSync(join(mac.root, 'ledger', 'revocations.jsonl'), 'utf8'), ledger);
   // The snapshot is still there, so that a kill had something to go on with.
   assert.ok(readFileSync(snapshotOf(mac.root).database).length > 0);
@@ -120,7 +140,46 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
     daemonPub: used.d.phone.daemonPub,
   });
   await phone.snapshot();
-  assert.deepEqual(await resume(phone), { paused: false });
+  // The link key is the same, so our relay knows this Mac as before.
+  assert.equal((await phone.call('GET', '/link'))['choice'], 'own');
+  // It is no restore of a backup: nothing is asked and nothing said of one, and the owner goes on with one tap (R-542).
+  const shown = async (): Promise<RestoreView | undefined> =>
+    ((await phone.call('GET', '/restore')) as unknown as RestoreAnswer).restore;
+  const view = await shown();
+  assert.deepEqual([view?.id, view?.kind, view?.seen, view?.paused], [said.epoch, 'rollback', true, true]);
+  assert.equal(
+    ((await d.mac.call('daemon.restore_status', {})) as unknown as { state: string }).state,
+    'none',
+  );
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE body LIKE '%restore_report%'"), []);
+  await assert.rejects(phone.change('POST', '/restore/seen', { restore: said.epoch }), { code: 'not_found' });
+  await d.mac.call('daemon.resume', {});
+  // Of itself this part begins within the first minute.
+  assert.equal(await d.host.need('connections'), 'ready');
+  assert.ok(!isOrdered(), 'the sign-in that nobody has goes');
+  assert.deepEqual(signedIn(), [`connector.${ACCOUNT.telegram}`]);
+  await phone.change('POST', '/pause', {});
+  assert.deepEqual(await resumeUnread(phone), { paused: false });
+
+  // One of a backup from before it, which nobody has read, is asked about all the same.
+  await phone.change('POST', '/pause', {});
+  const [back] = restores(d);
+  assert.ok(back !== undefined);
+  const before = { ...back, kind: 'restore', epoch: back.epoch - 1, setAt: back.setAt - 1 };
+  d.store.tx((tx) =>
+    openOf(tx)
+      .db.prepare("UPDATE meta SET value = ? WHERE key = 'restored_from'")
+      .run([JSON.stringify([before, back])]),
+  );
+  // As after every restore, the phone first sends what it knows.
+  await phone.call('POST', '/sync/ledger', { entries: [] });
+  const older = await shown();
+  assert.deepEqual([older?.id, older?.kind, older?.seen], [before.epoch, 'restore', false]);
+  await assert.rejects(resumeUnread(phone), /restore_unread/);
+  await assert.rejects(phone.change('POST', '/restore/seen', { restore: back.epoch }), { code: 'conflict' });
+  await phone.change('POST', '/restore/seen', { restore: before.epoch });
+  assert.deepEqual(await resumeUnread(phone), { paused: false });
+  assert.equal((await shown())?.kind, 'rollback');
   assert.equal(d.rows('SELECT state FROM devices WHERE id = ?', used.stolen.id)[0]?.['state'], 'revoked');
   // The way back itself is over, and the first set of what it brought comes apart from it.
   assert.equal(mac.files.journal(), null);

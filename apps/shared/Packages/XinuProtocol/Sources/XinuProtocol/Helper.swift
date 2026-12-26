@@ -113,8 +113,10 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var dates: [DateRow]
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
+  public var freeOutsideBytes: Int?
+  public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -125,6 +127,21 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.dates = dates
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
+    self.freeOutsideBytes = freeOutsideBytes
+    self.memory = memory
+  }
+}
+
+/// freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started.
+public struct HostMemory: Codable, Sendable, Equatable {
+  public var freeBytes: Int
+  public var pressure: Int
+  public var swappedOutBytes: Int
+
+  public init(freeBytes: Int, pressure: Int, swappedOutBytes: Int) {
+    self.freeBytes = freeBytes
+    self.pressure = pressure
+    self.swappedOutBytes = swappedOutBytes
   }
 }
 
@@ -735,17 +752,19 @@ public struct PolicyVerdict: Codable, Sendable, Equatable {
   }
 }
 
-/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value.
+/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value.
 public struct PolicyClosed: Codable, Sendable, Equatable {
   public var kind: Kind
   public var key: String
   public var value: RefusedForGood?
+  public var path: String?
   public var earlier: SignedEarlier?
 
-  public init(kind: Kind, key: String, value: RefusedForGood? = nil, earlier: SignedEarlier? = nil) {
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil, path: String? = nil, earlier: SignedEarlier? = nil) {
     self.kind = kind
     self.key = key
     self.value = value
+    self.path = path
     self.earlier = earlier
   }
 
@@ -789,6 +808,35 @@ public struct PolicyClosed: Codable, Sendable, Equatable {
   }
 }
 
+/// One of the two: a rule with its signature, or what was taken away without one.
+public struct ToldRule: Codable, Sendable, Equatable {
+  public var seen: PolicyRule?
+  public var closed: PolicyClosed?
+
+  public init(seen: PolicyRule? = nil, closed: PolicyClosed? = nil) {
+    self.seen = seen
+    self.closed = closed
+  }
+}
+
+/// Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing.
+public struct PolicyTold: Codable, Sendable, Equatable {
+  public var told: [ToldRule]
+
+  public init(told: [ToldRule]) {
+    self.told = told
+  }
+}
+
+/// One for each that was told, in the same order.
+public struct PolicyVerdicts: Codable, Sendable, Equatable {
+  public var verdicts: [PolicyVerdict]
+
+  public init(verdicts: [PolicyVerdict]) {
+    self.verdicts = verdicts
+  }
+}
+
 /// All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.
 public struct SignedEarlier: Codable, Sendable, Equatable {
   public var epoch: Int
@@ -821,11 +869,13 @@ public struct ClosedThing: Codable, Sendable, Equatable {
   public var kind: Kind
   public var key: String
   public var value: RefusedForGood?
+  public var path: String?
 
-  public init(kind: Kind, key: String, value: RefusedForGood? = nil) {
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil, path: String? = nil) {
     self.kind = kind
     self.key = key
     self.value = value
+    self.path = path
   }
 
   public enum Kind: OpenEnum {
@@ -1932,40 +1982,6 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
-public struct LinkRelay: Codable, Sendable, Equatable {
-  public var kind: Kind
-  public var url: String
-
-  public init(kind: Kind, url: String) {
-    self.kind = kind
-    self.url = url
-  }
-
-  public enum Kind: OpenEnum {
-    case own
-    case free
-    case unknown(String)
-
-    public static let known: [Self] = [.own, .free]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "own": self = .own
-      case "free": self = .free
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .own: "own"
-      case .free: "free"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
 /// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey
@@ -1977,6 +1993,27 @@ public struct LinkPlace: Codable, Sendable, Equatable {
   }
 }
 
+public struct AlarmDevice: Codable, Sendable, Equatable {
+  public var token: String
+  public var environment: String
+  public var topic: String
+
+  public init(token: String, environment: String, topic: String) {
+    self.token = token
+    self.environment = environment
+    self.topic = topic
+  }
+}
+
+/// The whole list of the phones that Xinu Host itself tells when the daemon stays down.
+public struct AlarmDevicesParams: Codable, Sendable, Equatable {
+  public var devices: [AlarmDevice]
+
+  public init(devices: [AlarmDevice]) {
+    self.devices = devices
+  }
+}
+
 /// The whole list of who may call over the link. `code` is the key of the open pairing code.
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
@@ -1984,13 +2021,72 @@ public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var offered: [LinkKey]?
   public var gone: [LinkGone]?
   public var off: String?
+  public var own: LinkOwn?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil, own: LinkOwn? = nil) {
     self.devices = devices
     self.code = code
     self.offered = offered
     self.gone = gone
     self.off = off
+    self.own = own
+  }
+}
+
+/// The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519).
+public struct LinkOwn: Codable, Sendable, Equatable {
+  public var url: String
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+  public var only: Bool?
+
+  public init(url: String, month: Month, bytes: Int, limit: Int, only: Bool? = nil) {
+    self.url = url
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+    self.only = only
+  }
+}
+
+/// What our relay counted. limit is its own, which nobody but its setting can raise.
+public struct LinkMonth: Codable, Sendable, Equatable {
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+
+  public init(month: Month, bytes: Int, limit: Int) {
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+  }
+}
+
+/// How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is.
+public struct LinkSeen: Codable, Sendable, Equatable {
+  public var free: String?
+  public var freeOn: Bool
+  public var ownOn: Bool
+  public var ownRefused: Bool?
+  public var month: LinkMonth?
+
+  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, month: LinkMonth? = nil) {
+    self.free = free
+    self.freeOn = freeOn
+    self.ownOn = ownOn
+    self.ownRefused = ownRefused
+    self.month = month
+  }
+}
+
+public struct LinkChooseParams: Codable, Sendable, Equatable {
+  public var choice: LinkChoice
+  public var rev: Int
+
+  public init(choice: LinkChoice, rev: Int) {
+    self.choice = choice
+    self.rev = rev
   }
 }
 
@@ -2472,14 +2568,16 @@ public struct DaemonStatus: Codable, Sendable, Equatable {
   public var paused: Bool
   public var epoch: Int
   public var counts: JSONObject
+  public var atWork: Int?
   public var components: [HealthComponent]?
 
-  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, components: [HealthComponent]? = nil) {
+  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, atWork: Int? = nil, components: [HealthComponent]? = nil) {
     self.serving = serving
     self.port = port
     self.paused = paused
     self.epoch = epoch
     self.counts = counts
+    self.atWork = atWork
     self.components = components
   }
 }
@@ -2489,6 +2587,15 @@ public struct DeviceParams: Codable, Sendable, Equatable {
 
   public init(deviceId: DeviceId) {
     self.deviceId = deviceId
+  }
+}
+
+/// epoch: that of the report that the owner has read at this Mac.
+public struct RestoreSeenParams: Codable, Sendable, Equatable {
+  public var epoch: Int
+
+  public init(epoch: Int) {
+    self.epoch = epoch
   }
 }
 
@@ -2551,6 +2658,438 @@ public struct BackupKeepParams: Codable, Sendable, Equatable {
   }
 }
 
+public struct VmSpaceParams: Codable, Sendable, Equatable {
+  public var space: String
+
+  public init(space: String) {
+    self.space = space
+  }
+}
+
+public struct VmVolume: Codable, Sendable, Equatable {
+  public var used: Int
+  public var free: Int
+
+  public init(used: Int, free: Int) {
+    self.used = used
+    self.free = free
+  }
+}
+
+/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say.
+public struct VmHost: Codable, Sendable, Equatable {
+  public var role: Role
+  public var guestSpace: String?
+  public var attempt: Int?
+  public var memoryMb: Int
+  public var place: Place
+  public var startDiskFree: Int
+  public var volume: VmVolume?
+  public var liveHeld: Int
+  public var copies: [Copies]
+  public var hostOs: String
+  public var imageOs: String?
+  public var guestOs: String?
+  public var shares: [Shares]
+
+  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, shares: [Shares]) {
+    self.role = role
+    self.guestSpace = guestSpace
+    self.attempt = attempt
+    self.memoryMb = memoryMb
+    self.place = place
+    self.startDiskFree = startDiskFree
+    self.volume = volume
+    self.liveHeld = liveHeld
+    self.copies = copies
+    self.hostOs = hostOs
+    self.imageOs = imageOs
+    self.guestOs = guestOs
+    self.shares = shares
+  }
+
+  public enum Role: OpenEnum {
+    case `operator`
+    case hosted
+    case unknown(String)
+
+    public static let known: [Self] = [.`operator`, .hosted]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "operator": self = .`operator`
+      case "hosted": self = .hosted
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .`operator`: "operator"
+      case .hosted: "hosted"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Place: OpenEnum {
+    case data
+    case open
+    case closed
+    case notMade
+    case unknown(String)
+
+    public static let known: [Self] = [.data, .open, .closed, .notMade]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "data": self = .data
+      case "open": self = .open
+      case "closed": self = .closed
+      case "not_made": self = .notMade
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .data: "data"
+      case .open: "open"
+      case .closed: "closed"
+      case .notMade: "not_made"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Copies: OpenEnum {
+    case setup
+    case beforeRun
+    case unknown(String)
+
+    public static let known: [Self] = [.setup, .beforeRun]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "setup": self = .setup
+      case "before_run": self = .beforeRun
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .setup: "setup"
+      case .beforeRun: "before_run"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Shares: OpenEnum {
+    case folder
+    case clipboard
+    case sound
+    case microphone
+    case usb
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.folder, .clipboard, .sound, .microphone, .usb, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "folder": self = .folder
+      case "clipboard": self = .clipboard
+      case "sound": self = .sound
+      case "microphone": self = .microphone
+      case "usb": self = .usb
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .folder: "folder"
+      case .clipboard: "clipboard"
+      case .sound: "sound"
+      case .microphone: "microphone"
+      case .usb: "usb"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VmSize: Codable, Sendable, Equatable {
+  public var memoryMb: Int
+  public var cpus: Int
+  public var diskBytes: Int
+
+  public init(memoryMb: Int, cpus: Int, diskBytes: Int) {
+    self.memoryMb = memoryMb
+    self.cpus = cpus
+    self.diskBytes = diskBytes
+  }
+}
+
+/// The way to the web, for one start. It stays on the host and never enters the guest.
+public struct VmProxy: Codable, Sendable, Equatable {
+  public var port: Int
+  public var username: String
+  public var password: String
+
+  public init(port: Int, username: String, password: String) {
+    self.port = port
+    self.username = username
+    self.password = password
+  }
+}
+
+public struct VmStartParams: Codable, Sendable, Equatable {
+  public var space: String
+  public var attempt: Int
+  public var size: VmSize
+  public var proxy: VmProxy
+
+  public init(space: String, attempt: Int, size: VmSize, proxy: VmProxy) {
+    self.space = space
+    self.attempt = attempt
+    self.size = size
+    self.proxy = proxy
+  }
+}
+
+public struct VmStopParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var force: Bool
+
+  public init(attempt: Int, force: Bool) {
+    self.attempt = attempt
+    self.force = force
+  }
+}
+
+public struct VmAttempt: Codable, Sendable, Equatable {
+  public var attempt: Int
+
+  public init(attempt: Int) {
+    self.attempt = attempt
+  }
+}
+
+/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.
+public struct VmStatus: Codable, Sendable, Equatable {
+  public var attempt: Int?
+  public var stage: Stage
+  public var volumeFree: Int?
+
+  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil) {
+    self.attempt = attempt
+    self.stage = stage
+    self.volumeFree = volumeFree
+  }
+
+  public enum Stage: OpenEnum {
+    case making
+    case started
+    case hello
+    case desktop
+    case ready
+    case off
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.making, .started, .hello, .desktop, .ready, .off, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "making": self = .making
+      case "started": self = .started
+      case "hello": self = .hello
+      case "desktop": self = .desktop
+      case "ready": self = .ready
+      case "off": self = .off
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .making: "making"
+      case .started: "started"
+      case .hello: "hello"
+      case .desktop: "desktop"
+      case .ready: "ready"
+      case .off: "off"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacLookParams: Codable, Sendable, Equatable {
+  public var space: String
+  public var op: Op
+
+  public init(space: String, op: Op) {
+    self.space = space
+    self.op = op
+  }
+
+  public enum Op: OpenEnum {
+    case create
+    case start
+    case unknown(String)
+
+    public static let known: [Self] = [.create, .start]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "create": self = .create
+      case "start": self = .start
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .create: "create"
+      case .start: "start"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One check for the page at the Mac. have and need are words for the owner; code is there when it failed.
+public struct MacCheckRow: Codable, Sendable, Equatable {
+  public var name: Name
+  public var ok: Bool
+  public var have: String?
+  public var need: String?
+  public var code: ErrorCode?
+
+  public init(name: Name, ok: Bool, have: String? = nil, need: String? = nil, code: ErrorCode? = nil) {
+    self.name = name
+    self.ok = ok
+    self.have = have
+    self.need = need
+    self.code = code
+  }
+
+  public enum Name: OpenEnum {
+    case role
+    case licence
+    case count
+    case enabled
+    case memory
+    case room
+    case volume
+    case disk
+    case os
+    case link
+    case shares
+    case unknown(String)
+
+    public static let known: [Self] = [.role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .shares]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "role": self = .role
+      case "licence": self = .licence
+      case "count": self = .count
+      case "enabled": self = .enabled
+      case "memory": self = .memory
+      case "room": self = .room
+      case "volume": self = .volume
+      case "disk": self = .disk
+      case "os": self = .os
+      case "link": self = .link
+      case "shares": self = .shares
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .role: "role"
+      case .licence: "licence"
+      case .count: "count"
+      case .enabled: "enabled"
+      case .memory: "memory"
+      case .room: "room"
+      case .volume: "volume"
+      case .disk: "disk"
+      case .os: "os"
+      case .link: "link"
+      case .shares: "shares"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacSeen: Codable, Sendable, Equatable {
+  public var state: State
+  public var ok: Bool
+  public var checks: [MacCheckRow]
+
+  public init(state: State, ok: Bool, checks: [MacCheckRow]) {
+    self.state = state
+    self.ok = ok
+    self.checks = checks
+  }
+
+  public enum State: OpenEnum {
+    case notConfigured
+    case off
+    case starting
+    case awake
+    case stopping
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.notConfigured, .off, .starting, .awake, .stopping, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "not_configured": self = .notConfigured
+      case "off": self = .off
+      case "starting": self = .starting
+      case "awake": self = .awake
+      case "stopping": self = .stopping
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .notConfigured: "not_configured"
+      case .off: "off"
+      case .starting: "starting"
+      case .awake: "awake"
+      case .stopping: "stopping"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacStopParams: Codable, Sendable, Equatable {
+  public var force: Bool
+
+  public init(force: Bool) {
+    self.force = force
+  }
+}
+
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
   case systemSessionState = "system.session_state"
@@ -2578,6 +3117,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
+  case systemPolicyTold = "system.policy_told"
   case vaultSeal = "vault.seal"
   case vaultSealMore = "vault.seal_more"
   case vaultPutBack = "vault.put_back"
@@ -2629,7 +3169,13 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"
+  case vmPrecheck = "vm.precheck"
+  case vmStart = "vm.start"
+  case vmStop = "vm.stop"
+  case vmPause = "vm.pause"
+  case vmStatus = "vm.status"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"
@@ -2639,6 +3185,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonOauthFinish = "daemon.oauth_finish"
   case daemonPause = "daemon.pause"
   case daemonResume = "daemon.resume"
+  case daemonLinkSeen = "daemon.link_seen"
+  case daemonLinkChoose = "daemon.link_choose"
   case daemonDeviceList = "daemon.device_list"
   case daemonDeviceRevoke = "daemon.device_revoke"
   case daemonLossList = "daemon.loss_list"
@@ -2650,5 +3198,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupLetGo = "daemon.backup_let_go"
   case daemonRestoreDrill = "daemon.restore_drill"
   case daemonRestoreStatus = "daemon.restore_status"
+  case daemonRestoreSeen = "daemon.restore_seen"
+  case daemonMacLook = "daemon.mac_look"
+  case daemonMacMake = "daemon.mac_make"
+  case daemonMacStart = "daemon.mac_start"
+  case daemonMacStop = "daemon.mac_stop"
+  case daemonMacChanged = "daemon.mac_changed"
   case daemonShutdown = "daemon.shutdown"
 }

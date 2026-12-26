@@ -82,7 +82,8 @@ type PathZone = 'workspace' | 'folder_read' | 'folder_write' | 'outside' | 'sens
 interface PathGuard { resolve(input: string, runId: string): { real: string; zone: PathZone; folderId?: string } }
 interface Folders { list(space: string): Folder[];                  // rows whose signature checks
   stage(t: Tx, f: { space: string; label: string; path: string; access: 'read' | 'write' }): { folderId: string };
-  confirm(t: Tx, folderId: string, s: OwnerSigned): void;  revoke(t: Tx, folderId: string): void }
+  confirm(t: Tx, folderId: string, s: OwnerSigned): void;  revoke(t: Tx, folderId: string): void;
+  takeBack(t: Tx, folderId: string): boolean;  hold(space: string, folderIds: string[]): { signal: AbortSignal; release(): void } }
 type CommandClass = 'read_only' | 'ask' | 'always_ask' | 'refuse';
 type PackageRef = { manager: string; name: string; version: string | null; source: string };
 interface CommandReport { class: CommandClass; reason: string; argv: string[] | null;   // argv: one simple command only
@@ -135,7 +136,12 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 4. A folder row counts only while its `OwnerBody` of kind `folder` checks against the approval key named in `key_id`,
    that key is `active`, and `revoked_at` is empty. When the key is retired the folder is off until the owner signs it
    again, as a grant is. The signed path is the real path. If it now resolves elsewhere the folder is off, with a
-   `notice` card.
+   `notice` card. One path has one row that counts in a space: a newer signature takes the place of the one before.
+   `POST /folders/{id}/close` takes a folder back without a signature. Inside another open folder it stays closed
+   until it is signed again, also when the owner gives it another name or place there: a folder is known by its path and
+   by the number that its disk gives it (`file_no`). So is one that is open for reading only, or belongs to
+   another space (`folders.renamed`). After the commit Xinu Host is told, and each command and each local server that has
+   the folder is ended (`folders_close.*`).
 5. macOS may refuse `xinud` a protected folder such as Documents. The tool answers `permission_missing`, names it and
    tries no other route.
 
@@ -153,7 +159,11 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 10. Changing an existing file needs `expectedSha256` from a read. A mismatch or a missing value answers `conflict` and
     changes nothing. `edit` needs each `find` to match exactly once unless `all` is set, and applies all edits or none.
 11. A write goes to a temporary file in the same folder, is flushed, then renamed. It keeps the file's mode, refuses a
-    link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one.
+    link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one. A write or an
+    edit goes to what a link leads to; a move and `trash` refuse a link that is named itself. A move takes the first
+    name away only from the file that it moved: what was saved under it meanwhile stays, and the answer is
+    `outcome_unknown`, as it is for a write that fails once the file has changed. Before the step of a write the stop and
+    the time of the call are looked at again. An edit whose result is over the limit of a read is refused.
 12. A write in a folder is an action. The card shows the real path and a diff; `target` holds the folder id, the
     relative path and the old hash. If the file changed since, the action becomes `superseded` and nothing is written.
     `lookup` compares hashes, so a crash ends `confirmed` or `failed`; what cannot be proved, as with the Trash, is told
@@ -216,8 +226,9 @@ Accepted, and said here so that nobody takes it for closed:
 - Whether a path outside its folders exists.
 - With `csops`, how another program is signed, given its process id; with `system_profiler`, the serial number of the
   Mac; and the addresses of the Mac's own network interfaces.
-- When the owner renames a closed folder, or one above it, while a job runs, that job can read it under the new name.
-  A job cannot do this itself.
+- When the owner renames a closed folder, or one above it, while a job runs, that job can read it under the new name
+  until the folders are looked at again, which is every ten minutes and whenever one is opened or closed: then it ends.
+  What begins after the rename finds the folder closed. A job cannot rename it itself.
 - A process that could not be ended can still write through a file that it had open.
 
 ### From the security reviews

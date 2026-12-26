@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuStore
 
 /// What `GET /usage` answers: money in millionths, days in the zone of the owner.
 public struct Usage: Decodable, Sendable, Equatable {
@@ -162,7 +163,21 @@ public struct WaitingChanges: Decodable, Sendable, Equatable {
     public let automations: [AutomationRef]?
     /// A permission is signed on its own sheet.
     public let grant: JSONValue?
+    /// What the owner asked the permission to cover besides.
+    public let switches: Switches?
     public var id: String { pendingId }
+
+    /// The permission as it would be signed.
+    public var permission: GrantBody? {
+      guard var body: GrantBody = grant.flatMap(Lenient.decode) else { return nil }
+      body.coversTainted = switches?.tainted == true
+      body.coversDisclosure = switches?.disclosure == true
+      return body
+    }
+  }
+  public struct Switches: Decodable, Sendable, Equatable {
+    public let tainted: Bool
+    public let disclosure: Bool
   }
   public let policyVersion: Int
   public let pending: [Change]
@@ -174,6 +189,17 @@ extension Workspace {
     -> A
   {
     let data = try await engine.read(path)
+    guard let answer = try? JSONDecoder().decode(A.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    return answer
+  }
+
+  /// Something that the owner does now, whose answer the screen goes on with.
+  public func now<A: Decodable & Sendable>(_ mutation: Mutation, reading type: A.Type) async throws
+    -> A
+  {
+    let data = try await engine.now(mutation)
     guard let answer = try? JSONDecoder().decode(A.self, from: data) else {
       throw DaemonError.unreadable
     }

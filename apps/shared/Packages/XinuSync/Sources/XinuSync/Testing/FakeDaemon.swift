@@ -78,6 +78,10 @@
     public var countsLater = false
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
+    /// The same, but the answer is made before it waits.
+    public var holdsAnswer: String?
+    /// How many wait.
+    public var waiting: Int { held.count }
     private var held: [CheckedContinuation<Void, Never>] = []
     /// No stream hears of a change of the owner's state.
     public var keepsStateQuiet = false
@@ -95,6 +99,8 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// It came back from a backup. While nobody has read this, no resume is taken.
+    public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -116,6 +122,10 @@
 
     /// What it says of its Mac.
     public internal(set) var settings = FakeSettings()
+    /// What the bots know.
+    public var memory = FakeMemory()
+    /// The bots that ship, and the one that the owner has wished for.
+    public var newBots = FakeBots()
     var vault: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -151,6 +161,8 @@
     }
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
+    /// It has no key that fits the proof of these.
+    public var cannotCheck: Set<String> = []
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
@@ -165,12 +177,17 @@
     private var messageIds: Set<MessageId> = []
     public private(set) var cards: [CardRecord] = []
     public var bots: [BotRecord] = []
+    /// The relays and the owner's choice. Nil: it knows no such route.
+    public private(set) var link: LinkView?
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var memoryPages: [String: Data] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
     public var holdsTaps: ViewHeld?
+    /// So many are taken before that.
+    public var tapsBeforeHold = 0
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
@@ -225,6 +242,11 @@
       cut()
     }
 
+    /// What a restore left for the owner. A device that pairs later hears of the pause from its first snapshot too.
+    public func cameBack(_ view: RestoreView) {
+      (restored, settings.isPaused) = (view, view.paused)
+    }
+
     /// What a backup holds.
     public struct Backup: Sendable {
       fileprivate let devices: [String: String]
@@ -267,7 +289,7 @@
     public private(set) var cuts = 0
 
     public func letGo() {
-      holds = nil
+      (holds, holdsAnswer) = (nil, nil)
       for waiting in held { waiting.resume() }
       held = []
     }
@@ -365,6 +387,8 @@
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
     /// Other bytes than their name says.
     public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
+    /// What a screen gets that reads this path under `/memory`.
+    public func keep(_ data: Data, for path: String) { memoryPages[path] = data }
 
     /// A view that a card in the talk names. A second one with the same id is its next revision.
     public func show(
@@ -409,6 +433,14 @@
         counts: ["cards": .integer(Int64(open.count))], badge: open.count)
     }
 
+    public func set(link: LinkView) {
+      self.link = link
+      append(.linkChanged(LinkChanged(link: link)), in: nil)
+    }
+
+    /// No device hears of it.
+    public func quietly(link: LinkView) { self.link = link }
+
     public func run(_ id: RunId, _ state: RunState, needs: Needs? = nil, in thread: ThreadId) {
       runs[id] = thread
       active[id] = state
@@ -445,12 +477,13 @@
       }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
+      // Who took a request answers it, also when another has the port by then.
+      let isGenuine = !impostor
       if path == "/pair/successor" {
         seen.append(
           Seen(
             method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
             device: device))
-        let isGenuine = !impostor
         do {
           return try signed(200, prove(request.body.whole()), nonce, isGenuine)
         } catch let error as Refusal {
@@ -461,13 +494,14 @@
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
           device: device))
-      // Who took a request answers it, also when another has the port by then.
-      let isGenuine = !impostor
       if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
         let body = try await answer(request.method, path, request.body.whole(), device)
+        if let holdsAnswer, path.hasPrefix(holdsAnswer) {
+          await withCheckedContinuation { held.append($0) }
+        }
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -609,7 +643,11 @@
       case ("POST", "sync", 2):
         ledgers.append(try read(LedgerRequest.self, body).entries)
         needsLedger.remove(device)
-        return try json(LedgerAnswer(applied: ledgers.last?.map(\.id) ?? [], open: []))
+        let ids = ledgers.last?.map(\.id) ?? []
+        return try json(
+          LedgerAnswer(
+            applied: ids.filter { !cannotCheck.contains($0) },
+            open: ids.filter(cannotCheck.contains)))
       case ("GET", "state", _):
         let entries = state.values.filter { $0.stateSeq > number("after") ?? 0 }
           .sorted { $0.stateSeq < $1.stateSeq }
@@ -619,8 +657,12 @@
           StatePage(
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
+      case ("GET", "link", 1):
+        guard let link else { throw refusal(.notFound) }
+        return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
           note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."
@@ -639,6 +681,12 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
+      case ("GET", "proposals", _):
+        return try json(ProposalsPage(proposals: [newBots.waiting].compactMap(\.self)))
+      case ("GET", "memory", _):
+        if let data = memoryPages[path] { return data }
+        return try known { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "views", 2):
         guard let answer = views[words[1]] else { throw refusal(.notFound) }
         return try json(answer)
@@ -684,7 +732,8 @@
       }
       switch (words[0], words.last ?? "") {
       case ("pause", _):
-        pauses += 1
+        if !settings.isPaused { pauses += 1 }
+        _ = try change(words, fields, by: device)
         return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret
@@ -737,7 +786,9 @@
         guard request.rev == shown.rev else {
           throw refusal(.conflict, ["rev": .integer(Int64(shown.rev))])
         }
-        if let holdsTaps { return try json(ViewActAnswer(held: holdsTaps)) }
+        if let holdsTaps, taps.count >= tapsBeforeHold {
+          return try json(ViewActAnswer(held: holdsTaps))
+        }
         taps.append(request)
         return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
       case ("runs", "cancel"):
@@ -761,6 +812,9 @@
       case ("actions", "decision"):
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
+      case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
+      case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
+        return try makeBot(fields, by: device)
       case ("proposals", "resolve"):
         guard let card = cards.first(where: { proposal(in: $0) == words[1] }) else {
           throw refusal(.notFound)
@@ -795,10 +849,16 @@
         for grant in grants { try renew(grant, device) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
+      case ("restore", "seen"):
+        let request = try read(RestoreSeenRequest.self, body)
+        guard let restored else { throw refusal(.notFound) }
+        guard restored.id == request.restore else { throw refusal(.conflict) }
+        self.restored?.seen = true
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
+      case ("memory", let act): return try remember(act, fields, op)
       case ("actions", "resolve"):
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
@@ -816,13 +876,53 @@
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
       case ("devices", "revoke"):
-        if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
+        let request = try read(RevokeRequest.self, body)
+        if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
+        if request.stop == true { settings.work[words[1]] = nil }
+      case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
       }
       return Data("{}".utf8)
+    }
+
+    /// As `daemon/src/link/choice.ts`.
+    private func changeLink(
+      _ what: String, _ fields: JSONObject, _ body: Data, _ device: String
+    ) throws -> LinkView {
+      guard var link else { throw refusal(.notFound) }
+      switch what {
+      case "choice":
+        let request = try read(LinkChoiceRequest.self, body)
+        let isThere =
+          switch request.choice {
+          case .own: link.ownOn == true
+          case .free: link.freeOn
+          default: true
+          }
+        guard request.rev == link.rev, isThere else { throw refusal(.conflict) }
+        link.choice = request.choice
+      case "more":
+        let request = try read(LinkMoreRequest.self, body)
+        guard request.rev == link.rev, var spend = link.spend, spend.month == request.month,
+          spend.limit < spend.most
+        else { throw refusal(.conflict) }
+        spend.limit = min(spend.limit + 10_000_000_000, spend.most)
+        (link.spend, link.spent) = (spend, spend.bytes >= spend.limit)
+      default:
+        guard case .linkRelay(let signed) = try owner(fields, [.linkRelay], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        link.relays.removeAll { $0.kind == .own }
+        if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
+        (link.ownOn, link.billDay) = (signed.url.map { _ in false }, signed.billDay)
+        (link.spend, link.spent, link.choice) = (nil, false, .auto)
+      }
+      link.rev += 1
+      set(link: link)
+      return link
     }
 
     /// The last one that could answer says first whose the others are (R-541).
@@ -879,6 +979,10 @@
     private func renew(_ signed: SignedAuthority, _ device: DeviceId) throws {
       guard case .grant(let body)? = try? parseSignedBody(signed.body, expected: [.grant]) else {
         throw refusal(.approvalMismatch)
+      }
+      if let (offered, covers) = minted(body.grantId) {
+        try policy.take(signed, as: offered, covers: covers, by: device, at: now().millis)
+        return put(body)
       }
       for card in cards where card.state == .open {
         guard case .grantRenewal(var renewal) = card.body,
@@ -1076,9 +1180,9 @@
     private func snapshot() -> Snapshot {
       Snapshot(
         epoch: epoch, seq: log.last?.seq ?? 0, stateSeq: stateSeq, ledgerN: missed.last?.n ?? 0,
-        missed: missed, nextExpectedAt: .null, threads: threads, messages: messages, bots: bots,
-        inbox: inbox, cards: cards.filter { $0.state == .open }, runs: activeRuns,
-        state: Array(state.values), next: .null)
+        missed: missed, nextExpectedAt: .null, paused: settings.isPaused, threads: threads,
+        messages: messages, bots: bots, inbox: inbox, cards: cards.filter { $0.state == .open },
+        runs: activeRuns, state: Array(state.values), next: .null)
     }
 
     private var activeRuns: [SnapshotRun] {

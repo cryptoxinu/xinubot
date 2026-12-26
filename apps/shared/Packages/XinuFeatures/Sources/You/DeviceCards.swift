@@ -76,7 +76,7 @@ struct NewDeviceCard: View {
         title: Text(MarkedText.attributed("“\(device.name)” can use Xinu Bot now")),
         line: Text(verbatim: "\(came)\(rights)"))
       Pill("This was not me", .danger, id: "newdevice.remove") {
-        act { try await workspace.remove(device: device.id) }
+        act { try await workspace.remove(device: device.id, stopping: true) }
       }
       .disabled(!workspace.link.isLive)
       Pill("It was me", .pale, id: "newdevice.know") { act { try workspace.know(device.id) } }

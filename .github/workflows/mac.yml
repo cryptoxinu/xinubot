@@ -20,6 +20,8 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   SIM_OS: '27.2'
   SIM_DEVICE: iPhone 17
+  # The artifact `pictures` holds what has no reference yet or differs from it, and every one for a branch named like this.
+  ALL_PICTURES: ${{ endsWith(github.ref, '-all-pictures') && '1' || '0' }}
 
 jobs:
   changes:
@@ -38,7 +40,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
         run: |
-          paths=(apps proto daemon evals tools .github package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version)
+          paths=(apps proto daemon cli evals fakes tools scripts recipes security docs/operations .github package.json pnpm-lock.yaml pnpm-workspace.yaml patches .node-version)
           changed=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE...HEAD" -- "${paths[@]}"; then
             changed=false
@@ -60,10 +62,17 @@ jobs:
         uses: ./.github/actions/xcode
       # With Node the tests also join Xinu Host to the real daemon.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          TEST_RUNNER_XINU_PICTURES: ${{ runner.temp }}/pictures
+          TEST_RUNNER_XINU_PICTURES_ALL: ${{ env.ALL_PICTURES }}
         run: >-
           TEST_RUNNER_XINU_NODE="$(command -v node)"
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/pictures
+        with:
+          part: host
       # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
@@ -71,9 +80,15 @@ jobs:
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
+      # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
+      # What the owner is asked to do once: a real keychain takes what it packs, and keeps it closed.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area owner-setup
       # The command `xinu stop` finds the Xinu Host that runs. Two of these tests need macOS, and nothing else runs them on it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm --filter @xinu/cli test -- stop.elsewhere
@@ -109,17 +124,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      - id: ready
+        uses: ./.github/actions/xcode
       # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
       # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
       - id: tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           only="$(node tools/src/phone-tests.ts "$PART")"
           # shellcheck disable=SC2086
           xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
             -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
-            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/phone.xcresult" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
           echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
+      # The screens that these tests take of the whole app.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/pictures
+        with:
+          part: phone-${{ matrix.part }}
+          results: ${{ runner.temp }}/phone.xcresult
 
   shared:
     needs: changes
@@ -147,6 +171,9 @@ jobs:
       # One scheme for all packages, so each is built once. A test that fails does not stop the others; a package that does
       # not compile stops all. `ran` is red when a package has no test that passed.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          TEST_RUNNER_XINU_PICTURES: ${{ runner.temp }}/pictures
+          TEST_RUNNER_XINU_PICTURES_ALL: ${{ env.ALL_PICTURES }}
         run: |
           node tools/src/shared-tests.ts write
           destination="platform=macOS"
@@ -167,12 +194,47 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/server.xcresult" CODE_SIGNING_ALLOWED=NO
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/server.xcresult" > "$RUNNER_TEMP/server.json"
           node tools/src/shared-tests.ts ran "$RUNNER_TEMP/server.json" AgainstAServer
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/pictures
+        with:
+          part: shared-${{ matrix.place }}
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.place == 'mac' }}
         run: pnpm check:seams
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.place == 'mac' }}
         run: pnpm check:parity
       - id: passed
         run: echo "$PLACE=$PLACE" >> "$GITHUB_OUTPUT"
+
+  # All pictures of the run in one artifact: open `index.html`. Those of one job are there as soon as that job has ended.
+  pictures:
+    needs: [changes, host, phone, shared]
+    if: github.event.pull_request.draft != true && !cancelled() && needs.changes.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pictures-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/pictures
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: >-
+          node tools/src/pictures.ts lay "$RUNNER_TEMP/pictures"
+          host shared-mac shared-phone phone-1-of-3 phone-2-of-3 phone-3-of-3
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
 
   mac_client:
     needs: changes
@@ -188,20 +250,22 @@ jobs:
           if [ -e apps/mac-client/project.yml ]; then echo "the app exists, but this job is still empty"; exit 1; fi
           echo "nothing to check yet"
 
-  # The tests alone come near the 35 minutes after which `run-tests.ts` ends a run on a Mac, so two Macs take a half each.
+  # All of its tests would take nearly an hour on one Mac, and half of them came within five minutes of the end of a job. In thirds
+  # the whole suite also ends sooner, though each part sets up a Mac of its own.
   daemon:
     needs: changes
     if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/2', '2/2']
-    # Each half says so when all of its steps have passed; `mac` counts them.
+        part: ['1/3', '2/3', '3/3']
+    # Each part says so when all of its steps have passed; `mac` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
       part_2: ${{ steps.passed.outputs.part_2 }}
+      part_3: ${{ steps.passed.outputs.part_3 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -212,18 +276,18 @@ jobs:
         uses: ./.github/actions/setup
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test --package daemon --part "$PART"
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/2' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/3' }}
         run: pnpm test:area isolation-long
       # Its two tests compile the same package, so the second finds what the first has built.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/2' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/3' }}
         env:
           XINU_SWIFT_SCRATCH: ${{ runner.temp }}/composition
         run: pnpm test:area composition-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/2' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '3/3' }}
         run: pnpm evals --suite composition
       # The tasks that need the owner's shell run here alone.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/2' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/3' }}
         run: pnpm evals --suite tasks
       - id: passed
         run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
@@ -231,7 +295,7 @@ jobs:
   mac:
     name: ${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite' || 'mac' }}
     if: always()
-    needs: [changes, host, phone, shared, mac_client, daemon]
+    needs: [changes, host, phone, shared, pictures, mac_client, daemon]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -241,7 +305,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           PHONE: ${{ needs.phone.outputs.part_1 }} ${{ needs.phone.outputs.part_2 }} ${{ needs.phone.outputs.part_3 }}
           SHARED: ${{ needs.shared.outputs.mac }} ${{ needs.shared.outputs.phone }}
-          DAEMON: ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }}
+          DAEMON: ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }} ${{ needs.daemon.outputs.part_3 }}
         run: |
           echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
           # GitHub takes a skipped check for one that passed. This one runs always, and a draft that was not tried is red.
@@ -261,7 +325,7 @@ jobs:
             echo "::error::the shared packages have not passed on the Mac and on the phone: $SHARED"
             exit 1
           fi
-          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/2 2/2' ]; then
-            echo "::error::not every half of the daemon's tests has passed: $DAEMON"
+          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/3 2/3 3/3' ]; then
+            echo "::error::not every part of the daemon's tests has passed: $DAEMON"
             exit 1
           fi

@@ -238,7 +238,9 @@ final class HelperSession: Sendable {
         macosBuild: parts.mac.macosBuild(), bootTime: parts.mac.bootTime(),
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
-        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes()))
+        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(),
+        memory: parts.mac.memory()))
   }
 
   private func system(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -303,6 +305,10 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
+    case .systemAlarmDevices:
+      let list = try fromJSON(AlarmDevicesParams.self, params).devices
+      try parts.state.change { $0.alarmDevices = list }
+      return .object(["ok": .bool(true)])
     case .systemLinkDial:
       let p = try fromJSON(DeviceEnrolParams.self, params)
       // Kept only once the Mac has answered: a device that is stored and then taken back counts as revoked for good.
@@ -330,6 +336,10 @@ final class HelperSession: Sendable {
       let closed = try fromJSON(PolicyClosed.self, params)
       return try jsonValue(
         PolicyVerdict(verdict: try service.policy.closed(closed, now: parts.clock.now())))
+    case .systemPolicyTold:
+      let told = try fromJSON(PolicyTold.self, params).told
+      let verdicts = try service.policy.told(told, now: parts.clock.now())
+      return try jsonValue(PolicyVerdicts(verdicts: verdicts.map { PolicyVerdict(verdict: $0) }))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }

@@ -2,7 +2,8 @@ import type { Span } from '../schema/types.ts';
 import type { Said } from './said.ts';
 import { TALK } from '../route/cues.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
-import { meant } from './words.ts';
+import { isForeignLimit } from './checks.ts';
+import { COMMA, meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
 const flat = (s: string): string =>
@@ -53,9 +54,12 @@ export function sitesSaid(said: readonly Said[]): { host: string; origin: string
   );
 }
 
-/** The parts of a sentence between commas, points and "and then". No point inside a name ends one. */
-const CUT =
-  /[.!?;:](?=\s|$)|,|\n|(?<!\p{L})(?:and then|and also|and finally|then|also|und dann|y luego|et puis)(?!\p{L})|\s(?=and (?:[a-z]+ ){0,1}(?:check|look|compare|gather|tell|give|show|never|always|leave|skip|list|sort|book|ask|find|send|write|use|put|read|open)\b)/giu;
+/** The parts of a sentence between commas, points and "and then". No point inside a name ends one, and no comma inside a number. */
+const CUT = new RegExp(
+  String.raw`[.!?;:](?=\s|$)|${COMMA}|\n|(?<!\p{L})(?:and then|and also|and finally|then|also|und dann|y luego|et puis)(?!\p{L})` +
+    String.raw`|\s(?=and (?:[a-z]+ ){0,1}(?:check|look|compare|gather|tell|give|show|never|always|leave|skip|list|sort|book|ask|find|send|write|use|put|read|open)\b)`,
+  'giu',
+);
 const LEAD =
   /^(?:\s|and\b|then\b|also\b|first\b|finally\b|please\b|after that\b|next\b|you\b|und\b|[-–—•*]|\d+[.)])+/iu;
 export function clauses(words: string, at: Span): Span[] {
@@ -87,8 +91,8 @@ const OPENER =
 export const openerOf = (words: string): number => OPENER.exec(words.replace(/[’‘]/gu, "'"))?.[0].length ?? 0;
 
 const RULE =
-  /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
-export const isRule = (words: string): boolean => RULE.test(words);
+  /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|(?:max|min)(?:imum)?[.:]? [$€£]?\d+|\d[\d.,]* (?:\p{L}+ )?(?:max|min)(?:imum)?|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
+export const isRule = (words: string): boolean => RULE.test(words) || isForeignLimit(words);
 
 /**
  * What refuses all that comes after it in its part of a sentence. "Never forget to look" asks for the look, and "if you

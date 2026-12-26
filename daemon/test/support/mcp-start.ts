@@ -68,7 +68,7 @@ export interface McpTest extends ConnectionsTest {
 export const words = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 /** Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has to end. */
-export async function inTime<T>(x: McpTest, call: Promise<T>): Promise<T> {
+export async function inTime<T>(x: Pick<ConnectionsTest, 'clock'>, call: Promise<T>): Promise<T> {
   let isOver = false;
   const mark = (): void => void (isOver = true);
   call.then(mark, mark);
@@ -92,10 +92,13 @@ export async function mcpStart(
     wire?: (h: Host) => void;
     /** With the real sandbox, so that servers on this Mac run. */
     runs?: boolean;
+    /** Made-up services that this build does not have. */
+    without?: readonly string[];
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
+    ...(o.without === undefined ? {} : { without: o.without }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);

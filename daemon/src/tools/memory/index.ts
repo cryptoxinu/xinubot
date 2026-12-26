@@ -6,13 +6,14 @@ import type { Proposals } from '../../bots/proposals.ts';
 import type { Roster } from '../../bots/roster.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
-import { dayIn, startOf } from '../../memory/dates.ts';
+import { type Day, dayIn, endOf, startOf } from '../../memory/dates.ts';
 import { forgetDraft } from '../../memory/fact-proposals.ts';
 import { checkSensitive } from '../../memory/files.ts';
 import type { Ledger } from '../../memory/ledger.ts';
 import { placeOf } from '../../memory/place.ts';
 import { holdsSecret } from '../../memory/secrets.ts';
 import { predicateKey, predicateOf, short, slug, spoken } from '../../memory/predicates.ts';
+import { doubtOf } from '../../memory/retrieve/block.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { RecallItem, RecallKind, SpaceContext } from '../../memory/types.ts';
@@ -77,11 +78,11 @@ export function requireSizes(
       fail(field, `has 1 to ${size} characters`);
   }
 }
-/** The first moment of a day that the model wrote. */
-export function dayFrom(field: string, day: string, zone: string): number {
+/** A day that the model wrote. */
+export function dayFrom(field: string, day: string): Day {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)))
     throw new XinuError('invalid_argument', `${field} is a day like 2026-01-31`, { field });
-  return startOf(day, zone);
+  return day;
 }
 const object = (properties: JsonObject, required: string[]) => ({
   ...{ type: 'object', properties, required, additionalProperties: false },
@@ -108,7 +109,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
       ...{ ctx: from, text: a.query, limit: a.limit ?? MOST_ITEMS, maxTokens: MOST_TOKENS, purpose: 'tool' },
       ...(a.kinds === undefined ? {} : { kinds: a.kinds }),
       // The end of that day.
-      ...(a.asOf === undefined ? {} : { asOf: dayFrom('asOf', a.asOf, zone) + 86_400_000 - 1 }),
+      ...(a.asOf === undefined ? {} : { asOf: endOf(dayFrom('asOf', a.asOf), zone) }),
       ...(from.askedBy === null ? {} : { onBehalfOf: from.askedBy }),
     });
     const outside = items.some((i) => i.origin === 'untrusted' || i.labels.untrusted);
@@ -136,7 +137,8 @@ export function memoryTool(o: MemoryToolParts): Tool {
           ...{ ctx, about: 'person', subject: about, predicate: predicateOf(predicate), sensitive },
           ...{ word: undefined, bothSpaces: false, shared: false },
         }),
-        validFrom: a.since === undefined ? now : Math.min(now, dayFrom('since', a.since, ownerZone(t))),
+        validFrom:
+          a.since === undefined ? now : Math.min(now, startOf(dayFrom('since', a.since), ownerZone(t))),
         ...{ origin: labels.untrusted ? 'untrusted' : 'agent', labels, source: ctx.stepId, runId: ctx.runId },
       });
       return { status, id };
@@ -271,7 +273,10 @@ function shown(i: RecallItem, zone: string): JsonObject {
     ...(i.due === undefined ? [] : [`, due ${i.due}`]),
   ].join('');
   return {
-    ...{ ref: i.ref, kind: i.kind, text: said, since: dayIn(i.validFrom, zone) },
+    ...{ ref: i.ref, kind: i.kind },
+    // Before the text, as in a block (rule 17).
+    ...(i.unsettled === undefined ? {} : { unsettled: doubtOf(i.unsettled, zone) }),
+    ...{ text: said, since: dayIn(i.validFrom, zone) },
     ...(i.validTo === undefined ? {} : { until: dayIn(i.validTo, zone) }),
     ...{ origin: i.origin, source: i.sourceId, knownTo: i.knownTo },
     ...(i.unsure === true ? { unsure: true } : {}),

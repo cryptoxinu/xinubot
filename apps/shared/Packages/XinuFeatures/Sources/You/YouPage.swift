@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
+import XinuProtocol
 import XinuSync
 
 /// Everything that is not a bot, one card each. A lane that brings a page of its own adds its card here.
@@ -9,6 +10,7 @@ struct YouPage: View {
   let workspace: Workspace
   let roster: RosterModel
   let go: (Place) -> Void
+  @State private var restore: RestoreView?
 
   var body: some View {
     ScrollView {
@@ -21,11 +23,20 @@ struct YouPage: View {
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
           }
+          if let restore, restore.paused || restore.left > 0 {
+            PageCard(
+              "clock.arrow.circlepath", "\(PutBackWords.cardTitle(restore.kind))",
+              line: PutBackWords.card(restore), id: "you.put_back"
+            ) { go(.surface(SurfaceRoute(surface: PutBackSurface.id))) }
+          }
           if let next = roster.setUp.next, roster.setUp.isUnfinished {
             PageCard(
               "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
             ) { go(.setUp) }
           }
+          PageCard(
+            "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
+          ) { go(.memory(nil)) }
           PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
             go(.models)
           }
@@ -46,6 +57,9 @@ struct YouPage: View {
         }
       }
       .padding(.top, Space.xxl).padding(.bottom, Space.xl)
+    }
+    .task(id: workspace.link) {
+      if let now = try? await workspace.restore() { restore = now }
     }
     .accessibilityIdentifier("you")
     .task(id: workspace.link.isLive) { await roster.access.load() }

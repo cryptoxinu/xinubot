@@ -4,10 +4,13 @@ import XinuCards
 import XinuCompat
 import XinuProtocol
 import XinuSync
+import XinuVerify
 
-/// Changes of the rules that hold only once the owner signed them.
+/// What the bots may do without asking, each with a way to take it back, and changes of the rules that hold only once
+/// the owner signed them.
 struct WaitingRulePage: View {
   let workspace: Workspace
+  let bots: [BotFace]
   let stage: Stage
   let go: (Place) -> Void
   @State private var rules = Reading<WaitingChanges>()
@@ -16,30 +19,69 @@ struct WaitingRulePage: View {
     SidePage("Rules", id: "waiting") {
       VStack(spacing: Space.ten) {
         if let value = rules.value {
-          if value.pending.isEmpty {
-            Hero(
-              .app, state: .done, title: Text("Nothing waits"),
-              line: Text("When a rule is to change, it waits here for you."))
-          }
           ForEach(value.pending) { change in
             ChangeCard(
               change: change, version: value.policyVersion, workspace: workspace, stage: stage
             ) { await read() }
           }
-        } else if let problem = rules.problem {
-          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
-        } else {
-          ComingRows("Your rules are on their way")
         }
+        if !standing.isEmpty {
+          GroupLabel("May do without asking").padding(.horizontal, -Space.page + Space.xs)
+          Permissions(
+            grants: standing, taken: workspace.takenBack, bots: bots,
+            isLive: workspace.link.isLive, now: workspace.now()
+          ) { grant in
+            Task {
+              do { try await workspace.takeBack(grant) } catch {
+                stage.problem = Words.problem(error)
+              }
+            }
+          }
+        }
+        rest
       }
       .padding(.horizontal, Space.l).padding(.top, Space.l)
     } buttons: {
       Pill("Share a folder", .pale, size: .large, id: "waiting.folder") { go(.folder) }
     }
     .rereads(workspace, stage, on: workspace.news.rules) { await read() }
+    // Also without the Mac: what it said last is enough to take something back.
+    .task { try? await workspace.readPermissions() }
   }
 
-  private func read() async { await rules.read("/policy", of: workspace) }
+  /// Newest first.
+  private var standing: [StandingGrants.Grant] {
+    let now = workspace.now().millis
+    return (workspace.permissions?.grants ?? []).filter { !$0.hasEnded(at: now) }.reversed()
+  }
+
+  /// In place of the changes that wait, when there is none to show.
+  @ViewBuilder private var rest: some View {
+    if let value = rules.value {
+      if value.pending.isEmpty, standing.isEmpty {
+        Hero(
+          .app, state: .done, title: Text("Nothing waits"),
+          line: Text(
+            "No bot has a standing permission. When you allow something for longer, you can take it back here."
+          ))
+      }
+    } else if let problem = rules.problem {
+      Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
+    } else if !workspace.link.isLive {
+      Text("Your Mac cannot be reached. Changes that wait for your OK show up when it is back.")
+        .font(Letters.second).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+        .padding(.horizontal, Space.l).padding(.top, Space.s)
+        .accessibilityIdentifier("waiting.offline")
+    } else {
+      ComingRows("Your rules are on their way")
+    }
+  }
+
+  private func read() async {
+    async let one: Void = rules.read("/policy", of: workspace)
+    async let two: Void? = try? workspace.readPermissions()
+    _ = await (one, two)
+  }
 }
 
 private struct ChangeCard: View {
@@ -67,9 +109,9 @@ private struct ChangeCard: View {
           }
         }
       } main: {
-        if let ask = OwnerAsk.confirm(change, version: version) {
+        if let ask = OwnerAsk.request(change, version: version) {
           Pill("Look at it", id: "change.sign") {
-            Task { await stage.perform(.sign(.owner(ask)), card: nil) }
+            Task { await stage.perform(.sign(ask), card: nil) }
           }
         }
       }
@@ -154,18 +196,13 @@ struct FolderPage: View {
     let path = path.trimmingCharacters(in: .whitespaces)
     let name = path.split(separator: "/").last.map(String.init) ?? path
     do {
-      let answer = try await workspace.stage([
-        .object([
+      let ask = try await OwnerAsk.share(
+        [
           "kind": .string("folder"), "path": .string(path), "label": .string(name),
           "access": .string(mayWrite ? "write" : "read"), "space": .string(space),
-        ])
-      ])
-      let rules: WaitingChanges = try await workspace.load("/policy")
-      guard let change = rules.pending.first(where: { $0.pendingId == answer.pendingId }),
-        let ask = OwnerAsk.confirm(change, version: rules.policyVersion)
-      else { throw DaemonError.unreadable }
-      staged = answer.pendingId
-      await stage.perform(.sign(.owner(ask)), card: nil)
+        ], workspace)
+      staged = ask.change
+      await stage.perform(.sign(ask.request), card: nil)
     } catch { stage.problem = Words.problem(error) }
   }
 }

@@ -42,8 +42,13 @@
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
+      // The Mac came back from a backup, and nobody has read what that changed.
+      case "back":
+        await quiet()
+        await daemon.cameBack(Samples(now: now).restored())
       case "names": await names()
       case "long": await long()
+      case "strange": await strange()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
       default: await morning(scene)
       }
@@ -173,6 +178,24 @@
       await said("poppy", daysAgo: 0, "9:38", "Hi. Tell me what I can do for you.")
     }
 
+    /// A mail that would go to an address with a letter of another alphabet in it.
+    private func strange() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      let samples = Samples(now: now)
+      let content = samples.action(target: [
+        "account": .string("me@example.com"), "to": .array([.string("mara@p\u{0430}ypal.example")]),
+        "subject": .string("The room in May"),
+      ])
+      let talk = await talk("poppy", "The room", "9:38")
+      await talk.say("9:38", .owner, "Tell Mara that we take the room.")
+      await talk.show(
+        "9:38", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000014", content, payload: Samples.draftText,
+          rule: "Ask before Poppy sends mail", floor: false, choices: [.once, .deny],
+          expiresIn: 55))
+    }
+
     private func names() async {
       await prepare([Self.long] + Self.bots.prefix(5), pinned: ["archive", "mara"])
       let talk = await talk("archive", "Bread", "9:12")
@@ -236,6 +259,19 @@
         await talk.show(
           "8:01", samples,
           .signIn(SignInCard(accountId: "acc_firm", reason: "expired", name: "Microsoft 365")))
+      case "connections_offer":
+        let talk = await talk("poppy", "Work mail", "8:00")
+        await talk.say("8:00", .owner, "Connect my Google mail for work, please.")
+        await talk.say(
+          "8:01", .bot, "Tap the card. I can read it once you have signed in.")
+        await talk.show(
+          "8:01", samples,
+          .notice(
+            NoticeCard(
+              code: "connect_offer", text: "Google can be connected to Work.", actions: [.open],
+              opens: NoticePlace(
+                place: .connectionSheet,
+                values: ["service": .string("google"), "space": .string("work")]))))
       case "heard":
         let talk = await dinner()
         await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))

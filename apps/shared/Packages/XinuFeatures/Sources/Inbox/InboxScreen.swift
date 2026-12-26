@@ -124,7 +124,7 @@ struct InboxScreen: View {
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       now: model.workspace.now())
@@ -295,7 +295,7 @@ struct NeedText: View {
       }
       // Nobody says yes to a change that they did not see.
       if case .proposal(let proposal) = card.body {
-        DiffView(diff: proposal.diff).padding(.top, Space.m)
+        ProposalText(proposal.diff).padding(.top, Space.m)
       }
     }
     .multilineTextAlignment(.leading)

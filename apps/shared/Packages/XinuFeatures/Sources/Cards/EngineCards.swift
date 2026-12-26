@@ -5,6 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuSigning
 import XinuStore
+import XinuSync
 
 /// A website wants to know that a person is there. The bot does not go on by itself.
 public enum ChallengeModule: CardModule {
@@ -145,7 +146,8 @@ public enum ProposalModule: CardModule {
     }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
-      return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
+      let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"
+      return [CardAction(id: "keep", title: title, style: .main, effect: decide("accept")), drop]
     }
     // Replacing something that is believed today is a step of its own.
     return [
@@ -179,7 +181,7 @@ public enum ProposalModule: CardModule {
   }
 
   @MainActor
-  private static func content(_ model: ProposalCard) -> some View { WholeChange(text: model.diff) }
+  private static func content(_ model: ProposalCard) -> some View { ProposalText(model.diff) }
 }
 
 public enum NoticeModule: CardModule {
@@ -204,6 +206,11 @@ public enum NoticeModule: CardModule {
         return CardAction(
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
+      }
+      if action == .open, let place = model.opens {
+        return Self.way(to: place).map {
+          CardAction(id: action.rawValue, title: "Open", style: .main, effect: $0)
+        }
       }
       if action == .open, ofConnections.contains(model.code) {
         return CardAction(
@@ -232,6 +239,22 @@ public enum NoticeModule: CardModule {
     }
   }
 
+  /// What the button of a notice opens. Nil for a place that this version does not know: then there is no button.
+  static func way(to place: NoticePlace) -> ActionEffect? {
+    switch place.place {
+    case .connectionSheet:
+      guard case .string(let service)? = place.values?["service"] else { return nil }
+      var parameters = ["service": service]
+      if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
+      return .open(surface: ConnectionsSurface.id, parameters)
+    case .unknown: return nil
+    }
+  }
+  /// It says so where the button would stand.
+  static func isUnknown(_ model: NoticeCard) -> Bool {
+    model.opens.map { way(to: $0) == nil } ?? false
+  }
+
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
     let look = look(model.code)
     return VStack(alignment: .leading, spacing: Space.ten) {
@@ -241,6 +264,11 @@ public enum NoticeModule: CardModule {
         Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
       }
       if let chips = model.chips, !chips.isEmpty { SavedFromFile(chips: chips, context: context) }
+      if isUnknown(model), context.isOpen {
+        Text("This version of the app cannot open it. Update Xinu Bot on this device.")
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 

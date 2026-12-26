@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 6 |
 | Size | M |
-| Needs | every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
+| Needs | every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it. L60 does not count while its trial is open or the host has no room for its volume (R-561) |
 | Unblocks | the Phase 6 gate and the owner's final sign-off |
 | Branch | `lane/L33-hardening-and-release` |
 
@@ -103,6 +103,7 @@ the logs are public and show a variable as it is. The unsigned build knows neith
 (`XINU_REPOSITORY`): signing writes all three into the list of the app. A program that needs a name of the builder reads it
 there, or, as `xinu-place` outside of the app, from its own signature. The job lays `Xinu-Host.dmg`, `release.json` and
 `Xinu-Host.dmg.sigstore.json` at the tag, and an installed Xinu Host fetches just these once the draft is published.
+Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed and notarised like the app.
 
 ## Behaviour
 1. **Restore drill.** The drill restores a real backup of a seeded system on a clean macOS account with L34's restore,
@@ -144,7 +145,7 @@ there, or, as `xinu-place` outside of the app, from its own signature. The job l
 10. **Release workflows.** The two signing jobs run only on the protected tag, after manual approval in the `release`
     environment. `testflight.yml` runs only by manual dispatch on `main` in the `testflight` environment. Neither has a
     schedule. No job names a self-hosted runner. Actions are pinned to a commit. Logs hold no team id, account or path.
-    The release stays a draft until the owner publishes it. The registered-device phone build is made on the owner's Mac
+    The release stays a draft until its last job `offer`, after rule 19 and the owner's approval, publishes it (R-566). The registered-device phone build is made on the owner's Mac
     and never in a workflow.
 11. **Loss walk-through.** The app's "Print" window shows the page `docs/operations/loss-export-retirement.md` with
     `daemon.loss_list` filled in, in the order of L34's checklist, Mac clients included: loss of a phone, a Mac client,

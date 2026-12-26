@@ -269,7 +269,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   return {
     name: 'claude-plan',
     core: false,
-    requires: ['blobs', 'redactor', 'labels', 'allowedChain'],
+    requires: ['blobs', 'redactor', 'labels', 'allowedChain', 'judging'],
     wire(h: Host) {
       const contexts = new Contexts(
         h.clock,
@@ -359,6 +359,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           log: h.log,
           contexts,
           labels: h.port('labels'),
+          judging: h.port('judging'),
           baseEnv,
           maxTurns,
           admit,

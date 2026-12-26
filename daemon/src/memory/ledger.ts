@@ -10,7 +10,8 @@ import type { Row } from '../store/driver.ts';
 import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
-import { besideKey, spoken } from './predicates.ts';
+import { NONE as OF_OWNER } from '../tools/labels.ts';
+import { besideKey, predicateKey, shownKey, spoken } from './predicates.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
@@ -180,6 +181,25 @@ export class Ledger {
     return this.#propose(t, clean, against);
   }
 
+  /**
+   * The owner has written what is right in the place of a row. It is about the same thing, so nothing has to be found out
+   * about it. A key that only told one value from another gets that of the new value.
+   */
+  correct(t: Tx, id: string, value: string, by: { at: number; source: string }): Kept {
+    const there = this.read(t, id);
+    if (there === null || there.validTo !== null || this.isHidden(t, id))
+      throw new XinuError('not_found', 'no such fact is in force');
+    if (there.vaultRef !== null) throw new XinuError('unsupported', 'its value is in the vault');
+    const { kind, scope, space, subject, predicate, sensitive, knownTo, knownBy, due } = there;
+    const [head = ''] = predicate.split('/');
+    return this.write(t, {
+      ...{ kind, scope, space, subject, sensitive, knownTo, knownBy, value, unsure: false, instead: id },
+      ...{ predicate: shownKey(predicate) === head ? predicateKey(head, value) : predicate },
+      ...{ validFrom: by.at, source: by.source, origin: 'owner', labels: OF_OWNER },
+      ...(due === null ? {} : { due }),
+    });
+  }
+
   /** The row that a fact names as the one whose place it takes: of the same subject, place and kind, or none. */
   #ending(r: Reader, f: NewFact): Fact | null {
     const row = f.instead === undefined ? null : this.read(r, f.instead);
@@ -213,27 +233,35 @@ export class Ledger {
   }
 
   /**
-   * A sentence that code kept as it stood gives way to the row that a reading has made of it since. The database lets a
-   * row of the owner end only for one of its own kind, so an empty one, over from the start, stands between the two.
+   * A sentence that code kept as it stood gives way to the rows that a reading has made of it since, or `stays` beside
+   * them. The database lets a row of the owner end only for one of its own kind, so an empty one, over from the start,
+   * stands between the sentence and each of them.
    */
-  giveWay(t: Tx, id: string, by: string): void {
-    const [row, now] = [this.read(t, id), this.read(t, by)];
-    if (row === null || now === null || row.validTo !== null || row.id === now.id) return;
-    const at = Math.max(row.validFrom, now.validFrom);
+  giveWay(t: Tx, id: string, by: readonly string[], { stays = false } = {}): void {
+    const row = this.read(t, id);
+    const made = by.flatMap((x) => (x === id ? [] : (this.read(t, x) ?? [])));
+    if (row === null || row.validTo !== null || made.length === 0) return;
     const { kind, scope, space, subject, predicate, origin, labels, sensitive, knownTo, knownBy } =
       asNew(row);
-    const between = this.#insert(
-      t,
-      {
-        ...{ kind: kind === 'promise' ? 'fact' : kind, scope, space, subject, predicate, origin, labels },
-        ...{ sensitive, knownTo, knownBy, unsure: false, value: NONE_VALUE, validFrom: at },
-        source: row.source ?? '',
-      },
-      at,
-      now.id,
-    );
-    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, between, id]);
-    this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner' });
+    const [first] = made.map((now) => {
+      const at = Math.max(row.validFrom, now.validFrom);
+      const between = this.#insert(
+        t,
+        {
+          ...{ kind: kind === 'promise' ? 'fact' : kind, scope, space, subject, predicate, origin, labels },
+          ...{ sensitive, knownTo, knownBy, unsure: false, value: NONE_VALUE, validFrom: at },
+          source: row.source ?? '',
+        },
+        at,
+        now.id,
+      );
+      return { at, between, by: now.id };
+    });
+    if (stays || first === undefined) return;
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([
+      ...[first.at, first.between, id],
+    ]);
+    this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
@@ -280,9 +308,18 @@ export class Ledger {
   #again(t: Tx, there: Fact, f: NewFact): Kept {
     t.prepare('UPDATE facts SET confidence = min(1, confidence + 0.1) WHERE id = ?').run([there.id]);
     if (f.origin === 'owner' && there.scope.startsWith('space:')) {
+      // With whose words did it, so that it can be taken back with them.
+      const { knownTo, source, runId } = f;
       if (f.knownBy === 'owner')
-        this.audience(t, [there.id], f.knownTo === null ? { to: 'all' } : only(f.knownTo), 'owner');
-      else if (f.knownTo !== null) this.widen(t, [there.id], f.knownTo, 'told_again');
+        this.audience(
+          t,
+          [there.id],
+          knownTo === null ? { to: 'all' } : only(knownTo),
+          'owner',
+          source,
+          runId,
+        );
+      else if (knownTo !== null) this.widen(t, [there.id], knownTo, 'told_again', runId, source);
     }
     return { status: 'duplicate', id: there.id };
   }
@@ -422,9 +459,10 @@ export class Ledger {
     a: Audience,
     cause: AudienceCause,
     messageId?: string,
+    runId?: string,
   ): { auditId: string } {
     const knownTo = a.to === 'all' ? null : [a.bot];
-    return this.#audience(t, refs, () => knownTo, cause, { messageId });
+    return this.#audience(t, refs, () => knownTo, cause, { messageId, runId });
   }
   /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
   narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
@@ -442,10 +480,11 @@ export class Ledger {
     bots: readonly string[],
     cause: AudienceCause,
     runId?: string,
+    messageId?: string,
   ): { auditId: string } {
     const next = (f: Fact): string[] | null =>
       f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])];
-    return this.#audience(t, refs, next, cause, { runId });
+    return this.#audience(t, refs, next, cause, { runId, messageId });
   }
   /** Of a bot that goes: what only it knew and is not sensitive, every bot of the space knows from now on (R-122). */
   without(t: Tx, refs: readonly string[], bot: string): { auditId: string } {
@@ -540,7 +579,7 @@ export class Ledger {
 /** Where a change was asked for. */
 interface Said {
   runId?: string | undefined;
-  /** In whose words the owner asked for it. */
+  /** The words that asked for it: a message, or what a device sent from the sheet. */
   messageId?: string | undefined;
 }
 interface Noted {

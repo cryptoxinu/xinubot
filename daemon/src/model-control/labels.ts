@@ -52,6 +52,7 @@ const REASONS: Readonly<Record<Skipped['why'], string>> = {
   too_long: 'is too small for this talk',
   model: 'is not offered any more',
   failed: 'did not answer',
+  declined: 'turned this down',
 };
 export const reasonOf = (s: Pick<Skipped, 'why' | 'detail'>): string =>
   s.why === 'unsupported' && s.detail.includes('pictures')

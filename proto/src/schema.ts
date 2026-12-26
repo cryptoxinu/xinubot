@@ -41,6 +41,10 @@ export interface Node {
   'x-nullable'?: boolean;
   /** Optional fields of an object, of which a value has one and no more. */
   'x-exactlyOne'?: string[];
+  /** The number of the protocol that brought this field, or this member of a union (R-566). */
+  'x-since'?: number;
+  /** The same for values of a list. */
+  'x-valuesSince'?: Record<string, number>;
 }
 
 export interface Def {
@@ -72,6 +76,8 @@ export interface Route {
   response?: Node;
   clientFrames?: Node[];
   serverFrames?: Node[];
+  /** The number of the protocol that brought it. */
+  'x-since'?: number;
 }
 
 export interface Method {

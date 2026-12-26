@@ -65,6 +65,11 @@ public final class LiveTexts {
   public init(frame: Duration = .milliseconds(33)) { self.frame = frame }
 
   func add(_ delta: MessageDelta, thread: ThreadId) {
+    if delta.restart == true {
+      // It was turned down or broke off: its words go at once, and do not flow out first.
+      if let live = byThread[thread], live.id == delta.messageId { remove(live) }
+      return
+    }
     if byThread[thread]?.id != delta.messageId {
       byThread[thread]?.stop()
       byThread[thread] = LiveText(id: delta.messageId, threadId: thread, frame: frame)

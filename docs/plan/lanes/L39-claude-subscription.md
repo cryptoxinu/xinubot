@@ -370,6 +370,44 @@ record, while a content edit still fails the hash (`install.test` `fast_check_he
 limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
 LN-32).
 
+**EN-18 (the plan lane resumes its own run after a restart) is built and tested** (CHANGES entry 960), with a test
+that failed first. When the engine re-drives a run after a crash with nothing new and no resumed call, the plan lane
+looks at this run's OWN last step. The check is whether that step ENDED (`reason === 'end'`), not whether its `output`
+holds anything: `#persistProgress` writes the tool calls of an unfinished turn into `output` with `ref` null and no
+reason (OWN-1), so a crash after the first tool call leaves a non-null `output` on a step that never answered. Ending
+the run on `output !== null` would wrongly finish it and leave the owner with no answer; the reason-based check mirrors
+the native lane, which resumes a turn whose last step has no `ref` set (`native.ts` #follow). An ended step is finished
+without opening a child or asking again (`screen.repair` re-delivers its stored answer on the crash, so the owner is not
+answered twice); an unfinished step carries the owner's words out of the handover record and into the live prompt once,
+and the continuation step stores no re-copied owner input, so a second crash promotes the same step again, never a
+second copy.
+
+This is shown at two levels. End to end (`whole-daemon.test`, the real store and the real Contexts): a restart after the
+owner's message was stored promotes the owner words and answers exactly once, and a restart after a tool ran (the step
+output non-null, `ref` null, no reason, exactly the OWN-1 state) resumes, answers once and runs the tool only once
+rather than being wrongly finished as done. Both take a point-in-time snapshot of the live database while the first
+daemon's turn is in flight and put it back with no WAL, so the new daemon recovers the exact crash state. The other two
+points are shown at the runtime-unit level (`runtime.test`, against the real `StoredStep` shapes the runtime reads): the
+ended-step direction (a `reason === 'end'` tail finishes with no child) and the promote-once idempotency (the
+continuation step's input is empty). They are shown there, not end to end, because the in-process plan probe cannot hold
+the daemon at the engine's step-end / terminal-commit seam (that fault point is a synchronous SIGKILL, not an awaitable
+hold), and a real subprocess crash (`asProcess`) would lose the in-process probe that scripts the vendor, so the
+clean-answer-stored-no-message state cannot be frozen mid-finalize through this harness; the runtime unit drives the
+same resume code against the same step shapes instead.
+
+**EN-19 and EN-20 (the handover's owner framing and quiet-thread trim) are built and tested** (CHANGES entry 961),
+each with a test that failed first. EN-19: the handover's `partLines` framed a whole owner message under "the owner
+wrote" and ignored the spans another hand wrote in it (the part's `strange` ranges), so a pasted or quoted instruction
+reached the next child as the owner's own words rather than as somebody else's. It now renders owner text span-aware
+through the same `inWords` the live message uses, so the owner's own words stay the owner's, each foreign span keeps
+its own "the owner pasted words of somebody else" frame, and every end mark, own or pasted, stays defused so no span
+can close a frame of its own. EN-20: after the thirty-minute quiet the layout kept only the last two exchanges with
+`lastExchanges`, which counts the leading digest (the `notes` user entry `openingAfter` prepares) as one of the two and
+dropped it in exactly the run that reconnects and needs it (L39 rule 12, R-117). The digest is now kept apart: the
+leading `notes` entries are always carried, and the two exchanges are counted only behind them. Both are shown at the
+runtime-unit level against `buildHandover` directly (`handover.test`): a typed, a fully pasted, a mixed and a
+frame-imitating owner message for EN-19, and a digest with two exchanges and the clock thirty-one minutes on for EN-20.
+
 ## Security requirements
 
 | Id | How |
