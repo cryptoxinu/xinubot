@@ -13,7 +13,7 @@ either after losing all context.
 | If you are | Read |
 |---|---|
 | The owner | This file, then `01-product.md` sections 1 to 3 and 7 |
-| A builder starting or resuming | This file, the live tracker `docs/build/PROGRESS.md` (created from `PROGRESS.md` the first time), then the one lane brief you are on and only what it lists. If the lane has slices, only your slice |
+| A builder starting or resuming | This file, `PROGRESS.md` or the live copy of it, then the one lane brief you are on and only what it lists. If the lane has slices, only your slice |
 | An auditor | `06-verification.md` section 7, the lane brief, `04-security.md` and `08-rulings.md` for the ids the brief lists |
 | Anyone changing the design | `02-architecture.md`, `03-decisions.md`, `08-rulings.md`, then `CHANGES.md` |
 
@@ -23,7 +23,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 
 | File | What it holds |
 |---|---|
-| `01-product.md` | Who it is for, the owner's asks traced to the design, the scenarios with their acceptance checks, the feature matrix, starter bots, open questions |
+| `01-product.md` | Who it is for, what is asked of it traced to the design, the scenarios with their acceptance checks, the feature matrix, starter bots, defaults |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
 | `08-rulings.md` | Numbered rules (R-001 onward; R-240 to R-256 are those for a second person on the same host) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
@@ -32,7 +32,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, the owner's thirty-eight journeys that accept the product as one thing (sections 4.27 and 4.28), the seven days and the month that judge what the bots do unasked (section 4.30, OJ50 to OJ61), phase gates, the audit checklist, the optimisation loop |
 | `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
 | `lanes/` | One brief per spike (E1 to E7, E10, E12 to E16) and per lane (L00 to L38, and those added since), each complete on its own. The slices of a lane share its brief |
-| `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |
+| `PROGRESS.md` | The public state of the build. The live copy is kept on the build machine; it is the file a cold session needs to find its place. |
 | `CHANGES.md` | Change requests against the plan and their rulings |
 
 ## The shape of it
@@ -59,7 +59,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 |---|---|---|
 | 0 | Scaffold and spikes | Five experiments have fixed the open choices |
 | 1 | Core | Chat, files, shell, approvals and cost, on trial data only |
-| 2 | Bots that remember and sound right | The Mac app, memory, voices, backup; the "Set up" and Connections screens; one real mail account read, with drafts to review; search, reminders that a device still fires when the host is down, and the first work nobody asked for (R-458); the devices of his home as tiles he switches by a tap or a sentence (section 29 of the rulings, lanes L92a, L92i and L92j) |
+| 2 | Bots that remember and sound right | The Mac app, memory, voices, backup; the "Set up" and Connections screens; one real mail account read, with drafts to review; search, reminders that a device still fires when the host is down, and the first work nobody asked for (R-458); the devices of the home as tiles that a tap switches or a sentence (section 29 of the rulings, lanes L92a, L92i and L92j) |
 | 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, jobs that react to what happens, the rest of what the bots do unasked (section 28 of the rulings), automations of the house made by talking, with locks behind his signature (section 29), and a wiki the bots keep. Milestone "Daily": it can stand in for the reference product for accounts reachable by API |
 | 4 | Browser, the view, sign-in and documents | Watching a bot work in its browser and taking over from either app; challenge hand-off; sign-in by hand, with a login picked from Apple Passwords, or with a kept login; documents from templates |
 | 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
@@ -80,10 +80,10 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 
 ## Starting the build
 
-The builder's first message is: "Read `docs/plan/README.md` and `docs/build/PROGRESS.md` (copy it from
-`docs/plan/PROGRESS.md` if it does not exist), then carry out the next row that is ready, following
+The builder's first message is: "Read `docs/plan/README.md` and the live tracker (a copy of
+`docs/plan/PROGRESS.md` if there is none), then carry out the next row that is ready, following
 `docs/plan/05-build-plan.md` section 1." The auditor's is: "Audit lane or slice Lxx against `docs/plan/lanes/Lxx-*.md`
-using `docs/plan/06-verification.md` section 7, and write your findings to `docs/build/audits/Lxx.md`."
+using `docs/plan/06-verification.md` section 7, and write your findings to a file outside the repository."
 
 The first work is lane L00 (scaffold, CI and the leak checks), then the Phase 0 spikes E1, E3, E5, E6 and E7. E5 and
 parts of E3, E6 and E7 need the owner. E10 waits for Phase 3, E16 and E12 for Phase 4, E4 for Phase 6, and E2 for a real need after it.
@@ -98,7 +98,7 @@ track and by the sessions that wrote the lane briefs, and every finding has a ru
 themselves were then stress-tested, and corrected where they conflicted or asked too much of the owner. Last, two
 independent audits and a walk through the owner's days looked at the finished plan; their results are rules R-101 to
 R-144. R-145 and R-146 follow from the owner's answers to the first open questions and came after those audits. The
-research notes hold private details and stay with the owner. Two security reviews, of the host and of privacy, followed
+research notes are not part of the repository. Two security reviews, of the host and of privacy, followed
 during the build; their results are rules R-260 to R-276, and the steps they leave to the owner are in
 `docs/operations/`. Spike E8 then measured how memory is searched and what stands in front of a model
 over half a year; rules R-290 to R-305 and decisions D09, D39 and D95 to D97 hold what was taken from it and what was not.
