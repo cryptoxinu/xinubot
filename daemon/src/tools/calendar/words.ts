@@ -67,7 +67,11 @@ export function whenText(start: EventTime, end: EventTime, zone: string): string
     : `${own}, there from ${at(start)} to ${at(end)}`;
 }
 /** Of a time that comes twice, `when` and the two in UTC say which one it is. */
-const plain = ({ second: _, ...t }: EventTime & { second?: true }): JsonObject => ({ ...t });
+function plain(t: EventTime & { second?: true }): JsonObject {
+  const shown = { ...t };
+  delete shown.second;
+  return shown;
+}
 export const nowText = (now: number, zone: string): string =>
   `${dayName(dayIn(now, zone)).slice(0, 3)} ${localWhen(now, zone)}`;
 

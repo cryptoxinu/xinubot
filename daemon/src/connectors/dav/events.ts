@@ -369,9 +369,11 @@ export function workedOut(text: string, n: Named, of: Entry): FoundEvent[] {
   }));
   return [...named, ...changedIn(e, n, isSeries ? n.id : null)]
     .filter((x) => x.status !== 'cancelled')
-    .map(({ comesBack: _, ...x }) => {
+    .map((x) => {
+      const one = { ...x };
+      delete one.comesBack;
       const key = x.id.slice(n.id.length + 1);
-      return oneComesBack(of, of.changed.get(key)) ? { ...x, comesBack: true } : x;
+      return oneComesBack(of, of.changed.get(key)) ? { ...one, comesBack: true } : one;
     });
 }
 /** One of a series by its key, wherever it was moved. */

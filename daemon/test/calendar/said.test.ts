@@ -38,12 +38,10 @@ async function named(x: CalendarTest, title: string, from = DAY, to = from): Pro
 }
 const asks = (c: Said): boolean => c.wait?.needs === 'approval';
 const putBack = (x: CalendarTest): string =>
-  String(
-    x
-      .cards('notice')
-      .filter((n) => n.body['code'] === 'calendar_put_back')
-      .at(-1)?.body['text'] ?? '',
-  );
+  x
+    .cards('notice')
+    .filter((n) => n.body['code'] === 'calendar_put_back')
+    .at(-1)?.body['text'] as string;
 
 // -- A change that the service took
 
@@ -332,14 +330,15 @@ both('calendar.second_hour, the later of two times that look alike stays that on
   assert.equal(x.book(sam).shown(e).startsAt, Date.parse(`${day}T01:15:00Z`));
 });
 
-both('calendar.two_zones, a flight is told on both of its clocks', async (x) => {
+both('calendar.two_zones, a flight is told on both of its clocks', async (x, _, p) => {
   x.book(sam).put({
     ...{ title: 'Flight', start: at('10:00'), end: { at: `${DAY}T13:00`, zone: 'America/New_York' } },
   });
   const [said] = eventsOf(await look(x));
   assert.equal(
     said?.['when'],
-    `Tue ${DAY} 10:00–19:00 (${ZONE}), there from Tue ${DAY} 10:00 (${ZONE}) to Tue ${DAY} 13:00 (America/New_York)`,
+    // Microsoft names a zone by a list of its own, in which Vienna is that of Berlin.
+    `Tue ${DAY} 10:00–19:00 (${ZONE}), there from Tue ${DAY} 10:00 (${p === 'google' ? ZONE : 'Europe/Berlin'}) to Tue ${DAY} 13:00 (America/New_York)`,
   );
 });
 

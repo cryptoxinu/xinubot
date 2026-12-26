@@ -359,9 +359,14 @@ const wholeOf = (aim: Aim) => {
  */
 function factsOfMade(aim: Aim, made: CalendarEvent, zone: string): JsonObject {
   if (aim.act !== 'create') return eventFacts(made, zone, aim.calendar);
-  const attendees = made.attendees.map(({ name: _, ...x }) => x);
-  const { calendar, ...facts } = eventFacts({ ...made, attendees }, zone, aim.calendar);
-  return { ...facts, ...(aim.seen?.audience === 'only_owner' ? { calendar: calendar ?? '' } : {}) };
+  const attendees = made.attendees.map((x) => {
+    const one = { ...x };
+    delete one.name;
+    return one;
+  });
+  const facts = eventFacts({ ...made, attendees }, zone, aim.calendar);
+  if (aim.seen?.audience !== 'only_owner') delete facts['calendar'];
+  return facts;
 }
 /** What a bot makes holds no word of anybody else. */
 const labelsOf = (aim: Aim, a: Account): Labels => ({

@@ -111,7 +111,7 @@ interface Service {
 }
 
 /**
- * Stops the daemon at every step from the owner's yes on: before and after each request, and at each point of the engine.
+ * Stops the daemon at every step, from the owner's yes on where one is needed: before and after each request, and at each point of the engine.
  * What was tried, what the service did and whom it told are counted apart, for one that is done once and told twice is a
  * fault as well.
  */
@@ -119,6 +119,8 @@ async function stopEverywhere(x: CalendarTest, of: Service, act: Act): Promise<v
   const ready = async (): Promise<{ w: AtWork; go: () => Promise<Called>; id: () => string }> => {
     of.empty();
     if (act.there !== undefined) of.put(act.there);
+    // What was done before counts for another day, or the twenty of this one are soon over.
+    x.tx((t) => t.prepare('UPDATE actions SET dispatched_at = dispatched_at - 172800000').run([]));
     const w = await x.atWork();
     const args: JsonObject = { account: of.account, ...act.args };
     if (act.there !== undefined) {
@@ -126,12 +128,17 @@ async function stopEverywhere(x: CalendarTest, of: Service, act: Act): Promise<v
       args['eventId'] = e?.['id'] as string;
       if (act.op !== 'respond') args['version'] = e?.['version'] as string;
     }
-    // Each is asked about, so that nothing is counted before the owner has said yes.
-    x.tx((t) => t.prepare("UPDATE runs SET mode = 'ask' WHERE id = ?").run([w.run.id]));
+    const id = (): string =>
+      x.read((r) =>
+        String(r.prepare('SELECT max(id) AS id FROM actions WHERE run_id = ?').get([w.run.id])?.['id']),
+      );
+    // Nobody is asked about the owner's own events, so the first step is one of the call itself.
+    const isOwn = (act.there ?? 'own') === 'own' && act.args?.['attendees'] === undefined;
+    if (isOwn) return { w, go: () => x.begin(w, act.op, args), id };
     const c = await x.tool(w, act.op, args);
-    if (c.wait?.needs !== 'approval') return { w, go: () => Promise.resolve(c), id: () => x.actionOf(c).id };
-    x.decide(x.actionOf(c).id, 'once');
-    return { w, go: () => x.beginOn(w, c, 'decision'), id: () => x.actionOf(c).id };
+    assert.equal(c.wait?.needs, 'approval', textOf(c));
+    x.decide(id(), 'once');
+    return { w, go: () => x.beginOn(w, c, 'decision'), id };
   };
   const changes = (from: number): Sent[] => of.sent().slice(from);
   const isDone = (s: Sent): boolean => s.status >= 200 && s.status < 300;
@@ -170,7 +177,8 @@ async function stopEverywhere(x: CalendarTest, of: Service, act: Act): Promise<v
     await settled(x, name);
 
     const [sent, told] = [changes(from), of.told()];
-    const { state } = x.action(id());
+    // Stopped so early, there may be nothing yet that was wanted.
+    const state = id() === 'null' ? 'none' : x.action(id()).state;
     states.add(state);
     assert.ok(sent.filter(isDone).length <= 1, `${name}: done ${sent.filter(isDone).length} times`);
     assert.equal(new Set(told).size, told.length, `${name}: told twice, ${told.join()}`);
