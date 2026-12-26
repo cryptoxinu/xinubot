@@ -6,6 +6,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
+import { selectTests } from '../../src/run-tests.ts';
+import { partOf } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
 import { cleanEnv, runAsync, runTool, scratchDir } from '../helpers.ts';
 
@@ -402,7 +404,8 @@ test('workflows.draft: the job that tells for all is green only for what was tri
     const isTried = CHANGED === 'true' && DRAFT === 'false';
     const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
     const SHARED = isTried ? 'mac phone' : ' ';
-    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED });
+    const DAEMON = isTried ? '1/2 2/2' : ' ';
+    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
   const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
@@ -474,7 +477,8 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
 
   const green = (PHONE: string): boolean => {
     const RESULTS = Array(6).fill('success').join(' ');
-    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, SHARED: 'mac phone' });
+    const others = { SHARED: 'mac phone', DAEMON: '1/2 2/2' };
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
   assert.equal(green(parts.join(' ')), true, 'all of them');
@@ -532,12 +536,121 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
 
   const green = (SHARED: string): boolean => {
     const RESULTS = Array(6).fill('success').join(' ');
-    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE: '1/3 2/3 3/3', SHARED });
+    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/2 2/2' };
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
   assert.equal(green(places.join(' ')), true, 'both');
   for (const some of ['mac ', ' phone', ' ', ''])
     assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
+});
+
+test('workflows.draft: both halves of the daemon are counted, and together they run all that one job ran', () => {
+  interface Step {
+    id?: string;
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    'continue-on-error'?: boolean;
+  }
+  const { daemon, mac } = (
+    parsed(MAC) as {
+      jobs: {
+        daemon: { strategy: { matrix: { part: string[] } }; outputs: Record<string, string>; steps: Step[] };
+        mac: { steps: Step[] };
+      };
+    }
+  ).jobs;
+  const parts = daemon.strategy.matrix.part;
+  const names = parts.map((_, i) => `part_${String(i + 1)}`);
+  assert.deepEqual(
+    daemon.outputs,
+    Object.fromEntries(names.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+  );
+  assert.equal(
+    mac.steps[0]?.env?.['DAEMON'],
+    names.map((n) => `\${{ needs.daemon.outputs.${n} }}`).join(' '),
+  );
+
+  // What a half runs: the steps without a part of their own, and those that name it.
+  const runs = (part: string): string[] =>
+    daemon.steps.flatMap((s) => {
+      const of = /matrix\.part == '([^']+)'/.exec(s.if ?? '')?.[1];
+      return s.run !== undefined && (of === undefined || of === part) ? [s.run] : [];
+    });
+  const tests = 'pnpm test --package daemon --part "$PART"';
+  for (const part of parts) assert.ok(runs(part).includes(tests), part);
+  const all = selectTests(ROOT, { package: 'daemon' });
+  assert.deepEqual(parts.flatMap((part) => partOf(all, part)).sort(), all);
+  for (const long of [
+    'pnpm test:area isolation-long',
+    'pnpm test:area composition-long',
+    'pnpm evals --suite composition',
+    'pnpm evals --suite tasks',
+  ])
+    assert.equal(parts.filter((part) => runs(part).includes(long)).length, 1, long);
+
+  // The last step says it, so GitHub comes to it only when all others have passed.
+  const last = daemon.steps.at(-1);
+  assert.ok(last !== undefined);
+  assert.equal(last.id, 'passed');
+  assert.equal(last.if, undefined);
+  assert.ok(daemon.steps.every((s) => s['continue-on-error'] === undefined));
+  const script: string = last.run ?? '';
+  parts.forEach((PART, i) => {
+    const said = spawnSync('bash', ['-e', '-c', `(\n${script}\n) | cat`], {
+      env: cleanEnv({ PART, GITHUB_OUTPUT: '/dev/stdout' }),
+      encoding: 'utf8',
+    });
+    assert.equal(said.stdout, `part_${String(i + 1)}=${PART}\n`);
+  });
+
+  const green = (DAEMON: string): boolean => {
+    const RESULTS = Array(6).fill('success').join(' ');
+    const others = { PHONE: '1/3 2/3 3/3', SHARED: 'mac phone' };
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
+  };
+  assert.equal(green(parts.join(' ')), true, 'both');
+  parts.forEach((part, i) =>
+    assert.equal(green(parts.with(i, '').join(' ')), false, `${part} is missing or was skipped`),
+  );
+  assert.equal(green(' '), false, 'none');
+});
+
+test('workflows.checks: a red check hides none that comes after it, and nothing runs without the set-up', () => {
+  interface Step {
+    id?: string;
+    if?: string;
+    uses?: string;
+    run?: string;
+  }
+  const several: string[] = [];
+  for (const file of ['ci.yml', 'lane.yml', 'mac.yml']) {
+    const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+      jobs: Record<string, { steps: Step[] }>;
+    };
+    for (const [name, { steps }] of Object.entries(jobs)) {
+      const isSetUp = (s: Step): boolean => /^\.\/\.github\/actions\/(setup|xcode)$/.test(s.uses ?? '');
+      const ready = steps.findLastIndex(isSetUp);
+      const checks = steps.slice(ready + 1).filter((s) => s.id !== 'passed');
+      // `check:workflows` holds `history` to a form that knows no condition at all.
+      if (ready < 0 || checks.length < 2 || name === 'history') continue;
+      several.push(`${file}/${name}`);
+      assert.equal(steps[ready]?.id, 'ready', `${file}/${name}`);
+      for (const { if: condition = '', run, uses } of checks)
+        assert.match(
+          condition,
+          /^\$\{\{ !cancelled\(\) && steps\.ready\.outcome == 'success'( && matrix\.\w+ == '[^']+')? \}\}$/,
+          `${file}/${name}: ${run ?? uses ?? ''}`,
+        );
+    }
+  }
+  assert.deepEqual(several, [
+    ...['ci.yml/static', 'ci.yml/supply'],
+    ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
+    ...['mac.yml/host', 'mac.yml/shared', 'mac.yml/daemon'],
+  ]);
 });
 
 test('workflows.table: the real workflows pass', () => {

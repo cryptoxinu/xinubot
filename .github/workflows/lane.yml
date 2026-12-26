@@ -72,16 +72,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm codegen:check
-      - run: pnpm build --release
-      - run: pnpm check:licences
-      - run: pnpm check:vulns
-      - run: pnpm check:workflows
-      - run: pnpm check:seams
-      - run: pnpm check:parity
+      # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm lint
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm typecheck
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm codegen:check
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm build --release
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:licences
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:vulns
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:workflows
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:seams
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:parity
 
   test:
     runs-on: ubuntu-24.04
@@ -122,22 +133,27 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      - id: ready
+        uses: ./.github/actions/xcode
       # With Node the tests also join Xinu Host to the real daemon.
-      - run: >-
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: >-
           TEST_RUNNER_XINU_NODE="$(command -v node)"
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
       # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
-      - env:
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
           XINU_CLEARING: node ${{ github.workspace }}/daemon/test/support/clearing.ts
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
       # What signs, checks and installs the app, with the tools of macOS.
-      - run: pnpm test:area install
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area install
       # The release as it is built for signing, with every file in it.
-      - uses: ./.github/actions/host-app
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/host-app
 
   shared:
     needs: [changes, static, test]
@@ -149,10 +165,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      - id: ready
+        uses: ./.github/actions/xcode
       # One scheme for all packages, so each is built once. A test that fails does not stop the others; a package that does
       # not compile stops all. `ran` is red when a package has no test that passed.
-      - run: |
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
           node tools/src/shared-tests.ts write
           xcodebuild test -workspace apps/shared/All.xcworkspace -scheme All -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/shared.xcresult" \
@@ -161,7 +179,8 @@ jobs:
           node tools/src/shared-tests.ts ran "$RUNNER_TEMP/shared.json"
       # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes. What was just built is
       # used again. Without the server these tests are skipped, and `ran` is red.
-      - env:
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
           TEST_RUNNER_XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
         run: |
           xcodebuild test-without-building -workspace apps/shared/All.xcworkspace -scheme All \
