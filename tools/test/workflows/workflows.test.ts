@@ -390,8 +390,10 @@ test('workflows.draft: the job that tells for all is green only for what was tri
   const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
   const run = mac.jobs.mac.steps[0]?.run ?? '';
   const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean => {
-    const PHONE = CHANGED === 'true' && DRAFT === 'false' ? '1/3 2/3 3/3' : '  ';
-    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE });
+    const isTried = CHANGED === 'true' && DRAFT === 'false';
+    const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
+    const SHARED = isTried ? 'mac phone' : ' ';
+    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
   const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
@@ -403,6 +405,23 @@ test('workflows.draft: the job that tells for all is green only for what was tri
   assert.equal(green('', 'true', 'failure skipped'), false, 'nobody knows what changed');
   for (const end of ['skipped', 'failure', 'cancelled'])
     assert.equal(green('true', 'false', all('success').replace(/success$/, end)), false, end);
+});
+
+test('workflows.draft: a draft repeats no long run on Linux, and is not green without it', () => {
+  const { on, jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
+    on: { pull_request: { types: string[] } };
+    jobs: Record<string, { if?: string; needs?: string[]; steps: { run?: string }[] }>;
+  };
+  assert.ok(['synchronize', 'ready_for_review'].every((type) => on.pull_request.types.includes(type)));
+  for (const long of ['static', 'test']) {
+    assert.equal(jobs[long]?.if, 'github.event.pull_request.draft != true');
+    assert.ok(jobs['ci']?.needs?.includes(long));
+  }
+  const run = jobs['ci']?.steps[0]?.run ?? '';
+  const green = (RESULTS: string): boolean =>
+    spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env: cleanEnv({ RESULTS }) }).status === 0;
+  assert.equal(green('success success success'), true);
+  assert.equal(green('skipped skipped success'), false);
 });
 
 test('workflows.draft: every part of the phone is counted, also when the job looks green without it', () => {
@@ -446,7 +465,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
 
   const green = (PHONE: string): boolean => {
     const RESULTS = Array(6).fill('success').join(' ');
-    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE });
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, SHARED: 'mac phone' });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
   assert.equal(green(parts.join(' ')), true, 'all of them');
@@ -455,6 +474,61 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
   );
   assert.equal(green('1/4 2/4 3/4'), false, 'a fourth part that nobody counts');
   assert.equal(green('  '), false, 'none');
+});
+
+test('workflows.draft: the shared packages are counted on the Mac and on the phone', () => {
+  interface Step {
+    id?: string;
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    'continue-on-error'?: boolean;
+  }
+  const { shared, mac } = (
+    parsed(MAC) as {
+      jobs: {
+        shared: {
+          strategy: { matrix: { place: string[] } };
+          outputs: Record<string, string>;
+          steps: Step[];
+        };
+        mac: { steps: Step[] };
+      };
+    }
+  ).jobs;
+  const places = shared.strategy.matrix.place;
+  assert.deepEqual(
+    shared.outputs,
+    Object.fromEntries(places.map((p) => [p, `\${{ steps.passed.outputs.${p} }}`])),
+  );
+  assert.equal(
+    mac.steps[0]?.env?.['SHARED'],
+    places.map((p) => `\${{ needs.shared.outputs.${p} }}`).join(' '),
+  );
+
+  // The last step says it, so GitHub comes to it only when all others have passed.
+  const last = shared.steps.at(-1);
+  assert.ok(last !== undefined);
+  assert.equal(last.id, 'passed');
+  assert.equal(last.if, undefined);
+  assert.ok(shared.steps.every((s) => s['continue-on-error'] === undefined));
+  const script: string = last.run ?? '';
+  for (const PLACE of places) {
+    const said = spawnSync('bash', ['-e', '-c', `(\n${script}\n) | cat`], {
+      env: cleanEnv({ PLACE, GITHUB_OUTPUT: '/dev/stdout' }),
+      encoding: 'utf8',
+    });
+    assert.equal(said.stdout, `${PLACE}=${PLACE}\n`);
+  }
+
+  const green = (SHARED: string): boolean => {
+    const RESULTS = Array(6).fill('success').join(' ');
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE: '1/3 2/3 3/3', SHARED });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
+  };
+  assert.equal(green(places.join(' ')), true, 'both');
+  for (const some of ['mac ', ' phone', ' ', ''])
+    assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
 });
 
 test('workflows.table: the real workflows pass', () => {

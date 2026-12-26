@@ -12,6 +12,7 @@ export type MetaKey =
   | 'push_seen'
   | `push_again:${string}`
   | 'device_notices'
+  | 'successors'
   | `digest_done:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`

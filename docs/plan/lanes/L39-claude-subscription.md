@@ -18,8 +18,8 @@ subscription limits, not a metered key, with no surprise bill. The engine is Cla
 Claude Agent SDK (or `claude -p`); every built-in tool, setting source, hook, memory file and plug-in of Claude Code is
 off, Xinu's own 18 tools reach it through one in-process MCP server, and every tool call passes Xinu's policy engine and
 audit - the same rules as the native lane. It sits behind the existing `AgentRuntime` interface, as the run's `runtime`
-lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is to give a bot what the owner's server
-proxy gave their earlier assistants; the parity table below states, row by row, what is proven by a test against the
+lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is that a bot on this lane can do
+what one on the native lane can; the parity table below states, row by row, what is proven by a test against the
 real adapter or engine, what is only partial, and what is not yet reached, plus the rows a conservative Xinu rule or the
 vendor's terms leave out. It is not all done: the lane is wired to the real loop, executor, policy and budget only when
 L05/L06 are merged (Part 2).
@@ -172,50 +172,51 @@ transport and a fake executor in a test drive a turn end to end.
 | `runtimes/claude-plan/<account>/settings/` | the settings files the daemon writes (lockdown); the login lives here, written and read only by Claude Code | content |
 | `runtimes/claude-plan/sessions/<threadId>/` | `work/` (empty working folder, the child's `cwd`), `session.json` (a `RuntimeSession`, no secrets) | content |
 
-## The plan sign-in seam (how a `plan_login` account is created; this lane owns the daemon handler, L40 owns the UI)
+## The plan sign-in seam (how a `plan_login` account is created; the Models lane owns the one way, this lane serves the Claude side)
 
-**This lane owns the daemon-side creation of a `plan_login` account** (LN-3, fourth look). The earlier text here was
-wrong: it said a sign-in is added through the Mac's home files and `src/bots/rights-change.ts`, but that code only
-writes copies out to read (the file itself is marked "a copy to read") and inserts no account of any provider. No
-shipped code creates an account yet: `POST /accounts` carries a permission but no handler. So the plan sign-in is
-assigned, by name, to **L39**: this lane builds the `POST /accounts` handler for a `plan_login` account (signed by the
-owner, written in its own space, idempotent on re-send, and reversible by the same route for removal). It carries
-`forgetAccount` so a removed account's kept identity (e-mail, organization) and lapse time go with it (fourth look,
-"New damage": that identity stays in `meta` today and should not).
+**There is no sign-in route in this lane, and no `POST /accounts` handler** (desk ruling, fifth look). The earlier text
+here was wrong twice over: it said a sign-in is added through the Mac's home files and `src/bots/rights-change.ts` (that
+code only writes copies out to read and inserts no account), and it then said this lane would build a `POST /accounts`
+handler. It will not. A `plan_login` descriptor behind a second account route would be the forbidden "second way": the
+Models lane already makes and removes a plan sign-in, for Claude and for OpenAI alike, through the one path below.
 
-**No second way.** L36a (`lane/L36a-connections`, merging into `build/next` next) is adding the `accounts` table and a
-connection registry for key-based model providers. This lane reuses L36a's table and registry for the `plan_login`
-descriptor rather than minting a parallel path; it is therefore **blocked until L36a lands in `build/next`**, and until
-then the handler is specified here and named in the builder's report (route + body), not shipped. The route is
-`POST /accounts` with body `{ kind: 'provider', config: { provider: { kind: 'plan_login', runtime: 'claude' } },
-label, space }`, signed as every other account change is signed; removal is the same route's delete form, which calls
-`forgetAccount`.
+**The one way in** is the Models lane's `daemon/src/model-control/sign-ins.ts` (lane `t3/model-picker`): `POST
+/models/doors/{id}` makes or advances a sign-in and `DELETE /models/sign-ins/{id}` removes one. It inserts and removes
+the `accounts` row through L36a's registry with a `provider`-kind descriptor whose runtime is a `plan_login` (slug of
+its own per login, so two logins of one vendor in one space do not overwrite each other's statement). This lane mints no
+account and guards no account route.
 
-A plan sign-in is the same account shape every other sign-in uses, with two differences and nothing new in the schema:
+**What this lane serves the Models lane** is the Claude `PlanDoor` the door path drives, plus the reader of the signed
+billing statement:
 
-- **The account row** (`accounts`, `kind = provider`) carries `config.provider.kind = 'plan_login'` and
-  `config.provider.runtime = 'claude'` (an endpoint sign-in has `kind = 'endpoint'`). The account's **id** is what the
-  owner names on the login route and what keys the login folder and the breaker; its **label** is the account's name.
-- **The signed `provider_entry`** carries the billing statement this lane reads: a `billing` object
-  `{ plan: true, overage: false, account }`, where `account` names the login the statement is about (LN-34, fourth
-  look: two logins can stand in one space, so a statement that does not name its own account could make a second login
-  of the same vendor look plan-safe). It is signed by the owner exactly as every other `provider_entry` is signed (same
-  diff, same approval key, same host confirmation), and read only in the account's own space, so the trust model treats
-  it identically.
+- **`door.models(profile)`** offers the plan's model classes. It takes them from `daemon/data/vendor-models.json` through
+  `modelsOfPlan(list, 'claude')` (`daemon/src/models/profiles.ts`): the four families haiku, sonnet, opus and fable with
+  the newest-generation ids (`claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-fable-5-2`), their sizes
+  and efforts. Nothing is seeded into the account config (a copy there would go stale). A model the plan refuses is
+  marked with the optional `notInPlan` flag on `PlanModel`, which the catalogue and picker carry through as "not in your
+  plan"; the vendor's own refusal words are logged on this side, never shown as working, never silently replaced. The
+  refusal is kept per account and dropped after a new sign-in or a good answer of that model.
+- **`door.signOut(profile)`** ends the account's running plan turns, then removes its login folder, its holds and the
+  `meta` that `forgetAccount` covers (the kept identity -- e-mail, organization -- and the lapse time). It is safe to
+  call twice and when nobody is signed in, and it rejects if it cannot finish so the removal path calls it again. It is
+  local only: it never contacts the vendor.
+- **The signed billing statement** this lane reads (`billing.ts`, `signedBilling`) is a `billing` object
+  `{ plan: true, overage: false, account, at }` on the account's `provider_entry`, written by the Models lane's
+  `entry.ts` only when the owner answers the plan question. `account` names the login the statement is about (LN-34: two
+  logins can stand in one space, so a statement that does not name its own account could make a second login look
+  plan-safe). `at` is the millisecond time the owner last answered that question; `reSignedAfter` compares `at`, not the
+  entry's signing time, so choosing a model -- which re-signs the whole entry but copies the old `at` -- cannot be read
+  as a fresh yes to the plan and silently lift a paid-use pause (LN-39).
 
-The existing seams consume this shape, so L40's screen and the daemon handler above only have to produce it:
+**Removal takes everything.** The Models lane removes a sign-in through `Connections.remove` with its `provider`-kind
+descriptor, whose `forget` calls this lane's `signOut` (or deletes a key, for a key provider). `connections/remove.ts`
+now runs a descriptor's `forget` for a local-only row (a restore, R-141) and for a row that never came into force too,
+not only for a cleanly revoked one, so the login folder, holds and `meta` are actually cleaned and nothing is left on
+disk; it still never tells the vendor for a local-only row (R-141), because `forget` is local and the vendor call
+(`revoke`) stays gated.
 
-- **Over the route and in `xinu`.** The login lane's own `POST /runtime/login/{account}` (and `xinu runtime login
-  <account>`) serves an account **only** when it is a `plan_login` (LN-3); any other account, or a name with `..` or a
-  separator, is refused. `GET /runtime/status` / `xinu runtime status` report readiness and the install step. The
-  daemon `POST /accounts` handler this lane owns writes the account + signed `provider_entry` above, then the owner is
-  pointed at `xinu runtime login <account>` to finish the vendor's own `/login` in the login folder.
-- **On the phone.** The drawing of the "add a plan sign-in" screen ships with **L40's Models screens**, not here. Its
-  seam: the screen collects the account name and calls this lane's `POST /accounts` handler, which writes the
-  `plan_login` account and the signed `{ plan: true, overage: false, account }` `provider_entry`; the screen then shows
-  the login step this lane returns (the quoted `claude` program path and `CLAUDE_CONFIG_DIR`) for the owner to run. The
-  phone page itself belongs to the lane that builds the Models screens; its route and body are named for that lane in
-  the builder's report.
+- **On the phone.** The "add a plan sign-in" screen ships with **L40's Models screens**, which drive the door path above;
+  this lane draws no screen and owns no phone route.
 
 ## Behaviour
 
@@ -289,7 +290,7 @@ stays inside the 7,000-token cap (R-072); a desktop cap does not apply (no vendo
 
 ## The parity table (what is proven, and what is not yet)
 
-What the owner's server proxy gave a bot, each row with how L39 is meant to meet it and the honest state after the
+What a bot needs from this lane, each row with how L39 is meant to meet it and the honest state after the
 round-A rewrite (L39-A11). A row is **met at the adapter boundary** only where a test drives the real `ClaudePlanRuntime`
 adapter and engine seams (the real loop, the one executor, the budget, the step store and the session), with the vendor
 transport scripted through `test/support/fake-subscription-transport.ts`. That is stronger than Part 1's option-boundary
@@ -299,7 +300,7 @@ stay with L05/L03/L06 and the round-B trace. The six spike calls C1-C6 (`docs/pl
 CLI observations of Claude Code itself; **they are not executions of this adapter** and do not prove a row. "What the
 owner would notice" says what still does not work for them.
 
-| # | What the proxy gave | State | Evidence, and what the owner would notice |
+| # | What a bot needs | State | Evidence, and what the owner would notice |
 |---|---|---|---|
 | 1 | A local endpoint always up under launchd | **Met through the whole daemon (vendor scripted); no socket by design** | The runtime is reached in-process (no socket, rule 14); `resolve-models` selects its chain, and the planner now picks the lane from a `plan_login` profile. `test/runtime/claude-plan/whole-daemon.test.ts` drives the real gateway→planner→worker→executor→store with only the vendor program scripted: `audit N1` proves a plan-login bot runs on the `runtime` lane, and `harness: a plain turn …` proves a full owner-message→reply trace. Owner: a `claude-plan` bot answers; a *live* vendor reply is still owner/live-only (Part 7). |
 | 2 | Any Claude model by name, switchable per bot | **Met at the adapter+route boundary** | `lockdown`/`runtime` carry the model string into the options, and the L40 round trip is now reachable: `POST /models/choice` writes a choice (`routes.test`) and `resolve-models.test` proves the chosen chain replaces the bot's on outcome `ok` and falls back otherwise. Owner: can change a bot's model through the Models surface; the live reply is row 1. |
@@ -354,7 +355,7 @@ removed account's kept identity and lapse time are erased by `forgetAccount` (`b
 answers as a **different** account no longer fails the turn: it lapses the billing, closes the child and hands the turn
 to the owner's next model, leaving the owner's message unconsumed for that model (`runtime.test` LN-4).
 
-**Round-D (third-look) repairs are built and tested** (CHANGES entry 466), each with a test that failed first. The
+**Round-D (third-look) repairs are built and tested** (CHANGES entry 815), each with a test that failed first. The
 hand-over no longer reads finished work as "not started" when a turn moves to the next model: the native lane keeps a
 plan-produced tool result, a failed plan turn keeps its tool parts, and the worker reloads the history and starts the
 fallback lane with `begins: true`, so an approved send with a limit behind it stands once (`handover.test` LN-29, with

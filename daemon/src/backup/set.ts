@@ -46,6 +46,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  // The entries for the search among `chunks` carry the id of their file, so the two stay together.
+  'doc_files',
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
@@ -74,10 +76,15 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'quarantine/': { out: 'downloads nobody trusts' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
+  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. A restore or a
+  // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
+  // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
+  'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
   'runtimes/': { out: 'installed again' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
+  'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
   'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },

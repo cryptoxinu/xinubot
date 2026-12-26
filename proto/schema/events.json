@@ -253,6 +253,31 @@
       "required": ["lease"],
       "properties": { "lease": { "$ref": "entities.json#/$defs/LeaseRecord" } }
     },
+    "UpdateState": {
+      "description": "Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "at"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "checking",
+            "verified",
+            "installing",
+            "trial",
+            "good",
+            "went_back",
+            "waits_for_owner",
+            "refused",
+            "rescue"
+          ]
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    },
     "HealthChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -462,6 +487,7 @@
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },

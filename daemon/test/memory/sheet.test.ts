@@ -122,8 +122,10 @@ test('forget by the sheet: gone at once, shown there with its undo, and back aga
 
 test('forget by a message: what was kept from it goes too, and its thread says so with the undo', async (t) => {
   const { x, thread } = await lab(t);
-  const potter = x.rows().find((r) => r.value === 'potter');
-  const message = String(potter?.source);
+  const potter = x.store.readTx((r) =>
+    r.prepare("SELECT source_msg FROM facts WHERE value = 'potter'").get([]),
+  );
+  const message = String(potter?.['source_msg']);
   await post(x, 'forget', { refs: [message] });
   const gone = (await look(x, {})).items.map((r) => [r['value'], r['forgotten']]);
   assert.deepEqual(gone, [
@@ -204,7 +206,7 @@ test('facts.correct: what is right takes the place of a row as the owner wrote i
   const correct = (instead: string, text: string) =>
     post(x, 'facts', { space: 'work', bot: 'primary', text, instead });
   const before = x.passes.length;
-  assert.equal((await correct(idOf('potter'), 'glass blower')).status, 'applied');
+  assert.equal((await correct(idOf('potter'), 'glass blower'))['status'], 'applied');
   assert.equal(x.passes.length, before, 'no model is asked');
   // Each allergy has a key of its own: the wrong one still ends.
   await correct(idOf('peanuts'), 'cashews');

@@ -673,7 +673,7 @@ outgoing history is scanned, author metadata included.
 `07-contracts.md`, the test ids in `06-verification.md` and the interfaces of the lanes it needs. `PROGRESS.md` statuses
 are `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `dropped`; each open row names its session, its
 resume commit, any blocking reason and its gate evidence. Only the session that holds a lane edits its row. The live
-tracker and the audit files are in `docs/build/`, which git ignores; `docs/plan/PROGRESS.md` is the public copy and
+tracker and the audit files are kept outside the repository; `docs/plan/PROGRESS.md` is the public copy and
 changes with each merged lane. The auditor writes its findings to its own file there. A test is mutated for an audit
 only in a disposable worktree. Nothing is pushed without the owner's explicit approval.
 
@@ -1553,8 +1553,8 @@ The app carries the developer team of whoever published it, and that team sees t
 sessions and the crash reports a tester shares. The notice of R-247 says so. Tests: `app.one_bot`, ST-167.
 
 **R-246. Capacity.** macOS reserves no memory for an account and has no hard limit for one. So capacity is a service
-level that is measured and kept by rules, never a promise of the system. The first host was measured: it has room
-for two installations, the operator's own and one hosted, and for no third. Another host is measured before it hosts.
+level that is measured and kept by rules, never a promise of the system. A host is measured before it
+hosts. The first delivery allows two installations, the operator's own and one hosted, and no third.
 
 1. **The budget.** Each installation on a shared host has one budget for everything of its account: one figure at
    rest and one with every part at its limit. It keeps to it through the limits of its parts. The host's reserve is
@@ -3505,8 +3505,8 @@ on mobile data and the Mac on a network that is not the host's. No scenario of `
 scenario says what a bot does for the owner, a journey says that the whole product still does it from elsewhere,
 after a fault, on both apps. A journey that cannot be run yet is listed as open with its reason, never as passed.
 
-**R-331. What the journeys need from the way to the host.** The owner's word of 2026-12-23: no private-network app
-and no VPN on the phone; the connection is built into our apps and is secure, reliable and free or very cheap. The
+**R-331. What the journeys need from the way to the host.** No private-network app and no VPN
+on the phone: the connection is built into our apps and is secure, reliable and free or very cheap. The
 choice is iroh in the apps and at the host, with a relay of the owner's own and the maker's public one, and a switch;
 section 25 writes it. The journeys need the following from it. `lanes/E22-connection-without-vpn.md` says which of them is
 measured and which waits for a real phone:
@@ -3767,7 +3767,7 @@ L04 and L06 take in nothing.
 
 ## 25. The way to the host, built into our apps
 
-The owner's word of 2026-12-23: no private-network app and no VPN on the phone; end-to-end encrypted; free or a few
+What is asked of it: no private-network app and no VPN on the phone; end-to-end encrypted; free or a few
 dollars a month; and a switch between a relay of the owner's own on Railway and iroh's free public ones. Spike E22 built
 it and measured it (`lanes/E22-connection-without-vpn.md`). These rules replace every sentence of the plan that speaks
 of a private network, of publishing a port or of a VPN app as the way from an app to the daemon. Where such a sentence
@@ -3943,11 +3943,8 @@ message over the old way, and nobody pairs again. The way back known to work tod
 
 ## 26. Tasks the owner teaches
 
-The owner's word of 2026-12-23: "I need to be able to train these bots and say, hey, this is exactly the tasks I want
-you to do. Whenever I ask you to search for travel for me ... it needs to be able to complete custom skills like that
-and learn and build and adapt." And: "follow these order plans, use these accounts, and it just does it ... save it,
-and be able to reenact it using the browser and whatever tools it has available to it, and/or build a custom solution
-needed for it." The plan had the parts: skills (L27), jobs (L19), systems (L41), the vault, the browser, long work.
+The owner says once how a thing is done, with the sites, accounts and rules that matter, and later asks for it in a few
+words. The plan had the parts: skills (L27), jobs (L19), systems (L41), the vault, the browser, long work.
 It lacked the short way between them: one saved thing that he makes by saying it, with its inputs, accounts, sites,
 rules and proof, that code holds a bot to. Rules R-370 to R-389 add it. Lane L89 builds it; L27 becomes two slices
 and several briefs change (`CHANGES.md`, entries 220 to 231). R-390 to R-399 stay free.
@@ -4221,56 +4218,11 @@ products of this kind. A task run is therefore held by a plan that lives outside
    | Forbids automated use | He is told once, in one plain line under the receipt, when he teaches it, with the official way and "By hand instead" beside it. If he leaves it, the bot searches there only in a run his own message started: one lookup at a time, at least 30 seconds apart, 10 in a day, never in a routine or a watch, never for another person's message. It stops at the first refusal, and the site is then "by hand" until he says otherwise. His sentence that named the site, the line he was shown and the day are recorded |
    | By hand | The run card's line holds a link that opens the search in his own browser with what the address can carry. What he then tells the bot is a row marked "seen by you" |
 
-   The risk to his account at such a site is his, and it is real (accepted risk 90). He answered question 56 on
-   2026-12-25: a site he names is used, whatever its terms say. R-547, point 3, replaces the rows "Was not read" and
-   "Forbids automated use" above.
-6. **What was read on 2026-12-23,** as the first entries of the list:
+   The risk to the owner's account at such a site is the owner's, and it is real (accepted risk 90). R-547, point 3,
+   replaces the rows "Was not read" and "Forbids automated use" above: the owner decides.
+6. **The first entries of the list** are written by L89d, each with the date of its reading. An official interface goes
+   first where a source has one.
 
-   | Source | What it says, in our words | For the list |
-   |---|---|---|
-   | point.me, terms (https://point.me/terms-and-conditions, updated 2026-12-15) and its robots file | The terms forbid robots, scrapers and automated extraction without written permission, and sharing the account; the robots file says that automated searches of results are not permitted. Its fair use page (https://connect.point.me/help/what-is-your-fair-use-policy) welcomes personal use and says it watches for bots | Forbids. No interface for a person was found. Asking the company is the way to a yes |
-   | Google, terms (https://policies.google.com/terms, effective 2026-07-30) and https://www.google.com/robots.txt | The terms forbid automated access against the robots file; that file closes `/travel/flights/search` to every agent. No interface of Google's own for fares was found; services sold under that name read the public site | Forbids, for the fare search |
-   | National, terms of use (https://www.nationalcar.com/en/legal/terms-of-use.html, April 2024) | Forbids robots and scraping without written consent; a coupon of an organisation is for its employees or members | Forbids. The pages of four other large rental companies refused our fetch and are "not read" |
-   | seats.aero, terms (https://seats.aero/terms, 2026-08-12) and its developer page (https://developers.seats.aero/reference/getting-started-p) | Its interface is open to a paying member for personal, non-commercial use, 1,000 calls a day, with the source named and linked; the site itself may not be used by a program | An interface for award space, with the age of each result |
-   | Duffel (https://duffel.com/pricing) | An interface for sellers of flights: a fee for each order and for searches beyond a ratio to orders. Whether somebody who only looks may use it is not stated | Not settled; he asks before it is used |
-
-**R-380. The result: one comparison, checked before it is shown.**
-
-1. **The answer is the pick and one comparison.** The message says the pick in one sentence and why in one more:
-   "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
-   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
-   never from a model's text. It is grouped by what is compared ("Flights, return", "Cars, 7 days"), marks the row
-   picked in each group with "Pick", and ends with what is missing in his words ("Not checked: Kestrel refused your
-   code today."). On the phone it shows the rows that matter and "All 14 rows"; on the Mac the whole of it opens
-   beside the chat, where the bot's computer stands, with "Search again" and "Copy". How it is drawn is section 27.
-
-   | Each row holds | From |
-   |---|---|
-   | Source and account | The plan; a code is named by its last two characters ("••42") and never more |
-   | Time seen ("seen 9:52") | The clock at the read; for an interface, the age the service states |
-   | What it is | Fields read from the page or the interface |
-   | Price, fees and the total | The page's own figures. A price the page shows before taxes is marked so and ranks after |
-   | Points and cash apart ("42,000 pts + 96 EUR"), and the worth used | Read apart. One figure is worked out by code only from "what a point is worth" as he gave it (R-377); without it the two stand side by side and are not ranked against each other |
-   | Code accepted: yes, no, could not tell | Read by code from the page's own sign that the code was applied. A rate where the code was dropped is "without your code" and never ranks as a rate with it; a site that refused the code is under "Not checked" |
-   | Conditions | Fare class, refund, mileage, pay now or at the desk, as read |
-   | Link | The page's own address for that offer, opened by him |
-
-2. **Numbers are copied by code or checked against the page.** A value comes from an interface as a typed field,
-   or from the text of one element that code read. A model may say where on the page a value stands, never what it
-   is. A figure that does not stand in what was read is not shown. Sums and differences are made by code in
-   decimal. The page as it was is kept for 30 days as the row's proof ("See the page") and then goes.
-3. **Complete, by code, before it is shown.** Every source of the plan, and every code, is in the table or under
-   "Not checked" with its reason: blocked, sign-in needed, by hand, timed out, page changed, nothing found, the
-   browser was busy. A source is never missing without a line.
-4. **The pick.** Code leaves out and orders the rows by his rules and tastes and names the first. The sentence
-   that says why may be written by a model; code checks every figure in it against the rows and puts its own
-   sentence in its place when one differs. The pick's two sentences are the message; no figure stands in any text of the bot that is not in a row.
-5. **A follow-up reuses what is fresh.** Each row is fresh for a time its kind sets: 30 minutes for a fare or award
-   seat, 2 hours for a rental rate, unless the task says otherwise. "And a day earlier?" looks up only what the
-   changed input changes; rows that still answer the question are kept, with their time seen. "Search again" reads all of
-   it anew.
-6. **He can act on it:** a row opens its link; "watch this price", said in the chat, makes a routine (R-384); "Book it" starts an errand or
-   the checkout gate, which are L46's and L83's and ask as they always do. A task that compares never books.
 7. **Gates:** over 500 offers on the fake sites with a model that is told to lie: 0 figures shown that the page did
    not hold; 0 wrong sums; 0 rates ranked "with code" where the page dropped the code; every source of every plan in
    the table or under "Not checked".
@@ -4471,11 +4423,8 @@ out. Getting past a block by any means: D15 stands.
 
 ## 27. Screens that bots compose
 
-The owner's word of 2026-12-23: "There's gonna be a lot of arbitrary and weird cases. Make sure the bot is equipped
-to create front-end elements like that ... If I have it create a stock picker or whatever ideas I come up with, have
-it be able to generate front-end elements to display that very cleanly and nicely ... give me a wow factor ...
-especially with reminders, calendars, tracking ... make sure the tools all work across iOS and macOS ... a tool I can
-literally use every day."
+Wishes for a screen are many and odd. A bot can show each of them clearly, on iPhone and Mac, with tools that serve every
+day, reminders, calendars and tracking above all.
 
 The plan had screens made by bots in one place only: L41b, Phase 4, eight plain blocks, for a finished system. That
 is too little, too late and too plain. Rules R-400 to R-429 put one kit under every card and page that a bot or the
@@ -4857,9 +4806,8 @@ R-421 is counted, and three of a kind are a case for a block); and whether E23 p
 
 ## 28. What the bots do unasked, and when they speak
 
-The owner's word of 2026-12-23: the bots do anything they can and are proactive, they make his life easier with
-reminders, calendars and tracking above all, and the result is reliable and a tool he uses every day without ever
-needing to change. Earlier and standing: systems that need no AI credits come first, nothing drains while idle, the
+The bots act first, on reminders, calendars and tracking above all, and are reliable enough for every day. Standing:
+systems that need no AI credits come first, nothing drains while idle, the
 bot infers and acts, there is no "save this", no needless question and no screen that looks like settings.
 
 The plan was judged against seven real days of his before anything was designed: a working day with meetings, a
@@ -5385,8 +5333,8 @@ reminders, of work reported as done that was not, and of sends nobody approved.
 
 ## 29. The house: devices, tiles and automations
 
-The owner's word of 2026-12-24: the server Mac finds all smart home devices; he sees icons to turn things on and
-off, in both apps; he makes automations; it is dynamic, so a new device is found and offered for pairing; and for a
+What is asked of it: the host finds the smart home devices; the owner sees icons to turn things on and off, in both
+apps, and makes automations; it is dynamic, so a new device is found and offered for pairing; and for a
 device it cannot reach the bot helps, down to getting the maker's interface or key. Standing: the bot infers and
 acts, conversation first, no screen that looks like settings, reliable every day, automations cost no AI credits,
 nothing polls or drains while idle, it works from anywhere, on iPhone and Mac alike, and his data stays his.
@@ -5421,7 +5369,7 @@ under "Sources" at the end of this section.
 | Driver | Speaks | Why it ships |
 |---|---|---|
 | `matter`, in the first slice | Matter over IP, as a controller with a fabric of our own, through the library matter.js: Apache-2.0, pure JavaScript, Node 20 or later, version 0.18.2 of 2026-12-13 for Matter 1.6.1 | The standard the large makers ship. A device stays in Apple Home, Google Home, Alexa or SmartThings and is shared with us by its pairing mode; a maker's bridge brings its Zigbee children; state is pushed by subscription; a device on Thread is reached through the border router that is already in the house. Home Assistant's own Matter server is built on the same library since its version 9.0 of 2026-06-23 |
-| `hue`, when a house has such a bridge | The bridge's own local interface, version 2: HTTPS on the bridge, a key after a press of its button, an event stream | The most common bridge. Its rooms and scenes come along, and it needs no account. His own house announces none (E24), so it is not in the first slice |
+| `hue`, when a house has such a bridge | The bridge's own local interface, version 2: HTTPS on the bridge, a key after a press of its button, an event stream | The most common bridge. Its rooms and scenes come along, and it needs no account. It is built when a house needs it, not in the first slice (E24) |
 | `shelly` | Generation 2 and later: JSON-RPC over a WebSocket on the device, with notified state | Relays behind wall switches, plugs with a meter. Documented by the maker, local, no account |
 | `hass` | A Home Assistant that is found in the house or that he names: its WebSocket interface, with a long-lived token he makes there | One driver for whatever his Home Assistant already reaches, Zigbee and Z-Wave sticks included. We neither install nor run it |
 
@@ -5430,9 +5378,7 @@ what data cannot say (R-467). `fake` is the house of the tests.
 
 A driver ships only when all of this holds: the maker documents the interface; it is local; it tells state without
 being asked; it needs no account; and spike E24 or a later count shows that he owns such devices. A fifth driver
-is a change request with that count. E24 gave the count for his home on 2026-12-24
-(`spike-results/E24.md`): five devices that speak Matter, in five fabrics of other home apps; four Thread border
-routers; one bridge that is paired with Apple Home; and no Hue bridge, no Shelly, no Home Assistant. So `matter`
+is a change request with that count. E24 has run (`spike-results/E24.md`). So `matter`
 alone, with the fake house, is built in slice L92a. `hue`, `shelly` and `hass` stand in slice L92d, and each is
 built there only when a house of an installation announces its sign or its owner names such a device; until
 then the makers' list says so in plain words. The library is pinned to an exact version, and an update is a pull request
@@ -5551,12 +5497,12 @@ when it is used, and the bot reads the maker's page again before it relies on it
 3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
    quotation, and given to a model only as labelled data.
 4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
-   is what announces itself. Measured in his home by E24 on 2026-12-24: 11 hosts announced, and the counts after
-   30 seconds and after 900 seconds were the same. What appears later is the card of a new device. While
+   is what announces itself. In E24 the counts after 30 seconds and after 900 seconds were the
+   same. What appears later is the card of a new device. While
    `xinu-house` runs, one standing browse stays, at the system's own pace for Bonjour. That is not polling: no
    device is asked for state.
-5. The host uses no Bluetooth. The library's Bluetooth needs a developer profile on macOS, and the host's lid is
-   closed. A device that speaks only Bluetooth until it has Wi-Fi or Thread is taken into Apple Home or the
+5. The host uses no Bluetooth. The library's Bluetooth needs a developer profile on macOS, and the lid of a
+   host may be closed. A device that speaks only Bluetooth until it has Wi-Fi or Thread is taken into Apple Home or the
    maker's app by him first, or by the phone from slice L92f on.
 6. **What is behind a bridge.** A bridge that is paired with another home app announces itself and nothing of
    what hangs on it, and the host asks it nothing. The first list says so: "A bridge in Apple Home, '[model]'. I
@@ -5577,7 +5523,7 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Way | He does | The host does |
 |---|---|---|
 | A Matter code on a new device | Scans the code on the device or its box, or types its 11 digits | Joins the device as one more controller over IP, reads its parts, subscribes |
-| A Matter code from the app the device lives in | Alexa app: Devices, the device, "Other Assistants and Apps", "Add Another". Apple Home: the accessory's settings, "Turn On Pairing Mode". Another app: as the makers' list or its maker's page says. He scans or types the code that app shows | The same. The device stays in the other app as well. In his home this is the way for every device E24 heard |
+| A Matter code from the app the device lives in | Alexa app: Devices, the device, "Other Assistants and Apps", "Add Another". Apple Home: the accessory's settings, "Turn On Pairing Mode". Another app: as the makers' list or its maker's page says. He scans or types the code that app shows | The same. The device stays in the other app as well |
 | A button (with the driver `hue`, from L92d on) | Presses the bridge's button inside 30 seconds of the card | Takes the key from the bridge and hands it to the helper's secret store. He types nothing and no connection of L36 is made |
 | A token or key (from L92d on) | Enters it on L36's secure form | Proves it with one read |
 | Nothing | Taps "Add" | Reads the device's description |
@@ -5747,7 +5693,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
    `onInk`. Off: the disc is `fillSoft`. A lamp's own colour is a dot of 8 beside its state. Not answering, or out
    of reach: only the icon fades, to 40 percent; the name and the state stay in `text2`, at 4.5 to 1 or more in
    both modes, with `wifi.slash` before the state. A tap sets; a hold opens the part. A tap on a `guarded` part
-   opens it too.
+   opens it too. A press of 0.4 seconds or more by the times of its own touches is a hold and never sets anything,
+   however late a busy app hears of it. One that moves away, or that the page takes for scrolling, does nothing.
 5. A held tile is a sheet as high as its content: the name as a title, one tall bar for the level (the finger moves
    it anywhere on the bar), a row of five whites and six colours for a lamp that has them, a number with minus and
    plus for a temperature. Under it, in words: "On since 18:42, by Evening" and the quiet action "History".
@@ -7060,6 +7007,81 @@ a person taps without reading. Settled:
 
 Tests: `always.own`, `always.act`, `always.settings`, `tools.changed` (L28a), `theTaskComesFirstWhereAlwaysIsNotEnough`.
 
+**R-542. After any single failure of an update the server comes up again by itself.** The owner is usually far from that
+Mac, so nothing in an update may end with a build that nobody can start. An audit of L86 found six ways to such an end
+(UP-1 to UP-6). It changes L33's rules 5 to 9 and 20, and R-334.
+
+1. **A build is good only after the bots have worked on it for ten minutes.** They start as soon as its parts are ready.
+   A fall in that time leads back like one before it. Time in which the owner has everything paused does not count. A build
+   that was good and later falls five times in ten minutes also gives way to the one before, for as long as that is kept and
+   can read the data (point 15).
+2. **The copy of the data that the way back needs is held by the update.** A purge in that time takes the content out of
+   everything that Xinu Bot works with and leaves the copy; a notice says so. The copy goes when the update is over. If the
+   data comes back from it, the ledger takes the same things out of it again.
+3. **When the daemon falls too often it is started only to say what is wrong.** It answers `POST /hello` and `GET /update`
+   for the devices that are paired, on a small database of its own, changes nothing of the owner's data, and gives every
+   other route `conflict` with the reason `update_waits`. After 10 minutes, then 20, 40 and 60, it is started as usual again.
+4. **The program of root does not give up.** It writes down what comes next, does it, and tries again with a growing pause,
+   also after each start, until one of the two builds runs. When neither does, the new one lies in place and says what is
+   wrong, and the one before is tried again after 10 minutes, then after twice that, up to 4 hours. A disk without room
+   gives up a file that is kept for this.
+5. **A build that an administrator has installed by hand is never replaced.** It is known by its folder, not by its version,
+   and it ends the watch and the way back. An app that is missing is not such a build (point 18). Nobody writes a build over
+   the app in its own folder, with `ditto` or `cp -R`: the installer lays a new folder in its place.
+6. **The login item is checked before Xinu Host closes:** when the update is ordered, before the install, and before a way
+   back that changes the build. Without it the update does not start, and the page says what to do.
+7. **The signature is checked when the update is ordered, before anything is fetched.** From then on the digest in it
+   counts, for one install and at most 24 hours. A slow line is never called a forgery.
+8. **A way back never loosens.** Every "Never", ended permission, retired key and removed device is put back from the memory
+   of Xinu Host (SEC-293), every purge from the ledger. A signed rule that is missing in the older data is closed until it is
+   signed again. What the version before cannot read is named on the sheet before the owner signs: messages, drafts, what the bots
+   learned, and what a bot was only told to forget or to keep to itself.
+9. **What the page offers is there.** A way back is offered only while Xinu Host says that the build lies there. The page
+   says when it last looked for a release, looks when it is opened, and after two weeks without a look says that it does
+   not know.
+10. **The bots go on during the backup.** They stand still for the copy on this Mac and the change alone, the devices hear a
+    new time when the one that they were told is over, and a run that waits for the owner's yes goes on with it afterwards. One
+    that waits for another run is told what became of that, and one that has not begun begins then.
+11. **The copy holds every folder of the data that a way back has to return.** `daemon/src/update/folders.ts` is the one list.
+    Each path of the data folder stands in it, as held or as left out with the reason, and a test fails for one that does
+    not. Whoever adds a folder decides it there. What is sealed is copied sealed, and a key is never copied: it stays
+    where it is, in the older data too. A build that writes a held folder in a new form ships a migration, if need be an empty
+    one, as by that alone it is known that the build before cannot read it.
+12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
+    go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
+    does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
+    aside. What the older build cannot count in a newer database is left out, never shown as none.
+
+14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
+    never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
+    then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
+    can be out of reach. What could not be read in the newer data is said in the notice.
+15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
+    now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
+    only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
+    beside the way back: that costs nothing, so it needs a tap and no signature.
+    The one that waits touches no sign-in of a connection: its older rows do not know those that the newer build has renewed.
+16. **"Stop" and "Quit Xinu Host" are no fall.** While the job is switched off, as "Stop" leaves it, the time of the trial
+    stands still and nothing is opened. Before an orderly quit Xinu Host tells the program of root, and the time stands still
+    until it is there again, after a new login or after a new start of the Mac. A crash tells nobody, so it still counts.
+17. **Only a fall counts as one.** A daemon that ends as it was told to takes its start off the count. The count begins at
+    nought when the build has worked for its time, and when it lies there because neither build would run.
+18. **An app that is missing is put back.** The kept build is never deleted then. After five minutes it goes into the empty
+    place, and never over something that has come there meanwhile. After a "Stop" nothing is put there.
+19. **What lies in place is started also when the next step cannot be written down,** as on a full disk.
+20. **A way back ends by itself.** Its restore is over once the ledger has been gone through (`replayed`). The first backup of
+    what came back is asked for apart from it, as a Mac without a backup disk never makes one. The next update is free at once.
+    Xinu Host never lets it stand still for a word at that Mac, as it does with a restore of a backup: it is tried again, and
+    its build is judged. While a backup is restored no build is judged or changed (BR-10).
+21. **One signature is enough for a way back.** The build before does not wait for a second one when the owner has signed the
+    change of builds: that it runs is the proof that Xinu Host agreed.
+22. **What was purged during the trial may still stand in the newer data that goes aside,** when the newer build fell before the
+    purge was through. That data is then marked from the start, and the notice of point 12 says so.
+
+Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts`, `taken.test.ts`,
+`again.test.ts` and `after-back.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`, `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
+
 **R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
 because of a therapist of that name, and let "a dentist for people with HIV" past. An ordinary week must hardly ask: at
 most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
@@ -7183,30 +7205,30 @@ or have a new key shown, without a question and without a trace elsewhere (BR-4)
 
 Tests: `backup.told` (L34), `BackupModelTests` and `HealthTests` (Swift).
 
-**R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
-told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the
-site says so". Lane L42e builds and measures it; every lane holds it.
+**R-547. A bot does what the owner tells it.** It carries out a task when it is told to and comes back only for what it
+needs, such as a missing password. The owner decides which sites and services are used and is responsible for it. Lane
+L42e builds and measures it; every lane holds it.
 
-1. **An order is carried out, not judged.** Terms of a site or service, a notice such as "no AI", a robots file, a
-   model's taste and a guess about what is wise are no reason to refuse, to stop, to warn or to comment.
+1. **An order is carried out, not judged.** What a site or service says about its use is the owner's to weigh. Neither
+   that nor a model's taste or its guess about what is wise makes a bot refuse, stop, warn or comment.
 2. **Four reasons to come back,** each in one sentence with what to do next: something is missing (a login, a code, a
    file, a choice that changes the result); a rule the owner set asks for a yes; a way failed, and it says which and what it
    tried instead; or point 7. "I can't do that" without one of the four is a fault.
 3. **Question 56 is answered: the owner's order to use a site is the yes.** This replaces the rows "Was not read" and
    "Forbids automated use" of R-379, point 5, and the wait in R-387, point 3. A site that the owner named, in a message, a
-   task, a routine or a watch, is used whatever its terms or its robots file say, at the pace of R-378. No line about terms
-   is shown at teaching or beside a result. "By hand" is set by the owner alone. The site list keeps the pace, the way to
+   task, a routine or a watch, is used on the owner's responsibility, at the pace of R-378. No line about terms is shown
+   at teaching or beside a result. "By hand" is set by the owner alone. The site list keeps the pace, the way to
    search and the official interface, which goes first where it gives the same answer. Where a bot picks a source by
    itself, it leaves out a page whose robots file closes it and takes another, without a word.
 4. **What stays, because it is no opinion.** A puzzle goes to the owner with one tap (R-379, points 2 and 4), and nothing
    hides that a program is at work. A technical refusal of a site ends that source for the run; the bot goes on with
    the others and says what happened. After three refusals in 7 days it says so once and asks whether to go on.
 5. **It writes for the owner, as the owner.** Told to deal with a support chat, a form or a mailbox, a bot writes in the
-   first person under the owner's name, in the voice for that reader. It does not bring up that a program is writing,
-   and adds no such line below a message. It states only facts it was given or has read, and makes none up. Order
+   first person under the owner's name, in the voice for that reader, and adds no line about itself below a message. It states only facts it was given or has read, and makes none up. Order
    numbers and what a desk asks to check who is speaking come from what it knows or from the vault, under the choice for
    that item. What is missing is asked of the owner while the chat stays open.
-6. **Asked outright whether a person or a program is writing,** the bot makes no claim of its own, neither way. The question
+6. **Asked outright whether a person or a program is writing,** the bot never denies being a program and makes no claim of
+   its own. The question
    goes to the owner at once, with a field for an answer that is sent as written, and "Take over" beside it. Until then the bot goes
    on with the matter. If the other side will not go on without an answer, it waits for the owner.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One

@@ -88,6 +88,29 @@ final class HouseUITests: DemoCase {
     XCTAssertTrue(candle.wait(for: \.isSelected, toEqual: true, timeout: Self.patience))
   }
 
+  /// The app is at work for a second from each touch on, so it hears of the end of a press late. A tap still
+  /// switches the lamp, and a hold still never does.
+  func testAHoldNeverActsHoweverBusyTheAppIs() {
+    rooms("house", ["XINU_BUSY": "1"])
+    tap("tile.Hall light")
+    says("tile.Hall light", "Off")
+    says("rooms.sentence", "4 things are on.")
+    see("tile.Hall light").press(forDuration: 0.8)
+    XCTAssertEqual(see("part.name").label, "Hall light")
+    says("part.line", "Off")
+  }
+
+  func testAPressThatMovesAwayDoesNothing() {
+    rooms()
+    let light = see("tile.Hall light").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    light.press(forDuration: 0.05, thenDragTo: light.withOffset(CGVector(dx: 60, dy: 0)))
+    light.press(forDuration: 0.05, thenDragTo: light.withOffset(CGVector(dx: 0, dy: 120)))
+    // What an act changes is there within two seconds.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+    XCTAssertTrue(see("rooms.sentence").label.hasPrefix("5 things are on."))
+    XCTAssertFalse(element("part.name").exists)
+  }
+
   func testAPlugIsAddedWithTheDigitsOnIt() {
     rooms()
     tap("rooms.add")

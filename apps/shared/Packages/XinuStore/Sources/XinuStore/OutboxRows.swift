@@ -164,7 +164,8 @@ extension Store {
   }
 
   /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here. A
-  /// permission that was taken back never grows too old: the owner relies on it, and late is better than not at all.
+  /// permission that was taken back never grows too old, and goes out in every epoch: the owner relies on it, and late is
+  /// better than not at all.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
@@ -181,7 +182,8 @@ extension Store {
         let row = try Row.fetchOne(
           db,
           sql: """
-            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
+            SELECT * FROM outbox WHERE state IN ('queued', 'sending')
+              AND (epoch = ? OR kind = 'revoke') \(filter)
             ORDER BY \(urgent) DESC, n LIMIT 1
             """, arguments: [epoch])
       else { return nil }
@@ -257,7 +259,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE kind = 'decision' AND state IN ('queued', 'sending', 'held');
-          UPDATE outbox SET state = 'held' WHERE state = 'sending';
+          UPDATE outbox SET state = 'held' WHERE state = 'sending' AND kind != 'revoke';
           UPDATE link SET needs_snapshot = 1;
           """)
       try put(
@@ -273,7 +275,6 @@ extension Store {
   /// Leaves of the pairing before only what the owner wrote and did not send, without a place where it could go. What
   /// was half written comes along.
   func keepOnlyWords(_ db: Database) throws {
-    files.dropSeen()
     let drafts = try Row.fetchAll(db, sql: "SELECT json FROM composer").map {
       try decoded(UnsentText.self, $0["json"])
     }
@@ -295,9 +296,6 @@ extension Store {
         UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
         DELETE FROM ledger;
-        DELETE FROM permissions;
-        UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
-          last_contact = NULL, paused = 0, needs_ledger = 0, inbox = NULL;
         """)
   }
 

@@ -136,7 +136,7 @@ import XinuSync
     let port = freePort()
     let box = Box()
     let launcher = Launcher(
-      plan: { plan(sockets: [], data: folder, loopback: port) },
+      plan: { _ in plan(sockets: [], data: folder, loopback: port) },
       log: { box.add($0) })
     let process = try launcher.launch()
     let secret = LinkKeys.newSecret()
@@ -173,7 +173,8 @@ import XinuSync
     let folder = FileManager.default.temporaryDirectory.appending(
       path: "xl-\(UUID().uuidString.suffix(12))")
     defer { try? FileManager.default.removeItem(at: folder) }
-    let process = try Launcher(plan: { plan(sockets: [], data: folder) }, log: { _ in }).launch()
+    let process = try Launcher(plan: { _ in plan(sockets: [], data: folder) }, log: { _ in })
+      .launch()
     process.channel.send(Data("{}".utf8))
     #expect(await process.ended().code == LinkExit.badOrder)
     #expect(await SystemCommands().run(program, ["--other"])?.status == LinkExit.badOrder)
