@@ -30,8 +30,7 @@ import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 export const GOOGLE_SECRET = 'the-secret-of-the-program';
 
 const REDIRECT = { kind: 'loopback', port: 49391 };
-/** What the owner copies from the page of each provider once. */
-export const ENTRIES = {
+const ENTRIES = {
   google: { client_id: GOOGLE_CLIENT, client_secret: GOOGLE_SECRET },
   microsoft: { client_id: MICROSOFT_CLIENT },
 };
@@ -94,22 +93,31 @@ export async function connectPart(
   more: string[] = [],
 ): Promise<{ suite: string; part: string }> {
   const provider = service.startsWith('google') ? 'google' : 'microsoft';
-  const view = async (id: string): Promise<ConnectionView> => {
-    const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
-    return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
-  };
   const made = await phone.change('POST', '/accounts', {
     ...{ service: provider, space, parts: [service, ...more] },
   });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
-  for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
+  await setUp({ phone }, provider, id);
+  await signIn({ phone }, auth, person, id);
+  const part = (await viewOf({ phone }, id)).parts?.find((p) => p.service === service)?.id;
+  return part === undefined ? assert.fail(`there is no ${service} in it`) : { suite: id, part };
+}
+
+const viewOf = async ({ phone }: Pick<WholeDaemon, 'phone'>, id: string): Promise<ConnectionView> => {
+  const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
+  return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
+};
+/** The steps before the first sign-in, as far as there are any: what the owner copies from the page of the provider. */
+export async function setUp(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  provider: MailProvider,
+  id: string,
+): Promise<void> {
+  for (let n = 0; n < 20 && (await viewOf({ phone }, id)).next === 'guide'; n += 1) {
     for (const [entry, value] of Object.entries(ENTRIES[provider]))
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
   }
-  await signIn({ phone }, auth, person, id);
-  const part = (await view(id)).parts?.find((p) => p.service === service)?.id;
-  return part === undefined ? assert.fail(`there is no ${service} in it`) : { suite: id, part };
 }
 
 /** From the tap to "Connected". `more`: what this sign-in is for, where that is more than reading. */

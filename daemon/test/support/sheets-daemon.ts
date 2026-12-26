@@ -7,7 +7,7 @@ import type { FakeAuth } from './fake-auth/server.ts';
 import { FakeGoogleDrive, FakeOneDrive } from './fake-cloud.ts';
 import { FakeGoogleSheets } from './fake-sheets.ts';
 import type { FixtureWeb } from './fixture-web.ts';
-import { ENTRIES, GOOGLE_SECRET, connectPart, signIn } from './mail-daemon.ts';
+import { GOOGLE_SECRET, connectPart, setUp, signIn } from './mail-daemon.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
 /** The sign-in of Google with the Drive and the sheets of Sam behind it, on the internet of a test. */
@@ -31,10 +31,10 @@ export async function connectSheetsAgain(d: WholeDaemon, { auth }: SheetsWorld, 
   const { accounts } = await d.phone.call('GET', '/accounts');
   const its = (accounts as unknown as ConnectionView[]).find((a) => a.parts?.some((p) => p.id === part));
   assert.equal(its?.words, 'needs_you', 'nobody tells the owner that they have to sign in again');
-  for (const [entry, value] of Object.entries(ENTRIES.google))
-    await d.phone.change('POST', `/secrets/connector.${its.id}`, { entry, value });
+  // The tap finds nothing of the own program at Google, and the steps for it open again.
+  await assert.rejects(signIn(d, auth, sam, its.id), /setup_incomplete/);
+  await setUp(d, 'google', its.id);
   await signIn(d, auth, sam, its.id);
-  await signIn(d, auth, sam, part, { use: 'read_write' });
 }
 
 /** The sign-in of Microsoft with the OneDrive of Sam behind it. */
