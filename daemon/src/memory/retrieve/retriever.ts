@@ -355,7 +355,7 @@ export class HybridRetriever implements Retriever {
       .prepare(
         `SELECT f.id, f.value FROM json_each($subjects) s JOIN facts f ON
            f.subject = s.value COLLATE NOCASE WHERE f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL
-           AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
+           AND f.value <> '${NONE_VALUE}' AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
       )
       .all({ subjects: JSON.stringify([...subjects, 'owner']), space: q.ctx.space })
       .find((f) => plain(String(f['value'])).length >= 3 && holds(text, plain(String(f['value']))));

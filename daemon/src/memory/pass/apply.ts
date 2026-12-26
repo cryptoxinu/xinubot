@@ -9,8 +9,9 @@ import { type Ledger, NONE_VALUE } from '../ledger.ts';
 import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
-import { type Decision, SAID, type Statement } from './decide.ts';
+import type { Decision, Statement } from './decide.ts';
 import { isCared, isDebt, isMoney, isOtherThing } from './matter.ts';
+import type { Place } from './phrases.ts';
 import { unanswered } from '../retrieve/unsettled.ts';
 
 export interface Said {
@@ -37,6 +38,12 @@ export interface Result {
   status: 'saved' | 'known' | 'closed' | 'asked' | 'waiting';
 }
 
+/** What a reading has made of the words at a place, in the words of its group. */
+export interface Placed {
+  id: string;
+  place: Place;
+}
+
 /** What waits for one word of the owner. The options of its card are the keys. */
 export type Pending =
   | { do: 'replace'; fact: NewFact; messageId: string }
@@ -59,12 +66,13 @@ export function apply(
   ledger: Ledger,
   g: Group,
   decisions: readonly Decision[],
-): { results: Result[]; dropped: number } {
+): { results: Result[]; dropped: number; placed: Placed[] } {
   const results: Result[] = [];
+  const placed: Placed[] = [];
   const asked = new Set<string>();
   let dropped = 0;
   const last = g.messages.at(-1);
-  if (last === undefined) return { results, dropped };
+  if (last === undefined) return { results, dropped, placed };
   // Each message by its own day: "tomorrow" is another one a day later.
   const dated = g.messages.map((m) => {
     const day = ledger.dayOf(t, m.at);
@@ -94,15 +102,20 @@ export function apply(
       );
       if (given.do === 'which' || given.do === 'over') asked.add(m.id);
       if (r === null) dropped++;
-      else results.push(r);
+      else {
+        results.push(r);
+        const place = given.from?.place ?? null;
+        if (place !== null && KEPT.has(r.status)) placed.push({ id: r.id, place });
+      }
     } catch (e) {
       if (!(e instanceof XinuError) || !['invalid_argument', 'conflict', 'not_found'].includes(e.code))
         throw e;
       dropped++;
     }
   }
-  return { results, dropped };
+  return { results, dropped, placed };
 }
+const KEPT: ReadonlySet<Result['status']> = new Set(['saved', 'known', 'closed']);
 
 function close(
   t: Tx,
@@ -201,11 +214,6 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
     !ledger.same(t, there.value, s.value) &&
     ledger.saidAt(t, there) <= m.at;
   if (s.unsure && other && !s.past) return null;
-  // One row for each thing: what code kept of this message as it stood says it already.
-  const asSaid = ledger
-    .fromMessage(t, m.id)
-    .some((f) => f.predicate.startsWith(`${SAID}/`) && holds(plain(f.value), plain(s.value)));
-  if (asSaid && !s.predicate.startsWith(`${SAID}/`)) return null;
   const fact = factOf(t, ledger, g, s, m);
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)

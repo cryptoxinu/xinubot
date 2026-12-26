@@ -708,3 +708,24 @@ test('purge.own_message: of two facts with the same value, the purge of a messag
     assert.deepEqual(found, left, gone);
   }
 });
+
+test('purge.while_read: what is purged while a model reads it leaves no row, no word in the index and no news', async (t) => {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, { extend: ledger.extend });
+  await x.tell(x.chat(), 'The skiff is called Pipit');
+  const news = (): number => x.count("SELECT count(*) FROM events WHERE type = 'memory.kept'");
+  const before = news();
+  let isGone = false;
+  x.writer = async () => {
+    await purge(x, [messageOf(x, 'Pipit')]);
+    isGone = true;
+    return [item({ subject: 'skiff', predicate: 'called', value: 'Pipit' })];
+  };
+  await x.wait(16 * 60_000);
+  for (let i = 0; i < 200 && !isGone; i++) await x.wait(1);
+  await x.wait(1);
+  assert.ok(isGone);
+  assert.deepEqual(x.rows(), []);
+  assert.equal(x.count('SELECT count(*) FROM recall_fts WHERE recall_fts MATCH ?', 'Pipit'), 0);
+  assert.equal(news(), before);
+});
