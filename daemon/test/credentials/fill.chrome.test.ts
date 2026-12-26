@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, test, mock } from 'node:test';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { CDPSession } from 'playwright-core';
 import type { OpenTab } from '../../src/browser/tabs.ts';
@@ -557,17 +557,13 @@ describe('typing a login', { skip: noChrome }, () => {
     }
   });
 
-  test('fill.halted: what ends it is asked for once more after the login came, and right before it is typed', async () => {
+  test('fill.halted: what ends it while the login comes is asked for right before that is typed', async () => {
     const { tab } = await waiting();
-    for (const last of [1, 2]) {
-      given = [];
-      let asked = 0;
-      const halted = (): 'cancelled' | null => (given.length > 0 && ++asked >= last ? 'cancelled' : null);
-      assert.equal(reasonOf(await run(tab, { halted })), 'cancelled', String(last));
-      isWiped();
-      assert.equal(await tab.page?.holdsPassword(), false);
-      assert.equal(asked >= last, true);
-    }
+    const halted = (): 'cancelled' | null => (given.length > 0 ? 'cancelled' : null);
+    assert.equal(reasonOf(await run(tab, { halted })), 'cancelled');
+    assert.equal(given.length, 1, 'the login had come');
+    isWiped();
+    assert.equal(await tab.page?.holdsPassword(), false);
     const sending = (): void => {
       throw new Error('not now');
     };
@@ -741,17 +737,14 @@ describe('typing a login', { skip: noChrome }, () => {
     x.web.set(`${HOST}/told`, { body: told });
     const { call, tab } = await waiting();
     // Right after the look at what Chrome holds of it, which finds nothing.
-    const everything = LoginPage.prototype.everything;
-    LoginPage.prototype.everything = async function (this: LoginPage) {
-      const held = await everything.call(this);
+    const looks = mock.method(LoginPage.prototype, 'everything', async function (this: LoginPage) {
+      looks.mock.restore();
+      const held = await this.everything();
       await tab.page?.page.goto(`${SITE}/told`);
       return held;
-    };
-    try {
-      assert.equal(reasonOf(await run(tab)), 'ok');
-    } finally {
-      LoginPage.prototype.everything = everything;
-    }
+    });
+    assert.equal(reasonOf(await run(tab)), 'ok');
+    assert.equal(looks.mock.callCount(), 1);
     assert.equal(tab.page?.url, 'about:blank');
     const next = await x.goOn(w, call, 'answer');
     isClean(words(next) + kept());

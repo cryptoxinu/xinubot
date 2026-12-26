@@ -219,7 +219,7 @@ test(
     web.set('/', () => ({
       body: isThere
         ? '<title>Club</title><h1>Your orders</h1>'
-        : asks('Mail', '/name', 'name=mail type=text autocomplete=username', NAME.length),
+        : asks('Sign in', '/name', 'name=mail type=text autocomplete=username', NAME.length),
     }));
     web.set('/name', (_n, r) => {
       sent.push(r.body);

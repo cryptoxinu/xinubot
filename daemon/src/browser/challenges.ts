@@ -180,9 +180,8 @@ export class Challenges {
     } finally {
       w.busy = null;
     }
-    const isOver = over !== false;
-    if (this.#open.get(tab) !== w) return isOver;
-    if (isOver) {
+    if (this.#open.get(tab) !== w) return over !== false;
+    if (over !== false) {
       this.#settle(w, { end: 'solved', by: asked ?? 'clock', claimed: over === true ? null : over });
       return true;
     }

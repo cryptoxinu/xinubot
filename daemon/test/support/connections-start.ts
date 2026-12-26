@@ -250,7 +250,7 @@ export async function connectionsStart(
       const c = inner.context(by);
       try {
         const q = { params: { id }, query: {}, body: { clientOpId, ...body } };
-        return (claimed ? await h.run(q, c) : h.present(op, c)).response as T;
+        return (claimed ? await h.run(q, c) : h.present(op, c, q)).response as T;
       } catch (e) {
         // What a client would not see helps whoever reads a failed test.
         throw e instanceof Killed ? e : Object.assign(bare(e), { cause: e });

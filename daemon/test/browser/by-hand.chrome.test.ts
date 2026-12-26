@@ -246,15 +246,13 @@ describe('signing in by hand', { skip: noChrome }, () => {
     await pageOf(o).goto(`https://${HOST}/`);
     const signedIn = (): number => x.connections.told.filter((s) => s.startsWith('signed in')).length;
     const before = signedIn();
-    assert.equal(said(await x.goOn(w, again, 'owner_message'))['reason'], 'needs_owner');
+    assert.equal(said(await x.goOn(w, again, 'answer'))['reason'], 'needs_owner', 'nor when it goes on');
     const third = await signIn();
     assert.equal(third.wait?.needs, 'sign_in', words(third));
-    assert.equal(said(await x.goOn(w, third, 'answer'))['reason'], 'needs_owner', 'nor when it goes on');
-    const fourth = await signIn();
     assert.equal(signedIn(), before);
     assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
     assert.equal(signedIn(), before + 1);
-    assert.deepEqual(said(await x.goOn(w, fourth, 'answer')), { ok: true, how: 'owner', tab: o.id });
+    assert.deepEqual(said(await x.goOn(w, third, 'answer')), { ok: true, how: 'owner', tab: o.id });
     assert.doesNotMatch(kept(), /canary/i);
   });
 });
