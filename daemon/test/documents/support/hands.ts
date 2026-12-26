@@ -12,7 +12,7 @@ import {
 import type { JsonObject } from '@xinu/proto';
 import type { FieldValues } from '../../../src/documents/pdf/change.ts';
 import { type Change, carryOut } from '../../../src/documents/work.ts';
-import { tagOf } from './books.ts';
+import { TODAY, tagOf } from './books.ts';
 import { madeForm } from './made.ts';
 
 /** The change by one step and its check by the other one, as two processes do it. */
@@ -26,10 +26,13 @@ export async function carried(
   const from = (name: string): Buffer => (name === 'other' && other !== undefined ? other : old);
   const was = Buffer.from(old);
   const work = { is: 'write', change } as const;
-  const { made, stated, answer } = await carryOut({ files: { input: given, ...second }, work }, from);
+  const { made, stated, answer } = await carryOut(
+    { files: { input: given, ...second }, today: TODAY, work },
+    from,
+  );
   assert.ok(made !== undefined && stated !== undefined);
   await carryOut(
-    { files: { input: given, next: given, ...second }, work: { is: 'check', change }, stated },
+    { files: { input: given, next: given, ...second }, today: TODAY, work: { is: 'check', change }, stated },
     (name) => (name === 'next' ? made : from(name)),
   );
   assert.ok(old.equals(was), 'the original is what it was');

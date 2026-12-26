@@ -3,7 +3,7 @@ import { type PDFDocument, PDFHexString, PDFName, type PDFObject } from '@cantoo
 import type { JsonObject } from '@xinu/proto';
 import type { FieldValues } from '../../../src/documents/pdf/change.ts';
 import { carryOut } from '../../../src/documents/work.ts';
-import { tagOf } from './books.ts';
+import { TODAY, tagOf } from './books.ts';
 
 export interface Made {
   /** What it holds, and what its picture shows where that is another text. */
@@ -59,12 +59,13 @@ export async function filled(
   const change = { op: 'fill', fields } as const;
   const given = { name: 'a.pdf', tag: tagOf(old) };
   const { made, stated, answer } = await carryOut(
-    { files: { input: given }, work: { is: 'write', change } },
+    { files: { input: given }, today: TODAY, work: { is: 'write', change } },
     () => old,
   );
   assert.ok(made !== undefined && stated !== undefined);
-  await carryOut({ files: { input: given, next: given }, work: { is: 'check', change }, stated }, (name) =>
-    name === 'next' ? made : old,
+  await carryOut(
+    { files: { input: given, next: given }, today: TODAY, work: { is: 'check', change }, stated },
+    (name) => (name === 'next' ? made : old),
   );
   return { next: made, answer };
 }

@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { Parts } from '../../../src/documents/patch/zip.ts';
 import { type Change, type Done, carryOut } from '../../../src/documents/work.ts';
 import { sha256 } from '../../../src/tools/files/hash.ts';
+import { TODAY } from './books.ts';
 import { tempRoot } from '../../support/temp-store.ts';
 import { writeZip } from '../../fixtures/workbooks/zip.ts';
 
@@ -102,13 +103,13 @@ export async function changed(
   const given = (b: Buffer): { name: string; tag: string } => ({ name: 'a', tag: sha256(b) });
   const input = Buffer.from(bytes);
   const done: Done = await carryOut(
-    { work: { is: 'write', change }, files: { input: given(input) } },
+    { today: TODAY, work: { is: 'write', change }, files: { input: given(input) } },
     () => input,
   );
   const made = spoil(done.made ?? Buffer.alloc(0));
   const checked = await carryOut(
     {
-      ...{ work: { is: 'check', change }, files: { input: given(input), next: given(made) } },
+      ...{ today: TODAY, work: { is: 'check', change }, files: { input: given(input), next: given(made) } },
       ...(done.stated === undefined ? {} : { stated: done.stated }),
     },
     (name) => (name === 'next' ? made : input),

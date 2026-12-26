@@ -7,7 +7,7 @@ import { pagesOf } from '../../src/documents/pdf/pages.ts';
 import { ownersPart, valuesIn } from '../../src/documents/pdf/read.ts';
 import { carryOut } from '../../src/documents/work.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
-import { readFile, refuses, tagOf } from './support/books.ts';
+import { TODAY, readFile, refuses, tagOf } from './support/books.ts';
 import { madeForm, keepToLookAt } from './support/made.ts';
 
 const filledIn = async (old: Buffer, fields: FieldValues): ReturnType<typeof fillPdf> =>
@@ -17,12 +17,13 @@ async function filled(old: Buffer, fields: FieldValues): Promise<Buffer> {
   const change = { op: 'fill', fields } as const;
   const given = { name: 'a.pdf', tag: tagOf(old) };
   const { made, stated } = await carryOut(
-    { files: { input: given }, work: { is: 'write', change } },
+    { files: { input: given }, today: TODAY, work: { is: 'write', change } },
     () => old,
   );
   assert.ok(made !== undefined && stated !== undefined);
-  await carryOut({ files: { input: given, next: given }, work: { is: 'check', change }, stated }, (name) =>
-    name === 'next' ? made : old,
+  await carryOut(
+    { files: { input: given, next: given }, today: TODAY, work: { is: 'check', change }, stated },
+    (name) => (name === 'next' ? made : old),
   );
   return made;
 }

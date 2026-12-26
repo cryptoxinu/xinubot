@@ -9,15 +9,19 @@ import { sha256 } from '../../../src/tools/files/hash.ts';
 import type { SetCells } from '../../../src/documents/edits.ts';
 import { carryOut } from '../../../src/documents/work.ts';
 import { files } from '../../fixtures/workbooks/edits.ts';
+import { TODAY } from './books.ts';
 
 /** Writes and checks an edit by the two steps that the daemon takes. */
 async function edited(name: string, old: Buffer, changes: SetCells[]): Promise<Buffer> {
   const change = { op: 'cells', changes, formulasAsText: false } as const;
   const input = { name, tag: sha256(old) };
-  const { made, stated } = await carryOut({ files: { input }, work: { is: 'write', change } }, () => old);
+  const { made, stated } = await carryOut(
+    { files: { input }, today: TODAY, work: { is: 'write', change } },
+    () => old,
+  );
   if (made === undefined || stated === undefined) throw new Error(`${name}: nothing was made`);
   const next = { name, tag: sha256(made) };
-  await carryOut({ files: { input, next }, work: { is: 'check', change }, stated }, (which) =>
+  await carryOut({ files: { input, next }, today: TODAY, work: { is: 'check', change }, stated }, (which) =>
     which === 'next' ? made : old,
   );
   return made;
