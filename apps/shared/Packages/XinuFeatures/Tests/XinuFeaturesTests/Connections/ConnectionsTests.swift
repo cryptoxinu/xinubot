@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 import XinuCards
 import XinuCardsTesting
@@ -25,9 +26,12 @@ struct ConnectionsScene {
     await model.load()
   }
 
-  func flow(_ page: ConnectionFlow.Page, id: AccountId? = nil) -> ConnectionFlow {
+  func flow(
+    _ page: ConnectionFlow.Page, id: AccountId? = nil,
+    clock: any Clock<Duration> = ContinuousClock()
+  ) -> ConnectionFlow {
     // Tests run beside each other, so each has a way back of its own.
-    ConnectionFlow(page, id: id, model: model, stage: stage, ports: [0])
+    ConnectionFlow(page, id: id, model: model, stage: stage, ports: [0], clock: clock)
   }
 
   func outcome(_ outcome: DemoConnections.Outcome) {
@@ -40,6 +44,22 @@ struct ConnectionsScene {
 }
 
 typealias Seen = FakeDaemon.Seen
+
+/// Its time stands still. A wait is noted, and is over when the test says so, however slow the machine is.
+private final class HeldClock: Clock {
+  let now = ContinuousClock.now
+  let minimumResolution = Duration.zero
+  private let noted = Mutex<[Duration]>([])
+  private let until: @Sendable () async throws -> Void
+  var waits: [Duration] { noted.withLock { $0 } }
+
+  init(until: @escaping @Sendable () async throws -> Void = {}) { self.until = until }
+
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    noted.withLock { $0.append(now.duration(to: deadline)) }
+    try await until()
+  }
+}
 
 @MainActor @Suite struct ConnectionsTests {
   private typealias Words = ConnectionWords
@@ -63,6 +83,10 @@ typealias Seen = FakeDaemon.Seen
     #expect(
       Words.leftBehind("Google")
         == "What your bots read at Google is still here: in talks, notes and memory.")
+    #expect(
+      Words.removal("Google", "sam@example.com")
+        == "Your bots lose sam@example.com at once, and Xinu Bot ends its access at Google. What they have read stays."
+    )
     #expect(Words.connect(to: "work") == "Connect for Work")
     #expect(Words.connect(to: "personal") == "Connect for Personal")
     #expect(
@@ -380,17 +404,39 @@ typealias Seen = FakeDaemon.Seen
     #expect(flow.row?.parts?.map(\.name) == ["Mail"])
   }
 
-  @Test func aLostAnswerIsAskedForAgain() async throws {
+  @Test(.timeLimit(.minutes(5))) func aLostAnswerIsAskedForAgain() async throws {
     let scene = try await ConnectionsScene()
     // The daemon stored the sign-in and the phone never heard of it.
     await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
-    let flow = scene.flow(.service("notes"))
+    // The next look comes once the link is back, which takes as long as it takes.
+    let clock = HeldClock { [workspace = scene.workspace] in
+      while (try? await workspace.connections()) == nil {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+    }
+    let flow = scene.flow(.service("notes"), clock: clock)
+    await flow.connect(to: "personal")
+    #expect(scene.demo.connections.turn { $0.rows.first?.words } == .working)
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+  }
+
+  /// It looks for twenty seconds, and then says that it cannot tell.
+  @Test(.timeLimit(.minutes(5))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
+    let scene = try await ConnectionsScene()
+    await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
+    let clock = HeldClock()
+    let flow = scene.flow(.service("notes"), clock: clock)
     async let connecting: Void = flow.connect(to: "personal")
     try await eventually("the daemon has it") {
       scene.demo.connections.turn { $0.rows.first?.words == .working }
     }
+    await scene.demo.daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
     await connecting
-    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    #expect(flow.page == .trouble(.init(sentence: Words.notHeard, act: .tryAgain)))
+    #expect(clock.waits == Array(repeating: .milliseconds(500), count: 40))
   }
 
   // MARK: Set-up
@@ -506,6 +552,18 @@ typealias Seen = FakeDaemon.Seen
     try await scene.workspace.submit(body, reason: "Confirm")
     await scene.model.load()
     #expect(flow.row?.words == .working)
+  }
+
+  /// Another connection signs in as the same program, so the service is not asked, and the owner reads it before the yes.
+  @Test func anAccessThatStaysAtTheServiceIsNamedBeforeTheRemoval() async throws {
+    var row = DemoConnections.connected("acc_1", "sam@example.com")
+    row.stays = "The access is deleted here, but it still exists at Google."
+    let scene = try await ConnectionsScene([row])
+    let shown = try #require(scene.flow(.confirmRemoval(part: nil), id: "acc_1").row)
+    #expect(
+      Words.removal("Google", shown.label, stays: shown.stays)
+        == "Your bots lose sam@example.com at once. The access is deleted here, but it still exists at Google. What they have read stays."
+    )
   }
 
   @Test func aPartIsPausedAndRemovedByItself() async throws {

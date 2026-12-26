@@ -54,7 +54,8 @@ jobs:
           look daemon daemon proto tools
           # A changed contract alone is tried in the shared packages; the pull request builds both apps with it.
           others=(apps/shared ':(exclude)apps/shared/Packages/XinuProtocol')
-          look host apps/mac "${others[@]}"
+          look host apps/mac tools/src/host-app.ts tools/src/host-contents.ts tools/pinned-tools.json scripts \
+            .github/actions/host-app "${others[@]}"
           # The gateway too: `shared` tries the client against the real daemon.
           look shared apps/shared proto daemon/src/gateway
           look phone apps/ios "${others[@]}"
@@ -124,7 +125,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
+      # With Node the tests also join Xinu Host to the real daemon.
       - run: >-
+          TEST_RUNNER_XINU_NODE="$(command -v node)"
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
       # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
@@ -133,6 +136,10 @@ jobs:
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
+      # What signs, checks and installs the app, with the tools of macOS.
+      - run: pnpm test:area install
+      # The release as it is built for signing, with every file in it.
+      - uses: ./.github/actions/host-app
 
   shared:
     needs: [changes, static, test]
@@ -145,20 +152,25 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
+      # One scheme for all packages, so each is built once. A test that fails does not stop the others; a package that does
+      # not compile stops all. `ran` is red when a package has no test that passed.
       - run: |
-          # All of them, also behind one that fails.
-          failed=""
-          for folder in apps/shared/Packages/*/; do
-            (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination 'platform=macOS' \
-              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO) || failed="$failed $(basename "$folder")"
-          done
-          [[ -z $failed ]] || { echo "::error::failed:$failed"; exit 1; }
-      # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes.
+          node tools/src/shared-tests.ts write
+          xcodebuild test -workspace apps/shared/All.xcworkspace -scheme All -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/shared.xcresult" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/shared.xcresult" > "$RUNNER_TEMP/shared.json"
+          node tools/src/shared-tests.ts ran "$RUNNER_TEMP/shared.json"
+      # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes. What was just built is
+      # used again. Without the server these tests are skipped, and `ran` is red.
       - env:
-          XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
-        run: >-
-          swift test --package-path apps/shared/Packages/XinuSync --scratch-path "$RUNNER_TEMP/server"
-          --filter AgainstAServer
+          TEST_RUNNER_XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
+        run: |
+          xcodebuild test-without-building -workspace apps/shared/All.xcworkspace -scheme All \
+            -destination 'platform=macOS' -only-testing:XinuSyncTests/AgainstAServer \
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/server.xcresult" CODE_SIGNING_ALLOWED=NO
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/server.xcresult" > "$RUNNER_TEMP/server.json"
+          node tools/src/shared-tests.ts ran "$RUNNER_TEMP/server.json" AgainstAServer
 
   phone:
     needs: [changes, static, test]

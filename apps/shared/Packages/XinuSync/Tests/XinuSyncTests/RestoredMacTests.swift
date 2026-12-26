@@ -88,6 +88,7 @@ import XinuVerify
       return
     }
     #expect(pairing.reason == .afterRestore)
+    #expect(pairing.waiting == 1 && pairing.earlier == .quiet)
     #expect(phone.identity == before, "nothing counts before both answers")
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
@@ -130,6 +131,32 @@ import XinuVerify
     await second.close()
   }
 
+  @Test("a first Mac that still answers is named, and paused once")
+  func twoMacs() async throws {
+    defer { clean() }
+    await mac.add(thread: plainThread())
+    let phone = Phone([mac, new], folder: folder)
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await new.restore(from: mac.backup)
+    await mac.turn { $0.lostRoutes["/pause"] = 1 }
+    let pairing = try await scan(new, phone)
+    try await eventually("it is named") { pairing.earlier == .answers }
+    #expect(pairing.waiting == 0)
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .notPaused)
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .paused)
+    await pairing.pauseEarlier()
+    let pauses = await mac.seen.filter { $0.path == "/pause" }.map(\.body)
+    #expect(pauses.count == 2 && Set(pauses).count == 1, "the same order, so it counts once")
+    #expect(await !new.seen.contains { $0.path == "/pause" })
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+    if case .open(let second) = phone.client.phase { await second.close() }
+  }
+
   /// Which Mac answers, and why its proof is none.
   enum Stranger: CaseIterable { case noBackup, forged, replayed, tooOldToKnow, limitedToPairing }
 
@@ -152,7 +179,7 @@ import XinuVerify
       }
     }
     let pairing = try await scan(new, phone)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     let heard = await new.seen
     #expect(heard.map(\.path) == ["/pair/successor"])
     let own = try phone.vault.signers(try #require(before).keys).device
@@ -182,7 +209,7 @@ import XinuVerify
     }
     #expect(phone.identity?.gaveSecret == nil)
     let pairing = try await scan(new, phone)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     #expect(await new.greetings == 0)
     #expect(await new.seen.isEmpty)
     await workspace.close()
@@ -247,8 +274,91 @@ import XinuVerify
       #expect(!isNew || words.first?.state == .held, "after step \(steps)")
       #expect(await !new.seen.contains { $0.path.hasSuffix("/messages") })
       #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
-      await workspace.close()
+      if !isNew { try await secondScan(again, new, "after step \(steps)") }
+      if case .open(let last) = again.client.phase { await last.close() }
     }
     #expect(steps > 5)
+  }
+
+  /// LK-19: the Mac may have said yes already. The phone, back with the first Mac, goes on all the same.
+  private func secondScan(_ phone: Phone, _ new: FakeDaemon, _ when: String) async throws {
+    await new.showCode()
+    let pairing = try await scan(new, phone)
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done, "\(when)")
+    guard case .open(let workspace) = phone.client.phase else {
+      Issue.record("not open \(when)")
+      return
+    }
+    try await eventually("live \(when)") { workspace.link.isLive }
+    #expect(phone.identity?.daemonPub == new.publicKey && workspace.canApprove, "\(when)")
+    #expect(try await workspace.store.outbox().count == 1, "\(when)")
+    #expect(phone.vault.state.withLock { Array($0.device.keys) } == [phone.identity?.keys])
+  }
+
+  /// The Mac said yes and the phone never hears it.
+  private func deaf(_ phone: Phone) async throws -> Pairing {
+    await new.turn { $0.lostRoutes["/pair/status"] = .max }
+    let pairing = try await scan(new, phone)
+    let answer = Task { await pairing.answer(match: true) }
+    try await eventually("it asks in vain") {
+      await new.seen.count { $0.path == "/pair/status" } > 2
+    }
+    phone.slept.set(301)
+    await answer.value
+    guard case .failed = pairing.step else { throw CancellationError() }
+    phone.slept.set(0)
+    await new.turn { $0.lostRoutes = [:] }
+    return pairing
+  }
+
+  @Test("a phone that sleeps through the last yes scans again in the same window")
+  func slept() async throws {
+    defer { clean() }
+    let (phone, first) = try await pairedWithWork()
+    let before = phone.identity
+    await new.restore(from: mac.backup)
+    let pairing = try await deaf(phone)
+    #expect(phone.identity == before)
+    try await stillWaits(first)
+    await new.showCode()
+    pairing.again()
+    await pairing.scanned(new.qr, deviceName: "Test phone")
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+    guard case .open(let second) = phone.client.phase else {
+      Issue.record("not open: \(phone.client.phase)")
+      return
+    }
+    try await eventually("live") { second.link.isLive }
+    #expect(try await second.store.outbox().map(\.state) == [.held])
+    #expect(try await second.store.composer(thread).text.text == "canary draft")
+    #expect(await new.rePairs.count == 2)
+    await second.close()
+  }
+
+  /// The Mac started again while it asked, so what it says of this key is of the first try.
+  @Test("the answer to an earlier try is not taken for this one")
+  func earlierTry() async throws {
+    defer { clean() }
+    let (phone, workspace) = try await pairedWithWork()
+    let before = phone.identity
+    await new.restore(from: mac.backup)
+    let pairing = try await deaf(phone)
+    await new.showCode()
+    await new.turn { $0.macSaysYes = nil }
+    pairing.again()
+    await pairing.scanned(new.qr, deviceName: "Test phone")
+    let asked = await new.seen.count { $0.path == "/pair/status" }
+    let answer = Task { await pairing.answer(match: true) }
+    try await eventually("it waits") {
+      await new.seen.count { $0.path == "/pair/status" } > asked
+    }
+    await new.showCode()
+    await answer.value
+    #expect(pairing.step == .failed(.declined))
+    #expect(phone.identity == before)
+    #expect(phone.vault.state.withLock { Array($0.device.keys) } == [before?.keys])
+    await workspace.close()
   }
 }

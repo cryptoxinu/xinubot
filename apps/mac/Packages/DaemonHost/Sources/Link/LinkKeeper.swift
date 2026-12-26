@@ -109,7 +109,7 @@ public actor LinkKeeper {
     launcher =
       parts.launcher
       ?? Launcher(
-        plan: {
+        plan: { _ in
           LinkSandbox.plan(program: program, sockets: sockets, data: data, loopback: loopback)
         },
         // It writes nothing by itself. What the library says may name an address or a key (rule 12).

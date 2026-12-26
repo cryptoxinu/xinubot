@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import type { HousePairAnswer, HouseView, JsonObject } from '@xinu/proto';
 import { type SimulatedHouse, simulatedHouse } from '../../../../fakes/house/index.ts';
 import { PLACE } from '../../../src/house/simulated-host.ts';
@@ -12,8 +14,22 @@ export const view = async (d: WholeDaemon): Promise<HouseView> =>
   (await d.phone.call('GET', '/house')) as unknown as HouseView;
 /** The same without a request, for waiting. */
 export const now = (d: WholeDaemon): HouseView => d.store.readTx((r) => d.host.port('house').view(r));
-export const pair = async (d: WholeDaemon, code: string): Promise<HousePairAnswer> =>
-  (await d.phone.change('POST', '/house/pair', { proof: { code } })) as unknown as HousePairAnswer;
+/** As the app does it: while the thing is still being added, the same request asks again how it stands. */
+export async function pair(
+  d: WholeDaemon,
+  code: string,
+  clientOpId = randomUUID(),
+): Promise<HousePairAnswer> {
+  const body = { clientOpId, proof: { code } };
+  const ask = async (): Promise<HousePairAnswer> =>
+    (await d.phone.call('POST', '/house/pair', body)) as unknown as HousePairAnswer;
+  let said = await ask();
+  while (said.state === 'pairing') {
+    await setTimeout(200);
+    said = await ask();
+  }
+  return said;
+}
 export const act = async <T>(d: WholeDaemon, body: JsonObject): Promise<T> =>
   (await d.phone.change('POST', '/house/act', body)) as unknown as T;
 

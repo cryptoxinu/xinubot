@@ -1,12 +1,14 @@
 import Foundation
+import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   static func title(_ body: OwnerBody) -> String {
     switch body {
     case .policy: "Confirm a change of your rules"
-    case .limit(let limit): "Raise a limit to \(money(limit.ceilingMicro))"
+    case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal):
       proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
     case .automation(let automation):
@@ -18,11 +20,14 @@ enum OwnerWords {
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
-    case .folder: "Give access to a folder"
+    case .folder(let folder):
+      folder.access == .write
+        ? "Let your bots read and change this folder" : "Let your bots read this folder"
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device: "Add a device"
-    case .release(let release): "Release version \(release.version)"
+    case .release(let release): "Install version \(release.version) on your Mac"
+    case .rollback(let rollback): "Go back to version \(rollback.version)"
     }
   }
 
@@ -30,7 +35,7 @@ enum OwnerWords {
   static func act(_ body: OwnerBody) -> String {
     switch body {
     case .policy: "Confirm change"
-    case .limit(let limit): "Raise to \(money(limit.ceilingMicro))"
+    case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on" : "Bring back"
@@ -42,16 +47,17 @@ enum OwnerWords {
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
-    case .release: "Release"
+    case .release: "Install"
+    case .rollback: "Go back"
     }
   }
 
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
     let pairs: [(String, String?)] =
       switch body {
-      case .policy(let policy):
-        [("Change", policy.pendingId), ("Its digest", policy.diffDigest)]
-      case .limit(let limit): [("Limit", limit.limit), ("Only for the run", limit.runId)]
+      case .policy: []
+      case .limit(let limit):
+        [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
       case .proposal: []
       case .automation: []
       case .purge(let purge):
@@ -69,7 +75,9 @@ enum OwnerWords {
           ("Address", relay.url),
           (
             "What it learns",
-            relay.url == nil ? nil : "Which of your devices connect, when, and how much. No content"
+            relay.url == nil
+              ? nil
+              : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
           ),
           ("The bill comes on day", relay.billDay.map(String.init)),
         ]
@@ -77,6 +85,7 @@ enum OwnerWords {
         [
           ("Folder", folder.path),
           ("Access", folder.access == .write ? "Read and change" : "Read only"),
+          ("Used for", Words.space(folder.space)),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -90,9 +99,25 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .rollback(let rollback): [("Version", rollback.version)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  /// What the owner goes without after it, or what else they have to know before they sign.
+  static func warning(_ body: OwnerBody, now: Date) -> String? {
+    switch body {
+    case .release:
+      "Your bots stop for a few minutes. If the new version does not come up, or falls in its first ten minutes at work, the one before returns."
+    case .rollback(let rollback):
+      if let from = rollback.dataFrom {
+        "Everything that came in after \(Words.moment(Date(millis: from), now: now)) leaves your bots and your chats: messages, drafts and what your bots learned. It is put aside on your Mac until you delete it, and the version before cannot read it. What was already sent stays sent. Bots stay paused until you resume.\n\nEvery “Never”, every device that you removed and everything that you deleted for good stays as you left it. A rule that you changed since then lets nothing through until you sign it again. What you only told a bot to forget or to keep to itself comes back as it was then."
+      } else {
+        "Your data stays as it is. Your bots stop for a few minutes."
+      }
+    default: nil
     }
   }
 
@@ -120,7 +145,13 @@ enum OwnerWords {
     }
   }
 
-  private static func money(_ micro: Int) -> String {
-    (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.
+  static func lines(_ change: WaitingChanges.Change) -> [String] {
+    if let folder = change.folder {
+      let may = folder.access == "write" ? "read and change" : "read"
+      return ["Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"]
+    }
+    if let words = change.words, !words.isEmpty { return words }
+    return change.diff.split(separator: "\n").map(String.init)
   }
 }

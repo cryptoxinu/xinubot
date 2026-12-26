@@ -29,6 +29,7 @@ public actor SyncEngine {
   private(set) var daemon: Daemon
   private let notifier: any Notifier
   private let live: LiveTexts
+  private let news: News
   private let house: HouseFeed
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
@@ -62,7 +63,8 @@ public actor SyncEngine {
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
-    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, house: HouseFeed,
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
+    house: HouseFeed,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
@@ -71,6 +73,7 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.news = news
     self.house = house
     self.clock = clock
     self.onEpoch = onEpoch
@@ -298,6 +301,9 @@ public actor SyncEngine {
       if let side = body.tooOld { await say(tooOld: side, isProven: true) }
     case DaemonError.unsigned(let body) where body.tooOld != nil:
       if let side = body.tooOld { await say(tooOld: side, isProven: false) }
+    case DaemonError.refused(let body) where body.isWaitingForUpdate:
+      isProven = true
+      set(.updateWaits)
     case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
     default: set(.hostSilent(.distantPast))
     }
@@ -528,6 +534,7 @@ public actor SyncEngine {
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
+    await news.take(events)
     // One word for all of them: the house is read whole.
     if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
       await house.say(.changed)
@@ -614,9 +621,13 @@ public actor SyncEngine {
         do {
           try await upload(item.files, lane)
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await proven(for: lane).send(
+          let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
-          try await store.settle(item.id, .accepted)
+          if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
+            try await store.settle(item.id, .refused, error: reason)
+          } else {
+            try await store.settle(item.id, .accepted)
+          }
           refusals[lane] = nil
           gotThrough = true
         } catch DaemonError.refused(let body) {
@@ -628,6 +639,13 @@ public actor SyncEngine {
         }
       }
     }
+  }
+
+  /// Why a run goes on after a Stop: the owner asked it something more on another device since the tap.
+  private static func leftAlone(_ answer: Data) -> ErrorCode? {
+    guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
+    else { return nil }
+    return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
   }
 
   /// Returns true when this lane stops for now.
@@ -686,8 +704,19 @@ public actor SyncEngine {
     }
   }
 
+  /// What a daemon answers while an unfinished update waits for the owner.
+  private static let whileWaiting: Set<String> = [
+    "GET /update", "POST /update/back", "POST /update/again",
+  ]
+  private func takes(_ route: String) -> Bool {
+    current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
+  }
+
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
-  func read(_ path: String) async throws -> Data { try await proven().send("GET", path) }
+  func read(_ path: String) async throws -> Data {
+    guard isProven, takes("GET \(path)") else { throw TransportError.hostSilent }
+    return try await daemon.send("GET", path)
+  }
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
@@ -740,7 +769,7 @@ public actor SyncEngine {
     _ mutation: Mutation, as op: UUID = UUID(), patience: Duration = SyncEngine.tapPatience,
     waits: Bool = false, times: TapTimes? = nil, unsent: any Error = TransportError.hostSilent
   ) async throws -> Data {
-    guard current.isLive || (waits && current == .connecting) else {
+    guard takes(mutation.route) || (waits && current == .connecting) else {
       throw unsent
     }
     let (method, path) = Self.split(mutation.route)
@@ -751,7 +780,7 @@ public actor SyncEngine {
     var sent: Data?
     var hasLeft = false
     while true {
-      if isLive {
+      if isProven, takes(mutation.route) {
         hasLeft = true
         for (name, after) in times?.fields ?? [:] where sent == nil {
           body[name] = times.flatMap { daemonClock.time(at: $0.tapped + after) }
@@ -771,7 +800,7 @@ public actor SyncEngine {
       }
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
-      guard current.isLive || current == .connecting, ContinuousClock.now < end else {
+      guard takes(mutation.route) || current == .connecting, ContinuousClock.now < end else {
         throw hasLeft ? TransportError.hostSilent : unsent
       }
     }
@@ -789,6 +818,11 @@ extension ErrorBody {
 
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
   public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
+
+  /// The owner has not said yet that this device is theirs. The message says where to.
+  public var isNotYoursYet: Bool {
+    code == .policyBlocked && details?["reason"] == .string("not_yours_yet")
+  }
 
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)

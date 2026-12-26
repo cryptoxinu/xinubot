@@ -23,10 +23,14 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: stri
 };
 
 /**
- * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` writes
- * the build provenance of the image that it signed, and nothing else.
+ * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
+ * `upload` write the build provenance of what they signed, and `publish` lays the image at a draft of the release.
  */
-const MAY_WRITE: readonly string[] = ['release-mac.yml/host_app'];
+const MAY_WRITE: readonly string[] = [
+  'release-mac.yml/host_app',
+  'release-mac.yml/publish',
+  'testflight.yml/upload',
+];
 /** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
 const HISTORY_JOBS: Readonly<Record<string, string>> = { 'ci.yml': 'history', 'pushed.yml': 'pushed' };
 
@@ -118,7 +122,13 @@ function historyWhole(doc: Map_, job: Map_): boolean {
 /** The events that must start each workflow of `HISTORY_JOBS`: every pull request, and every push of a branch or tag. */
 function startsWhenNeeded(name: string, source: string): boolean {
   const on = triggers(map(parse(source, { merge: true }))['on']);
-  if (name === 'ci.yml') return 'pull_request' in on && on['pull_request'] === null;
+  if (name === 'ci.yml') {
+    // Every pull request, whatever it touches. Types may be named when nothing that brings commits is left out.
+    if (!('pull_request' in on)) return false;
+    const { types, ...rest } = map(on['pull_request']);
+    if (on['pull_request'] === null) return true;
+    return Object.keys(rest).length === 0 && READY_TYPES.every((type) => list(types).includes(type));
+  }
   return JSON.stringify(on) === JSON.stringify({ push: { branches: ['**'], tags: ['**'] } });
 }
 

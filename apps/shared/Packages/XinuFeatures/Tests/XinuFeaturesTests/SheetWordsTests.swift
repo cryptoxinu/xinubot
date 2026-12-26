@@ -40,7 +40,8 @@ import XinuProtocol
     let new = relay("https://relay.example/")
     #expect(OwnerWords.act(new) == "Use this relay")
     #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
-    #expect(OwnerWords.fields(new).contains { $0.value.contains("No content") })
+    let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
+    #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 

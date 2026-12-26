@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { Json, RouteId } from '@xinu/proto';
 import type { FileWords } from '../bots/file-words.ts';
 import type { Host } from '../host.ts';
 import type { LinkSetting } from '../link/choice.ts';
@@ -32,6 +32,8 @@ export interface Parts {
   link: LinkSetting;
   /** What Xinu Host must know of the link has changed. */
   linkChanged: () => void;
+  /** While an unfinished update waits for the owner: the routes that answer (L86). Every other one says so. */
+  only: { routes: ReadonlySet<RouteId>; why: () => Error } | null;
 }
 
 /** What exists once the daemon serves. */

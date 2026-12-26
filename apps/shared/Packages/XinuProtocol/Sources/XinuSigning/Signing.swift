@@ -148,7 +148,7 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, device
+  case release, rollback, device
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
   case linkRelay = "link_relay"

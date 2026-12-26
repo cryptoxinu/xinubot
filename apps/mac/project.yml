@@ -21,6 +21,8 @@ packages:
     path: Packages/HelperCore
   DaemonHost:
     path: Packages/DaemonHost
+  Placer:
+    path: Packages/Placer
   Backup:
     path: Packages/Backup
   LinkProgram:
@@ -29,14 +31,25 @@ targets:
   XinuHost:
     type: application
     platform: macOS
-    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
-    sources: [App, ../shared/Icon/Mac.xcassets]
+    sources:
+      - App
+      # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+      - ../shared/Icon/Mac.xcassets
+      # The page that the window "Print" fills in.
+      - path: ../../docs/operations/loss-export-retirement.md
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost
+      - package: Placer
       - package: Backup
       - package: XinuProtocol
         products: [XinuProtocol, XinuWords]
+      - target: XinuPlace
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
       - target: XinuStop
         embed: true
         codeSign: true
@@ -76,6 +89,24 @@ targets:
         PRODUCT_NAME: xinu-stop
         PRODUCT_MODULE_NAME: XinuStop
         ENABLE_HARDENED_RUNTIME: YES
+  # The one part that belongs to root. An administrator installs a copy of it once (scripts/install-mac.sh --account). It
+  # reads the names of the builder from its own signature, as this build has none.
+  XinuPlace:
+    type: tool
+    platform: macOS
+    sources: [PlaceTool]
+    dependencies:
+      - package: HelperCore
+      - package: DaemonHost
+      - package: Placer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PLACE_ID)
+        PRODUCT_NAME: xinu-place
+        PRODUCT_MODULE_NAME: XinuPlace
+        INFOPLIST_FILE: Config/Place.plist
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        ENABLE_HARDENED_RUNTIME: YES
   # The way in for the owner's devices. Xinu Host starts it in a sandbox of its own.
   LinkTool:
     type: tool
@@ -113,6 +144,7 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: Placer/PlacerTests
         - package: Backup/BackupTests
         - package: LinkProgram/LinkProgramTests
         - package: XinuProtocol/XinuProtocolTests

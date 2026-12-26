@@ -1,0 +1,78 @@
+{
+  "about": "How Xinu Host starts the daemon, whole. LaunchTests.swift holds that LaunchPlan gives this and nothing else, and process.test.ts that a release takes each of these and no other.",
+  "folder": "/a",
+  "data": "/v/a b",
+  "program": "/a/xinud",
+  "runtime": ["--disable-sigusr1"],
+  "environment": ["HOME", "LANG", "PATH", "TMPDIR", "XDG_CACHE_HOME"],
+  "cases": [
+    {
+      "name": "a release that is reached over its sockets alone",
+      "rescues": false,
+      "arguments": ["--disable-sigusr1", "/a/xinud.mjs", "--data", "/v/a b"]
+    },
+    {
+      "name": "the same after the fifth fall",
+      "rescues": true,
+      "arguments": ["--disable-sigusr1", "/a/xinud.mjs", "--data", "/v/a b", "--rescue"]
+    },
+    {
+      "name": "a port of this Mac",
+      "port": 47615,
+      "rescues": false,
+      "arguments": ["--disable-sigusr1", "/a/xinud.mjs", "--port", "47615", "--data", "/v/a b"]
+    },
+    {
+      "name": "a port of this Mac after the fifth fall",
+      "port": 47615,
+      "rescues": true,
+      "arguments": ["--disable-sigusr1", "/a/xinud.mjs", "--port", "47615", "--data", "/v/a b", "--rescue"]
+    },
+    {
+      "name": "a name on the private network",
+      "port": 1025,
+      "host": "mac.example.net",
+      "rescues": false,
+      "arguments": [
+        "--disable-sigusr1",
+        "/a/xinud.mjs",
+        "--port",
+        "1025",
+        "--name",
+        "mac.example.net",
+        "--data",
+        "/v/a b"
+      ]
+    },
+    {
+      "name": "a name on the private network after the fifth fall",
+      "port": 1025,
+      "host": "mac.example.net",
+      "rescues": true,
+      "arguments": [
+        "--disable-sigusr1",
+        "/a/xinud.mjs",
+        "--port",
+        "1025",
+        "--name",
+        "mac.example.net",
+        "--data",
+        "/v/a b",
+        "--rescue"
+      ]
+    }
+  ],
+  "refused": [
+    ["--rescue", "--data", "/v/a b"],
+    ["--data", "/v/a b", "--rescue", "--rescue"],
+    ["--data", "/v/a b", "--rescue", "--port", "47615"],
+    ["--data", "--rescue"],
+    ["--data", "/v/a b", "--rescue=true"],
+    ["--data", "/v/a b", "--no-rescue"],
+    ["--data", "/v/a b", "--version"],
+    ["--port"],
+    ["--data=/v/a b"],
+    ["--import", "/v/x.mjs"],
+    ["--import", "/v/x.mjs", "--rescue"]
+  ]
+}
