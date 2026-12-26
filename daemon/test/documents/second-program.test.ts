@@ -208,6 +208,59 @@ group('second: LibreOffice opens our workbooks, works them out and finds what we
     }
   });
 
+  it('second.arrange: rows taken out and sorted, with the names, rules and formats that hold all of them', async () => {
+    const day = (d: number): { date: string } => ({ date: `2026-03-0${d}` });
+    const orders = {
+      name: 'Orders',
+      columns: [
+        ...[{ name: 'Order' }, { name: 'State' }, { name: 'Date' }],
+        { name: 'Amount', unit: 'EUR', decimals: 2 },
+      ],
+      rows: [
+        ['A-1', 'open', day(9), n(40)],
+        ['A-2', 'Cancelled', day(2), n('15.5')],
+        ['A-3', 'paid', day(4), n(7)],
+        ['A-4', 'cancelled', day(3), n(120)],
+        ['A-5', 'paid', day(1), n(33)],
+      ],
+    };
+    const made = await madeFile({ kind: 'xlsx', sheets: [orders] });
+    const [sheet, main] = ['xl/worksheets/sheet1.xml', 'xl/workbook.xml'];
+    const put = (part: string, before: RegExp, more: string): string => {
+      const text = partsOf(made).get(part) ?? '';
+      assert.match(text, before, part);
+      return text.replace(before, (found) => more + found);
+    };
+    const rules =
+      '<conditionalFormatting sqref="D2:D6"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>30</formula></cfRule></conditionalFormatting>' +
+      '<dataValidations count="1"><dataValidation type="decimal" sqref="D2:D6"><formula1>0</formula1><formula2>900</formula2></dataValidation></dataValidations>';
+    const [{ name: own } = { name: '' }] = (await openBook(made)).tables;
+    // Behind the cells and before the settings of the page, as the format wants it.
+    const ruled = withPart(made, sheet, put(sheet, /(?<=<\/sheetData>)/, rules));
+    const old = withPart(
+      ruled,
+      main,
+      partsOf(ruled)
+        .get(main)
+        ?.replace(/<\/definedNames>/, '<definedName name="All">Orders!$A$1:$D$6</definedName>$&') ?? '',
+    );
+    const gone = [{ field: 'State', op: 'eq' as const, value: 'cancelled' }];
+    const byDate = [{ field: 'Date', dir: 'asc' as const }];
+    const all = new Map<string, Meant>([
+      ['both.xlsx', await changed(old, [{ op: 'arrange', table: own, remove: gone, sort: byDate }])],
+      ['gone.xlsx', await changed(old, [{ op: 'arrange', table: own, remove: gone }])],
+      ['sorted.xlsx', await changed(old, [{ op: 'arrange', table: own, sort: byDate }])],
+    ]);
+    const { grid } =
+      (await (await openBook(all.get('both.xlsx')?.bytes ?? old)).sheet('Orders')) ?? assert.fail('Orders');
+    assert.deepEqual(
+      [2, 3, 4, 5].map((row) => grid.shown(grid.find(row, 1))),
+      ['A-5', 'A-3', 'A-1', ''],
+    );
+    assert.match(partsOf(all.get('both.xlsx')?.bytes ?? old).get(main) ?? '', /Orders!\$A\$1:\$D\$4</);
+    assert.deepEqual(await told(all), []);
+  });
+
   it('second.broken: a file that is broken on purpose is found, whether it opens or not', async () => {
     const [good, worked] = [await withRows(fixture('table.xlsx'), 1), salesWith(1)];
     const sheet = 'xl/worksheets/sheet1.xml';
