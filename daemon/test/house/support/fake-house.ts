@@ -2,7 +2,7 @@ import { duplexPair } from 'node:stream';
 import type { TestContext } from 'node:test';
 import type { DeviceId, HouseKind, HouseLinkId, HouseNow, HouseState, PartId } from '@xinu/proto';
 import type { Candidate, Described, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
-import { House } from '../../../src/house/house.ts';
+import { House, type HouseOptions } from '../../../src/house/house.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { ABILITIES, type Ability, type Value, asTold } from '../../../src/house/model.ts';
@@ -283,6 +283,7 @@ export async function fakeHouse(
     has?: (d: FakeDriver) => void;
     /** With it a connector for one thing at home can be signed here. */
     near?: NearSide;
+    connections?: HouseOptions['connections'];
   } = {},
 ) {
   let end = (): Promise<void> => Promise.resolve();
@@ -328,6 +329,7 @@ export async function fakeHouse(
     new House({
       ...{ host, clock, log: () => log, store: () => store, newId, live: look },
       ...(o.near === undefined ? {} : { near: o.near }),
+      ...(o.connections === undefined ? {} : { connections: o.connections }),
     });
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));

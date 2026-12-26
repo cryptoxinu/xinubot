@@ -167,6 +167,22 @@ test('house.files: the owner is told of a damaged file in words, once, and not o
   assert.equal(lines().length, 1);
 });
 
+test('house.lifecycle.damaged: the same damage is reported once per program start', async (t) => {
+  const h = await fakeHouse(t, {
+    has: (d) => d.has(1, { name: 'Lamp', kind: 'light', told: { power: 'on' } }),
+  });
+  h.hasThread();
+  h.driver.damaged = 'copy';
+  await h.house.keeper.again();
+  const first = h.said();
+  assert.equal(first.length, 1);
+  await h.house.keeper.again();
+  assert.deepEqual(h.said(), first);
+  h.host.dies();
+  await h.clock.advance(2_000);
+  assert.deepEqual(h.said(), [...first, ...first]);
+});
+
 /** What the helper holds of our keys, by its places: `<namespace> <context>`. */
 function keysIn(held: Uint8Array | undefined): Map<string, number> {
   const all = JSON.parse(Buffer.from(held ?? []).toString()) as Record<string, Record<string, object>>;
