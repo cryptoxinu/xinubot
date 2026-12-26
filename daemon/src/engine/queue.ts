@@ -2,7 +2,7 @@ import type { Engine } from './engine.ts';
 import { sayLowDisk } from './disk.ts';
 import { expireDue } from './expiry.ts';
 import { isClosedSpace } from './registry.ts';
-import { runsWhere } from './rows.ts';
+import { OF_ACTIVE, runsWhere } from './rows.ts';
 import type { Run } from './types.ts';
 import { lookAtWords } from './word-waits.ts';
 
@@ -104,14 +104,16 @@ export class Queue {
 
   #resumeWaiting(): void {
     const e = this.#e;
-    const waiting = e.store.readTx((r) => runsWhere(r, "state = 'needs_owner'"));
+    const waiting = e.store.readTx((r) => runsWhere(r, `${OF_ACTIVE} state = 'needs_owner'`));
+    // One look for all: what ends while they are looked at is due at once, and not left out.
+    const now = e.clock.now();
     let next: number | null = null;
     for (const run of waiting) {
       if (isClosedSpace(run.space)) continue;
       const free = this.#free && (isAwaited(run) || this.#freeForOthers);
       if (free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
       const until = run.waitUntil;
-      if (until !== undefined && until > e.clock.now()) next = Math.min(next ?? Infinity, until);
+      if (until !== undefined && until > now) next = Math.min(next ?? Infinity, until);
     }
     e.wakes.set('waits', next, () => this.pulse());
   }
@@ -123,7 +125,7 @@ export class Queue {
       e.store.readTx((r) =>
         runsWhere(
           r,
-          `state = 'queued' AND thread_id NOT IN (SELECT thread_id FROM runs WHERE state IN ('running', 'needs_owner'))`,
+          `${OF_ACTIVE} state = 'queued' AND thread_id NOT IN (SELECT thread_id FROM runs WHERE state IN ('running', 'needs_owner'))`,
         ),
       );
     if (!this.#free || queued().length === 0) return;
