@@ -8262,3 +8262,22 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 registry: status, install, sign-in, each to its end), `runtime.stranger` (a device in question is refused), `cli.runtime`
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
+
+**R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
+credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
+environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
+
+1. **A service that has no call that writes.** There is nothing to refuse, and often no test environment. In its place
+   stand the whole published list of its calls, checked by us, and a first report that the owner reads before a row is
+   written. A call that is new in that list closes the connection until it was looked at.
+2. **Reading limited by the plan and not by the key.** This counts for rule 1 of L43 while all of these hold: the plan
+   holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
+   calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
+   again. The page of the connection says so to the owner in one plain sentence.
+
+Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+what was read stays with its day, and files and the owner's words go on (R-507).
+
+*Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
+`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
+page), `views.own_page` (a page that is not the bank's own is refused).

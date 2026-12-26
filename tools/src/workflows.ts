@@ -10,6 +10,8 @@ const MACS = ['macos-26', 'xcode-27'];
 /** The end of the condition of a job on a Mac that a pull request starts, and what has to start its workflow. */
 const NO_DRAFT = 'github.event.pull_request.draft != true';
 const READY_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
+/** The checks that the rules of `main` ask for, by name. */
+const REQUIRED = ['ci', 'mac'];
 /**
  * What may start a workflow. Any other event, a comment, an issue or `pull_request_target` among them, runs with the
  * rights and the cache of `main` when somebody from outside wants it.
@@ -21,14 +23,18 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: stri
   'testflight.yml': { environment: 'testflight', ref: "github.ref == 'refs/heads/main'" },
   'release-mac.yml': { environment: 'release', ref: "startsWith(github.ref, 'refs/tags/mac-v')" },
 };
+/** An environment that holds no secret and only waits for the owner's word, beside the one with secrets. */
+const WORD_ONLY: Readonly<Record<string, string>> = { 'release-mac.yml': 'offer' };
 
 /**
  * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
- * `upload` write the build provenance of what they signed, and `publish` lays the image at a draft of the release.
+ * `upload` write the build provenance of what they signed, `publish` lays the image at a draft of the release, and `offer`
+ * makes that draft the release which every Mac is offered.
  */
 const MAY_WRITE: readonly string[] = [
   'release-mac.yml/host_app',
   'release-mac.yml/publish',
+  'release-mac.yml/offer',
   'testflight.yml/upload',
 ];
 /** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
@@ -140,20 +146,25 @@ function labelsOf(job: Map_): string[] {
 }
 
 /**
- * What is wrong with the Mac jobs that a pull request starts. A draft takes no Mac. GitHub counts a skipped check as
- * passed, so one job waits for all others, runs in any case, and says for a draft that nothing was tried.
+ * What is wrong with the jobs that a pull request starts and that wait until it is ready. A draft takes no Mac. GitHub
+ * counts a skipped check as passed, so one job waits for all others and runs in any case. For a draft it has another
+ * name than a check that `main` requires: that one is then missing, and nothing can be merged.
  */
 function draftFaults(on: Map_, jobs: Map_): string[] {
   const macs = Object.keys(jobs).filter((id) => labelsOf(map(jobs[id])).some((l) => MACS.includes(l)));
-  if (!('pull_request' in on) || macs.length === 0) return [];
+  const waits = Object.values(jobs).some((job) => text(map(job)['if']).includes(NO_DRAFT));
+  if (!('pull_request' in on) || (macs.length === 0 && !waits)) return [];
   const faults = macs.filter((id) => {
     const condition = text(map(jobs[id])['if']);
     return !condition.endsWith(NO_DRAFT) || /\|\||\b(always|failure|cancelled)\s*\(/.test(condition);
   });
   const types = list(map(on['pull_request'])['types']);
   if (!READY_TYPES.every((t) => types.includes(t))) faults.push('the types of pull_request');
+  const nameOfDraft = (job: unknown): string =>
+    /github\.event\.pull_request\.draft == true && '([^']+)'/.exec(text(map(job)['name']))?.[1] ?? 'ci';
   const isEnd = ([id, job]: [string, unknown]): boolean =>
     map(job)['if'] === 'always()' &&
+    !REQUIRED.includes(nameOfDraft(job)) &&
     Object.keys(jobs).every((other) => other === id || list(map(job)['needs']).includes(other)) &&
     list(map(job)['steps']).some((s) =>
       text(map(map(s)['env'])['DRAFT']).includes('github.event.pull_request.draft == true'),
@@ -252,10 +263,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
       if (secrets.some((s) => s !== 'XINU_SENTINEL') || environment !== undefined)
         add('secret-not-allowed', id);
     } else if (secrets.length > 0 || environment !== undefined) {
+      const isWordOnly = secrets.length === 0 && environment === WORD_ONLY[name];
       const right =
         secretRule !== undefined &&
         manualOnly &&
-        environment === secretRule.environment &&
+        (environment === secretRule.environment || isWordOnly) &&
         (job['if'] === secretRule.ref || waitsForOne(job, jobs, secretRule.ref));
       if (!right) add('secret-not-allowed', id);
     }
