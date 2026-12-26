@@ -986,18 +986,19 @@ test('purge.checkpoint: it goes as well when the clock was put back before it wa
   // Nobody said it in that chat: this run is told of it, and the clock goes back while it is at work.
   back = HOURS;
   const lateThere = await work(other, `${ASKS} Read all five.`);
-  assert.deepEqual(withThese(row.id), lateThere, 'what a run was told');
+  const told = withThese(row.id);
   const [step] = x.store.readTx((r) =>
     r
       .prepare('SELECT id FROM steps WHERE run_id = (SELECT run_id FROM messages WHERE id = ?) ORDER BY n')
       .all([lateThere[0] ?? ''])
       .map((s) => String(s['id'])),
   );
-  assert.deepEqual(withThese(step ?? ''), lateThere, 'what it did itself');
+  const did = withThese(step ?? '');
 
   // The clock is still behind, so by the time these notes are older than the message.
   const late = await work(thread, 'Read them again.');
-  assert.deepEqual(withThese(messageOf(x, SAID)), late, 'what was said there');
+  const said = withThese(messageOf(x, SAID));
+  assert.deepEqual({ told, did, said }, { told: lateThere, did: lateThere, said: late });
   await purge(x, [row.id, messageOf(x, SAID)]);
   assert.deepEqual([notes(thread), notes(other)], [early, earlyThere]);
 });
