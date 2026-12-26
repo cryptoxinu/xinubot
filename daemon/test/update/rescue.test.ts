@@ -148,7 +148,7 @@ test('R-542: a device that took the place of another is on the list at once, and
   await mac.up();
   phone.approve = newKey();
   const { qr } = await mac.daemon.helper.call('daemon.pairing_begin', {});
-  await phone.pair(qr, { rePair: { deviceId: former, epoch: phone.epoch } });
+  await phone.pair(qr, { ...ENCLAVE, rePair: { deviceId: former, epoch: phone.epoch } });
   await mac.down();
   const door = readFileSync(join(mac.root, 'run', 'door.json'), 'utf8');
   assert.deepEqual([door.includes(phone.id), door.includes(former)], [true, false]);
