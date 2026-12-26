@@ -78,6 +78,8 @@ test('try.newer: a release is tried on the copy before anybody signs for it, and
   await next.stop();
   const updated = await u.asNew();
   takesPhone(updated, d);
+  // Its parts begin one after another.
+  assert.equal(await updated.host.need('try'), 'ready');
   await until('it is gone', () => left(u).length === 0);
   assert.equal((await tryStatus(updated.phone)).state, 'none');
 });
