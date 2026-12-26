@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { words } from '../support/core-tools.ts';
 import { type Full, alone, full, isAsked, rules, text, textIn } from '../support/full-files.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { isFree } from '../support/papers.ts';
 
 /** What the audit of the join found: where Undo or the cleaning of a workspace could have lost a file of the owner. */
@@ -48,7 +49,9 @@ test('access.undo_beside: nothing of the owner that lies beside the old place is
 test('access.undo_beside: what a kill left goes by the name in the row, and by nothing else', async (t) => {
   const x = await full(t);
   const note = (id: number, path: string): void =>
-    x.p.tx((tx) => tx.prepare('UPDATE kept_files SET temporary = ? WHERE id = ?').run([path, id]));
+    x.p.tx((tx) => {
+      tx.prepare('UPDATE kept_files SET temporary = ? WHERE id = ?').run([path, id]);
+    });
   x.put('papers/a.txt', 'a');
   const half = x.put('papers/.a.txt.0.back', 'half of it');
   note(await trashed(x, 'a.txt'), half);
@@ -78,19 +81,23 @@ function withoutLinks(t: TestContext, meanwhile: () => void = () => undefined): 
   });
 }
 test('access.undo_no_links: a file goes back on a disk that gives none a second name', async (t) => {
-  const x = await full(t);
-  x.put('papers/a.txt', 'a');
-  x.put('papers/b.txt', 'b');
-  await trashed(x, 'a.txt');
+  const inTheTrash = async (t: TestContext): Promise<Full> => {
+    const x = await full(t);
+    x.put('papers/a.txt', 'a');
+    x.put('papers/b.txt', 'b');
+    await trashed(x, 'a.txt');
+    return x;
+  };
   await t.test('and a save that comes at that moment stays', async (t) => {
+    const x = await inTheTrash(t);
     withoutLinks(t, () => x.put('papers/a.txt', 'saved by the owner'));
     await x.undo();
     assert.equal(text(x.path('a.txt')), 'saved by the owner');
   });
-  rmSync(x.path('a.txt'));
   await t.test('from the Trash, and from another name', async (t) => {
+    const x = await inTheTrash(t);
     withoutLinks(t);
-    await kept(x).resume();
+    await x.undo();
     assert.deepEqual([names(x), text(x.path('a.txt'))], [['a.txt', 'b.txt'], 'a']);
     isFree(await alone(x, (w) => x.move(w, 'b.txt', 'c.txt')));
     assert.deepEqual([names(x), text(x.path('c.txt'))], [['a.txt', 'c.txt'], 'b']);
@@ -160,8 +167,8 @@ test('access.rescue: nor by a folder of that name that went to the Trash before 
   rmSync(x.path('trip'), { recursive: true });
   await x.p.port('workspace').remove(w.run.id);
   assert.deepEqual(readdirSync(x.trash).length, 3, 'the old folder, and each of the two');
-  const files = readdirSync(x.trash).filter((name) => name !== 'trip');
-  assert.deepEqual(files.map((name) => text(join(x.trash, name))).sort(), [
+  const files = readdirSync(x.trash, { withFileTypes: true }).filter((at) => at.isFile());
+  assert.deepEqual(files.map((at) => text(join(x.trash, at.name))).sort(), [
     'the new plan',
     'was never in the old one',
   ]);
@@ -199,24 +206,33 @@ test('access.each_time: no word given before answers for what runs by itself, wi
     await t.test(`${scope}, ${isOn ? 'full access' : mode}`, async (t) => {
       const x = await full(t, isOn);
       mkdirSync(x.path('.git/hooks'), { recursive: true });
-      const w = await x.p.atWork({ mode });
       const subject = { kind: 'folder', folderId: x.folderId } as const;
-      x.p.grant({
-        ...{ tool: 'files_write', operation: 'write', subject, scope },
-        ...(scope === 'task' ? { runId: w.run.id } : {}),
-      });
-      isFree(await x.write(w, 'run.sh', 'echo 1'));
-      for (const act of [
-        () => x.write(w, '.git/hooks/pre-commit', 'echo 1'),
-        () => x.move(w, 'run.sh', 'run.command'),
-      ]) {
-        const c = await act();
+      for (const [operation, free, act] of [
+        [
+          'write',
+          (w: AtWork) => x.write(w, 'run.sh', 'echo 1'),
+          (w: AtWork) => x.write(w, '.git/hooks/pre-commit', 'echo 1'),
+        ],
+        [
+          'move',
+          (w: AtWork) => x.move(w, 'run.sh', 'go.sh'),
+          (w: AtWork) => x.move(w, 'go.sh', 'go.command'),
+        ],
+      ] as const) {
+        const w = await x.p.atWork({ mode });
+        x.p.grant({
+          ...{ tool: 'files_write', operation, subject, scope },
+          ...(scope === 'task' ? { runId: w.run.id } : {}),
+        });
+        isFree(await free(w));
+        const c = await act(w);
+        await w.end();
         isAsked(c);
         assert.deepEqual(rules(x, c), ['full_access.asks.starts']);
         assert.deepEqual(x.p.card(x.actionOf(c).id).body.choices, ['once', 'never', 'deny']);
       }
       assert.equal(existsSync(x.path('.git/hooks/pre-commit')), false);
-      assert.deepEqual(names(x), ['.git', 'run.sh']);
+      assert.deepEqual(names(x), ['.git', 'go.sh']);
     });
 });
 
