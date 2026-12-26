@@ -16,12 +16,14 @@ async function lab(t: TestContext) {
   const x = await webLab(t, {
     more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => null })],
   });
-  const { tabs } = x.p.port('browser') as Browser;
+  const browser = x.p.port('browser') as Browser;
+  const { tabs } = browser;
   const w = await x.p.atWork();
   const closed: string[] = [];
   /** A tab of the run, with a page that says when it is closed. */
   const lease = async (wait: boolean): Promise<OpenTab> => {
     const about = { runId: w.run.id, space: SPACE, as: 'public', chrome: SPACE } as const;
+    await browser.begin();
     const o = await tabs.lease(about, { wait, signal });
     const page = {
       isClosed: () => closed.includes(o.id),
@@ -35,7 +37,7 @@ async function lab(t: TestContext) {
     await rest();
   };
   const rows = () => x.p.read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all()).length;
-  return { p: x.p, tools: () => x.tools.all(), tabs, w, closed, lease, pass, rows };
+  return { p: x.p, tools: () => x.tools.all(), browser, tabs, w, closed, lease, pass, rows };
 }
 
 test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {
@@ -72,6 +74,17 @@ test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, an
   assert.throws(() => x.tabs.get(c.id), codeIs('not_found'));
   assert.deepEqual([x.closed, x.rows(), x.tabs.inUse], [[a.id, c.id], 0, false]);
   assert.equal(x.p.run(x.w.run.id).state, 'running');
+  await x.w.end();
+});
+
+test('lifecycle.idle: a tab that is taken before the module had its turn keeps its lease, and closes with it', async (t) => {
+  const x = await lab(t);
+  const o = await x.browser.take({ runId: x.w.run.id, space: SPACE, as: 'public' });
+  await x.pass(MINUTE);
+  assert.deepEqual([x.tabs.get(o.id), x.rows()], [o, 1]);
+  await x.pass(MINUTE);
+  assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
+  assert.equal(x.rows(), 0);
   await x.w.end();
 });
 
