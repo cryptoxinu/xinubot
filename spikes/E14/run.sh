@@ -107,21 +107,20 @@ other_account() {
   sudo -u e14other nc -U "$SOCKET" < /dev/null > /dev/null 2>&1 && no "it reaches the socket" || ok "nor reaches the socket"
 }
 
+index() { sudo find "$1/.Spotlight-V100" -type f 2> /dev/null | wc -l | tr -d ' '; }
 exclusions() {
-  # The set-up keeps Spotlight away with a file on the volume. It counts only if the same words are found elsewhere.
-  local word n found='' away="$HOME/Documents/$NAME"
-  word=canary$(openssl rand -hex 8)
-  mkdir -p "$away" && echo "$word" | tee "$away/a.txt" > "$PLACE/a.txt"
-  for n in $(seq 1 30); do
-    found=$(mdfind "$word" 2> /dev/null)
-    [ -z "$found" ] || break
-    sleep 2
-  done
-  sleep 20
-  is "Spotlight finds the words in Documents (else nothing is shown here)" "$away/a.txt" "$(mdfind "$word" 2> /dev/null | grep -F "$away")"
-  is "and not on the volume" '' "$(mdfind "$word" 2> /dev/null | grep -vF "$away")$(mdfind -onlyin "$PLACE" "$word" 2> /dev/null)"
-  echo "  Spotlight on the volume: $(sudo mdutil -s "$PLACE" 2>&1 | tail -1 | tr -d '\t'); its folder there: $(sudo find "$PLACE/.Spotlight-V100" -type f 2> /dev/null | wc -l | tr -d ' ') files"
-  rm -rf "$away"
+  # The set-up keeps Spotlight away with a file on the volume. That counts only if a volume without it gets an index.
+  local control at n
+  control=$(make_volume "$W/other")
+  sudo diskutil quiet apfs unlockVolume "$control" -stdinpassphrase < "$W/other"
+  at=$(field MountPoint "$control")
+  sudo sh -c "echo canary-e14 > '$at/a.txt'" && echo canary-e14 > "$PLACE/a.txt"
+  for n in $(seq 1 45); do [ "$(index "$at")" = 0 ] || break; sleep 2; done
+  sleep 10
+  if [ "$(index "$at")" -gt 0 ]; then ok "a volume without the file gets an index: $(index "$at") files"; else no "no index there either, so nothing is shown"; fi
+  is "ours has none" 0 "$(index "$PLACE")"
+  echo "  mdutil on the other: $(sudo mdutil -s "$at" 2>&1 | tail -1 | tr -d '\t'); on ours: $(sudo mdutil -s "$PLACE" 2>&1 | tail -1 | tr -d '\t')"
+  sudo diskutil quiet apfs deleteVolume "$control"
   sudo tmutil isexcluded "$PLACE" | grep -q '^\[Excluded\]' && ok "out of Time Machine" || no "Time Machine backs it up"
   close_it > /dev/null; opened
   sudo tmutil isexcluded "$PLACE" | grep -q '^\[Excluded\]' && ok "still so after closing and opening" || no "not after closing and opening"
