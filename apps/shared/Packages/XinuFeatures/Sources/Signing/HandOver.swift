@@ -52,10 +52,12 @@ final class HandOver {
     if !Task.isCancelled { isResting = false }
   }
 
-  /// A closed lid is soon opened, so that is said first.
+  /// A closed lid is soon opened, and a word of the owner is soon said, so that comes first.
   var why: LocalizedStringResource {
-    workspace.approving == .resting
-      ? workspace.approving.line : "This \(Compat.deviceWord) cannot approve."
+    switch workspace.approving {
+    case .resting, .inQuestion: workspace.approving.line
+    default: "This \(Compat.deviceWord) cannot approve."
+    }
   }
 
   func line(_ device: DeviceRecord) -> String {
