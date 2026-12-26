@@ -327,6 +327,32 @@ test('view.tap: a second tap is held while the first waits for an approval', asy
   assert.equal(x.cards('approval').length, 1);
 });
 
+test('view.tap: a second tap is held for as long as the first waits for the owner', async (t) => {
+  const at: { store?: Store } = {};
+  const store = (): Store => at.store ?? assert.fail('not started');
+  const lab = await viewLab(
+    t,
+    [sends('view', { view: VIEW }), says('Here it is.')],
+    [askOwnerTool({ store })],
+  );
+  const { x, thread } = lab;
+  at.store = x.store;
+  x.policy.allow('ask_owner.ask');
+  await x.ask(thread, 'Split the bill');
+  const { id } = only(lab);
+  x.script.add(calls({ name: 'ask_owner', args: { op: 'ask', prompt: 'With the wine?' } }));
+  const run = textAt(await lab.tap(id, { rev: 1, action: 'send' }), 'runId');
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'needs_owner');
+
+  await x.clock.advance(61 * 60_000);
+  const before = counts(lab);
+  assert.deepEqual((await lab.tap(id, { rev: 1, action: 'send' }))['held'], { why: 'at_work' });
+  assert.deepEqual(counts(lab), before);
+  assert.equal(x.run(run).state, 'needs_owner');
+  assert.equal(x.cards('question')[0]?.state, 'open');
+});
+
 test('view.tap: the number, the date and the code of a card typed into a field are all taken out', async (t) => {
   const lab = await shownView(t);
   const { x, id } = lab;
