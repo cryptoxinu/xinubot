@@ -1,4 +1,5 @@
 import type { JsonObject, MessageBlock } from '@xinu/proto';
+import { onActionState } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
@@ -130,7 +131,11 @@ export function tasksModule(): DaemonModule {
       });
       const ready = (): Promise<unknown> => h.need(NAME);
 
-      setWorkRules(rulesOfTasks((r) => home().view(r)));
+      const rules = rulesOfTasks((r) => home().view(r));
+      setWorkRules(rules);
+      onActionState('*', '*', (t, a) => {
+        rules.acted(t, a, () => h.port('blobs').readNow(a.payloadBlob) ?? new Uint8Array(), clock.now());
+      });
       h.extend('homeRepo', (repo) => repo.addCheck('bots/*/skills/*/task.json', checkTask));
       h.extend('memoryService', (m) => m.onTeaching(teacher.heard, teacher.elsewhere));
       // What it said is read by the memory pass now, which hands on what teaches. Its answers on cards wait here.

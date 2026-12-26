@@ -1,7 +1,7 @@
-import type { TaskJson, TaskStep } from '../schema/types.ts';
+import type { TaskJson, TaskSource, TaskStep } from '../schema/types.ts';
 import { actsNamed } from '../teach/bans.ts';
 import { type Proposed, doingOf } from './acts.ts';
-import { isAt, placesOf } from './places.ts';
+import { isAt, isConnected, placesOf } from './places.ts';
 
 /** How far the steps of a run are. A step is over when it is done, or closed with a reason. */
 export interface Progress {
@@ -24,16 +24,21 @@ export const isSeen = (task: Ordered, step: TaskStep): boolean => {
     actsNamed(step.text).length > 0
   );
 };
+/** Whether a call goes to a place of the task itself: to its pages, or to it as a connected service. */
+export const isOfSource = (p: Proposed, source: TaskSource, all: readonly TaskSource[]): boolean => {
+  const { origin } = source;
+  const places = placesOf(p, all).filter(({ by }) => by !== 'search' && by !== 'frame');
+  return isConnected(p, source) || (origin !== undefined && places.some((x) => isAt(x, origin)));
+};
 /** The steps that a call can belong to, by where it goes and what it does. */
 export function stepsOf(task: Ordered, p: Proposed): TaskStep[] {
-  const places = placesOf(p, task.sources).filter(({ by }) => by !== 'search' && by !== 'frame');
   const { is } = doingOf(p);
   return task.steps.filter((step) => {
-    const origin = placeOf(task, step)?.origin;
+    const place = placeOf(task, step);
     const acts = actsNamed(step.text);
     if (is.length > 0) return acts.some((act) => is.includes(act));
     // "Book it on Kestrel" is not done by a look at Kestrel, but it begins with one.
-    return origin !== undefined && places.some((x) => isAt(x, origin));
+    return place !== undefined && isOfSource(p, place, task.sources);
   });
 }
 /** The step that has to be over before this call: the first one in front of it that is still open. Null: it may go on. */

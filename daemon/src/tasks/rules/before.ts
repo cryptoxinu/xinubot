@@ -1,8 +1,9 @@
 import type { RuleCheck, TaskJson, TaskRule } from '../schema/types.ts';
 import { type Doing, type Proposed, doingOf } from './acts.ts';
 import { checksOf } from './held.ts';
-import { type Progress, stepInFront } from './order.ts';
+import { stepInFront } from './order.ts';
 import { type Place, isAt, placesOf } from './places.ts';
+import { type Reached, doneMaybe, progressOf } from './progress.ts';
 
 /** A rule of a task of this run. */
 export interface HeldRule {
@@ -13,7 +14,7 @@ export interface HeldRule {
 export interface HeldTask {
   json: TaskJson;
   /** Without it nobody knows how far the steps are, and their order holds up nothing. */
-  progress?: Progress;
+  reached?: Reached;
   /**
    * The run goes on after the one that did this task: "book the second one". What the owner says there may be about
    * something else, so a rule forbids nothing more. It asks, before an act and once for each place that it names.
@@ -29,7 +30,9 @@ export type Verdict =
   | { is: 'ok' }
   | ({ is: 'refused' } & HeldRule)
   /** The owner wants the steps in their order, and this one is not over. */
-  | { is: 'too_early'; task: string; step: { n: number; text: string }; rule?: TaskRule }
+  | { is: 'too_early'; task: string; step: { n: number; text: string } }
+  /** This act may be done already, and nobody knows. */
+  | { is: 'maybe_done'; task: string; step: { n: number; text: string } }
   /** Each of these rules wants a yes of the owner for this very call. */
   | { is: 'asks'; rules: AskingRule[] };
 
@@ -108,12 +111,12 @@ export function verdictOf(
       if (each || origins.length > 0) asks.push({ ...held, origins, each });
     }
   }
-  for (const { json, progress } of tasks) {
-    const step = progress === undefined ? null : stepInFront(json, progress, p);
-    if (step === null) continue;
-    const rule = json.rules.find((r) => r.check?.kind === 'in_order');
-    const { n, text } = step;
-    return { is: 'too_early', task: json.id, step: { n, text }, ...(rule === undefined ? {} : { rule }) };
+  for (const { json, reached } of tasks) {
+    if (reached === undefined) continue;
+    const first = stepInFront(json, progressOf(json, reached), p);
+    if (first !== null) return { is: 'too_early', task: json.id, step: { n: first.n, text: first.text } };
+    const again = doneMaybe(json, reached, p);
+    if (again !== null) return { is: 'maybe_done', task: json.id, step: { n: again.n, text: again.text } };
   }
   return asks.length === 0 ? { is: 'ok' } : { is: 'asks', rules: asks };
 }

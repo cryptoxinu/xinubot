@@ -4,6 +4,8 @@ import type { Proposed } from '../../../src/tasks/rules/acts.ts';
 import { type HeldTask, verdictOf } from '../../../src/tasks/rules/before.ts';
 import { NOT_BEGUN, type Progress } from '../../../src/tasks/rules/order.ts';
 import type { RuleCheck, TaskJson, TaskSource, TaskStep } from '../../../src/tasks/schema/types.ts';
+import type { Reached } from '../../../src/tasks/rules/progress.ts';
+import { stepIds } from '../../../src/tasks/teach/keep-parts.ts';
 import { checkFor } from '../../../src/tasks/teach/checks.ts';
 import { TASK_ID } from '../words.ts';
 
@@ -86,8 +88,17 @@ const search = (query: string): Proposed =>
     sink: { kind: 'listed_search', names: 'search', query },
   });
 
+/** The row of a run whose steps are so far. */
+const reachedBy = ({ steps }: TaskJson, { over, at }: Progress): Reached => {
+  const ids = stepIds(steps);
+  const idOf = (n: number): string => ids[steps.findIndex((s) => s.n === n)] ?? '';
+  return {
+    ...{ steps: [...over].map((n) => ({ id: idOf(n), state: 'done' as const })), sources: [] },
+    ...(at === undefined ? {} : { at: idOf(at) }),
+  };
+};
 const says = (task: TaskJson, p: Proposed, o: { asked?: string[]; progress?: Progress } = {}): string => {
-  const held: HeldTask = { json: task, progress: o.progress ?? NOT_BEGUN };
+  const held: HeldTask = { json: task, reached: reachedBy(task, o.progress ?? NOT_BEGUN) };
   const v = verdictOf([held], p, (_, origin) => o.asked?.includes(origin) === true);
   return v.is === 'refused'
     ? `refused ${v.rule.id}`
@@ -230,7 +241,7 @@ test('before: a place that comes twice in an exact order is not mistaken for its
 
 test('before: the rules of every task at work hold, and a refusal goes before a question', () => {
   const [asks, never] = [taskOf(['Never book red-eyes.']), taskOf(['Never book anything.'])];
-  const both = [asks, never].map((json): HeldTask => ({ json, progress: NOT_BEGUN }));
+  const both = [asks, never].map((json): HeldTask => ({ json, reached: reachedBy(json, NOT_BEGUN) }));
   assert.equal(verdictOf(both, press('Book now'), () => true).is, 'refused');
   assert.equal(verdictOf(both.slice(0, 1), press('Book now'), () => true).is, 'asks');
   assert.equal(verdictOf([], press('Book now'), () => false).is, 'ok');

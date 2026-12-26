@@ -1,10 +1,12 @@
 import type { JsonObject } from '@xinu/proto';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { lastChangeOf } from '../../bots/home-log.ts';
+import { orderRun, runsOfOrder } from '../../engine/again.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { type InputValue, type Resolved, resolveInputs } from '../inputs/resolve.ts';
 import { spokenPlainly } from '../route/spoken.ts';
+import type { Reached } from '../rules/progress.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { spaceOf, taskAt, taskFile, tasksOf } from '../teach/files.ts';
 
@@ -16,9 +18,11 @@ export interface TaskRun extends Resolved {
   task: string;
   version: string;
   rev: number;
+  /** How far it is. Missing once the plan is gone. */
+  reached?: Reached;
 }
-/** What L89a writes of the plan; L89b adds the places and the steps. */
-interface Plan extends Resolved {
+/** The plan of a run as its row holds it. One whose time is over is empty, and then nobody knows how far it was. */
+interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
@@ -27,11 +31,25 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...{ id: String(x['id']), runId: String(x['run_id']), bot: String(x['bot']), task: String(x['task']) },
     ...{ version: String(x['version']), rev: Number(x['rev']) },
     ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
+    ...(plan.steps === undefined
+      ? {}
+      : {
+          reached: {
+            ...{ steps: plan.steps, sources: plan.sources ?? [] },
+            ...(plan.at === undefined ? {} : { at: plan.at }),
+          },
+        }),
   };
 };
-/** The tasks that a run works on, the first one first. */
+/**
+ * The tasks that a run works on, the first one first. A run that takes an order up again goes on with the tasks of the
+ * one that had it, with their rules and as far as they were.
+ */
 export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolean })[] =>
-  r.prepare('SELECT * FROM task_runs WHERE run_id = ? ORDER BY rowid').all([runId]).map(read);
+  r
+    .prepare(`SELECT * FROM task_runs WHERE run_id IN ${runsOfOrder(orderRun('?1'))} ORDER BY rowid`)
+    .all([runId])
+    .map(read);
 
 export function taskRunAt(r: Reader, id: string): (TaskRun & { asked: boolean }) | null {
   const row = r.prepare('SELECT * FROM task_runs WHERE id = ?').get([id]);
@@ -92,7 +110,8 @@ export function startTask(
     threadId: o.threadId,
     runId: o.runId,
   };
-  const plan: Plan = resolveInputs(t, json, where);
+  const reached: Reached = { steps: [], sources: [] };
+  const plan: Plan = { ...resolveInputs(t, json, where), ...reached };
   const version = lastChangeOf(t, taskFile(o.bot, o.task))?.changeId ?? '';
   t.prepare(
     'INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
@@ -104,7 +123,7 @@ export function startTask(
     task: json.id,
     version,
     rev: 1,
-    ...plan,
+    ...{ inputs: plan.inputs, missing: plan.missing, reached },
     asked: false,
     json,
   };
@@ -114,9 +133,14 @@ export function writeInputs(
   row: TaskRun,
   now: { inputs: InputValue[]; missing: string[]; asked: boolean },
 ): void {
+  writePlan(t, row, { inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) });
+}
+export const writeReached = (t: Tx, row: TaskRun, now: Reached): void => writePlan(t, row, { ...now });
+function writePlan(t: Tx, { id }: TaskRun, more: Partial<Plan>): void {
   const old = JSON.parse(
-    String(t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([row.id])?.['plan'] ?? '{}'),
+    String(t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([id])?.['plan'] ?? '{}'),
   ) as JsonObject;
-  const plan = { ...old, inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) };
-  t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([t.clean(JSON.stringify(plan)), row.id]);
+  t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([
+    ...[t.clean(JSON.stringify({ ...old, ...more })), id],
+  ]);
 }

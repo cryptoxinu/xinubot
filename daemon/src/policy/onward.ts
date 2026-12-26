@@ -1,7 +1,8 @@
 import type { ErrorCode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { workRefusal } from './asks.ts';
-import { workRules } from './registries.ts';
+import { isTooEarly, workRefusal } from './asks.ts';
+import type { Tx } from '../store/index.ts';
+import { type WorkCame, workRules } from './registries.ts';
 import type { ProposedAction } from './types.ts';
 
 /** Who goes on to an address that nobody has judged: a call of a run, or a page that this run has open. */
@@ -22,7 +23,7 @@ export function onwardOf(
   next: URL,
   now: number,
   o: { frame?: true } = {},
-): { code: Extract<ErrorCode, 'policy_blocked' | 'needs_approval'>; why: string } | null {
+): { code: Extract<ErrorCode, 'policy_blocked' | 'needs_approval' | 'conflict'>; why: string } | null {
   const rules = workRules();
   const says =
     rules?.of(
@@ -40,6 +41,31 @@ export function onwardOf(
       code: 'needs_approval',
       why: `the owner has to be asked for ${next.origin}: open ${next.href} in a call of its own`,
     };
-  const rule = says.ruleIds.map((id) => rules.wordsOf(r, id)?.rule).find((x) => x !== undefined);
-  return { code: 'policy_blocked', why: workRefusal(rule) };
+  const said = says.ruleIds.map((id) => rules.wordsOf(r, id)).find((x) => x !== null);
+  const code = says.ruleIds.some(isTooEarly) ? 'conflict' : 'policy_blocked';
+  return { code, why: workRefusal(said) };
+}
+
+/** What came of one address that a call has opened. */
+export interface AddressCame {
+  url: string;
+  came: WorkCame;
+}
+/** Tells the rules of the work what came of a call: address by address where it had several. */
+export function cameBack(
+  t: Tx,
+  a: ProposedAction,
+  came: WorkCame,
+  reached: readonly AddressCame[] | undefined,
+  now: number,
+): void {
+  const rules = workRules();
+  if (rules === null) return;
+  if (reached === undefined) return rules.came(t, a, came, now);
+  for (const { url, came: one } of reached) {
+    const origin = URL.parse(url)?.origin;
+    if (origin === undefined) continue;
+    const { eachAddress: _, ...call } = a;
+    rules.came(t, { ...call, subject: { kind: 'site', origin }, target: { url } }, one, now);
+  }
 }

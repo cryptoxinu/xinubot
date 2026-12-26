@@ -12,6 +12,7 @@ import type {
 import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
+import type { AddressCame } from '../policy/onward.ts';
 import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
 
@@ -176,6 +177,11 @@ export interface ToolResult {
    * `content` tells what was tried and stays; the executor adds the words of the row.
    */
   noRoute?: string;
+  /**
+   * What came of each address that the call opened, where the tool says so. One that can still be read another way is left
+   * out.
+   */
+  reached?: AddressCame[];
   /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
   files?: string[];
 }

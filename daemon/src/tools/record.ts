@@ -4,6 +4,8 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import { cameBack } from '../policy/onward.ts';
+import type { ProposedAction } from '../policy/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -35,6 +37,8 @@ export interface At {
   late?: StoredCall['late'];
   /** The files that the step keeps with its result. */
   holds?: string[];
+  /** What was judged. Not of an effect that has a row of its own, which says itself how it ended. */
+  judged?: ProposedAction;
 }
 
 export interface RecordParts {
@@ -207,6 +211,7 @@ export class StepRecords {
       this.#swap(t, at, blob);
       this.#mark(t, at, flags);
       if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
+      if (at.judged !== undefined) this.#came(t, at, at.judged, out);
     };
     // No place for it now is no failure: five parts asked for at once must not end the run (rule 6 of the engine).
     const status = out.code === undefined || out.code === 'lease_limit' ? 'done' : 'failed';
@@ -227,6 +232,22 @@ export class StepRecords {
     const { clock, tools, newId } = this.#p;
     const asked = askedOf(tools.all(), at.name, at.operation);
     noteWish(t, { threadId: at.ctx.run.threadId, asked, why, now: clock.now(), newId });
+  }
+
+  /** The step ends all the same when that cannot be written down. */
+  #came(t: Tx, at: At, judged: ProposedAction, out: Outcome): void {
+    const { clock, log } = this.#p;
+    // It was stopped, or never began.
+    if (out.isError === true && out.code === undefined && out.ours === true) return;
+    const code = out.code === undefined ? {} : { code: out.code };
+    const came = out.isError === true ? ({ is: 'failed', ...code } as const) : ({ is: 'done' } as const);
+    try {
+      t.savepoint(() => {
+        cameBack(t, judged, came, out.reached, clock.now());
+      });
+    } catch (e) {
+      log().error('tools.came', e, { step: at.stepId });
+    }
   }
 
   /** The pictures and files that a result names and that are here, each once: nothing else keeps what a tool has just made. */
