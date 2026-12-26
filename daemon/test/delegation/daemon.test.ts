@@ -99,7 +99,8 @@ test('the started daemon: a task that crosses waits for the signature, a questio
   const offered = (first?.head ?? []).filter((h) =>
     first?.tools.some((n) => h.body.includes(`"name":"${n}"`)),
   );
-  assert.ok(offered.length > 0 && textTokens(offered.map((h) => h.body).join('')) <= TOOLS_SHARE);
+  const sizes = offered.map((h) => `${textTokens(h.body)} ${h.body.slice(0, 40)}`).join('\n');
+  assert.ok(offered.length > 0 && textTokens(offered.map((h) => h.body).join('')) <= TOOLS_SHARE, sizes);
 
   // Killed while the one waits for the other. The next start goes on with both, and there is one answer.
   const doomed = await d.asProcess();

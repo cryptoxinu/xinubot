@@ -14,7 +14,7 @@ struct HealthLine: Identifiable, Equatable {
     id = part.component
     // A new version that is still being watched works.
     isFine = ["ok", "ready", "not_needed", "trial"].contains(part.state)
-    needsMac = !isFine && ["host", "helper", "permission", "posture"].contains(group)
+    needsMac = !isFine && ["disk", "host", "helper", "permission", "posture"].contains(group)
     title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
     line = isFine ? nil : Self.sentence(part, group)
   }
@@ -34,7 +34,12 @@ struct HealthLine: Identifiable, Equatable {
     "gateway": "This connection", "push": "Notices to your phone",
     "push.key": "The key for notices", "audit": "The log of what was done",
     "disk": "Room on your Mac", "pairing": "Adding a device", "update": "Its version",
-    "documents": "Reading documents",
+    "documents": "Reading documents", "models/order": "Which model answers",
+    "home": "The files of your bots", "purge": "Removing what you deleted",
+    "vault": "Your passwords and keys", "vault_reader": "Finding passwords in what you write",
+    "host_memory": "Memory of your Mac", "engine.hook": "What follows an action",
+    "quota.files": "Room for files", "quota.browser": "Room for the browser",
+    "quota.logs": "Room for its logs",
   ]
 
   private static func title(_ group: String, _ name: String, _ isFine: Bool) -> String {
@@ -43,7 +48,9 @@ struct HealthLine: Identifiable, Equatable {
     case "permission": return "\(isFine ? "May use" : "May not use") \(words)"
     case "posture": return words
     case "dates": return "Dates of \(words)"
-    case "models": return SpendingWords.provider(name)
+    case "job": return "Regular work: \(words.replacing(".", with: " "))"
+    // The rest names the sign-in or the model, and the line says it.
+    case "models": return SpendingWords.provider(String(name.prefix { $0 != "/" && $0 != "#" }))
     default:
       return (name.isEmpty ? group : "\(group) \(name)").replacing("-", with: " ").replacing(
         "_", with: " "
