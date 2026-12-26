@@ -31,6 +31,9 @@ struct YouPage: View {
           ) {
             go(.models)
           }
+          PageCard(
+            "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
+          ) { go(.update) }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
@@ -59,7 +62,7 @@ struct YouPage: View {
     case .live: "Connected"
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }

@@ -33,6 +33,8 @@ export interface FixtureWeb {
   ca: string;
   /** For a site of a test's own, under the same authority. */
   identity: { key: string; cert: string };
+  /** Where it listens on this Mac. */
+  port: number;
   url(host: string, path: string): string;
   /** `/path` for every host, or `host/path` for one. */
   set(path: string, b: Behaviour): void;
@@ -53,6 +55,8 @@ const SERVICES = [
   'anthropic.com',
   'openai.com',
 ];
+/** Where releases lie, and where a download is sent on to. */
+export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com'];
 /** Where the sign-ins of the big providers are (`fake-auth`). */
 const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
@@ -65,7 +69,7 @@ export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
-    const names = [...HOSTS, ...SERVICES, ...SIGN_INS]
+    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
       .concat(',IP:127.0.0.1');
@@ -99,6 +103,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       ...['www', 'news', 'shop', 'docs', 'blog', 'a', 'b', 'c'].map((s) => `${s}.${h}`),
     ]),
     ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
+    ...RELEASE_HOSTS,
     ...SIGN_INS,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
@@ -141,7 +146,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
   for (const address of Object.values(PUBLIC)) net.places.set(address, port);
   let closed = false;
   const web: FixtureWeb = {
-    identity: { key, cert },
+    ...{ identity: { key, cert }, port },
     ...{ net, ca: cert, asked, url: (host, path) => `https://${host}${path}` },
     answered: (one) => statuses.get(one),
     set: (path, b) => void behaviours.set(path, b),

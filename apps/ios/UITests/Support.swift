@@ -52,7 +52,10 @@ class DemoCase: XCTestCase {
   @discardableResult
   func see(_ id: String, _ line: UInt = #line) -> XCUIElement {
     let found = element(id)
-    XCTAssertTrue(comes(found), "no \(id)", line: line)
+    let isThere = comes(found)
+    // What was on the screen instead, for whoever reads the log.
+    if !isThere { print(app.debugDescription) }
+    XCTAssertTrue(isThere, "no \(id)", line: line)
     return found
   }
 

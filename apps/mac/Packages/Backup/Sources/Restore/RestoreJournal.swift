@@ -57,15 +57,33 @@ public struct RestoreFiles: Sendable {
     return .underWay(journal)
   }
 
+  /// The way back of an update. Its owner may be far from this Mac, so what fails in it is tried again by itself (R-542).
+  private func isOfUpdate(_ look: Look) -> Bool {
+    switch look {
+    case .none: false
+    case .underWay(let journal): !journal.isRestore
+    case .damaged:
+      FileManager.default.fileExists(
+        atPath: data.appending(path: "update/back.json").path(percentEncoded: false))
+    }
+  }
+
   /// Why the daemon was stopped in the middle of a restore. It is then not started again by itself.
   public func reasonToStay() -> String? {
-    switch look() {
+    let look = look()
+    if isOfUpdate(look) { return nil }
+    return switch look {
     case .none: nil
     case .damaged: RestoreTrouble.sentence("journal_damaged")
     case .underWay(let journal): journal.error.map(RestoreTrouble.sentence)
     }
   }
   public var isUnderWay: Bool { look() != .none }
+  /// No version of Xinu Bot is judged or changed meanwhile.
+  public var holdsBuild: Bool {
+    let look = look()
+    return look != .none && !isOfUpdate(look)
+  }
 
   /// The files that the backup cannot give back, in the words that the owner knows them by.
   func lost() -> [LostFile] {

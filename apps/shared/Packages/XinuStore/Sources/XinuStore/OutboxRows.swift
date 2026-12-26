@@ -269,7 +269,6 @@ extension Store {
   /// Leaves of the pairing before only what the owner wrote and did not send, without a place where it could go. What
   /// was half written comes along.
   func keepOnlyWords(_ db: Database) throws {
-    files.dropSeen()
     let drafts = try Row.fetchAll(db, sql: "SELECT json FROM composer").map {
       try decoded(UnsentText.self, $0["json"])
     }
@@ -291,8 +290,6 @@ extension Store {
         UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
         DELETE FROM ledger;
-        UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
-          last_contact = NULL, paused = 0, needs_ledger = 0, inbox = NULL;
         """)
   }
 

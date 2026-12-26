@@ -25,13 +25,11 @@ public struct Identity: Codable, Sendable, Equatable {
   public var knownDevices: [DeviceId]?
   /// When the others came, until the owner says whether they know them.
   public var arrivals: [DeviceId: Millis]?
-  /// The pairing before a restore of the Mac, until its store goes on under this one.
-  public var formerPairing: PairingId?
-  /// The Mac that this device went to after that one could not prove that it is the same. Nothing of the former pairing
-  /// is for it.
-  public var isAnotherMac: Bool?
-  /// What a restored Mac is known by later.
-  public var continuity: Continuity?
+  /// The key with which Xinu Host itself signs what it says of the vault. It comes from a scanned code and from nowhere
+  /// else, so no daemon can put another in its place. Nil when the code named none.
+  public var hostSignPub: String?
+  /// The daemon has the secret by which this device will know it again after a restore.
+  public var gaveSecret: Bool?
 
   public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.place = place
@@ -41,8 +39,10 @@ public struct Identity: Codable, Sendable, Equatable {
     self.keys = keys
   }
 
+  /// A name that is missing here is never written, and nothing else says so.
   private enum CodingKeys: String, CodingKey {
-    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash
+    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
+    case previews, knownDevices, arrivals, hostSignPub, gaveSecret
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -61,24 +61,19 @@ public struct Identity: Codable, Sendable, Equatable {
     keys = try values.decode(KeyRef.self, forKey: .keys)
     auditN = try values.decodeIfPresent(Int.self, forKey: .auditN)
     auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)
+    auditEpoch = try values.decodeIfPresent(Int.self, forKey: .auditEpoch)
+    auditNote = try values.decodeIfPresent(AuditNote.self, forKey: .auditNote)
+    previews = try values.decodeIfPresent(Bool.self, forKey: .previews)
+    knownDevices = try values.decodeIfPresent([DeviceId].self, forKey: .knownDevices)
+    arrivals = try values.decodeIfPresent([DeviceId: Millis].self, forKey: .arrivals)
+    hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
+    gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
   }
 
   public var pairing: PairingId { keys.pairing }
 
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
-}
-
-/// A secret that this device gives its daemon once, after the pairing. A daemon that comes back from a backup has it in
-/// its data, and proves so before this device says who it is.
-public struct Continuity: Codable, Sendable, Equatable {
-  public let secret: String
-  /// The daemon has it.
-  public var isGiven = false
-
-  public init() {
-    secret = base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }))
-  }
 }
 
 public enum AuditNote: Codable, Sendable, Equatable {
@@ -109,23 +104,28 @@ public enum PairingRecord: Codable, Sendable, Equatable {
   /// The device gets new keys, for the same Mac or for the one that came back from its backup. Until they are the
   /// present ones the old identity counts.
   case refreshing(Identity, to: KeyRef)
+  /// The device goes on with a daemon that has another key. The new identity counts already; what this device keeps
+  /// still lies under the old name, and the next opening moves it: all of it for the daemon that came back from a backup
+  /// and proved that it is the same one, and only the unsent words, to be copied, for one that did not (R-544).
+  case moving(from: Identity, to: Identity, isProven: Bool)
   /// The pairing has ended and its data is being removed. Nothing opens and nothing is paired before that is done. The
   /// name is missing when the record before this one could not be read.
   case wiping(PairingId?, revoked: Bool)
 
   public var identity: Identity? {
     switch self {
-    case .paired(let identity), .refreshing(let identity, _): identity
+    case .paired(let identity), .refreshing(let identity, _), .moving(_, let identity, _): identity
     case .unpaired, .wiping: nil
     }
   }
 
   /// The same step with a newer identity.
   public func with(_ identity: Identity) -> PairingRecord {
-    if case .refreshing(_, let keys) = self {
-      .refreshing(identity, to: keys)
-    } else {
-      .paired(identity)
+    switch self {
+    case .refreshing(_, let keys): .refreshing(identity, to: keys)
+    case .moving(let before, _, let isProven):
+      .moving(from: before, to: identity, isProven: isProven)
+    case .paired, .unpaired, .wiping: .paired(identity)
     }
   }
 }

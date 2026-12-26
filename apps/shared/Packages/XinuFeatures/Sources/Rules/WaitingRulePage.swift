@@ -142,7 +142,11 @@ struct FolderPage: View {
       guard let staged, let rules: WaitingChanges = try? await workspace.load("/policy") else {
         return
       }
-      if !rules.pending.contains(where: { $0.pendingId == staged }) { dismiss() }
+      guard self.staged == staged, !rules.pending.contains(where: { $0.pendingId == staged })
+      else { return }
+      // A second look before this page is gone would take the page behind it too.
+      self.staged = nil
+      dismiss()
     }
   }
 

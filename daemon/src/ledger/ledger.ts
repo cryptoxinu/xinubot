@@ -52,9 +52,16 @@ export interface LedgerParts {
   identity: () => IdentityKey;
   audit: () => AuditSink;
   purger: () => Pick<Purger, 'entries' | 'reapply'> | null;
+  /**
+   * The database is only a copy, on which a daemon waits for the owner's word (L86). Nobody can read content there, and it
+   * goes: what a line removes is removed from the data itself, when that is back.
+   */
+  isCopy: boolean;
   /** Does what a line on trust says, where the database lacks it. */
   end: (t: Tx, e: TrustEntry) => void;
   backups: () => { halt(): Promise<void>; copyLedger(): Promise<void> } | null;
+  /** The copy of the data that is kept for the way back from an update (L86). */
+  updates: () => { purged(tombstoneId: string): void } | null;
   pause: () => Promise<void>;
 }
 
@@ -114,6 +121,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   #add(line: NewLine, noted: number): number {
     const known = this.#file.find(line.entry);
     if (known !== null) return known;
+    // Before the line: a kill between the two then costs the way back from an update, and never leaves what was purged.
+    if (line.entry.kind === 'purge') this.#p.updates()?.purged(line.entry.tombstoneId);
     this.#file.startAfter(noted);
     FAULT: fault('before_ledger_append');
     const body = proofBodyOf(line.entry);
@@ -320,6 +329,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         this.#p.store().tx((t) => by.again(t, entry, this.#lineOf(entry)));
         return { remaining: [], unresolved: [] };
       }
+      if (this.#p.isCopy) return { remaining: [], unresolved: [] };
       const purger = this.#p.purger();
       if (purger === null) throw new XinuError('unsupported', 'nobody here can remove anything');
       return await purger.reapply(entry);

@@ -28,14 +28,14 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
     // Closer than the container's own distance the shapes would flow into each other at rest.
     GlassEffectContainer(spacing: Space.xs) {
       HStack(spacing: Space.s) {
-        leading
-        middle
+        // What stands alone in the glass gets the frame of the whole bar for VoiceOver, and can keep it when others come.
+        // So each part has a frame of its own there.
+        leading.accessibilityElement(children: .contain)
+        middle.accessibilityElement(children: .contain)
         Spacer(minLength: 0)
-        trailing
+        trailing.accessibilityElement(children: .contain)
       }
     }
-    // Without this a button that stands alone in the glass has the frame of the whole bar for VoiceOver.
-    .accessibilityElement(children: .contain)
     // The name grows downwards while its bot works, and the page below stays where it is.
     .frame(minHeight: Compat.isPhone ? Size.headerLive : Size.header, alignment: .top)
     .padding(.horizontal, Space.l).padding(.top, Size.headerTop)

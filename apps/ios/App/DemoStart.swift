@@ -1,6 +1,8 @@
 #if DEBUG
   import Look
   import SwiftUI
+  import UIKit
+  import UIKit.UIGestureRecognizerSubclass
   import XinuDemo
   import XinuFeatures
   import XinuPlatform
@@ -21,6 +23,8 @@
     /// The page that is open at the start, and no movement: for pictures.
     let opens: String?
     let isStill: Bool
+    /// Each touch finds the app at work for a second, as on a phone that has much to do.
+    let isBusy: Bool
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -32,7 +36,8 @@
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
         hurry: environment["XINU_HURRY"].flatMap(Int.init) ?? 1,
         store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1",
-        opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1")
+        opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
+        isBusy: environment["XINU_BUSY"] == "1")
     }()
   }
 
@@ -52,6 +57,7 @@
           .environment(\.avatarsHoldStill, start.isStill)
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }
+          .background { if start.isBusy { BusyAtEachTouch() } }
       } else {
         Color.clear.task {
           let session = TestSession(opens: start.ownerIsThere)
@@ -62,6 +68,27 @@
             start.scenario, trouble: start.trouble, session: session, mirror: mirror,
             pace: start.pace, clock: QuickClock(times: start.hurry))
         }
+      }
+    }
+  }
+
+  /// Holds up the main thread for a second right after each touch has begun, so that its end is heard of late.
+  private struct BusyAtEachTouch: UIViewRepresentable {
+    func makeUIView(context: Context) -> Holder { Holder() }
+    func updateUIView(_ view: Holder, context: Context) {}
+
+    final class Holder: UIView {
+      override func didMoveToWindow() {
+        super.didMoveToWindow()
+        window?.addGestureRecognizer(Touches(target: nil, action: nil))
+      }
+    }
+
+    final class Touches: UIGestureRecognizer {
+      override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        state = .failed
+        DispatchQueue.main.async { Thread.sleep(forTimeInterval: 1) }
       }
     }
   }

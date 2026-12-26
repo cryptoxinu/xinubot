@@ -128,6 +128,10 @@ import XinuVerify
     let part = { HealthLine(HealthComponent(component: "permission.calendar", state: $0)).title }
     #expect(part("missing") == "May not use Calendar")
     #expect(part("ok") == "May use Calendar")
+    let update = { HealthLine(HealthComponent(component: "update", state: $0)) }
+    // For its first minutes a new version is watched. Nothing is off then.
+    #expect(update("trial").isFine && !update("failed").isFine)
+    #expect(update("trial").title == "Its version")
   }
 
   // MARK: UsageAndLimits

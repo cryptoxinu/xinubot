@@ -15,6 +15,7 @@ import {
   ControllerBehavior,
   type Endpoint,
   NetworkClient,
+  NodeConnectionState,
   ServerNode,
 } from '@matter/node';
 import { DescriptorClient } from '@matter/node/behaviors/descriptor';
@@ -33,6 +34,7 @@ import {
   StatusResponseError,
   type VendorId,
 } from '@matter/types';
+import { Descriptor } from '@matter/types/clusters/descriptor';
 import type { Candidate, Described, PairProof, Paired, PairedDevice, Reach, State } from '@xinu/proto/house';
 import { withDeadline } from '../../../clock.ts';
 import type { Logger } from '../../../log.ts';
@@ -82,6 +84,9 @@ const TELLS_MS = 1_500;
  */
 const SETTLES: readonly Ability[] = ['power', 'level', 'colour', 'white', 'target', 'mode'];
 const LEAVE_MS = 10_000;
+/** How often a device that is not listened to yet is asked whether it is there, and how long it may take to say so. */
+export const UNHEARD_MS = 30_000;
+const HERE_MS = 5_000;
 /** The library ends its conversations first. What it has not ended by then goes with the program, or is never used again. */
 const CLOSE_MS = 3_000;
 /** Twice the hour that Matter lets a sleeping sensor be silent. */
@@ -129,6 +134,8 @@ interface NodeHere {
   /** How often it has been another than it was. */
   turns: number;
   isDirty?: boolean;
+  /** It will be asked whether it is there. */
+  isMinded?: boolean;
   timers: Set<{ cancel(): void }>;
   off: () => void;
 }
@@ -367,6 +374,7 @@ export class MatterDriver implements HouseDriver {
     if (isWhole(node)) here.paired = this.#describe(id, node, here.parts, here.gone);
     // What was there before a start is old until the device has spoken again.
     if (!node.lifecycle.isOnline) here.reach = 'no_answer';
+    else this.#mind(here);
     return here;
   }
 
@@ -522,6 +530,48 @@ export class MatterDriver implements HouseDriver {
     here.reach = state;
     here.since = this.#o.clock.now();
     for (const d of here.paired?.devices ?? []) this.#sinks?.reach(this.#reachOf(here, d.id));
+    if (state === 'ok') this.#mind(here);
+  }
+
+  /**
+   * The library tells when a device that it listens to falls silent. Of one that is silent before it listens it tells
+   * nothing, and it tries again after 15 seconds and up to an hour. So until it listens, one that counts as there is
+   * asked whether it is.
+   */
+  #mind(here: NodeHere): void {
+    if (here.isMinded === true) return;
+    here.isMinded = true;
+    const isDone = (): boolean => here.reach !== 'ok' || isHeard(here.node) || !this.#holds(here);
+    this.#later(here, UNHEARD_MS, () => {
+      here.isMinded = false;
+      if (isDone()) return;
+      void this.#isThere(here.node).then((isThere) => {
+        if (isDone()) return;
+        if (isThere) this.#mind(here);
+        else this.#silent(here);
+      });
+    });
+  }
+  #holds = (here: NodeHere): boolean => this.#nodes.get(here.id) === here;
+  async #isThere(node: ClientNode): Promise<boolean> {
+    const stop = new AbortController();
+    const root = Read.Attribute({
+      endpoint: EndpointNumber(0),
+      cluster: Descriptor,
+      attributes: 'partsList',
+    });
+    const request: ClientRead = { ...Read(root), abort: stop.signal };
+    const ask = async (): Promise<void> => {
+      for await (const _ of node.interaction.read(request)) void _;
+    };
+    try {
+      await withDeadline(this.#o.clock, HERE_MS, ask(), late);
+      return true;
+    } catch (e) {
+      return isAnswer(e);
+    } finally {
+      stop.abort();
+    }
   }
 
   /**
@@ -668,6 +718,9 @@ export class MatterDriver implements HouseDriver {
     [...this.#nodes.values()].flatMap((h) => (h.paired?.devices ?? []).map((d) => this.#reachOf(h, d.id)));
 }
 
+/** The library listens to it, and so notices its silence. */
+const isHeard = (node: ClientNode): boolean =>
+  node.lifecycle.connectionState === NodeConnectionState.Connected;
 const battery = (e: View): boolean => typeof e.state('powerSource')?.['batPercentRemaining'] === 'number';
 
 const viewOf = (e: Endpoint): View => ({

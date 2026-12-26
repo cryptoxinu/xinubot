@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { SetupAnswer } from '@xinu/proto';
+import type { HealthAnswer, SetupAnswer } from '@xinu/proto';
 import { Installation, begin } from '../isolation/support/installation.ts';
 import { factsOf, fakeTool } from '../support/tool-start.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../support/fake-push.ts';
@@ -95,6 +95,20 @@ test('a daemon that is killed in the middle of an answer tells the phone of it o
   assert.deepEqual(
     said.map((s) => [s.kind, s.body]),
     [['answer', 'Here it is again.']],
+  );
+});
+
+test('a daemon that starts while paused begins with the notices at once, and not at the end of its first minute', async (t) => {
+  const d = await wholeDaemon(t, []);
+  await d.phone.change('POST', '/pause');
+  const daemon = await d.asProcess();
+  const from = performance.now();
+  await daemon.logged('module.ready', { module: 'push' });
+  assert.ok(performance.now() - from < 15_000, 'the trial of a new build waits for this');
+  const { components } = (await d.phone.call('GET', '/health')) as unknown as HealthAnswer;
+  assert.deepEqual(
+    components.filter((c) => /gateway|push$/.test(c.component)).map((c) => c.state),
+    ['ready', 'ready'],
   );
 });
 

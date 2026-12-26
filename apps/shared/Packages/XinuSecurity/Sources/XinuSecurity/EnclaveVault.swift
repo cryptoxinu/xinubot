@@ -6,7 +6,7 @@ import XinuPlatform
 import XinuSigning
 
 /// Both signing keys in the Secure Enclave. The Keychain holds only the sealed blobs that the Enclave gave out, and the
-/// key of the link, whose kind the Enclave does not know.
+/// key of the link, whose kind the Enclave does not know, with the secret for the time after a restore.
 public struct EnclaveVault: KeyVault {
   private let service: String
   private let group: String?
@@ -26,6 +26,7 @@ public struct EnclaveVault: KeyVault {
     case faces = "approval-key-faces"
     case push = "push-key"
     case link = "link-key"
+    case continuity = "continuity-secret"
   }
 
   private func item(_ part: Part, _ ref: KeyRef) -> KeychainItem {
@@ -55,14 +56,6 @@ public struct EnclaveVault: KeyVault {
     return EnclaveDeviceSigner(key: key)
   }
 
-  /// The blob opens the same key of the Enclave under each name, and removing one leaves the other.
-  public func keepDeviceKey(of old: KeyRef, as ref: KeyRef) throws -> any DeviceSigner {
-    guard let sealed = try item(.device, old).read() else { throw KeyVaultError.noKeys }
-    let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
-    try item(.device, ref).write(sealed)
-    return EnclaveDeviceSigner(key: key)
-  }
-
   public func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
     guard biometry != .none else { throw KeyVaultError.noBiometry }
     let access = try accessControl(
@@ -82,6 +75,20 @@ public struct EnclaveVault: KeyVault {
   }
 
   public func linkSecret(_ ref: KeyRef) throws -> Data? { try item(.link, ref).read() }
+
+  public func continuitySecret(_ ref: KeyRef) throws -> Data {
+    let item = item(.continuity, ref)
+    if let secret = try item.read() { return secret }
+    let secret = LinkKeys.newSecret()
+    try item.write(secret)
+    return secret
+  }
+
+  /// The blob of the Enclave opens on this device under any name, and removing one leaves the other.
+  public func carry(from: KeyRef, to: KeyRef) throws {
+    guard let sealed = try item(.device, from).read() else { throw KeyVaultError.noKeys }
+    try item(.device, to).write(sealed)
+  }
 
   public func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?

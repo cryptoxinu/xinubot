@@ -48,6 +48,25 @@ import XinuVerify
     }
   }
 
+  /// The key of Xinu Host is compressed in the code and has everywhere else the form of every key. A code whose key
+  /// cannot be read is none: the phone would else believe later that it had named nobody.
+  @Test func aCodeMayNameTheKeyOfXinuHost() throws {
+    let key = P256.Signing.PrivateKey().publicKey
+    func named(_ sign: String) -> String {
+      #"{"v":1,"host":"mac.example.net","daemonKeyHash":"ab","code":"\#(code)","hostSign":"\#(sign)"}"#
+    }
+    let short = base64url(key.compressedRepresentation)
+    #expect(short.count == 44)
+    let read = try #require(PairingCode(scanned: named(short)))
+    #expect(read.hostSignPub == base64url(key.x963Representation))
+    #expect(PairingCode(scanned: text("mac.example.net"))?.hostSignPub == nil)
+    let wrong = [
+      "", "abc", base64url(key.x963Representation), base64url(key.rawRepresentation),
+      base64url(Data([2]) + Data(repeating: 0xff, count: 32)),
+    ]
+    for sign in wrong { #expect(PairingCode(scanned: named(sign)) == nil, "\(sign)") }
+  }
+
   @Test func digitsComeFromBothKeys() throws {
     let daemon = P256.Signing.PrivateKey().publicKey.x963Representation
     let device = P256.Signing.PrivateKey().publicKey.x963Representation
@@ -62,11 +81,10 @@ import XinuVerify
 
   /// The same numbers stand in `daemon/test/restore/phone-proof.test.ts`.
   @Test func theProofOfARestoredMacIsTheOneOfTheDaemon() throws {
-    let secret = base64url(Data(repeating: 7, count: 32))
+    let secret = Data(repeating: 7, count: 32)
     #expect(
-      try successorProof(secret: secret, nonce: "bm9uY2U", daemonKeyHash: "ab12")
+      try successorProof(secret, nonce: "bm9uY2U", daemonKeyHash: "ab12")
         == "rgdlNDAjzXQpEpQQtJVd6begug9dYdfQHxAGMDnxhTI")
-    #expect(try successorProof(secret: "short", nonce: "bm9uY2U", daemonKeyHash: "ab12") == nil)
   }
 
   @Test func requestTextIsStable() {

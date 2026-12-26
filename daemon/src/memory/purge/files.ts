@@ -2,7 +2,7 @@ import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } f
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
-import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
@@ -14,7 +14,9 @@ import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { BOT, botWithout, textsOfBot, withRightsOf } from './bot-doc.ts';
 import type { Digest } from './rows.ts';
+import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
@@ -134,7 +136,9 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
       `SELECT thread_id, min(at) AS since FROM (
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
-           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS}))
+           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
+         UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE s.id IN ${REFS})
        GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
@@ -213,7 +217,7 @@ export interface HomeHit {
   ref: string;
   path: string;
   preview: string;
-  /** The versions that hold it, and the lines in them, as digests. */
+  /** The versions that hold it, and the lines in them, as digests. Of `BOT.yaml` its values and remarks. */
   versions: string[];
   lines: string[];
 }
@@ -244,8 +248,10 @@ export async function searchHome(
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
-    if (find(text) === null && taught.words.length === 0) continue;
-    const lines = text.split('\n').filter((line) => old.some((x) => holds(plain(line), x)));
+    const isBot = BOT.test(path);
+    if (!isBot && find(text) === null && taught.words.length === 0) continue;
+    const parts = isBot ? textsOfBot(text) : text.split('\n');
+    const lines = parts.filter((line) => old.some((x) => holds(plain(line), x)));
     const [first] = lines;
     // Words that run over the end of a line stand in none.
     if (first === undefined) continue;
@@ -281,10 +287,33 @@ export async function searchHome(
   return { hits: [...hits.values()], tasks: [...new Set(words)], ids: [...new Set(ids)], folders: gone };
 }
 
-/** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
+/** What is named of `home/` and its versions, and what goes out of those. */
+interface Lines {
+  refs: readonly string[];
+  objects: readonly string[];
+  lines: readonly string[];
+  digest: Digest;
+}
+/** The files of bots in force that say something else without the lines. */
+export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'digest'>): HomeFile[] {
+  const [refs, lines] = [new Set(o.refs), new Set(o.lines)];
+  return view.list('bots').flatMap((path) => {
+    const now = BOT.test(path) && refs.has(homeRef(o.digest, path)) ? view.read(path) : null;
+    const text = now === null ? null : botWithout(path, now, (x) => lines.has(o.digest(x)));
+    return text === now ? [] : [{ path, text }];
+  });
+}
+
+/**
+ * Writes the history anew without the lines. A version that held the item and has no such line goes whole, and of a bot
+ * its name and its rights stay.
+ */
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
-  o: { refs: readonly string[]; objects: readonly string[]; lines: readonly string[]; digest: Digest },
+  o: Lines & {
+    /** What a version of a file with fields says now; undefined for every other file. */
+    says?: (path: string, text: string) => string | null | undefined;
+  },
   also: (t: Tx, r: Rewritten) => void,
 ): Promise<void> {
   const [refs, objects, lines] = [new Set(o.refs), new Set(o.objects), new Set(o.lines)];
@@ -296,12 +325,19 @@ export async function removeFromHome(
         paths.add(path);
         return null;
       }
+      const says = o.says?.(path, text);
+      if (says !== undefined) return says;
       if (!objects.has(blobId) && !refs.has(homeRef(o.digest, path))) return text;
+      const [, slug] = BOT.exec(path) ?? [];
+      if (slug !== undefined) {
+        const bot = botWithout(path, text, (x) => lines.has(o.digest(x)));
+        return bot === text && objects.has(blobId) ? withRightsOf(slug, null, text) : bot;
+      }
       const left = text
         .split('\n')
         .filter((line) => !lines.has(o.digest(line)))
         .join('\n');
-      return left === text && objects.has(blobId) ? null : left;
+      return left === text && objects.has(blobId) ? null : stillASkill(path, text, left);
     },
     (t, r) => {
       for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
@@ -324,12 +360,25 @@ export interface FolderPlace {
 export const FOLDERS: readonly FolderPlace[] = [
   ...['workspaces/', 'quarantine/', 'tmp/'].map((name) => ({ name, jobs: true }) as const),
   { name: 'logs/', emptied: true },
-  // A copy of the database from before an update.
-  { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
+  // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
+  { name: 'update/', always: /[/\\]listener[/\\]/ },
 ];
-/** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). A plan sign-in folder
- * clears with its account (a purge takes it; a restore or way-back signs the account out), like `profiles/` (L86). */
-export const WHOLE = ['profiles/', 'claude/logins/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+/**
+ * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
+ * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
+ * A plan sign-in folder clears with its account (a purge takes it; a restore or way-back signs the account out), like
+ * `profiles/` (L86).
+ */
+export const WHOLE = [
+  'previous/',
+  'profiles/',
+  'claude/logins/',
+  'runtimes/',
+  'vm/',
+  'backup/',
+  'restore/',
+  'house/',
+];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {
@@ -359,11 +408,14 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
-/** The files of these runs, as `removeFiles` knows them. What is closed is told by the search of the folders. */
-export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+/**
+ * The files of these runs, as `removeFiles` knows them, or those in one folder of each. What is closed is told by the
+ * search of the folders.
+ */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest, below = ''): string[] {
   const told = { closed: () => undefined };
   return runs.flatMap((run) =>
-    filesIn(root, { name: join('workspaces', run), jobs: true }, told).map((path) =>
+    filesIn(root, { name: join('workspaces', run, below), jobs: true }, told).map((path) =>
       fileRef(digest, root, path),
     ),
   );
