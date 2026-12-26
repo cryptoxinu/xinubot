@@ -80,9 +80,11 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'kept/<row>/': { out: 'copies of what went to the Trash, for a short time' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
-  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. A restore or a
-  // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
-  // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
+  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. After a restore
+  // or a way-back the plan lane will not run until the owner answers the plan question anew (`signedBilling`), so a
+  // stale sign-in cannot spend money. The folder is left out of a set and listed for a whole clear on a purge, but
+  // actually signing the account out and removing the folder on a restore, a way-back or a purge is the LN-3/door
+  // integration's to wire and is not done yet (LN-43, LN-39, L86).
   'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
   'runtimes/': { out: 'installed again' },
   'vm/': { out: 'installed again' },

@@ -313,14 +313,17 @@ test('billing.ln39: answering the plan question anew after the lapse lifts the p
   );
 });
 
-test('billing.ln39: a legacy statement with no at still compares by the entry signing time', (t) => {
-  // Before the writer set `billing.at`, a statement had none: fall back to the entry's signing time so such a statement
-  // keeps the prior behaviour (re-signed at 30, after the lapse at 20, so it counts as answered anew).
+// LN-41 (sixth look, point a): a statement with no `billing.at` of its own is refused, not fallen back to the entry's
+// signing time. Without its own `at`, a model choice that re-signed the entry (a newer signing time) and copied the old
+// billing object cannot be told from a real new yes, so after a lapse or a restore such a statement would lift the pause
+// by accident and let the plan spend real dollars. Our own writer always sets `at`; only crafted text omits it. RED
+// before the fix: it fell back to the signing time (re-signed at 30, after the lapse at 20) and read as plan-safe.
+test('billing.ln41: a statement with no at does not count as a fresh answer, so it cannot lift a pause', (t) => {
   const store = storeAt(t, { billing: { plan: true, overage: false }, since: 30, lapse: 20 });
   assert.deepEqual(
     signedBilling(() => store)(ACCOUNT),
-    { planOnly: true, overageEnabled: false },
-    'with no at, the entry time is used as before',
+    { planOnly: false, overageEnabled: false },
+    'with no at of its own, the statement is refused and the paid-use pause stands',
   );
 });
 

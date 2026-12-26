@@ -428,8 +428,12 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           return got.body;
         });
       const pins = o.pins ?? PINS;
+      // `GET /runtime/status` is polled, so read the install with the cheap per-file stat check (size, mtime, ctime,
+      // inode against the manifest), the same check each run start uses, not the whole-tree content digest that reads
+      // every byte of the ~340 MB program on each call (fifth look, point 11). `checkInstalledFast` still confirms with
+      // the full digest when a stat has drifted, so a real tamper is caught; only a healthy, unchanged tree is fast.
       const check = (): Promise<Ready> =>
-        verifyInstalled({ dataDir, pins, ...(o.platform === undefined ? {} : { platform: o.platform }) });
+        checkInstalledFast({ dataDir, pins, ...(o.platform === undefined ? {} : { platform: o.platform }) });
 
       // The progress line of a running install, and the last failure, both read by `GET /runtime/status` so the owner
       // follows a slow download instead of a command that gives up (LN-15).
