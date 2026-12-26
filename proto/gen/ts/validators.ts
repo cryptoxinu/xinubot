@@ -118684,7 +118684,7 @@ return errors === 0;
 }
 
 const checkMacLookParams = validate2872;
-const schema1041 = {"type":"object","additionalProperties":false,"required":["space","op"],"properties":{"space":{"type":"string","maxLength":64},"op":{"type":"string","enum":["create","start"]}}};
+const schema1041 = {"type":"object","additionalProperties":false,"required":["space","op"],"properties":{"space":{"type":"string","maxLength":64},"op":{"type":"string","enum":["create","start"]},"memoryMb":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 
 function validate2872(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -118699,7 +118699,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "space") || (key0 === "op"))){
+if(!(((key0 === "space") || (key0 === "op")) || (key0 === "memoryMb"))){
 validate2872.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -118743,6 +118743,34 @@ var valid0 = _errs4 === errors;
 else {
 var valid0 = true;
 }
+if(valid0){
+if(data.memoryMb !== undefined){
+let data2 = data.memoryMb;
+const _errs6 = errors;
+if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
+validate2872.errors = [{instancePath:instancePath+"/memoryMb",schemaPath:"#/properties/memoryMb/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs6){
+if((typeof data2 == "number") && (isFinite(data2))){
+if(data2 > 9007199254740991 || isNaN(data2)){
+validate2872.errors = [{instancePath:instancePath+"/memoryMb",schemaPath:"#/properties/memoryMb/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data2 < 1 || isNaN(data2)){
+validate2872.errors = [{instancePath:instancePath+"/memoryMb",schemaPath:"#/properties/memoryMb/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -118757,7 +118785,7 @@ return errors === 0;
 }
 
 const checkMacCheckRow = validate2873;
-const schema1042 = {"type":"object","additionalProperties":false,"required":["name","ok"],"properties":{"name":{"type":"string","enum":["role","licence","count","enabled","memory","room","volume","disk","os","link","home","shares"]},"ok":{"type":"boolean"},"have":{"type":"string"},"need":{"type":"string"},"code":{"$ref":"#/$defs/ErrorCode"}}};
+const schema1042 = {"type":"object","additionalProperties":false,"required":["name","ok"],"properties":{"name":{"type":"string","enum":["version","role","licence","count","enabled","memory","room","volume","disk","os","link","home","shares"]},"ok":{"type":"boolean"},"have":{"type":"string"},"need":{"type":"string"},"code":{"$ref":"#/$defs/ErrorCode"}}};
 
 function validate2873(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -118786,7 +118814,7 @@ if(typeof data0 !== "string"){
 validate2873.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((((((data0 === "role") || (data0 === "licence")) || (data0 === "count")) || (data0 === "enabled")) || (data0 === "memory")) || (data0 === "room")) || (data0 === "volume")) || (data0 === "disk")) || (data0 === "os")) || (data0 === "link")) || (data0 === "home")) || (data0 === "shares"))){
+if(!(((((((((((((data0 === "version") || (data0 === "role")) || (data0 === "licence")) || (data0 === "count")) || (data0 === "enabled")) || (data0 === "memory")) || (data0 === "room")) || (data0 === "volume")) || (data0 === "disk")) || (data0 === "os")) || (data0 === "link")) || (data0 === "home")) || (data0 === "shares"))){
 validate2873.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema1042.properties.name.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -131881,7 +131909,7 @@ export const helperMethods: {
   'daemon.restore_seen': { from: 'helper', changes: true, params: validateRestoreSeenParams, result: validateDone },
   'daemon.mac_look': { from: 'helper', changes: false, params: validateMacLookParams, result: validateMacSeen },
   'daemon.mac_ask': { from: 'helper', changes: true, params: validateMacAskParams, result: validateMacAsked },
-  'daemon.mac_make': { from: 'helper', changes: true, params: validateVmSpaceParams, result: validateVmAttempt },
+  'daemon.mac_make': { from: 'helper', changes: true, params: validateMacAskParams, result: validateVmAttempt },
   'daemon.mac_start': { from: 'helper', changes: true, params: validateVmSpaceParams, result: validateVmAttempt },
   'daemon.mac_stop': { from: 'helper', changes: true, params: validateMacStopParams, result: validateDone },
   'daemon.mac_changed': { from: 'helper', changes: true, params: validateNothing, result: validateDone },

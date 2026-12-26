@@ -178,19 +178,21 @@ export class MacLife {
     await this.#shutDown(left, false);
   }
 
-  async precheck(space: string, op: MacOp): Promise<MacPrecheck> {
+  /** `wantedMb`: for making one, the size to keep ready that was chosen with it. */
+  async precheck(space: string, op: MacOp, wantedMb: number | null = null): Promise<MacPrecheck> {
     const facts = await this.look(space);
-    const standing = standingChecks(op, facts);
+    const standing = standingChecks(op, facts, wantedMb);
     if (!standing.ok) return standing;
     // One that is held is not given up for a look.
     const place =
       this.#place === null ? await this.#take(op, facts) : { ok: true as const, giveBack: () => undefined };
     if (place.ok) place.giveBack();
-    return precheck(op, facts, {
-      room: place.ok ? { ok: true } : { ok: false, code: place.code, why: place.why },
+    const grants = {
+      room: place.ok ? { ok: true as const } : place,
       link: this.#p.proxy.isUp,
       home: op === 'create' || (await this.#mayGoOut()),
-    });
+    };
+    return precheck(op, facts, grants, wantedMb);
   }
 
   /** For a lease of a run and for the owner's tap. It answers at once; `state` says how far it is. */
@@ -218,11 +220,12 @@ export class MacLife {
 
   /**
    * Before the page at the Mac makes a guest: making one runs a machine too, so it takes a place like a start. The place is
-   * given back when that machine has ended.
+   * given back when that machine has ended. `wantedMb`: the size to keep ready that was chosen there. Only what the owner
+   * has signed for exactly this space and size gets a place.
    */
-  reserveForMaking(space: string): Promise<StartAnswer> {
+  reserveForMaking(space: string, wantedMb: number | null): Promise<StartAnswer> {
     if (this.#now !== null || this.#asking !== null) return Promise.resolve(GOING);
-    const answer = this.#prepare(space, 'create', (size, giveBack) => {
+    const answer = this.#prepare({ space, op: 'create', wantedMb }, (size, giveBack) => {
       const made = this.#open(this.#newId(), space, 'making', size.memoryMb);
       made.giveBack = giveBack;
       // Until then nobody can tell a machine that has ended from one that has not begun.
@@ -429,13 +432,14 @@ export class MacLife {
       return Promise.resolve(
         refuse('tool_failed', 'it did not start three times; set it back in Xinu Host at the Mac'),
       );
-    return this.#prepare(space, 'start', (size, giveBack, cut) => this.#launch(space, size, giveBack, cut));
+    return this.#prepare({ space, op: 'start', wantedMb: null }, (size, giveBack, cut) =>
+      this.#launch(space, size, giveBack, cut),
+    );
   }
 
   /** What making and starting have in common: look, take a place, and see whether anything came in between. */
   async #prepare(
-    space: string,
-    op: MacOp,
+    { space, op, wantedMb }: { space: string; op: MacOp; wantedMb: number | null },
     go: (size: MacSize, giveBack: () => void, cut: () => boolean) => Promise<StartAnswer>,
   ): Promise<StartAnswer> {
     const from = this.#cuts;
@@ -451,7 +455,7 @@ export class MacLife {
       return refuse('tool_failed', 'Xinu Host gave no answer');
     }
     if (this.#now !== null) return GOING;
-    const standing = standingChecks(op, facts);
+    const standing = standingChecks(op, facts, wantedMb);
     if (!standing.ok) return firstFault(standing);
     // A guest that nobody can start is not made either, and nothing is asked for in vain.
     if (!this.#p.proxy.isUp) return refuse('tool_failed', 'there is no way to the web for it');

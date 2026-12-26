@@ -7,7 +7,8 @@ import type { Clock } from '../../ports.ts';
 import { refusedAddress } from './addresses.ts';
 
 const run = promisify(execFile);
-const COMMAND_MS = 3000;
+/** The three together stay under the ten seconds that the dialer gives a look. */
+const COMMAND_MS = 2000;
 const ROUTER_MS = 1500;
 /** The private network asks its own servers, and gives up by itself before that. */
 const NETCHECK_MS = 6000;
@@ -26,8 +27,8 @@ const PRIVATE_NETWORK_CLI = [
  * other service hears of it (R-604).
  */
 export async function homeAddresses(clock: Clock): Promise<string[]> {
-  const near = (await Promise.all([fromRouter(clock), fromPrivateNetwork()])).flat();
-  return [...new Set(near.some(isOutside) ? near : [...near, ...(await fromItsServers())])];
+  const near = (await Promise.all([fromRouter(clock), fromPrivateNetwork(clock)])).flat();
+  return [...new Set(near.some(isOutside) ? near : [...near, ...(await fromItsServers(clock))])];
 }
 /** One that the internet can reach. Of IPv6 the network cards of this Mac show what the home was given. */
 export const isOutside = (address: string): boolean =>
@@ -98,15 +99,22 @@ export function seenIn(report: string): string[] {
     return [];
   }
 }
-const fromPrivateNetwork = async (): Promise<string[]> =>
-  ownAddressesIn(await said(['status', '--json', '--peers=false']));
-const fromItsServers = async (): Promise<string[]> =>
-  seenIn(await said(['netcheck', '--format=json'], NETCHECK_MS));
+const fromPrivateNetwork = async (clock: Clock): Promise<string[]> =>
+  ownAddressesIn(await firstWord(clock, PRIVATE_NETWORK_CLI, ['status', '--json', '--peers=false']));
+const fromItsServers = async (clock: Clock): Promise<string[]> =>
+  seenIn(await firstWord(clock, PRIVATE_NETWORK_CLI, ['netcheck', '--format=json'], NETCHECK_MS));
 
-/** What the first program of the private network that is there says. */
-async function said(args: string[], timeout?: number): Promise<string> {
-  for (const cli of PRIVATE_NETWORK_CLI) {
-    const answer = await quiet(cli, args, timeout);
+/** What the first of these programs says that says anything. They share the time: one that hangs leaves the others none. */
+export async function firstWord(
+  clock: Clock,
+  programs: readonly string[],
+  args: string[],
+  ms = COMMAND_MS,
+): Promise<string> {
+  const end = clock.elapsed() + ms;
+  for (const program of programs) {
+    const left = Math.floor(end - clock.elapsed());
+    const answer = left > 0 ? await quiet(program, args, left) : '';
     if (answer !== '') return answer;
   }
   return '';

@@ -30,6 +30,7 @@ struct OwnMacWindow: View {
     .formStyle(.grouped)
     .frame(minWidth: 500, minHeight: 480)
     .task { await model.follow() }
+    .onChange(of: model.choice) { Task { await model.look() } }
     .confirmationDialog(
       asks == .delete ? "Delete the bot’s Mac?" : "Set the bot’s Mac back?",
       isPresented: Binding(get: { asks != nil }, set: { if !$0 { asks = nil } }), presenting: asks
@@ -55,11 +56,21 @@ struct OwnMacWindow: View {
         "The bot gets a macOS of its own that runs on this Mac. What happens in it stays in it: it holds none of your files "
           + "or passwords, reaches the internet only through Xinu Bot, and never your home network."
       )
-      Picker("Works for", selection: $model.space) {
-        Text("Personal").tag("personal")
-        Text("Work").tag("work")
+      if model.isClosed {
+        Label(
+          "This version of Xinu Bot does not make one yet, whatever you have signed. The last tests are still under way. "
+            + "You have nothing to do.", systemImage: "lock")
+      } else {
+        Picker("Works for", selection: $model.space) {
+          Text("Personal").tag("personal")
+          Text("Work").tag("work")
+        }
       }
     }
+    if !model.isClosed { making(from: seen) }
+  }
+
+  @ViewBuilder private func making(from seen: MacSeen) -> some View {
     readiness(seen)
     Section("Apple’s Terms") {
       Text("“\(seen.terms)”").font(.callout).textSelection(.enabled)
@@ -68,7 +79,11 @@ struct OwnMacWindow: View {
     }
     signature(seen)
     Section {
-      ForEach(seen.checks, id: \.name.rawValue) { CheckLine(check: $0) }
+      if model.isCurrent {
+        ForEach(seen.checks, id: \.name.rawValue) { CheckLine(check: $0) }
+      } else {
+        Text("Checking…").foregroundStyle(.secondary)
+      }
       Button("Make the Bot’s Mac…") { Task { await model.make() } }.disabled(!model.mayMake)
     } header: {
       Text("Is This Mac Ready?")
@@ -108,7 +123,7 @@ struct OwnMacWindow: View {
       if !model.isSigned {
         Button(seen.asked ? "Ask Again on My Phone" : "Ask on My Phone") {
           Task { await model.ask() }
-        }.disabled(model.isBusy)
+        }.disabled(model.isBusy || !model.isCurrent)
       }
     }
   }
@@ -231,10 +246,11 @@ extension MacSeen.State {
 extension MacCheckRow.Name {
   var words: String {
     switch self {
+    case .version: "This version can make one"
     case .role: "Xinu Bot is yours on this Mac"
     case .licence: "Apple’s terms are signed"
     case .count: "There is no other one"
-    case .enabled: "It is switched on"
+    case .enabled: "You have switched it on"
     case .memory: "This Mac is large enough"
     case .room: "There is memory for it now"
     case .volume: "Its disk is open"

@@ -1,10 +1,12 @@
 import { lookup } from 'node:dns/promises';
 import { type Socket, connect as connectTo, isIP } from 'node:net';
+import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
 import { homeAddresses, isOutside } from './home-address.ts';
 import type { Asker, EgressLog, OpenLine } from './log.ts';
+import { OneLookUp } from './one-look-up.ts';
 import { ownLine } from './own-line.ts';
 
 export interface DialOpts extends Asker {
@@ -40,6 +42,10 @@ export const realNetwork: NetworkParts = {
 const reachesAll = (client: Asker['client']): boolean => client === 'chrome' || client === 'machine';
 /** A provider gives a home another address now and then. */
 const HOME_KEPT_MS = 10 * 60_000;
+/** Whoever has not said it by then does not know it. */
+const HOME_LOOK_MS = 10_000;
+/** Nobody asked for so long that this Mac may have slept, and may stand somewhere else under the same address. */
+const HOME_COUNTS_MS = 60 * 60_000;
 /** What is known of the home's outer addresses. */
 interface Home {
   networks: OwnNetwork[];
@@ -47,6 +53,16 @@ interface Home {
   isKnown: boolean;
 }
 const NOWHERE: Home = { networks: [], isKnown: false };
+/** One look for it, which all share. */
+interface HomeLook {
+  at: number;
+  /** The networks that this Mac was in. */
+  on: string;
+  /** Ends within ten seconds. */
+  asked: Promise<Home>;
+  /** What counts now: the answer. Until it is there, the one before it, or null in another network. */
+  counts: Home | null;
+}
 
 /** Ten seconds until the connection stands, the look-up included (rule 20). */
 const CONNECT_MS = 10_000;
@@ -70,8 +86,9 @@ export class Dialer implements GuardedDialer {
   readonly #making = new Set<AbortController>();
   /** Counts the pauses, so that a connection begun before one does not come up after it. */
   #pauses = 0;
-  /** `on`: the networks that this Mac was in when it was asked for. */
-  #home: { at: number; on: string; asked: Promise<Home> } | null = null;
+  #home: HomeLook | null = null;
+  /** The names that a bot's Mac asks for. It may hold up its own, and not those of Chrome, a fetch or a connector. */
+  readonly #machineNames = new OneLookUp();
   readonly #isPaused: () => boolean;
 
   constructor(o: { net?: NetworkParts; clock: Clock; log: EgressLog; paused: () => boolean }) {
@@ -94,8 +111,7 @@ export class Dialer implements GuardedDialer {
       this.#log.refuse(attempt, reason);
       throw e;
     };
-    if (this.#isPaused() && o.whilePaused !== true)
-      return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
+    if (this.#isPaused() && o.whilePaused !== true) return refuse('paused', paused());
     if (host === null) return refuse('no_host');
     if (!Number.isInteger(port) || port < 1 || port > 65_535) return refuse('port');
 
@@ -107,15 +123,10 @@ export class Dialer implements GuardedDialer {
         ? host === 'localhost'
           ? ['127.0.0.1', '::1']
           : [host]
-        : await this.#checked(
-            host,
-            over.signal,
-            refuse,
-            reachesAll(client) ? (await this.#homeNow()).networks : [],
-          );
+        : await this.#checked(host, over.signal, refuse, client);
       let last: unknown;
       for (const [i, address] of addresses.entries()) {
-        if (this.#pauses !== pauses) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
+        if (this.#pauses !== pauses) return refuse('paused', paused());
         const line = this.#log.open({ ...attempt, address });
         const more = i < addresses.length - 1;
         try {
@@ -137,28 +148,42 @@ export class Dialer implements GuardedDialer {
 
   /** False when neither the router nor the private network could say by which address the internet sees this home. */
   async knowsHome(): Promise<boolean> {
-    return (await this.#homeNow()).isKnown;
+    return (await this.#homeLook().asked).isKnown;
   }
 
-  /** Asked for again after ten minutes, and at once when this Mac is in another network (R-604). */
-  #homeNow(): Promise<Home> {
+  /**
+   * What is refused as the home's own address. After ten minutes it is asked for anew, and what was known counts meanwhile.
+   * In another network nothing is known, so whoever comes waits, no longer than its own ten seconds (R-604).
+   */
+  async #homeFor(signal: AbortSignal): Promise<readonly OwnNetwork[]> {
+    for (;;) {
+      const look = this.#homeLook();
+      if (look.counts !== null) return look.counts.networks;
+      await until(signal, look.asked);
+    }
+  }
+
+  #homeLook(): HomeLook {
     const now = this.#clock.now();
     const on = JSON.stringify(this.#net.own());
-    if (this.#home !== null && this.#home.on === on && now - this.#home.at < HOME_KEPT_MS)
-      return this.#home.asked;
-    const before = this.#home?.asked ?? Promise.resolve(NOWHERE);
-    const asked = (this.#net.home?.(this.#clock) ?? Promise.resolve([])).then(
-      async (all) => {
-        const networks = all.map(alone);
-        if (all.some(isOutside)) return { networks, isKnown: true };
-        // One that is no longer answered for stays refused: nobody said that it is another's now.
-        const older = (await before).networks.filter((n) => !all.includes(n.address));
-        return { networks: [...older, ...networks], isKnown: false };
-      },
-      async () => ({ ...(await before), isKnown: false }),
-    );
-    this.#home = { at: now, on, asked };
-    return asked;
+    const was = this.#home;
+    if (was?.on === on && now - was.at < HOME_KEPT_MS) return was;
+    const asked = this.#askHome(was?.asked ?? Promise.resolve(NOWHERE));
+    const isSame = was?.on === on && now - was.at < HOME_COUNTS_MS;
+    const look: HomeLook = { at: now, on, asked, counts: isSame ? was.counts : null };
+    void asked.then((home) => (look.counts = home));
+    this.#home = look;
+    return look;
+  }
+
+  async #askHome(before: Promise<Home>): Promise<Home> {
+    const asked = this.#net.home?.(this.#clock) ?? Promise.resolve([]);
+    const all = await withDeadline(this.#clock, HOME_LOOK_MS, asked, late).catch((): string[] => []);
+    const networks = all.map(alone);
+    if (all.some(isOutside)) return { networks, isKnown: true };
+    // One that is no longer answered for stays refused: nobody said that it is another's now.
+    const older = (await before).networks.filter((n) => !all.includes(n.address));
+    return { networks: [...older, ...networks], isKnown: false };
   }
 
   /** Closes every connection and stops those that are being made (rule 35). */
@@ -167,6 +192,7 @@ export class Dialer implements GuardedDialer {
     for (const s of this.#open) s.destroy();
     this.#open.clear();
     for (const m of this.#making) m.abort();
+    this.#machineNames.drop(paused());
   }
 
   /** One refused answer refuses the name: whoever answers for it chooses which one we would take. */
@@ -174,19 +200,29 @@ export class Dialer implements GuardedDialer {
     host: string,
     signal: AbortSignal,
     refuse: Refuse,
-    home: readonly OwnNetwork[],
+    client: Asker['client'],
   ): Promise<string[]> {
-    const own = [...this.#net.own(), ...home];
-    const named = refusedHost(host, own);
+    // Whoever has waited asks again: this Mac may stand in another network by then.
+    const near = async (): Promise<OwnNetwork[]> => {
+      const home = reachesAll(client)
+        ? await this.#homeFor(signal).catch(() => refuse('timeout', late()))
+        : [];
+      return [...this.#net.own(), ...home];
+    };
+    const named = refusedHost(host, await near());
     if (named !== null) return refuse(named);
     if (isIP(host) !== 0) return [host];
-    const found = await until(signal, this.#net.resolve(host)).catch(() => {
+    const ask = (): Promise<string[]> => this.#net.resolve(host);
+    const asked = client === 'machine' ? this.#machineNames.run(signal, ask) : ask();
+    const found = await until(signal, asked).catch((e: unknown) => {
+      if (e instanceof XinuError && e.code === 'paused') return refuse('paused', e);
       if (signal.aborted) return refuse('timeout', late());
       return refuse('unknown_name', unreachable('the name of the site is not known'));
     });
     const addresses = [...new Set(found)];
     if (addresses.length === 0)
       return refuse('unknown_name', unreachable('the name of the site is not known'));
+    const own = await near();
     for (const a of addresses) {
       const reason = refusedAddress(a, own);
       if (reason !== null) return refuse(reason);
@@ -270,15 +306,17 @@ export class Dialer implements GuardedDialer {
 /** This one address of IPv4. Of IPv6 `refusedAddress` takes in all that a home is given. */
 const alone = (address: string): OwnNetwork => ({ address, prefix: isIP(address) === 6 ? 128 : 32 });
 
+const paused = (): XinuError => new XinuError('paused', 'Xinu Bot is paused');
 const late = (): XinuError => new XinuError('timeout', 'the site did not answer in time');
 const unreachable = (message: string): XinuError => new XinuError('tool_failed', message);
 
 function until<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = (): void => reject(late());
+    // Somebody takes its fault also when nobody waits for it any more.
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
     if (signal.aborted) return stop();
     signal.addEventListener('abort', stop, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 }
 

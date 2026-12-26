@@ -6384,11 +6384,12 @@ export interface VmStatus {
 export interface MacLookParams {
   space: string;
   op: "create" | "start";
+  memoryMb?: number;
 }
 
 /** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
 export interface MacCheckRow {
-  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares";
+  name: "version" | "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares";
   ok: boolean;
   have?: string;
   need?: string;
@@ -6969,7 +6970,7 @@ export interface HelperParams {
   "daemon.restore_seen": RestoreSeenParams;
   "daemon.mac_look": MacLookParams;
   "daemon.mac_ask": MacAskParams;
-  "daemon.mac_make": VmSpaceParams;
+  "daemon.mac_make": MacAskParams;
   "daemon.mac_start": VmSpaceParams;
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;

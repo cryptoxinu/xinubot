@@ -54,7 +54,7 @@ export interface MachineRequest {
 export type PaceWord = 'goes' | 'over' | 'held';
 /** What a bot's Mac may do in a time (R-222). Whoever makes it keeps it from one credential to the next. */
 export interface Pace {
-  /** Before each try to reach a host. */
+  /** Before anything is done for a request. `host` is empty when it names none. */
   tries(host: string): PaceWord;
   /** After so many bytes have gone out. */
   sent(bytes: number): PaceWord;
@@ -343,13 +343,6 @@ export class Proxy implements EgressProxy, MachineProxy {
       }
       throw new XinuError('policy_blocked', 'this address is not open to it', { reason });
     }
-    if (c.pace !== undefined) {
-      const word = c.pace.tries(host ?? given);
-      if (word !== 'goes') {
-        this.#over(c, word, given, port);
-        throw new XinuError('policy_blocked', 'it did too much, so its way out is closed', { reason: PACE });
-      }
-    }
     if (c.open.size > MOST_CONNECTIONS) return refuse('too_many');
     if (client === 'machine') {
       // A bank that is asked for by its number could not be told from any other place.
@@ -366,6 +359,14 @@ export class Proxy implements EgressProxy, MachineProxy {
     return dialer.connect(given, port, o);
   }
 
+  /** Whatever becomes of a request, it counts first: a refused one costs work here too. */
+  #count(c: Issued, given: string, port: number, isPrime = false): void {
+    const word = c.pace?.tries(hostOf(given) ?? '') ?? 'goes';
+    // The page of the reserved name goes nowhere, so it is there also while the way out is held.
+    if (word === 'goes' || (word === 'held' && isPrime)) return;
+    this.#over(c, word, given, port);
+    throw new XinuError('policy_blocked', 'it did too much, so its way out is closed', { reason: PACE });
+  }
   /** The try that was too much stands in the log. Those after it would only fill it. */
   #over(c: Issued, word: PaceWord, given: string, port: number): void {
     if (word !== 'over') return;
@@ -389,8 +390,9 @@ export class Proxy implements EgressProxy, MachineProxy {
     const target = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(req.url ?? '');
     const { gone, done } = this.#kept(c, from);
     try {
+      const [host, port] = [target?.[1] ?? '', Number(target?.[2] ?? 0)];
+      this.#count(c, host, port);
       if (target === null) throw new XinuError('invalid_argument', 'no host and port');
-      const [host, port] = [target[1] ?? '', Number(target[2])];
       const to = await this.#dial(c, host, port, gone);
       if (from.destroyed) return void to.destroy();
       joined(from, to);
@@ -413,13 +415,15 @@ export class Proxy implements EgressProxy, MachineProxy {
     const { gone, done } = this.#kept(c, res);
     try {
       const url = URL.canParse(req.url ?? '') ? new URL(req.url ?? '') : null;
+      const port = url === null || url.port === '' ? 80 : Number(url.port);
+      const isPrime = (c.client === 'chrome' || c.client === 'machine') && url?.hostname === PRIME_HOST;
+      this.#count(c, url?.hostname ?? '', port, isPrime);
       if (url?.protocol !== 'http:' || url.username !== '' || url.password !== '')
         throw new XinuError('invalid_argument', 'no address of a web page');
-      if ((c.client === 'chrome' || c.client === 'machine') && url.hostname === PRIME_HOST) {
+      if (isPrime) {
         res.writeHead(200, { 'content-type': 'text/plain', 'content-length': 0, connection: 'close' }).end();
         return done();
       }
-      const port = url.port === '' ? 80 : Number(url.port);
       const to = await this.#dial(c, url.hostname, port, gone);
       if (res.destroyed) return void to.destroy();
       joined(res, to);

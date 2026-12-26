@@ -3499,10 +3499,12 @@ public struct VmStatus: Codable, Sendable, Equatable {
 public struct MacLookParams: Codable, Sendable, Equatable {
   public var space: String
   public var op: Op
+  public var memoryMb: Int?
 
-  public init(space: String, op: Op) {
+  public init(space: String, op: Op, memoryMb: Int? = nil) {
     self.space = space
     self.op = op
+    self.memoryMb = memoryMb
   }
 
   public enum Op: OpenEnum {
@@ -3547,6 +3549,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
   }
 
   public enum Name: OpenEnum {
+    case version
     case role
     case licence
     case count
@@ -3561,10 +3564,11 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
     case shares
     case unknown(String)
 
-    public static let known: [Self] = [.role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .home, .shares]
+    public static let known: [Self] = [.version, .role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .home, .shares]
 
     public init(rawValue: String) {
       switch rawValue {
+      case "version": self = .version
       case "role": self = .role
       case "licence": self = .licence
       case "count": self = .count
@@ -3583,6 +3587,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
 
     public var rawValue: String {
       switch self {
+      case .version: "version"
       case .role: "role"
       case .licence: "licence"
       case .count: "count"

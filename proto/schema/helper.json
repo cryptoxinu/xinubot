@@ -2034,7 +2034,12 @@
       "required": ["space", "op"],
       "properties": {
         "space": { "type": "string", "maxLength": 64 },
-        "op": { "type": "string", "enum": ["create", "start"] }
+        "op": { "type": "string", "enum": ["create", "start"] },
+        "memoryMb": {
+          "description": "For create: the size to keep always ready that is chosen on the page. Absent: it starts when it is needed.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "MacCheckRow": {
@@ -2046,6 +2051,7 @@
         "name": {
           "type": "string",
           "enum": [
+            "version",
             "role",
             "licence",
             "count",
@@ -2905,7 +2911,7 @@
     "daemon.mac_make": {
       "from": "helper",
       "changes": true,
-      "params": { "$ref": "#/$defs/VmSpaceParams" },
+      "params": { "$ref": "#/$defs/MacAskParams" },
       "result": { "$ref": "#/$defs/VmAttempt" }
     },
     "daemon.mac_start": {

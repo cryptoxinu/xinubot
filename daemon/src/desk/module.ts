@@ -35,13 +35,18 @@ const CARD_MS = 2000;
 const FAILURES_KEY = 'own_mac_failures';
 /** The sizes, in MB, that stood a whole day on the host (R-586, point 9). None yet. */
 const MEASURED_MB: readonly number[] = [];
+/**
+ * Whether this version makes a guest, whatever was signed. It stays off until the second audit has read how one is made,
+ * stopped and cleaned away (CHANGES 1218).
+ */
+const MAKING_IS_OPEN = false;
 /** How the card of a purge calls it. */
 const LEFT_OUT_AS = 'own_mac';
 const BROKEN =
   "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Reset. It goes back to how it was after the setup.";
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
-export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
+export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}): DaemonModule {
   let life: MacLife;
   let ready: MacReady;
   let home: HomeSeen;
@@ -84,6 +89,7 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
         machine: new HostMac({
           helper: { call: (m, p) => h.port('helper').call(m, p) },
           word: (space) => store().readTx((r) => macWord(r, space)),
+          isMakingOpen: o.isMakingOpen ?? MAKING_IS_OPEN,
         }),
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
@@ -204,9 +210,9 @@ function answer(
     return { attempt: a.attempt };
   };
   h.extend('hostAnswers', (host) => {
-    host.handle('daemon.mac_look', async ({ space, op }) => {
+    host.handle('daemon.mac_look', async ({ space, op, memoryMb }) => {
       const { life } = own();
-      const { ok, checks } = await life.precheck(spaceIn(space), op);
+      const { ok, checks } = await life.precheck(spaceIn(space), op, memoryMb ?? null);
       const proposes = proposed(life, h.port('bigPieces'));
       const hostMemoryMb = life.facts?.hostMemoryMb ?? 0;
       return {
@@ -232,8 +238,8 @@ function answer(
       const state = h.store.tx((t) => ask(t, { offers, choice, now: h.clock.now(), hostMemoryMb }));
       return { state };
     });
-    host.handle('daemon.mac_make', async ({ space }) =>
-      attemptOf(await own().life.reserveForMaking(spaceIn(space))),
+    host.handle('daemon.mac_make', async ({ space, memoryMb }) =>
+      attemptOf(await own().life.reserveForMaking(spaceIn(space), memoryMb ?? null)),
     );
     host.handle('daemon.mac_start', async ({ space }) => {
       // Only the owner's tap at the Mac comes this way.

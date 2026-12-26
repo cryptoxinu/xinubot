@@ -21,6 +21,8 @@ export interface MacWord {
   /** When the owner confirmed the sentence of Apple's terms (D72). Null: not yet. */
   licenceAt: number | null;
   isEnabled: boolean;
+  /** The size that is kept ready. Null: it starts when it is needed. */
+  readyMb: number | null;
 }
 
 /** The date and the sentence that was shown. */
@@ -35,8 +37,11 @@ function licenceIn(v: unknown): { at: number; text: string } | null {
 /** What the owner's signature says now. Anything that is not in force, or cannot be read, is a no. */
 export const macWord = (r: Reader, space: string): MacWord => ({
   licenceAt: licenceIn(signedItem(r, 'thing_setting', MAC_LICENCE))?.at ?? null,
-  isEnabled: signedItem(r, 'thing_setting', macEnabledKey(space)) === true,
+  isEnabled: isEnabled(r, space),
+  readyMb: readyWord(r, space)?.memoryMb ?? null,
 });
+const isEnabled = (r: Reader, space: string): boolean =>
+  signedItem(r, 'thing_setting', macEnabledKey(space)) === true;
 
 /** Null: spare hours, or nothing that can be read. */
 function readyIn(v: unknown): AlwaysReady | null {
@@ -47,7 +52,7 @@ function readyIn(v: unknown): AlwaysReady | null {
 }
 /** What is signed about keeping it ready. One that is switched off is not kept either. */
 export const readyWord = (r: Reader, space: string): AlwaysReady | null =>
-  macWord(r, space).isEnabled ? readyIn(signedItem(r, 'thing_setting', macReadyKey(space))) : null;
+  isEnabled(r, space) ? readyIn(signedItem(r, 'thing_setting', macReadyKey(space))) : null;
 
 function check({ key, value }: ChangedItem): void {
   if (key === MAC_LICENCE) {

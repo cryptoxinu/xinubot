@@ -37,7 +37,11 @@ const ROWS: Row[] = [
     grants: { room: { ok: false, code: 'host_busy', why: 'its memory is short' } },
   }),
   ...both({ name: 'link', code: 'tool_failed', grants: { link: false } }),
+  { op: 'create', name: 'version', code: 'unsupported', facts: { isMakingOpen: false } },
   { op: 'create', name: 'count', code: 'conflict', facts: { guestSpace: 'work' } },
+  // Apple's sentence is signed for every space. This one was never switched on, or with another size.
+  { op: 'create', name: 'enabled', code: 'needs_approval', facts: { isEnabled: false } },
+  { op: 'create', name: 'enabled', code: 'needs_approval', facts: { readyMb: 4096 } },
   {
     op: 'create',
     name: 'disk',
@@ -61,7 +65,7 @@ test('precheck_table: with everything in place both pass, each with its own rows
     assert.ok(found.ok, JSON.stringify(found));
     return found.checks.map((c) => c.name).join(' ');
   };
-  assert.equal(names('create'), 'role licence count memory volume disk os room link');
+  assert.equal(names('create'), 'version role licence count enabled memory volume disk os room link');
   assert.equal(names('start'), 'role licence count enabled memory volume disk os shares room link home');
 });
 
@@ -90,6 +94,13 @@ test('precheck_table: each fault alone refuses, by its own check, with what is t
         .checks.map((c) => c.name)
         .sort(),
     );
+});
+
+test('precheck_table: a guest is made only for the size that was signed with it', () => {
+  const ok = (readyMb: number | null, wantedMb: number | null): boolean =>
+    precheck('create', factsFor('create', { readyMb }), YES, wantedMb).ok;
+  assert.ok(ok(null, null) && ok(4096, 4096));
+  assert.ok(!ok(null, 4096) && !ok(4096, null) && !ok(4096, 8192));
 });
 
 test('precheck_table: two faults are both named, and what only looks is known before anything is asked for', () => {

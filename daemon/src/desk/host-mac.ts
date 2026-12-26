@@ -13,16 +13,19 @@ const isNotHere = (e: unknown): boolean => e instanceof XinuError && NOT_HERE.ha
 export class HostMac implements MacMachine {
   readonly #helper: Helper;
   readonly #word: (space: string) => MacWord;
+  readonly #isMakingOpen: boolean;
 
-  constructor(p: { helper: Helper; word: (space: string) => MacWord }) {
+  constructor(p: { helper: Helper; word: (space: string) => MacWord; isMakingOpen: boolean }) {
     this.#helper = p.helper;
     this.#word = p.word;
+    this.#isMakingOpen = p.isMakingOpen;
   }
 
   async facts(space: string): Promise<MacFacts> {
     const said = await this.#ask(() => this.#helper.call('vm.precheck', { space }));
     return {
       ...this.#word(space),
+      isMakingOpen: this.#isMakingOpen,
       ...{ role: said.role, space, guestSpace: said.guestSpace ?? null, isAwake: said.attempt !== undefined },
       ...{ hostMemoryMb: said.memoryMb, place: said.place, shares: said.shares },
       disk: {

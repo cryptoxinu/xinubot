@@ -8333,7 +8333,9 @@ which the internet sees the home. A guest that calls it reaches what the router 
 1. **Who says it.** The router, and the private network from what it knows. When neither names a public address, the private
    network looks with its own check, which asks only the servers that it speaks with all day. No other service is asked.
 2. **When.** Before each start and each wake of the guest, at the first connection after the host is in another network, after
-   ten minutes with a connection, and every six hours without one.
+   ten minutes with a connection, and every six hours without one. All who need it share one look, which ends within ten
+   seconds. Meanwhile the last answer counts, for an hour at most. In another network no answer counts, so whoever comes then
+   waits, no longer than the ten seconds that every connection has (CHANGES 1217).
 3. **What it is good for.** It is refused to the guest and to the browser like the home net. One that nobody names any more
    stays refused until another one is named.
 4. **While nobody can say it** the guest may run, and Health says so in one line. After a day without it no guest starts and

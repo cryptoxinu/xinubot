@@ -3,6 +3,7 @@ import type { ErrorCode } from '@xinu/proto';
 export type MacOp = 'create' | 'start';
 
 export type CheckName =
+  | 'version'
   | 'role'
   | 'licence'
   | 'count'

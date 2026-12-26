@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { type Login, type PaceWord, PRIME_HOST, Proxy, type ProxyParts } from '../../src/web/egress/proxy.ts';
+import { until } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, NONE_HELD, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -34,7 +35,7 @@ function lab(t: TestContext, o: { hasDoor?: boolean; ports?: ProxyParts['ports']
       .split('\n')
       .filter((l) => l !== '')
       .map((l) => JSON.parse(l) as Record<string, unknown>);
-  return { net, clock, proxy, s, lines, socket };
+  return { net, clock, dialer, proxy, s, lines, socket };
 }
 
 /** Asks for a tunnel, at the socket or at a port of this Mac, and gives the status with what is left. */
@@ -199,6 +200,107 @@ test('machine.private: a site that sends it on to the home is not followed, and 
   assert.equal(x.net.opened.length, 1);
 });
 
+/**
+ * The look-ups of names as Node does them: two at a time for the whole daemon, and one that never answers keeps its place.
+ * `end` answers for the oldest one that hangs.
+ */
+function twoAtOnce(x: ReturnType<typeof lab>) {
+  const [asked, hung, queue] = [[] as string[], [] as (() => void)[], [] as (() => void)[]];
+  let busy = 0;
+  const next = (): void => {
+    if (busy < 2) queue.shift()?.();
+  };
+  const free = (): void => {
+    busy -= 1;
+    next();
+  };
+  x.net.resolve = (host) =>
+    new Promise((resolve) => {
+      queue.push(() => {
+        busy += 1;
+        asked.push(host);
+        const answer = (): void => {
+          resolve([PUBLIC.a]);
+          free();
+        };
+        if (host.endsWith('.slow.example')) hung.push(answer);
+        else answer();
+      });
+      next();
+    });
+  return { asked, end: () => hung.shift()?.() };
+}
+/** Asks for tunnels to `n` names of which nobody ever hears. Gives each status, and 0 for one that was cut. */
+function asksForSlow(t: TestContext, x: ReturnType<typeof lab>, who: Login, n: number): Promise<number>[] {
+  const login = Buffer.from(`${who.username}:${who.password}`).toString('base64');
+  return Array.from({ length: n }, async (_, i) => {
+    const s = connect({ path: x.socket });
+    t.after(() => s.destroy());
+    s.on('error', () => undefined);
+    s.write(
+      `CONNECT n${i}.slow.example:443 HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`,
+    );
+    const [first] = (await Promise.race([once(s, 'data'), once(s, 'close')])) as [Buffer | boolean];
+    return Buffer.isBuffer(first) ? Number(first.toString('latin1').split(' ')[1]) : 0;
+  });
+}
+const FETCH = { client: 'fetch', credentialId: 'fetch' } as const;
+
+test('machine.names: names that never answer hold up those of the bot’s Mac, and nobody else’s', async (t) => {
+  const x = lab(t);
+  await site(t, x);
+  const names = twoAtOnce(x);
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const slow = asksForSlow(t, x, mac, 20);
+  await until('the first is looked up', () => names.asked.length === 1);
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  const others: string[] = [];
+  void tunnel(t, chrome.port, chrome, 'site.example:443').then(({ status }) =>
+    others.push(`chrome ${status}`),
+  );
+  void x.dialer.connect('other.example', 443, FETCH).then((s) => {
+    s.destroy();
+    others.push('fetch');
+  });
+  await until('Chrome and a fetch have their names', () => others.length === 2);
+  assert.deepEqual(others.sort(), ['chrome 200', 'fetch']);
+  assert.equal(names.asked.length, 3);
+  // Nobody waits longer than ten seconds, and who has gone is not looked up any more.
+  await until('they wait', () => x.clock.waiting === 20);
+  await x.clock.advance(10_000);
+  assert.deepEqual([...new Set(await Promise.all(slow))], [504]);
+  names.end();
+  assert.equal((await tunnel(t, x.socket, mac, 'site.example:443')).status, 200);
+  assert.deepEqual(names.asked.slice(3), ['site.example']);
+});
+
+test('machine.names: at a Pause, and when the credential is taken back, whoever waits is not looked up any more', async (t) => {
+  for (const end of ['pause', 'dialer', 'revoke'] as const) {
+    const x = lab(t);
+    await site(t, x);
+    const names = twoAtOnce(x);
+    const mac = await x.proxy.issueToMachine({ space: 'work' });
+    const slow = asksForSlow(t, x, mac, 5);
+    await until('they wait', () => x.clock.waiting === 5 && names.asked.length === 1);
+    if (end === 'revoke') x.proxy.revoke(mac.id);
+    else {
+      x.s.paused = true;
+      // A pause does both. The dialer alone is enough.
+      if (end === 'pause') x.proxy.cutAll();
+      x.dialer.closeAll();
+    }
+    if (end === 'dialer') await until('four are refused', () => x.clock.waiting === 1);
+    else await Promise.all(slow);
+    names.end();
+    await until('all are over', () => x.clock.waiting === 0);
+    x.s.paused = false;
+    const next = await x.proxy.issueToMachine({ space: 'work' });
+    assert.equal((await tunnel(t, x.socket, next, 'site.example:443')).status, 200);
+    assert.equal(names.asked.length, 2, end);
+    assert.equal(names.asked.at(-1), 'site.example', end);
+  }
+});
+
 test('credential.ends: taken back it ends what is open, and the door closes behind the last one', async (t) => {
   const x = lab(t);
   await site(t, x, 'site.example');
@@ -286,9 +388,9 @@ test('pace.held: too much cuts what is open, stands in the log once, and lasts o
   s.write('ping');
   await once(s, 'data');
   assert.deepEqual(seen, ['site.example', 4]);
-  // A page asks for a refused bank hundreds of times. That goes nowhere, so it does not count.
+  // A bank that is refused counts too: each try costs a look at the owner's list.
   assert.equal(await status(mac, 'bank.example:443'), 403);
-  assert.equal(seen.length, 2);
+  assert.deepEqual(seen, ['site.example', 4, 'bank.example']);
 
   word = 'over';
   const cut = once(s, 'close');
@@ -306,6 +408,47 @@ test('pace.held: too much cuts what is open, stands in the log once, and lasts o
   assert.equal((await tunnel(t, chrome.port, chrome, 'other.example:443')).status, 200);
   word = 'goes';
   assert.equal(await status(next, 'other.example:443'), 200);
+});
+
+test('pace.held: every request with a good credential counts, whatever becomes of it', async (t) => {
+  const x = lab(t);
+  const [seen, asked] = [[] as string[], [] as string[]];
+  let word: PaceWord = 'goes';
+  const pace = {
+    tries: (host: string): PaceWord => {
+      seen.push(host);
+      return word;
+    },
+    sent: (): PaceWord => 'goes',
+  };
+  const keeps = { has: (host: string) => asked.push(host) > 0, refused: () => undefined };
+  const mac = await x.proxy.issueToMachine({ space: 'work', keeps, pace });
+  const say = async (line: string, who: Login = mac): Promise<number> => {
+    const s = connect({ path: x.socket });
+    t.after(() => s.destroy());
+    const login = Buffer.from(`${who.username}:${who.password}`).toString('base64');
+    s.write(`${line} HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+    return Number(String((await once(s, 'data'))[0]).split(' ')[1]);
+  };
+  const lines = [
+    ...['CONNECT bank.example:443', 'CONNECT bank.example', `GET http://${PRIME_HOST}/`, 'GET /no-address'],
+    ...['GET ftp://bank.example/', 'GET http://bank.example/'],
+  ];
+  const all = async (): Promise<number[]> => {
+    const said: number[] = [];
+    for (const line of lines) said.push(await say(line));
+    return said;
+  };
+  assert.deepEqual(await all(), [403, 400, 200, 400, 400, 403]);
+  assert.deepEqual(seen, ['bank.example', '', PRIME_HOST, '', 'bank.example', 'bank.example']);
+  assert.deepEqual(asked, ['bank.example', 'bank.example']);
+  assert.equal(await say(lines[0] ?? '', { ...mac, password: 'wrong' }), 407);
+  assert.equal(seen.length, 6, 'who has no credential counts for nobody');
+  // While it is held nothing is done for any of them. The page of the reserved name goes nowhere and is there.
+  word = 'held';
+  assert.deepEqual(await all(), [403, 403, 200, 403, 403, 403]);
+  assert.equal(await say(`CONNECT ${PRIME_HOST}:443`), 403);
+  assert.deepEqual([asked.length, x.net.asked], [2, []]);
 });
 
 test('pace.held: the try that is too much is cut with the others', async (t) => {

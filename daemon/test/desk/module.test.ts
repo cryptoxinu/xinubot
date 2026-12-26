@@ -86,6 +86,8 @@ interface Lab {
 interface LabOptions {
   /** A way to the web that the test sees into. Without it, the one that ships, to an internet of the test. */
   hasWay: boolean;
+  /** As the build after the second audit makes one. The module that ships makes none. */
+  makes?: boolean;
   root?: string;
 }
 /** The daemon with every module that ships. */
@@ -96,7 +98,10 @@ async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<La
     fixtures: vm.fixtures,
     ...(o.root === undefined ? {} : { root: o.root }),
     ...(o.hasWay
-      ? { swap: (m) => (m.name === 'mac' ? macModule({ proxy }) : m) }
+      ? {
+          swap: (m) =>
+            m.name === 'mac' ? macModule({ proxy, ...(o.makes === true ? { isMakingOpen: true } : {}) }) : m,
+        }
       : { web: await startFixtureWeb(t) }),
   });
   await d.host.need('mac');
@@ -104,6 +109,8 @@ async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<La
   d.mac.freeOutside = 200e9;
   return { d, vm, proxy };
 }
+
+const MAKES: LabOptions = { hasWay: true, makes: true };
 
 /** The owner changes a setting on the phone, reads it and signs. */
 async function set(d: WholeDaemon, key: string, value: Json): Promise<string> {
@@ -208,11 +215,16 @@ test('daemon.mac: it starts from 12.5 GB free, as its limit is 4.5 GB and 8 stay
 });
 
 test('page.one_signature: what is chosen at the Mac is one card, and nothing of it holds before the phone has signed', async (t) => {
-  const { d, vm } = await lab(t);
+  const { d, vm } = await lab(t, MAKES);
   await answers(d);
   vm.about = { ...EMPTY, imageOs: '27.0' };
-  const look = () => d.mac.call('daemon.mac_look', { space: 'work', op: 'create' });
-  const failed = async () => (await look()).checks.filter((c) => !c.ok).map((c) => c.name);
+  const look = (memoryMb?: number, space = 'work') =>
+    d.mac.call('daemon.mac_look', {
+      ...{ space, op: 'create' },
+      ...(memoryMb === undefined ? {} : { memoryMb }),
+    });
+  const failed = async (...of: Parameters<typeof look>) =>
+    (await look(...of)).checks.filter((c) => !c.ok).map((c) => c.name);
 
   const before = await look();
   assert.match(
@@ -223,7 +235,7 @@ test('page.one_signature: what is chosen at the Mac is one card, and nothing of 
     { memoryMb: 8192, holdsMb: 8704 },
     { memoryMb: 4096, holdsMb: 4608 },
   ]);
-  assert.deepEqual([before.asked, before.ready, await failed()], [false, undefined, ['licence']]);
+  assert.deepEqual([before.asked, before.ready, await failed()], [false, undefined, ['licence', 'enabled']]);
 
   await assert.rejects(
     d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 6144 }),
@@ -253,13 +265,22 @@ test('page.one_signature: what is chosen at the Mac is one card, and nothing of 
     spare !== undefined && spare.pendingId !== card.pendingId && !spare.diff.includes('always ready'),
   );
   await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 });
-  assert.deepEqual([(await look()).asked, await failed()], [true, ['licence']]);
+  assert.deepEqual([(await look()).asked, await failed(4096)], [true, ['licence', 'enabled']]);
 
   const [last, ...others] = waiting(d);
   assert.ok(last !== undefined && others.length === 0);
   await sign(d, last);
-  const { asked, ready, ok } = await look();
+  const { asked, ready, ok } = await look(4096);
   assert.deepEqual([asked, ready, ok], [false, 4096, true]);
+  // It is good for this space with this size, and for nothing else.
+  for (const other of [[8192], [undefined], [4096, 'personal']] as const) {
+    const [memoryMb, space = 'work'] = other;
+    assert.deepEqual(await failed(memoryMb, space), ['enabled'], other.join());
+    const choice = { space, ...(memoryMb === undefined ? {} : { memoryMb }) };
+    await assert.rejects(d.mac.call('daemon.mac_make', choice), refused('needs_approval'));
+  }
+  assert.ok((await d.mac.call('daemon.mac_make', { space: 'work', memoryMb: 4096 })).attempt > 0);
+  await d.mac.call('daemon.mac_stop', { force: true });
   assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 }), {
     state: 'nothing',
   });
@@ -274,6 +295,19 @@ test('page.one_signature: what is chosen at the Mac is one card, and nothing of 
     state: 'declined',
   });
   assert.equal((await look()).ready, 4096);
+});
+
+test('page.closed: this version makes no guest, whatever was signed before', async (t) => {
+  const { d, vm } = await lab(t);
+  await allowed(d);
+  vm.about = EMPTY;
+  const { ok, checks } = await d.mac.call('daemon.mac_look', { space: 'work', op: 'create' });
+  assert.deepEqual([ok, checks.filter((c) => !c.ok).map((c) => c.name)], [false, ['version']]);
+  await assert.rejects(d.mac.call('daemon.mac_make', { space: 'work' }), refused('unsupported'));
+  assert.equal(d.host.port('ownMac').state, 'not_configured');
+  // Nothing was taken for it.
+  (await d.host.port('bigPieces').take('reader', { memoryBytes: 1 }))();
+  assert.deepEqual(vm.orders, []);
 });
 
 test('daemon.mac: the owner switches it off on the phone, and it goes', async (t) => {
@@ -448,7 +482,7 @@ test('home.unknown: Health says it in one line, and after a day no guest starts'
 });
 
 test('daemon.mac: while there is no way to the web, no guest starts and none is made', async (t) => {
-  const { d, vm, proxy } = await lab(t);
+  const { d, vm, proxy } = await lab(t, MAKES);
   proxy.isUp = false;
   await allowed(d);
   await assert.rejects(d.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
@@ -548,7 +582,7 @@ test('daemon.mac: without the module, and with a Xinu Host that runs no guest, e
 });
 
 test('own_mac.volume: while its volume is closed nothing is started or made, and everything else works', async (t) => {
-  const { d, vm } = await lab(t);
+  const { d, vm } = await lab(t, MAKES);
   await allowed(d);
   for (const place of ['closed', 'not_made'] as const) {
     vm.about = { ...EMPTY, place };

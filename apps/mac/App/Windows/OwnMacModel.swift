@@ -9,11 +9,18 @@ import XinuProtocol
 /// phone's, and making, setting back and deleting happen here, after the owner has shown who they are.
 @MainActor @Observable
 final class OwnMacModel {
+  /// What the owner signs, and what the checks are about.
+  struct Choice: Equatable {
+    var space: String
+    /// Kept ready with this much. Nil: it starts when it is needed.
+    var memoryMb: Int?
+  }
+
   struct Parts {
-    var look: @MainActor (_ space: String, _ isThere: Bool) async throws -> MacSeen
+    var look: @MainActor (_ choice: Choice, _ isThere: Bool) async throws -> MacSeen
     var ask: @MainActor (_ space: String, _ memoryMb: Int?) async throws -> MacAsked.State
-    /// Keeps a place free on this Mac while one is made, and gives its number.
-    var reserve: @MainActor (_ space: String) async throws -> Int
+    /// Keeps a place free on this Mac while one is made, and gives its number. The daemon does it only for what is signed.
+    var reserve: @MainActor (_ choice: Choice) async throws -> Int
     var start: @MainActor (_ space: String) async throws -> Void
     var shutDown: @MainActor () async throws -> Void
     /// The daemon looks anew.
@@ -33,6 +40,8 @@ final class OwnMacModel {
   nonisolated static let making = (memoryMb: 4096, cpus: 2)
 
   private(set) var seen: MacSeen?
+  /// The choice that `seen` speaks of.
+  private var seenFor: Choice?
   /// Whose Mac stands here. Nil: there is none.
   private(set) var there: String?
   private(set) var progress: MakingView?
@@ -52,21 +61,37 @@ final class OwnMacModel {
 
   init(_ parts: Parts) { self.parts = parts }
 
+  var choice: Choice { Choice(space: there ?? space, memoryMb: memoryMb) }
+  /// False from a change on the page until the daemon has looked at what is chosen now.
+  var isCurrent: Bool { seenFor == choice }
+
   /// What is signed is what is chosen here.
   var isSigned: Bool {
-    guard let seen else { return false }
-    return !seen.asked && seen.ready == memoryMb && isFine("licence")
+    guard isCurrent, let seen else { return false }
+    return !seen.asked && seen.ready == memoryMb && isFine(.licence) && isFine(.enabled)
   }
-  var mayMake: Bool { there == nil && seen?.ok == true && !isBusy && progress == nil }
-  func isFine(_ check: String) -> Bool {
-    seen?.checks.first { $0.name.rawValue == check }?.ok == true
+  var mayMake: Bool {
+    there == nil && isCurrent && seen?.ok == true && !isBusy && progress == nil
+  }
+  /// This version makes none, whatever was signed.
+  var isClosed: Bool {
+    there == nil && seen?.checks.contains { $0.name == .version && !$0.ok } == true
+  }
+  private func isFine(_ check: MacCheckRow.Name) -> Bool {
+    seen?.checks.first { $0.name == check }?.ok == true
   }
 
   /// While the page is open.
   func follow() async {
-    await parts.image()
+    var hasAsked = false
     while !Task.isCancelled {
       await look()
+      // It starts a program that asks Apple, so only where one can be made.
+      if !hasAsked, there == nil, seen != nil, !isClosed {
+        hasAsked = true
+        await parts.image()
+        continue
+      }
       try? await Task.sleep(for: .seconds(progress == nil ? 3 : 1))
     }
   }
@@ -80,14 +105,19 @@ final class OwnMacModel {
     }
     progress = nil
     let there = await parts.space()
+    let wanted = Choice(space: there ?? space, memoryMb: memoryMb)
     do {
-      let seen = try await parts.look(there ?? space, there != nil)
-      if self.there != there { self.there = there }
-      if self.seen != seen { self.seen = seen }
+      var seen = try await parts.look(wanted, there != nil)
+      var lookedAt = wanted
       if !hasProposed {
         hasProposed = true
         memoryMb = seen.ready ?? seen.proposes
+        lookedAt.memoryMb = memoryMb
+        if lookedAt != wanted { seen = try await parts.look(lookedAt, there != nil) }
       }
+      if self.there != there { self.there = there }
+      if self.seen != seen { self.seen = seen }
+      if seenFor != lookedAt { seenFor = lookedAt }
       if !isBusy && isAway { trouble = nil }
       isAway = false
     } catch {
@@ -102,7 +132,8 @@ final class OwnMacModel {
   /// Puts the choice on the owner's phone.
   func ask() async {
     await wish {
-      switch try await self.parts.ask(self.there ?? self.space, self.memoryMb) {
+      let wanted = self.choice
+      switch try await self.parts.ask(wanted.space, wanted.memoryMb) {
       case .declined:
         self.trouble =
           "You said no to this on your phone today. Choose something else, or change it in the settings on the phone."
@@ -112,16 +143,18 @@ final class OwnMacModel {
   }
 
   func make() async {
+    // The page may change while the owner shows who they are.
+    let wanted = choice
     await wish {
       guard try await self.parts.confirm(.makeMac) else { return }
-      let attempt = try await self.parts.reserve(self.space)
+      let attempt = try await self.parts.reserve(wanted)
       self.isMaking = true
       self.progress = MakingView(step: .image)
       defer {
         self.isMaking = false
         self.progress = nil
       }
-      let end = try await self.parts.make(self.space, attempt)
+      let end = try await self.parts.make(wanted.space, attempt)
       if case .not(let fault) = end { self.trouble = Self.words(fault) }
       try await self.parts.changed()
     }
@@ -186,18 +219,20 @@ extension OwnMacModel.Parts {
   @MainActor
   init(core: HostCore, service: HelperService, machine: MachineKeeper) {
     self.init(
-      look: { space, isThere in
+      look: { choice, isThere in
         try await core.daemon().call(
-          .daemonMacLook, MacLookParams(space: space, op: isThere ? .start : .create))
+          .daemonMacLook,
+          MacLookParams(
+            space: choice.space, op: isThere ? .start : .create, memoryMb: choice.memoryMb))
       },
       ask: { space, memoryMb in
         let answer: MacAsked = try await core.daemon().call(
           .daemonMacAsk, MacAskParams(space: space, memoryMb: memoryMb))
         return answer.state
       },
-      reserve: { space in
+      reserve: { choice in
         let kept: VmAttempt = try await core.daemon().call(
-          .daemonMacMake, VmSpaceParams(space: space))
+          .daemonMacMake, MacAskParams(space: choice.space, memoryMb: choice.memoryMb))
         return kept.attempt
       },
       start: { space in

@@ -23,21 +23,24 @@ import XinuProtocol
   var done: [String] = []
   /// Is called while it is made.
   var within: @MainActor () async -> Void = {}
+  var whileLooking: @MainActor () async -> Void = {}
+  var whileConfirming: @MainActor () -> Void = {}
 
   func model() -> OwnMacModel {
     OwnMacModel(
       .init(
-        look: { [self] space, isThere in
+        look: { [self] choice, isThere in
           if isAway { throw HelperFailure(.toolFailed, "Xinu Bot is not running") }
-          done.append("look \(space) \(isThere)")
+          done.append("look \(choice.space) \(isThere)")
+          await whileLooking()
           return seen
         },
         ask: { [self] space, memoryMb in
           done.append("ask \(space) \(memoryMb.map(String.init) ?? "-")")
           return answer
         },
-        reserve: { [self] space in
-          done.append("reserve \(space)")
+        reserve: { [self] choice in
+          done.append("reserve \(choice.space) \(choice.memoryMb.map(String.init) ?? "-")")
           return 9
         },
         start: { [self] in done.append("start \($0)") },
@@ -45,6 +48,7 @@ import XinuProtocol
         changed: { [self] in done.append("changed") },
         confirm: { [self] question in
           done.append("confirm \(question)")
+          whileConfirming()
           return isConfirmed
         },
         space: { [self] in space }, image: { [self] in done.append("image") },
@@ -75,12 +79,26 @@ import XinuProtocol
     #expect(model.memoryMb == nil, "what the owner chose stays")
     await model.ask()
     #expect(around.acts == ["ask work -"] && model.trouble == nil)
-    around.seen.checks = [.init(name: .licence, ok: true)]
+    around.seen.checks = [.init(name: .licence, ok: true), .init(name: .enabled, ok: false)]
+    await model.look()
+    #expect(!model.isSigned, "Apple's sentence alone switches nothing on")
+    around.seen.checks = [.init(name: .licence, ok: true), .init(name: .enabled, ok: true)]
     around.seen.ok = true
     await model.look()
     #expect(model.isSigned && model.mayMake)
     model.memoryMb = 8192
-    #expect(!model.isSigned, "another size is another signature")
+    #expect(!model.isSigned && !model.mayMake, "another size is another signature")
+    model.memoryMb = nil
+    #expect(model.isSigned && model.mayMake)
+    model.space = "personal"
+    #expect(!model.isSigned && !model.mayMake, "nobody has looked at that space yet")
+    // The page changes while the daemon still looks at the choice before.
+    around.whileLooking = { model.memoryMb = 4096 }
+    await model.look()
+    #expect(!model.mayMake)
+    around.whileLooking = {}
+    await model.look()
+    #expect(model.mayMake)
     around.answer = .declined
     await model.ask()
     #expect(model.trouble?.contains("no") == true)
@@ -96,6 +114,8 @@ import XinuProtocol
     #expect(around.acts == ["confirm makeMac"])
     around.done = []
     around.isConfirmed = true
+    // What was on the page when it was pressed is made.
+    around.whileConfirming = { model.space = "work" }
     around.within = { [around] in
       #expect(model.progress?.step == .image && !model.mayMake)
       around.progress = MakingView(step: .install, percent: 5)
@@ -109,7 +129,7 @@ import XinuProtocol
     }
     await model.make()
     #expect(
-      around.acts == ["confirm makeMac", "reserve personal", "make personal 9", "changed"])
+      around.acts == ["confirm makeMac", "reserve personal 4096", "make personal 9", "changed"])
     #expect(model.progress == nil && model.there == "personal" && model.trouble == nil)
     #expect(around.done.last == "look personal true")
   }
@@ -139,6 +159,31 @@ import XinuProtocol
     #expect(
       around.acts == ["confirm resetMac", "reset", "changed", "confirm deleteMac", "changed"])
     #expect(model.there == nil)
+  }
+
+  @Test("a version that makes none says so, and starts no program that asks Apple")
+  func closed() async {
+    around.seen.ok = false
+    around.seen.checks = [
+      .init(name: .version, ok: false), .init(name: .licence, ok: true),
+      .init(name: .enabled, ok: true),
+    ]
+    let model = around.model()
+    // The first round has two looks: at nothing kept ready, and at the size that is proposed.
+    let page = Task { await model.follow() }
+    while around.done.count(where: { $0.hasPrefix("look") }) < 2, !Task.isCancelled {
+      await Task.yield()
+    }
+    page.cancel()
+    await page.value
+    #expect(model.isClosed && !model.mayMake && around.acts.isEmpty)
+    // One that can is asked about at once.
+    around.seen.checks[0].ok = true
+    let open = Task { await model.follow() }
+    while around.acts.isEmpty, !Task.isCancelled { await Task.yield() }
+    open.cancel()
+    await open.value
+    #expect(!model.isClosed && around.acts == ["image"])
   }
 
   @Test("without the daemon it says so, and forgets it when the daemon is back")

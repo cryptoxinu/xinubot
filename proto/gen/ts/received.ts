@@ -5797,11 +5797,12 @@ export interface VmStatus {
 export interface MacLookParams {
   space: string;
   op: "create" | "start" | "unknown";
+  memoryMb?: number;
 }
 
 /** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
 export interface MacCheckRow {
-  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares" | "unknown";
+  name: "version" | "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares" | "unknown";
   ok: boolean;
   have?: string;
   need?: string;
