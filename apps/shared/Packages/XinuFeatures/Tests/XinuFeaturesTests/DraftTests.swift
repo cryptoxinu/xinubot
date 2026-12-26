@@ -233,6 +233,7 @@ import XinuProtocol
     let gone = "Xinu Bot was set back to older data, and this may have gone since those were saved."
     #expect(said(Samples.draft(state: .expired, flags: [], mayHaveGone: gone)) == [gone])
     #expect(said(Samples.draft()).isEmpty)
-    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(DraftFlag.unknown("from_outside")))
+    let unknown = DraftNotes.words(DraftFlag.unknown("from_outside"))
+    #expect(DraftNotes.words(DraftFlag.fromOutside) != unknown)
   }
 }

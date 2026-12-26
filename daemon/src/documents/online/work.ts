@@ -1,3 +1,4 @@
+import type { Step } from '../../connections/files/steps.ts';
 import { type CellChange, type LocalChange, arrangedOf, rowsOf, setsOf } from '../edits.ts';
 import { DocFault, wrong } from '../limits.ts';
 import type { Book } from '../xlsx/workbook.ts';
@@ -6,6 +7,9 @@ import { planArrange } from './arrange.ts';
 import { planCells } from './cells.ts';
 import { inBook, isExcel, onlineBook } from './excel.ts';
 import { lookAt, planBack } from './look.ts';
+import { strayed } from './expected.ts';
+import { rowsFor, sheetsOf } from './rows.ts';
+import { pagesOf } from './spots.ts';
 import type { Looked, OnlinePlan, Watched } from './steps.ts';
 import { planStructure } from './structure.ts';
 
@@ -15,14 +19,25 @@ import { planStructure } from './structure.ts';
  */
 export type OnlineAsk =
   | { do: 'plan'; changes: CellChange[] }
-  | { do: 'look'; watched: Watched[] }
+  /** `steps`: what has just gone out. With it whoever looks compares all of the sheet with what it was before. */
+  | { do: 'look'; watched: Watched[]; steps?: Step[] }
   | { do: 'back'; watched: Watched[] };
 /** `beside`: why a workbook is not changed where it is, though a changed copy of it can be made. */
-export type OnlineAnswer = { plan: OnlinePlan } | { looked: Looked[] } | { beside: string };
+export type OnlineAnswer =
+  | { plan: OnlinePlan }
+  /** `strayed`: what it has hit beside its own places. */
+  | { looked: Looked[]; strayed?: string[] }
+  | { beside: string };
 
 /** `base`: the sheet as the bot has read it, which is `now` when nobody has changed it since. */
 export async function onlineWork(ask: OnlineAsk, file: Book, read: Book): Promise<OnlineAnswer> {
-  if (file.online !== undefined) return worked(ask, file, read);
+  if (file.online !== undefined) {
+    const got = await worked(ask, file, read);
+    if (!('plan' in got)) return got;
+    const pages = await pagesOf(file);
+    const { steps } = got.plan;
+    return { plan: { ...got.plan, book: { sheets: sheetsOf(pages, steps), rows: rowsFor(pages, steps) } } };
+  }
   const isStructure = ask.do === 'plan' && ask.changes.some((c) => c.op === 'structure');
   try {
     const now = await onlineBook(file);
@@ -41,7 +56,10 @@ async function worked(ask: OnlineAsk, now: Book, base: Book): Promise<OnlineAnsw
     case 'plan':
       return { plan: await planOf(ask.changes, now, base) };
     case 'look':
-      return { looked: await lookAt(now, ask.watched) };
+      return {
+        looked: await lookAt(now, ask.watched),
+        ...(ask.steps === undefined || base === now ? {} : { strayed: await strayed(base, now, ask.steps) }),
+      };
     case 'back':
       return { plan: await planBack(now, ask.watched) };
   }
