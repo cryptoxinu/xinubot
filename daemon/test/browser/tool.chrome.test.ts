@@ -447,7 +447,9 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.notEqual(second.path, path);
     for (const its of [path, second.path])
       assert.match(words(await x.call(w, 'files', { op: 'read', path: its })), /tent;120/);
-    refusedWith(await get('Tool'), 'unsupported', /kind/);
+    const program = await get('Tool');
+    refusedWith(program, 'unsupported', /kind/);
+    assert.equal(program.unsupported?.kind, 'not_allowed');
     refusedWith(await get('Brochure'), 'unsupported', /kind/);
     // A press that is no download, on a link that is one.
     const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'Price list') });

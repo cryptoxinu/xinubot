@@ -21,29 +21,45 @@ const TOOL = 'connections';
 /** So many names are read out when several fit. */
 const MOST_NAMES = 5;
 
-const HELD: Partial<Record<ConnectionReason, string>> = {
-  restore_not_proven: 'Finish the backup step first. Then connect your accounts.',
-  drill_overdue:
-    'Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test.',
-  host_permission: 'Click Grant once in Xinu Host, at the Mac.',
+const HELD: Partial<Record<ConnectionReason, Unsupported>> = {
+  restore_not_proven: {
+    kind: 'needs_you',
+    what: 'Accounts wait until your backup is proven.',
+    nearest: 'Finish the backup step first. Then connect your accounts.',
+  },
+  drill_overdue: {
+    kind: 'needs_you',
+    what: 'More accounts wait until your backup is tested.',
+    nearest: 'Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test.',
+  },
+  host_permission: {
+    kind: 'needs_you',
+    what: 'Xinu Host has no permission for this on the Mac.',
+    nearest: 'Click Grant once in Xinu Host, at the Mac.',
+  },
 };
 const NOT_YET = {
   by_address: {
     kind: 'not_allowed',
-    what: 'A bot offers a service by its name only. To add a server by its address, open Connections and choose "Add by address".',
+    what: 'A bot offers a service by its name only.',
+    nearest: 'To add a server by its address, open Connections and choose "Add by address".',
   },
   not_by_owner: {
     kind: 'not_allowed',
-    what: 'Only a message of yours can ask for a connection. An automation, a run without you or a task of another bot cannot. You find every service in Connections.',
+    what: 'Only a message of yours can ask for a connection. An automation, a run without you or a task of another bot cannot.',
+    nearest: 'You find every service in Connections.',
   },
   on_a_screen: {
     kind: 'needs_you',
-    what: 'Open Connections in Xinu Bot on your phone or your Mac and connect it there. Words on a command line are not enough for it.',
+    what: 'Words on a command line are not enough to connect a service.',
+    nearest: 'Open Connections in Xinu Bot on your phone or your Mac and connect it there.',
   },
-  held_back: { kind: 'needs_you', what: 'Open Connections. It says what has to be done first.' },
-  ...Object.fromEntries(
-    Object.entries(HELD).map(([reason, what]) => [reason, { kind: 'needs_you' as const, what }]),
-  ),
+  held_back: {
+    kind: 'needs_you',
+    what: 'Something has to be done before this service can be connected.',
+    nearest: 'Open Connections. It says what has to be done first.',
+  },
+  ...HELD,
 } satisfies Record<string, Unsupported>;
 
 const SERVICE = { type: 'string', minLength: 1, maxLength: 200 };

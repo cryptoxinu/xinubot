@@ -19,6 +19,7 @@ enum HouseWords {
   static func state(_ part: HousePart) -> String {
     var words = facts(part)
     if part.leaveAlone { words = [words.first, "leave alone"].compactMap(\.self) }
+    if part.untried == true { words = [words.first, "try it"].compactMap(\.self) }
     return words.isEmpty ? "Not known yet" : words.joined(separator: " · ")
   }
 

@@ -20,12 +20,14 @@ import {
   fillRows,
   listOf,
   mapped,
+  dropRows,
   pastedIn,
   separatorOf,
 } from '../../trackers/fill.ts';
-import type { Keepers } from '../../trackers/keeper.ts';
+import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
+import { sumsOf } from '../../trackers/sums.ts';
 import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf } from '../../trackers/schema.ts';
@@ -38,10 +40,13 @@ import {
   type Values,
   textOf,
 } from '../../trackers/types.ts';
+import type { SheetLinks } from '../../sheet-links/follow.ts';
+import { switchedOff } from '../../routes.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
-import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+import type { LabelStore, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { follow, unfollow } from './link.ts';
 
 /** The notice after a `fill`, whose Undo takes back all of it. */
 export const FILLED = 'tracker_filled';
@@ -49,6 +54,9 @@ const PASTED = 'pasted';
 /** For the turn of the file, and for reading and writing it. */
 const FILL_MS = 150_000;
 const MOST_REASON = 300;
+/** Rows that a bot chooses for one sum. */
+const MOST_IDS = 500;
+const ANSWER_MS = 24 * 60 * 60_000;
 
 export interface TrackerToolParts extends DefineParts {
   store: () => Store;
@@ -57,6 +65,8 @@ export interface TrackerToolParts extends DefineParts {
   labels: () => Pick<LabelStore, 'read'>;
   workbooks: () => Promise<Workbooks>;
   keepers: Pick<Keepers, 'ifThere'>;
+  /** Which trackers follow a sheet. Null while that part is off. */
+  links: () => SheetLinks | null;
   /** Null: nothing here reads pictures. */
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   clock: Clock;
@@ -80,6 +90,7 @@ const WHERE = list(
   20,
 );
 const SORT = list(object({ field: TEXT, dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field']), 5);
+const LINKS = { effect: 'internal_write', labels: 'per_result' } as const;
 const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
 
 const inWords = (f: FieldDef): string =>
@@ -103,6 +114,24 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return about === undefined ? {} : { about };
   };
 
+  const followsOf = (r: Reader, space: string, slug: string): JsonObject => {
+    const link = o.links()?.of(r, space, slug) ?? null;
+    return link === null ? {} : { follows: { ...link } };
+  };
+
+  function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): ToolResult {
+    const slug = textOf(a['collection']);
+    const links = o.links();
+    if (links === null) throw switchedOff('sheet-links');
+    const { labels } = o.labels().read(ctx.threadId);
+    return ctx.commit((t) =>
+      answer(
+        t.savepoint(() => (op === 'link' ? follow : unfollow)(t, links, slug, ctx)),
+        unionLabels(ofSpace(ctx, slug), labels),
+      ),
+    );
+  }
+
   function listAll(ctx: ToolContext): ToolResult {
     return read((r) => {
       const there = collectionsIn(r, ctx.space).filter((c) => maySee(r, c, ctx.bot));
@@ -118,6 +147,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ...{ collection: c.slug, rows, fields: c.schema.fields.map(inWords), key: c.schema.key },
             ...{ views: c.schema.views.map((v) => v.name), writes: c.schema.writers.includes(ctx.bot) },
             ...aboutOf(c.slug),
+            ...followsOf(r, ctx.space, c.slug),
           })),
           // One of these begins with its first row.
           ready: templates.map((x) => ({
@@ -144,23 +174,36 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ...{ where: conditionsOf(a['where'], fields), sort: sortOf(a['sort'], fields) },
         ...{ limit: Number(a['limit'] ?? 25), includeDraft: a['includeDraft'] === true },
         ...(typeof a['after'] === 'string' ? { after: a['after'] } : {}),
+        ...(Array.isArray(a['ids']) ? { ids: a['ids'] as string[] } : {}),
       });
+      const keeper = o.keepers.ifThere(slug);
+      // A sum tells something of every row in it, and not only of those on this page.
+      const every = keeper === null || keeper.adds(slug).length === 0 ? null : got.every();
       const shows = (data: Values): Values =>
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
       return answer(
         {
           records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
-            const age = o.keepers.ifThere(slug)?.age(r, data) ?? null;
+            const [age, doubt] = [keeper?.age(r, data) ?? null, keeper?.doubt(data) ?? null];
             return {
               ...{ id, collection, data: shows(data), rev, origin, updatedAt },
               ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
               ...(age === null ? {} : { old: age }),
+              ...(doubt === null ? {} : { twice: doubt }),
             };
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
+          ...(keeper === null || every === null
+            ? {}
+            : sumsOf(
+                r,
+                keeper,
+                slug,
+                every.map((x) => x.data),
+              )),
         },
-        got.labels,
+        every === null ? got.labels : labelsOfRows(r, c, every),
       );
     });
   }
@@ -234,6 +277,32 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
+  /** What the owner has chosen in this run on the card with these words. What a device in question says is no answer. */
+  const answeredIn = (t: Tx, runId: string, prompt: string): string | null => {
+    const card = t
+      .prepare(
+        `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
+         WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
+           AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.id DESC LIMIT 1`,
+      )
+      .get([runId, t.clean(prompt)]);
+    return typeof card?.['answer'] === 'string' ? card['answer'] : null;
+  };
+  /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
+  function orAsk(ctx: ToolContext, labels: Labels, work: () => ToolResult): ToolResult {
+    try {
+      return work();
+    } catch (e) {
+      if (!(e instanceof AskFirst)) throw e;
+      const body = { prompt: e.prompt, options: [...e.options], allowFreeText: false };
+      const cardId = ctx.cards.create('question', body, labels);
+      return {
+        ...answer({ status: 'waiting', cardId }, labels),
+        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      };
+    }
+  }
+
   async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const slug = textOf(a['collection']);
     const source = textOf(a['source']);
@@ -281,18 +350,36 @@ export function trackerTool(o: TrackerToolParts): Tool {
       ...known.labels,
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
     });
-    return ctx.commit((t) =>
+    const shut = unionLabels(labels, ofSpace(ctx, slug));
+    // The trackers of one part get their new fields together, as one file can fill several of them.
+    const part = keeper === null ? undefined : o.files.template(slug)?.keptBy;
+    const kin = part === undefined ? [] : o.files.templates.filter((x) => x.keptBy === part);
+    const lacking = new Map(
+      await Promise.all(kin.map(async (x) => [x.slug, await o.files.lacking(ctx.space, x.slug)] as const)),
+    );
+    const complete = (t: Tx): void => {
+      for (const [name, fields] of lacking) {
+        const there = findCollection(t, ctx.space, name);
+        if (there?.schema.writers.includes(ctx.bot) === true) o.files.complete(t, there, fields);
+      }
+    };
+    const work = (t: Tx): ToolResult =>
       t.savepoint(() => {
         const records = o.records();
         const changeId = records.newChange();
-        const c = requireSight(
+        const old = requireSight(
           t,
           records.collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
           ...([slug, ctx.bot] as const),
         );
-        requireRight(t, c, ctx.bot);
+        requireRight(t, old, ctx.bot);
+        complete(t);
+        const c = findCollection(t, ctx.space, slug) ?? old;
         const words = asked.map((m) => m.words).join('\n');
-        const kept = keeper?.list(t, { collection: c, table: got.table, columns, every, words });
+        const kept = keeper?.list(t, {
+          ...{ collection: c, table: got.table, columns, every, words },
+          answered: (prompt) => answeredIn(t, ctx.runId, prompt),
+        });
         const { list, unmapped } =
           kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
         const from = {
@@ -303,7 +390,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const proposal = askOwner(t, o.proposals(), c, done.asks, { runId: ctx.runId });
         const proposals = proposal === null ? [] : [proposal];
         let isDone = done.written + done.changed > 0;
-        for (const { collection, list: more } of kept?.also ?? []) {
+        for (const { collection, list: more, gone = [] } of kept?.also ?? []) {
           const other = requireSight(
             t,
             records.collectionFor(t, { space: ctx.space, slug: collection, changeId, runId: ctx.runId }),
@@ -311,13 +398,24 @@ export function trackerTool(o: TrackerToolParts): Tool {
           );
           requireRight(t, other, ctx.bot);
           const and = fillRows(t, records, other, { ...from, list: more });
-          isDone ||= and.written + and.changed > 0;
+          const dropped = dropRows(t, records, other, { ...from, gone });
+          isDone ||= and.written + and.changed + dropped > 0;
           proposals.push(
             ...[askOwner(t, o.proposals(), other, and.asks, { runId: ctx.runId })].flatMap((p) => p ?? []),
           );
         }
         const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
-        const notice = isDone ? tell(t, c, { text, changeId, ctx }) : null;
+        // A list out of the owner's own file can be kept in step with it. What the bot named itself is no part of a sheet.
+        const place =
+          kept === undefined && known.labels.ownFiles === true && 'place' in got ? got.place : null;
+        const links = place == null || c.schema.writers.length === 0 ? null : o.links();
+        const canFollow = links !== null && links.of(t, c.space, c.slug) === null;
+        const notice = isDone ? tell(t, c, { text, changeId, ctx, canFollow }) : null;
+        if (canFollow && place != null)
+          links.remember(t, {
+            ...{ space: c.space, collection: c.slug, place, asked: table, found: got.table.id, tag },
+            ...{ columns: columnsOf(c, got.table, columns), change: isDone ? (notice ?? changeId) : null },
+          });
         const { written, changed, unchanged, leftOut, emptied } = done;
         return answer(
           {
@@ -329,8 +427,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           unionLabels(labels, labelsOfRows(t, c, [])),
         );
-      }),
-    );
+      });
+    return orAsk(ctx, shut, () => ctx.commit(work));
   }
   async function readPasted(
     text: Buffer,
@@ -345,10 +443,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
   function tell(
     t: Tx,
     c: Collection,
-    w: { text: string; changeId: string; ctx: ToolContext },
+    w: { text: string; changeId: string; ctx: ToolContext; canFollow: boolean },
   ): string | null {
     const card = putNotice(t, {
-      ...{ code: FILLED, text: w.text, actions: ['undo', 'ack'] },
+      ...{ code: FILLED, text: w.text },
+      actions: w.canFollow ? ['undo', 'follow', 'ack'] : ['undo', 'ack'],
       labels: { ...NONE, spaces: [c.space], private: c.schema.private },
       ...{ threadId: w.ctx.threadId, runId: w.ctx.runId },
     });
@@ -368,6 +467,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
           {
             ...{ collection: COLLECTION, where: WHERE, sort: SORT, fields: list(TEXT, 40) },
             includeDraft: { type: 'boolean', description: 'also what the owner has not approved' },
+            ids: {
+              ...(list(TEXT, MOST_IDS) as JsonObject),
+              description: 'only these rows: code adds up the ones that you choose',
+            },
             ...{ limit: { type: 'integer', minimum: 1, maximum: 100 }, after: TEXT },
           },
           ['collection'],
@@ -440,11 +543,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ),
         ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: FILL_MS },
       },
+      // After a fill from a sheet of the owner: the tracker stays as that sheet is, until they end it.
+      link: { schema: object({ collection: COLLECTION }, ['collection']), ...LINKS },
+      unlink: { schema: object({ collection: COLLECTION }, ['collection']), ...LINKS },
     },
     notYet: {
       private_chat: {
         kind: 'not_allowed',
-        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it.',
+        nearest: 'Say it in another chat to have it kept.',
       },
     },
     async run(op, given, ctx) {
@@ -462,9 +569,28 @@ export function trackerTool(o: TrackerToolParts): Tool {
           return defineOne(a, ctx);
         case 'fill':
           return fill(a, ctx);
+        case 'link':
+        case 'unlink':
+          return linkOrNot(op, a, ctx);
         default:
           throw new XinuError('unsupported', 'the tracker has no such operation');
       }
+    },
+    async resume(op, given, ctx, { by }: WaitEnd) {
+      if (op !== 'fill') throw new XinuError('unsupported', 'nothing else here waits for an answer');
+      const slug = textOf((given as JsonObject)['collection']);
+      if (by === 'answer') return fill(given as JsonObject, ctx);
+      o.store().tx((t) => {
+        const open = t
+          .prepare(
+            `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY id DESC LIMIT 1`,
+          )
+          .get([ctx.runId]);
+        if (open !== undefined)
+          t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+      });
+      const note = 'The owner did not say how the days of this file are read, so nothing was written.';
+      return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },
     facts(op, given, ctx) {
       const a = given as JsonObject;
@@ -495,6 +621,7 @@ const SUMMARY: Readonly<Record<string, string>> = {
   ...{ list: 'Looking which trackers there are', query: 'Looking at a tracker' },
   ...{ upsert: 'Writing into a tracker', remove: 'Taking a row out of a tracker' },
   ...{ define: 'Setting up a tracker', fill: 'Filling a tracker from a list' },
+  ...{ link: 'Keeping a tracker in step with a sheet', unlink: 'Ending that a tracker follows a sheet' },
 };
 
 const named = (slug: string): string => slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
@@ -506,6 +633,17 @@ const plainList = (
 ): { list: List; unmapped: string[] } => {
   const { fields, unmapped } = mapped(c, table.columns, columns);
   return { list: listOf(c, table, fields), unmapped };
+};
+/** Which column of a file went into which field. */
+const columnsOf = (
+  c: Collection,
+  table: WholeTable,
+  given: Readonly<Record<string, string>>,
+): Record<string, string> => {
+  const { fields } = mapped(c, table.columns, given);
+  return Object.fromEntries(
+    table.columns.flatMap((x, i) => (fields[i] == null ? [] : [[x, fields[i].name]])),
+  );
 };
 /** The one line of rule 43. `from`: the file, or what the part that keeps this tracker says of it. */
 function wordsOf(c: Collection, d: Filled, from: string, isKept: boolean): string {

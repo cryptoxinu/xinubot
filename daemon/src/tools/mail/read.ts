@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
+import type { MailChanges } from '../../connectors/mail/change/index.ts';
 import {
   type MailConnector,
   type MailMessage,
@@ -10,6 +11,7 @@ import {
   mailRow,
 } from '../../connectors/mail/index.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
+import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import {
@@ -32,6 +34,8 @@ const MOST_NAMED = 40;
 export interface MailToolParts {
   store: () => Store;
   mail: MailConnector;
+  changes: MailChanges;
+  mask: MaskSecrets;
   /** L16: a question that an account did not answer is asked nowhere else. */
   refused: () => { refuse(runId: string, account: string, query: string, reason?: string): void };
   /** Throws `disk_low` when no file may be kept now. */
@@ -51,7 +55,7 @@ export interface ThreadArgs {
   limit?: number;
 }
 
-const refSource = (ref: MailRef): string => sourceRef(ref.account, ref.threadId);
+export const refSource = (ref: MailRef): string => sourceRef(ref.account, ref.threadId);
 const bounded = (what: string, text: string): string => boundedOf(what, 'a mail', text);
 
 export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext): Promise<ToolResult> {

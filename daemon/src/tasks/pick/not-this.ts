@@ -28,19 +28,24 @@ export function lastTaskRun(
     .prepare(
       `SELECT t.run_id FROM task_runs t JOIN runs x ON x.id = t.run_id
        WHERE x.thread_id = ?1 AND t.bot = ?2 AND (x.id = ?3 OR x.id = (
-         SELECT y.id FROM runs y WHERE y.thread_id = ?1 AND y.id <> ?3 ORDER BY y.created_at DESC, y.id DESC LIMIT 1))
+         SELECT y.id FROM runs y WHERE y.thread_id = ?1 AND y.id <> ?3 ORDER BY y.rowid DESC LIMIT 1))
        ORDER BY t.rowid DESC LIMIT 1`,
     )
     .get([threadId, bot, now]);
   if (x === undefined) return null;
   const runId = String(x['run_id']);
   const run = taskRunsOf(r, runId).at(-1);
+  const words = wordsThatBegan(r, runId);
+  return run === undefined || words === null ? null : { runId, task: run.task, words };
+}
+/** What the owner said first in a run, as `notFor` keeps it; null for a run in which they said nothing. */
+export function wordsThatBegan(r: Reader, runId: string): string | null {
   const first = r
     .prepare("SELECT id, blocks FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n LIMIT 1")
     .get([runId]);
-  if (run === undefined || first === undefined) return null;
+  if (first === undefined) return null;
   const { words } = saidIn(String(first['id']), JSON.parse(String(first['blocks'])) as MessageBlock[]);
-  return { runId, task: run.task, words: words.replace(/\s+/g, ' ').trim().slice(0, LIMITS.text) };
+  return words.replace(/\s+/g, ' ').trim().slice(0, LIMITS.text);
 }
 
 /** Keeps the words with the task as a case that it is not for; the oldest of twenty goes. */

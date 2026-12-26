@@ -24,9 +24,12 @@ const EVENTS =
   'Make, change and delete events in your calendars. Inviting or telling others goes by what you chose for sending';
 const PEOPLE =
   'Look up people in your address books, and ask you who somebody is or whether two are one person';
+const FIND =
+  'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
+const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
-  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
+  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
@@ -56,6 +59,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
+  'tools.wishes': 'Look up what you asked for that it cannot do yet',
   'skills.load': TOOLS,
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
@@ -92,6 +96,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'mail.search': MAIL,
+  'find.search': FIND,
+  'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
   'calendar.list': CALENDAR,
@@ -103,6 +109,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'contacts.get': PEOPLE,
   'contacts.suggest': PEOPLE,
   'contacts.same': PEOPLE,
+  'mail.label': MAIL_ORDER,
+  'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
@@ -130,6 +138,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.link': TRACKERS,
+  'trackers.unlink': TRACKERS,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,

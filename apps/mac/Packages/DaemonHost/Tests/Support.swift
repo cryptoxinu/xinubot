@@ -24,6 +24,33 @@ final class Scratch: Sendable {
   }
 }
 
+/// Another process that writes to a data folder, as a daemon does that outlived its Xinu Host.
+final class OtherWriter {
+  private let process = Process()
+  private let input = Pipe()
+  init(in data: URL) async throws {
+    let run = data.appending(path: "run")
+    try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
+    let sign = data.appending(path: "it-has-the-lock").path
+    try? FileManager.default.removeItem(atPath: sign)
+    process.executableURL = URL(filePath: "/usr/bin/sqlite3")
+    process.arguments = ["-batch", "-bail", run.appending(path: "writer.lock").path]
+    process.standardInput = input
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    let orders = "BEGIN EXCLUSIVE;\nSELECT writefile('\(sign)', 'x');\n"
+    try input.fileHandleForWriting.write(contentsOf: Data(orders.utf8))
+    while !FileManager.default.fileExists(atPath: sign) {
+      guard process.isRunning else { throw CocoaError(.executableRuntimeMismatch) }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+  }
+  func end() {
+    process.terminate()
+    process.waitUntilExit()
+  }
+}
+
 final class Lines: Sendable {
   private let data = Mutex(Data())
   func add(_ more: Data) { data.withLock { $0 += more } }

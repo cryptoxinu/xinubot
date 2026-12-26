@@ -11,7 +11,7 @@ import {
   setsOf,
   valuesOf,
 } from './edits.ts';
-import { DocFault, LIMITS, broken, failed, notMade } from './limits.ts';
+import { DocFault, LIMITS, broken, failed, notMade, wrong } from './limits.ts';
 import { makeBook, makeCsv } from './make/book.ts';
 import { checkMade } from './make/check.ts';
 import { makeDeck } from './make/deck.ts';
@@ -92,7 +92,12 @@ export async function carryOut(
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
     return { bytes, given, today };
   };
-  if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
+  if (work.is === 'check')
+    return check(work.change, request.stated ?? { manifest: [] }, read).catch((e: unknown) => {
+      // The old file was read before, so it is ours that is not sound.
+      const isOurs = e instanceof DocFault && e.code === 'invalid_file';
+      throw isOurs ? failed('it could not be read back') : e;
+    });
   const done = await write(work.change, read);
   if ((done.made?.length ?? 0) > LIMITS.madeBytes)
     throw new DocFault('too_large', `the new file would be larger than ${LIMITS.madeBytes / 1024 / 1024} MB`);
@@ -116,12 +121,11 @@ async function write(change: Change, read: Read): Promise<Done> {
   const file = await opened(old, change.op === 'cells' ? change.separator : undefined);
   const kind = 'book' in file ? file.book.kind : file.doc.kind;
   const of = (kinds: string[], says: string): void => {
-    if (!kinds.includes(kind)) throw new DocFault('unsupported', `this is a ${kind} file. ${says}`);
+    if (!kinds.includes(kind)) throw wrong(`this is a ${kind} file. ${says}`);
   };
   switch (change.op) {
     case 'cells': {
-      if (!('book' in file))
-        throw new DocFault('unsupported', `this is a ${kind} file and has no cells. Use the tool doc`);
+      if (!('book' in file)) throw wrong(`this is a ${kind} file and has no cells. Use the tool doc`);
       const { bytes, stated, ...told } = await editBook(old.bytes, file.book, change);
       return { kind, answer: json(told), made: bytes, stated };
     }

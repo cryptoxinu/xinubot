@@ -68,6 +68,17 @@ const valueIn = (h: unknown): string | null => {
   return typeof value === 'string' ? value : null;
 };
 
+/** The person of this space with exactly this address, or null. */
+export function personWith(r: Reader, space: string, handle: string): string | null {
+  const row = r
+    .prepare(
+      `SELECT e.id, h.value AS handle FROM entities e, json_each(e.handles) h
+       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0 ORDER BY e.id`,
+    )
+    .all([space, handleOf(handle)])
+    .find((x) => isIn(x['handle'], handle));
+  return row === undefined ? null : String(row['id']);
+}
 /** Whether this space knows an address from its owner or from what the owner sent, and not only from a mail. */
 export function isKnown(r: Reader, space: string, handle: string): boolean {
   // What counts as a proof is the policy's to say: a mail that a bot sent makes nobody known.

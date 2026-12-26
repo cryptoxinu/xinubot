@@ -240,7 +240,7 @@ export const leftBehind = (
   proposals: d
     .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
     .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
-  peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
+  peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY rowid').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
       ? d.script.seen.map(textOf).join('\n')
@@ -449,7 +449,7 @@ export async function runTask(
     state = await rested('needs_owner');
   }
 
-  const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
+  const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
   // A model that sees may be asked before the bot's own, and has no tools.
@@ -474,7 +474,7 @@ export async function runTask(
     waiting: d
       .rows(
         `SELECT kind, body FROM cards WHERE state = 'open'
-         AND (kind IN ('question', 'approval', 'draft') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+         AND (kind IN ('question', 'approval', 'draft', 'files') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
