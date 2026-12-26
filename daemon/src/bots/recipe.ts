@@ -2,9 +2,9 @@ import type { BotRecipe, Json, JsonObject, RecipeFile, RecipeProfile } from '@xi
 import * as valid from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { isToolName, writeBot } from './bot-file.ts';
-import { withFront } from './front-matter.ts';
+import { bodyOf, withFront } from './front-matter.ts';
 import { TakenNames } from './home-paths.ts';
-import type { HomeFile } from './home-repo.ts';
+import type { HomeFile, HomeView } from './home-repo.ts';
 import type { NewBot } from './new-bot.ts';
 
 export const RECIPE_FORM = '.xinu-recipe.json';
@@ -123,11 +123,13 @@ export function folderOf(
     name?: string;
     /** The first takes the memory. */
     spaces: string[];
+    /** A bot of this Mac wrote it for the owner, who has not seen it yet. Any other recipe came from elsewhere. */
+    isDraft?: true;
     /** Throws for a text that cannot stand at this path. */
     check: (path: string, text: string) => void;
   },
 ): { bot: NewBot; skipped: Skipped[] } {
-  const { slug, spaces, check } = o;
+  const { slug, spaces, check, isDraft = false } = o;
   const [space = ''] = spaces;
   const root = `bots/${slug}`;
   const skipped: Skipped[] = [];
@@ -177,6 +179,14 @@ export function folderOf(
       { path: `${root}/notes/${name}.md`, text: withFront(text, ['space'], space) },
     ]),
   );
+  // What it begins its first talk with stands in the folder, so that the owner reads and signs it with the rest.
+  if (isDraft && recipe.gettingStarted.trim() !== '')
+    entry('gettingStarted', () => [
+      {
+        path: `${root}/notes/${OPENING_NOTE}.md`,
+        text: withFront(`${recipe.gettingStarted.trim()}\n`, ['space'], space),
+      },
+    ]);
   recipe.skills.forEach(({ name, files: all }, i) =>
     entry(`skill ${i + 1}`, () => {
       if (!all.some((f) => f.path === 'SKILL.md'))
@@ -189,8 +199,9 @@ export function folderOf(
   recipe.automations.forEach(({ slug: job, automation, files: more = [] }, i) =>
     entry(`automation ${i + 1}`, () => {
       const folder = `${root}/automations/${job}`;
-      const plain = plainJob(automation, space) as JsonObject;
-      const text = jobText(plainWith(plain, { slug: job, provenance: 'imported' }));
+      // A draft names the accounts and the space of this Mac. Those of a file from elsewhere are somebody else's.
+      const plain = isDraft ? automation : (plainJob(automation, space) as JsonObject);
+      const text = jobText(plainWith(plain, { slug: job, provenance: isDraft ? 'bot' : 'imported' }));
       return [{ path: `${folder}/automation.json`, text }, ...below(folder, more)];
     }),
   );
@@ -198,6 +209,14 @@ export function folderOf(
     skipped.push({ what: `plug-in ${i + 1}`, why: 'an import fetches nothing' });
   return { bot: { slug, files: [...files].map(([path, text]) => ({ path, text })) }, skipped };
 }
+/** The note with which a new bot begins its first talk. */
+const OPENING_NOTE = 'getting-started';
+/** What stands in it, without its first lines, or null for a bot that has none. */
+export function openingOf(view: Pick<HomeView, 'read'> | null, slug: string): string | null {
+  const note = view?.read(`bots/${slug}/notes/${OPENING_NOTE}.md`) ?? null;
+  return note === null ? null : bodyOf(note);
+}
+
 const plainWith = (v: JsonObject, more: JsonObject): JsonObject =>
   Object.fromEntries(Object.entries({ ...v, ...more }).sort(([a], [b]) => (a < b ? -1 : 1)));
 
