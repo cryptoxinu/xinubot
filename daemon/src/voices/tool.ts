@@ -157,15 +157,15 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     },
     notYet: {
       channel: {
-        ...{ kind: 'not_built', lane: 'L20a' },
-        what: 'I cannot write there for you yet: this version has no mail, Slack or texts. I can give you the text here to copy.',
+        ...{ kind: 'not_built', lane: 'L22' },
+        what: 'I cannot write there for you yet: this version drafts mail, and no Slack message or text. I can give you the text here to copy.',
       },
       account: {
         kind: 'needs_you',
         what: 'No account for this is connected in this space. Connect one in Settings, and I write the draft.',
       },
       thread: {
-        ...{ kind: 'not_built', lane: 'L20a' },
+        ...{ kind: 'not_built', lane: 'L22' },
         what: 'I cannot read that conversation in this version, so I cannot answer in it. I can write a new message.',
       },
     },

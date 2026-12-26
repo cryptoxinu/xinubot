@@ -248,7 +248,8 @@ export async function openDesk(t: Pick<TestContext, 'after'>, o: DeskOptions): P
   const isPaid = (last?.model ?? model) !== null;
   const live = writer === undefined ? [] : ['personal', 'work'].map((space) => ({ writer, space }));
   const d = await wholeDaemon(t as TestContext, scripted(requests, threads, { isPaid, breaks }), {
-    ...{ root, isNew, swap: withChannels, spaces: ['personal', 'work'] },
+    // The made-up channel stands in the place of the owner's mail.
+    ...{ root, isNew, swap: withChannels, without: ['mail'], spaces: ['personal', 'work'] },
     ...(writer === undefined ? {} : { ceilingMicro: writer.capMicro }),
     signIns: live.map(({ writer: w, space }) => ({
       ...{ id: `W${space}`, label: 'The writer', slug: w.slug, wire: w.wire, model: w.model, space },

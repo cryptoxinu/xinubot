@@ -286,6 +286,56 @@ public final class Client {
 
   /// Also returns whether the daemon ended this pairing meanwhile.
   private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
+    var isSent = false
+    let wasRevoked = try await quietly { workspace in
+      let id = try await workspace.outbox.enqueue(mutation)
+      await workspace.open(isInFront: false)
+      isSent = await workspace.sent(id, within: Self.sendLimit)
+    }
+    return (wasRevoked, isSent)
+  }
+
+  /// The system woke the app for a moment and nobody looks at it: after a push, for its refresh, or when an answer on a
+  /// notice has gone out. The work is done when the Mac is there soon. Returns false for the app in front, which keeps
+  /// itself up to date.
+  @discardableResult
+  public func wake(
+    within limit: Duration = .seconds(8), _ work: @escaping @MainActor (Workspace) async -> Void
+  ) async -> Bool {
+    if let workspace = present { return await wake(workspace, within: limit, work) }
+    var (wasRevoked, isDone) = (false, true)
+    // A phone that is locked cannot read what is kept here, and does it at the next wake.
+    try? await alone {
+      if let workspace = self.present {
+        isDone = await self.wake(workspace, within: limit, work)
+        return
+      }
+      wasRevoked = try await self.quietly { workspace in
+        await workspace.open(isInFront: false)
+        // The owner opens the app meanwhile, and waits for this to end.
+        if await workspace.isLive(within: limit, while: { !self.asking }) { await work(workspace) }
+      }
+    }
+    if wasRevoked { await wipe(revoked: true) }
+    return isDone
+  }
+
+  private func wake(
+    _ workspace: Workspace, within limit: Duration, _ work: @MainActor (Workspace) async -> Void
+  ) async -> Bool {
+    // One that goes on behind the lock is not in front of anybody either.
+    let isUnseen = { self.isAway || self.resting === workspace }
+    guard isUnseen() else { return false }
+    carrying += 1
+    await workspace.resumeForAMoment()
+    if await workspace.isLive(within: limit, while: isUnseen) { await work(workspace) }
+    carrying -= 1
+    if isAway, carrying == 0 { await workspace.pauseSync() }
+    return true
+  }
+
+  /// Over a store that is open for this alone and closed again. Returns whether the daemon ended this pairing meanwhile.
+  private func quietly(_ work: @MainActor (Workspace) async throws -> Void) async throws -> Bool {
     guard let record = try identities.load(), let identity = record.identity, identity.isBound
     else { throw KeyVaultError.noKeys }
     let transport = way(of: identity)
@@ -299,18 +349,13 @@ public final class Client {
       onRevoked: { revoked.withLock { $0 = true } },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
       onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
-    var isSent = false
-    do {
-      let id = try await workspace.outbox.enqueue(mutation)
-      await workspace.open(isInFront: false)
-      isSent = await workspace.sent(id, within: Self.sendLimit)
-    } catch {
+    do { try await work(workspace) } catch {
       await workspace.close()
       throw error
     }
     await workspace.close()
     platform.mirror.lock()
-    return (revoked.withLock { $0 }, isSent)
+    return revoked.withLock { $0 }
   }
 
   /// A push that shows nothing: it takes notices away that were answered on another device.
