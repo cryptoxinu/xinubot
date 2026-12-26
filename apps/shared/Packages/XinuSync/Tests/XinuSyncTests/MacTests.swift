@@ -272,14 +272,14 @@ import XinuStore
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     let secret = "not-a-real-key-\(UUID().uuidString)"
-    try await workspace.keep(secret: secret, as: .provider("anthropic"))
+    try await workspace.keep(secret: secret, as: .signIn("provider.anthropic"))
     #expect(await daemon.settings.secrets == ["provider.anthropic": secret])
     #expect(try await workspace.store.outbox().isEmpty)
     await daemon.turn { $0.unreachable = .noInternet }
     await daemon.cut()
     try await eventually("gone") { !workspace.link.isLive }
     do {
-      try await workspace.keep(secret: secret, as: .provider("anthropic"))
+      try await workspace.keep(secret: secret, as: .signIn("provider.anthropic"))
       Issue.record("it needs a connection")
     } catch { #expect(!"\(error)".contains(secret)) }
     await workspace.close()

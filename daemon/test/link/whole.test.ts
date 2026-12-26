@@ -163,11 +163,13 @@ void test('journey.OJ10: the relays change under a conversation, and nothing is 
   const threadId = (thread as { id: string }).id;
   const count = (): number =>
     d.rows('SELECT id FROM messages WHERE thread_id = ? AND role = ?', threadId, 'owner').length;
+  way.loseAnswers();
   const sending = phone.send(threadId, 'One?');
   sending.catch(() => undefined);
   await until(() => count() === 1, 'the message at the daemon');
   way.cut();
-  await sending.catch(() => undefined);
+  await assert.rejects(sending);
+  assert.equal(phone.outbox().length, 1, 'it has to be sent again');
   await until(() => phone.closed !== null, 'the cut');
   at.port = (await way.dial(mine)).port;
   await phone.connect();

@@ -46,7 +46,9 @@ test('mac-screens: the app knows every variable, place and scene that it is aske
       assert.match(places, new RegExp(`case \\("${first}", `), first);
     // Any other name gives an ordinary morning, and "work" is the one that is meant so.
     const name = scene.replace(/^scene\.(mac\.)?/, '');
-    if (name !== 'work' && !scene.startsWith('cards.')) assert.match(scenes, new RegExp(`"${name}"`), scene);
+    // Behind a dot stands what is another about it, as in "house.away".
+    if (name !== 'work' && !scene.startsWith('cards.'))
+      for (const part of name.split('.')) assert.match(scenes, new RegExp(`"${part}"`), scene);
     if (trouble !== undefined) assert.match(scenes, new RegExp(`"${trouble}": \\.`), trouble);
   }
 });

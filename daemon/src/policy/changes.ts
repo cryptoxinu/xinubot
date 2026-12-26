@@ -29,7 +29,14 @@ import { foldersAt } from './host-view.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
 import { loosenedBy } from './loosens.ts';
-import { type ChangeRule, type RuleItem, accessManifest, applierOf, changeRulesOf } from './registries.ts';
+import {
+  type ChangeRule,
+  type RuleItem,
+  accessManifest,
+  applierOf,
+  calledIn,
+  changeRulesOf,
+} from './registries.ts';
 import { noteRule } from './rule-log.ts';
 import {
   HOST_APPROVAL,
@@ -497,7 +504,7 @@ export class PolicyChanges {
         ...(w.of === 'items'
           ? {
               ...{ items: w.items, policyVersion: w.policyVersion },
-              words: w.items.map((i) => itemWords(i.kind, i.key, i.value)),
+              words: w.items.map((i) => itemWords(i.kind, i.key, i.value, calledIn(r, i.kind, i.key))),
             }
           : {}),
         ...(w.of === 'folder' ? { folder: { ...w.item } } : {}),

@@ -19,7 +19,7 @@ struct MacPage: View {
   static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Your bots’ Mac"
 
   var body: some View {
-    let trouble = LinkWords(workspace.link)
+    let trouble = LinkWords(workspace)
     SidePage(Self.title, id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)

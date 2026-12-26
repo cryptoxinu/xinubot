@@ -15,6 +15,7 @@ struct MacCommands: Commands {
       // It is there without any bot too.
       Button("New Bot…") { desk.go(to: .newBot) }
         .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!desk.isReady)
+      if desk.hasRooms { Button("Add a Device…") { desk.addDevice() }.disabled(isBusy) }
       Button("Find a Bot") { desk.search() }.keyboardShortcut("k").disabled(isBusy)
     }
     CommandGroup(replacing: .sidebar) {
@@ -35,7 +36,9 @@ struct MacCommands: Commands {
     }
     CommandMenu("Go") {
       Button("Needs You") { desk.go(.inbox) }.keyboardShortcut("j").disabled(isBusy)
-      if desk.hasRooms { Button("Rooms") { desk.go(to: .rooms) }.disabled(isBusy) }
+      if desk.hasRooms {
+        Button("Rooms") { desk.go(to: .rooms) }.keyboardShortcut("r").disabled(isBusy)
+      }
       Button("Write") { desk.write() }.keyboardShortcut("l").disabled(!isInTalk)
       Divider()
       Button("Next Bot") { desk.step(1) }

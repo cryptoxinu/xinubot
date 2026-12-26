@@ -222,8 +222,17 @@ import XinuSync
     desk.rooms = rooms
     held.append(demo)
     let watching = Task { await rooms.follow() }
+    desk.addDevice()
+    #expect(!rooms.isAdding, "nothing is known of a house yet")
     try await eventually("the house has answered") { desk.hasRooms }
     watching.cancel()
+    desk.go(.inbox)
+    desk.isSigning = true
+    desk.addDevice()
+    #expect(!rooms.isAdding && desk.spot == .inbox)
+    desk.isSigning = false
+    desk.addDevice()
+    #expect(rooms.isAdding && desk.spot == .page(.rooms))
   }
 
   @Test func nothingMovesWhileADecisionIsOpen() async throws {

@@ -45,7 +45,7 @@ public final class Desk {
   private(set) var isAsOpened = true
   @ObservationIgnored weak var stage: Stage?
   var roster: RosterModel?
-  var rooms: RoomsModel?
+  package var rooms: RoomsModel?
   var width: CGFloat = 0
   /// In a window that has room for either the list or its item, the item is there once it was picked.
   private(set) var showsItem = false
@@ -176,6 +176,13 @@ public final class Desk {
 
   /// Without an answer of the house nothing leads to it. One without devices has the page where the first is added.
   public var hasRooms: Bool { rooms?.isKnown == true }
+
+  /// The page for a new device lies over the rooms, where it will stand.
+  public func addDevice() {
+    guard !isSigning, hasRooms else { return }
+    go(to: .rooms)
+    rooms?.isAdding = true
+  }
 
   public func hasScreen(_ surface: String) -> Bool { stage?.catalog.hasSurface(surface) == true }
 

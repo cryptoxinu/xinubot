@@ -173,6 +173,11 @@ public final class Store: Sendable {
       // The newest number of a thread is asked for with every change. Without this each message is read for it.
       try db.execute(sql: "CREATE INDEX messages_seq ON messages (thread_id, seq, role)")
     }
+    migrator.registerMigration("whole") { db in
+      // The daemon said that nothing of the talk is older than what was read.
+      try db.execute(
+        sql: "ALTER TABLE history ADD COLUMN is_whole BOOLEAN NOT NULL DEFAULT 0")
+    }
     migrator.registerMigration("permissions") { db in
       try db.execute(
         sql: """

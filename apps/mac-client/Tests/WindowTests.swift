@@ -54,7 +54,10 @@ final class TestWindow {
     try await settle()
   }
 
-  isolated deinit { window.close() }
+  isolated deinit {
+    window.close()
+    if isRead { read(false) }
+  }
 
   /// The system would bring a window with a title back to the screen.
   private final class FarWindow: NSWindow {
@@ -80,18 +83,63 @@ final class TestWindow {
   /// A click at a point that is counted from the top left, as in the design.
   func click(_ x: CGFloat, _ y: CGFloat) {
     let point = CGPoint(x: x, y: window.frame.height - y)
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-      guard
-        let event = NSEvent.mouseEvent(
-          with: type, location: point, modifierFlags: [],
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
-      else { continue }
-      window.sendEvent(event)
-    }
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { send(type, point) }
   }
 
-  func press(_ characters: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = []) {
+  private func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+    guard
+      let event = NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+    else { return }
+    window.sendEvent(event)
+  }
+
+  /// The pointer goes down on an element and up again after `time`.
+  func press(
+    on id: String, for time: Duration = .zero, at place: SourceLocation = #_sourceLocation
+  ) async throws {
+    try await wait("\(id) is there", at: place) { element(id) != nil }
+    let frame = try #require(element(id), sourceLocation: place).accessibilityFrame()
+    let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
+    send(.leftMouseDown, point)
+    if time > .zero { try await settle(time) }
+    send(.leftMouseUp, point)
+    try await settle(.milliseconds(50))
+  }
+
+  private var isRead = false
+
+  /// SwiftUI names its elements only where assistive technology asks for them.
+  private func read(_ on: Bool) {
+    isRead = on
+    NSApplication.shared.perform(
+      Selector(("accessibilitySetValue:forAttribute:")), with: on as NSNumber,
+      with: "AXEnhancedUserInterface")
+  }
+
+  /// What carries this name, as VoiceOver finds it.
+  func element(_ id: String) -> (any NSAccessibilityProtocol)? {
+    if !isRead { read(true) }
+    func find(_ node: Any) -> (any NSAccessibilityProtocol)? {
+      guard let node = node as? any NSAccessibilityProtocol else { return nil }
+      if node.accessibilityIdentifier() == id { return node }
+      for child in node.accessibilityChildren() ?? [] {
+        if let found = find(child) { return found }
+      }
+      return nil
+    }
+    return window.contentView?.subviews.first.flatMap { find($0) }
+  }
+
+  func says(_ id: String) -> String { element(id)?.accessibilityLabel() ?? "" }
+
+  func press(
+    _ characters: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = [],
+    in sheet: NSWindow? = nil
+  ) {
+    let window = sheet ?? self.window
     for type in [NSEvent.EventType.keyDown, .keyUp] {
       guard
         let event = NSEvent.keyEvent(

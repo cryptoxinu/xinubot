@@ -115,13 +115,13 @@ struct Device {
   private let daemon: FakeDaemon
   private let clock: any Clock<Duration>
   private let now: @Sendable () -> Date
-  private let way: (any Transport)?
+  private let ways: Ways
   private let locks: LockRules
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
-    way: (any Transport)? = nil, locks: LockRules = .phone,
+    way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
     now: @escaping @Sendable () -> Date = { Date() }
   ) async throws {
     vault = SoftwareVault()
@@ -132,37 +132,40 @@ struct Device {
     identities = MemoryIdentityStore(
       Identity(
         place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
-    self.way = way
+    let one = way ?? daemon.transport
+    self.ways = ways ?? { _, _ in one }
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
     self.now = now
     self.locks = locks
     client = Self.app(
-      way ?? daemon.transport, vault, mirror, notifier, session, identities, locks, clock, now)
+      self.ways, vault, mirror, notifier, session, identities, locks, clock, now)
   }
 
-  private init(_ before: Device, _ way: (any Transport)?) {
-    self.way = way
+  private init(_ before: Device, _ ways: @escaping Ways) {
+    self.ways = ways
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     locks = before.locks
-    client = Self.app(
-      way ?? daemon.transport, vault, mirror, notifier, session, identities, locks, clock, now)
+    client = Self.app(ways, vault, mirror, notifier, session, identities, locks, clock, now)
   }
 
   /// The app was ended and starts again.
-  func relaunched(way: (any Transport)? = nil) -> Device { Device(self, way ?? self.way) }
+  func relaunched(way: (any Transport)? = nil) -> Device {
+    guard let way else { return Device(self, ways) }
+    return Device(self) { _, _ in way }
+  }
 
   private static func app(
-    _ way: any Transport, _ vault: SoftwareVault, _ mirror: any MirrorVault,
+    _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ locks: LockRules, _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _, _ in way }, locks: locks, clock: clock, now: now)
+      identities: identities, transport: ways, locks: locks, clock: clock, now: now)
   }
 
   /// Starts the app and waits until its link is live.

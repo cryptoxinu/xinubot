@@ -218,7 +218,8 @@ struct HouseLayer: ViewModifier {
 
   private var held: Binding<Held?> {
     Binding(
-      get: { rooms.opensOnPage ? nil : rooms.opened.map(Held.init) },
+      // The window of the Mac shows it under its tile.
+      get: { Compat.isPhone ? rooms.opened.map(Held.init) : nil },
       set: { rooms.opened = $0?.id })
   }
 
@@ -232,6 +233,7 @@ struct StageLayer: ViewModifier {
   @Bindable var stage: Stage
   let workspace: Workspace
   let roster: RosterModel
+  @Environment(RoomsModel.self) private var rooms: RoomsModel?
 
   func body(content: Content) -> some View {
     content
@@ -243,6 +245,7 @@ struct StageLayer: ViewModifier {
           ) {
             stage.open(nil)
           }
+          .opensUnderTile(rooms)
           .inlineTitle()
           .toolbar {
             ToolbarItem(placement: .confirmationAction) {

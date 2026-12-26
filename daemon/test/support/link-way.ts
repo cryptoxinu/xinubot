@@ -24,6 +24,9 @@ export class LinkWay {
   refused = 0;
   readonly #root: string;
   readonly #mac: () => FakeHelper;
+  /** What the daemon says stays here until the next cut, as when the way goes with an answer on it. */
+  #isMute = false;
+  readonly #joints: { caller: Socket; daemon: Socket }[] = [];
   /** With the word whether its key may still be there. */
   readonly #open = new Map<Socket, () => boolean>();
   readonly #t: TestContext;
@@ -71,7 +74,9 @@ export class LinkWay {
       this.joined += 1;
       this.#open.set(caller, () => doorOf() !== null);
       const daemon = connect({ path: join(this.#root, 'run', door), allowHalfOpen: true });
-      caller.pipe(daemon).pipe(caller);
+      caller.pipe(daemon);
+      if (!this.#isMute) daemon.pipe(caller);
+      this.#joints.push({ caller, daemon });
       const end = (): void => {
         this.#open.delete(caller);
         caller.destroy();
@@ -87,8 +92,16 @@ export class LinkWay {
     return { port: (server.address() as AddressInfo).port, server };
   }
 
+  /** The daemon still hears everything, and nobody hears the daemon. The next cut ends it. */
+  loseAnswers(): void {
+    this.#isMute = true;
+    for (const { caller, daemon } of this.#joints) daemon.unpipe(caller);
+  }
+
   /** Every connection is cut, as when the network goes. */
   cut(): void {
+    this.#isMute = false;
+    this.#joints.length = 0;
     for (const s of [...this.#open.keys()]) s.destroy();
   }
 
