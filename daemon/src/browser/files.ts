@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { chmod, mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import type { BrowserContext, Download, Page } from 'playwright-core';
+import type { Download, Page } from 'playwright-core';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
@@ -86,8 +86,8 @@ export interface TabFilesParts {
 /** What goes from a page to the disk, and from the disk to a page. */
 export class TabFiles {
   readonly #p: TabFilesParts;
-  /** Who waits for a file, by the context in which it will come: one at a time in each. */
-  readonly #wanted = new Map<BrowserContext, (d: Download) => void>();
+  /** Who waits for a file, by the page in which it was asked for. Other tabs of the same person may stand beside it. */
+  readonly #wanted = new Map<Page, (d: Download) => void>();
   readonly #taken = new Map<string, number>();
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -99,13 +99,16 @@ export class TabFiles {
   }
 
   /** For every page of ours, before anything is loaded in it. What nobody asked for is cancelled. */
-  watch(page: Page): void {
-    page.on('download', (d) => {
-      const want = this.#wanted.get(page.context());
-      this.#wanted.delete(page.context());
-      if (want === undefined) void d.cancel().catch(() => undefined);
-      else want(d);
-    });
+  watch(page: Page, opener: Promise<Page | null>): void {
+    page.on('download', (d) => void this.#came(page, opener, d).catch(() => undefined));
+  }
+  /** It counts for the page that asked, also when it comes in a window that this page has opened. */
+  async #came(page: Page, opener: Promise<Page | null>, d: Download): Promise<void> {
+    const asked = this.#wanted.has(page) ? page : await opener;
+    const want = asked === null ? undefined : this.#wanted.get(asked);
+    if (asked === null || want === undefined) return d.cancel();
+    this.#wanted.delete(asked);
+    want(d);
   }
 
   /** The file that comes when `press` is done. */
@@ -117,9 +120,9 @@ export class TabFiles {
   async #take(page: PageView, runId: string, press: () => Promise<unknown>): Promise<QuarantinedFile> {
     const { clock } = this.#p;
     this.#p.room();
-    const context = page.page.context();
+    const asks = page.page;
     const came = Promise.withResolvers<Download>();
-    this.#wanted.set(context, came.resolve);
+    this.#wanted.set(asks, came.resolve);
     const none = (): XinuError =>
       new XinuError('tool_failed', 'no file came: this opens a page or needs another step first');
     let d: Download;
@@ -129,7 +132,7 @@ export class TabFiles {
       await press();
       d = await waits;
     } finally {
-      this.#wanted.delete(context);
+      this.#wanted.delete(asks);
     }
     const name = nameFor(d.suggestedFilename());
     // Before a byte is kept: the end of its name has to be one of the list.

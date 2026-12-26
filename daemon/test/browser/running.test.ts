@@ -167,6 +167,29 @@ test('chrome.new_version: a wrong answer is off at once, a slow one later and on
   await y.running.need('work');
 });
 
+test('chrome.new_version: an update that answers well brings the browser back without a restart', async (t) => {
+  const x = lab(t);
+  x.s.answers = false;
+  await assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+  x.s.answers = true;
+  assert.match((await x.running.whyNow()) ?? '', /updated to 159\.0/);
+  // Whoever asks for a tab finds the new one at once.
+  x.s.version = '159.1';
+  assert.equal(await x.running.whyNow(), null);
+  await x.running.need('work');
+  assert.equal(x.told.at(-1), 'ok');
+
+  // And when nobody asks, the word to the owner ends by itself.
+  const y = lab(t);
+  y.s.answers = false;
+  await assert.rejects(y.running.need('work'), codeIs('tool_failed'));
+  await y.clock.advance(30 * MINUTE);
+  assert.match(y.running.why ?? '', /updated to 159\.0/);
+  y.s.version = '159.1';
+  await y.clock.advance(15 * MINUTE);
+  assert.deepEqual([y.running.why, y.told.at(-1), y.log.length], [null, 'ok', 2]);
+});
+
 test('chrome.one_at_a_time: a version check that is too slow is ended before the next one starts', async (t) => {
   const x = lab(t);
   x.s.hangs = 2;

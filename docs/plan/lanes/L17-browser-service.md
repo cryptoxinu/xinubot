@@ -186,7 +186,7 @@ tab's lease id. Every change emits `lease.changed`.
 |---|---|
 | 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team, and the app and its parent folders must be writable only by root or by the installation's account (SEC-017); if not: `tool_failed`, a health alert, no launch. |
 | 2 | Launch through the automation library with a pipe, a visible window and `profiles/<space>/` (mode 0700). Sync, password saving, autofill, extensions, QUIC, media routing and direct UDP are off. Chrome's own sandbox is on. |
-| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Always among them (R-221): `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding` and `--disable-background-timer-throttling`. Measured on the locked host, a page without them reports `hidden`, paints nothing, and gives the view no frame. They change nothing a site can read about the browser but that. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
+| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Always among them (R-221): `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding` and `--disable-background-timer-throttling`. Measured on the locked host, a page without them reports `hidden`, paints nothing, and gives the view no frame. They change nothing a site can read about the browser but that. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner: a look whether a check is gone is no use of a tab. |
 | 4 | Before the first navigation, and again after 60 seconds, list the sockets of this Chrome's process tree. Any listening socket or debugging port stops Chrome and raises a health alert. |
 | 5 | All traffic, loopback addresses included, goes through a proxy credential issued by L16 for this launch and revoked at exit. Name look-ups by Chrome are off. Without the proxy Chrome does not start, and no page loads when it stops. |
 | 6 | **No evasion.** No package, flag, script or header hides automation, changes a fingerprint or solves a challenge. `navigator.webdriver` keeps the value Chrome gives it. A test checks the flags, that value and the dependency list. |
@@ -214,10 +214,12 @@ tab's lease id. Every change emits `lease.changed`.
     "number". A code that was sent, made by a program or is to be confirmed is one, whatever else stands there. A part of
     the page that is closed to every reader is told, and is left out of pictures in an account tab, and elsewhere when it
     holds a field. A part that does not answer means no picture, and nothing stays covered after one. Its links go into L16's `AddressRecord` as `page_link`.
+    The title of a page and what it asks in a dialog stand inside the marks of untrusted text, as its outline does.
 18. A reference is valid only with its own `snapshotId`, for the tab's newest snapshot and the same document. Otherwise
     `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered. Code waits
     for that first, with the pointer over it and nothing pressed. What ends there was given nothing and says so.
-19. An action waits at most 15 seconds, a navigation 30. `unverified` is an honest answer. A page that gives no answer
+19. An action waits at most 15 seconds, all its parts together, a navigation 30. With less than two left nothing is
+    given to the page any more. A question of the page that was dismissed is no change: `no_change`. `unverified` is an honest answer. A page that gives no answer
     after it was pressed may have taken it: the action is `unconfirmed`, never `failed`. The same holds for an approved
     text that was typed, and for every approved read that ran out of time or was stopped while it ran. Right before
     anything is given to the page code asks once more whether the run still goes on and the owner has not taken over;
@@ -255,7 +257,9 @@ tab's lease id. Every change emits `lease.changed`.
 22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
 23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
     values must be unchanged; if not, the action is refused as `approval_mismatch`. They are compared twice: before the
-    page is touched, and when the pointer has arrived.
+    page is touched, and when the pointer has arrived. What comes from the page or from the bot stands in quotation
+    marks, and a new line in it begins with four spaces, so that nothing in it looks like a line of ours. Fields that
+    the page does not show are counted and named, without their values.
 24. **Navigation.** `https` opens and `http` asks. `file`, `chrome`, `data`, `javascript`, extension and external-app
     schemes are `policy_blocked`, for typed addresses, links, redirects and scripts alike.
 25. Control sites (private-network console, repository settings, developer and provider consoles, Apple Account, owner
@@ -266,8 +270,10 @@ tab's lease id. Every change emits `lease.changed`.
 26. Page dialogs are dismissed and reported. Certificate errors, permission prompts and HTTP sign-in boxes are refused.
 27. **Files.** Downloads go to `quarantine/<run>/`: 100 MB a file, 500 MB a run, documents, images, text, data and
     archives only. Programs, scripts and disk images are refused. Nothing is opened or unpacked. Code copies a checked
-    file into the workspace with the `untrusted` label. A download the bot did not ask for is cancelled. `upload` takes
-    only workspace files or blobs, copied and named with digest in the approval.
+    file into the workspace with the `untrusted` label. A download the bot did not ask for is cancelled. One
+    counts for the tab that asked for it, or for a window that tab opened, and never for another tab. `upload` takes only
+    workspace files, or files of this conversation and space under the name they came with, copied and named with digest
+    in the approval.
 
 ### Ladder, challenges, sign-in
 
@@ -297,7 +303,7 @@ tab's lease id. Every change emits `lease.changed`.
 | 39 | **A signed-in site** is opened only with `account`, and only when, in this order: the row is `ok` and not paused; the owner's signed change lets this bot use this connection (at first no bot may, since a site has no read-only sign-in; while he has signed no list, the bot he named the site to may, in runs that his own message began and in no automation, R-531); rule 40 passes. The tab stays on `origin_url` and `origins`. A link to any other site answers `policy_blocked` with the address, which may be opened in a public tab. |
 | 40 | **Identity first.** Before anything of an account tab reaches a model, a log or a file, code opens `identity.url`, reads the one element and compares it with `identity_key`. The check is repeated after an hour, after any sign-in page and after a restart. Another person: the tab closes, `reportFailure` gives `expired` with that name as detail for the card, the run gets `needs_sign_in`, and nothing else is read. Nobody: `needs_sign_in`. The owner sets the element once, by tapping their own name in the live view after the first sign-in. Where a site shows no name, the owner confirms the account at the end of every sign-in, and `binding` rises each time. |
 | 41 | **A refusal is reported.** When a site refuses a search or page of an account, the call says so and `reportRefusedSearch` keeps the question out of public search. The same page is not opened in a public tab for that question. |
-| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. **A wrong answer** switches the browser off at once: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. **Out of time** is not broken: the check is repeated once with 30 seconds. If that is too slow as well the browser is off, health says "Chrome {version} was too slow to start. I try again when the computer is calmer.", and it is tried again by itself at the next calm moment (the load mark of L03's admission), with no act of the owner. An error at the start (a full disk, no answer of the Mac) counts as out of time and never as a wrong answer: no version is marked as broken for it. |
+| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. **A wrong answer** switches the browser off at once: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes: the version is looked at every 15 minutes and before each use, without a restart. **Out of time** is not broken: the check is repeated once with 30 seconds. If that is too slow as well the browser is off, health says "Chrome {version} was too slow to start. I try again when the computer is calmer.", and it is tried again by itself at the next calm moment (the load mark of L03's admission), with no act of the owner. An error at the start (a full disk, no answer of the Mac) counts as out of time and never as a wrong answer: no version is marked as broken for it. |
 
 ### From spike E3
 
