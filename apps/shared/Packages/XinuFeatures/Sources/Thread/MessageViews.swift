@@ -92,6 +92,8 @@ struct MessageView: View {
   let quote: (String) -> Void
   /// Opens a new thread that goes on from here. Nil while the Mac cannot make one.
   var goOn: (() -> Void)?
+  /// It was said in the thread that this one goes on from. What changes it is done there, where its undo stands.
+  var isEarlier = false
 
   var body: some View {
     Group {
@@ -116,7 +118,7 @@ struct MessageView: View {
         }
         .disabled(goOn == nil)
       }
-      if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
+      if message.role == .owner, !isEarlier, tap == nil, !words.isEmpty, !holdsSaved {
         Button {
           Task { await stage.perform(VaultAct.save(message.id), card: nil) }
         } label: {
@@ -124,8 +126,25 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
+      if !isEarlier, [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
+  }
+
+  /// The message itself stays in the talk, and its notice there has the undo.
+  @ViewBuilder private var forget: some View {
+    Divider()
+    Button {
+      Task { await stage.perform(MessageAct.forget(message.id, in: message.threadId), card: nil) }
+    } label: {
+      Label("Forget this", systemImage: "eye.slash")
+      Text("No bot finds it again.")
+    }
+    if stage.catalog.hasSurface(MessageAct.purgeSheet) {
+      Button("Delete for good", systemImage: "trash", role: .destructive) {
+        Task { await stage.perform(MessageAct.purge(message.id), card: nil) }
+      }
+    }
   }
 
   private var words: String { MarkedText.words(of: message.blocks) }

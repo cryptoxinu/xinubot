@@ -772,7 +772,10 @@ public actor SyncEngine {
       later(lane)
       return true
     }
-    try? await store.settle(item.id, .refused, error: body.code, maxBytes: body.maxBytes)
+    // A permission that is not there any more is as ended as the owner wants it.
+    let isDone = item.mutation.kind == .revoke && body.code == .notFound
+    try? await store.settle(
+      item.id, isDone ? .accepted : .refused, error: body.code, maxBytes: body.maxBytes)
     return false
   }
 

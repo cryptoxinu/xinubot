@@ -94,15 +94,26 @@ export function mountDevices(p: Parts): void {
     after: () => devices.watchLate(),
   });
 
-  type Revoked = { deviceId: string; unanswered?: { id: string; name: string }[] };
+  /** What a removed device had a part in and is not over. Says how many runs that were. */
+  const stopWorkOf = (t: Tx, id: string, by: string): number =>
+    h()
+      .port('engine')
+      .stopRunsOf(t, { devices: [id], runs: runsOf(t, [id]), by });
+
+  type Revoked = { deviceId: string; stopped?: number; unanswered?: { id: string; name: string }[] };
   mount<RouteInput<RevokeRequest>, Revoked>('POST /devices/{id}/revoke', {
     handle(t, { params, body }, c) {
       const deviceId = params['id'] ?? '';
       p.newcomers.mayEnd(t, c, deviceId);
       p.newcomers.beforeItGoes(t, deviceId, c, body.about ?? []);
       devices.revokeIn(t, deviceId, c.deviceId);
+      // With the trust or not at all: whoever asked may be gone before a second request.
+      const stopped = body.stop === true ? { stopped: stopWorkOf(t, deviceId, c.deviceId) } : {};
       const unanswered = p.newcomers.unanswered(t);
-      return { status: 200, response: { deviceId, ...(unanswered.length === 0 ? {} : { unanswered }) } };
+      return {
+        status: 200,
+        response: { deviceId, ...stopped, ...(unanswered.length === 0 ? {} : { unanswered }) },
+      };
     },
   });
 
@@ -119,11 +130,7 @@ export function mountDevices(p: Parts): void {
       const { id, revoked } = known(t, params['id'] ?? '');
       p.newcomers.mayEnd(t, c, id);
       if (!revoked) throw new XinuError('conflict', 'remove the device first');
-      const runs = runsOf(t, [id]);
-      const stopped = h()
-        .port('engine')
-        .stopRunsOf(t, { devices: [id], runs, by: c.deviceId });
-      return { status: 200, response: { stopped } };
+      return { status: 200, response: { stopped: stopWorkOf(t, id, c.deviceId) } };
     },
   });
 

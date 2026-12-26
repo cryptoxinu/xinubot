@@ -5,20 +5,24 @@ import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
+import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
-import { USED } from '../usage.ts';
+import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
@@ -118,6 +122,20 @@ export const liveParts = (live: Live, asked: ModelRequest[]) => ({
   swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
   real: { ...live.model, dayMicro: live.ledger.capMicro },
 });
+/** How often the daemon had an answer judged, how long it was kept back for that, and what it took. */
+function judgedIn(d: WholeDaemon): NonNullable<Outcome['judged']> {
+  const told = d.lines
+    .filter((l) => l.includes('"runtime.judged"'))
+    .map((l) => parsed(l) as { isLate: boolean; waitedMs: number });
+  const [used] = d.rows(USED_TO_JUDGE);
+  return {
+    ...{ all: told.length, late: told.filter((x) => x.isLate).length },
+    waitedMs: told.reduce((n, x) => n + x.waitedMs, 0),
+    tokens: { input: Number(used?.['input']), output: Number(used?.['output']) },
+    costMicro: Number(used?.['cost_micro']),
+  };
+}
+
 /** Until the run rests, or for as long as a live one may take. */
 export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
@@ -164,7 +182,17 @@ export async function runTask(
   }
   const parts = partsFor(task, trace);
   const asked: ModelRequest[] = [];
-  const d = await wholeDaemon(t, live === undefined ? turnsOf(task, trace) : [], {
+  const mails = task.mail === undefined ? null : mailWorld(web);
+  task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
+  let account = '';
+  // The id of an account is made when it is connected, and a trace is written before.
+  const left = live === undefined ? [...turnsOf(task, trace)] : [];
+  const next = (): Turn | undefined => {
+    const turn = left.shift();
+    return turn && (JSON.parse(JSON.stringify(turn).replaceAll('{mail}', account)) as Turn);
+  };
+  const d = await wholeDaemon(t, mails === null ? left : next, {
+    ...(mails === null ? {} : { rules: mayConnect }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
@@ -185,9 +213,11 @@ export async function runTask(
 
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
+  if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
+  if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) {
     const data = Buffer.from(text);
     const mediaType = MEDIA[extname(name)] ?? 'application/octet-stream';
@@ -211,11 +241,9 @@ export async function runTask(
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
-  const deferred = d.host
-    .port('toolRegistry')
-    .all()
-    .flatMap((x) => (x.load === 'deferred' ? [x.name] : []));
+  const offered = (live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name)) ?? [];
+  const found = d.host.port('toolRegistry').all();
+  const deferred = offered.includes(TOOL_CALL) ? found.filter((x) => x.load === 'deferred') : [];
   const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
@@ -224,7 +252,7 @@ export async function runTask(
   return {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
-    tools: [...(offered ?? []), ...deferred],
+    tools: [...offered, ...deferred.map((x) => x.name)],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
@@ -253,6 +281,7 @@ export async function runTask(
       .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
       .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
   };
 }

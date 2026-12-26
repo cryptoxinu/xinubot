@@ -153,6 +153,12 @@ public final class Store: Sendable {
       try db.execute(
         sql: "ALTER TABLE history ADD COLUMN is_whole BOOLEAN NOT NULL DEFAULT 0")
     }
+    migrator.registerMigration("permissions") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE permissions (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+          """)
+    }
     return migrator
   }
 }

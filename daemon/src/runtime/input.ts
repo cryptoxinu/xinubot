@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
+import { DECLINED, orderRun, takesUp } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import { hearsOwner, wasStopped } from '../engine/links.ts';
@@ -9,6 +10,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
+import { declinesOf } from './declined.ts';
 import {
   type Entry,
   type Part,
@@ -20,6 +22,7 @@ import {
   part,
   saidIn,
   textPart,
+  userEntry,
 } from './history.ts';
 import { linkedInput } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
@@ -100,9 +103,19 @@ const TOLD_BY: Readonly<Partial<Record<StoredInput['kind'], readonly ResumedBy[]
   ...{ child: ['child'], draft: ['draft'], decision: ['decision', 'expired'] },
 };
 
+/** Who turned the task of a helper down, so that whoever gave it can say so or go another way. */
+function whoDeclined(r: Reader, runId: string): string {
+  const reason = r.prepare('SELECT state_reason FROM runs WHERE id = ?').get([runId])?.['state_reason'];
+  const names = reason === DECLINED ? declinesOf(r, runId).map((d) => d.ref.model) : [];
+  return names.length === 0
+    ? ''
+    : ` ${[...new Set(names)].join(' and ')} turned it down, and nobody else was asked.`;
+}
+
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
   if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true && !isGivenAway(r, i)) return null;
-  if (i.kind === 'child') return `: a helper has ended its task (${i.runId}): ${i.state}.`;
+  if (i.kind === 'child')
+    return `: a helper has ended its task (${i.runId}): ${i.state}.${whoDeclined(r, i.runId)}`;
   if (i.kind === 'action_result') {
     const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
     return `: an earlier action (${String(a?.['tool'])}.${String(a?.['operation'])}) is now ${i.state}.`;
@@ -188,6 +201,27 @@ export const stoppedWords = (e: Entry): string[] =>
       : [],
   );
 export const stoppedNote = (): Part => noted('stopped', OVER, NONE);
+
+const AGAIN =
+  ': the order above has had no answer yet, and the owner wants it done now. What was already done for it stands: use its results, and do no step of it a second time.';
+export const againNote = (): Part => noted('told', AGAIN, NONE);
+/** The words of the order that a run takes up again: they stand in the talk, and what looks things up needs them. */
+export const orderAgain = (r: Reader, run: Pick<Run, 'id' | 'rootId' | 'parentId'>): Entry[] =>
+  !takesUp(run) ? [] : askedOf(r, run.id).map((parts) => userEntry(...parts));
+/** What the owner wrote for a run, each message by itself. */
+export const askedOf = (r: Reader, runId: string): Part[][] =>
+  r
+    .prepare(
+      `SELECT blocks, origin FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY id`,
+    )
+    .all([runId])
+    .map(ownersParts);
+/** What the owner wrote to this run itself, also while it was at work. */
+export const askedIn = (r: Reader, runId: string): { id: string; parts: Part[] }[] =>
+  r
+    .prepare("SELECT id, blocks, origin FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .all([runId])
+    .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
 
 const ANSWERED =
   ': code of Xinu Bot has answered the message above, without you. It is done: do nothing about it unless the owner asks.';

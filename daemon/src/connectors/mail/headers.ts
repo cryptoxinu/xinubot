@@ -1,0 +1,207 @@
+import { visible } from '../../web/fetch/visible.ts';
+import { domainOf, parseHandle } from '../shared/handles.ts';
+import type { Named, Proof } from './types.ts';
+
+// What stands above a mail. A stranger writes most of it, so each part is read by its own rules and nothing is guessed.
+
+export interface HeaderLine {
+  name: string;
+  value: string;
+}
+const MOST_NAME = 200;
+const MOST_SUBJECT = 1000;
+const MOST_PEOPLE = 500;
+/** So much of one line is read. A list of people of this length is no letter. */
+const MOST_LINE = 200_000;
+
+/** The values of all lines of this name, from the top. */
+export const valuesOf = (lines: readonly HeaderLine[], name: string): string[] =>
+  lines.filter((l) => l.name.toLowerCase() === name).map((l) => l.value.slice(0, MOST_LINE));
+
+/** Text of these bytes in the encoding that was named, or in the one that they plainly have. */
+export function decodedAs(bytes: Uint8Array, charset: string | undefined): string {
+  // ISO-2022-JP and its like are plain letters with escapes, so they would pass for UTF-8.
+  if (!bytes.includes(0x1b)) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      // Another encoding then.
+    }
+  }
+  for (const label of [charset, 'windows-1252']) {
+    if (label === undefined) continue;
+    try {
+      return new TextDecoder(label.trim().replaceAll(/^["']|["']$/g, '')).decode(bytes);
+    } catch {
+      // No encoding that is known here, as UTF-7.
+    }
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+const WORD = /=\?([\w.:-]{1,60})(?:\*[\w-]{1,20})?\?([bq])\?([^?\s]{0,2000})\?=/gi;
+/** `=?utf-8?B?…?=` and its like (RFC 2047). Two in a row are one text, and a letter may be cut between them. */
+export function decodedWords(value: string): string {
+  if (!value.includes('=?')) return value;
+  const joined = value.replaceAll(/(\?=)[\s]+(=\?[\w.:*-]{1,80}\?[bq]\?)/gi, '$1$2');
+  let run: { charset: string; bytes: Buffer[] } | null = null;
+  let [out, end] = ['', 0];
+  const close = (): void => {
+    if (run !== null) out += decodedAs(Buffer.concat(run.bytes), run.charset);
+    run = null;
+  };
+  for (const m of joined.matchAll(WORD)) {
+    const [whole, charset = '', how = '', data = ''] = m;
+    if (m.index > end || run?.charset !== charset.toLowerCase()) close();
+    out += joined.slice(end, m.index);
+    run ??= { charset: charset.toLowerCase(), bytes: [] };
+    run.bytes.push(how.toLowerCase() === 'b' ? Buffer.from(data, 'base64') : quotedPrintable(data));
+    end = m.index + whole.length;
+  }
+  close();
+  return out + joined.slice(end);
+}
+function quotedPrintable(data: string): Buffer {
+  const text = data
+    .replaceAll('_', ' ')
+    .replaceAll(/=([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+  return Buffer.from(text, 'latin1');
+}
+
+/** One line as people read it: without signs that nobody sees, and never longer than a line is. */
+export const lineOf = (s: string, most: number): string =>
+  visible(s)
+    .replaceAll(/[\p{Cc}\s]+/gu, ' ')
+    .trim()
+    .slice(0, most);
+export const subjectOf = (raw: string): string => lineOf(decodedWords(raw), MOST_SUBJECT);
+export const nameOf = (raw: string): string | null => {
+  const name = lineOf(decodedWords(raw), MOST_NAME);
+  return name === '' ? null : name;
+};
+
+/**
+ * The people of a line, by its marks alone: what stands in quotes, in brackets or in an encoded name never becomes an
+ * address, for `"boss@work.example" <stranger@else.example>` is from the stranger.
+ */
+export function peopleIn(value: string): Named[] {
+  const out: Named[] = [];
+  let [words, address, isQuoted] = ['', null as string | null, false];
+  let at = 0;
+  const push = (): void => {
+    const handle = address === null && isQuoted ? null : parseHandle('email', address ?? words);
+    const name = address === null ? null : nameOf(words);
+    if (handle !== null && out.length < MOST_PEOPLE) out.push({ handle, name });
+    [words, address, isQuoted] = ['', null, false];
+  };
+  const text = value.slice(0, MOST_LINE);
+  while (at < text.length) {
+    const c = text[at];
+    if (c === '"') {
+      const [inside, next] = quotedAt(text, at);
+      words += inside;
+      isQuoted = true;
+      at = next;
+    } else if (c === '(') at = commentEnd(text, at);
+    else if (c === '<') {
+      const end = text.indexOf('>', at);
+      if (end < 0) break;
+      // `<@relay.example:ann@example.com>`: a way that nobody goes any more.
+      address = text.slice(at + 1, end).replace(/^@[^:]*:/, '');
+      at = end + 1;
+    } else if (c === ',' || c === ';') {
+      push();
+      at += 1;
+    } else if (c === ':' && address === null) {
+      // The name of a group stands before it.
+      words = '';
+      at += 1;
+    } else {
+      words += c;
+      at += 1;
+    }
+  }
+  push();
+  return out;
+}
+function quotedAt(text: string, from: number): [string, number] {
+  let inside = '';
+  let at = from + 1;
+  for (; at < text.length && text[at] !== '"'; at += 1) {
+    if (text[at] === '\\') at += 1;
+    inside += text[at] ?? '';
+  }
+  return [inside, at + 1];
+}
+function commentEnd(text: string, from: number): number {
+  let depth = 0;
+  for (let at = from; at < text.length; at += 1) {
+    if (text[at] === '\\') at += 1;
+    else if (text[at] === '(') depth += 1;
+    else if (text[at] === ')' && --depth === 0) return at + 1;
+  }
+  return text.length;
+}
+/** Without comments and texts in quotes, in which a sender can write `dmarc=pass`. */
+function bare(value: string): string {
+  let out = '';
+  for (let at = 0; at < value.length;) {
+    if (value[at] === '"') at = quotedAt(value, at)[1];
+    else if (value[at] === '(') at = commentEnd(value, at);
+    else out += value[at++] ?? '';
+  }
+  return out;
+}
+
+/**
+ * Whether the server that took the mail in found it to be of the domain in its From line: a pass of DMARC, or a signature of
+ * that very domain (rule 11). `servers`: how that server calls itself at the front of its line; null for one that does
+ * not say it. Only the uppermost line counts, for whatever stands below came in with the mail.
+ */
+export function provedBy(lines: readonly HeaderLine[], from: Named | null, servers: RegExp | null): Proof {
+  if (from === null || valuesOf(lines, 'from').length > 1) return 'fail';
+  const domain = domainOf(from.handle.value);
+  const line = valuesOf(lines, 'authentication-results').find((v) => servers?.test(v.trimStart()) ?? true);
+  if (line === undefined) return 'none';
+  const parts = bare(line)
+    .split(';')
+    .map((p) => p.trim().toLowerCase());
+  const of = (method: string): string[] => parts.filter((p) => p.startsWith(`${method}=`));
+  const said = (part: string, name: string): string | undefined =>
+    new RegExp(`(?:^|\\s)${name}=@?([^\\s;]+)`).exec(part)?.[1];
+  const [dmarc, ...more] = of('dmarc');
+  // Two answers to one question: somebody has added one.
+  if (more.length > 0) return 'fail';
+  if (dmarc !== undefined && /^dmarc=pass\b/.test(dmarc))
+    return said(dmarc, 'header\\.from') === domain ? 'pass' : 'fail';
+  if (dmarc !== undefined && /^dmarc=(?:fail|permerror)\b/.test(dmarc)) return 'fail';
+  const isSigned = of('dkim').some((p) => {
+    if (!/^dkim=pass\b/.test(p)) return false;
+    const by = said(p, 'header\\.d') ?? said(p, 'header\\.i')?.split('@').at(-1);
+    return by?.includes('.') === true && (domain === by || domain.endsWith(`.${by}`));
+  });
+  return isSigned ? 'pass' : 'none';
+}
+
+const NOBODY =
+  /^(?:no-?reply|do-?not-?reply|noreply|mailer-daemon|postmaster|bounces?|notifications?)(?:[+._-]|@)/i;
+/** Written by a program or sent through a list. */
+export function isAutomatic(lines: readonly HeaderLine[], from: Named | null): boolean {
+  const has = (name: string, value = /./): boolean => valuesOf(lines, name).some((v) => value.test(v.trim()));
+  return (
+    has('auto-submitted', /^(?!no\b)./i) ||
+    has('precedence', /^(?:bulk|list|junk|auto_reply)\b/i) ||
+    ['list-id', 'list-unsubscribe', 'x-autoreply', 'x-autorespond'].some((n) => has(n)) ||
+    isNobody(from)
+  );
+}
+/** An address at which no person reads: that of a list, a program or a report. */
+export const isNobody = (p: Named | null): boolean =>
+  p !== null &&
+  (NOBODY.test(p.handle.value) ||
+    /@(?:[\w-]+\.)*(?:googlegroups\.com|lists?\.[\w.-]+|reply\.[\w.-]+)$/i.test(p.handle.value));
+/** The lines that are asked for of a mail whose text is not read. */
+export const HEAD_LINES = [
+  ...(['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Content-Type', 'Auto-Submitted', 'Precedence'] as const),
+  ...(['List-Id', 'List-Unsubscribe', 'X-Autoreply', 'Authentication-Results'] as const),
+] as const;

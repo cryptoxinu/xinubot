@@ -379,7 +379,8 @@ private struct TimelineRowView: View {
       } else {
         MessageView(
           message: message, bot: bot, stage: stage, quote: model.quote,
-          goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil)
+          goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
+          isEarlier: message.threadId != model.id)
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
