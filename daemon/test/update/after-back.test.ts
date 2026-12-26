@@ -120,6 +120,8 @@ test('R-542: what the owner changed by hand in home/ before and after an update 
   await mac.pair();
   const { entry } = mac.shelf.put('2.0.0');
   await mac.offered('2.0.0');
+  // The bots are made a little after the start, or when somebody asks for them.
+  await mac.phone.call('GET', `/home/file?path=${encodeURIComponent(soul)}`);
   const before = readFileSync(path(soul), 'utf8');
   writeFileSync(path(soul), `${before}\nA line of the owner.\n`);
   await mac.sign(entry);

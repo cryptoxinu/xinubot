@@ -109,9 +109,9 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
     assert.equal(read(copy, 'home', 'rules', 'rules.yaml'), 'my rules.yaml');
     assert.equal(read(copy, 'home', 'rules', 'grants.yaml'), 'grants.yaml of before');
     // What was changed by hand is kept to be asked about, once, and the file says what is in force.
-    const [name, ...more] = new Repository(join(copy, 'home', '.git')).kept().keys();
+    const [asked = '', ...more] = new Repository(join(copy, 'home', '.git')).kept().keys();
     assert.deepEqual(more, [], where);
-    assert.equal(gitIn(join(copy, 'home'), 'show', `${String(name)}:${soul}`), 'by hand', where);
+    assert.equal(gitIn(join(copy, 'home'), 'show', `${asked}:${soul}`), 'by hand', where);
     assert.equal(read(copy, 'home', soul), before, where);
     assert.deepEqual(handWorkIn(aside)?.waits, [soul], where);
     assert.deepEqual(readdirSync(join(aside, 'home', 'rules')).sort(), ['grants.yaml', 'rules.yaml']);

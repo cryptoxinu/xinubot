@@ -79,12 +79,13 @@ const thread = (p: PolicyTest, id: string): Pick<GrantBody, 'tool' | 'operation'
 test('files.way_back: an edit comes along when the older data has the rules that it was made on', async (t) => {
   const { p, path, edit, look } = await start(t);
   await confirm(p, await stage(p, setting(15, 'undo_seconds')));
-  const root = p.f.dir.root;
-  await p.f.store.snapshotInto(join(root, 'older.db'));
+  const { root } = p.f.dir;
+  const store = p.f.store ?? assert.fail();
+  await store.snapshotInto(join(root, 'older.db'));
   const older = openDatabase(join(root, 'older.db'), { waitMs: 0, readOnly: true });
   t.after(() => older.close());
   const found = (then: typeof older | null = older): ReturnType<typeof rulesEdits> =>
-    p.f.store.readTx((r) => rulesEdits(r, then, join(root, 'home')));
+    store.readTx((r) => rulesEdits(r, then, join(root, 'home')));
   assert.deepEqual(found(), { edits: [], lies: [] });
   edit('rules', setTo('undo_seconds', 12));
   assert.deepEqual(found(), { edits: ['rules.yaml'], lies: [] });

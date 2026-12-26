@@ -19,7 +19,7 @@ interface Gone {
   /** The one that came back, at `then`. */
   back: string;
   then: string;
-  write(path: string, text: string): void;
+  write: (path: string, text: string) => void;
   brings(shown?: string[]): HandWork;
   /** What the owner is asked about there, by the name of the commit. */
   asked(): [string, Record<string, string | null>][];
