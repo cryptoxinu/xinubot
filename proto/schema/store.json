@@ -1616,6 +1616,48 @@
       },
       "primaryKey": ["id"]
     },
+    "sheet_links": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "collection": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["known", "on", "held", "ended"], "mark": "metadata" },
+        "why": {
+          "type": "text",
+          "values": ["gone", "unreadable", "outside", "shape", "undone"],
+          "optional": true,
+          "mark": "metadata"
+        },
+        "next": { "type": "text", "values": ["first", "fresh", "step"], "mark": "metadata" },
+        "folder_id": { "type": "text", "mark": "metadata" },
+        "rel_path": { "type": "text", "mark": "content" },
+        "place": { "type": "json", "mark": "content" },
+        "columns": { "type": "json", "mark": "content" },
+        "fills": { "type": "json", "mark": "metadata" },
+        "seen": { "type": "text", "optional": true, "mark": "metadata" },
+        "tag": { "type": "text", "mark": "metadata" },
+        "last": { "type": "json", "optional": true, "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "asked_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "collection"]
+    },
+    "sheet_base": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "collection": { "type": "text", "mark": "metadata" },
+        "key": { "type": "text", "mark": "content" },
+        "data": { "type": "json", "optional": true, "mark": "content" },
+        "record_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "is_own": { "type": "flag", "mark": "metadata" },
+        "change_id": { "type": "text", "mark": "metadata" },
+        "was": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "collection", "key"]
+    },
     "accounts": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

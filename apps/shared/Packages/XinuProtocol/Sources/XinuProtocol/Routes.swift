@@ -2398,7 +2398,7 @@ public struct RecordEvidence: Codable, Sendable, Equatable {
   }
 }
 
-/// by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.
+/// by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted.
 public struct RecordRevision: Codable, Sendable, Equatable {
   public var rev: Int
   public var at: Millis
@@ -2409,9 +2409,10 @@ public struct RecordRevision: Codable, Sendable, Equatable {
   public var evidence: [RecordEvidence]
   public var undone: Bool
   public var undoes: Int?
+  public var together: Int?
   public var gone: Bool?
 
-  public init(rev: Int, at: Millis, by: String, origin: Origin, change: Change, changes: [RecordChange], evidence: [RecordEvidence], undone: Bool, undoes: Int? = nil, gone: Bool? = nil) {
+  public init(rev: Int, at: Millis, by: String, origin: Origin, change: Change, changes: [RecordChange], evidence: [RecordEvidence], undone: Bool, undoes: Int? = nil, together: Int? = nil, gone: Bool? = nil) {
     self.rev = rev
     self.at = at
     self.by = by
@@ -2421,6 +2422,7 @@ public struct RecordRevision: Codable, Sendable, Equatable {
     self.evidence = evidence
     self.undone = undone
     self.undoes = undoes
+    self.together = together
     self.gone = gone
   }
 
@@ -2812,13 +2814,16 @@ public struct WikiLineAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// all: with every other row of the same change.
 public struct RecordUndoRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var rev: Int
+  public var all: Bool?
 
-  public init(clientOpId: ClientOpId, rev: Int) {
+  public init(clientOpId: ClientOpId, rev: Int, all: Bool? = nil) {
     self.clientOpId = clientOpId
     self.rev = rev
+    self.all = all
   }
 }
 

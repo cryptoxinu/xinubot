@@ -1547,7 +1547,7 @@
       }
     },
     "RecordRevision": {
-      "description": "by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.",
+      "description": "by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted.",
       "type": "object",
       "additionalProperties": false,
       "required": ["rev", "at", "by", "origin", "change", "changes", "evidence", "undone"],
@@ -1561,6 +1561,7 @@
         "evidence": { "type": "array", "items": { "$ref": "#/$defs/RecordEvidence" } },
         "undone": { "type": "boolean" },
         "undoes": { "type": "integer", "minimum": 0 },
+        "together": { "type": "integer", "minimum": 2 },
         "gone": { "type": "boolean" }
       }
     },
@@ -1721,12 +1722,14 @@
       "properties": { "rev": { "type": "integer", "minimum": 0 } }
     },
     "RecordUndoRequest": {
+      "description": "all: with every other row of the same change.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "rev"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "rev": { "type": "integer", "minimum": 0 }
+        "rev": { "type": "integer", "minimum": 0 },
+        "all": { "type": "boolean" }
       }
     },
     "RecordHistoryQuery": {
