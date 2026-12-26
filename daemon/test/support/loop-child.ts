@@ -421,14 +421,10 @@ let hasSaid = false;
 watchFaults((p) => {
   points.set(p, (points.get(p) ?? 0) + 1);
   if (hasSaid || p !== saysAt) return;
-  // Before any other one whose leg is over.
-  const [run] = read((r) =>
-    runsWhere(
-      r,
-      `state = 'running' AND leg IS NOT NULL ORDER BY (SELECT ended_at IS NOT NULL FROM run_legs l
-         WHERE l.run_id = runs.id AND l.leg = runs.leg) DESC, id`,
-    ),
-  );
+  const isOver = 'EXISTS (SELECT 1 FROM run_legs l WHERE l.run_id = runs.id AND l.leg = runs.leg AND l.ended_at > 0)';
+  const working = "state = 'running' AND leg IS NOT NULL";
+  // First one whose leg is over, if there is one.
+  const [run] = read((r) => [...runsWhere(r, `${working} AND ${isOver}`), ...runsWhere(r, working)]);
   if (run === undefined) return;
   hasSaid = true;
   const legs = read((r) => legsOf(r, run.id)).length;
