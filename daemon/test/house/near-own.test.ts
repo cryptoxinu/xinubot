@@ -177,7 +177,7 @@ test('house.near.way: two with one name, a router, this Mac and an unknown route
     ['not_home', /outside of your home network/],
   ] as const) {
     s.answers = [why];
-    const before = told.length;
+    const before: number = told.length;
     await assert.rejects(ask(), isRefused);
     await assert.rejects(ask(), isRefused);
     assert.equal(told.length, before + 1, why);
@@ -249,9 +249,13 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   const lamp = await lampAtHome(t);
   const { d, home } = await withHouse(t, [describe(LAMP), says('It is described.')]);
   const sign = { type: '_wled._tcp', name: 'lamp', host: 'lamp', port: lamp.port, text: { mac: MAC } };
+  const whyNot = (): string | null => d.host.port('house').whyNoConnector(THING);
+  assert.match(whyNot() ?? '', /nothing at home/, 'nobody says this of itself yet');
   home.others.add(sign);
   await d.host.port('house').find();
   await until('the lamp is heard', () => now(d).candidates.some((c) => c.key === THING));
+
+  assert.equal(whyNot(), null);
 
   const thread = await d.thread();
   assert.equal(await d.ask(thread, 'I have a lamp on my desk.'), 'needs_owner', d.lines.slice(-8).join(''));
@@ -265,7 +269,7 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   const twin = { ...sign, name: 'other', host: 'other', address: '127.0.0.2' };
   home.others.add(twin);
   await a.check(id).catch(() => undefined);
-  assert.notEqual((await a.view(id))?.state, 'connected');
+  assert.notEqual((await a.view(id))?.words, 'working');
   assert.equal(lamp.asked.length, 0);
   // The key that was typed waits: that nothing was asked says nothing of it.
   home.others.vanish(twin);

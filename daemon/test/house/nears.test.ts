@@ -26,6 +26,8 @@ class PlayedHost implements NearSide {
   stops = 0;
   /** Waited for before a process is there. */
   before: Promise<void> = Promise.resolve();
+  /** Waited for before one is ended. */
+  beforeEnd: Promise<void> = Promise.resolve();
   isMute = false;
   /** Answers by itself. */
   isQuick = true;
@@ -60,10 +62,10 @@ class PlayedHost implements NearSide {
     if (!this.isMute) say({ event: 'ready' });
     return { stream: mine, onEnd: (fn) => void ended.promise.then(fn) };
   }
-  stop(slot: number): Promise<void> {
+  async stop(slot: number): Promise<void> {
     this.stops += 1;
+    await this.beforeEnd;
     for (const p of this.running) if (p.slot === slot) p.end();
-    return Promise.resolve();
   }
 }
 const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
@@ -200,14 +202,16 @@ test('house.nears.leaves: without its connector or away from home nothing runs, 
 
 test('house.nears.leaves: a start that is under way is given up at once, and leaves no process behind', async (t) => {
   const { host, nears, ask } = made(t);
-  const go = Promise.withResolvers<void>();
-  host.before = go.promise;
+  const [go, ends] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  [host.before, host.beforeEnd] = [go.promise, ends.promise];
   const gone = assert.rejects(ask('lamp'), isAway);
   await until(() => host.starts === 1, 'the start');
   const left = nears.leave('lamp');
   await until(() => host.stops === 1, 'the word to give it up');
   go.resolve();
-  await Promise.all([gone, left]);
+  await gone;
+  ends.resolve();
+  await left;
   // This host started it all the same. It was asked nothing, and it is ended.
   assert.deepEqual(
     host.all.map((p) => [p.asked.length, p.hasEnded]),

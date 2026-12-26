@@ -85,7 +85,7 @@ test('house.describe.own: what a bot may write is less than what is shipped, and
     [but({ things: 'x'.repeat(33 * 1024) }), /larger than 32 KB/],
   ];
   for (const [d, says] of wrong) assert.throws(() => ownDescription(d), { message: says });
-  assert.equal(ownDescription(keyBut({ value: 'Bearer {key}' })).key.value, 'Bearer {key}');
+  assert.equal(ownDescription(keyBut({ value: 'Bearer {key}' })).key?.value, 'Bearer {key}');
   // What it is for is said by code, whatever the file says of that.
   assert.deepEqual(ownDescription(but({ can: { reads: ['nothing'], asks: ['x'] } })).can, {
     ...{ reads: ['your things at Halden and how they are'], asks: [] },
@@ -189,8 +189,11 @@ test('house.describe.own: the owner signs sentences made from the file, and only
 });
 
 const HOME = { space: 'personal' };
+const whyNot = (): null => null;
 const describingIn = (store: Store): Describing =>
-  new Describing({ store: () => store, redactor: () => new PatternRedactor(), copy: () => undefined });
+  new Describing({
+    ...{ store: () => store, redactor: () => new PatternRedactor(), copy: () => undefined, whyNot },
+  });
 
 test('house.describe.own: the word for a key is no secret, and a chat of another space describes nothing', (t) => {
   const describing = describingIn(tempStore(t).store);
@@ -206,6 +209,7 @@ test('house.describe.own: without the signature of the owner, or with a value th
   const secret = 'a-value-that-somebody-pasted';
   const describing = new Describing({
     store: () => store,
+    whyNot,
     redactor: () => ({
       redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }),
       isKept: () => false,
