@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { DraftCard } from '@xinu/proto';
 import type { DaemonModule } from '../../../src/host.ts';
 import { FixtureChannel } from '../../fakes/fixture-channel.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
@@ -41,7 +41,7 @@ const cardIn = ({ d }: World, thread: string): { id: string; body: DraftCard } =
   return { id: String(row['id']), body: JSON.parse(String(row['body'])) as DraftCard };
 };
 const passesOn = (brief: string): Turn =>
-  finds('draft_message', 'draft', { channel: 'text', recipients: [NORA], brief } as JsonObject);
+  finds('draft_message', 'draft', { channel: 'text', recipients: [NORA], brief });
 
 /** A text that the owner has changed: it waits as they left it, and the next one to that person is written like it. */
 export const drafts: Part = {
