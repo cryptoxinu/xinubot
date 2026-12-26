@@ -194,8 +194,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 17. **Packages.** An install is recognised for each manager in one reviewed file. The card names manager, package,
     version and source. A package counts as used before only when this bot has a `confirmed` action with the same four
     values; then the install is asked about like any other command and a grant may cover it. A new package, a changed
-    version or source, and an install without a fixed version always ask by name, and no grant covers them. Until L16
-    gives jobs a network, the card says that a download will fail.
+    version or source, and an install without a fixed version always ask by name, and no grant covers them. The daemon
+    fetches what was approved (CHANGES 1122); a job has no network.
 18. **Untrusted code.** A command that starts a file of origin `untrusted`, hands it to an interpreter or uses it as the
     build file of its folder answers `unsupported` before any prompt, and names the file. The profile also denies
     executing such files. Text the bot wrote itself runs in the workspace.

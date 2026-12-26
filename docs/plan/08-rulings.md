@@ -8183,3 +8183,29 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 registry: status, install, sign-in, each to its end), `runtime.stranger` (a device in question is refused), `cli.runtime`
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
+
+**R-613. What a bot learns, and what it brings in, is kept only by the owner's yes to exactly that.** (L27b)
+
+1. **A proposal is a task on a card.** The owner reads what the bot would do, not a file. Everything that would be in
+   force stands on the card or on its sheet. A text that does not fit is cut with a mark that says so, and the whole of it
+   can be opened from the card. A script that is too long to be shown whole cannot be proposed.
+2. **A tap keeps words, a signature keeps a script.** The signature is for the bytes that were shown. Each script has a
+   row of its own with its digest, so that two proposals do not undo each other, and a skill that is taken back to an
+   older state runs only bytes that were signed once.
+3. **After something from outside** a proposal says so on the card, takes no script and asks for no tool. Work that is
+   cited as its reason brings along what it had read. It must be of this bot and this space.
+4. **What the owner taught is the owner's.** No bot writes `task.json` or a file of a site, nor touches a skill that has
+   one. It may propose a skill of its own beside it. What ships and what came from elsewhere is not changed either.
+5. **A proposal is for what was there when it was made.** When a file of the skill changes, it ends, and the bot can ask
+   again. To put a skill away takes no signature: it takes something from the bot and gives it nothing.
+6. **A package comes by its digest.** The daemon asks the list of the source for what a command would bring, before the
+   owner is asked. This tells the source a name, and nothing else: a name has a fixed form, the hosts stand in our code,
+   and no address that a command, a list or a package names is ever opened. After the yes only the files with these
+   digests are fetched. One that differs, and nothing runs. No job has a way to a source, before or after.
+7. **What nobody asked for is not run.** The scripts that a package wants started at its install are not, and the bot
+   is told which they are. A package that would have to be built is refused.
+8. **A week.** Of two versions that will do, the one that has been out for seven days is taken. One that was named and is
+   younger is asked about, also with full access, and the card names it.
+
+*Tests:* `proposal.*`, `proposal-*`, `daemon.proposals`, `daemon.proposals_killed`, `packages.*`, `installs.*`,
+`text-origin.*`.

@@ -950,18 +950,20 @@ interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Ar
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
   search(q: string, o: SearchOpts): Promise<SearchResult[]> }
-// Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
-// reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
-interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
-  source: string;                                        // never without a version; source: an origin fixed in our code
-  integrity: string }                                    // `sha256-` or `sha512-` and the digest, frozen in the action
+// Installs (CHANGES 362, 423 and 1122; R-613). No job ever reaches a source of packages; the proxy refuses such a host in
+// every credential. The daemon fetches the package. Of npm and pip; any other manager is refused before a card.
+interface ApprovedPackage { manager: 'npm' | 'pip'; name: string; version: string;
+  source: string;                                        // a host fixed in our code
+  integrity: string;                                     // `sha256-` or `sha512-` and the digest, frozen in the action
+  published: string; at?: string[] }                     // its day; of npm the folders that it goes into
 interface PackageFetcher {
   // Before the card: what would come, its dependencies included. It reads the lists of the source and no package.
-  resolve(ref: PackageRef, signal: AbortSignal): Promise<ApprovedPackage[]>;
-  // After the approval: takes the packages from the action itself, never from a command or a model. Name, version and
-  // digest of each file are checked against it. One that differs fails the whole call and leaves no file behind.
+  // `has`: bytes from an earlier yes, which are taken again. `young`: out for less than seven days.
+  resolve(wanted: Wanted[], o: { signal; runId; has; python }): Promise<{ packages: ApprovedPackage[]; young: string[] }>;
+  // After the approval: takes the list out of the approved target (`downloads`), never from a command or a model. The
+  // digest of each file is checked against it. One that differs fails the whole call and leaves no file behind.
   // The job gets the files read-only and installs from them, still without a way to the source.
-  fetch(actionId: string, signal: AbortSignal): Promise<{ of: ApprovedPackage; path: string }[]>;
+  fetch(approved: ApprovedPackage[], folder: string, o: { signal; runId }): Promise<void>;
 }
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
@@ -1817,6 +1819,10 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L12 | port, optional | `similar` (`Similar`) | Provided by memory (R-574). `near(said, texts, signal)`: for each text a number from 0 to 1, seen from the middle of `talk`, or null for one it does not know yet; null in place of all when it cannot tell now. `know(texts, {soon, talk})`: all sentences by which a skill can be found, and which of them ask for nothing, handed over at the start and after each save, so that no question makes one. 50 ms at most; without it, late or wrong, words alone decide (entries 380, 843 and 938) |
 | L27a | port | `homeRepo`, `HomeChange.signed?` | The signature on the text of the proposal that a commit comes from, for whoever watches commits (entry 381) |
 | L27a | setting | `skill:<source>:<name>`, `skill:bot/<bot>:<name>` | A `thing_setting`: `{ enabled, digest, localSummary?, scripts?, bots?, vouched? }` (entry 381) |
+| L27b | setting | `skill:<source>:<name>/<path>@<sha256>` | `"allow"`: this script with these bytes may be run. A `thing_setting` of its own for each, always signed (R-613) |
+| L27b | `ProposalCard` | `task?: ProposedTask` | `{ title, becomes: new, changed or off, sharedBy: bot or all, text: [{ text, mark?: added or gone }], isCut?, pasted?, programs?: [{ path, trial, exitCode?, wrote? }], wants?, example? }`: the proposal of a skill as the task that it is |
+| L27b | port | `skillApplier`, `packageFetcher` | What puts an accepted skill in place; the one way for a package from its source to a job |
+| L27b | action target of `shell.run` | `downloads: ApprovedPackage[]` | What an install brings, on the card and frozen with it |
 | L27a | notice code | `skill_changed` | A skill is off because its files are not those that the owner signed |
 | L89b | tables | `task_runs` (`id` with prefix `trn`, `run_id`, `bot`, `task`, `version`, `rev`, `plan`, `end`, `ended_at`); `task_rule_results` (`run_id`, `rule_id`, `state`, `by`) | The plan of a run and what became of each rule. Content, by the labels of the run's thread; 90 days |
 | L89b | run end | `task_runs.end`: `done`, `partly`, `needs_you`, `stopped`, `failed`; `missing[]`; `go_on[]` | Every end but `done` carries a reason, what is missing and how to go on (R-376, point 7) |

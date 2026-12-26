@@ -255,7 +255,7 @@ sees the host and neither the package nor its version, and it cannot hold a job 
 
 An approved package is fetched by the daemon itself: through the guarded dialer, with name, version and digest checked
 against what the owner approved. The job gets a local file. The interface is `PackageFetcher` in `07-contracts.md`,
-section 7; **L27b builds it**. This lane has built the refusal, and its test runs an install that the recognition does
+section 7; L27b has built it (R-613). This lane has built the refusal, and its test runs an install that the recognition does
 not see. The list of sources names the known ones and cannot name all. A credential opens only the hosts that it lists
 (rule 34), so the lane that issues one names each host and is responsible for it.
 
