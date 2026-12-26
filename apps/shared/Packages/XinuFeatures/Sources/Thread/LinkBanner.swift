@@ -7,11 +7,14 @@ import XinuSync
 /// Says why nothing is live, and what helps. Each state has its own sentence.
 struct LinkBanner: View {
   let workspace: Workspace
+  let stage: Stage
   /// A short reconnect is not worth a word.
   @State private var isSlow = false
   private static let patience: Duration = .seconds(3)
 
   @State private var explains = false
+  /// Two sheets cannot change places at once, so the page comes when this one is gone.
+  @State private var opensUpdate = false
 
   var body: some View {
     Group {
@@ -25,7 +28,7 @@ struct LinkBanner: View {
         .accessibilityHint("Says what helps")
         .accessibilityIdentifier("link.banner")
         .transition(.opacity)
-        .sheet(isPresented: $explains) { sheet(look).sheetLook() }
+        .sheet(isPresented: $explains, onDismiss: update) { sheet(look).sheetLook() }
       }
     }
     .animation(Motion.calm(Motion.settle), value: workspace.link)
@@ -35,6 +38,12 @@ struct LinkBanner: View {
       try? await Task.sleep(for: Self.patience)
       if !Task.isCancelled { isSlow = true }
     }
+  }
+
+  private func update() {
+    guard opensUpdate else { return }
+    opensUpdate = false
+    Task { await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil) }
   }
 
   private func sheet(_ look: LinkWords) -> some View {
@@ -47,7 +56,11 @@ struct LinkBanner: View {
         Text(verbatim: lastSeen).font(Letters.small).foregroundStyle(Tint.text2)
       }
     } buttons: {
-      LinkHelp(workspace: workspace) { explains = false }
+      LinkHelp(workspace: workspace) {
+        explains = false
+      } update: {
+        opensUpdate = true
+      }
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("link.sheet")
@@ -71,6 +84,7 @@ struct LinkBanner: View {
     case .paused: return "Paused on your Mac"
     case .tooOld(.app, _): return "This app needs an update"
     case .tooOld(.daemon, _): return "Xinu Host needs an update"
+    case .updateWaits: return "Your Mac waits for your word"
     case .clock: return "The clocks do not match"
     case .live, .revoked: return ""
     }

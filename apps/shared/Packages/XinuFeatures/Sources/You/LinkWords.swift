@@ -81,6 +81,12 @@ struct LinkWords {
           ? "Update it there. You can still read, stop and say no."
           : "Update it there. You can still read.",
         symbol: "arrow.down.circle")
+    case .updateWaits:
+      self = Self(
+        title: "Your Mac waits for your word",
+        words:
+          "A new version of Xinu Bot did not come up there. Your bots are stopped until you say how to go on.",
+        symbol: "arrow.uturn.backward.circle")
     case .clock(let seconds):
       self = Self(
         title: "The clocks do not match",
@@ -95,6 +101,8 @@ struct LinkWords {
 struct LinkHelp: View {
   let workspace: Workspace
   let done: () -> Void
+  /// Opens the page about updates.
+  let update: () -> Void
   @Environment(Client.self) private var client: Client?
 
   var body: some View {
@@ -108,6 +116,11 @@ struct LinkHelp: View {
     case .notVerified, .notListed:
       Pill("Pair again", size: .large, id: "link.pair_again", action: pairAgain)
       retry(.pale)
+    case .tooOld, .updateWaits:
+      Pill("Show", size: .large, id: "link.update") {
+        done()
+        update()
+      }
     default: EmptyView()
     }
   }

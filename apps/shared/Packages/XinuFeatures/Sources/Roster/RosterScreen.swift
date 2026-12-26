@@ -54,7 +54,7 @@ public struct RosterScreen: View {
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: Space.hair) {
         header
-        LinkBanner(workspace: model.workspace)
+        LinkBanner(workspace: model.workspace, stage: stage)
         KeyBanner(workspace: model.workspace)
         if let earlier = model.workspace.earlier { EarlierMacBanner(earlier: earlier) }
         LeftOverBanner(workspace: model.workspace) { go(.leftOver) }
