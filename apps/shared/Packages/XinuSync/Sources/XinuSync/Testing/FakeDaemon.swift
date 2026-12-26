@@ -184,6 +184,10 @@
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
+    /// The Macs that wait for their notices, each on a line of its own.
+    private var listeners: [UUID: FakeSocket] = [:]
+    /// What the apps said that they have, by the id under which it was sent.
+    public private(set) var gotNotices: [String] = []
     private var counter = 0
 
     public private(set) var log: [EventFrame] = []
@@ -357,7 +361,7 @@
     public func revoke(signed: Bool = true) {
       let body = ErrorBody(code: .deviceRevoked, message: "revoked", retryable: false)
       refusalsAreSigned = signed
-      for path in ["/hello", "/sync", "/snapshot", "/stream"] where path != "/hello" {
+      for path in ["/health", "/sync", "/snapshot", "/stream"] {
         refusals[path] = body
       }
       cut()
@@ -381,6 +385,17 @@
       cuts += sockets.count
       for socket in sockets.values { socket.end(error) }
       sockets = [:]
+      for line in listeners.values { line.end(error) }
+      listeners = [:]
+    }
+
+    /// So many lines are open on which notices go.
+    public var listening: Int { listeners.values.count { !$0.isClosed } }
+
+    /// Says this to each Mac that listens: a `NoticeShow`, a `NoticeGone` or a `NoticeBadge`.
+    public func tell(_ frame: some Encodable) {
+      guard let text = try? text(frame) else { return }
+      for line in listeners.values where !line.isClosed { line.push(text) }
     }
 
     // MARK: Ids
@@ -1602,12 +1617,29 @@
       let proof = Wire.answer(
         nonce: request.headers["X-Xinu-Nonce"] ?? "", status: 101, bodyDigest: sha256Hex(Data()))
       let headers = impostor || !signsStream ? [:] : ["x-xinu-daemon-sig": try sign(proof, pair)]
+      let isForNotices = request.path.hasSuffix("/notices")
       let socket = FakeSocket(device, headers) { [weak self] socket, text in
-        await self?.join(socket, text, challenge, pub)
+        if isForNotices {
+          await self?.listen(socket, text, challenge, pub)
+        } else {
+          await self?.join(socket, text, challenge, pub)
+        }
       }
-      openings += 1
+      if !isForNotices { openings += 1 }
       if !isMuteOnStreams { socket.push(#"{"challenge":"\#(challenge)"}"#) }
       return socket
+    }
+
+    private func listen(_ line: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
+      if let got = try? read(NoticeGot.self, Data(text.utf8)) { return gotNotices.append(got.id) }
+      guard let hello = try? read(StreamHello.self, Data(text.utf8)),
+        verifySignature(
+          Wire.stream(
+            challenge: challenge, epoch: hello.epoch, after: hello.after, protocol: hello.protocol),
+          hello.signature, pub)
+      else { return line.end(TransportError.closed(1008)) }
+      line.push(#"{"type":"ping","at":\#(now().millis)}"#)
+      listeners[line.id] = line
     }
 
     private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
