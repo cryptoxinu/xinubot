@@ -10,8 +10,8 @@ This page says what there is today. Two things are missing that real data needs:
 
 - **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
   `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
-- **No locked volume.** The data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of
-  that folder.
+- **No locked volume by itself.** Xinu Host makes none. Only `scripts/home-setup.sh` does (see "The steps"). Without it the
+  data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of that folder.
 
 So put nothing into Xinu Bot yet that you could not do without, and nothing that must not be read by an administrator of
 this Mac.
@@ -19,9 +19,14 @@ this Mac.
 ## Why these steps
 
 Xinu Bot gets a user account of its own on the Mac. Other users and their programs then cannot read its files, its keys
-or its browser, and Xinu Bot cannot read theirs. You set this up once. After that it asks you nothing about it.
+or its browser, and it cannot read what they keep closed to it. You set this up once. After that it asks you nothing about
+it.
 
 ## The steps
+
+One command does steps 2 and 3 and makes the locked volume: `scripts/home-setup.sh <image of Xinu Host>`, from your
+administrator account. It makes the user itself, so do not make one first. With `--dry-run` it shows each step and changes
+nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 
 1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
    firewall is on.
@@ -67,9 +72,13 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 
 ## After a restart
 
-Nothing runs until you have signed in twice: once to unlock the disk, once as Xinu Bot's user. Then lock the screen
-again. Your phone tells you when the Mac has been quiet and is waiting for this. You can do both sign-ins from another
-Mac through screen sharing.
+**Somebody has to sign in at that Mac.** Until then nothing of Xinu Bot runs, and no app can start it from afar. The disk
+is locked until a password is typed at the first screen, and Xinu Bot runs only while its own user is signed in. So sign
+in there as Xinu Bot's user, then lock the screen again. Your phone tells you when the Mac has been quiet and is waiting
+for this.
+
+If you pick Xinu Bot's user at the first screen already, one sign-in should be enough for both. Nobody has tried that on
+a real Mac yet, so plan for two.
 
 ## What this does not do
 

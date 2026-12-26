@@ -28,6 +28,8 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
+  func freeOutsideBytes() -> Int? { nil }
+  func memory() -> HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
   func release(_ id: UInt32) {}
   func show(title: String, text: String) async -> Bool { true }
