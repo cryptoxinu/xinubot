@@ -493,7 +493,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 try-out, with the same rights. The app signs the whole path as always and speaks to the real daemon alone, which checks it, asks
 the try-out with a key of its own, and signs the answer. `WS /try/on/stream` is its stream. Not there: devices, pairing, link, push,
 vault, secrets, accounts, folders, house, computer, backup, restore, update, the ledger, the keys of hooks and `/try` itself. `not_found` with
-`details.reason` `no_try` when there is none, and `conflict` with `not_in_try` for a device that came after it was made. What a
+`details.reason` `no_try` when there is none, and `conflict` with `not_in_try` for a device that came after it was made. A
+signature of the owner never goes in: `policy_blocked` with `in_try`. What a
 try-out says about a device is never passed on, as an app that hears `device_revoked` clears itself. A file has at most 32 MB.
 
 ### What a client may count as read

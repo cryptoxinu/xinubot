@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -95,6 +103,14 @@ test('try.walls: what stands for Xinu Host gives no key, no permission and no si
   ] as const)
     await assert.rejects(client.call(method, params), { code: 'permission_missing' });
   assert.notEqual(identity.publicKey(), noHost({ version: '1.0.0', now: 1 }).identity.publicKey());
+});
+
+test('try.walls: only a try-out does without the word of Xinu Host', () => {
+  const src = join(REPO, 'daemon', 'src');
+  const says = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.ts') && readFileSync(join(src, path), 'utf8').includes('withoutHost'))
+    .sort();
+  assert.deepEqual(says, ['policy/host-view.ts', 'try/program.ts']);
 });
 
 test('try.walls: the parts that send or reach out are not in it, and a new part is out until somebody decides', () => {

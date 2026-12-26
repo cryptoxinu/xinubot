@@ -5,6 +5,7 @@ import { systemClock } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { type Running, start } from '../host.ts';
 import { createLogger } from '../log.ts';
+import { withoutHost } from '../policy/host-view.ts';
 import { PatternRedactor } from '../redact/pattern-redactor.ts';
 import { checkRuntime } from '../runtime-check.ts';
 import { dataDir, openDataDir } from '../store/datadir.ts';
@@ -70,7 +71,9 @@ export async function runTry(o: TryArgs): Promise<void> {
         await emptyTemp(dir, { log });
         return () => lock.release();
       },
-      store: () => openStore({ dir, clock, redactor, log }),
+      // Nobody can tell it which rule is the newest. What a rule could open is not here, and behind the door the real one
+      // goes by its own.
+      store: () => withoutHost(openStore({ dir, clock, redactor, log })),
       serve: (host) => host.port('gateway').listen(),
     },
   });
