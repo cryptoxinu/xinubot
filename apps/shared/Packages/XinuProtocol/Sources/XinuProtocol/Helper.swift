@@ -114,9 +114,10 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
   public var freeOutsideBytes: Int?
+  public var volume: Volume?
   public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, memory: HostMemory? = nil) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, volume: Volume? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -128,7 +129,38 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
     self.freeOutsideBytes = freeOutsideBytes
+    self.volume = volume
     self.memory = memory
+  }
+
+  public enum Volume: OpenEnum {
+    case open
+    case locked
+    case missing
+    case wrong
+    case unknown(String)
+
+    public static let known: [Self] = [.open, .locked, .missing, .wrong]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "open": self = .open
+      case "locked": self = .locked
+      case "missing": self = .missing
+      case "wrong": self = .wrong
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .open: "open"
+      case .locked: "locked"
+      case .missing: "missing"
+      case .wrong: "wrong"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -2414,6 +2446,61 @@ public struct AlarmDevice: Codable, Sendable, Equatable {
   }
 }
 
+/// The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.
+public struct NetworkMark: Codable, Sendable, Equatable {
+  public var mark: Base64Url32
+  public var link: Link
+  public var since: Int
+
+  public init(mark: Base64Url32, link: Link, since: Int) {
+    self.mark = mark
+    self.link = link
+    self.since = since
+  }
+
+  public enum Link: OpenEnum {
+    case wifi
+    case ethernet
+    case unknown(String)
+
+    public static let known: [Self] = [.wifi, .ethernet]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "wifi": self = .wifi
+      case "ethernet": self = .ethernet
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .wifi: "wifi"
+      case .ethernet: "ethernet"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Without a mark this Mac is in no network, or Xinu Host cannot tell which.
+public struct NetworkSeen: Codable, Sendable, Equatable {
+  public var mark: NetworkMark?
+
+  public init(mark: NetworkMark? = nil) {
+    self.mark = mark
+  }
+}
+
+/// Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program.
+public struct HouseStartParams: Codable, Sendable, Equatable {
+  public var word: Base64Url32
+
+  public init(word: Base64Url32) {
+    self.word = word
+  }
+}
+
 /// The whole list of the phones that Xinu Host itself tells when the daemon stays down.
 public struct AlarmDevicesParams: Codable, Sendable, Equatable {
   public var devices: [AlarmDevice]
@@ -3603,6 +3690,9 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemNetworkMark = "system.network_mark"
+  case houseStart = "house.start"
+  case houseStop = "house.stop"
   case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"
   case vmPrecheck = "vm.precheck"
@@ -3620,6 +3710,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonOauthFinish = "daemon.oauth_finish"
   case daemonPause = "daemon.pause"
   case daemonResume = "daemon.resume"
+  case daemonNetworkMoved = "daemon.network_moved"
   case daemonLinkSeen = "daemon.link_seen"
   case daemonLinkChoose = "daemon.link_choose"
   case daemonDeviceList = "daemon.device_list"

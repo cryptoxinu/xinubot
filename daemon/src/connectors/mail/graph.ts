@@ -26,6 +26,7 @@ import {
   provedBy,
   saidByMicrosoft,
   subjectOf,
+  typedLine,
 } from './headers.ts';
 import type {
   Changes,
@@ -268,7 +269,7 @@ export class Graph implements MailBackend {
       const kind = textIn(a, '@odata.type');
       const mediaType =
         type || (/itemAttachment/i.test(kind) ? 'message/rfc822' : 'application/octet-stream');
-      const name = lineOf(textIn(a, 'name'), 255);
+      const name = typedLine(textIn(a, 'name'), 255);
       out.push({
         ...{ id: textIn(a, 'id'), name: name === '' ? nameless(mediaType) : name, mediaType },
         size: Number(a['size'] ?? 0),

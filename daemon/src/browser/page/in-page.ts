@@ -433,7 +433,7 @@ export function maybeClosed(): Dom[] {
 }
 
 /** Whether this document wants somebody to sign in, as a person would see it. */
-export function readSignIn(): 'form' | 'link' | null {
+export function readSignIn(codeWords: string): 'form' | 'link' | null {
   const list = (s: string): Dom[] => Array.prototype.slice.call(document.querySelectorAll(s)) as Dom[];
   const isSeen = (e: Dom): boolean =>
     e.getBoundingClientRect().width > 1 &&
@@ -445,6 +445,17 @@ export function readSignIn(): 'form' | 'link' | null {
   const code =
     'input[type=password], input[autocomplete~=one-time-code], input[autocomplete~=current-password]';
   if (list(code).some(isSeen)) return 'form';
+  // A field for a code that says so by its name alone.
+  const isCode = (e: Dom): boolean => {
+    const named = ['name', 'id', 'aria-label', 'placeholder'].map((n) => e.getAttribute(n) ?? '');
+    const labels = (Array.prototype.slice.call(e.labels ?? []) as Dom[]).map((l) => l.innerText);
+    const words = [...named, ...labels].map((s = '') =>
+      s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^\p{L}\p{N}]+/gu, ' '),
+    );
+    return new RegExp(codeWords).test(words.join(' | ').toLowerCase());
+  };
+  const texts = 'input[type=text], input[type=tel], input[type=number], input:not([type])';
+  if (list(texts).some((e) => isSeen(e) && isCode(e))) return 'form';
   const buttons = list('button, input[type=submit], a[href], [role=button]').filter(
     (e) => isSeen(e) && says(e),
   );

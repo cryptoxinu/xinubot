@@ -2092,6 +2092,13 @@ export interface LeaseChanged {
   lease: LeaseRecord;
 }
 
+/** A part on trial was switched. bot: absent when it holds for all. */
+export interface FeaturesChanged {
+  id: string;
+  on: boolean;
+  bot?: Slug;
+}
+
 /** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
   state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
@@ -2269,7 +2276,7 @@ export interface RecipientName {
   name?: string;
 }
 
-/** An action or a hand-off that may have gone or was sent. */
+/** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
 export interface EarlierCopy {
   id: string;
   state: string;
@@ -2284,7 +2291,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy";
@@ -2335,6 +2342,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   notSent?: string;
+  mayHaveGone?: string;
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
@@ -2879,7 +2887,61 @@ export interface UpdatePrevious {
   added?: UpdateAdded;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** One thing that a release brought, in words for the owner. name: the bot or the skill that it is about. Absent: it is about all of Xinu Bot. */
+export interface UpdateNote {
+  name?: string;
+  text: string;
+}
+
+export interface UpdateNews {
+  version: string;
+  notes: UpdateNote[];
+}
+
+/** What one bot got with a version. given: what is new was written, and what the owner had changed too is offered. skipped: something is wrong with the bot or its starter, and it is tried again. offers: the proposals that wait. commit: what was written at once. */
+export interface UpdateOfBot {
+  bot: Slug;
+  name: string;
+  version: string;
+  state: "given" | "skipped" | "taken_back";
+  at: Millis;
+  commit?: string;
+  offers: string[];
+}
+
+/** commit: absent when there was nothing to write. */
+export interface UpdateUndoAnswer {
+  commit?: string;
+}
+
+/** A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes. */
+export interface FeatureState {
+  id: string;
+  name: string;
+  line: string;
+  until: string;
+  on: boolean;
+  bots: FeatureOfBot[];
+}
+
+export interface FeatureOfBot {
+  bot: Slug;
+  name: string;
+  on: boolean;
+}
+
+export interface FeaturesAnswer {
+  features: FeatureState[];
+}
+
+/** bot: absent for all of them, which ends what was said of single ones. */
+export interface FeatureChange {
+  clientOpId: ClientOpId;
+  on: boolean;
+  bot?: Slug;
+}
+
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2890,6 +2952,8 @@ export interface UpdateStatus {
   updater?: string;
   again?: string;
   aside?: UpdateAside[];
+  news?: UpdateNews[];
+  bots?: UpdateOfBot[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -3266,6 +3330,7 @@ export interface PrepareRequest {
 export interface PrepareAnswer {
   actionId: ActionId;
   content: ActionContent;
+  text: string;
   digest: string;
   expiresAt: Millis;
   epoch: number;
@@ -3276,6 +3341,8 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  notes?: DraftNote[];
+  mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;
 }
@@ -4012,6 +4079,7 @@ export interface AutomationView {
   unread: number;
   why?: string;
   waitsFor?: string;
+  waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
   waiting?: AutomationSheet;
@@ -4852,7 +4920,7 @@ export interface StageRequest {
   from: "sheet" | "view" | "code";
 }
 
-/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone. */
 export interface StageAnswer {
   stageId: string;
   attempt: string;
@@ -4874,7 +4942,7 @@ export interface StageFieldAnswer {
   result?: FillAnswer;
 }
 
-/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+/** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
   why?: string;
@@ -5176,6 +5244,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  volume?: "open" | "locked" | "missing" | "wrong";
   memory?: HostMemory;
 }
 
@@ -6008,6 +6077,23 @@ export interface AlarmDevice {
   topic: string;
 }
 
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+export interface NetworkMark {
+  mark: Base64Url32;
+  link: "wifi" | "ethernet";
+  since: number;
+}
+
+/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+export interface NetworkSeen {
+  mark?: NetworkMark;
+}
+
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+export interface HouseStartParams {
+  word: Base64Url32;
+}
+
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
 export interface AlarmDevicesParams {
   devices: AlarmDevice[];
@@ -6500,6 +6586,7 @@ export type EventFrame =
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "update.state"; payload: UpdateState })
+  | (EventFields & { type: "features.changed"; payload: FeaturesChanged })
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
@@ -6578,6 +6665,7 @@ export interface EventPayloads {
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
   "update.state": UpdateState;
+  "features.changed": FeaturesChanged;
   "withheld": Withheld;
   "house.changed": HouseChanged;
   "vault.saved": VaultSaved;
@@ -6593,7 +6681,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -6772,7 +6860,10 @@ export const ROUTES = {
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /features": {"method":"GET","path":"/features","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /features/{id}": {"method":"POST","path":"/features/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /bots/{slug}/shipped/{version}/undo": {"method":"POST","path":"/bots/{slug}/shipped/{version}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /blobs/parts": {"method":"POST","path":"/blobs/parts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /blobs/join": {"method":"POST","path":"/blobs/join","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -6785,7 +6876,7 @@ export const ROUTES = {
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -6900,6 +6991,9 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.network_mark": Nothing;
+  "house.start": HouseStartParams;
+  "house.stop": Nothing;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "vm.precheck": VmSpaceParams;
@@ -6917,6 +7011,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
@@ -7029,6 +7124,9 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.network_mark": NetworkSeen;
+  "house.start": Done;
+  "house.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "vm.precheck": VmHost;
@@ -7046,6 +7144,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;

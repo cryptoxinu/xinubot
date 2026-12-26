@@ -1,4 +1,5 @@
 import type { DateRow } from '@xinu/proto';
+import type { HostSide } from '../house/ports.ts';
 import type { Helper, HelperClient } from './client.ts';
 
 /** Every clock that can stop something (R-122). */
@@ -17,5 +18,7 @@ declare module '../host.ts' {
     helper: Helper;
     dates: Dates;
     hostAnswers: HostAnswers;
+    /** Xinu Host, as the house needs it. */
+    houseHost: HostSide;
   }
 }

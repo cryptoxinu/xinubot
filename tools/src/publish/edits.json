@@ -1,5 +1,10 @@
 [
   {
+    "path": "docs/MAINTAIN.md",
+    "from": "| Why was it built this way? | `docs/plan/README.md` |\n",
+    "to": ""
+  },
+  {
     "path": ".github/workflows/mac.yml",
     "from": "  # A draft takes none of the account's five Macs: they run once it is marked ready. Back to a draft, it frees them.",
     "to": "  # A draft starts none of the jobs on a Mac: they run once it is marked ready."

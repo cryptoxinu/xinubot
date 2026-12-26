@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { CardRecord, FilesCard } from '@xinu/proto';
+import type { CardRecord, FilesCard, JsonObject } from '@xinu/proto';
 import { sends } from '../../documents/support/talk.ts';
 import { makePdf } from '../../fixtures/workbooks/docs.ts';
 import { until } from '../../support/model-lab.ts';
@@ -48,6 +48,27 @@ const namesOn = (card: Shown): string[] => card.body.candidates.map((c) => c.nam
 const runOf = ({ d }: World, thread: string): string =>
   String(d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC', thread)[0]?.['id']);
 
+/** The choice that was made: it stands on its card, a bot reads that file, and the next search knows it. */
+async function isKnown(w: World, all: JsonObject): Promise<void> {
+  const { chosen, flat } = all as Record<'chosen' | 'flat', string>;
+  const { d } = w;
+  listed = () => w.shown();
+  // The card says what was taken, and a bot reads that file in this chat.
+  const card = await cardIn(w, chosen);
+  assert.deepEqual([card.state, card.body.chosen], ['resolved', flat], 'the choice is not on its card');
+  assert.deepEqual(namesOn(card), ['lease-flat.pdf', 'lease-garage.pdf']);
+  await w.ask(chosen, READS);
+  const read = d.script.seen.findLast((s) => s.model === 'main')?.blocks.at(-1);
+  assert.equal(read?.type, 'tool_result');
+  assert.ok(
+    JSON.stringify(read).includes(RENT),
+    `the bot cannot read the file that the owner chose: ${JSON.stringify(read)}`,
+  );
+  // Another search knows the choice.
+  await w.ask(await w.thread('primary', 'work'), AGAIN);
+  assert.match(w.shown(), /"name":"lease-flat\.pdf"[^{}]*"chosenOn":/, 'the choice is forgotten');
+}
+
 /** Files that a bot has found: one that the owner has chosen and got, and a card on which a run waits for the choice. */
 export const found: Part = {
   ...{ name: 'found', letter: 'e' },
@@ -81,23 +102,9 @@ export const found: Part = {
     return { chosen, flat, waits };
   },
   async tries(w, all) {
-    const { chosen, flat, waits } = all as Record<'chosen' | 'flat' | 'waits', string>;
+    const { waits } = all as { waits: string };
     const { d } = w;
-    listed = () => w.shown();
-    // The card says what was taken, and a bot reads that file in this chat.
-    const card = await cardIn(w, chosen);
-    assert.deepEqual([card.state, card.body.chosen], ['resolved', flat], 'the choice is not on its card');
-    assert.deepEqual(namesOn(card), ['lease-flat.pdf', 'lease-garage.pdf']);
-    await w.ask(chosen, READS);
-    const read = d.script.seen.findLast((s) => s.model === 'main')?.blocks.at(-1);
-    assert.equal(read?.type, 'tool_result');
-    assert.ok(
-      JSON.stringify(read).includes(RENT),
-      `the bot cannot read the file that the owner chose: ${JSON.stringify(read)}`,
-    );
-    // Another search knows the choice.
-    await w.ask(await w.thread('primary', 'work'), AGAIN);
-    assert.match(w.shown(), /"name":"lease-flat\.pdf"[^{}]*"chosenOn":/, 'the choice is forgotten');
+    await isKnown(w, all);
 
     // The other card still waits, and "None of these" goes to the run that waits for it and to every later search.
     const { cards } = (await d.phone.call('GET', '/inbox')) as unknown as { cards: CardRecord[] };
@@ -112,5 +119,14 @@ export const found: Part = {
     assert.equal((await cardIn(w, waits)).state, 'resolved');
     await w.ask(await w.thread('primary', 'work'), NEVER);
     assert.match(w.shown(), /"found":false/, 'what the owner did not mean is offered again');
+  },
+  /** The run that waited is over, so its card can no longer be answered. Asked once more, the owner has the choice again. */
+  async returns(w, all) {
+    const { waits } = all as { waits: string };
+    await isKnown(w, all);
+    assert.equal((await cardIn(w, waits)).state, 'expired', 'a card asks for a run that is over');
+    await w.ask(waits, NEEDS, 'needs_owner');
+    const card = await cardIn(w, waits);
+    assert.deepEqual([card.state, namesOn(card)], ['open', ['licence-boat.pdf', 'licence-fishing.pdf']]);
   },
 };

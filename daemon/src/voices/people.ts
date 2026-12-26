@@ -5,9 +5,10 @@ import type { Proposals } from '../bots/proposals.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { isAmong, sameHandle } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import { peopleSource } from './ports.ts';
-import { peopleOf, sameHandle, sameHouse } from './relations.ts';
+import { peopleOf, sameHouse } from './relations.ts';
 import { audiencesIn } from './resolve.ts';
 import type { Account } from './types.ts';
 
@@ -81,7 +82,7 @@ function joined(t: Tx, space: string, met: readonly Met[]): Met[] {
   const known = peopleOf(t, space);
   const all: Met[] = [];
   for (const m of met) {
-    const entity = known.find((p) => p.handles.some((h) => sameHandle(h, m.handle)))?.id;
+    const entity = known.find((p) => isAmong(p.handles, m.handle))?.id;
     const there = all.find(
       (x) => (entity !== undefined && x.entity === entity) || sameHandle(x.handle, m.handle),
     );

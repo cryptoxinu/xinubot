@@ -67,6 +67,8 @@ final class FakeMac: MacFacts {
   func loadPerCore() -> Double { 0.25 }
   func freeDiskBytes() -> Int { 100_000_000_000 }
   func freeOutsideBytes() -> Int? { nil }
+  let dataVolume = Mutex<DataVolume.State?>(nil)
+  func volume() -> DataVolume.State? { dataVolume.withLock { $0 } }
   let free = Mutex<HostMemory?>(
     HostMemory(freeBytes: 20_000_000_000, pressure: 1, swappedOutBytes: 0))
   func memory() -> HostMemory? { free.withLock { $0 } }
@@ -178,7 +180,8 @@ struct TestHost {
     place: @escaping @Sendable () throws -> LinkPlace? = { nil },
     dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
     signer: (any HostSigning)? = nil,
-    search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) })
+    search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) }),
+    network: @escaping @Sendable () async -> NetworkMark? = { nil }
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
@@ -187,7 +190,7 @@ struct TestHost {
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
         posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
         files: OwnerFiles(accounts: { [] }), search: search, admit: admit, place: place,
-        dial: dial, signer: signer))
+        dial: dial, signer: signer, network: network))
   }
 
   var secrets: Secrets { service.parts.secrets }

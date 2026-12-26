@@ -38,6 +38,8 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.asks.not_kept': 'This cannot be undone.',
   'full_access.asks.starts': 'Something could start this file by itself.',
   'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
+  'full_access.asks.rows':
+    'Rows go from this sheet or change places in it, and you see which ones each time.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
@@ -82,7 +84,7 @@ function toolIn(r: Reader, tool: string): string {
 }
 
 /** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
-const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends']);
+const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows']);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
@@ -183,7 +185,9 @@ export function wordsFor(
       // Never cut: what a rule makes an exception of can stand at its end.
       return said === null
         ? 'You gave a rule for this work that asks first.'
-        : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+        : 'sentence' in said
+          ? `For ${quoted(said.work)}: ${said.sentence}.`
+          : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
     });
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';

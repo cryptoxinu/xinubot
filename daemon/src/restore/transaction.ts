@@ -16,6 +16,7 @@ import { afterRestore } from '../link/choice.ts';
 import { emptyCache } from '../store/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
+import { endDrafts } from '../voices/restored.ts';
 import { type Did, noteRestored, restoresIn, waitFor } from './restored.ts';
 
 export interface CommitParts {
@@ -49,7 +50,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     const devices = j.kind === 'restore' ? endDevices(t, at) : [];
     const did: Did = {
       ...{ expired, unconfirmed, grantsSuspended: grants, devicesRevoked: devices.length },
-      draftsExpired: expireDrafts(t),
+      draftsExpired: endDrafts(t),
       automationsHeld: holdAutomations(t, at, zone),
       accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null, at),
     };
@@ -107,13 +108,6 @@ function endDevices(t: Tx, at: number): string[] {
   ).run([at]);
   t.prepare('DELETE FROM push_tokens').run();
   return enrolled;
-}
-
-/** One may have been sent after the set was made. What is on its way keeps its place beside its action. */
-function expireDrafts(t: Tx): number {
-  return t
-    .prepare("UPDATE drafts SET state = 'expired', rev = rev + 1 WHERE state IN ('open', 'prepared')")
-    .run().changes;
 }
 
 function closeCards(t: Tx): void {

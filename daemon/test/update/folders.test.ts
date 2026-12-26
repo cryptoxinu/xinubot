@@ -27,6 +27,14 @@ const gaveToVault = (message: string, at: number): string =>
    INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
    VALUES ('${message}', 'itm_00000000000000000000000000', 1, 'new', 'x', ${at});`;
 
+/** A mail that the owner let go during the trial. */
+const sentMail = (at: number): string =>
+  `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, binding, target, target_key, machine,
+     payload_blob, digest, labels, facts, policy_version, decision, epoch, state, dispatched_at, expires_at, created_at)
+   VALUES ('act_00000000000000000000000000', 'run', 'stp', 'primary', 'personal', 'mail', 'send', 1,
+     '{"channel":"mail","to":["kim@holt.example"]}', 'k', 'host', 'x', 'x', '{}', '{}', 1, '{}', 1, 'confirmed',
+     ${at}, ${at}, ${at});`;
+
 /** Every file below a folder, by its path in it. */
 const below = (folder: string): string[] =>
   existsSync(folder)
@@ -112,6 +120,7 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
   // What an earlier message says went into the vault during the trial: it is no longer there in clear.
   const db = new DatabaseSync(join(mac.root, 'xinu.db'));
   db.exec(gaveToVault(said, Date.now()));
+  db.exec(sentMail(Date.now()));
   db.close();
   await mac.returns();
   // It cannot read what is there, and counts it all the same.
@@ -146,7 +155,11 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
     [aside?.id, '2.0.0', came, undefined],
   );
   assert.ok((seen?.size ?? 0) > 10_000);
-  assert.match(await mac.told('update_aside'), /is not lost/);
+  const notice = await mac.told('update_aside');
+  assert.match(notice, /is not lost/);
+  // The older data cannot know of it, so the owner hears that it went, and nothing of whom or what.
+  assert.match(notice, /After the update 1 mail went out, on \d+ \w+\. That is not shown here any more/);
+  assert.doesNotMatch(notice, /holt/);
   await mac.phone.change('POST', '/resume', { authority: mac.phone.own({ kind: 'resume' }) as never });
   await mac.purge(await mac.write('the word nougat'));
   assert.equal((await mac.status()).aside?.[0]?.holdsPurged, true);

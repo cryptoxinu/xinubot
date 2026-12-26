@@ -74,4 +74,24 @@ export const sends: Part = {
       [WAITS],
     );
   },
+  /** The owner says yes in the later build, so it is out, and the older data still has it as waiting. */
+  async between(w, { waits }) {
+    await w.decide(waits as string, 'once');
+    assert.ok(w.sent.includes(WAITS));
+    return {};
+  },
+  /** What waited has ended with the epoch and what was cut off is told. The set of a backup is older than all three. */
+  async returns(w, found, way) {
+    if (way === 'back') {
+      const { sent, waits, cut } = found as Record<'sent' | 'waits' | 'cut', string>;
+      assert.deepEqual(
+        [sent, waits, cut].map((thread) => stateOf(w, thread)),
+        ['confirmed', 'expired', 'unconfirmed'],
+      );
+      const { cards } = await w.d.phone.call('GET', '/inbox');
+      assert.match(JSON.stringify(cards), new RegExp(cut), 'nobody is told of what was cut off');
+    }
+    const again = w.sent.filter((x) => [SENT, CUT, WAITS].includes(x));
+    assert.deepEqual(again, [], 'it was sent again');
+  },
 };

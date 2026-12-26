@@ -29,6 +29,7 @@ import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
 import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
 import type { ActResult, ChallengeSeen, FormFacts, FormField, Sent } from '../types.ts';
+import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
 import { Guard, type GuardRules } from './guard.ts';
@@ -49,6 +50,7 @@ import {
   readSignIn,
   uncover,
 } from './in-page.ts';
+import { CODE_WORDS } from './login-in-page.ts';
 import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
 
 /** 4,000 tokens, at three characters to one, which is less than a page of names and references needs. */
@@ -238,6 +240,11 @@ export class Tab {
 
   get url(): string {
     return this.page.url();
+  }
+  /** The addresses of what it shows in frames. */
+  get frameUrls(): string[] {
+    const own = this.page.mainFrame();
+    return this.page.frames().flatMap((f) => (f === own ? [] : [f.url()]));
   }
   get origin(): string {
     return originOf(this.page.url());
@@ -955,7 +962,9 @@ export class Tab {
    * button says so. `link`: it only leads there, as a page does that nobody is signed in at.
    */
   async asksToSignIn(): Promise<'form' | 'link' | null> {
-    const seen = await Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readSignIn))));
+    const seen = await Promise.all(
+      this.page.frames().map((f) => this.#soon(f.evaluate(readSignIn, CODE_WORDS.source))),
+    );
     return seen.includes('form') ? 'form' : seen.includes('link') ? 'link' : null;
   }
 
@@ -1184,16 +1193,6 @@ const closedIn = (n: DomNode): DomNode[] =>
   n.shadowRoots?.some((r) => r.shadowRootType === 'closed') === true ? [n] : below(n).flatMap(closedIn);
 const hasField = (n: DomNode): boolean =>
   ['INPUT', 'TEXTAREA', 'SELECT'].includes(n.nodeName.toUpperCase()) || below(n).some(hasField);
-/** The session of a frame of another site. Any other one is `within` that of the page, and the library says so. */
-const sessionOf = (f: Frame): Promise<CDPSession | 'within'> =>
-  f
-    .page()
-    .context()
-    .newCDPSession(f)
-    .catch((e: unknown) => {
-      if (e instanceof Error && e.message.includes('does not have a separate CDP session')) return 'within';
-      throw e;
-    });
 /** Leaves it out, and gives what shows it again. */
 async function hidden({ cdp, id }: ClosedPart): Promise<() => Promise<void>> {
   const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: id });

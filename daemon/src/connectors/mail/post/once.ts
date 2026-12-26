@@ -16,6 +16,8 @@ interface Question {
   type: string;
   body: string;
   headers?: Record<string, string>;
+  /** Asked when the line stands and nothing has gone over it. What it throws keeps everything here. */
+  mayGo?: () => void;
 }
 /** Asks once. A refusal is one that the service gave; a line that never stood carried nothing. */
 export async function askOnce(
@@ -39,10 +41,13 @@ export async function askOnce(
         ...{ accept: 'application/json', ...q.headers, 'content-type': q.type },
         authorization: `Bearer ${token}`,
       },
-      onLine: () => (isThere = true),
+      onLine: () => {
+        q.mayGo?.();
+        isThere = true;
+      },
     });
   } catch (e) {
-    if (!isThere) throw new EffectNotApplied('the mail service could not be reached');
+    if (!isThere) throw new EffectNotApplied('nothing of it has gone out');
     throw e;
   }
   const { status } = got;

@@ -36,6 +36,9 @@ export interface World {
   letGo(): void;
 }
 
+/** How data comes back: from a set of the backup on a new Mac, or from the copy that an update has made. */
+export type Way = 'set' | 'back';
+
 /** One part of what an installation holds. `put` makes it, `tries` does with it what a user does, in every later build. */
 export interface Part {
   name: string;
@@ -46,4 +49,15 @@ export interface Part {
   /** Gives what a user should find, as far as `tries` cannot know it. */
   put(w: World): Promise<JsonObject>;
   tries: (w: World, found: JsonObject) => Promise<void>;
+  /**
+   * What the owner does with it in the later build before they go back (rule 11 (h) of L95), so that the older data and
+   * the world outside are no longer the same. What it gives stands in `found` as `between`. `returns` is then of the older
+   * release, so it reads that, and does without it, as after a restore of a backup.
+   */
+  between?: (w: World, found: JsonObject) => Promise<JsonObject>;
+  /**
+   * What a user finds where the data itself came back, if that is less than after an update: permissions, and what waited,
+   * have ended, and on a new Mac so has all that was in the old one alone. `tries` holds for a part without it.
+   */
+  returns?: (w: World, found: JsonObject, way: Way) => Promise<void>;
 }
