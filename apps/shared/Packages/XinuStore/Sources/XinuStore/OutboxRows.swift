@@ -43,6 +43,9 @@ public struct Mutation: Codable, Sendable, Equatable {
 }
 
 extension Mutation {
+  /// The answer to one can be that nothing was started.
+  public var isTapOnView: Bool { route.hasPrefix("POST /views/") && route.hasSuffix("/act") }
+
   var blocks: [MessageBlock] {
     guard let blocks = body["blocks"] else { return [] }
     return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
@@ -75,6 +78,12 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       kind: Mutation.Kind(rawValue: row["kind"]) ?? .other, route: row["route"],
       body: try decoded(JSONObject.self, row["body"]), expiresAt: row["expires_at"],
       threadId: row["thread_id"], cardId: row["card_id"])
+  }
+
+  /// The outbox adds names of its own to the body.
+  func isOne(of other: Mutation) -> Bool {
+    mutation.kind == other.kind && mutation.route == other.route
+      && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
   }
 
   /// The blocks of a message that waits.
@@ -117,6 +126,7 @@ extension Store {
               AND state IN ('held', 'refused', 'expired')
             """, arguments: [mutation.route])
       }
+      try dropRefused(before: mutation, db)
       let waiting = try Int.fetchOne(
         db,
         sql: """
@@ -133,6 +143,18 @@ extension Store {
       }
     }
     mutation.files.forEach(files.settle)
+  }
+
+  /// A tap on a view that was taken now. The reason why an earlier one was not is of no use any more.
+  public func took(_ tap: Mutation) async throws {
+    try await db.write { try dropRefused(before: tap, $0) }
+  }
+
+  private func dropRefused(before tap: Mutation, _ db: Database) throws {
+    guard tap.isTapOnView else { return }
+    try db.execute(
+      sql: "DELETE FROM outbox WHERE route = ? AND state IN ('refused', 'expired')",
+      arguments: [tap.route])
   }
 
   private func put(
@@ -161,7 +183,8 @@ extension Store {
     try await db.read { try XinuStore.outbox($0) }
   }
 
-  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
+  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here. That a
+  /// device goes is never too old: after new keys nobody would say it again, and the old one would stay on the list.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
@@ -169,7 +192,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired'
-          WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
+          WHERE state IN ('queued', 'sending') AND (expires_at <= ?2
+            OR (created_at < ?1 AND route NOT GLOB 'POST /devices/*/revoke'))
           """, arguments: [now - OutboxLimits.age, now])
       let epoch = try XinuStore.link(db).epoch
       let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""

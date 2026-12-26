@@ -347,6 +347,57 @@ test('PushRead: a newer answer that goes out in that second is not taken away wi
   assert.deepEqual(became(x, thread), ['taken_back', 'sent']);
 });
 
+/** The first answer of a talk is still on its way to Apple when a second one goes out and arrives. */
+async function overtaken(x: PushLab, meanwhile: (run: string, thread: string) => unknown): Promise<string> {
+  const thread = x.g.thread();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  x.apple.next.push({ later: promise });
+  const first = answers(x, thread, 'The first.');
+  await until(() => x.apple.alerts.length === 1);
+  await meanwhile(first, thread);
+  answers(x, thread, 'The second.');
+  await until(() => became(x, thread)[1] === 'sent');
+  resolve();
+  await x.calm();
+  await x.g.clock.advance(1000);
+  await x.calm();
+  assert.deepEqual(became(x, thread), ['taken_back', 'sent']);
+  return thread;
+}
+
+test('PushRead: an older answer that is read while it goes out does not take a newer one away', async (t) => {
+  const x = await pushLab(t);
+  const mac = await x.add('mac');
+  await overtaken(x, (first, thread) => readThrough(x, mac, thread, first));
+  assert.equal(x.apple.quiet.length, 0);
+});
+
+test('push: words that are forgotten while they go out are taken away, also after a newer answer', async (t) => {
+  const x = await pushLab(t);
+  const thread = await overtaken(x, (first) => forget(x, first));
+  const [quiet, ...more] = x.apple.quiet;
+  assert.ok(quiet !== undefined && more.length === 0);
+  assert.deepEqual((await x.open(quiet)).ids, [thread]);
+});
+
+test('push: an older answer that Apple did not take does not come after a newer one', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  x.apple.next.push({ status: 503, reason: 'ServiceUnavailable' });
+  answers(x, thread, 'The first.');
+  await x.told(1);
+  assert.deepEqual(became(x, thread), ['waiting']);
+  answers(x, thread, 'The second.');
+  await x.told(2);
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 2);
+  assert.deepEqual(x.g.rows('SELECT state, reason FROM pushes ORDER BY rowid'), [
+    { state: 'ended', reason: 'replaced' },
+    { state: 'sent', reason: null },
+  ]);
+});
+
 test('push: more than forty that end together are all taken away', async (t) => {
   const x = await pushLab(t);
   const cli = await x.add('cli');
