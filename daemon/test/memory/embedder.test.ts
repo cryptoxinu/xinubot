@@ -187,13 +187,13 @@ test('embedder.always_busy: after ten minutes the catch-up goes on beside the ot
     ...{ clock: x.clock, log: () => x.log, store: () => x.store, embedder: () => embedder, vectors },
     host: () => ({ sample: () => Promise.resolve({ loadPerCore: 4, freeDiskBytes: 1e12 }) }),
   });
-  // It sleeps every five minutes, and a question wakes it again.
+  // It sleeps every four minutes, and a question wakes it again. So the ten minutes end within the third time.
   const seen: number[] = [];
   for (let i = 0; i < 3; i++) {
     const woken = keeper.woken();
     await x.clock.advance(1);
     await woken;
-    await x.clock.advance(5 * 60_000 - 1);
+    await x.clock.advance(4 * 60_000 - 1);
     seen.push(embedder.asked.length);
     keeper.slept();
   }
