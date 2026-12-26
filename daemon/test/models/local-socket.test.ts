@@ -227,7 +227,10 @@ test('socket.entries: the access entries are read once, and again when the folde
 test('socket.down: a model that is not running is out of capacity, and the next one answers', async (t) => {
   const { lab, ask, server, socket } = await atHome(t, ['away']);
   await server().close();
-  const e = errorOf(await ask([HOME]));
+  const answer = ask([HOME]);
+  await until('the wait', () => lab.f.lines.some((l) => l.includes('models.wait')));
+  await lab.clock.advance(5_100);
+  const e = errorOf(await answer);
   assert.equal(e?.code, 'provider_capacity');
   assert.match(e.detail, new RegExp(`${socket} cannot be reached`));
   assert.equal(lab.gate.after_[0]?.r, null, 'it cost nothing');

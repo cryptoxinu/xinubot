@@ -223,7 +223,8 @@ export type Flag =
   | 'thread_moved'
   | 'other_draft'
   | 'rough'
-  | 'answers_elsewhere';
+  | 'answers_elsewhere'
+  | 'from_outside';
 export interface SamePerson {
   handle: string;
   entity: string;
@@ -247,6 +248,8 @@ export interface DraftContext {
   wrote?: string[];
   /** Where the message that it answers wants its answers, when that is not who wrote it. */
   answersTo?: string[];
+  /** Addresses that only a text from outside gave: the owner has not named them, and nobody they know has them. */
+  outside?: string[];
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
   /** Exemplars of the owner that the voice had when it was written. */

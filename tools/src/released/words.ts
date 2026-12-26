@@ -30,6 +30,9 @@ const AGE = Buffer.from('age-encryption.org/v1\n');
 /** A picture that a test has made up: how a real one begins, and nothing but words behind it. */
 const PICTURES = ['\x89PNG\r\n\x1a\n', '\xff\xd8\xff\xe0'].map((head) => Buffer.from(head, 'latin1'));
 const ONLY_WORDS = /^[\t\n\r\x20-\x7e]+$/;
+/** The head of a PDF, and the line behind it that says to other programs that the file is no text. */
+const PDF_HEAD = /^(%PDF-\d\.\d\r?\n)%[\x80-\xff]+(?=\r?\n)/;
+const PDF_STREAM = /(?<=\bstream\r?\n)[^]*?(?=endstream\b)/g;
 
 /** `isRead`: all of it was understood. What was not may hold anything, whatever words were found in it. */
 export interface Words {
@@ -79,6 +82,24 @@ function objectIn(b: Buffer): { isFile: boolean; body: Buffer } | null {
   }
 }
 
+/** A PDF of words and of streams that hold words, or null. One with a picture or a font of its own is not read. */
+function pdfIn(b: Buffer): string[] | null {
+  const all = b.toString('latin1');
+  if (!PDF_HEAD.test(all)) return null;
+  const inside: string[] = [];
+  const rest = all.replace(PDF_HEAD, '$1').replaceAll(PDF_STREAM, (stream) => {
+    if (stream === '' || ONLY_WORDS.test(stream)) return stream;
+    try {
+      inside.push(inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'));
+      return '';
+    } catch {
+      return stream;
+    }
+  });
+  const texts = [rest, ...inside.filter((text) => text !== '')];
+  return texts.every((text) => ONLY_WORDS.test(text)) ? texts : null;
+}
+
 const joined = (all: readonly Words[]): Words => ({
   texts: all.flatMap((w) => w.texts),
   isRead: all.every((w) => w.isRead),
@@ -93,6 +114,8 @@ export function wordsIn(content: Buffer, deep = DEEP): Words {
   const head = PICTURES.find((p) => content.subarray(0, p.length).equals(p));
   const behind = content.toString('latin1', head?.length);
   if (head !== undefined && ONLY_WORDS.test(behind)) return { texts: [behind], isRead: true };
+  const pdf = pdfIn(content);
+  if (pdf !== null) return { texts: pdf, isRead: true };
   if (deep > 0) {
     const object = objectIn(content);
     if (object?.isFile === true) return wordsIn(object.body, deep - 1);

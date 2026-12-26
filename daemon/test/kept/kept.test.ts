@@ -51,6 +51,11 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: "UPDATE automations SET enabled = 0 WHERE slug = (SELECT max(slug) FROM automations WHERE slug LIKE 'r-%')",
   },
   { letter: 'e', part: 'mail', does: "UPDATE cards SET state = 'superseded' WHERE kind = 'draft'" },
+  {
+    letter: 'e',
+    part: 'mail',
+    does: "UPDATE actions SET state = 'expired', state_reason = NULL WHERE state = 'approved'",
+  },
   { letter: 'e', part: 'mail', does: 'DELETE FROM style_events' },
   { letter: 'e', part: 'mail', does: 'DELETE FROM contacts_sent' },
   { letter: 'e', part: 'mail', does: 'UPDATE entities SET audience = NULL, audience_confirmed = 0' },
@@ -61,6 +66,13 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: 'UPDATE find_picks SET picked = NULL, picked_at = NULL, used_at = NULL WHERE used_at IS NOT NULL',
   },
   { letter: 'e', part: 'found', does: 'DELETE FROM find_picks WHERE picked_at IS NULL' },
+  // One job is done, and one was cut off.
+  {
+    letter: 'e',
+    part: 'file jobs',
+    does: `UPDATE file_jobs SET outputs = '{"files":[],"notes":[]}' WHERE state = 'done'`,
+  },
+  { letter: 'e', part: 'file jobs', does: 'DELETE FROM file_jobs WHERE ended_at IS NULL' },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
@@ -91,6 +103,16 @@ test('kept: every release is opened by the build of today, and works there as it
       const faults = [...(await triesParts(opened, known)), ...(await triesTables(one, opened))];
       assert.deepEqual(faults, []);
     });
+
+  await t.test(
+    'kept.older_mail: an installation from before mail was sent has no such mail, and is whole',
+    async (one) => {
+      const opened = await openInstallation(one, today);
+      const { account = '', card = '' } = opened.found['mail'] ?? {};
+      const found = { ...opened.found, mail: { account, card } };
+      assert.deepEqual(await triesParts({ ...opened, found }, { only: ['mail'] }), []);
+    },
+  );
 
   await t.test('kept.every_table: a part fills it, or there is a reason', (one) => {
     const db = new DatabaseSync(unpacked(one, today).database);
