@@ -179,6 +179,10 @@
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
     private var memoryPages: [String: Data] = [:]
+    /// What the bots know, newest first.
+    public var facts: [FakeFact] = []
+    /// Who knew a thing before a change, by the id of the change.
+    var audiences: [String: [String: [Slug]?]] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
     public var holdsTaps: ViewHeld?
@@ -678,8 +682,9 @@
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
       case ("GET", "memory", _):
-        guard let data = memoryPages[path] else { throw refusal(.notFound) }
-        return data
+        if let data = memoryPages[path] { return data }
+        guard number("places") == nil else { throw refusal(.notFound) }
+        return try remembered { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "views", 2):
         guard let answer = views[words[1]] else { throw refusal(.notFound) }
         return try json(answer)
@@ -848,6 +853,7 @@
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
+      case ("memory", let name): if let done = try change(memory: name, fields) { return done }
       case ("actions", "resolve"):
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]

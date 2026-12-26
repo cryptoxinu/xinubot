@@ -142,7 +142,10 @@ public final class RosterModel {
     }
   }
 
-  func entry(_ bot: Slug) -> Entry? { (pinned + others + hidden).first { $0.id == bot } }
+  /// All that are not archived, in the order of the list.
+  var entries: [Entry] { pinned + others + hidden }
+
+  func entry(_ bot: Slug) -> Entry? { entries.first { $0.id == bot } }
 
   func state(_ entry: Entry) -> AvatarState {
     AvatarState(
@@ -235,7 +238,7 @@ public final class RosterModel {
   }
 
   /// The bot that keeps the house: the owner's first one, wherever it stands in the list.
-  var keeper: Entry? { (pinned + others + hidden).first { $0.bot.primary } }
+  var keeper: Entry? { entries.first { $0.bot.primary } }
 
   /// The newest talk with a bot, or its first one.
   func talk(with entry: Entry) async throws -> ThreadId {

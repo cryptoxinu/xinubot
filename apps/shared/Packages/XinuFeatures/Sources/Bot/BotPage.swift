@@ -62,6 +62,7 @@ struct BotPage: View {
         }
       }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
+      PageCard("brain", "Memory", line: "What it knows", id: "bot.memory") { go(.memory(bot)) }
     }
   }
 

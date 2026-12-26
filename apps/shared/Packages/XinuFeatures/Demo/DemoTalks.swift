@@ -70,7 +70,10 @@
     }
 
     private func prepare() async {
-      await daemon.turn { $0.bots = Self.bots }
+      await daemon.turn { [now] in
+        $0.bots = Self.bots
+        $0.facts = DemoMemory.facts(now: now)
+      }
       await daemon.keep(Samples.fileData)
     }
 

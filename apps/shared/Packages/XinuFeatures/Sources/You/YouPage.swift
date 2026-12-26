@@ -40,6 +40,9 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
+          PageCard("brain", "Memory", line: "What your bots know", id: "you.memory") {
+            go(.memory(nil))
+          }
           PageCard(
             "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
           ) { go(.update) }

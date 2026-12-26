@@ -282,6 +282,8 @@ public struct ThreadScreen: View {
           Task { await stage.perform(CanDoSurface.open(bot), card: nil) }
         }
         .accessibilityIdentifier("thread.can_do")
+        Button("Memory", systemImage: "brain") { go(.memory(bot.slug)) }
+          .accessibilityIdentifier("thread.memory")
         if threads.count > 1 {
           Section("Threads") {
             ForEach(threads) { summary in

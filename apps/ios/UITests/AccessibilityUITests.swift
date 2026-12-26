@@ -114,6 +114,12 @@ final class AccessibilityUITests: DemoCase {
     try audit("its limits", with: "signing.covers.tainted", without: left)
   }
 
+  func testMemory() throws {
+    start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "memory"])
+    tap("memory.fct_dentist")
+    try audit("memory", with: "memory.search")
+  }
+
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
   /// the height of a text is measured against what its words need.
   func testEmptyPagesWithTheLargestLetters() {
