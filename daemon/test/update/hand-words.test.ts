@@ -35,7 +35,7 @@ test('R-542: what lies aside is named with the place where it lies', () => {
     'What stood in b cannot be used, so it lies aside.',
     'If you had changed rules/grants.yaml by hand, that lies aside',
     'What you made with git in home/ lies aside too: commits and a stash.',
-    'could not be read, and lies aside.',
+    'you may have changed more by hand than this says.',
     'in previous/aside/7/home, inside the folder of your data.',
   ])
     assert.ok(text.includes(part), text);

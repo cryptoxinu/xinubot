@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { MOST_BACK_MS } from '../../src/connectors/mail/source.ts';
+import { isOn } from '../../src/connectors/mail/switches.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { type MailTest, mailStart } from '../support/mail-start.ts';
@@ -185,6 +186,67 @@ both(
       await w.look();
       assert.deepEqual(w.ids(), [...before, next.id]);
     }
+  },
+);
+
+both(
+  'source.switched: a mail from the time while it was off starts nothing when it is moved later',
+  async (o) => {
+    const { x, id, w } = o;
+    const box = x.box(sam);
+    x.may(id, 'starts_work', false);
+    const [seen, late] = [1, 2].map(() => box.put({ at: x.clock.now() }));
+    assert.ok(seen !== undefined && late !== undefined);
+    box.move(late, 'archive');
+    await x.clock.advance(MINUTE);
+    x.may(id, 'starts_work');
+    await w.look();
+    // The owner puts both back into the inbox, and it is not an hour since they came.
+    for (const m of [seen, late]) {
+      box.move(m, 'archive');
+      await w.look();
+      box.move(m, 'inbox');
+      await w.look();
+    }
+    assert.deepEqual(w.ids(), []);
+    const next = box.put({ at: x.clock.now() });
+    await w.look();
+    assert.deepEqual(w.ids(), [next.id]);
+  },
+);
+
+both(
+  'source.switched: it is asked first whose mailbox it is, and another address starts nothing',
+  async (o, p) => {
+    const { x, id, w } = o;
+    const address = (): unknown => x.account(id).config['address'];
+    // As after a sign-in of which nobody has heard yet whose mailbox it is.
+    const unread = (): void =>
+      x.tx((tx) => {
+        tx.prepare("UPDATE accounts SET config = json_remove(config, '$.readUnder') WHERE id = ?").run([id]);
+      });
+    unread();
+    x.box(sam).put({ at: x.clock.now() });
+    x.mails.refuse(
+      { status: 503, body: 'later' },
+      { times: 50, when: p === 'google' ? /^\/profile$/ : /^$/ },
+    );
+    await assert.rejects(w.ask(), 'nobody knows whose it is');
+    x.mails.refusals.length = 0;
+    // It is still the same one: the place has stayed, and nothing is missed.
+    await w.look();
+    assert.equal(w.got.length, 1);
+
+    unread();
+    x.box(sam).address = 'office@firm.example';
+    x.box(sam).put({ at: x.clock.now() });
+    assert.equal(address(), sam.email);
+    w.keep(await w.ask());
+    assert.deepEqual([w.got.length, w.state, address()], [1, null, 'office@firm.example']);
+    assert.equal(
+      x.read((r) => isOn(r, id, 'starts_work')),
+      false,
+    );
   },
 );
 

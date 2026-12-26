@@ -163,6 +163,8 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     drafts.save(t, {
       ...{
         ...next,
+        // Whether it could be sent was asked before it was over, and nobody has told it since of what the owner allowed.
+        context: without(next.context, 'canSend'),
         state: 'open',
         actionId: null,
         cardId: o.newId('crd'),

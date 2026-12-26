@@ -235,7 +235,7 @@ function leftIn(r: Reader, root: string, since: number): Omit<Left, 'epoch' | 'a
       went: wentSince(r, since),
       shown: shownIn(r),
       ...rulesEdits(r, copy, join(root, 'home')),
-      ...takenAway(r, copy, since),
+      ...takenAway({ newer: r, older: copy, since, home: join(root, 'home') }),
     };
   } finally {
     copy?.close();

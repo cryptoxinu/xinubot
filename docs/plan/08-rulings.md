@@ -5647,8 +5647,10 @@ the same signed bundle and sealed manifest as the daemon.
    and no question.
 3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
    to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
-   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. It has no way to
-   the internet.
+   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. That is what the
+   dialer does, which is code of the program itself. The sandbox around it holds less: it refuses TCP, every name of a
+   server and every program of this Mac, but no rule of it can name the addresses of a home. A program that somebody has
+   taken over could send datagrams to any address, the internet included (`04-security.md`, section 6).
    `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
    L16's `GuardedDialer`, never by this process.
 4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
@@ -6154,6 +6156,7 @@ nothing pretends.
 | Nothing paired, things found | "I can hear 6 things at home." Under it only what they say of themselves: "5 things that speak Matter", "in other home apps; they do not say what they are", and "A bridge in Apple Home, '[model]'", "I cannot see what is behind it." Then the way for each app: "Alexa app: Devices, the thing, Other Assistants and Apps, Add Another" and "Apple Home: the thing's settings, Turn On Pairing Mode" |
 | A bridge was added | "[Bridge] handed over 7 things. What it does not pass on stays in its own app." |
 | Local Network was refused at the host | "The server Mac is not allowed to look at your home network. Allow it under Privacy, Local Network, on that Mac." |
+| Nobody can say yet whether the host is at home, as while its Keychain is locked | "I cannot tell yet whether the server is at home." It is tried again by itself |
 | The host is not at home, nothing paired | "The server Mac is not at your home, so it cannot see your devices by itself." |
 | The host is not at home, things paired | Above the rooms, once: "The server is not at home." with what still answers ("Radiators still answer."); on each local tile: "Out of reach" |
 | The mark changed | "The server has been on another network since [day]. Is this your new home?" with "Yes" and "No, just away" |
@@ -7407,11 +7410,16 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     A file of `home/rules/` is in no history. The one with an edit comes along when the older data has the rules that it was
     made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
     notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
+    By then the databases have changed places, so nothing in the `home/` of the newer data may hold up the way back: a file
+    or a folder that cannot be opened is named with those that cannot be used, a history that cannot be read makes the
+    notice say that there may be more, and everything else is still asked about. Only a full disk stops it, as room comes
+    back. A name that differs from one of the older data in its letters alone is that file.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
     copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
     messages went, with the day and with those of which it is not certain, and to look in what was sent before anything is
-    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, it says that alone.
+    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, or has a state that
+    this build does not know, it says that alone.
     `daemon/src/update/went.ts` counts.
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
@@ -7419,8 +7427,13 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     then goes for good (R-545). A part on trial that was switched off since is off again, for all bots or for the one, and
     when that cannot be read every part on trial is off, as one tap brings it back. An automation that was switched off,
     removed or paused since, or held as the work of a strange device, stays off or held, also after the signature that lets
-    the automations go on. The part that owns the kind does it, and is asked each hour until it is done, as a device
-    can be out of reach. What could not be read in the newer data is said in the notice.
+    the automations go on. A bot that was put away since is put away again. If it is the first bot of the older data it
+    works, as there has to be one, and a notice says so. **What works by itself comes first:** parts, bots and automations,
+    then the house and the vault. While something of the first three is not done, "Resume" is refused with the reason
+    `update_settles`, and it is tried each minute. The part that owns the kind does it. The house and the vault hold
+    nothing up and are asked each hour, as a device can be out of reach. The newer build writes the list once more when it
+    ends, so what the owner takes away between their signature and that moment is on it. What could not be read in the newer
+    data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
     only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
@@ -8909,8 +8922,25 @@ keeps on a web server of its own.
 4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
    whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
    after a restart they can take longer to answer." Nothing is refused.
+5. **Of a conversation nothing is kept over a restart.** (CHANGES 1216) What Matter agrees on with a device for the next time
+   was 735 bytes for each in the one item of the Keychain, which takes 65,536: the 82nd device did not fit. It stays in memory
+   now, and what an older build left there goes at the first start. So a device makes one whole handshake after a start.
+   Measured with one to three devices and worked out from there: before, 64,677 bytes for 80 devices and 152,997 for 200; now
+   5,814 and 5,874.
+6. **They come back a few at a time.** Four begin at once, over all kinds of network. What was told last to do something comes
+   first (noted to the hour, whoever told it), then the others, and at the end the sensors that sleep. One that has not
+   answered after 3 seconds goes on trying, and the next one has its turn. A tap, a reading, a removal and an adding wait
+   for nobody.
+   In the test house, 40 devices that each answer after 100 ms, on GitHub's Linux: all are back 3.1 s after a start (1.8 s when
+   all came at once), and a tap directly after it is done in 0.4 s (0.6 s). With 8 of them silent the other 32 are back after
+   8.5 s (1.5 s). That is the price: a silent one keeps its turn for 3 seconds.
+7. **A sensor that sleeps through a start is waited for.** It is `sleeping` for twice its hour and not "no answer". What it
+   told before is old all the same (R-537): a window, a door or an alarm reads as it was then, `lost`, until it has spoken.
+8. **What does not fit is refused before anything is lost.** While fewer than 4 KB are left, an adding ends before the
+   device hears of it: "I have no room left for the keys of one more device. Nothing was added. Remove a device first that
+   you no longer use." A value over the limit is never sent to the Keychain, so what lies there stays.
 
-*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+*Tests:* `house.files`, `house.turns`, `house.restart`, `house.certain` and `house.matter.conformance` (points 5 to 8), `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
 
 **R-626. How Xinu Host serves the house.** Changes R-462 (1), (5) and (7) and R-464 (2), and for the Mac the text of R-359 (2).
@@ -8938,9 +8968,29 @@ connection opened; of a flood of names no more than the limit are held), `house.
 6. **What waits.** The sandbox profile and the reading of the real network come after the sitting at the server. Until
    then Xinu Host knows no network and refuses to start the program, so the house of a release stays off.
 
+7. **A start is for one home.** (CHANGES 1205) `house.start` carries the mark of the home that the owner confirmed. Xinu
+   Host compares it with the network it stands in directly before the launch, and again before each line `home`. In any
+   other network it starts nothing and answers `conflict`. When the network becomes another one while the program runs,
+   the program hears `null` first and Xinu Host ends it, without waiting for `xinud`. While nobody can say which network it
+   is, the program stays and reaches nothing.
+8. **What is looked at last.** The one before has up to 8 seconds to end. So the Stop of the owner, the signature, the
+   folder and the mark are looked at once more after that. A house program that an earlier Xinu Host left behind is ended
+   first, and when it lives on nothing is started. The word is said only when the process that listens at the socket is the
+   daemon which this Xinu Host runs, as the kernel names it.
+9. **The folder.** Only the data folder is followed through a link. `house` in it has to be a real folder of this account;
+   Xinu Host makes it when it is not there. The program may do in it what it likes, and can neither remove the folder nor
+   put another thing in its place.
+10. **"Not known" is not "away".** While the key of the marks cannot be read, Xinu Host says `unknown`, and tries again every
+   5 seconds, since opening the Keychain changes nothing about the network. The owner reads that it is not known yet.
+11. **Two versions.** `xinud` and Xinu Host come in one app, so this lasts for the moment of an update. The mark is required:
+   a start without it is `invalid_argument` at a new Xinu Host, and one with it is that at an old one. Both start nothing.
+   A daemon that answers `daemon.network_moved` with `unsupported` or `invalid_argument` is not told the same again.
+12. **A search begins with the owner.** No run that nobody asked for opens one, so the question of macOS never comes up
+   while nobody is there: `house.find` in such a run is `policy_blocked`.
+
 *Tests:* `house.host` (start, fall, another network and stop with nothing lost; the word; a start that is given up; nothing
-started before the house is on; the text and the Bonjour types), `house.ways_out`, and in `DaemonHost` `house.keeper` and
-`house.mark`.
+started before the house is on; the text and the Bonjour types), `house.keeper` (an answer of an older start counts for
+nothing), `house.ways_out`, and in `DaemonHost` `house.keeper`, `house.start`, `house.home`, `house.sandbox` and `house.mark`.
 
 **R-628. What the house may reach, and who says so.** On top of R-614, R-624 and R-626.
 
@@ -8972,7 +9022,7 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
 8. **How a network is known again, when the router does not say who it is.** Changes R-464 (2). The first of these that is
    there makes the mark: the hardware address of the router, as a neighbour or as the system noted it; its own link-local
    address of IPv6; the networks of fd00::/8 that the home made for itself, with the address of the router. An address that
-   many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP). With none of them the mark is a number by
+   many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP, HSRP and GLBP). With none of them the mark is a number by
    chance for this one connection: it ends when the interface was down, after sleep, with another router, subnet or address
    of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
    another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
@@ -8984,6 +9034,21 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
    - It goes into no backup.
    - When the home gets a lasting mark, by one of the first three ways, the passing one goes.
    - The app tells the owner in plain words that they will be asked again after the connection breaks, and why.
+10. **Routers and this Mac are refused.** (CHANGES 1205) The dialer refuses each address of `waysOut`, and every address when
+   the list is not known. It refuses every address of this Mac on whatever interface, which the line `home` names in `own`.
+   *One exception.* A router can be a Matter device itself: some that are sold today are one, or hold others as a bridge. So a
+   router is reached at UDP port 5540, the port of Matter, and only while it is the address of a device of the owner or of
+   the one that is being added by its code. A stranger who announces that address wins nothing by it: what goes there is
+   the beginning of a session, which only the device with that key or code can answer. A border router of Thread needs no
+   exception, since what passes it is addressed to the device behind it.
+11. **Too many networks.** The line `home` holds 16 prefixes and 16 routes. They are taken in the order of their text, so
+   the same ones stay out each time, and Xinu Host writes into its log how many, and none by name.
+12. **Both kinds of address are heard.** The program listens in the groups of IPv4 and IPv6 where the home has both. When
+   macOS refuses it, the search says so in the words of R-488 and not that there is nothing.
+13. **What cannot be read is not nothing.** Pairings that cannot be read, or not be started with, stay where they are with
+   their key. An adding that comes to nothing takes nothing away that was there before. The key goes when the owner removes
+   the last device. After a restore on the same Mac the key and `house/` both stay, so no device has to be added again;
+   on another Mac there is neither.
 
 *Tests:* `house.proof` (each way, on invented data), `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
 `DaemonHost` `house.routes` (invented tables, and the one of the Mac that runs the test) and `house.home`. `spikes/E25/lan.ts`
@@ -9029,7 +9094,12 @@ under another one. Adds to R-105 and R-601.
    without a limit of time. That holds after a way back to the copy from before an update as well, and for a draft that had no
    yes in the older data: it names itself, or the new one with the same words to the same people, as an earlier copy
    (`earlier`, by the id of the draft, `dup.unresolved`), the owner's signature has to name it (`despite`), and no permission
-   covers it. What the card said of a try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   covers it. What such a draft was (its two keys, the time and to whom) is written down for good in that moment
+   (`drafts.context.was`), once for each restore that found it as another message, and only a purge of the draft ends it. So the
+   first message still asks when the draft has other words, another signature block or another reader by now, or was sent as
+   something else. A yes counts for the very message that had it: one to Dana says nothing of the same words to Kim
+   (`dup.other_target`). A draft that had expired in the older data says all this on its card at once. What the card said of a
+   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
@@ -9037,7 +9107,9 @@ under another one. Adds to R-105 and R-601.
    a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
    lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
    at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
-   rule everywhere (`voices/addresses.ts`).
+   rule everywhere (`connectors/shared/mail-address.ts`), also in the key by which an earlier copy is found; keys that are
+   stored in the older form go on to count. When the whole text of a long result was purged, the two ends that are still in the
+   talk are looked through, and an address in facts that were cut counts.
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
    the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
@@ -9045,19 +9117,30 @@ under another one. Adds to R-105 and R-601.
    does not go either. From that byte on the rules for a receipt and for "not known" hold, whatever is switched. Work by new mail is asked for when an automation is saved, at each look and right
    before the work begins; mail that comes while it is off never starts any. The place in the mailbox and all that was found
    belong to one switching on, so this holds as well when it goes off and on again between two looks, over a restart, and while
-   the service is still being asked. A restore ends both. What was dispatched can
+   the service is still being asked. Mail that came in while it was off is no news later either, when somebody moves it: what
+   counts is when it came in. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
    both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
    address was read under the present sign-in (`conflict`; asking for it has it read again), and no sheet names an address from
-   an earlier one. Switching off always works.
+   an earlier one. An address belongs to one sign-in, not to a person: what a service says to the sign-in before counts for
+   nothing, however late it comes, and after each sign-in new mail starts nothing before the address was read again. Whoever
+   finds the other address out ends both settings, also prepare and the send itself. A new name alone ends nothing. Switching off always works.
 9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
    a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
    for a mail server with anything else in it goes nowhere.
+10. **What cannot go is said before the yes.** Microsoft takes 4 MB of a mail that is coded twice, so a little over 2 MB of files,
+   and Google 35 MB. Prepare reckons the size from the target and the text, never too small, and answers `too_large`; the card
+   says so (`canSend`). Taking out a file, or any other edit, has it asked again.
+11. **More earlier copies than one yes can name.** `despite` holds 100 names at most. The 99 newest stand by themselves, and all
+   older ones behind one name made of all their ids, with how many they are (`EarlierCopy.count`). One more or one less is another
+   name, so a yes is for just those that were counted. The signed body is as it was.
+12. **The name of a file shows what the file is.** Four or more blanks in a row become one, whatever sign makes them, and a name that
+   is too long loses its middle and never its ending. Subjects and names that a service has read already are not read a second time.
 
-*Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+*Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
 

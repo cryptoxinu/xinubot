@@ -15,23 +15,25 @@ public actor HouseKeeper: NamespaceHandling {
   static let homeHolds: Double = 45
 
   public struct Parts: Sendable {
-    /// How it is started. Nil in a build that has no profile for it.
-    var plan: @Sendable () -> LaunchPlan?
+    /// How it is started. Nil in a build that has no profile for it. It throws when the folder is not as it must be, so it is
+    /// asked anew before each start.
+    var plan: @Sendable () throws -> LaunchPlan?
     /// Checked before each start.
     var isOurs: @Sendable () -> Bool
     var secrets: Secrets
     var run: RunFolder
     var table: any ProcessTable
     var clock: any HostClock
-    /// The home as it is now. Nil when it is not known.
-    var home: @Sendable () -> HomeFacts?
+    /// The network as it is now.
+    var network: @Sendable () -> NetworkNow
     /// Another one in tests only.
     var launcher: any HouseLaunching
+    var log: @Sendable (Data) -> Void
 
     public init(
-      plan: @escaping @Sendable () -> LaunchPlan?, isOurs: @escaping @Sendable () -> Bool,
+      plan: @escaping @Sendable () throws -> LaunchPlan?, isOurs: @escaping @Sendable () -> Bool,
       secrets: Secrets, run: RunFolder, table: any ProcessTable, clock: any HostClock,
-      home: @escaping @Sendable () -> HomeFacts?, log: @escaping @Sendable (Data) -> Void
+      network: @escaping @Sendable () -> NetworkNow, log: @escaping @Sendable (Data) -> Void
     ) {
       self.plan = plan
       self.isOurs = isOurs
@@ -39,7 +41,8 @@ public actor HouseKeeper: NamespaceHandling {
       self.run = run
       self.table = table
       self.clock = clock
-      self.home = home
+      self.network = network
+      self.log = log
       launcher = HouseLauncher(log: log)
     }
 
@@ -49,18 +52,25 @@ public actor HouseKeeper: NamespaceHandling {
 
   private let parts: Parts
   private var process: (any RunningDaemon)?
+  /// The mark of the home for which it was started, and whether it is on its way out because this is another one.
+  private var homeMark = ""
+  private var isLeaving = false
+  /// The daemon that this app runs now. No other program is given the way in.
+  private var daemon: Int32?
   /// The routers of this network, or nil when they are not known. The program hears of them before anything else.
   private var waysOut: [String]?
   /// The start or the end that was asked for last. The next one waits for it.
   private var last: Task<Void, Never>?
+  /// How many networks did not fit into the last word. It is logged when it changes.
+  private var leftOut = 0
 
   public init(_ parts: Parts) { self.parts = parts }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     switch method {
     case .houseStart:
-      let word = try fromJSON(HouseStartParams.self, params).word
-      try await inTurn { try await self.start(word) }
+      let asked = try fromJSON(HouseStartParams.self, params)
+      try await inTurn { try await self.start(asked.word, in: asked.mark) }
     case .houseStop:
       try await inTurn { try await self.end() }
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
@@ -73,9 +83,12 @@ public actor HouseKeeper: NamespaceHandling {
     let isNew = waysOut != self.waysOut
     self.waysOut = waysOut
     guard let process else { return }
+    // This comes at each change of the network, and what may be reached is another one then. Of the home that it has left it
+    // hears first that it is over.
+    let isAway = parts.network().mark != homeMark
+    if isAway { sayHome(process) }
     if isNew { sayWaysOut(process) }
-    // This comes at each change of the network, and what may be reached is another one then.
-    sayHome(process)
+    if !isAway { sayHome(process) }
   }
   private func sayWaysOut(_ process: any RunningDaemon) {
     let all = waysOut.map { JSONValue.array($0.map { .string($0) }) } ?? .null
@@ -83,30 +96,47 @@ public actor HouseKeeper: NamespaceHandling {
     process.channel.send(line)
   }
   /// What the program may reach, for the next 45 seconds. It believes no older word, so one that hears nothing more reaches
-  /// nothing.
+  /// nothing. The mark and the home are of one look: in any other network than the one the owner has confirmed there is
+  /// nothing, and the program ends. While nobody can tell which one it is, it stays and reaches nothing.
   private func sayHome(_ process: any RunningDaemon) {
     func text(_ one: String?) -> JSONValue { one.map { .string($0) } ?? .null }
-    let home = parts.home().map { home in
+    func list(_ all: [String]) -> JSONValue { .array(all.map { .string($0) }) }
+    let now = parts.network()
+    let home = (now.mark == homeMark ? now.home : nil).map { home in
       JSONValue.object([
         "interface": .string(home.interface), "v4": text(home.v4), "v6": text(home.v6),
-        "prefixes": .array(home.prefixes.map { .string($0) }),
+        "prefixes": list(home.prefixes),
         "routes": .array(
           home.routes.map {
             .object(["prefix": .string($0.prefix), "router": .string($0.router)])
-          }),
+          }), "own": list(home.own),
         "until": .integer(Int64((parts.clock.now() + Self.homeHolds).millis)),
       ])
     }
     let line = JSONValue.object(["home": home ?? .null])
-    guard let line = try? JSONEncoder().encode(line) else { return }
-    process.channel.send(line)
+    if let line = try? JSONEncoder().encode(line) { process.channel.send(line) }
+    note(now.home?.leftOut ?? 0)
+    guard let mark = now.mark, mark != homeMark, !isLeaving else { return }
+    isLeaving = true
+    Task { try? await self.inTurn { try await self.end(process.pid) } }
+  }
+  /// How many, and never which.
+  private func note(_ leftOut: Int) {
+    defer { self.leftOut = leftOut }
+    guard leftOut != self.leftOut, leftOut > 0 else { return }
+    parts.log(Data(#"{"event":"house.networks_left_out","count":\#(leftOut)}\#n"#.utf8))
   }
   private func keepsSayingHome(_ process: any RunningDaemon) async {
     while (try? await parts.clock.sleep(seconds: Self.sayHome)) != nil { sayHome(process) }
   }
 
+  /// This is the daemon that runs from now on.
+  func serves(_ daemon: Int32) { self.daemon = daemon }
   /// With the daemon, or because there is none any more.
-  public func stop() async { try? await inTurn { try await self.end() } }
+  public func stop() async {
+    daemon = nil
+    try? await inTurn { try await self.end() }
+  }
 
   private func inTurn(_ work: @escaping @Sendable () async throws -> Void) async throws {
     let before = last
@@ -118,16 +148,31 @@ public actor HouseKeeper: NamespaceHandling {
     try await task.value
   }
 
-  private func start(_ word: String) async throws {
-    guard let plan = parts.plan() else {
+  /// What has to be so when it starts, the network last. All of it can change while the one before ends.
+  private func mayStart(in mark: String) throws -> (plan: LaunchPlan, daemon: Int32) {
+    guard let plan = try parts.plan() else {
       throw HelperFailure(.unsupported, "this build cannot start the house")
     }
-    guard !parts.run.isStopped else { throw HelperFailure(.conflict, "Xinu Bot was stopped") }
     guard parts.isOurs() else {
       throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
     }
+    guard !parts.run.isStopped else { throw HelperFailure(.conflict, "Xinu Bot was stopped") }
+    guard let daemon else { throw HelperFailure(.conflict, "Xinu Bot is about to end") }
+    guard parts.network().mark == mark else {
+      throw HelperFailure(.conflict, "this is not the network that was confirmed as home")
+    }
+    return (plan, daemon)
+  }
+
+  private func start(_ word: String, in mark: String) async throws {
+    _ = try mayStart(in: mark)
     try await end()
-    let daemon = try HouseDoor.open(parts.door, word: word)
+    // One of an earlier Xinu Host, which this one has never held in its hands.
+    guard await parts.run.endsEarlier(.house, parts.table, parts.clock) else {
+      throw HelperFailure(.conflict, "a house that ran before does not end")
+    }
+    let (plan, by) = try mayStart(in: mark)
+    let daemon = try HouseDoor.open(parts.door, word: word, of: by)
     // The program has a copy of its own then.
     defer { close(daemon) }
     guard let process = try? parts.launcher.launch(plan, daemon: daemon) else {
@@ -137,6 +182,7 @@ public actor HouseKeeper: NamespaceHandling {
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     self.process = process
+    (homeMark, isLeaving) = (mark, false)
     sayWaysOut(process)
     sayHome(process)
     Task { await self.serve(process, record) }
@@ -157,9 +203,9 @@ public actor HouseKeeper: NamespaceHandling {
     if self.process?.pid == process.pid { self.process = nil }
   }
 
-  /// Throws when it lives on. Nothing is started beside it then.
-  private func end() async throws {
-    guard let process else { return }
+  /// Throws when it lives on. Nothing is started beside it then. `pid`: this one alone, and no later one.
+  private func end(_ pid: Int32? = nil) async throws {
+    guard let process, pid == nil || pid == process.pid else { return }
     process.signal(SIGTERM)
     guard await process.ends([(Self.orderly, SIGKILL), (Self.afterKill, nil)], parts.clock) else {
       throw HelperFailure(.conflict, "the house that ran before does not end")
@@ -170,8 +216,9 @@ public actor HouseKeeper: NamespaceHandling {
 
 /// The way to the daemon for a program that is about to start.
 enum HouseDoor {
-  /// An open connection on which the word was said. Only the daemon that asked for the start knows the word.
-  static func open(_ path: String, word: String) throws -> Int32 {
+  /// An open connection on which the word was said. Only the daemon that asked for the start knows the word, and only the
+  /// one that this app runs hears it: another program of this account could lay a socket in the same place.
+  static func open(_ path: String, word: String, of daemon: Int32) throws -> Int32 {
     let away = HelperFailure(.toolFailed, "the daemon does not wait for the house")
     let one = socket(AF_UNIX, SOCK_STREAM, 0)
     guard one >= 0 else { throw away }
@@ -179,11 +226,20 @@ enum HouseDoor {
     var on: Int32 = 1
     setsockopt(one, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     let line = Array("\(word)\n".utf8)
-    guard connects(one, path), write(one, line, line.count) == line.count else {
+    guard connects(one, path), listener(one) == daemon,
+      write(one, line, line.count) == line.count
+    else {
       close(one)
       throw away
     }
     return one
+  }
+
+  /// The process that listens at the other end, as the kernel knows it.
+  private static func listener(_ one: Int32) -> Int32? {
+    var pid: pid_t = 0
+    var size = socklen_t(MemoryLayout<pid_t>.size)
+    return getsockopt(one, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 ? pid : nil
   }
 
   private static func connects(_ one: Int32, _ path: String) -> Bool {

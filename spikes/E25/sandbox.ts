@@ -43,7 +43,7 @@ cc('-o', probe, join(here, 'probe.c'), ...['ApplicationServices', 'CoreFoundatio
 const place = placeHere();
 const v4 = place.v4 ?? '';
 const answers = async (address: string): Promise<number> => {
-  const s = createSocket('udp4');
+  const s = createSocket(address.includes(':') ? 'udp6' : 'udp4');
   s.on('message', (_, from) => s.send('yes', from.port, from.address));
   await new Promise<void>((r) => s.bind(0, address, r));
   s.unref();
@@ -60,6 +60,7 @@ process.once('exit', () => rmSync(socket, { force: true }));
 const given = {
   ...{ dir, letter, store, home: homedir(), word, on: place.interface, v4, v6: place.v6, socket, parent: process.pid },
   ...{ tcp: await listens('127.0.0.1'), homeTcp: await listens(v4), udp: await answers('0.0.0.0'), homeUdp: await answers(v4) },
+  udp6: await answers('::'),
   internet: (await lookup('github.com', 4)).address,
   router: /gateway: (\d+\.\d+\.\d+\.\d+)/.exec(run('/sbin/route', ['-n', 'get', 'default']).stdout)?.[1] ?? null,
 };
