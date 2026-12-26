@@ -148,6 +148,12 @@ function registerConnectionSource(kind: string, s: { list(): ConnectionDescripto
   get(a: Account): Promise<ConnectionDescriptor | null> }): void;      // of a row that exists: L28a, rule 1
 function registerGuide(g: SetupGuide): void;  function registerConnectGuard(name: string, g: ConnectGuard): void;
 function reportFailure(accountId: string, reason: ConnectionReason, detail?: string, slot?: number): void;   // a connector's only way
+// `siteConnections`, for the browser (L17, L18a). `signedIn`: `from` is the `binding` at the beginning; it writes only on that
+// one, and gives the one that stands after it (risen without a name), or null for an account that is another one since.
+// `rejected` and `expired` both leave the row at `needs_sign_in`.
+interface SiteConnections { owns(account: string, who: SiteIdentity): boolean | null;   // null: nobody signed in there yet
+  signedIn(account: string, who: SiteIdentity | null, from: number): Promise<number | null>;
+  reportFailure(account: string, reason: 'expired' | 'rejected', detail?: string): void }
 type ConnectGuard = (space: string, d: ConnectionDescriptor) => ConnectionReason | null;
 // daemon/src/connections/oauth.ts
 interface OAuthRequest { use?: 'read' | 'read_write'; scopes?: string[]; issuer?: string; resource?: string;
