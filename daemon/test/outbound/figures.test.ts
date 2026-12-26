@@ -32,6 +32,8 @@ async function lab(t: Parameters<typeof outboundStart>[0]): Promise<Lab> {
   x.crash = async () => {
     await crash();
     await isReady();
+    // A module that is no part of the core has its turn somewhere in the first minute.
+    assert.equal(await x.h.need('voices'), 'ready');
   };
   x.byHand = async (values, id) => {
     const rev = id === undefined ? 0 : (x.store.readTx((r) => findRow(r, id))?.rev ?? 0);
@@ -126,8 +128,8 @@ for (const [how, spoil] of [
   // The tracker cannot be read when the message is about to leave.
   [
     'by a tracker that cannot be read',
-    (x: Lab, row: string) =>
-      x.tx((tx) => tx.prepare("UPDATE records SET data = 'broken' WHERE id = ?").run([row])),
+    (x: Lab) =>
+      x.tx((tx) => tx.prepare("UPDATE collections SET schema = '{}' WHERE slug = ?").run([AT.slug])),
   ],
 ] as const)
   test(`metrics.dispatch: a figure that is gone ${how} is held at the last look`, async (t) => {

@@ -47,7 +47,7 @@ names this lane's share; the rules themselves are read there, by their numbers, 
 2. The template `trips`, its booking mails, its card, the domains and the car reminders (rules 21 to 28).
 3. `last_contact` from a mail, an ended meeting and "I sent it" (rule 20). Today only a send counts that the service, a
    look-up or the owner's "It went" has confirmed.
-4. Joining a contact to a person by L21's `onJoined`. Today `contact` is a text: the address in it counts, or the one
+4. Joining a contact to a person by L21's `onJoined`. Today `contact` is a text: the address or the phone number in it counts, or the one
    known person of the space with that name. Two of one name are nobody.
 5. Rule 32: the card on which a figure is approved, in both apps. Until then the owner approves it in the list of rows.
 6. A `question` card when a bot needs a figure that has no approved row. Today the draft says that it is open.

@@ -162,7 +162,7 @@ async function story(t: TestContext): Promise<Story> {
   };
 }
 const introduces = calls('draft_message', {
-  ...{ op: 'draft', channel: 'mail', recipients: [{ handle: KIM, name: 'Kim Birch' }] },
+  ...{ op: 'draft', channel: 'mail', recipients: [{ handle: KIM, entity: 'Kim Birch' }] },
   ...{ brief: 'a first note to Kim Birch, whom Dana Reed has named', subject: 'Tools for small teams' },
   intent: 'send_if_allowed',
 });

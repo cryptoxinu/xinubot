@@ -90,7 +90,7 @@ test('contact.last: a message that has gone sets the day in the row of whom it w
 
 test('contact.last: what was undone, refused or is not known to have gone sets nothing', async (t) => {
   const x = await lab(t);
-  const row = await x.byHand({ firm: 'Holt', contact: NORA });
+  const row = await x.byHand({ firm: 'Holt', contact: 'Nora Birch, +1 (212) 555-0101' });
   const d = await x.text();
   const undone = await x.prepare(d);
   x.sign(undone);

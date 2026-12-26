@@ -12,7 +12,8 @@ import { folded } from './values.ts';
 
 export const PIPELINE = 'pipeline';
 const FIELD = 'last_contact';
-const ADDRESS = /[^\s<>"(),;:]+@[^\s<>"(),;:]+/gu;
+/** An address of a mailbox, or a number to call, as it stands among other words. */
+const ADDRESS = /[^\s<>"(),;:]+@[^\s<>"(),;:]+|(?<![\w@.+])\+?\d[\d\s()./-]{5,}\d/gu;
 
 /** A message that has really gone out. */
 interface Sent {
