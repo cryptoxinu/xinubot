@@ -7939,9 +7939,10 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 13. **A payment that the bank booked in two or three lines is asked about and never sure** (CHANGES 1160). The lines are of one
     account, go the same way, lie within the days of point 9 and make the amount to the cent. Among the lines of a week some do that by
     chance, and a wrong mark would keep a real payment out of the sums. So one of them has to name the place, or all begin with
-    the same one; two that name nothing count only when they are of one day, the only such pair, and nothing else could be
-    meant. The answer on the card has every line with its day and amount. The row then holds the marks of all of them, the
-    same file again changes nothing, and one that the owner brings back brings the others back as well.
+    the same one; two that name nothing count only when they are of one day, the only such pair, nothing else could be
+    meant, and the owner has not said no to other lines of that payment. The answer on the card has every line with its day and
+    amount. The row then holds the marks of all of them, the same file again changes nothing, and one that the owner brings
+    back brings the others back as well.
 14. **So is a line in another currency** (CHANGES 1160), when a word of the place stands in both and the days fit. No part of the
     train has a rate, so nothing says whether the amount fits, and the card shows it. The owner's amount stays the amount of the row
     and is the one in the sums; what the bank booked is beside it as `bank_amount`.

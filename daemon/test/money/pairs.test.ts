@@ -328,6 +328,12 @@ test('pairs.parts: what a bank splits or books in another currency is found, nev
       [],
     ],
     [
+      'no place, and the owner has said no to other lines already',
+      { text: 'gift', other_than: 'C' },
+      [line('A', -6_000, 'Otter Books'), line('B', -4_000, 'Finch Paper')],
+      [],
+    ],
+    [
       'the owner said that these two are others',
       { other_than: 'A + B' },
       [line('A', -6_000, 'WREN HOTEL'), line('B', -4_000, 'WREN HOTEL'), line('C', -4_000, 'WREN HOTEL')],

@@ -98,7 +98,8 @@ const isSameWay = (a: number, b: number): boolean => Math.sign(a) === Math.sign(
 
 /**
  * Two or three lines of one account that make the amount to the cent. Among the lines of a week some do that by chance, so
- * one of them has to name the place, or all of them the same one. `bare`: two that name nothing, on the same day.
+ * one of them has to name the place, or all of them the same one. `bare`: two that name nothing, on the same day. Nobody is
+ * asked about such a pair once the owner has said of other lines that they are not this payment.
  */
 function splitsOf<T extends Row>(said: T, lines: readonly T[]): { named: T[][]; bare: T[][] } {
   const whole = moneyOf(said.data);
@@ -144,7 +145,7 @@ function splitsOf<T extends Row>(said: T, lines: readonly T[]): { named: T[][]; 
     named: named
       .toSorted((a, b) => names(b) / b.length - names(a) / a.length || a.length - b.length)
       .slice(0, MOST_SPLITS),
-    bare: bare.length === 1 ? bare : [],
+    bare: bare.length === 1 && others.length === 0 ? bare : [],
   };
 }
 
