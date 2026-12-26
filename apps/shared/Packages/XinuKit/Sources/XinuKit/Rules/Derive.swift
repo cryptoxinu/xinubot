@@ -114,6 +114,17 @@ extension Rules {
     }
   }
 
+  /// The unit that a figure is told in: the one that was given, if there is one. But the host has taken it from the rows
+  /// that stood there then, and a finger may have chosen others since: a currency that is not theirs is not kept. An
+  /// amount that names its own, "25 USD", has none beside it.
+  static func told(in given: String?, _ result: Scalar?, _ unit: String) -> String? {
+    var own = ""
+    if case .text(let text) = result { own = Amount(.string(text))?.unit ?? "" }
+    let isNamed = !Amount.money(in: own).isEmpty && !Amount.money(in: given ?? "").isEmpty
+    if let given, !isNamed, !Amount.isOtherMoney(given, unit) { return given }
+    return unit.isEmpty ? nil : unit
+  }
+
   private static func amounts(_ given: [Given], _ unit: String) throws(Failed) -> Amounts {
     var found: [Amount] = []
     var (unclear, tooLarge, unread) = (false, false, false)
@@ -420,7 +431,10 @@ extension Rules {
       }
       let marks = Set(dated.map(\.day)).sorted().map(Moment.text)
       guard b.rows != nil, let field = b.field else {
-        if !marks.isEmpty { b.marks = marks }
+        // The last row has gone to another month, and its dot with it. One without rows has the dots of the bot.
+        if !marks.isEmpty || b.rows != nil || b.events?.isEmpty == false {
+          b.marks = marks.isEmpty ? nil : marks
+        }
         return .calendar(b)
       }
       var byDay: [Int: Double] = [:]
@@ -461,12 +475,7 @@ extension Rules {
     if case .leftOut = block { return value }
     let asked = w.unit
     (w.result, w.total, w.missing) = (nil, nil, nil)
-    var rows = block.flatMap { view.counted($0, state: state) }
-    // A date range has its nights and days without a row.
-    if case .calendar(let b) = block, w.rule == .nights || w.rule == .days, let from = b.from {
-      rows = [["at": .string(from), "until": .string(b.to ?? from)]]
-    }
-    guard let rows else {
+    guard let rows = block.flatMap({ view.ruled($0, by: w, state: state) }) else {
       faults.append(DeriveFault(path: "\(path).of", code: .noSuchRows))
       return .worked(w)
     }
@@ -474,7 +483,7 @@ extension Rules {
       let got = try workOut(w, rows, state, block)
       if Amount.isTooLarge(got.result.map { JSONValue($0) }) { throw Failed(code: .tooLarge) }
       (w.result, w.total, w.missing) = (got.result, got.total, got.missing == 0 ? nil : got.missing)
-      w.unit = asked ?? (got.unit.isEmpty ? nil : got.unit)
+      w.unit = told(in: asked, got.result, got.unit)
     } catch {
       faults.append(DeriveFault(path: "\(path).of", code: error.code))
     }
@@ -505,7 +514,9 @@ extension Rules {
       return .chart(b)
     case .table(var b):
       b.aside = fill(view, b.aside, "\(path).aside", held, &faults)
-      let foot = (b.total ?? []).enumerated().compactMap { i, field -> Worked? in
+      // A finger's filter hides the rows that the foot counts, as it hides the totals that a bot wrote.
+      let isWhole = held.state[key(b.id, .where)] == nil
+      let foot = (isWhole ? b.total ?? [] : []).enumerated().compactMap { i, field -> Worked? in
         let sum = Value.worked(Worked(rule: .sum, of: RowsRef(block: b.id, field: field)))
         let filled = fill(view, sum, "\(path).foot[\(i)]", held, &faults)
         return if case .worked(let w) = filled { w } else { nil }

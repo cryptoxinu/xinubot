@@ -135,6 +135,71 @@ function everywhere(text: string): Partial<ModelRequest> {
   };
 }
 
+test('attempts.broken: a connection that breaks before any answer is asked once more where the caller wants it, and is paid for', async (t) => {
+  const lab = await twoProviders(t, []);
+  await lab.ready();
+  const { gate, script } = lab;
+  const real = globalThis.fetch;
+  /** Asks one model, and lets the connection break so often. */
+  const asked = async (code: string, times: number, repeats: number) => {
+    let left = times;
+    let may = repeats;
+    const mock = t.mock.method(globalThis, 'fetch', (...a: Parameters<typeof fetch>) =>
+      left-- > 0
+        ? Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }))
+        : real(...a),
+    );
+    const from = gate.before_.length;
+    const events = await lab.ask({ chain: [ONE], repeatsBroken: () => may-- > 0 });
+    mock.mock.restore();
+    const bills = gate.after_.slice(from).map((x) => x.r);
+    const held = gate.before_.slice(from).map((x) => x.worstCaseMicro);
+    // What was learned of the provider does not reach into the next case.
+    await lab.clock.advance(60 * 60_000);
+    return { events, bills, held };
+  };
+  const cooling = (): boolean =>
+    lab.host
+      .port('modelControl')
+      .profiles()
+      .some((p) => p.state === 'cooling');
+
+  for (const code of ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE', 'ECONNREFUSED', 'ENOTFOUND']) {
+    script.add(says('ok'));
+    const once = await asked(code, 1, 1);
+    assert.equal(textOf(once.events), 'ok', code);
+    assert.equal(once.held.length, 2, code);
+    // It may have been read before it broke, and then it is billed. One that never got there is not.
+    const [bill] = once.bills;
+    if (['ECONNREFUSED', 'ENOTFOUND'].includes(code)) assert.equal(bill, null, code);
+    else assert.deepEqual([bill?.costMicro, bill?.estimated], [once.held[0], true], code);
+    const twice = await asked(code, 2, 1);
+    assert.deepEqual([errorOf(twice.events)?.hadOutput, twice.held.length], [false, 2], code);
+    assert.equal((await asked(code, 1, 0)).held.length, 1, code);
+  }
+  for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'CERT_HAS_EXPIRED'])
+    assert.equal((await asked(code, 1, 1)).held.length, 1, code);
+  // Once an answer has begun, or a status has come, it is no broken connection.
+  for (const turn of [
+    fails({ code: 'provider_error' }),
+    fails({ code: 'provider_capacity' }),
+    { events: [{ cut: true as const }] },
+    { events: [{ text: 'half' }, { cut: true as const }] },
+  ]) {
+    script.add(turn);
+    assert.equal((await asked('', 0, 1)).held.length, 1, JSON.stringify(turn));
+  }
+  // On a real socket, and the provider is not taken for one that is down.
+  for (const breaks of ['reset', 'closed'] as const) {
+    script.add({ events: [{ breaks }] }, says('ok'));
+    const events = await lab.ask({ chain: [ONE], repeatsBroken: () => true });
+    assert.equal(textOf(events), 'ok', breaks);
+    assert.ok(!cooling(), breaks);
+  }
+  script.check();
+  gate.check();
+});
+
 test('redaction.outbound: no canary in any field reaches a provider, and two runs send the same bytes', async (t) => {
   const lab = await twoProviders(t, []);
   await lab.ready();

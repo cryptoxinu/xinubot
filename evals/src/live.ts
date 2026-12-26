@@ -85,6 +85,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   vault: () => loadOf(),
   models: () => null,
   memory: () => null,
+  style: () => null,
 };
 
 export interface Estimate {

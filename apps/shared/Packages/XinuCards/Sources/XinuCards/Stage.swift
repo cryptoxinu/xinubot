@@ -13,6 +13,8 @@ public protocol StageHost: AnyObject {
   /// What became of it in the outbox, now and at every change. Nil when it is not there, as when it has been taken.
   func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?>
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// What a screen asks for and nothing keeps.
+  func read(_ path: String) async throws -> Data
   func atHome(_ mutation: Mutation) async throws
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
