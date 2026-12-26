@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Block, Json, JsonObject, LeftOutBlock, View } from '@xinu/proto';
 import { namesIn } from './accept.ts';
 import { DRAWN, without } from './compose.ts';
@@ -309,9 +310,11 @@ function nameOf(b: Block): string {
   return name === undefined || name === '' ? (PLAIN[b.type] ?? 'a part') : `“${name}”`;
 }
 
-/** The same but for its revision and its time. */
+/** The same but for its revision and its time. A second check may write the same parts in another order. */
 export const sameView = (a: View, b: View): boolean =>
-  JSON.stringify(omit(a, 'rev', 'asOf')) === JSON.stringify(omit(b, 'rev', 'asOf'));
+  isDeepStrictEqual(plain(omit(a, 'rev', 'asOf')), plain(omit(b, 'rev', 'asOf')));
+/** As it would be stored: what is undefined is not there. */
+const plain = (v: object): unknown => JSON.parse(JSON.stringify(v));
 
 const NO_DATA = ['text', 'button', 'section', 'columns', 'tabs', 'strip', 'left_out'];
 /**
