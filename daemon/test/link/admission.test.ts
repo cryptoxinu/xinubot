@@ -18,6 +18,9 @@ const keyOfCode = (code: string): string => linkKeyOf(linkSecretOfCode(Buffer.fr
 const refusedAs = (code: string) => (e: unknown) => e instanceof Refused && e.code === code;
 
 const admission = (g: FakeGateway) => g.host.port('linkAdmission');
+/** The device has this key pinned, so it knows whose word that is, and clears itself. */
+const isItsWord = (d: ScriptedDevice, word = ''): boolean =>
+  verifySignature(canonicalJson({ v: 1, kind: 'device', id: d.id, refs: [] }), word, d.daemonPub);
 const linked = async (p: Paired, key: string): Promise<ScriptedDevice> =>
   p.clients.device('phone').pair(p.g.host.port('pairing').begin().qr, { linkPub: key });
 
@@ -102,17 +105,26 @@ test('link.revoked: the list changes with the revocation, and Xinu Host hears it
     gone.map((g) => g.key),
     [key],
   );
-  // The device has this key pinned, so it knows whose word that is, and clears itself.
-  const body = canonicalJson({ v: 1, kind: 'device', id: phone.id, refs: [] });
-  assert.equal(verifySignature(body, gone[0]?.word ?? '', phone.daemonPub), true);
+  assert.equal(isItsWord(phone, gone[0]?.word), true);
 });
 
 test('link.revoked: a restart gives the whole list again', async (t) => {
   const p = await start(t);
-  const key = newLinkKey();
-  await linked(p, key);
-  await p.g.stop();
-  assert.ok(p.told.lists.length > 0);
+  const [stays, ends] = [newLinkKey(), newLinkKey()];
+  await linked(p, stays);
+  const former = await linked(p, ends);
+  p.g.host.port('devices').revoke(former.id, 'host');
+  await until(() => p.told.last?.gone !== undefined, 'the list of this run');
+  p.told.lists.length = 0;
+  await p.g.restart();
+  await until(() => p.told.lists.length > 0, 'the first list of the next one');
+  const first = p.told.lists[0] ?? assert.fail();
+  assert.deepEqual(first.devices, [stays]);
+  assert.deepEqual(
+    first.gone?.map((g) => g.key),
+    [ends],
+  );
+  assert.equal(isItsWord(former, first.gone?.[0]?.word), true);
 });
 
 test('link.keys: a link key belongs to one device, is in its one form, and does not come back', async (t) => {
