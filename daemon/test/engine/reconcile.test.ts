@@ -128,8 +128,8 @@ test('reconcile.late: what may still come is looked at once more, also after a s
       for (const ms of [1000, 5000, 25_000]) await x.clock.advance(ms);
       assert.equal((await sent).state, 'unconfirmed');
       await w.end();
-      const card = (): unknown => x.cards('notice').at(-1)?.state;
-      assert.deepEqual([last.looks, card()], [3, 'open']);
+      const cards = (): unknown[] => x.cards('notice').map((c) => [c.body['code'], c.state]);
+      assert.deepEqual([last.looks, cards()], [3, [['outcome_unknown', 'open']]]);
       if (between === 'a stop') await x.crash();
       if (between === 'a pause') {
         await x.e.pause('owner');
@@ -140,7 +140,12 @@ test('reconcile.late: what may still come is looked at once more, also after a s
       await rest();
       await x.clock.advance(600_000);
       await rest();
-      assert.deepEqual([x.state(a.id), card()], ['failed', 'resolved']);
+      // The run is over, so the owner hears by a card of its own how it ended.
+      assert.equal(x.state(a.id), 'failed');
+      assert.deepEqual(cards(), [
+        ['outcome_unknown', 'resolved'],
+        ['outcome_not_done', 'open'],
+      ]);
       const { looks } = last;
       await x.clock.advance(3_600_000);
       assert.equal(last.looks, looks);

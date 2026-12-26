@@ -1,18 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type CalendarTest, calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
-import {
-  ACTS,
-  DAY,
-  OWN_ACTS,
-  gym,
-  settled,
-  soon,
-  stopEverywhere,
-  stopsAt,
-  stopsAtDav,
-  tooLate,
-} from '../support/calendar-stops.ts';
+import { DAY, gym, settled, soon, tooLate } from '../support/calendar-stops.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { inTime } from '../support/mcp-start.ts';
 
@@ -93,14 +82,7 @@ const mayMake = (x: CalendarTest, account: string): void => {
     },
   });
 };
-for (const [name, act] of Object.entries(ACTS))
-  for (const p of ['google', 'microsoft'] as const)
-    test(`calendar.write_once, stopped at every step, ${name} happens once at the most: ${p}`, async (t) =>
-      stopEverywhere(await stopsAt(t, p), act));
-
-for (const [name, act] of OWN_ACTS)
-  test(`calendar.write_once, stopped at every step, ${name} happens once at the most: dav`, async (t) =>
-    stopEverywhere(await stopsAtDav(t, act), act));
+// Stopped at every step: `once-google`, `once-microsoft` and `once-dav`, which run at the same time.
 
 test('calendar.write_once, the daemon is stopped at a hundred moments that nobody chose', async (t) => {
   const x = await calendarStart(t);

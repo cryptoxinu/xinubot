@@ -135,6 +135,86 @@ import XinuProtocol
     #expect(!typing.isBehind)
   }
 
+  // MARK: Files
+
+  private func file(_ name: String, _ letter: String = "a") -> SignedAttachment {
+    SignedAttachment(name: name, sha256: String(repeating: letter, count: 64), size: 5)
+  }
+  private func draft(with files: [SignedAttachment], rev: Int = 3) -> DraftCard {
+    var body = draft(rev: rev)
+    var mail = Samples.mail
+    mail.attachments = files
+    body.target = .mail(mail)
+    return body
+  }
+
+  @Test func aFileIsTakenOutAndTheRestGoesAsItWas() {
+    let (plan, map) = (file("plan.pdf"), file("map.png", "b"))
+    let body = draft(with: [plan, map])
+    var typing = DraftTyping(body)
+    #expect(typing.target(of: body) == body.target)
+    typing.takeOut(plan)
+    #expect(typing.filesLeft == [map])
+    guard case .mail(let mail) = typing.target(of: body) else {
+      Issue.record("it is no mail any more")
+      return
+    }
+    var wanted = Samples.mail
+    wanted.attachments = [map]
+    #expect(mail == wanted, "nothing else of it has changed")
+    typing.putBack(plan)
+    #expect(typing.target(of: body) == body.target && typing.now == typing.card)
+  }
+
+  /// The same file can be there twice, and one tap takes one of them out.
+  @Test func oneOfTwoSameFilesIsTakenOut() {
+    let plan = file("plan.pdf")
+    var typing = DraftTyping(draft(with: [plan, plan]))
+    typing.takeOut(plan)
+    #expect(typing.filesLeft == [plan])
+    typing.takeOut(plan)
+    typing.takeOut(plan)
+    #expect(typing.filesLeft.isEmpty && typing.now.without.count == 2)
+  }
+
+  /// A file that the bot adds meanwhile is there, and one that is saved as taken out needs no word any more.
+  @Test func filesFollowTheCard() throws {
+    let (plan, map) = (file("plan.pdf"), file("map.png", "b"))
+    var typing = DraftTyping(draft(with: [plan]))
+    typing.takeOut(plan)
+    let kept = try #require(typing.kept)
+    typing.meet(draft(with: [plan, map], rev: 4))
+    #expect(typing.filesLeft == [map] && !typing.isBehind)
+
+    var next = DraftTyping(draft(with: [plan, map], rev: 4))
+    next.goOn(from: kept)
+    #expect(next.filesLeft == [map], "it outlives an end of the app")
+
+    typing.meet(draft(with: [map], rev: 5))
+    #expect(typing.filesLeft == [map] && typing.now.without.isEmpty && typing.kept == nil)
+    typing.meet(draft(with: [map, plan], rev: 6))
+    #expect(typing.filesLeft == [map, plan], "added anew it is a new one")
+  }
+
+  @Test func aTextLosesItsFileAndKeepsItsPeople() throws {
+    guard case .draft(let body) = Samples.textMessage(attachments: [file("plan.pdf")]) else {
+      Issue.record("no draft")
+      return
+    }
+    var typing = DraftTyping(body)
+    typing.takeOut(file("plan.pdf"))
+    let (before, after) = (Addressed(body.target), Addressed(typing.target(of: body)))
+    #expect(after.attachments.isEmpty && !before.attachments.isEmpty && after.to == before.to)
+  }
+
+  /// Copied by hand, only the words are taken along, and the owner hears that before.
+  @Test func copiedWordsSayThatTheFilesStay() {
+    var body = draft(with: [file("plan.pdf")])
+    body.canSend = .tooLarge
+    #expect(byHand(.draft(body)).first?.confirm != nil)
+    #expect(byHand(Samples.draft(canSend: .tooLarge)).first?.confirm == nil)
+  }
+
   // MARK: By hand
 
   private func byHand(_ body: CardRecord.Body, _ status: CardStatus = CardStatus()) -> [CardAction]

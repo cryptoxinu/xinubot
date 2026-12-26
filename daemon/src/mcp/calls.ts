@@ -3,6 +3,7 @@ import { ConnectionError } from '../connections/oauth.ts';
 import { stateOf } from '../connections/rows.ts';
 import { type Connections, OTHER_ACCOUNT } from '../connections/service.ts';
 import { type Credentials, mayPass } from '../connections/types.ts';
+import { waitsWith } from '../connections/words.ts';
 import type { Action } from '../engine/types.ts';
 import type { Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
@@ -356,7 +357,7 @@ export class McpCalls {
   }
   #waits(s: Server): ToolResult {
     return {
-      ...ours(`${s.label} wants the owner to sign in again. The owner has been asked.`, s),
+      ...ours(waitsWith(s.label, stateOf(s.account).reason ?? null), s),
       isError: true,
       wait: {
         ...{ needs: 'sign_in', accountId: s.id, binding: s.account.binding },

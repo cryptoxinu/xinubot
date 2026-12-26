@@ -36,6 +36,7 @@ import {
   insertRow,
   isRoot,
   isUnfinished,
+  mustBeSignIn,
   partRows,
   rootOf,
   rowOf,
@@ -124,30 +125,32 @@ export class Connections {
 
   /**
    * One piece of work of a connector at a service. `space`: that of the bot, and an account of another one is not there
-   * for it. A pause or a removal ends the signal, and nothing begins after it. `binding`: the one of the
-   * account, or of its suite, when the work was looked at. Once somebody else may have signed in, the work gets no token
-   * and no key any more, so nothing of the one before goes out to them.
+   * for it. A pause or a removal ends the signal, and nothing begins after it. `whose`: the binding of the
+   * account, or of its suite, when the work was looked at, or the very sign-in (`signInOf`). Once somebody else may have
+   * signed in, or for a sign-in anybody at all, the work gets no token and no key any more, so nothing of the one before
+   * goes out to them.
    */
   async use<T>(
     accountId: string,
     space: string,
     fn: (c: Credentials, signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
-    binding?: number,
+    whose?: number | string,
   ): Promise<T> {
     const look = (): string[] =>
       this.#p.store().readTx((r) => {
         const a = findRow(r, accountId);
         if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
         const root = rootOf(r, a);
-        if (binding !== undefined && root.binding !== binding)
+        if (typeof whose === 'string') mustBeSignIn(r, a, whose);
+        else if (whose !== undefined && root.binding !== whose)
           throw new XinuError('superseded', 'somebody else may have signed in since', OTHER_ACCOUNT);
         return [...new Set([a.id, root.id])];
       });
     const ids = look();
     const work = async (s: AbortSignal): Promise<T> => {
       const c = await this.#o.access.credentials(accountId);
-      return fn(during(s, c, binding === undefined ? undefined : look), s);
+      return fn(during(s, c, whose === undefined ? undefined : look), s);
     };
     return this.#o.calls.run(ids, work, signal);
   }

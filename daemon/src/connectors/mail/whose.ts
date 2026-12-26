@@ -1,4 +1,4 @@
-import { changeRow, findRow, rootOf, signInOf } from '../../connections/rows.ts';
+import { changeRow, findRow, signInOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
@@ -21,15 +21,13 @@ export async function readAddress(p: WhoseParts & { mail: MailConnector }, { id 
   const now = () =>
     p.store().readTx((r) => {
       const a = findRow(r, id);
-      return a === null || a.state === 'removing'
-        ? null
-        : { a, signIn: signInOf(r, a), binding: rootOf(r, a).binding };
+      return a === null || a.state === 'removing' ? null : { a, signIn: signInOf(r, a) };
     });
   for (let n = 1; n <= MOST_TRIES; n += 1) {
     const begun = now();
     if (begun === null) return;
     try {
-      const profile = await p.mail.at(begun.a, (b, c) => b.profile(c), { binding: begun.binding });
+      const profile = await p.mail.at(begun.a, (b, c) => b.profile(c), { signIn: begun.signIn });
       if (noteAddress(p, id, profile, begun.signIn)) return;
     } catch (e) {
       // What went wrong under a sign-in that is over by now says nothing of the next one.

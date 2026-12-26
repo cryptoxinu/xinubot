@@ -52,8 +52,9 @@ export async function askOnce(
   }
   const { status } = got;
   if (status >= 200 && status < 300) return objectOf(got.body);
-  // The service had no time for it, or broke while it worked: it may have done it all the same.
-  if (status >= 500 || status === 408)
+  // Only a no to the request itself says that nothing was done. The service had no time for it, broke while it worked, or
+  // sends us on to where the result stands: by then all of it was there, and it may have been done.
+  if (status < 400 || status >= 500 || status === 408)
     throw new XinuError('outcome_unknown', `the mail service answered with ${status}`);
   if (status === 401) throw refused(new ConnectionError('expired'));
   if (status === 403) throw refused(new ConnectionError('more_access_needed'));

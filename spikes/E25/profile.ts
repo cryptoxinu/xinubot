@@ -6,16 +6,22 @@ const text = (s: string): string => `"${s.replace(/[\\"]/g, '\\$&')}"`;
 const each = (kind: 'literal' | 'subpath' | 'path-ancestors', all: readonly string[]): string =>
   all.map((p) => `(${kind} ${text(p)})`).join(' ');
 
-const PRODUCT = '../../apps/mac/Packages/DaemonHost/Sources/House/HouseSandbox.swift';
+const HOUSE_FOLDER = '../../apps/mac/Packages/DaemonHost/Sources/House';
+const PRODUCT = join(import.meta.dirname, HOUSE_FOLDER, 'HouseSandbox.swift');
+/** That of `xinu-near` (R-631). Its half of Xinu Host is a slice of its own. */
+export const NEAR = join(import.meta.dirname, HOUSE_FOLDER, 'NearSandbox.swift');
 /** Beside the bundle in the kit for the server, which has no sources (`kit.ts`). */
 export const RULES = 'house-rules.sb';
 /** The profile that ships, out of the source of Xinu Host. */
 export function rules(): string {
   const beside = join(import.meta.dirname, RULES);
   if (existsSync(beside)) return readFileSync(beside, 'utf8');
-  const source = readFileSync(join(import.meta.dirname, PRODUCT), 'utf8');
+  return rulesOf(PRODUCT);
+}
+export function rulesOf(file: string): string {
+  const source = readFileSync(file, 'utf8');
   const [, found] = /static let rules = """\n([\s\S]*?)\n *"""/.exec(source) ?? [];
-  if (found === undefined) throw new Error('the profile is not in HouseSandbox.swift');
+  if (found === undefined) throw new Error(`the profile is not in ${file}`);
   return found.replace(/^ {4}/gm, '');
 }
 

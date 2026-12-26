@@ -3,6 +3,10 @@ import { createWriteStream, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Job, JobResult, SandboxRunner, ServerChild } from '../../../src/tools/shell/runner.ts';
 
+/** What Node has compiled from our code already. Without it each child compiles all of it again. */
+const { NODE_COMPILE_CACHE } = process.env;
+const COMPILED = NODE_COMPILE_CACHE === undefined ? {} : { NODE_COMPILE_CACHE };
+
 /**
  * Runs the command of a job as a plain child, for the machines that have no sandbox. It keeps to the time and says what
  * came out; what holds a job in is proved on a Mac, with the real sandbox.
@@ -34,8 +38,9 @@ export class PlainRunner implements SandboxRunner {
     this.jobs.push(job);
     const output = join(job.folder, 'output');
     symlinkSync(process.execPath, join(job.folder, 'node'));
+    const env = { ...job.env, ...COMPILED, PATH: `${job.env['PATH'] ?? ''}:${job.folder}` };
     const child = spawn('/bin/bash', ['--noprofile', '--norc', job.commandFile], {
-      ...{ cwd: job.cwd, env: { ...job.env, PATH: `${job.env['PATH'] ?? ''}:${job.folder}` } },
+      ...{ cwd: job.cwd, env },
       ...{ stdio: ['ignore', 'pipe', 'ignore'], signal, killSignal: 'SIGKILL' },
     });
     const file = createWriteStream(output);

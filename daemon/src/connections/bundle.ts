@@ -78,16 +78,18 @@ export class Bundles {
   /**
    * Stores a slot beside those that are there, under a number above every one of them, and lets `commit` put it in force
    * in the same turn, so that nobody clears it away in between. When that throws or gives null, all is as it was.
+   * `inForce`: the number that the row has. The secrets can be gone from the Keychain while the row is not, and a number
+   * that comes back would give a new sign-in the name of an old one (`signInOf`).
    */
   add<T>(
     id: string,
     slot: Slot,
     registration: Record<string, string> | undefined,
-    commit: (n: number) => T | null,
+    { inForce, commit }: { inForce: () => number; commit: (n: number) => T | null },
   ): Promise<T | null> {
     return this.alone(id, async () => {
       const b = await this.read(id);
-      const n = Math.max(0, ...Object.keys(b.slots).map(Number)) + 1;
+      const n = Math.max(inForce(), ...Object.keys(b.slots).map(Number)) + 1;
       const own = registration === undefined ? {} : { registration };
       await this.#store(id, { ...b, ...own, slots: { ...b.slots, [n]: slot } });
       FAULT: fault('slot_stored');

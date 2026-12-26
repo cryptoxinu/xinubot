@@ -9111,6 +9111,69 @@ nothing), `house.ways_out`, and in `DaemonHost` `house.keeper`, `house.start`, `
 runs the program of a release on a real interface with simulated lamps. *At the server:* whether macOS takes the route of a
 border router, and what a VPN does there (E25, Q9).
 
+**R-631. A connector for one thing at home.** On top of R-468, R-624 and R-628. A bot may write a connector for a thing in the
+home that no driver of ours speaks to and that answers plain HTTP. `xinu-house` has no TCP and holds the keys of the house, so a
+program of its own does it, `xinu-near`.
+
+1. **It is bound to one thing by what that thing says of itself.** The `origin` of the description is `near:` and the key of the
+   thing as the house hears it, type and name or number. It stands in the text that the owner signs, so text and thing are
+   signed together, and one connector is for one thing. Code lets nobody sign for a thing that is not heard at that moment.
+2. **The text names no place.** Code refuses an address, a port or a host in a path, a body, a slot or a key, in the forms in
+   which they are usually written, and once more in the finished request. It cannot know them all: a bare name such as "hub" is
+   a word like any other. So everything that is sent stands in the text that the owner signs. Where the
+   thing is, the house hears at each request anew. When two things say the same of themselves, neither is asked anything, and
+   the owner hears it.
+3. **One process for one thing.** Its port is a part of its profile, and it gets the key of that thing alone. Another thing, or
+   the same one at another port, is another process, four at once at most. It starts with a request, and ends 60 seconds after
+   the last answer, when the server leaves the network for which it was started, and when the connector goes. In another home
+   of the owner nothing of the one before is used: no process, and no address that was heard there.
+4. **The address is judged twice,** before the dial and at the open connection, before the first byte. Refused are: every
+   router of the network, each address of this Mac on any interface, asked for anew each time, whatever is not on the network
+   where the thing was heard, and everything while the routers are not known. No name is looked up and no redirect is
+   followed. The owner hears a refusal once, in a sentence that names no address.
+5. **What the sheet says before the owner signs:** the key and all else cross the home network unprotected, and another program
+   there can pretend to be this thing. A key of an account, or one that is good anywhere else, is never asked for. When a thing
+   has another address than before, point 12 holds. Of the address only a hash is kept, to tell that.
+6. **Only a question is asked twice.** After a silence the thing is looked for again and asked once more, when the request was
+   the one that reads the thing. An act may have arrived, whatever its method is: some things are switched with a GET.
+7. **What the sandbox holds** was tried on GitHub's Mac with macOS 27.0.1: its rule for one port holds. Another port, a
+   datagram, listening, other files and a child are refused, and so is that same port on this Mac itself. That last one holds
+   for IPv4 alone: with IPv6 allowed, two spellings of this Mac's own address get through. So a thing with only an IPv6 address
+   is not reached, and the owner is told. A profile can name no other address, so which device is dialled is held by the
+   program alone.
+8. **Off until three proofs are there,** each given with yes at the owner's own Mac by `spikes/E25/near-sitting.sh`: macOS asks
+   no second question "Local Network"; the profile holds; the program sees the addresses of this Mac inside it. Until then a
+   release has no way to it, a bot that writes such a connector is told that it is not open, and nobody is asked to sign one.
+9. **What stays open.** Whoever is on the home network can read and pretend. A router can have an address that is no way out,
+   such as one for guests, and such a one is not known as a router.
+
+**Amended 2026-12-26,** after two readers had looked at what was built:
+
+10. **What has not gone out does not go out any more** after a pause, a removal, the end of the time that whoever asked gives, or
+    a change of the network, wherever the request waits. The network is asked for once more right before the line is written, and
+    again when the answer comes. A pause ends the process, which has the key.
+11. **The connection has left through the home.** Before the first byte the open connection's own end must have an address of the
+    interface on which the thing was heard. With a VPN the same numbers can lead to a machine somewhere else.
+12. **A key goes to another address only after a yes.** The first address needs none. At any other than the last one that has
+    answered, nothing is sent and a card asks the owner, once for each address; after a no the same address is not asked about for
+    a day. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
+    owner signs, the house listens for both of its two seconds, as the real thing may be silent for the first. Place and name
+    count only when one answer has both.
+13. **What gets no connector:** a hub that passes on what it is told (Hue, Home Assistant, Lutron, each bridge), a lock, a garage,
+    an alarm, a camera, what heats without a thermostat, and what the owner has marked as not theirs. One thing has one connector.
+14. **It is there when the owner signs.** The thing is asked for before the text is made and again when the signed one is kept:
+    not there, or there twice, keeps nothing. The text has what the thing calls itself beside the name that the bot gave, and the
+    words over the field for the key come from code.
+15. **What a thing says of itself stands in no error.** Whoever asks, a bot too, gets a fixed sentence. The name stands on the
+    owner's card and line alone.
+16. **While it is off,** no bot is taught to write one, and one that is there from before is not offered and can only be removed.
+    Of the three proofs the last one compares the whole list of the IPv4 addresses inside the profile with the one outside.
+17. **A thing without power needs no sign-in.** However long it is silent or the server is away from home, its connection stays
+    as it was, no card asks for a sign-in, and it is asked again every 15 minutes. Its tile says that it does not answer.
+
+*Tests:* `house.near.*` (judge, wire, sends, refuses, answers, text, may, way, moves, host), `house.nears.*`, `house.find.where`,
+`daemon.house_near`.
+
 **R-625. The free page is a worker, and its memory has no number of ours.** Settled by the desk after spike E23. In a page
 that the bot wrote whole, a script that never ends could not be stopped: the app took the page away, and its process went on
 at a full processor. A page also took 500 MB without the app seeing it. So:
@@ -9139,8 +9202,12 @@ under another one. Adds to R-105 and R-601.
    changed since the card, prepare answers `conflict` and the card says it anew. Our own note of them is good enough for a
    draft, and never for prepare or for the last look: the service itself is asked there each time. When they have changed since the yes, nothing goes
    (`approval_mismatch`). A mail whose target names no sender is not sent.
+   One sign-in holds from the first question to the last byte: a send that asked who it is under one sign-in, and finds another in
+   force when the line stands, ends with `superseded` and nothing has gone (`mustBeSignIn` in `connections/rows.ts`, the one place
+   for it). Only looking up whether a mail went goes on under a later sign-in of the same person.
 3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
-   sign-in, or a restore, while prepare is at work ends it with `superseded`.
+   sign-in, also of the same person, or a restore, while prepare is at work ends it with `superseded`. Sending that is switched off
+   meanwhile ends it too, before anybody is asked for a yes.
 4. **What was shown is not changed after the yes.** The subject and the names of files are brought into the form that a mail can
    carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
    by its approved name.
@@ -9155,7 +9222,12 @@ under another one. Adds to R-105 and R-601.
    first message still asks when the draft has other words, another signature block or another reader by now, or was sent as
    something else. A yes counts for the very message that had it: one to Dana says nothing of the same words to Kim
    (`dup.other_target`). A draft that had expired in the older data says all this on its card at once. What the card said of a
-   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too,
+   and so does a service that has the whole mail and answers with another address to go to: that is looked up, and never followed.
+   An action stands in for such a note only while it is named itself. What the same draft sent later says nothing of what went
+   then, so the note is back once that send is named no more, a day after it. The note holds the text with the signature block and
+   without it, so another block hides nothing. A purge of the draft takes to whom it was out of every card, for each of its copies.
+   The sheet says of each copy when it was and to whom, and that this one may go as well, since a yes is not yet a mail that went.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
@@ -9177,6 +9249,14 @@ under another one. Adds to R-105 and R-601.
    counts is when it came in. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
+   **When the time cannot decide.** News is what comes after the later of two moments: the automation began to wait, and the owner
+   signed. Both are written down at once, so nothing is lost when the first look is late. That first look has nothing but the time
+   of a mail to go by, which another clock wrote, often in whole seconds: within 5 seconds of that moment nobody can say on which
+   side it lies. Later looks know that a mail came after the place in the mailbox that was noted, so one with a time up to 10
+   minutes before that moment is late or was moved here. In both cases it starts nothing, and the owner reads once that a mail came in about
+   then (`mail_in_doubt`). Neither is it lost in silence, nor does an old one start work. An automation that was changed
+   waits anew from then on. A mail that is moved while its work waits is the same mail: the work begins with where it lies now, and
+   one that was moved away and came back starts nothing twice.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
    both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
@@ -9189,12 +9269,21 @@ under another one. Adds to R-105 and R-601.
    for a mail server with anything else in it goes nowhere.
 10. **What cannot go is said before the yes.** Microsoft takes 4 MB of a mail that is coded twice, so a little over 2 MB of files,
    and Google 35 MB. Prepare reckons the size from the target and the text, never too small, and answers `too_large`; the card
-   says so (`canSend`). Taking out a file, or any other edit, has it asked again.
+   says so (`canSend`). Taking out a file, or any other edit, has it asked again. How large a file is the store says, never
+   the call of a model or the target. A reader whose address no mail can carry is refused before the yes too. The owner can take a file
+   out of any draft on its card, also one to a chat or a room, and put it back until they send or save. Copying the text by hand says that the files
+   stay behind.
 11. **More earlier copies than one yes can name.** `despite` holds 100 names at most. The 99 newest stand by themselves, and all
    older ones behind one name made of all their ids, with how many they are (`EarlierCopy.count`). One more or one less is another
    name, so a yes is for just those that were counted. The signed body is as it was.
 12. **The name of a file shows what the file is.** Four or more blanks in a row become one, whatever sign makes them, and a name that
    is too long loses its middle and never its ending. Subjects and names that a service has read already are not read a second time.
+   One rule makes the names of files that come in and of those that go out, and what it makes always fits the protocol, which
+   counts 255 units and not letters. In the domain of an address `/ \ ? # % :` are refused, as they would name another place.
+13. **What needs older data than there are.** A purge of a mail whose key an older build wrote in the older form, and a draft that such
+   a build restored, have no way to be recognised again. No build was ever installed, so there are no such data and
+   nothing is done about it. A restore of our own backups does not make them: it writes the note of each draft in the step that
+   ends it, and it writes none only where the target or the text cannot be read any more.
 
 *Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { MOST_BACK_MS } from '../../src/connectors/mail/source.ts';
+import { signInOf } from '../../src/connections/rows.ts';
 import { isOn } from '../../src/connectors/mail/switches.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
@@ -24,7 +25,7 @@ const both = (name: string, fn: (o: Waiting, p: MailProvider) => Promise<void>):
     test(`${name}: ${p}`, async (t: TestContext) => {
       const x = await mailStart(t);
       const id = await x.link(p, sam);
-      x.box(sam).put({ at: x.clock.now() });
+      x.box(sam).put({ at: x.clock.now() - MINUTE });
       const w = new MailWatch(x, id);
       await w.look();
       assert.deepEqual(w.ids(), [], 'what is there already is no news');
@@ -32,6 +33,13 @@ const both = (name: string, fn: (o: Waiting, p: MailProvider) => Promise<void>):
       assert.deepEqual(x.mails.writes(), []);
     });
 };
+
+/** What the owner is told of mails of which nobody can say whether they are new. */
+const inDoubt = (x: MailTest): string[] =>
+  x
+    .cards('notice')
+    .filter((c) => c.body['code'] === 'mail_in_doubt')
+    .map((c) => c.body['text'] as string);
 
 both('source.positions: each new mail once, with who and when and no word of it', async ({ x, id, w }) => {
   const box = x.box(sam);
@@ -165,6 +173,104 @@ both('source.positions: after more than a week the owner is told once what was n
 });
 
 both(
+  'source.first_look: what comes after the switching on starts work, however late the first look is',
+  async ({ x, id }) => {
+    const box = x.box(sam);
+    x.thread();
+    // As when the daemon ends right after the owner has switched it on, and is away for some days.
+    const w = new MailWatch(x, id, ANY, 'fresh');
+    assert.equal(w.source.nextAt?.(w.watch, w.state), 0, 'it looks at once');
+    const start = x.clock.now();
+    const [old, soon, late] = [-MINUTE, 6000, DAY].map((after) => box.put({ at: start + after }).id);
+    await x.restart();
+    await x.clock.jump(2 * DAY);
+    await w.look();
+    await w.look();
+    assert.deepEqual([w.ids(), inDoubt(x)], [[soon, late], []], `${old} was there before`);
+    assert.equal(w.source.nextAt?.(w.watch, w.state), null, 'and then every minute');
+  },
+);
+
+both(
+  'source.first_look: a mail of the very moment starts nothing, and the owner is told of it once',
+  async ({ x, id }) => {
+    const box = x.box(sam);
+    x.thread();
+    const w = new MailWatch(x, id, ANY, 'fresh');
+    const other = new MailWatch(x, id, ANY, 'another');
+    const start = x.clock.now();
+    // The clock of the service can be a little before ours or after it, and it writes whole seconds.
+    for (const after of [-2000, 2000]) box.put({ at: start + after });
+    for (const each of [w, other, w, other]) await each.look();
+    assert.deepEqual([w.ids(), other.ids()], [[], []]);
+    const [text = '', ...more] = inDoubt(x);
+    assert.deepEqual(more, [], 'both waited for the same two');
+    assert.match(text, /^2 mails came into .* about when new mail began to start work there, at .* UTC\./);
+    assert.match(text, /they started nothing\. Look at your mailbox\.$/);
+
+    // One that is found after the first look has come since, or was moved here: its time says that it is older.
+    const next = box.put({ at: start - 3 * MINUTE });
+    await w.look();
+    await other.look();
+    assert.deepEqual([w.ids(), other.ids(), inDoubt(x).length], [[], [], 2], `${next.id} is told of as well`);
+    const news = box.put({ at: x.clock.now() });
+    await w.look();
+    assert.deepEqual(w.ids(), [news.id]);
+  },
+);
+
+both(
+  'source.switched: what the service said to one sign-in is not what the next one is told',
+  async ({ x, id, w }, p) => {
+    const lists = (): number => x.mails.asked.filter((q) => /history|delta/.test(q.path)).length;
+    const other = new MailWatch(x, id, ANY, 'another');
+    other.state = w.state;
+    await x.clock.advance(MINUTE);
+    const before = lists();
+    await w.ask();
+    const once = lists() - before;
+    await other.ask();
+    assert.deepEqual([once > 0, lists() - before], [true, once], 'under one sign-in it is asked once');
+    await inTime(x, x.signIn(x.account(id).connection?.suite ?? '', x.auth[p], sam));
+    await other.ask();
+    assert.equal(lists() - before, 2 * once);
+  },
+);
+
+both(
+  'source.switched: a sign-in while its work waits: nothing starts until it is known whose mailbox it is',
+  async ({ x, id, w }) => {
+    const mail = x.box(sam).put({ at: x.clock.now() });
+    await w.look();
+    const keys = w.got.map((f) => f.key);
+    assert.equal(keys.length, 1);
+    const unread = (): void =>
+      x.tx((tx) => {
+        tx.prepare("UPDATE accounts SET config = json_remove(config, '$.readUnder') WHERE id = ?").run([id]);
+      });
+    const still = () => x.read((r) => w.source.recheck?.(r, w.watch, keys, 'start'));
+    const confirm = () =>
+      inTime(
+        x,
+        w.source.confirm?.(w.watch, keys, new AbortController().signal) ?? assert.fail('it asks nobody'),
+      );
+    unread();
+    assert.deepEqual(still(), { keys: [], unknown: true });
+    // The same mailbox: it is asked first, and the work goes on.
+    assert.deepEqual([(await confirm()).keys, still()?.keys, mail.folder], [keys, keys, 'inbox']);
+    const a = x.account(id);
+    assert.equal(
+      a.config['readUnder'],
+      x.read((r) => signInOf(r, a)),
+    );
+    // Another one, for which nobody has switched anything on.
+    unread();
+    x.box(sam).address = 'office@firm.example';
+    assert.deepEqual([(await confirm()).keys, still()?.keys], [[], []]);
+  },
+);
+
+both(
   'source.switched: a mail from between off and on starts nothing, and the next one does, once',
   async (o) => {
     const { x, id } = o;
@@ -242,7 +348,8 @@ both(
     x.box(sam).put({ at: x.clock.now() });
     assert.equal(address(), sam.email);
     w.keep(await w.ask());
-    assert.deepEqual([w.got.length, w.state, address()], [1, null, 'office@firm.example']);
+    const { isOff } = w.state as { isOff?: true };
+    assert.deepEqual([w.got.length, isOff, address()], [1, true, 'office@firm.example']);
     assert.equal(
       x.read((r) => isOn(r, id, 'starts_work')),
       false,
@@ -266,7 +373,7 @@ both('source.switched: what a look brings that began before off and on is nothin
   x.may(id, 'starts_work');
   held.resolve();
   w.keep(await look);
-  assert.deepEqual([w.ids(), w.state], [[], null]);
+  assert.deepEqual([w.ids(), Object.keys(w.state ?? {})], [[], ['armed']], 'its place is forgotten');
   x.mails.before = () => Promise.resolve();
   await w.look();
   const next = x.box(sam).put({ at: x.clock.now() });

@@ -5980,6 +5980,18 @@ export interface HouseStartParams {
   mark: Base64Url32;
 }
 
+/** One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends. */
+export interface NearStartParams {
+  slot: number;
+  port: number;
+  word: Base64Url32;
+  mark: Base64Url32;
+}
+
+export interface NearStopParams {
+  slot: number;
+}
+
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
 export interface AlarmDevicesParams {
   devices: AlarmDevice[];
@@ -6820,6 +6832,7 @@ export interface HelperParams {
   "system.update.install": UpdateBuildParams;
   "system.update.back": UpdateBackParams;
   "system.update.again": Nothing;
+  "system.update.forget": Nothing;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -6873,6 +6886,8 @@ export interface HelperParams {
   "system.network_mark": Nothing;
   "house.start": HouseStartParams;
   "house.stop": Nothing;
+  "near.start": NearStartParams;
+  "near.stop": NearStopParams;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "vm.precheck": VmSpaceParams;
@@ -6946,6 +6961,7 @@ export interface HelperResults {
   "system.update.install": Done;
   "system.update.back": Done;
   "system.update.again": Done;
+  "system.update.forget": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
@@ -6999,6 +7015,8 @@ export interface HelperResults {
   "system.network_mark": NetworkSeen;
   "house.start": Done;
   "house.stop": Done;
+  "near.start": Done;
+  "near.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "vm.precheck": VmHost;

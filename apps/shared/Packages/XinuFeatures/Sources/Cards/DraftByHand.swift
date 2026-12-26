@@ -40,7 +40,10 @@ enum DraftByHand: CardPart {
   }
 
   private static func copy(_ draft: DraftCard, _ style: ActionStyle) -> CardAction {
-    CardAction(id: "copy_text", title: "Copy text", style: style, effect: .copy(words(draft)))
+    CardAction(
+      id: "copy_text", title: "Copy text", style: style, effect: .copy(words(draft)),
+      confirm: Addressed(draft.target).attachments.isEmpty
+        ? nil : "The files of this draft do not go along. Copy the text without them?")
   }
 
   /// With the signature that would go below them.

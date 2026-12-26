@@ -488,10 +488,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `checkDescription` checks it, and `house.describe` tries one read. The approval carries the risk
     `install_extension` and lists the requests in words made by code.
 70. **The interpreter** fills only typed slots, follows no redirect off the base, reads at most 256 KB, and for a
-    device asks `LocalDialer` with that device's id.
+    device at home asks `xinu-near` with the key of that device (R-631).
 71. **The first act is his.** A paired described device shows "Try it" until one act of his was confirmed. For an account
     of a maker that act counts for all that the account has at that moment. What comes later is tried by itself. An act
-    that only the next look shows to be done counts too, when the thing was seen to be something else before (CHANGES 1222).
+    that only the next look shows to be done counts too, when its maker had taken it and the thing was seen to be something
+    else before (CHANGES 1222). One that failed or that nobody answered never does, whatever is read later (CHANGES 1221).
 72. **Unofficial.** A row marked `unofficial` is never taken by itself, and never for a lock, an alarm or a
     camera. The bot says one bubble in his language as R-467 has it ("Halden lets no other app in. I could sign
     in with your Halden account, but Halden may block that.") with "Leave it" as the main button and "Use my
@@ -669,6 +670,16 @@ devices and three rules: 0 model requests.
 5. Find a timer that asks a device, and a model request in a tap or a rule.
 6. Make a tile show a state the device never reported.
 7. Start the process from a second installation.
+
+## Questions for later
+
+- Should `LocalDialer` refuse the router of the home too, as `xinu-near` does (R-631)? Nothing was changed there.
+  - For: an announcement says address and port, every port of the home is allowed, and so a false one can lead a datagram
+    to the router; the program already knows the ways out, so to refuse them costs little.
+  - Against: a router can be a Matter bridge or device of its own, and its owner could then not add it. What goes there is a
+    datagram that the Matter library makes, with no key of a maker and no text of a stranger in it. `xinu-near` refuses the
+    router because it hands a key to whoever answers; here the thing has to prove itself first.
+  - Proposed: leave it as it is. If something is to be narrowed, then the ports of the router and not the router.
 
 ## Defaults for open points
 

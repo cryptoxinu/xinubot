@@ -88,9 +88,10 @@ export async function doWork(
     still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
+  if (still.unknown === true) return { is: 'unknown' };
   if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone' };
   const events = [
-    ...kept.filter((k) => still.keys.includes(k.key)).map((k) => k.event),
+    ...kept.filter((k) => still.keys.includes(k.key)).map((k) => asked.as?.[k.key] ?? k.event),
     ...(asked.events ?? []),
     ...(still.events ?? []),
   ];

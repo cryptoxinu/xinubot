@@ -9,7 +9,7 @@ import { FakeClock } from './fake-clock.ts';
 /**
  * The real store on a new database that has had every migration already. Nearly every test begins with an empty one, and
  * running all migrations again for each took a fifth of the time of the suite. A test of the migrations, of the
- * start (`fakeStart`), or with a daemon in a process of its own, uses `openStore` and runs them.
+ * start (`fakeStart` by itself), or with a daemon in a process of its own, uses `openStore` and runs them.
  */
 export function readyStore(o: StoreOptions): OpenedStore {
   if (o.migrations === undefined && !existsSync(o.dir.database))

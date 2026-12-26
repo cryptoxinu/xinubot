@@ -29,14 +29,16 @@ export class Transfer {
     claim: Extract<Claim, { kind: 'elsewhere' }>,
   ): Promise<SignInAnswer> {
     const { rootId } = attempt;
-    const back = await this.#p.bundles.add(rootId, x.slot, x.registration, (n) =>
-      this.#p.store().tx((t) => {
-        this.#taking.still(t, attempt);
-        if (!stillHolds(t, claim.stamp)) return null;
-        this.#removals.end(t, rowOf(t, claim.holder), true);
-        return this.#taking.inForce(t, attempt, x, n);
-      }),
-    );
+    const back = await this.#p.bundles.add(rootId, x.slot, x.registration, {
+      inForce: () => this.#taking.inForceNow(rootId),
+      commit: (n) =>
+        this.#p.store().tx((t) => {
+          this.#taking.still(t, attempt);
+          if (!stillHolds(t, claim.stamp)) return null;
+          this.#removals.end(t, rowOf(t, claim.holder), true);
+          return this.#taking.inForce(t, attempt, x, n);
+        }),
+    });
     if (back === null) {
       // The other connection was paused or signed in again while the owner thought, so it is asked again.
       const fresh = this.#p.store().readTx((r) => claims(r, rowOf(r, rootId), x.identity, x.key));

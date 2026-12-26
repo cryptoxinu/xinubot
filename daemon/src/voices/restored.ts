@@ -62,11 +62,12 @@ export function endDrafts(t: Tx): number {
 function wasOf(key: string, d: Row, { signature }: Partial<DraftContext>): Was | null {
   const target = sendTargetOf(JSON.parse(String(d['target'])) as JsonObject);
   if (target === null || typeof d['text'] !== 'string') return null;
-  const text =
-    d['with_signature'] === 1 && signature !== undefined ? `${d['text']}\n\n${signature}` : d['text'];
+  const bare = d['text'];
+  const text = d['with_signature'] === 1 && signature !== undefined ? `${bare}\n\n${signature}` : bare;
   const to = placeOf(String(d['target']), null);
   return {
     ...{ places: placesUnder(key, target), text: keysUnder(key, target, text).textDigest },
+    bare: keysUnder(key, target, bare).textDigest,
     ...{ at: Number(d['edited_at']), ...(to === undefined ? {} : { to }) },
   };
 }

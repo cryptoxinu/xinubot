@@ -215,8 +215,9 @@ final class HelperSession: Sendable {
     // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
     // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
     // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
+    // So has a program for one device at home: the owner signs its connector.
     guard
-      ["cred", "docs", "house", "media", "vault"].contains(namespace)
+      ["cred", "docs", "house", "media", "near", "vault"].contains(namespace)
         || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)
@@ -231,6 +232,8 @@ final class HelperSession: Sendable {
       try await service.needEpoch(peer)
     }
     guard let handler = service.parts.handlers[namespace] else {
+      // Nothing runs that would have to end, and the daemon asks for this without knowing which build this is.
+      if method == .nearStop { return .object(["ok": .bool(true)]) }
       throw HelperFailure(.unsupported, "\(name) is not in this build")
     }
     return try await handler.handle(method, params)

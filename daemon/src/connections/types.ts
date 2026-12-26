@@ -209,6 +209,11 @@ export interface ConnectionDescriptor {
   drop?(t: Tx): void;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
   removeBy?: string;
+  /**
+   * A thing at home, which may be without power for days. However long it is silent, no sign-in would help, so it goes on
+   * working and is asked again (R-631).
+   */
+  isOftenOff?: true;
   /** It is found and cannot be connected; `note` says why (rule 36). */
   isClosed?: true;
   /** Whether our own list looked at this service so long ago that the owner should look at each tool (rule 35). */
