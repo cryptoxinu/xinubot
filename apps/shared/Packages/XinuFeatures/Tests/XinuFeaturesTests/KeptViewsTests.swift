@@ -175,11 +175,13 @@ import XinuSync
       #expect(heard.words.contains { $0.contains("Keep") } == isKnown)
     }
 
-    @Test func aKeptOneSaysSo() async {
+    /// The words of a menu do not reach this harness, but that it stands there in the place of "Keep" does.
+    @Test func aKeptOneHasItsMenu() async {
       let model = await model([view()])
       let heard = Heard(KeptViewFoot(id: id, bot: bot, stage: stage).environment(model))
       let all = heard.all
-      #expect(heard.words.contains { $0.contains("Kept") }, "\(all)")
+      #expect(all.contains { $0.hasPrefix("AXMenuButton") }, "\(all)")
+      #expect(!all.contains { $0.contains("Keep") }, "\(all)")
     }
 
     @Test func theBotsPageHasWhatIsKeptAndWhatWasRemoved() async throws {

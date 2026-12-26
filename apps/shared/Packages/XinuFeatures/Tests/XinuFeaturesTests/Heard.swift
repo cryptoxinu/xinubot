@@ -41,10 +41,8 @@
         func text(_ names: String...) -> String {
           names.compactMap { get($0) as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
         }
-        let words = text("accessibilityLabel", "accessibilityValue")
-        // The word of a menu is its title.
         found.append(
-          (text("accessibilityRole"), words.isEmpty ? text("accessibilityTitle") : words))
+          (text("accessibilityRole"), text("accessibilityLabel", "accessibilityValue")))
         for child in get("accessibilityChildren") as? [AnyObject] ?? [] { walk(child) }
       }
       walk(host)
