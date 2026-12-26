@@ -7,7 +7,7 @@ import { profileOf } from './lint.ts';
 import { closingOf, openingOf, withNames } from './mirror.ts';
 import { SMALL_WORDS, phraseIn, plain, wordsOf } from './normalise.ts';
 import { areApart, sameHandle } from './relations.ts';
-import { askedFor, lastingIn } from './remarks.ts';
+import { askedFor } from './remarks.ts';
 import { specificsOf } from './specifics.ts';
 import type { Features, Mirror } from './types.ts';
 import { without } from './without.ts';
@@ -20,6 +20,8 @@ export interface Correction {
   final?: string;
   /** The owner's own words about it, when they told the bot to write it anew. */
   said?: string;
+  /** Of those words what is a rule for every message, whoever gets it. */
+  rule?: string;
   /** The people that the draft was written for and that the owner's text is for too. */
   handles: readonly string[];
   /** Strangers' text was in reach when the model wrote it. No other call sees a word of it, and nobody else feels it. */
@@ -189,10 +191,9 @@ export function lessonsFrom(
   const theirs = usable.filter(isTheirs);
   const ordered = [...theirs, ...usable.filter((c) => !isTheirs(c))];
   const others = usable.filter((c) => !isTheirs(c));
-  const lasting = (c: Correction): string | null => (c.said === undefined ? null : lastingIn(c.said));
   const own = usable
     .map((c) => ({
-      ...askedFor((isTheirs(c) ? c.said : lasting(c)) ?? ''),
+      ...askedFor((isTheirs(c) ? c.said : c.rule) ?? ''),
       ...(isTheirs(c) ? habitsOf(c) : {}),
     }))
     .reverse();
@@ -212,12 +213,11 @@ export function lessonsFrom(
       .filter((c) => !c.tainted && !isUndone(c, theirs.slice(0, theirs.indexOf(c))))
       .map((c) => ({ c, lines: shownOf(c), texts: [c.said, c.final, c.draft] })),
     // Nothing but the words about the writing, which say nothing of whom they were said about.
-    ...others.flatMap((c) => {
-      const rule = lasting(c);
-      return rule === null
+    ...others.flatMap((c) =>
+      c.rule === undefined
         ? []
-        : [{ c, lines: [`Of every message the owner said: ${quoted([rule])}`], texts: [] }];
-    }),
+        : [{ c, lines: [`Of every message the owner said: ${quoted([c.rule])}`], texts: [] }],
+    ),
   ]
     .filter(({ lines }) => lines.length > 0)
     .slice(0, MOST_SHOWN);

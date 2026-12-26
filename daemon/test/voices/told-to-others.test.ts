@@ -81,13 +81,28 @@ test('corrections.others: what the owner says of every message holds for the nex
   const d = await x.draft(to(ANN), { thread });
   const again = await x.draft(
     { ...to(ANN), replaces: { draftId: d.id, rev: 1 } },
-    { thread, said: 'Always write in small letters, their mother is ill.' },
+    { thread, said: 'Always write in small letters. Their mother is ill.' },
   );
   assert.match(x.card(again).body.text, /^Hi Ann,\s+the plan/);
   const e = await x.draft(to(BEN));
   assert.match(x.card(e).body.text, /^Hi Ben,\s+the plan/);
   assert.match(x.wrote().user, /Of every message the owner said: "Always write in small letters"/);
   assert.doesNotMatch(x.wrote().user, /mother/);
+});
+
+test('corrections.others: a rule that the owner gives for one person is none for the next', async (t) => {
+  for (const said of ['With Ann, never use emoji.', 'Ann is a friend, always use small letters.']) {
+    const x = await begin(t);
+    const thread = x.chat();
+    const usual = x.card(await x.draft(to(BEN))).body.text;
+    const d = await x.draft(to(ANN), { thread });
+    await x.draft({ ...to(ANN), replaces: { draftId: d.id, rev: 1 } }, { thread, said });
+    const e = await x.draft(to(BEN));
+    assert.doesNotMatch(x.wrote().user, /the owner said/, said);
+    assert.equal(x.card(e).body.text, usual, said);
+    await x.draft(to(ANN));
+    assert.match(x.wrote().user, /Of a draft the owner said: "(?:never use emoji|always use small letters)"/);
+  }
 });
 
 test('corrections.others: what the owner said about a draft is for the same people alone', async (t) => {

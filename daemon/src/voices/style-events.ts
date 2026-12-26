@@ -8,7 +8,7 @@ import { changedSentences, changedShare } from './diff.ts';
 import type { Edit } from './learning.ts';
 import type { Correction } from './lessons.ts';
 import { sameHandle } from './relations.ts';
-import { aboutStyle } from './remarks.ts';
+import { aboutStyle, lastingIn } from './remarks.ts';
 import type { Draft } from './types.ts';
 
 export type StyleKind = 'accepted' | 'edited' | 'rewritten' | 'discarded';
@@ -61,6 +61,8 @@ export class StoredStyleEvents implements StyleEvents {
     const modelText = d.context.modelText;
     if (modelText === '' || draftBlob.startsWith('purged:')) return;
     const said = about === undefined ? null : aboutStyle(about);
+    // Taken from all that they said: what is kept does not show that something was dropped.
+    const rule = about === undefined ? null : lastingIn(about);
     const share = final === undefined ? null : changedShare(modelText, final.text);
     const settled: StyleKind =
       kind === 'edited' || kind === 'accepted'
@@ -95,6 +97,7 @@ export class StoredStyleEvents implements StyleEvents {
         : JSON.stringify({
             ...(final === undefined ? {} : changedSentences(modelText, final.text)),
             ...(said === null ? {} : { said: said.slice(0, MOST_SAID) }),
+            ...(rule === null ? {} : { rule: rule.slice(0, MOST_SAID) }),
           });
     const now = this.#o.clock.now();
     // Those that the model wrote for and that it is still for. Who came or went in between has not read both texts.
@@ -215,8 +218,9 @@ export class StoredStyleEvents implements StyleEvents {
           this.#text(row['draft_blob']),
           this.#text(row['final_blob']),
         ]);
-        const { said } = JSON.parse(typeof row['diff'] === 'string' ? row['diff'] : '{}') as {
+        const { said, rule } = JSON.parse(typeof row['diff'] === 'string' ? row['diff'] : '{}') as {
           said?: string;
+          rule?: string;
         };
         if (draft === null || (final === null && said === undefined)) return [];
         const labels = JSON.parse(String(row['labels'])) as Labels;
@@ -225,6 +229,7 @@ export class StoredStyleEvents implements StyleEvents {
             ...{ draft, handles: handlesIn(row['recipients']), tainted: labels.untrusted, labels },
             ...(final === null ? {} : { final }),
             ...(said === undefined ? {} : { said }),
+            ...(rule === undefined ? {} : { rule }),
           },
         ];
       }),

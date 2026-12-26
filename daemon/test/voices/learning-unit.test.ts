@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { inCard, measured } from '../../src/voices/habits.ts';
 import { agreed } from '../../src/voices/learning.ts';
 import { type Correction, lessonsFrom } from '../../src/voices/lessons.ts';
+import { lastingIn } from '../../src/voices/remarks.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { exemplar, voice } from '../support/voices-lab.ts';
 
@@ -157,7 +158,10 @@ test('corrections.two_people: edits to two people that agree reach a third one, 
 test('corrections.always: what the owner says of every message holds for everybody at once', () => {
   const card = voice('work-partner').features;
   const says = (said: string, more: Partial<Correction> = {}): Correction[] => [
-    { draft: 'The plan is ready.', said, handles: ['ann'], tainted: false, labels: NONE, ...more },
+    {
+      ...{ draft: 'The plan is ready.', said, handles: ['ann'], tainted: false, labels: NONE },
+      ...{ rule: lastingIn(said) ?? undefined, ...more },
+    } as Correction,
   ];
   for (const [said, asked] of [
     ['always write in small letters', { capitals: 'lower' }],
@@ -175,6 +179,22 @@ test('corrections.always: what the owner says of every message holds for everybo
   assert.equal(lessonsFrom(says('small letters please'), ['ann']).features(card).capitals, 'lower');
   const tainted = lessonsFrom(says('always write in small letters', { tainted: true }), ['ben']);
   assert.deepEqual([tainted.features(card), tainted.shown], [card, []]);
+});
+
+test('corrections.always: a rule is for everybody only when it is the whole of its sentence', () => {
+  for (const [said, rule] of [
+    ['Always write in small letters.', 'Always write in small letters'],
+    ['Warmer please. Never use emoji! Too long.', 'Never use emoji'],
+    ['Never use emoji, and always keep it short', 'Never use emoji, and always keep it short'],
+    ['Never use emoji. Always small letters.', 'Never use emoji. Always small letters'],
+    ['With Ann, never use emoji', null],
+    ['Ann is a friend, always use small letters', null],
+    ['Ann is a friend; always use small letters', null],
+    ['For Ann: never use emoji. Always small letters.', 'Always small letters'],
+    ['Never use emoji, she hates them', null],
+    ['Warmer please', null],
+  ] as const)
+    assert.equal(lastingIn(said), rule, said);
 });
 
 test('drafts.taught: a name, a day or a figure that was struck out is no habit of words', () => {

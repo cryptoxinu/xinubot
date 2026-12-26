@@ -65,22 +65,37 @@ const isAbout = (part: string): boolean => {
   );
 };
 
+interface Part {
+  from: number;
+  to: number;
+  /** It is about how a text is written. */
+  keeps: boolean;
+  /** Which sentence it stands in. */
+  sentence: number;
+}
+const ENDS = /[.!?]|^\n+$/;
+function partsOf(said: string): Part[] {
+  // Of the same length, so that each place is that of the words themselves.
+  const mask = said.replaceAll(QUOTED, (all, quoted: string) =>
+    (isPhrase(quoted) ? '_' : '#').repeat(all.length),
+  );
+  const parts: Part[] = [];
+  let [from, sentence] = [0, 0];
+  for (const m of [...mask.matchAll(BETWEEN), { index: mask.length, 0: '' }]) {
+    const part = mask.slice(from, m.index);
+    if (part.trim() !== '') parts.push({ from, to: m.index, keeps: isAbout(part), sentence });
+    from = m.index + m[0].length;
+    if (ENDS.test(m[0])) sentence += 1;
+  }
+  return parts;
+}
+
 /**
  * Of what the owner said about a draft, the part that is about how it is written: "Warmer, and no "kindly"". All else
  * goes, and with it every remark about somebody, since what is not known here as a word about writing is taken for one.
  */
 export function aboutStyle(said: string): string | null {
-  // Of the same length, so that each place is that of the words themselves.
-  const mask = said.replaceAll(QUOTED, (all, quoted: string) =>
-    (isPhrase(quoted) ? '_' : '#').repeat(all.length),
-  );
-  const parts: { from: number; to: number; keeps: boolean }[] = [];
-  let from = 0;
-  for (const m of [...mask.matchAll(BETWEEN), { index: mask.length, 0: '' }]) {
-    const part = mask.slice(from, m.index);
-    if (part.trim() !== '') parts.push({ from, to: m.index, keeps: isAbout(part) });
-    from = m.index + m[0].length;
-  }
+  const parts = partsOf(said);
   // Parts that stood together stay as they were said.
   const kept: string[] = [];
   let start: number | null = null;
@@ -97,10 +112,18 @@ export function aboutStyle(said: string): string | null {
 /** "Always", "from now on": it is about every message, and not about this one. */
 const LASTING =
   /(?<!(?:n't|\bnot|\bnicht|\bno) )(?<![\p{L}'’-])(?:always|never|from now on|(?:in )?every (?:time|message|text)|(?:to|for) (?:everyone|everybody)|immer|nie|siempre|nunca)(?![\p{L}'’-])/iu;
-/** Of what is kept of the owner's words, the sentences that are a rule for all that is written. */
-export function lastingIn(about: string): string | null {
-  const all = about.split(/(?<=[.!?;\n])\s+/).filter((s) => LASTING.test(s.replaceAll('’', "'")));
-  return all.length === 0 ? null : all.join(' ');
+/**
+ * Of what the owner said, the sentences that are a rule for all that is written. Each is so with all of its words: what is
+ * dropped from "With Ann, never use emoji" says that it is a rule for one.
+ */
+export function lastingIn(said: string): string | null {
+  const all = [...Map.groupBy(partsOf(said), (p) => p.sentence).values()].flatMap((parts) => {
+    const [first, last] = [parts[0], parts.at(-1)];
+    if (first === undefined || last === undefined || parts.some((p) => !p.keeps)) return [];
+    const words = said.slice(first.from, last.to).trim();
+    return LASTING.test(words.replaceAll('’', "'")) ? [words] : [];
+  });
+  return all.length === 0 ? null : all.join('. ');
 }
 
 const NOT =
