@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { DraftCard } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { DaemonModule } from '../../src/host.ts';
 import type { DraftContext, LintReport } from '../../src/voices/types.ts';
@@ -91,7 +91,7 @@ test('a draft loses it in its text, in what was asked for, and in what the owner
 
   // The owner goes on with it, and it stays one lesson.
   const next = { action: 'edit', rev: card.body.rev, text: 'Ask for me at the back door.' };
-  await d.phone.answer(card.id, next as JsonObject);
+  await d.phone.answer(card.id, next);
   assert.equal(cardOf(d).body.text, 'Ask for me at the back door.');
   assert.equal(only(d, 'SELECT id FROM style_events')['id'], before['id']);
 });
