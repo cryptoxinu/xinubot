@@ -258,10 +258,9 @@ test('source.confirm: what is not known right before the start waits, and an eve
 
 test('source.first_look: one that wants its first look at once does not wait for its round', async (t) => {
   const feed = new Feed();
-  feed.at = 0;
+  feed.nextAt = () => (feed.looks.length === 0 ? 0 : null);
   const lab = await triggersLab(t, { 'registered:places': feed });
   await lab.make(watches('checks', places));
-  feed.at = null;
   await lab.pass(1000);
   assert.equal(feed.looks.length, 1);
 });

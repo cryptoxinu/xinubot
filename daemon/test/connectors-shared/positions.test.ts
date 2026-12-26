@@ -39,7 +39,7 @@ const inDoubt = (x: MailTest): string[] =>
   x
     .cards('notice')
     .filter((c) => c.body['code'] === 'mail_in_doubt')
-    .map((c) => String(c.body['text']));
+    .map((c) => c.body['text'] as string);
 
 both('source.positions: each new mail once, with who and when and no word of it', async ({ x, id, w }) => {
   const box = x.box(sam);

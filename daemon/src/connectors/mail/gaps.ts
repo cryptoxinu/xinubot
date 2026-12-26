@@ -3,7 +3,7 @@ import { type Reader, readRun } from '../../engine/rows.ts';
 import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import type { Clock } from '../../ports.ts';
-import type { Store } from '../../store/index.ts';
+import type { Store, Tx } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 
 // What the owner is told of new mail that starts nothing: times of which it was not looked at, and mails of which nobody can

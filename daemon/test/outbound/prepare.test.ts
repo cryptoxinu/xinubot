@@ -340,7 +340,13 @@ test('prepare.files: a file can be left out or moved, and none goes twice', () =
     assert.throws(() => retarget(now, wanted, undefined), /added by asking/);
   // A room keeps its place, and loses a file as well.
   const room = (conversation: string, ...attachments: JsonObject[]): JsonObject => ({
-    ...{ channel: 'slack', account: 'acc_01JZ0000000000000000000000', conversation, attachments },
+    ...{
+      channel: 'slack',
+      account: 'acc_01JZ0000000000000000000000',
+      conversation,
+      audienceDigest: 'aud',
+      attachments,
+    },
   });
   assert.deepEqual(retarget(room('C1', a, b), room('C1', b), undefined), room('C1', b));
   assert.throws(() => retarget(room('C1', a), room('C2', a), undefined), /ask for a new draft/);

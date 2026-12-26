@@ -377,7 +377,7 @@ both('mail.too_large: what the service will not take is said before the owner sa
     const attachments: MailTarget['attachments'] = [];
     for (const [n, size] of sizes.entries()) {
       const { sha256 } = await fileOf(x, `${size}-${n}.pdf`, 'application/pdf');
-      x.tx((tx) => openOf(tx).db.prepare('UPDATE blobs SET size = ? WHERE sha256 = ?').run(size, sha256));
+      x.tx((tx) => openOf(tx).db.prepare('UPDATE blobs SET size = ? WHERE sha256 = ?').run([size, sha256]));
       attachments.push({ name: 'a.pdf', sha256, ...(said === null ? {} : { size: said }) });
     }
     return sender.canSend(target(id, { attachments }), bytes(TEXT));

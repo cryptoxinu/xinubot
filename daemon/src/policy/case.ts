@@ -67,13 +67,18 @@ export function sendTargetOf(target: JsonObject): SendTarget | null {
   return target as unknown as SendTarget;
 }
 
+/** As a card shows it: in the letters in which it was written, and small ones. */
+export function writtenOf(handle: string): string {
+  const plain = handle.trim().normalize('NFC');
+  return plain.includes('@') ? plain.toLowerCase() : plain;
+}
 /**
  * An address in the form in which two are compared: for a mail address the one that everything here uses (`mailAddress`). An
  * id of a service has no sign in it.
  */
 export function handleOf(handle: string): string {
-  const plain = handle.trim().normalize('NFC');
-  return plain.includes('@') ? (mailAddress(plain) ?? plain.toLowerCase()) : plain;
+  const plain = writtenOf(handle);
+  return plain.includes('@') ? (mailAddress(plain) ?? plain) : plain;
 }
 
 /** An entry that a mail program could read as two addresses, or as a name beside one, would hide who gets it. */

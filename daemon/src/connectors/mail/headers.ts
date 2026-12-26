@@ -10,8 +10,6 @@ export interface HeaderLine {
   value: string;
 }
 const MOST_NAME = 200;
-/** As much as goes out from here. */
-const MOST_SUBJECT = 2000;
 const MOST_PEOPLE = 500;
 /** So much of one line is read. A list of people of this length is no letter. */
 const MOST_LINE = 200_000;
