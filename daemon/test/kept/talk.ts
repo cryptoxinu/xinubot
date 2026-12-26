@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { NOTES } from '../../src/prompt/volatile.ts';
 import { item } from '../support/capture-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import type { Talk } from './part.ts';
@@ -12,10 +13,14 @@ export const uses = (name: string, args: JsonObject): Turn => ({
 export const finds = (name: string, operation: string, args: JsonObject): Turn =>
   uses('tool_call', { op: 'call', name, operation, args });
 
+/** What is remembered stands in the notes, and with it words of the owner from other conversations. */
+const REMEMBERED = `${NOTES}, for this message only.`;
+
 /** Plays what the parts say of the newest words of the owner that one of them knows. */
 export function plays(talk: Talk): (seen: Seen) => Turn {
   return (seen) => {
-    const isOwners = (b: Seen['blocks'][number]): boolean => b.role === 'user' && b.type !== 'tool_result';
+    const isOwners = (b: Seen['blocks'][number]): boolean =>
+      b.role === 'user' && b.type !== 'tool_result' && b.text?.startsWith(REMEMBERED) !== true;
     const [newest] = Object.entries(talk)
       .map(([said, turns]) => ({
         turns,
