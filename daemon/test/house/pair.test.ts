@@ -48,6 +48,25 @@ test('house.pair: a code adds a thing with what it is now, and one card says it 
   assert.match(String(cards[0]?.['labels']), /"untrusted":true/);
 });
 
+test('house.pair: the adding that makes 80 devices says so once, and a bridge is one of them (R-624)', async (t) => {
+  const h = await fakeHouse(t, {
+    has(d) {
+      for (let n = 1; n <= 77; n++) d.has(n, { name: `Lamp ${n}`, kind: 'light', told: { power: 'off' } });
+      for (let n = 101; n <= 105; n++)
+        d.has(n, { name: `Hall ${n}`, kind: 'light', told: { power: 'off' } }, HUB);
+    },
+  });
+  thread(h);
+  for (const n of [78, 79, 80]) h.driver.codes.set(String(n), adds(h.driver, n, `Lamp ${n}`));
+  const said: string[] = [];
+  for (const code of ['78', '79', '80']) said.push((await h.house.pair({ code })).words);
+  assert.deepEqual(said, [
+    'Added: Lamp 78. No room yet.',
+    'Added: Lamp 79. No room yet. Your home has 80 devices now. I am made for 40, so after a restart they can take longer to answer.',
+    'Added: Lamp 80. No room yet.',
+  ]);
+});
+
 test('house.pair: each way in which it does not work has its own words, and nothing is added', async (t) => {
   const h = await fakeHouse(t);
   h.driver.codes.set('full', () => {

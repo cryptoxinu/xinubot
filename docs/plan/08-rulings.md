@@ -5635,7 +5635,8 @@ the same signed bundle and sealed manifest as the daemon.
    and no question.
 3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
    to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
-   interface, and to the multicast groups of Bonjour and SSDP, and to nothing else. It has no way to the internet.
+   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. It has no way to
+   the internet.
    `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
    L16's `GuardedDialer`, never by this process.
 4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
@@ -5716,13 +5717,12 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Bonjour `_hap._tcp` | An accessory of Apple Home, with its kind, its model text and whether it is paired: the hint to share it, or the row "Apple Home only". A bridge among them gets the words of point 6. A host that also announces AirPlay and a Thread border router is a home hub (an Apple TV, a HomePod): named in the count, never a candidate |
 | Bonjour `_meshcop._udp` | A Thread border router is in the house: devices on Thread can be reached |
 | Bonjour `_hue._tcp`, `_shelly._tcp`, `_home-assistant._tcp` | A candidate for that driver |
-| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp`; SSDP announcements and one search for the root device | A candidate of the makers' list, with its route |
+| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp` | A candidate of the makers' list, with its route |
 | Bonjour `_airplay._tcp`, `_googlecast._tcp` | A speaker or a screen: named in the count, not a candidate |
 
 1. The list of types is a file in the repository. No other type is asked for.
 2. Never: a port scan, a sweep of addresses, a request to an address that did not announce itself, a login with a
-   default password, a write. For a candidate, one read of the description the device documents for that purpose
-   is allowed.
+   default password, a write, a read of a description that lies at the device (R-624).
 3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
    quotation, and given to a model only as labelled data.
 4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
@@ -8386,6 +8386,32 @@ registry: status, install, sign-in, each to its end), `runtime.stranger` (a devi
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
 
+**R-613. What a bot learns, and what it brings in, is kept only by the owner's yes to exactly that.** (L27b)
+
+1. **A proposal is a task on a card.** The owner reads what the bot would do, not a file. Everything that would be in
+   force stands on the card or on its sheet. A text that does not fit is cut with a mark that says so, and the whole of it
+   can be opened from the card. A script that is too long to be shown whole cannot be proposed.
+2. **A tap keeps words, a signature keeps a script.** The signature is for the bytes that were shown. Each script has a
+   row of its own with its digest, so that two proposals do not undo each other, and a skill that is taken back to an
+   older state runs only bytes that were signed once.
+3. **After something from outside** a proposal says so on the card, takes no script and asks for no tool. Work that is
+   cited as its reason brings along what it had read. It must be of this bot and this space.
+4. **What the owner taught is the owner's.** No bot writes `task.json` or a file of a site, nor touches a skill that has
+   one. It may propose a skill of its own beside it. What ships and what came from elsewhere is not changed either.
+5. **A proposal is for what was there when it was made.** When a file of the skill changes, it ends, and the bot can ask
+   again. To put a skill away takes no signature: it takes something from the bot and gives it nothing.
+6. **A package comes by its digest.** The daemon asks the list of the source for what a command would bring, before the
+   owner is asked. This tells the source a name, and nothing else: a name has a fixed form, the hosts stand in our code,
+   and no address that a command, a list or a package names is ever opened. After the yes only the files with these
+   digests are fetched. One that differs, and nothing runs. No job has a way to a source, before or after.
+7. **What nobody asked for is not run.** The scripts that a package wants started at its install are not, and the bot
+   is told which they are. A package that would have to be built is refused.
+8. **A week.** Of two versions that will do, the one that has been out for seven days is taken. One that was named and is
+   younger is asked about, also with full access, and the card names it.
+
+*Tests:* `proposal.*`, `proposal-*`, `daemon.proposals`, `daemon.proposals_killed`, `packages.*`, `installs.*`,
+`text-origin.*`.
+
 **R-599. What a view reads from a source, and what a query can say.** Completes R-411.
 
 1. **A closed list, and one more name: `file`.** Its rows are those of one table of a file that the bot can open with the
@@ -8624,3 +8650,21 @@ Tests: `HealthTests` of `HelperCore` (L08).
 4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
 
 Tests: `store.pragmas` (L03).
+
+**R-624. The house speaks by datagram alone, and says from 80 devices on that they are many.** Changes R-462 (3) and R-465.
+Spike E25 showed that nothing in the house needs TCP but one read: that of the description which a thing found by SSDP
+keeps on a web server of its own.
+
+1. **That read is gone.** A device is named by what it announces and by what it says over its own protocol once it is
+   added. No description is fetched, whatever a thing offers. The dialer has no stream any more, so the sandbox of
+   `xinu-house` gives no TCP in either direction, and a fault in the dialer opens none.
+2. **The search of SSDP is gone with it.** Its answer held the address of that description and nothing that names a
+   thing, so it would ask the whole home for something that nobody reads.
+3. **What is lost.** A thing that answers SSDP and announces nothing by Bonjour is not listed any more. It could not be
+   added before either. The owner can still say that he has it (R-467).
+4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
+   whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
+   after a restart they can take longer to answer." Nothing is refused.
+
+*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).

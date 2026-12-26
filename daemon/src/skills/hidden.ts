@@ -23,4 +23,7 @@ export function seen(text: string): { text: string; hidden: Hidden } {
     .replaceAll('<!--', () => (comments++, ''));
   return { text: plain, hidden: { characters, comments } };
 }
+/** What a screen shows as no sign of its own, and could hide a part of what is signed. */
+const UNSHOWN = /[^\P{Cc}\n\t]|[\u2028\u2029]/u;
+export const hasUnshown = (text: string): boolean => UNSHOWN.test(text);
 export const hidesNothing = (h: Hidden): boolean => h.characters === 0 && h.comments === 0;

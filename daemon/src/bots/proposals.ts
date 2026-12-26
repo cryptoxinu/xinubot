@@ -6,6 +6,7 @@ import type {
   OwnerSigned,
   ProposalKind,
   ProposalRecord,
+  ProposedTask,
 } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { noticeThread } from '../engine/health.ts';
@@ -50,6 +51,8 @@ export interface ProposalDraft {
   recordId?: string;
   /** The lines that the owner may leave out, by the names that come back in `drop`. */
   items?: { id: string; text: string }[];
+  /** Of a way of doing something: what it means, for the card. */
+  task?: ProposedTask;
 }
 export interface Proposal extends ProposalRecord {
   change: Json;
@@ -68,6 +71,10 @@ export interface Accepted {
 export interface ProposalApplier {
   kind: ProposalKind;
   apply(t: Tx, p: Proposal, o: Accepted): Taken;
+  /** In the transaction of the owner's no. */
+  refused?(t: Tx, p: Proposal): void;
+  /** Whether full access takes the place of the signature that this one would need. */
+  isCovered?(r: Reader, p: Proposal): boolean;
 }
 /** `pendingId`: what gives a bot more was split off, and does not hold before the owner signs that change too. */
 export interface Taken {
@@ -81,6 +88,8 @@ export interface Proposals {
   addApplier(a: ProposalApplier): void;
   /** The same open proposal is there once. `conflict` for one that the owner has rejected before. */
   queue(t: Tx, d: ProposalDraft): string;
+  /** Those that wait, of one kind. */
+  open(r: Reader, kind: ProposalKind): Proposal[];
   /** Nobody wants it any more. */
   lapse(t: Tx, id: string): void;
   /** What it asked for is in force: the owner signed it with others, on a sheet. */
@@ -171,6 +180,7 @@ export class ProposalQueue implements Proposals {
           ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
           ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
           ...(d.items === undefined ? {} : { items: d.items }),
+          ...(d.task === undefined ? {} : { task: d.task }),
         },
       });
     return id;
@@ -244,6 +254,7 @@ export class ProposalQueue implements Proposals {
     }
     if (q.decision === 'reject') {
       this.#settle(t, id, 'rejected', c.deviceId);
+      appliers.get(p.kind)?.refused?.(t, p);
       return { proposal: this.#record(t, id) };
     }
     requireTheirs(t, { id: c.deviceId, kind: c.kind });
@@ -251,7 +262,8 @@ export class ProposalQueue implements Proposals {
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version takes this yet');
     const { decision, authority, ...rest } = q;
     void decision;
-    if (needsKey(p.kind, p.change)) {
+    const isCovered = authority === undefined && applier.isCovered?.(t, p) === true;
+    if (needsKey(p.kind, p.change) && !isCovered) {
       const { automations = [] } = this.#o.authority().require(c, 'proposal', {
         ...{ proposalId: id, diffDigest: sha256Hex(p.diff), confirmReplace: q.confirmReplace ?? false },
       });

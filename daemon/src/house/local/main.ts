@@ -38,7 +38,7 @@ function main(): void {
   const dialer = loopbackDialer({ log, clock, hub: Number(hub) });
   const things = new Things({ dir, clock });
   const program = new HouseProgram({
-    ...{ stream, dialer, clock, log, signs: dialedSigns({ dialer, clock, log }) },
+    ...{ stream, clock, log, signs: dialedSigns({ dialer, clock, log }) },
     drivers: [new MatterDriver({ dir, dialer, secrets, clock, log, things })],
   });
   const end = (): void => {

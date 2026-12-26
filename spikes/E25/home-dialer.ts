@@ -4,10 +4,9 @@ import { XinuError } from '../../daemon/src/errors.ts';
 import { type Home, isOfHome, readAddress } from '../../daemon/src/house/local/address.ts';
 import type { Datagram, DatagramSocket, LocalDialer } from '../../daemon/src/house/ports.ts';
 
-/** The two groups of a home, in both families where they have one. */
+/** The group of a home, in both families. */
 export const GROUPS = {
   mdns: { 4: '224.0.0.251', 6: 'ff02::fb', port: 5353 },
-  ssdp: { 4: '239.255.255.250', 6: 'ff02::c', port: 1900 },
 } as const;
 
 export interface Place extends Home {
@@ -46,7 +45,7 @@ const bound = (s: Socket, o: { port: number; address?: string; exclusive?: boole
   });
 
 /**
- * A first form of the dialer that L92j needs: datagrams on one interface of the home, and the two groups. `refused` counts
+ * A first form of the dialer that L92j needs: datagrams on one interface of the home, and the group of Bonjour. `refused` counts
  * what it would not send. No TCP: the profile has none either.
  */
 export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]): LocalDialer & { refused: () => number } {
@@ -96,7 +95,6 @@ export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]):
     refused: () => refused,
     own: () => own,
     interface: () => place.interface,
-    connect: () => Promise.reject(new XinuError('house_refused', 'there is no TCP here')),
     async udp(to, { family = 4, port = 0 } = {}) {
       const at = families.includes(family) ? (family === 4 ? place.v4 : place.v6) : null;
       if (at === null) {
@@ -120,12 +118,11 @@ export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]):
           });
         }
         const group = GROUPS[to];
-        // Several programs of a Mac listen at the port of Bonjour, the system's own first. The answers to a search of SSDP
-        // come to the port that asked, so that one is our own.
-        await bound(socket, { port: to === 'mdns' ? group.port : 0 });
+        // Several programs of a Mac listen at the port of Bonjour, the system's own first.
+        await bound(socket, { port: group.port });
         socket.addMembership(group[family], family === 4 ? at : `::%${place.interface}`);
         socket.setMulticastInterface(family === 4 ? at : `::%${place.interface}`);
-        socket.setMulticastTTL(to === 'mdns' ? 255 : 2);
+        socket.setMulticastTTL(255);
         socket.setMulticastLoopback(true);
         return wrap(socket, family, (given) => {
           if (given !== undefined) {
