@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import { builtinSkills } from '../../src/skills/disk-source.ts';
 import { skillsModule } from '../../src/skills/module.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { memoryStart } from '../support/memory-start.ts';
 import { skillText, tempFolder } from '../support/skills-start.ts';
 
@@ -12,6 +14,12 @@ const HINT = 'Perhaps meant: holiday';
 test('similar: memory lends its model of meaning, and without it a message goes on by words alone', async (t) => {
   const x = await memoryStart(t, {
     modules: (dir) => [
+      fakeModule('workspaces', {
+        wire: (h) => {
+          const parts = { blobs: () => h.port('blobs'), store: () => h.store };
+          h.provide('workspace', new RunWorkspaces({ dataRoot: dir.root, ...parts }));
+        },
+      }),
       skillsModule({
         get folder() {
           return dir.root;
