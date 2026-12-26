@@ -21,7 +21,8 @@ jobs:
           XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
         run: node tools/src/guard.ts sentinel
 
-  # Builds and tests without any secret. The names of the builder are variables of the repository.
+  # Builds and tests without any secret, and without the names of the builder: they are secrets too, and signing puts
+  # them into the app.
   host_app_build:
     if: startsWith(github.ref, 'refs/tags/mac-v')
     runs-on: xcode-27
@@ -30,8 +31,6 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SIM_OS: '27.2'
       SIM_DEVICE: iPhone 17
-      XINU_TEAM: ${{ vars.XINU_TEAM }}
-      XINU_PREFIX: ${{ vars.XINU_PREFIX }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,20 +40,13 @@ jobs:
       - run: >-
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/test" CODE_SIGNING_ALLOWED=NO
-      - run: |
-          [ -n "$XINU_TEAM" ] && [ -n "$XINU_PREFIX" ] || { echo "XINU_TEAM or XINU_PREFIX is not set"; exit 1; }
-          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$XINU_TEAM" "$XINU_PREFIX" \
-            > apps/mac/Config/Identity.local.xcconfig
-          xcodebuild build -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -configuration Release \
-            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/build" ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="${GITHUB_REF_NAME#mac-v}" \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
-      # Built apart from the names above, so that the daemon says which commit it is.
-      - run: |
-          pnpm build --release
-          products="$RUNNER_TEMP/build/Build/Products/Release"
-          node tools/src/host-app.ts bundle "$products/Xinu Host.app"
-          tar -C "$products" -cf "$RUNNER_TEMP/host-unsigned.tar" 'Xinu Host.app'
+      - run: pnpm test:area install
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#mac-v}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/host-app
+        with:
+          version: ${{ steps.version.outputs.version }}
+          build: ${{ github.run_number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-unsigned
@@ -62,12 +54,33 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Signs, notarises and staples. It installs no package, so nothing but this repository and Apple's tools sees a secret:
-  # XINU_DEVELOPER_ID (the certificate with its key, as base64 of a .p12 file) and its password,
-  # XINU_HOST_PROFILE (the provisioning profile, base64), and the App Store Connect key for the notary service.
-  host_app:
+  # What the owner gets has to find by meaning: the questions of lane L12, asked of this very app, signed by nobody.
+  host_app_questions:
     if: startsWith(github.ref, 'refs/tags/mac-v')
     needs: host_app_build
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: host-unsigned
+          path: ${{ runner.temp }}/in
+      - run: |
+          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/in/host-unsigned.tar"
+          scripts/trial-sign.sh "$RUNNER_TEMP/Xinu Host.app"
+          node evals/memory/built-app.ts "$RUNNER_TEMP/Xinu Host.app"
+
+  # Signs, notarises and staples. It installs no package, so nothing but this repository and Apple's tools sees a secret:
+  # XINU_DEVELOPER_ID (the certificate with its key, as base64 of a .p12 file) and its password,
+  # XINU_HOST_PROFILE (the provisioning profile, base64), the App Store Connect key for the notary service, XINU_TEAM and
+  # XINU_PREFIX. What the tools say is kept from the log, because it may name the builder.
+  host_app:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: [host_app_build, host_app_questions]
     environment: release
     runs-on: xcode-27
     timeout-minutes: 40
@@ -75,9 +88,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    env:
-      XINU_TEAM: ${{ vars.XINU_TEAM }}
-      XINU_PREFIX: ${{ vars.XINU_PREFIX }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +107,8 @@ jobs:
           NOTARY_KEY: ${{ secrets.XINU_NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.XINU_NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.XINU_NOTARY_ISSUER }}
+          TEAM: ${{ secrets.XINU_TEAM }}
+          PREFIX: ${{ secrets.XINU_PREFIX }}
         run: |
           set -euo pipefail
           umask 077
@@ -115,24 +127,39 @@ jobs:
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -t 3600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import "$work/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security import "$work/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign \
+            >/dev/null
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain"
           export XINU_SIGN_IDENTITY="Developer ID Application"
+          printf '::add-mask::%s\n' "$TEAM" "$PREFIX"
+          # The log of this run is public, so it says which step failed and not in whose words.
+          step() {
+            local what="$1"; shift
+            "$@" > "$work/said" 2>&1 || { echo "::error::failed: $what"; exit 1; }
+          }
 
           tar -C "$work" -xf "$RUNNER_TEMP/in/host-unsigned.tar"
           app="$work/Xinu Host.app"
-          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$XINU_TEAM" "$XINU_PREFIX" \
-            > apps/mac/Config/Identity.local.xcconfig
-          node tools/src/host-app.ts sign "$app" --profile "$work/host.provisionprofile"
+          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$TEAM" "$PREFIX" > apps/mac/Config/Identity.local.xcconfig
+          step 'signing the app' \
+            node tools/src/host-app.ts sign "$app" --profile "$work/host.provisionprofile"
 
+          notary() {
+            xcrun notarytool "$@" --key "$work/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+          }
           notarise() {
-            xcrun notarytool submit "$1" --wait --timeout 25m \
-              --key "$work/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+            if notary submit "$1" --wait --timeout 25m --output-format json > "$work/notary.json" 2>/dev/null \
+              && [ "$(jq -r .status "$work/notary.json")" = Accepted ]; then return; fi
+            echo "::error::Apple did not notarise $(basename "$1")"
+            # What it says of our own files, such as one without a signature.
+            notary log "$(jq -r .id "$work/notary.json")" "$work/notary-log.json" >/dev/null 2>&1 \
+              && jq -r '.issues[]? | "\(.path): \(.message)"' "$work/notary-log.json"
+            exit 1
           }
           ditto -c -k --keepParent "$app" "$work/app.zip"
           notarise "$work/app.zip"
-          xcrun stapler staple "$app"
+          step 'stapling the app' xcrun stapler staple "$app"
 
           out="$RUNNER_TEMP/out"
           mkdir -p "$out" "$work/image"
@@ -140,10 +167,11 @@ jobs:
           ln -s /Applications "$work/image/Applications"
           image="$out/Xinu-Host.dmg"
           hdiutil create -quiet -fs APFS -volname 'Xinu Host' -srcfolder "$work/image" "$image"
-          codesign --sign "$XINU_SIGN_IDENTITY" --timestamp "$image"
+          step 'signing the image' codesign --sign "$XINU_SIGN_IDENTITY" --timestamp "$image"
           notarise "$image"
-          xcrun stapler staple "$image"
-          node tools/src/host-app.ts entry "$app" "$image" > "$out/release.json"
+          step 'stapling the image' xcrun stapler staple "$image"
+          node tools/src/host-app.ts entry "$app" "$image" > "$out/release.json" 2> "$work/said" \
+            || { echo "::error::failed: release.json"; exit 1; }
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/out/Xinu-Host.dmg
@@ -152,6 +180,26 @@ jobs:
           name: host
           path: ${{ runner.temp }}/out
           if-no-files-found: error
+
+  # Lays what was signed at the release of the tag, as a draft. The owner looks at it and publishes it by hand.
+  publish:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: host_app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: host
+          path: ${{ runner.temp }}/out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Xinu Host ${GITHUB_REF_NAME#mac-v}" \
+            --notes 'How to check and install it: docs/operations/set-up-once.md' "$RUNNER_TEMP"/out/*
 
   mac_client_build:
     if: startsWith(github.ref, 'refs/tags/mac-v')
