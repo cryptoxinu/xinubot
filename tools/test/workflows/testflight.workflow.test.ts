@@ -43,9 +43,30 @@ test('it is started by hand on main, in its environment, and keeps every rule fo
   }
 });
 
-test('no package is installed where the certificate is, and the keychain always goes', () => {
+test('no job installs a package, and the keychain always goes', () => {
+  const all = Object.values(flow.jobs).flatMap((job) => job.steps);
+  assert.ok(!all.some((s) => /pnpm|npm |npx|corepack/.test(`${s.uses ?? ''}${s.run ?? ''}`)));
+  // An action of this repository could install some, unseen from here.
+  assert.deepEqual(
+    all.filter((s) => s.uses?.startsWith('.')),
+    [],
+  );
+  // So what writes the project may use what lies beside it and Node, and nothing else.
+  const seen = new Set<string>();
+  const from = (name: string): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const text = readFileSync(join(ROOT, 'tools/src', name), 'utf8');
+    for (const [, path = ''] of text.matchAll(/(?:from|import\(?) ?'([^']+)'/g))
+      if (!path.startsWith('node:')) {
+        assert.match(path, /^\.\/[a-z-]+\.ts$/, name);
+        from(path.slice(2));
+      }
+  };
+  for (const name of ['fetch-tools.ts', 'xcode-generate.ts']) from(name);
+  assert.ok(seen.has('lib.ts'));
   const steps = flow.jobs['upload']?.steps ?? [];
-  assert.ok(!steps.some((s) => /setup|pnpm|npm /.test(`${s.uses ?? ''}${s.run ?? ''}`)));
+  assert.ok(!steps.some((s) => /setup/.test(s.uses ?? '')));
   const last = steps.at(-1);
   assert.equal(last?.if, 'always()');
   assert.match(last?.run ?? '', /security delete-keychain/);
@@ -59,7 +80,7 @@ test('no package is installed where the certificate is, and the keychain always 
   );
 });
 
-test('what the job with the packages made comes in as the project and nothing else', (t) => {
+test('what the job before made comes in as the project and nothing else', (t) => {
   assert.ok(
     flow.jobs['upload']?.steps.some((s) =>
       /take-project\.sh "\$RUNNER_TEMP\/in\/project\.tar"/.test(s.run ?? ''),

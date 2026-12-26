@@ -34,7 +34,8 @@ export function isNewer(a: string, b: string): boolean {
 }
 interface Out {
   version: string;
-  at: string;
+  /** Not everybody says it. */
+  at?: string;
 }
 const newestOf = (out: readonly Out[]): Out | undefined =>
   out.reduce<Out | undefined>(
@@ -43,14 +44,15 @@ const newestOf = (out: readonly Out[]): Out | undefined =>
   );
 /** Those that have been out for a week. */
 const aged = (out: readonly Out[], now: number): Out[] =>
-  out.filter(({ at }) => Date.parse(at) <= now - AGED_MS);
+  out.filter(({ at }) => at !== undefined && Date.parse(at) <= now - AGED_MS);
 
 function newerThan(
   { kind, name, have }: Pick<Thing, 'kind' | 'name' | 'have'>,
   newest: Out | undefined,
 ): Thing[] {
   if (newest === undefined || !isNewer(newest.version, plain(have) ?? '0')) return [];
-  return [{ kind, name, have, newest: newest.version, on: dayOf(newest.at) }];
+  const { version, at } = newest;
+  return [{ kind, name, have, newest: version, ...(at === undefined ? {} : { on: dayOf(at) }) }];
 }
 
 interface Release {
@@ -110,29 +112,23 @@ async function node(ask: Ask, have: string, now: number): Promise<Thing[]> {
   ];
 }
 
-/** The machines of GitHub, by the names that a job can ask for. */
-async function machines(ask: Ask, { systems, xcode }: Have, now: number): Promise<Thing[]> {
+/** The machines of GitHub, by the names that a job can ask for. Since when each is there nobody says. */
+async function machines(ask: Ask, { systems, xcode }: Have): Promise<Thing[]> {
   const page = await ask(`${MACHINES}/README.md`);
   const names = [...page.matchAll(/`((?:ubuntu|macos|xcode)-\d+(?:\.\d+)?)`/g)].map(([, name = '']) => name);
   if (names.length === 0) throw new Error('it names no machine');
-  const on = dayOf(now);
   const found = systems.flatMap((have): Thing[] => {
     const [family = '', number = ''] = have.split('-');
     if (!names.includes(have)) return [{ kind: 'gone', name: have, have: number }];
     const newest = newestOf(
-      names
-        .filter((n) => n.startsWith(`${family}-`))
-        .map((n) => ({ version: n.slice(family.length + 1), at: on })),
+      names.filter((n) => n.startsWith(`${family}-`)).map((n) => ({ version: n.slice(family.length + 1) })),
     );
     return newerThan({ kind: 'system', name: family, have: number }, newest);
   });
   const mac = systems.find((s) => s.startsWith('xcode-'));
   if (mac === undefined) return found;
   const its = await ask(`${MACHINES}/images/macos/${mac}-arm64-Readme.md`);
-  const versions = [...its.matchAll(/Xcode_(\d+(?:\.\d+)+)\.app/g)].map(([, version = '']) => ({
-    version,
-    at: on,
-  }));
+  const versions = [...its.matchAll(/Xcode_(\d+(?:\.\d+)+)\.app/g)].map(([, version = '']) => ({ version }));
   if (versions.length === 0) throw new Error('it names no Xcode');
   return [...found, ...newerThan({ kind: 'system', name: 'Xcode', have: xcode }, newestOf(versions))];
 }

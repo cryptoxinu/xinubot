@@ -6810,6 +6810,7 @@ export interface HelperParams {
   "system.update.install": UpdateBuildParams;
   "system.update.back": UpdateBackParams;
   "system.update.again": Nothing;
+  "system.update.forget": Nothing;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -6935,6 +6936,7 @@ export interface HelperResults {
   "system.update.install": Done;
   "system.update.back": Done;
   "system.update.again": Done;
+  "system.update.forget": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;

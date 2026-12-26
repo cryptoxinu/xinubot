@@ -86,6 +86,8 @@ public final class UpdateDesk: Sendable {
       case .systemUpdateBack:
         try await back(try fromJSON(UpdateBackParams.self, params).authority)
       case .systemUpdateAgain: try await again()
+      // "Not tonight". It takes something away and gives nothing, so it needs no signature.
+      case .systemUpdateForget: ordered.withLock { $0 = nil }
       default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
       }
     } catch let fault as PlaceFault {
