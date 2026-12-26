@@ -28,14 +28,14 @@ interface Linked {
 }
 const WAYS = {
   /** A sign-in at Google with the right to write. */
-  async google(t: TestContext, turns: (seen: Seen) => Turn): Promise<Linked> {
+  google: async (t: TestContext, turns: (seen: Seen) => Turn): Promise<Linked> => {
     const x = await mailDaemon(t, turns);
     const { mail: account } = await x.connect('google', sam);
     await signIn(x.d, x.auth.google, sam, account, { use: 'read_write' });
     return { d: x.d, account, box: x.mails.box(sam), gone: () => x.mails.taken.length };
   },
   /** A server with a password, which knows no right to read alone. */
-  async imap(t: TestContext, turns: (seen: Seen) => Turn): Promise<Linked> {
+  imap: async (t: TestContext, turns: (seen: Seen) => Turn): Promise<Linked> => {
     const { d, web } = await mailDaemon(t, turns);
     for (const name of ['connections', 'mail'])
       assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
@@ -107,8 +107,8 @@ for (const way of WAY)
     /** When it looked last, and null while it has no place in the mailbox. */
     const looked = (): number | null => {
       const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:mail'");
-      const state = JSON.parse(String(w?.['state'] ?? 'null')) as { at: number } | null;
-      return state?.at ?? null;
+      const state = w?.['state'];
+      return typeof state === 'string' ? ((JSON.parse(state) as { at: number } | null)?.at ?? null) : null;
     };
     const begun = (): number => d.rows("SELECT id FROM occurrences WHERE automation = 'each'").length;
     await until('it knows its place', () => looked() !== null);
@@ -135,8 +135,10 @@ test('mail.switches: what is signed says what it does, and names a mail account 
   const { d, account } = await WAYS.google(t, writesToDana);
   const asked = (key: string, value: true | false | null) =>
     d.phone.change('POST', '/policy/pending', { items: [{ kind: 'thing_setting', key, value }] });
-  const said = async (key: string, value: true | null): Promise<string> =>
-    String((await asked(key, value))['diff']);
+  const said = async (key: string, value: true | null): Promise<string> => {
+    const { diff } = await asked(key, value);
+    return typeof diff === 'string' ? diff : assert.fail('it says nothing');
+  };
   assert.match(await said(`mail:${account}:sends`, true), /\(loosens\)[^]*Mail may go out from the account /);
   assert.match(await said(`mail:${account}:starts_work`, true), /New mail in the account .* may start/);
   await switchMail(d, account, 'sends');
