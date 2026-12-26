@@ -23,8 +23,8 @@ interface Lab {
   dir: string;
   fetcher: PackageFetcher;
   /** What would come with these, by `name@range` or a line of pip. */
-  comes(manager: Family, wanted: string[], had?: string[]): Promise<Coming>;
-  bring(packages: ApprovedPackage[], to?: string): Promise<string>;
+  comes: (manager: Family, wanted: string[], had?: string[]) => Promise<Coming>;
+  bring: (packages: ApprovedPackage[], to?: string) => Promise<string>;
 }
 async function lab(t: TestContext): Promise<Lab> {
   const web = await startFixtureWeb(t);
@@ -53,7 +53,9 @@ async function lab(t: TestContext): Promise<Lab> {
 }
 const versions = ({ packages }: Coming): string[] => packages.map((p) => `${p.name} ${p.version}`).sort();
 const places = ({ packages }: Coming): Record<string, string> =>
-  Object.fromEntries(packages.flatMap((p) => (p.at ?? []).map((at) => [at, p.version])).sort());
+  Object.fromEntries(
+    packages.flatMap((p) => (p.at ?? []).map((at): [string, string] => [at, p.version])).sort(),
+  );
 
 test('packages.npm: the whole tree is known before anything is asked, each with its digest and its place', async (t) => {
   const { from, web, comes } = await lab(t);

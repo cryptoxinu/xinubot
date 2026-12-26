@@ -28,7 +28,7 @@ const PROPOSES: Turn = {
 const PATH = 'bots/primary/skills/trips/SKILL.md';
 const inForce = async (d: WholeDaemon): Promise<string | null> =>
   await d.phone.call('GET', `/home/file?path=${encodeURIComponent(PATH)}`).then(
-    (f) => String(f['text']),
+    (f) => f['text'] as string,
     () => null,
   );
 const waiting = async (d: WholeDaemon): Promise<JsonObject[]> =>
@@ -43,7 +43,7 @@ async function proposed(d: WholeDaemon): Promise<string> {
   );
   const [one, ...more] = await waiting(d);
   assert.ok(one !== undefined && more.length === 0);
-  return String(one['id']);
+  return one['id'] as string;
 }
 
 test('daemon.proposals: a bot asks, the owner taps on the phone, and the next chat has it', async (t) => {

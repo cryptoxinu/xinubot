@@ -51,6 +51,13 @@ export interface ProposingParts {
   /** The owner said no. */
   refused: (t: Tx, p: Proposal) => void;
 }
+/** A change that may be asked for, with whose words it is made of and the weekly look back that wants it, if one does. */
+interface Plan extends PlannedChange {
+  folder: string;
+  key: string;
+  labels: Labels;
+  loop: string | null;
+}
 /** `dropped`: the reason that was found against it. Nothing is on a card then. */
 export type Proposed = { proposalId: string; tried?: ProposedProgram[] } | { dropped: string };
 
@@ -106,12 +113,7 @@ export class SkillProposals {
     return tried.length === 0 ? { proposalId } : { proposalId, tried };
   }
 
-  #plan(
-    r: Reader,
-    ask: SkillProposal,
-    by: Asking,
-    o: { isTaken: boolean; isOthers: boolean },
-  ): PlannedChange & { folder: string; key: string; labels: Labels; loop: string | null } {
+  #plan(r: Reader, ask: SkillProposal, by: Asking, o: { isTaken: boolean; isOthers: boolean }): Plan {
     const { bot, space } = by;
     const { scope, name, change } = ask;
     const folder = scope === 'bot' ? `bots/${bot}/skills/${name}` : `skills/${name}`;
@@ -141,7 +143,7 @@ export class SkillProposals {
     const open = this.#o
       .proposals()
       .open(r, 'skill')
-      .filter((p) => p.source['bot'] === bot);
+      .filter((p) => (p.source as JsonObject | null)?.['bot'] === bot);
     if (open.length >= MAX_OPEN)
       throw new XinuError(
         'invalid_argument',
@@ -152,7 +154,7 @@ export class SkillProposals {
   }
 
   /** What the second opinion is given: the change, the example and the cases, and nothing of the talk about them. */
-  #doubted(plan: ReturnType<SkillProposals['#plan']>, ask: SkillProposal, by: Asking): Doubted {
+  #doubted(plan: Plan, ask: SkillProposal, by: Asking): Doubted {
     const { bot, space, threadId, runId } = by;
     const { text } = linesFor(plan);
     const sign = { added: '+', gone: '-' } as const;
@@ -191,7 +193,7 @@ export class SkillProposals {
     t: Tx,
     ask: SkillProposal,
     by: Asking,
-    { plan, tried }: { plan: ReturnType<SkillProposals['#plan']>; tried: ProposedProgram[] },
+    { plan, tried }: { plan: Plan; tried: ProposedProgram[] },
   ): ProposalDraft {
     const o = { home: this.#o.home(), roster: this.#o.roster() };
     const { folder, key, labels, scripts, tools, files, before } = plan;

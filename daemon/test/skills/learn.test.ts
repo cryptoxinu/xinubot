@@ -15,6 +15,7 @@ import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 
 const LOOP = 'learn-loop';
 const WEEK = 7 * DAY;
+const HOUR = DAY / 24;
 const NEW = { 'SKILL.md': skillText('trips', 'Plans my trips.', 'Look for a hotel with parking.\n') };
 const FILES = Object.entries(NEW).map(([path, content]) => ({ path, content }));
 
@@ -26,7 +27,9 @@ const accept = (lab: LearnLab, o: { plain?: true } = {}) => lab.b.accept(offers(
 /** The next Sunday at three, with this as the work of the run. */
 async function loopRuns(lab: LearnLab, work?: Parameters<LearnLab['b']['worker']['next']['push']>[0]) {
   if (work !== undefined) lab.b.worker.next.push(work);
-  await lab.pass(WEEK, DAY / 4);
+  const now = lab.b.clock.now();
+  await lab.leap((lab.stored(LOOP).nextDueAt ?? now + WEEK) - now - 60_000);
+  await lab.pass(HOUR);
 }
 
 test('corrections: what a displeased owner says, and what they only ask for', () => {
@@ -195,15 +198,16 @@ test('learn.offer: "No" ends it for 90 days, and an offer without a reason goes 
   await lab.b.reject(offers(lab)[0]?.proposalId ?? '');
   await lab.week();
   assert.deepEqual(offers(lab), []);
-  await lab.pass(89 * DAY, DAY);
+  // The three take a day themselves.
+  await lab.leap(88 * DAY);
   await threeFindings(lab);
   await lab.week();
   assert.deepEqual(offers(lab), [], 'day 89');
-  await lab.pass(2 * DAY, DAY);
+  await lab.leap(2 * DAY);
   await lab.week();
   assert.equal(offers(lab).length, 1);
 
-  await lab.pass(40 * DAY, DAY);
+  await lab.leap(40 * DAY);
   await lab.week();
   assert.deepEqual([offers(lab), rowsOf(lab)], [[], []], 'the cases are too old');
 });
@@ -227,9 +231,9 @@ test('learn-gate: nothing found is no run, no cost and no word, week after week'
   // It ended with nothing to propose. The same findings are not judged twice.
   await loopRuns(lab);
   assert.equal(requests(lab), 1);
-  await lab.pass(30 * DAY, DAY);
+  for (let week = 0; week < 4; week++) await loopRuns(lab);
   const told = lab.pushes.sent.length;
-  await lab.pass(4 * WEEK, DAY / 2);
+  for (let week = 0; week < 4; week++) await loopRuns(lab);
   assert.equal(requests(lab), 1);
   assert.equal(lab.pushes.sent.length, told);
   assert.ok(
@@ -252,7 +256,7 @@ async function inLoop(
   lab.fullAccess();
   await lab.week();
   await accept(lab, { plain: true });
-  let failed: unknown = new Error('it did not run');
+  const ran: { failed: unknown }[] = [];
   await loopRuns(lab, async (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));
     try {
@@ -265,13 +269,14 @@ async function inLoop(
           }),
         () => lab.call(ctx, 'skill', 'load', { name: LOOP }),
       );
-      failed = null;
-    } catch (e) {
-      failed = e;
+      ran.push({ failed: null });
+    } catch (failed) {
+      ran.push({ failed });
     }
     return { state: 'nothing_to_do' };
   });
-  if (failed !== null) throw failed;
+  assert.equal(ran.length, 1, 'it ran');
+  assert.ifError(ran[0]?.failed);
 }
 const casesOf = (lab: LearnLab): string[] => lab.findings().find((f) => f.kind === 'corrected')?.refs ?? [];
 const create = (evidence: string[], name = 'trips') => ({
@@ -397,9 +402,9 @@ test('learn-narrow: a skill of the bot is not retired after 9 runs or 13 days', 
     );
   };
   for (let i = 0; i < 12; i++) await lab.turn('Something else');
-  await lab.pass(12 * DAY, DAY);
+  await lab.leap(12 * DAY);
   await assert.rejects(retire(), codeIs('policy_blocked'), 'twelve runs in 12 days');
-  await lab.pass(3 * DAY, DAY);
+  await lab.leap(3 * DAY);
   assert.ok(await retire());
 });
 
@@ -422,9 +427,9 @@ test('learn-rejected: the finding behind a rejected proposal is left alone for 9
     !finding.refs.some((id) => stone.includes(id)),
     'an id there would hide the message from every search',
   );
-  await lab.pass(89 * DAY, DAY);
+  await lab.leap(89 * DAY);
   assert.equal(isLeft(), true);
-  await lab.pass(2 * DAY, DAY);
+  await lab.leap(2 * DAY);
   assert.equal(isLeft(), false, 'day 91');
 });
 
@@ -435,7 +440,7 @@ test('learn: asked for in a chat it is a card, and neither the bot nor a program
   assert.equal(said(await lab.call(w.ctx, 'skill_admin', 'learn'))['status'], 'asked');
   assert.equal(lab.stored(LOOP).enabled, false, 'also under full access');
   const card = lab.b.cards('proposal').at(-1);
-  assert.match(String(card?.body['oneLine']), /can look for what it could do better\. Once a week/);
+  assert.match(card?.body['oneLine'] as string, /can look for what it could do better\. Once a week/);
   const automation = {
     name: 'Mine',
     slug: LOOP,
@@ -454,7 +459,7 @@ test('learn: asked for in a chat it is a card, and neither the bot nor a program
   );
   const cli = lab.b.context(lab.b.device('a-program', { kind: 'cli' }));
   const tap = {
-    params: { id: String(card?.body['proposalId']) },
+    params: { id: card?.body['proposalId'] as string },
     body: { decision: 'accept', clientOpId: 'op' },
   };
   await assert.rejects(lab.b.route('POST /proposals/{id}/resolve', tap, cli));

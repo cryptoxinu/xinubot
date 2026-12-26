@@ -42,7 +42,7 @@ async function withTrips(
   await x.save('bots/ada/skills', 'trips', OLD);
   return { x, w: await x.atWork({ bot: 'ada' }) };
 }
-const idOf = (r: Parameters<typeof said>[0]): string => String(said(r)['proposalId']);
+const idOf = (r: Parameters<typeof said>[0]): string => said(r)['proposalId'] as string;
 const taskOf = (x: SkillsTest): ProposedTask =>
   x.cards('proposal').at(-1)?.body['task'] as unknown as ProposedTask;
 const read = (x: SkillsTest, w: AtWork): void =>
@@ -178,7 +178,7 @@ test('proposal-script-signed: a script is tried once, stands in full on the card
   assert.deepEqual(trials.ran, [[SCRIPT, EXAMPLE.input]]);
   const tried = [{ path: 'scripts/sort.sh', trial: 'ended', exitCode: 0, wrote: 'Bern' }];
   assert.deepEqual([said(r)['tried'], taskOf(x).programs], [tried, tried]);
-  const diff = String(x.cards('proposal').at(-1)?.body['diff']);
+  const diff = x.cards('proposal').at(-1)?.body['diff'] as string;
   const allows = `thing_setting ${KEY}/scripts/sort.sh@${sha256(Buffer.from(SCRIPT))}: not set -> "allow" (loosens)`;
   assert.ok(diff.includes('    #!/bin/bash\n    sort\n') && diff.endsWith(`${allows}\n`), diff);
   await assert.rejects(x.accept(id, { plain: true }));

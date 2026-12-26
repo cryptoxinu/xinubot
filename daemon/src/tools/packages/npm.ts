@@ -61,7 +61,8 @@ function specOf({ folder, spec, by }: Need): { name: string; range: string } {
 
 function namedIn(list: unknown, name: string, now: number): Named {
   const times = fieldOf(list, 'time');
-  const versions = Object.entries((fieldOf(list, 'versions') ?? {}) as object).flatMap(([version, says]) => {
+  const all = (fieldOf(list, 'versions') ?? {}) as Record<string, unknown>;
+  const versions = Object.entries(all).flatMap(([version, says]) => {
     const integrity = SHA512.exec(textOf(fieldOf(says, 'dist'), 'integrity'))?.[1];
     if (integrity === undefined || semver.valid(version) !== version) return [];
     const published = timeOf(textOf(times, version));

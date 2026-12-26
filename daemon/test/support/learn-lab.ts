@@ -25,6 +25,8 @@ export interface LearnLab extends SchedulerLab {
   messageOf(runId: string): string;
   /** The job of the week. */
   week(): Promise<void>;
+  /** So much time goes by at once, in which nothing is done: a day in steps takes the tests seconds. */
+  leap(ms: number): Promise<void>;
   findings(): { kind: string; count: number; refs: string[] }[];
   call(ctx: RunContext, tool: string, operation: string, args?: JsonObject): Promise<Called>;
   /** What was put before the second opinion, and what it answers. */
@@ -113,6 +115,10 @@ export async function learnLab(t: TestContext): Promise<LearnLab> {
       const job = jobs.get('learn.collect');
       if (job === undefined) throw new Error('there is no such job');
       await job.fn();
+      await rest();
+    },
+    async leap(ms: number) {
+      await b.clock.jump(ms);
       await rest();
     },
     findings: () =>

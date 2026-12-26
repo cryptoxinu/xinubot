@@ -89,10 +89,8 @@ for (const { e, at } of places) {
 /** The programs of a package, where its neighbours and a command look for them. */
 function link(own: Json, at: string, to: string): void {
   const bin = own['bin'];
-  const base =
-    String(own['name'] ?? '')
-      .split('/')
-      .at(-1) ?? '';
+  const name = own['name'];
+  const base = (typeof name === 'string' ? name : '').split('/').at(-1) ?? '';
   const programs: [string, string][] = typeof bin === 'string' ? [[base, bin]] : textsIn(bin);
   const folder = join(here, at.slice(0, at.lastIndexOf('node_modules/')), 'node_modules/.bin');
   for (const [name, path] of programs) {

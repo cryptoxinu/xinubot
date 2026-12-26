@@ -33,17 +33,18 @@ function programFor(path: string, data: Uint8Array | undefined, developer: strin
   return is(/^perl$/, /\.pl$/) ? 'perl' : null;
 }
 
+interface TrialParts {
+  /** Once it has shown whether it holds. */
+  sandbox: () => Promise<SandboxRunner | null>;
+  /** Below the workspaces, where a start looks for what a crash left at work. */
+  folder: string;
+  developer: string | null;
+  newId: ReturnType<typeof idMaker>;
+}
 export class SandboxTrials implements Trials {
-  readonly #o: {
-    /** Once it has shown whether it holds. */
-    sandbox: () => Promise<SandboxRunner | null>;
-    /** Below the workspaces, where a start looks for what a crash left at work. */
-    folder: string;
-    developer: string | null;
-    newId: ReturnType<typeof idMaker>;
-  };
+  readonly #o: TrialParts;
 
-  constructor(o: SandboxTrials['#o']) {
+  constructor(o: TrialParts) {
     this.#o = o;
   }
 
