@@ -24,10 +24,13 @@ public final class HelperService: Sendable {
     public var dates: @Sendable () -> [DateRow]
     public var wantsEnclave: Bool
     public var handlers: [String: any NamespaceHandling]
+    /// Nil in a build that cannot be updated from elsewhere.
+    public var updates: UpdateDesk?
     public var files: OwnerFiles
     /// The link of this Mac: who may call, and what a code says of the way here.
     public var admit: @Sendable (LinkAdmitParams) async -> Void
     public var place: @Sendable () throws -> LinkPlace?
+    public var signer: (any HostSigning)?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -35,8 +38,10 @@ public final class HelperService: Sendable {
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
       handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
+      updates: UpdateDesk? = nil,
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
-      place: @escaping @Sendable () throws -> LinkPlace? = { nil }
+      place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+      signer: (any HostSigning)? = nil
     ) {
       self.state = state
       self.secrets = secrets
@@ -51,9 +56,11 @@ public final class HelperService: Sendable {
       self.dates = dates
       self.wantsEnclave = wantsEnclave
       self.handlers = handlers
+      self.updates = updates
       self.files = files
       self.admit = admit
       self.place = place
+      self.signer = signer
     }
   }
 
@@ -82,14 +89,22 @@ public final class HelperService: Sendable {
     policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      wantsEnclave: parts.wantsEnclave, place: parts.place, isLocked: isLocked)
+      wantsEnclave: parts.wantsEnclave, place: parts.place, signer: parts.signer,
+      isLocked: isLocked)
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
       isLocked: isLocked)
   }
 
-  /// What the daemon says its epoch is. It never changes the one that is stored here.
-  public func noteEpoch(_ epoch: Int?) { namedEpoch.withLock { $0 = epoch } }
+  /// What the daemon says its epoch is. It changes the one that is stored here only after a way back to earlier data that
+  /// the owner has signed, and then once.
+  public func noteEpoch(_ epoch: Int?) {
+    namedEpoch.withLock { $0 = epoch }
+    guard let epoch, parts.state.now.returnsUntil != nil else { return }
+    let now = parts.clock.millis()
+    // When it cannot be stored the daemon stays foreign, and the next answer tries again.
+    try? parts.state.change { $0.takeReturn(epoch, now: now) }
+  }
 
   /// The daemon has named another epoch than the one this Mac holds, and Health says so. Before the first pairing this Mac
   /// holds none, which is no fault, but no signed action runs then either.
@@ -173,6 +188,11 @@ final class HelperSession: Sendable {
     let name = method.rawValue
     let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
     if namespace == "system" { return try await system(method, params) }
+    // No switch turns off the way back.
+    if namespace == "system.update" {
+      guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
+      return try await desk.answer(method, params)
+    }
     // The vault takes in what the owner gives from the first start, so it has no switch.
     guard namespace == "vault" || service.switches.isOn(namespace) else {
       throw switchedOff(namespace)
@@ -334,6 +354,13 @@ extension HelperService {
   }
   public func setMembershipEnd(_ date: Date) throws {
     try parts.state.change { $0.membershipEnds = date.millis }
+  }
+
+  public var lossPagePrinted: Date? {
+    parts.state.now.lossPagePrinted.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+  }
+  public func lossPageWasPrinted(_ date: Date) throws {
+    try parts.state.change { $0.lossPagePrinted = date.millis }
   }
 
   /// Keeps the list the owner was shown, not what the Mac says by the time of the answer.

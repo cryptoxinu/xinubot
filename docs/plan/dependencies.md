@@ -33,15 +33,21 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@matter/types` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the clusters and the pairing codes | yes | L92a | 2026-12-24 |
 | `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
 | `@scure/base` | 2.5.1 | MIT | `daemon/src/backup/recovery-key.ts`: bech32 for the text of an age key and Crockford base32 for the recovery key | yes | L34 | 2026-12-24 |
+| `@sigstore/bundle` | 5.0.1 | Apache-2.0 | `daemon/src/update/provenance.ts`: reads the proof of where a release was built | yes | L86 | 2026-12-24 |
+| `@sigstore/protobuf-specs` | 0.5.2 | Apache-2.0 | `daemon/src/update/provenance.ts`: the shape of the trusted root, which lies in the repository as `trusted-root.json` and is read from no network | yes | L86 | 2026-12-24 |
+| `@sigstore/verify` | 4.1.5 | Apache-2.0 | `daemon/src/update/provenance.ts`: checks certificate, log entry and signature of that proof, offline | yes | L86 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
 | `age-encryption` | 0.3.1 | BSD-3-Clause | `daemon/src/backup/seal.ts` and `recovery-key.ts`: every file of a backup is sealed to one X25519 recipient, as a stream. It brings `@noble/ciphers`, `curves`, `hashes` and `post-quantum` (MIT) | yes | L34 | 2026-12-24 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
+| `csv-parse` | 7.0.3 | MIT | `daemon/src/documents/csv/read.ts`, in the parser process: the quotes and line ends of a CSV. Refused: `papaparse` (more than we need, and it guesses types) | yes | L45a | 2026-12-24 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `linkedom` | 0.18.15 | ISC | `daemon/src/web/fetch/readable.ts`: reads HTML into a tree without a browser. It runs no script. Its parser is given `domutils` 4.1.2 by an override in `pnpm-workspace.yaml`, because its own range takes one with two high advisories; the override goes when the parser takes a repaired one itself | yes | L16 | 2026-12-24 |
-| `pdfjs-dist` | 6.5.438 | Apache-2.0 | `daemon/src/web/fetch/pdf.ts`, in the same process: the text of a PDF. Without its optional `@napi-rs/canvas`, which is native code for drawing | yes | L16 | 2026-12-24 |
+| `numfmt` | 4.1.5 | MIT | `daemon/src/documents/formats.ts`, in the parser process: how a cell looks in its number format. Its values are never computed with. Not 4.2.0, which was younger than seven days. Refused: `ssf` (no longer kept up) | yes | L45a | 2026-12-24 |
+| `pdfjs-dist` | 6.5.438 | Apache-2.0 | `daemon/src/web/fetch/pdf.ts`, in the page reader, and `daemon/src/documents/pdf/read.ts`, in the parser process: the text of a page. The build for older engines, which needs no browser. Its optional `@napi-rs/canvas`, a native module for drawing, is not installed (`pnpm-workspace.yaml`). Refused: `unpdf` (the same code, wrapped) | yes | L16, L45a | 2026-12-24 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `sax` | 1.8.1 | BlueOak-1.0.0 | `daemon/src/documents/xml.ts`, in the parser process: XML as events, in strict mode. Its types are ours. Refused: `saxes` (archived), `fast-xml-parser` (a tree in memory, entities), `htmlparser2` (forgives what must be refused) | yes | L45a | 2026-12-24 |
 | `tree-sitter-bash` | 0.25.1 | MIT | `ShellParser` in `daemon/src/tools/shell/parse.ts`: the grammar of bash. Only its WebAssembly file is used and copied beside the bundle; its native build is not run | yes | L07 | 2026-12-23 |
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
@@ -59,7 +65,9 @@ with the manifests. A version must be at least seven days old; an exception name
 ## Native programs and model files
 
 The program and the model of memory (R-299) are pinned with their full digests in `tools/pinned-tools.json`, for the
-platform `host-app`, which no install fetches; L33 fetches them there and puts them into the signed app. The rows of E22
+platform `host-app`, which no install fetches; `tools/src/host-app.ts` fetches them there and puts them into the app, and
+`tools/src/host-contents.ts` names every file that has to be in it and refuses any other. The licences of all that
+the app carries lie in it, in `daemon/licences/`. The rows of E22
 say where they are pinned.
 
 | File | Version or source | Licence | Size | What it is behind | Shipped | Lane |
@@ -70,6 +78,7 @@ say where they are pinned.
 | `iroh-relay`, stock, Linux musl for x86_64 and arm64 | 1.7.0 (2026-12-10), n0-computer/iroh; both archives by full digest in `relay/Dockerfile` | MIT or Apache-2.0 | about 10 MB | our relay, behind the door of `relay/src/`; in no app | no: only in the relay's container | E22, L88b |
 | `node`, Alpine image | 26.15.0-alpine3.25, by digest in `relay/Dockerfile` | MIT; the image also holds Alpine's own packages | not measured | the relay's door; it installs no package | no: only in the relay's container | E22, L88b |
 | `IrohLib`, a Swift package with a ready archive | iroh-ffi 2.0.0 (2026-12-21, iroh 1.7.0); archive SHA-256 `7efda4522c6a8b527a3a9f98520b0dedadde132f601947aa9c7d2bf16acf17ad`. **Takes effect on 2026-12-28,** when it is seven days old; 1.2.0 and older are never taken (GHSA-58v7-prvq-5462, GHSA-6c8f-xpqm-ff3v) | MIT or Apache-2.0 | 42 MB to fetch, 12 MB in an app | `Transport` and `Listener`, in the package `XinuLink` alone | yes, in both apps and Xinu Host | L88a |
+| `@anthropic-ai/claude-agent-sdk` with the packages this Mac needs | npm, 0.3.358 (read 2026-12-24); the exact version and sha512 of every package, and the one platform binary (`darwin-arm64`), are pinned in `daemon/src/runtime/claude-plan/sdk-pins.json` (93 packages for this Mac). **Fetched by the installation on the owner's order, not shipped by us**; no "latest" and no version the registry reports is ever accepted | © Anthropic PBC, all rights reserved; use under the Claude Code legal terms (code.claude.com/docs/en/legal-and-compliance) | about 356 MB on disk (the platform binary is most of it) | the Claude-on-subscription runtime (L39), unmodified vendor files, loaded only from `runtimes/claude/<version>/` | no: fetched by `xinu runtime install claude` through the one guarded egress, never in any app | L39 |
 
 Both models are fetched by digest when a release is built and copied into our own release, so that a file withdrawn at
 its source changes nothing. `check:licences` gains these rows with L12.

@@ -95,7 +95,7 @@ public final class Desk {
     switch place {
     case .thread(let id): go(.thread(id))
     case .inbox: go(.inbox)
-    case .bot, .rooms, .you, .mac, .device: go(.page(place))
+    case .bot, .rooms, .you, .mac, .device, .update: go(.page(place))
     // A page that has a place of its own in the window goes there.
     case .surface(let route): if !take(route) { go(.page(place)) }
     }
@@ -107,7 +107,7 @@ public final class Desk {
 
   var isInSettings: Bool {
     switch spot {
-    case .page(.you), .page(.mac), .page(.device), .page(.surface): true
+    case .page(.you), .page(.mac), .page(.device), .page(.update), .page(.surface): true
     default: false
     }
   }
@@ -122,6 +122,11 @@ public final class Desk {
 
   /// True when the route has its place in the window and is there now.
   func take(_ route: SurfaceRoute) -> Bool {
+    // Asked for from a banner, it is the same page as the one behind "You".
+    if route.surface == UpdateSurface.id {
+      go(.page(.update))
+      return true
+    }
     switch stage?.catalog.place(of: route.surface) {
     case .beside:
       panel = route
@@ -192,8 +197,16 @@ public final class Desk {
   public func write() { writes += 1 }
 
   #if DEBUG
-    /// Opens the decision that waits in the open talk, for a picture of the sheet.
+    /// Opens the decision that waits in the open talk or on the page about updates, for a picture of the sheet.
     public func signFirst() {
+      if case .page(.update)? = spot, let stage {
+        let model = UpdateModel(stage: stage)
+        Task {
+          await model.read()
+          if let step = model.look.step { await model.take(step) }
+        }
+        return
+      }
       guard case .thread(let id)? = spot, let stage,
         let card = roster?.needs.first(where: { $0.threadId == id && $0.kind == "approval" })
       else { return }

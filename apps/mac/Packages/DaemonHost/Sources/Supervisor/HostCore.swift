@@ -77,14 +77,18 @@ public final class HostCore: Sendable {
     /// A restore that the daemon carries through, as its notes on the disk say.
     public struct Restoring: Sendable {
       var isUnderWay: @Sendable () -> Bool
+      /// No version may be judged or changed. The way back of an update is a restore too, and is part of that.
+      var holdsBuild: @Sendable () -> Bool
       var staysDown: @Sendable () -> String?
       var beforeStart: @Sendable () -> String?
       public init(
         isUnderWay: @escaping @Sendable () -> Bool = { false },
+        holdsBuild: (@Sendable () -> Bool)? = nil,
         staysDown: @escaping @Sendable () -> String? = { nil },
         beforeStart: @escaping @Sendable () -> String? = { nil }
       ) {
         self.isUnderWay = isUnderWay
+        self.holdsBuild = holdsBuild ?? isUnderWay
         self.staysDown = staysDown
         self.beforeStart = beforeStart
       }
@@ -234,7 +238,7 @@ public final class HostCore: Sendable {
 
   /// False from the first file of a restore to its last. An older version may not read what is being put in place, and how
   /// a restore goes says nothing about a version (L86).
-  public var mayChangeBuild: Bool { !parts.restore.isUnderWay() }
+  public var mayChangeBuild: Bool { !parts.restore.holdsBuild() }
 
   /// Does this while no daemon runs. `xinu-link` ends after it and comes back with the daemon's list: a restore takes away
   /// the key that it runs with, and a code for a phone must name the new one.
@@ -430,6 +434,12 @@ public final class HostCore: Sendable {
       return
     }
     try? service.enrolment.revocationArrived(id)
+  }
+
+  /// What the owner has to end when this Mac is lost, by name and in this order.
+  public func losses() async throws -> [LossItem] {
+    let list: LossList = try await daemon().call(.daemonLossList, Nothing())
+    return list.items
   }
 
   public func devices() async -> HostDevices {

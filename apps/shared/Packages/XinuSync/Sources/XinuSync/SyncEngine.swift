@@ -295,6 +295,9 @@ public actor SyncEngine {
       if let side = body.tooOld { await say(tooOld: side, isProven: true) }
     case DaemonError.unsigned(let body) where body.tooOld != nil:
       if let side = body.tooOld { await say(tooOld: side, isProven: false) }
+    case DaemonError.refused(let body) where body.isWaitingForUpdate:
+      isProven = true
+      set(.updateWaits)
     case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
     default: set(.hostSilent(.distantPast))
     }
@@ -422,6 +425,16 @@ public actor SyncEngine {
       }
     }
     try await fillNumbers()
+  }
+
+  /// Whether the daemon keeps it now. The same one again changes nothing there.
+  func give(secret: String) async -> Bool {
+    guard isLive else { return false }
+    let request = ContinuityRequest(clientOpId: UUID().uuidString.lowercased(), secret: secret)
+    do {
+      let _: JSONObject = try await daemon.call("POST", "/devices/continuity", request)
+      return true
+    } catch { return false }
   }
 
   func readState() async throws {
@@ -672,8 +685,19 @@ public actor SyncEngine {
     }
   }
 
+  /// What a daemon answers while an unfinished update waits for the owner.
+  private static let whileWaiting: Set<String> = [
+    "GET /update", "POST /update/back", "POST /update/again",
+  ]
+  private func takes(_ route: String) -> Bool {
+    current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
+  }
+
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
-  func read(_ path: String) async throws -> Data { try await proven().send("GET", path) }
+  func read(_ path: String) async throws -> Data {
+    guard isProven, takes("GET \(path)") else { throw TransportError.hostSilent }
+    return try await daemon.send("GET", path)
+  }
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
@@ -704,7 +728,7 @@ public actor SyncEngine {
     _ mutation: Mutation, as op: UUID = UUID(), patience: Duration = SyncEngine.tapPatience,
     waits: Bool = false, times: TapTimes? = nil, unsent: any Error = TransportError.hostSilent
   ) async throws -> Data {
-    guard current.isLive || (waits && current == .connecting) else {
+    guard takes(mutation.route) || (waits && current == .connecting) else {
       throw unsent
     }
     let (method, path) = Self.split(mutation.route)
@@ -715,7 +739,7 @@ public actor SyncEngine {
     var sent: Data?
     var hasLeft = false
     while true {
-      if isLive {
+      if isProven, takes(mutation.route) {
         hasLeft = true
         for (name, after) in times?.fields ?? [:] where sent == nil {
           body[name] = times.flatMap { daemonClock.time(at: $0.tapped + after) }
@@ -735,7 +759,7 @@ public actor SyncEngine {
       }
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
-      guard current.isLive || current == .connecting, ContinuousClock.now < end else {
+      guard takes(mutation.route) || current == .connecting, ContinuousClock.now < end else {
         throw hasLeft ? TransportError.hostSilent : unsent
       }
     }

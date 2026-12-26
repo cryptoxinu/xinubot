@@ -149,6 +149,41 @@
       await mara(samples)
       await poppy(scene, samples)
       if scene == "many" { await many(samples) }
+      if let update = update(scene) { await daemon.turn { $0.update = update } }
+    }
+
+    /// "update": a newer version is there. "unfinished": one did not come up, and an earlier way back put data aside.
+    private func update(_ scene: String) -> UpdateStatus? {
+      func hours(_ count: Double) -> Millis { (now + count * 60 * 60).millis }
+      let current = UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40))
+      switch scene {
+      case "update":
+        return UpdateStatus(
+          current: current,
+          available: UpdateOffer(
+            version: "1.1.0", commit: String(repeating: "b", count: 40),
+            digest: String(repeating: "c", count: 64),
+            notes:
+              "- Rooms open at once, also away from home.\n- A bot says sooner that a site has changed.\n- Long talks scroll without a pause."
+          ),
+          previous: UpdatePrevious(version: "0.9.4", until: hours(72)), checkedAt: hours(-2),
+          ways: .ready)
+      case "unfinished":
+        return UpdateStatus(
+          current: current,
+          previous: UpdatePrevious(
+            version: "1.0.0", until: hours(72), dataFrom: hours(-20),
+            added: UpdateAdded(messages: 48, files: 2)),
+          state: UpdateState(
+            state: .waitsForOwner, at: hours(-1), version: "1.1.0", reason: "not_good"),
+          checkedAt: hours(-2), ways: .ready, again: "1.1.0",
+          aside: [
+            UpdateAside(
+              id: "aside-1", at: hours(-216), from: "0.9.5", added: UpdateAdded(messages: 12),
+              size: 84_000_000)
+          ])
+      default: return nil
+      }
     }
 
     /// More waits than one digit counts, in the window that has every mark at the foot of its sidebar.

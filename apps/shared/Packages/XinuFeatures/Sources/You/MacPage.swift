@@ -7,6 +7,7 @@ import XinuSync
 struct MacPage: View {
   let workspace: Workspace
   let roster: RosterModel
+  let update: () -> Void
 
   /// On the Mac "This Mac" is the one with this window, and the bots may live on another.
   static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Your bots’ Mac"
@@ -32,7 +33,7 @@ struct MacPage: View {
         }
       }
     } buttons: {
-      LinkHelp(workspace: workspace) {}
+      LinkHelp(workspace: workspace, done: {}, update: update)
     }
   }
 
@@ -75,11 +76,13 @@ struct SidePage<Content: View, Buttons: View, Tools: View>: View {
   private let content: Content
   private let buttons: Buttons
   private let tools: Tools
+  private let isSheet: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
 
+  /// `isSheet`: it lies over another page, so it is closed and not left.
   init(
-    _ title: LocalizedStringKey, id: String, isList: Bool = false,
+    _ title: LocalizedStringKey, id: String, isList: Bool = false, isSheet: Bool = false,
     @ViewBuilder content: () -> Content,
     @ViewBuilder buttons: () -> Buttons = { EmptyView() },
     @ViewBuilder tools: () -> Tools = { EmptyView() }
@@ -87,6 +90,7 @@ struct SidePage<Content: View, Buttons: View, Tools: View>: View {
     self.title = title
     self.id = id
     self.isList = isList
+    self.isSheet = isSheet
     self.content = content()
     self.buttons = buttons()
     self.tools = tools()
@@ -100,12 +104,13 @@ struct SidePage<Content: View, Buttons: View, Tools: View>: View {
     }
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
-        if Compat.isPhone {
+        if Compat.isPhone, !isSheet {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
         TitlePill(title)
       } trailing: {
         tools
+        if isSheet { RoundButton("Close", "xmark", id: "\(id).close") { dismiss() } }
       }
       .padding(.bottom, Space.tight)
     }

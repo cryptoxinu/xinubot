@@ -34,10 +34,45 @@ printf '%s\\n' "$@" | tee '${list}' >> '${list}.all'
   // There is no app to sign, so it ends right after it has changed the list.
   const env = { PATH: `${root}:/usr/bin:/bin`, RUNNER_TEMP: root, CERTIFICATE: '', CERTIFICATE_PASSWORD: '' };
   const r = spawnSync('/bin/bash', ['-c', script], {
-    env: { ...env, PROFILE: '', NOTARY_KEY: '' },
+    env: { ...env, PROFILE: '', NOTARY_KEY: '', TEAM: 'TEAM', PREFIX: 'org.example' },
     encoding: 'utf8',
   });
   assert.notEqual(r.status, 0);
   assert.match(readFileSync(`${list}.all`, 'utf8'), /release\.keychain-db/, r.stderr);
   assert.equal(readFileSync(list, 'utf8'), before);
+});
+
+test('release-signing: the names of the builder are secrets of the one job that signs', () => {
+  const source = readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8');
+  // A variable stands in the public log as it is.
+  assert.doesNotMatch(source, /\bvars\./);
+  const { jobs } = parse(source) as { jobs: Record<string, { needs?: string | string[] }> };
+  const naming = Object.entries(jobs).filter(([, job]) => /XINU_(TEAM|PREFIX)/.test(JSON.stringify(job)));
+  assert.deepEqual(
+    naming.map(([id]) => id),
+    ['host_app'],
+  );
+  // And nothing is signed before the app was asked the questions of memory.
+  assert.deepEqual(jobs['host_app']?.needs, ['host_app_build', 'host_app_questions']);
+});
+
+test('release-signing: what an installed Xinu Host fetches is what the job lays at the tag', () => {
+  const source = readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8');
+  const { jobs } = parse(source) as Flow;
+  const all = (job: string): string => (jobs[job]?.steps ?? []).map((s) => s.run ?? '').join('\n');
+  const fetch = readFileSync(join(ROOT, 'daemon/src/update/fetch.ts'), 'utf8');
+  const name = (of: string): string => new RegExp(`const ${of} = '([^']+)'`).exec(fetch)?.[1] ?? '';
+  const [image, list] = [name('IMAGE'), name('MANIFEST')];
+  assert.ok(image !== '' && list !== '');
+  assert.match(fetch, /PROOF = `\$\{IMAGE\}\.sigstore\.json`/);
+  assert.match(fetch, /releases\/download\/mac-v\$\{r\.version\}\//);
+  for (const laid of [
+    `image="$out/${image}"`,
+    `> "$out/${list}"`,
+    `"$RUNNER_TEMP/out/${image}.sigstore.json"`,
+  ])
+    assert.ok(all('host_app').includes(laid), laid);
+  assert.match(all('publish'), /gh release create "\$GITHUB_REF_NAME" --draft .*"\$RUNNER_TEMP"\/out\/\*$/ms);
+  // And the app is told to look there.
+  assert.match(all('host_app'), /XINU_REPOSITORY = %s\\n' "\$TEAM" "\$PREFIX" "\$GITHUB_REPOSITORY"/);
 });

@@ -53,7 +53,7 @@ public struct ThreadScreen: View {
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
-          LinkBanner(workspace: workspace)
+          LinkBanner(workspace: workspace, stage: stage)
         }
         .padding(.bottom, Space.s)
       }

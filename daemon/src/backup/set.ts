@@ -44,6 +44,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  // The entries for the search among `chunks` carry the id of their file, so the two stay together.
+  'doc_files',
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
@@ -75,6 +77,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
+  'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
   'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },

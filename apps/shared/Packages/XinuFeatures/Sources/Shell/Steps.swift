@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCompat
 
 /// A calm page: a few words in the middle and its buttons at the bottom.
 struct Steps<Content: View, Buttons: View>: View {
@@ -29,13 +30,13 @@ struct Steps<Content: View, Buttons: View>: View {
 }
 
 /// The buttons at the foot of such a page, the main one on top. With large letters they come after the words instead,
-/// because both would not fit.
+/// because both would not fit. On the Mac they are as wide as the one of the first screen.
 struct StepButtons<Buttons: View>: View {
   @ViewBuilder let buttons: Buttons
 
   var body: some View {
     VStack(spacing: Space.ten) { buttons }
+      .frame(maxWidth: Compat.isPhone ? Size.column : Size.Mac.computer)
       .padding(.horizontal, Space.composer)
-      .frame(maxWidth: Size.column)
   }
 }

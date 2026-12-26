@@ -267,6 +267,7 @@
       case ("you", _): go(to: .you)
       case ("mac", _): go(to: .mac)
       case ("device", _): go(to: .device)
+      case ("update", _): go(to: .update)
       case ("connections", _): go(to: .surface(SurfaceRoute(surface: "connections")))
       case (let surface?, let bot):
         go(.screen(SurfaceRoute(surface: surface, parameters: bot.map { ["bot": $0] } ?? [:])))

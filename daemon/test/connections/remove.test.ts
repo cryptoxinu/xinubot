@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
 import { XinuError } from '../../src/errors.ts';
-import { sam } from '../support/fake-auth/profiles.ts';
+import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
 
 const MINUTE = 60_000;
@@ -33,6 +33,53 @@ test('remove.revoke: a service without a way to end it is named to the owner', a
   assert.equal(x.keychain.secrets.size, 0);
   // Its connectors let go of what they kept for it, as with a service that can be told.
   assert.equal(x.told.filter((y) => y.what === 'forget').length, 2);
+});
+
+for (const [how, second] of [
+  ['the same program', 'own-1'],
+  ['a program of its own', 'own-2'],
+] as const)
+  test(`remove.program: at a service that names nobody, beside a connection with ${how}`, async (t) => {
+    const x = await connectionsStart(t);
+    x.thread();
+    const at = x.auth.mcpOwnApp;
+    const { endsAll } = at.profile;
+    at.profile.endsAll = true;
+    t.after(() => void (at.profile.endsAll = endsAll));
+    const add = async (space: string, program: string): Promise<string> => {
+      at.clients.set(program, null);
+      const { id } = await x.add('mcp_own_app', { space });
+      await x.setUp(id, { client_id: program });
+      assert.equal((await x.signIn(id, at, sam)).status, 'connected');
+      return id;
+    };
+    const [one, two] = [await add('personal', 'own-1'), await add('work', second)];
+    const isShared = second === 'own-1';
+    const stays =
+      'The access is deleted here, but it still exists at Own notes, because ending it could end another connection too; to end it yourself: open its settings.';
+    assert.equal((await x.view(one)).stays, isShared ? stays : undefined);
+    await x.route('DELETE /accounts/{id}', { params: { id: one } });
+    await until('it is gone', () => x.row(one)['id'] === undefined);
+    assert.equal(x.keychain.bundle(one), null);
+    assert.deepEqual([at.count.revocations, at.alive(sam).length], isShared ? [0, 2] : [1, 1]);
+    assert.equal((await x.check(two)).status, 'connected');
+    if (isShared) assert.match(noticed(x), /has forgotten Own notes\. To end it at Own notes too: open its/);
+    else assert.deepEqual(x.cards('notice'), []);
+    // The last one has nobody beside it.
+    assert.equal((await x.view(two)).stays, undefined);
+    await x.route('DELETE /accounts/{id}', { params: { id: two } });
+    await until('it is gone', () => x.row(two)['id'] === undefined);
+    assert.equal(at.alive(sam).length, 0);
+  });
+
+test('remove.program: two people at one service each have an access that ends by itself', async (t) => {
+  const x = await connectionsStart(t);
+  const one = await x.connect('google', x.auth.google, sam);
+  const two = await x.connect('google', x.auth.google, samAtWork, { space: 'work' });
+  assert.deepEqual([(await x.view(one.id)).stays, two.stays], [undefined, undefined]);
+  await x.route('DELETE /accounts/{id}', { params: { id: one.id } });
+  await until('it is gone', () => x.row(one.id)['id'] === undefined);
+  assert.deepEqual([x.auth.google.alive(sam).length, x.auth.google.alive(samAtWork).length], [0, 1]);
 });
 
 test('remove.helper_away: a Keychain that does not answer at first costs one try, and the access still ends', async (t) => {

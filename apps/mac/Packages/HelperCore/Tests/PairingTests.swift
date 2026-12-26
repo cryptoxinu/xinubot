@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HelperTestSupport
 import Synchronization
@@ -34,15 +35,16 @@ struct PairingCase {
   let phone = TestDevice("0")
 
   init(
-    wantsEnclave: Bool = true, place: @escaping @Sendable () throws -> LinkPlace? = { nil }
+    wantsEnclave: Bool = true, place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+    signer: (any HostSigning)? = nil, qr: String = #"{"host":"mac.example.net"}"#
   ) throws {
-    host = try TestHost(wantsEnclave: wantsEnclave, place: place)
+    host = try TestHost(wantsEnclave: wantsEnclave, place: place, signer: signer)
     let (clock, count) = (host.clock, Counter())
     host.daemon.on(.daemonPairingBegin) { _ in
       // Each attempt has a name of its own; the code is the same here, so that only the name tells them apart.
       try jsonValue(
         PairingBegun(
-          pairingId: "attempt-\(count.next())", code: "one-time", qr: "qr",
+          pairingId: "attempt-\(count.next())", code: "one-time", qr: qr,
           expiresAt: clock.millis() + 120_000))
     }
     try host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
@@ -116,6 +118,67 @@ struct PairingCase {
     known.withLock { $0 = false }
     #expect(await lateCode { try await c.host.service.pairing.open(c.host.daemon) } == .toolFailed)
     #expect(c.host.daemon.params(.daemonPairingBegin).count == 1)
+  }
+
+  /// The keys in the code are the ones that the phone trusts. A daemon that was taken over names others, and more.
+  @Test func theDaemonHasNoSayInTheCode() async throws {
+    let place = LinkPlace(
+      id: String(repeating: "0a", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+    let signer = SoftwareHostSigner()
+    let forged =
+      #"{"code":"other","daemonKeyHash":"other","host":"evil.example.net","hostSign":"other","more":1}"#
+    let c = try PairingCase(place: { place }, signer: signer, qr: forged)
+    let begun = try await c.host.service.pairing.open(c.host.daemon)
+    let key = base64url(try signer.publicKey().compressedRepresentation)
+    #expect(key.count == 44)
+    let own: JSONObject = [
+      "v": .integer(1), "link": try jsonValue(place), "code": .string("one-time"),
+      "daemonKeyHash": .string(try daemonKeyHash(of: c.host.ownPub)),
+      "hostSign": .string(key),
+    ]
+    #expect(begun.qr == (try canonicalJson(.object(own))))
+    #expect(await c.host.service.pairing.look() == .code(begun))
+    // Without the link only the daemon knows the name of this Mac.
+    let named = try PairingCase(signer: signer, qr: forged)
+    var withName = own
+    withName["link"] = nil
+    withName["host"] = .string("evil.example.net")
+    withName["daemonKeyHash"] = .string(try daemonKeyHash(of: named.host.ownPub))
+    #expect(
+      try await named.host.service.pairing.open(named.host.daemon).qr
+        == (try canonicalJson(.object(withName))))
+  }
+
+  /// A Mac that has no Enclave still pairs, and says so by its silence. Any other fault shows no code.
+  @Test func withoutAnEnclaveTheCodeNamesNoKey() async throws {
+    struct Broken: HostSigning {
+      let code: ErrorCode
+      func publicKey() throws -> P256.Signing.PublicKey { throw HelperFailure(code, "none") }
+      func sign(_ text: String) throws -> String { throw HelperFailure(code, "none") }
+    }
+    let c = try PairingCase(signer: Broken(code: .vaultUnavailable))
+    #expect(try await !c.host.service.pairing.open(c.host.daemon).qr.contains("hostSign"))
+    let broken = try PairingCase(signer: Broken(code: .toolFailed))
+    #expect(
+      await lateCode { try await broken.host.service.pairing.open(broken.host.daemon) }
+        == .toolFailed)
+    #expect(broken.host.daemon.params(.daemonPairingCancel).count == 1)
+    #expect(await broken.host.service.pairing.look() == .ended("The code could not be made."))
+  }
+
+  @Test(.enabled(if: SecureEnclave.isAvailable)) func theSigningKeyStays() throws {
+    let vault = MemoryVault()
+    let key = try EnclaveHostSigner(vault: vault).publicKey()
+    let again = EnclaveHostSigner(vault: vault)
+    let signed = try again.sign("a text")
+    #expect(try again.publicKey().rawRepresentation == key.rawRepresentation)
+    #expect(verifySignature("a text", signed, base64url(key.x963Representation)))
+    #expect(!verifySignature("another", signed, base64url(key.x963Representation)))
+    #expect(try Secrets(vault: vault).list().isEmpty, "it is no secret that anybody can ask for")
+    #expect(code { try Secrets(vault: vault).get("host.sign") } == .policyBlocked)
+    try vault.write("host.sign", Data("broken".utf8))
+    #expect(code { try EnclaveHostSigner(vault: vault).publicKey() } == .toolFailed)
   }
 
   @Test func aNoOnEitherSideLeavesNothing() async throws {
@@ -719,6 +782,9 @@ private struct OfferCase {
     let c = try OfferCase()
     let mac = c.host.mac
     let active = try jsonValue(PairingConfirmed(state: .active))
+    // The lock is seen before or after the answer. A daemon that lives always answers a cancel; only one that is gone
+    // does not, and then nobody waits for its last word either.
+    try c.host.daemon.on(.daemonPairingCancel, Done(ok: true))
     c.host.daemon.on(.daemonPairingConfirm) { _ in
       mac.lock()
       return active

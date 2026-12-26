@@ -18,8 +18,8 @@ subscription limits, not a metered key, with no surprise bill. The engine is Cla
 Claude Agent SDK (or `claude -p`); every built-in tool, setting source, hook, memory file and plug-in of Claude Code is
 off, Xinu's own 18 tools reach it through one in-process MCP server, and every tool call passes Xinu's policy engine and
 audit - the same rules as the native lane. It sits behind the existing `AgentRuntime` interface, as the run's `runtime`
-lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is to give a bot what the owner's server
-proxy gave their earlier assistants; the parity table below states, row by row, what is proven by a test against the
+lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is that a bot on this lane can do
+what one on the native lane can; the parity table below states, row by row, what is proven by a test against the
 real adapter or engine, what is only partial, and what is not yet reached, plus the rows a conservative Xinu rule or the
 vendor's terms leave out. It is not all done: the lane is wired to the real loop, executor, policy and budget only when
 L05/L06 are merged (Part 2).
@@ -172,6 +172,51 @@ transport and a fake executor in a test drive a turn end to end.
 | `runtimes/claude-plan/<account>/settings/` | the settings files the daemon writes (lockdown); the login lives here, written and read only by Claude Code | content |
 | `runtimes/claude-plan/sessions/<threadId>/` | `work/` (empty working folder, the child's `cwd`), `session.json` (a `RuntimeSession`, no secrets) | content |
 
+## The plan sign-in seam (how a `plan_login` account is created; this lane owns the daemon handler, L40 owns the UI)
+
+**This lane owns the daemon-side creation of a `plan_login` account** (LN-3, fourth look). The earlier text here was
+wrong: it said a sign-in is added through the Mac's home files and `src/bots/rights-change.ts`, but that code only
+writes copies out to read (the file itself is marked "a copy to read") and inserts no account of any provider. No
+shipped code creates an account yet: `POST /accounts` carries a permission but no handler. So the plan sign-in is
+assigned, by name, to **L39**: this lane builds the `POST /accounts` handler for a `plan_login` account (signed by the
+owner, written in its own space, idempotent on re-send, and reversible by the same route for removal). It carries
+`forgetAccount` so a removed account's kept identity (e-mail, organization) and lapse time go with it (fourth look,
+"New damage": that identity stays in `meta` today and should not).
+
+**No second way.** L36a (`lane/L36a-connections`, merging into `build/next` next) is adding the `accounts` table and a
+connection registry for key-based model providers. This lane reuses L36a's table and registry for the `plan_login`
+descriptor rather than minting a parallel path; it is therefore **blocked until L36a lands in `build/next`**, and until
+then the handler is specified here and named in the builder's report (route + body), not shipped. The route is
+`POST /accounts` with body `{ kind: 'provider', config: { provider: { kind: 'plan_login', runtime: 'claude' } },
+label, space }`, signed as every other account change is signed; removal is the same route's delete form, which calls
+`forgetAccount`.
+
+A plan sign-in is the same account shape every other sign-in uses, with two differences and nothing new in the schema:
+
+- **The account row** (`accounts`, `kind = provider`) carries `config.provider.kind = 'plan_login'` and
+  `config.provider.runtime = 'claude'` (an endpoint sign-in has `kind = 'endpoint'`). The account's **id** is what the
+  owner names on the login route and what keys the login folder and the breaker; its **label** is the account's name.
+- **The signed `provider_entry`** carries the billing statement this lane reads: a `billing` object
+  `{ plan: true, overage: false, account }`, where `account` names the login the statement is about (LN-34, fourth
+  look: two logins can stand in one space, so a statement that does not name its own account could make a second login
+  of the same vendor look plan-safe). It is signed by the owner exactly as every other `provider_entry` is signed (same
+  diff, same approval key, same host confirmation), and read only in the account's own space, so the trust model treats
+  it identically.
+
+The existing seams consume this shape, so L40's screen and the daemon handler above only have to produce it:
+
+- **Over the route and in `xinu`.** The login lane's own `POST /runtime/login/{account}` (and `xinu runtime login
+  <account>`) serves an account **only** when it is a `plan_login` (LN-3); any other account, or a name with `..` or a
+  separator, is refused. `GET /runtime/status` / `xinu runtime status` report readiness and the install step. The
+  daemon `POST /accounts` handler this lane owns writes the account + signed `provider_entry` above, then the owner is
+  pointed at `xinu runtime login <account>` to finish the vendor's own `/login` in the login folder.
+- **On the phone.** The drawing of the "add a plan sign-in" screen ships with **L40's Models screens**, not here. Its
+  seam: the screen collects the account name and calls this lane's `POST /accounts` handler, which writes the
+  `plan_login` account and the signed `{ plan: true, overage: false, account }` `provider_entry`; the screen then shows
+  the login step this lane returns (the quoted `claude` program path and `CLAUDE_CONFIG_DIR`) for the owner to run. The
+  phone page itself belongs to the lane that builds the Models screens; its route and body are named for that lane in
+  the builder's report.
+
 ## Behaviour
 
 Numbered, each testable. These follow L32's rules where they apply; this lane is Claude only and uses the SDK, not ACP.
@@ -244,7 +289,7 @@ stays inside the 7,000-token cap (R-072); a desktop cap does not apply (no vendo
 
 ## The parity table (what is proven, and what is not yet)
 
-What the owner's server proxy gave a bot, each row with how L39 is meant to meet it and the honest state after the
+What a bot needs from this lane, each row with how L39 is meant to meet it and the honest state after the
 round-A rewrite (L39-A11). A row is **met at the adapter boundary** only where a test drives the real `ClaudePlanRuntime`
 adapter and engine seams (the real loop, the one executor, the budget, the step store and the session), with the vendor
 transport scripted through `test/support/fake-subscription-transport.ts`. That is stronger than Part 1's option-boundary
@@ -254,29 +299,75 @@ stay with L05/L03/L06 and the round-B trace. The six spike calls C1-C6 (`docs/pl
 CLI observations of Claude Code itself; **they are not executions of this adapter** and do not prove a row. "What the
 owner would notice" says what still does not work for them.
 
-| # | What the proxy gave | State | Evidence, and what the owner would notice |
+| # | What a bot needs | State | Evidence, and what the owner would notice |
 |---|---|---|---|
-| 1 | A local endpoint always up under launchd | **Not yet (no socket by design)** | The runtime is reached in-process through the engine (no socket, rule 14) and `resolve-models` now selects its chain, but no full gateway→bot→reply trace runs yet (round-B item 1). Owner: a `claude-plan` bot does not answer yet. |
+| 1 | A local endpoint always up under launchd | **Met through the whole daemon (vendor scripted); no socket by design** | The runtime is reached in-process (no socket, rule 14); `resolve-models` selects its chain, and the planner now picks the lane from a `plan_login` profile. `test/runtime/claude-plan/whole-daemon.test.ts` drives the real gateway→planner→worker→executor→store with only the vendor program scripted: `audit N1` proves a plan-login bot runs on the `runtime` lane, and `harness: a plain turn …` proves a full owner-message→reply trace. Owner: a `claude-plan` bot answers; a *live* vendor reply is still owner/live-only (Part 7). |
 | 2 | Any Claude model by name, switchable per bot | **Met at the adapter+route boundary** | `lockdown`/`runtime` carry the model string into the options, and the L40 round trip is now reachable: `POST /models/choice` writes a choice (`routes.test`) and `resolve-models.test` proves the chosen chain replaces the bot's on outcome `ok` and falls back otherwise. Owner: can change a bot's model through the Models surface; the live reply is row 1. |
-| 3 | The assistant's own system prompt | **Met at the adapter boundary (native byte-parity pending)** | `lockdown` checks the custom prompt replaces the built-in and that an empty one is refused; `prefix.test` (`prefix.twenty_turns`) proves a 20-turn append-only prefix that holds through tools, steering, a restart, an edit and time. Byte-identity to the native lane's prefix is the round-B parity item. |
-| 4 | Its own tools, calls and results, built-ins off, every call through policy | **Met at the executor seam (live registry is L05)** | `tool-server`/`gate`/`runtime` prove every call is routed to the one executor (op last), results are redacted at the provider boundary, a private result is withheld from a training provider (R-114), a policy block returns as an error, and any non-Xinu name trips the gate and breaks the session. The real 18-tool registry, pins and shared approval arrive with L05. Owner: calls go through Xinu's executor seam; the live policy registry is L05. |
-| 5 | Streaming | **Met at the adapter boundary (no live gateway)** | `runtime`/adapter tests map the documented partial-message shapes to ordered `text` → `usage` → `done`, and a mid-run restart replays correctly (`session`, `pictures`, `compaction` crash cases). No real gateway delivery yet. Owner: streaming is proven against the scripted transport, not the live socket. |
-| 6 | Images | **Met at the adapter boundary** | `pictures.test` proves pixels go out once, a note stands in their place from the second request on (the same after a restart and in a new session), any model continues after the first request, a new picture routes to a model that can see it, a tool's picture is shown once, and a crash before the answer re-shows it exactly once. Owner: photo answers work in chat; the live CLI blob probe (C4) is separate. |
-| 7 | Long conversations with prompt caching | **Met at the adapter boundary** | `prefix.test` proves cache marks are placed over the same bytes (at most two), a 20-block lookback finds them after a step or a broken-off request, and recalled texts expire once after a pause longer than any cache; `history.test`/`compaction.test` prove an append-only history bounded independent of length. Owner: long conversations keep a stable, cache-marked prefix. |
-| 8 | Background and scheduled jobs as well as live chat | **Met (Xinu rule, enforced)** | Live chat is the intended use; `admission.test` refuses an unattended turn, a child turn and a space that forbids the provider, and checks attendance before billing (the first failing rule wins). This is a conservative rule of Xinu, not a claim about the vendor's terms (R-147, L39-A1). Owner: scheduled work stays on the native lane, enforced. |
-| 9 | Usage drawn from the plan, extra usage off, no surprise bill | **Met at the admission+spend boundary (dollar ledger is L03)** | `admission.test` refuses a login that is not certainly plan-only and refuses the turn when paid overage is on (A7); `spend.test` books one `plan_turn` at owner-zero cost, reports the per-turn estimate as the delta of the cumulative total (not the raw total), and survives a resume that resets the baseline without a negative or inflated turn. Real price/ledger settlement is L03. Owner: unattended overage is refused and each turn is owner-zero; the dollar ledger is L03. |
+| 3 | The assistant's own system prompt | **Met through the daemon (native byte-parity NOT proven)** | `lockdown.test` checks the custom prompt replaces the built-in and that an empty one is refused; `runtime.test` §5.3 proves the prompt is passed through the provider-outbound filter, and `whole-daemon.test` `audit N6` proves a key-shaped secret in a tool's own text is removed there by the real redactor. **Byte-identity to the native lane's prefix is NOT proven** (the blocks are joined and trimmed, and the tool schemas differ by design). No claude-plan test cites `prefix.test`; that file tests the native lane. |
+| 4 | Its own tools, calls and results, built-ins off, every call through policy | **Met at the executor seam (live registry is L05)** | `tool-server`/`gate`/`runtime` prove every call is routed to the one executor (op last, and an `op` argument cannot shadow it, §5.2), results are redacted at the provider boundary, a private result is withheld from a training provider (R-114), a policy block returns as an error, a lost lease ends the turn and closes the child (N16), and any non-Xinu name trips the gate and breaks the session; `lockdown.test` §5.1 proves the built-in allow-list is empty. The real 18-tool registry, pins and shared approval arrive with L05. |
+| 5 | Streaming | **Met through the daemon (no live vendor)** | `runtime.test` maps the documented partial-message shapes to ordered `text` → `usage` → `done`, and `whole-daemon.test` `harness: a plain turn …` carries a streamed answer to a stored bot message end to end. No real vendor delivery yet. |
+| 6 | Images | **Met through the daemon** | `whole-daemon.test` `audit N12` attaches a real PNG blob and proves an `image` block reaches the child; `runtime.test`/`module.test` prove the blob reader is wired by default and that a missing picture is announced to the owner, never dropped in silence (N12). No claude-plan test cites `pictures.test`; that file tests the native lane. |
+| 7 | Long conversations with prompt caching | **Met: compaction + trimming; caching NOT proven (live only)** | Before the lane starts, the worker runs L05's `Compactor` when the stored history is over `contextLimits(…).betweenTurns` (40,000 tokens), so the handover carries the summarized notes (goals, limits, decisions and the owner's own words), not a bare char-cut (N25); `whole-daemon.test` `N25:` proves an over-long history opens a `compaction` session before the plan child starts. The character cut in `handover.test` stays as the last guard, and after a long quiet only the last exchanges are carried. **Prompt caching is not proven here**: cache hits are a live-vendor behaviour (Part 7). The compactor is L05's; no claude-plan test re-proves `compaction.test`, which tests the native lane. |
+| 8 | Background and scheduled jobs as well as live chat | **Not met, by design (the proxy did this; this lane refuses it)** | The old proxy ran background and scheduled jobs on the plan; this lane does **not**, and must not, under the terms read above (owner-initiated, attended only). `admission.test` refuses an unattended turn, a child turn and a space that forbids the provider, and checks attendance before billing (the first failing rule wins). So for the owner this proxy capability is deliberately absent: only messages they write themselves run on the plan; scheduled and background work stays on the native lane (R-147, L39-A1). Earlier drafts marked this "Met"; that was the refusal, not the capability, and is corrected here (fourth look). |
+| 9 | Usage drawn from the plan, extra usage off, no surprise bill | **Met at the admission+spend boundary (dollar ledger is L03)** | Billing is now read, not assumed: `signedBilling` reads the signed `provider_entry` for the profile, and `admission.test` refuses a login that is not certainly plan-only and refuses the turn when paid overage is on (A7, LN-4). A frame that reports paid overage, bought-credits required, or a changed account lapses the signed plan-only statement so the next turn falls to the owner's next model. `spend.test` books one `plan_turn` at owner-zero cost, reports the per-turn estimate as the delta of the cumulative total (not the raw total), and survives a resume that resets the baseline without a negative or inflated turn. Real price/ledger settlement is L03. Owner: unattended overage is refused and each turn is owner-zero; the dollar ledger is L03. |
 | 10 | A readiness check | **Partial (transport + env proven; account mode owner-present)** | `module.test` proves the lane refuses and is not ready with no transport, is ready with an injected one, and strips a key that would bill from the child env (R-147). A signed-out installation can still look ready; real account-mode readiness is confirmed on the pinned build (owner-present). Owner: presence is checked; account mode is not yet trustworthy. |
-| 11 | A clear signal at a plan limit, with fallback to the next model | **Partial (classified + switch logic)** | `runtime.test` ends a rejected plan limit with `provider_quota` and a failed request with a provider error; L40's `switching.test` picks the next model with an oscillation guard, tie band and floor. The resets, cards and cross-session continuity are the L40 surfaces plus L05. Owner: a limit is classified and the next model is chosen; the reset display and continuity are L05. |
+| 11 | A clear signal at a plan limit, with fallback to the next model | **Met (classified, breaker set, sign-in card built)** | `runtime.test` ends a rejected plan limit with `provider_quota` (with the reset time) and a failed request with a provider error; `whole-daemon.test` `audit N9` proves the limit is reported to the L04 breaker keyed by this sign-in, so the next message is held back; L40's `switching.test` picks the next model. A bad or missing login now builds a sign-in card: a 401/403 or an auth error on an assistant frame trips the L04 sign-in breaker and opens one `sign_in` card, cleared on the next good answer (`runtime.test` N17/LN-7, `whole-daemon.test` LN-7); the reset display and cross-session continuity are the L40 surfaces plus L05. |
 | 12 | A view of remaining quota | **Met differently (estimates only)** | `usage-view.test` builds the estimate view and `GET /models/usage` now serves it. There is still no displayed reset, no limit utilization and no trustworthy absolute remaining (Anthropic reports none for a subscription); shown as "unknown" when unavailable. Owner: sees estimates, not a remaining balance. |
 | L1 | The login token is never read, copied, stored or refreshed | **Held by construction; tested** | No login-file or Keychain reader exists in the lane. `lockdown.test` proves the child env is built from a named allowlist only (no key ever reaches the child), that a dirty base env carrying a billing key is refused, and that the login folder is this profile's with identity honest and never rewritten (L39-A8). |
 | L2 | No direct API call; no header or client-identity rewrite; program unmodified | **Held by construction; tested at the adapter** | The dynamic SDK runs Claude Code unmodified, with a declared app name and no header rewrite; `lockdown.test` proves the app name, the honest identity and the locked-down options (built-ins, auto-memory and claude.ai connectors off). |
 | L3 | No rotation between accounts to bypass a limit | **Held by policy; matrix tested** | `matrix.test` proves a reached limit returns `not_allowed` for a same-vendor or shared-allowance hop (R-148). No attempt-path enforcement yet; that arrives with the switch logic and L05. |
 
 Continuity (rows 3, 5, 7) is **met differently** on purpose: after a model switch or a restart the model reads the prior
-talk as a handover record, not as its own native turns (ruling 1). `runtime.test` and `session.test` prove a fresh
-thread gets no handover, a thread with history is handed it over once as a record, a purged thread is never resumed (no
-resume handle in the SDK options), and a new runtime instance opens a fresh session and re-hands over. This is the
-intended behaviour, not a parity gap, and it is why row 3's native byte-parity is scoped to a single uninterrupted run.
+talk as a handover record, not as its own native turns (ruling 1). `runtime.test` proves a fresh thread gets no
+handover, a thread with history is handed it over once as a record, a purged thread is never resumed (no resume handle
+in the SDK options), a model change opens a fresh session (§5.10), and a new runtime instance re-hands over;
+`whole-daemon.test` `audit N3` proves a second session is told of an earlier tool call, and `handover.test` proves the
+record's frames are escaped so no part can close its own frame (§5.9). This is the intended behaviour, not a parity gap,
+and it is why row 3's native byte-parity is scoped to a single uninterrupted run (and remains unproven).
+
+**Not built yet** (described above as intended behaviour, flagged by round-B so the table does not overclaim): the
+two-live-session cap and longest-idle eviction (row 12), and the `no_token_touch` integration canary (Part 2's table),
+these are design intent, not shipped or tested here. **Per-lane compaction (N25) is now built and tested**: before the
+lane starts the worker runs L05's compactor when the history is over the between-turns threshold, so the handover
+carries notes, not a bare char-cut (`whole-daemon.test` `N25:`). **A sign-in card on a bad or missing login (N17) is now built and tested**:
+a 401/403 from the plan request trips the L04 sign-in breaker (`runtime.test` N17), so the owner gets a sign-in card
+rather than a bare error. The approval wait is enforced by the shared executor (`whole-daemon.test`
+`audit N2` proves an approved action runs once after the yes). The runtime has an in-turn **stall** deadline: a child
+that sends no frame for 90 s fails the turn with a plain message, and an owner stop closes the child 5 s later if it
+lingers (`runtime.test` N8), which is distinct from the 10-minute between-turn session eviction of row 12, which is not
+built.
+
+**Round-E (fourth-look) repairs are built and tested** (CHANGES entries 768, 769), each with a test that failed first.
+A reached plan limit now ends the turn the same way under every form, not one: a status 429 on the result and the error
+`rate_limit` on an assistant frame are read as a limit, a "rejected" frame followed by silence waits only 5 seconds for
+the result before ending as a limit, a start that never becomes ready holds the sign-in for a minute and hands on, and a
+limit frame that arrives before the first `init` frame is kept, not dropped by `readInit`. Each holds the L04 breaker
+with the reset where given and hands the turn to the next model (`runtime.test`/`session.test` LN-33); the two tests
+that expected `unsupported` for a hung start now expect the held limit. When only a held plan is set up and no other
+model can answer, the planner routes the run to the runtime lane so its held path names the limit and its reset on
+**every** message, not only the first (LN-33). On a fallback the native lane now places each plan tool result directly
+behind the entry that holds its own call (not behind a later "Sent it." turn), a later real result replaces a "still
+waiting" placeholder so a call keeps exactly one result, and a plan call id is built from the step so two sends in one
+run never share an id (`split-results.test` LN-29). A signed billing statement is read only in the account's own space
+and must name the account, so one login's statement cannot make a second login of the same vendor look plan-safe, and a
+removed account's kept identity and lapse time are erased by `forgetAccount` (`billing.test` LN-34). A login that
+answers as a **different** account no longer fails the turn: it lapses the billing, closes the child and hands the turn
+to the owner's next model, leaving the owner's message unconsumed for that model (`runtime.test` LN-4).
+
+**Round-D (third-look) repairs are built and tested** (CHANGES entry 466), each with a test that failed first. The
+hand-over no longer reads finished work as "not started" when a turn moves to the next model: the native lane keeps a
+plan-produced tool result, a failed plan turn keeps its tool parts, and the worker reloads the history and starts the
+fallback lane with `begins: true`, so an approved send with a limit behind it stands once (`handover.test` LN-29, with
+the mirror other→plan as a `buildHandover` unit test). A continued run checks the breaker hold **before** a child is
+opened, so a held plan is not asked again but handed to the owner's next model, opening no child (`runtime.test` LN-31).
+A login swapped **between runs** (each a fresh runtime) lapses the plan billing, because the last identity is kept in
+`meta` and read back (`runtime.test`/`billing.test` LN-4); the paid-use lapse itself is sticky across a restart until a
+plan-only statement is signed anew (`billing.test` `lapse_sticky`, LN-23). A sign-in is lost for the account, not one
+talk, so a second talk raises no second card and either talk clears the one card (`whole-daemon.test` LN-7). The cheap
+per-start install check self-heals a benign stat drift by confirming with the full content digest and rewriting the
+record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). The two fallback guards, a
+limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
+LN-32).
 
 ## Security requirements
 
@@ -308,7 +399,7 @@ intended behaviour, not a parity gap, and it is why row 3's native byte-parity i
 | Idle stop; cold-start limit | 10 minutes; 30 seconds then `provider_error` |
 | Approval wait before `needs_approval` | 45 seconds (as L32 rule 11) |
 | `trains` for `claude-plan` | `unknown` until the owner signs it `no` |
-| Which `claude` program | the SDK's bundled Claude Code, or `pathToClaudeCodeExecutable` to the installed `claude`; pinned and version-checked each start |
+| Which `claude` program | the pinned install's own native program: the file `claude` in this Mac's platform package (`@anthropic-ai/claude-agent-sdk-<platform>`), named to the owner by the login route, **not** the library `sdk.mjs`, which the lane imports to drive the SDK (LN-3). Pinned and version-checked each start |
 | Prefix delivery | our own `systemPrompt` string; `excludeDynamicSections` not used (we build the whole prefix) |
 
 ## SDK API verified (part 2)

@@ -120,6 +120,18 @@ import XinuSync
     #expect(desk.panel?.surface == "beside" && desk.spot == .page(.you))
   }
 
+  /// The page about updates is one page, whether "You" leads there or a banner over the talk.
+  @Test func updatesArePartOfTheSettings() async throws {
+    let desk = try await desk()
+    let talk = desk.spot
+    #expect(desk.take(SurfaceRoute(surface: UpdateSurface.id)))
+    #expect(desk.spot == .page(.update) && desk.isInSettings && desk.canGoBack)
+    desk.back()
+    #expect(desk.spot == talk)
+    desk.go(to: .update)
+    #expect(desk.spot == .page(.update))
+  }
+
   /// The sidebar leads to the rooms and away from them, and does so only where the server has a part for the house.
   @Test func theRoomsStandBesideTheTalks() async throws {
     let desk = try await desk()
