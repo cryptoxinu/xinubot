@@ -16,6 +16,15 @@ const ENDS = `
     OR EXISTS (SELECT 1 FROM doc_files d WHERE d.id IN ${REFS} AND d.space = l.space
       AND d.place = 'folder:' || l.folder_id || '/' || l.rel_path)`;
 
+/** Whether a card tells of a link, open or settled: each names the file, so it goes with the link and with the tracker. */
+export const TELLS_OF_LINK = `(kind = 'notice'
+  AND body ->> 'code' IN ('sheet_follows', 'sheet_step', 'sheet_held', 'sheet_stands')
+  AND (EXISTS (SELECT 1 FROM json_each(labels, '$.privateSources') s
+      WHERE 'shl:' || substr(s.value, 9) IN ${REFS} OR 'col:' || substr(s.value, 9) IN ${REFS})
+    OR EXISTS (SELECT 1 FROM sheet_links l WHERE ${LINK} IN ${REFS} AND labels ->> '$.spaces[0]' = l.space
+      AND l.rel_path <> '' AND instr(body ->> 'text',
+        replace(l.rel_path, rtrim(l.rel_path, replace(l.rel_path, '/', '')), '')) > 0)))`;
+
 /** It stays until the owner was told that it ended. Of one that nobody followed there is nothing to say. */
 const ENDED = `last = NULL, seen = NULL, state = 'ended',
   why = CASE state WHEN 'known' THEN NULL WHEN 'ended' THEN why ELSE 'gone' END`;

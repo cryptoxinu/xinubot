@@ -27,6 +27,22 @@ interface Cron {
   either: boolean;
   kind: Hours;
 }
+/** What five fields cannot say. All of it counts at once, beside them. */
+export interface CronMore {
+  /** Of the days of a month that the fields name, only these: 1 is the first, -1 the last. */
+  nth?: number[];
+  /** Only every n-th day, week, month or year. The one that holds the date `from`, `2027-01-19`, is the first. */
+  step?: Step;
+  /** Days on which it does not come: `2027-01-22`, or the first and the last of several, `2027-01-18/2027-01-24`. */
+  except?: string[];
+}
+export interface Step {
+  n: number;
+  of: StepOf;
+  from: string;
+}
+export const STEPS = ['day', 'week', 'month', 'year'] as const;
+export type StepOf = (typeof STEPS)[number];
 export interface Due {
   at: number;
   /** What a clock on the wall was asked for, as `2027-03-14T02:30`; the clocks may have skipped it. */
@@ -104,6 +120,41 @@ function isOn(c: Cron, date: Temporal.PlainDate): boolean {
   return c.either ? day || weekday : day && weekday;
 }
 
+/** The whole days, weeks, months or years between two dates, by the calendar: a week begins on its Monday. */
+function apart(of: StepOf, a: Temporal.PlainDate, b: Temporal.PlainDate): number {
+  if (of === 'year') return b.year - a.year;
+  if (of === 'month') return (b.year - a.year) * 12 + b.month - a.month;
+  const [from, to] = of === 'day' ? [a, b] : [a, b].map((d) => d.subtract({ days: d.dayOfWeek - 1 }));
+  return from === undefined || to === undefined ? 0 : from.until(to).days;
+}
+function isInStep(date: Temporal.PlainDate, { n, of, from }: Step): boolean {
+  const start = Temporal.PlainDate.from(from);
+  if (Temporal.PlainDate.compare(date, start) < 0) return false;
+  return apart(of, start, date) % (of === 'week' ? 7 * n : n) === 0;
+}
+function isNth(c: Cron, date: Temporal.PlainDate, nth: readonly number[]): boolean {
+  const days = Array.from({ length: date.daysInMonth }, (_, i) => i + 1).filter((day) =>
+    isOn(c, date.with({ day })),
+  );
+  const i = days.indexOf(date.day);
+  return nth.includes(i + 1) || nth.includes(i - days.length);
+}
+/** Whether a day, `2027-01-22`, lies in one that is left out. */
+export function isLeftOut(day: string, except: readonly string[]): boolean {
+  return except.some((x) => {
+    const [from = '', to = from] = x.split('/');
+    return from <= day && day <= to;
+  });
+}
+function comesOn(c: Cron, date: Temporal.PlainDate, { nth, step, except }: CronMore): boolean {
+  return (
+    isOn(c, date) &&
+    (step === undefined || isInStep(date, step)) &&
+    (nth === undefined || isNth(c, date, nth)) &&
+    (except === undefined || !isLeftOut(date.toString(), except))
+  );
+}
+
 const two = (n: number): string => String(n).padStart(2, '0');
 const wallOf = (date: Temporal.PlainDate, hour: number, minute: number): string =>
   `${date.toString()}T${two(hour)}:${two(minute)}`;
@@ -148,14 +199,14 @@ function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due
 }
 
 /** Every firing after `after`, in one go. It ends for a schedule that never comes, such as the 31st of February. */
-export function* cronAfter(expr: string, zone: string, after: number): Generator<Due> {
+export function* cronAfter(expr: string, zone: string, after: number, more: CronMore = {}): Generator<Due> {
   const c = parseCron(expr);
   let last = after;
   let date = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(zone).toPlainDate();
   // A zone that leaves out a whole day moves that day's times to the next.
   date = date.subtract({ days: 1 });
   for (let without = 0; without < LONGEST_SEARCH; without++, date = date.add({ days: 1 })) {
-    if (!isOn(c, date)) continue;
+    if (!comesOn(c, date, more)) continue;
     for (const due of onDate(c, date, zone)) {
       if (due.at <= last) continue;
       last = due.at;
@@ -164,8 +215,8 @@ export function* cronAfter(expr: string, zone: string, after: number): Generator
     }
   }
 }
-export function nextCron(expr: string, zone: string, after: number): Due | null {
-  const [first] = cronAfter(expr, zone, after);
+export function nextCron(expr: string, zone: string, after: number, more: CronMore = {}): Due | null {
+  const [first] = cronAfter(expr, zone, after, more);
   return first ?? null;
 }
 
@@ -175,7 +226,7 @@ export const wallAt = (wall: string, zone: string): number =>
   Temporal.PlainDateTime.from(wall).toZonedDateTime(zone).epochMilliseconds;
 
 /** The shortest time between two firings, on clocks that never change. Infinity for one that fires once at most. */
-export function closest(expr: string): number {
+export function closest(expr: string, more: CronMore = {}): number {
   const c = parseCron(expr);
   const times = c.hours.flatMap((h) => c.minutes.map((m) => h * HOUR + m * MINUTE));
   const [first = 0, last = 0] = [times[0], times.at(-1)];
@@ -183,7 +234,7 @@ export function closest(expr: string): number {
   for (const [i, t] of times.entries()) if (i > 0) least = Math.min(least, t - (times[i - 1] ?? 0));
   let before: number | null = null;
   // Four years hold each way in which the days of the month and of the week can meet a leap day.
-  daysOf(c, (day) => {
+  daysOf(c, more, (day) => {
     if (before !== null) least = Math.min(least, (day - before) * DAY + first - last);
     before = day;
   });
@@ -191,14 +242,16 @@ export function closest(expr: string): number {
 }
 
 /** How often it fires in a month, taken over years and rounded up. */
-export function perMonth(expr: string): number {
+export function perMonth(expr: string, more: CronMore = {}): number {
   const c = parseCron(expr);
   let days = 0;
-  daysOf(c, () => days++);
+  daysOf(c, more, () => days++);
   return Math.ceil((days * c.hours.length * c.minutes.length) / 48);
 }
 const FOUR_YEARS = 1461;
-function daysOf(c: Cron, on: (day: number) => void): void {
-  const start = Temporal.PlainDate.from('2027-01-01');
-  for (let n = 0; n < FOUR_YEARS; n++) if (isOn(c, start.add({ days: n }))) on(n);
+/** Days that are left out count: they are soon over, and nothing here may say too little. */
+function daysOf(c: Cron, { nth, step }: CronMore, on: (day: number) => void): void {
+  const start = Temporal.PlainDate.from(step?.from ?? '2027-01-01');
+  const more = { ...(nth === undefined ? {} : { nth }), ...(step === undefined ? {} : { step }) };
+  for (let n = 0; n < FOUR_YEARS; n++) if (comesOn(c, start.add({ days: n }), more)) on(n);
 }

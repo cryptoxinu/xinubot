@@ -67,6 +67,7 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
   func withdraw(_ ids: [String]) async { await notices.withdraw(ids) }
   func delivered() async -> [String] { await notices.delivered() }
   func pending() async -> [String] { await notices.pending() }
+  func own() async -> [OwnNotice] { await notices.own() }
   func setBadge(_ count: Int) async { await notices.setBadge(count) }
   func set(categories: [NoticeCategory]) async { await notices.set(categories: categories) }
   func replies() -> AsyncStream<NoticeReply> { notices.replies() }

@@ -64,6 +64,7 @@ test('reminders.checked_form: a form with a wrong hour, weekday, month or number
   const german = { hour: 9, bare: true, day: '2027-01-22', words: 'am Freitag um 9' };
   assert.deepEqual(check(german, 'Erinnere mich am Freitag um 9 an den Zahnarzt'), {
     ...{ at: '2027-01-22T09:00', bare: { hour: 9, minute: 0, took: 'am', why: 'table' } },
+    readAs: 'hour:9:am',
   });
   const half = check({ hour: 6, minute: 30, bare: true, words: 'um halb sieben' });
   assert.equal('at' in half && half.at, '2027-01-18T18:30');

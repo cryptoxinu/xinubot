@@ -4,7 +4,7 @@ import type { PushBody } from '@xinu/proto';
 export type PushLevel = 'passive' | 'active' | 'time_sensitive';
 
 /** What a notice says, and what a tap on it opens. It goes out sealed for one device. */
-export type PushMessage = Omit<PushBody, 'badge' | 'ids'>;
+export type PushMessage = Omit<PushBody, 'badge' | 'ids' | 'held'>;
 
 export interface PushOptions {
   level: PushLevel;
