@@ -48,7 +48,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | A tool call lasts 60 seconds unless its operation says otherwise, and a tool writes the progress line itself | `daemon/src/tools/registry.ts` (`TOOL_MS`), `types.ts` (`Operation.timeoutMs`, `ToolContext.progress`) | Rule 33: `start` and `status` hold their answer in code, so no model request is spent on asking whether a job has ended |
 | What cannot be done says so by itself, with the lane that brings it or the one thing the owner has to do | `daemon/src/tools/types.ts` (`ToolResult.notYet`, `Unsupported`) | Rule 34: a kind of L50b, a row that is off and a row that needs the host unlocked are rows of `notYet`. Rule 1 chooses the row; it writes no text |
 | The `file` card and the way a blob becomes an attachment of the answer | `proto/schema/cards.json` (`FileCard`), `daemon/src/tools/files/attachments.ts` | The result of a job is shown with what is built. `redact_review` and `file_handoff` are the two cards L50b adds |
-| The ports `workspace`, `folders` and `pathGuard`, and a write judged by its place | `daemon/src/tools/core-tools.ts` | `saveTo` goes through them; this lane resolves no path |
+| The ports `workspace`, `folders` and `pathGuard`, and a write judged by its place | `daemon/src/tools/core-tools.ts` | `save` goes through them; this lane resolves no path |
 
 ## What only the owner can give
 
@@ -83,29 +83,31 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 
 | Operation | Parameters | Result | Effect |
 |---|---|---|---|
-| `start` | `JobArgs` | `JobResult` when the job ended within 50 seconds, else `{ jobId, state }` (rule 33) | internal_write while the result stays a blob; by zone with `saveTo` |
+| `start` | `JobArgs` | `JobResult` when the job ended within 50 seconds, else `{ jobId, state }` (rule 33) | internal_write: the result is a blob |
 | `status` | `{ jobId }` | `JobResult`, held as rule 33 says | read |
-| `cancel` | `{ jobId }`, a job of this run | `JobResult` | internal_write |
+| `cancel` | `{ jobId }`, a job of this conversation | `JobResult` | internal_write |
+| `save` | `{ jobId, to, output? }` | What a write of a document answers (L45b) | by zone, judged when it happens |
 
 ```ts
 type JobKind = 'pdf.pages' | 'pdf.ocr' | 'pdf.to_images' | 'pdf.compare'          // L50a
   | 'pdf.redact' | 'pdf.to_word' | 'pdf.to_workbook';                              // L50b. A new kind is a change request
-type FileRef = { blob: string } | { folderId: string; relPath: string };           // never an absolute path (R-066)
+type FileRef = { path: string };      // as in `doc`: a place in an open folder or the workspace, or the digest of an attachment
 type JobOptions =                                                                  // closed: an unknown field is refused
-  | { kind: 'pdf.pages'; take: { input: number; pages: string; rotate?: 0 | 90 | 180 | 270 }[] }   // in this order
+  | { kind: 'pdf.pages'; take: { input: number; pages: string; rotate?: 0 | 90 | 180 | 270 }[];     // in this order
+      signed?: 'take_out' | 'blank' }                                              // the word of the owner (R-548)
   | { kind: 'pdf.ocr'; languages?: string[] }
   | { kind: 'pdf.to_images'; pages: string; maxEdge: number }
   | { kind: 'pdf.compare' }                                                        // two inputs; the result is a report
   | { kind: 'pdf.redact'; targets: ({ text: string } | { page: number; rect: [number, number, number, number] })[];
       searchable: boolean; reviewed?: string }                                     // reviewed: digest of the places the owner confirmed
   | { kind: 'pdf.to_word' } | { kind: 'pdf.to_workbook' };
-interface JobArgs { inputs: FileRef[]; options: JobOptions; saveTo?: { folderId: string; relPath: string } }
+interface JobArgs { inputs: FileRef[]; options: JobOptions; app?: 'acrobat' | 'office' }
 interface JobResult { jobId: string /* fjb_ */;
   state: 'queued' | 'running' | 'review' | 'stopping' | 'done' | 'declined' | 'failed' | 'cancelled' | 'unknown';
   route: 'library' | 'owner'; draft: boolean;
   outputs?: { blob: string; name: string; pages?: number; sha256: string }[];     // only when every check passed
   checks: { name: string; ok: boolean | null; detail?: string }[];                // null: could not run
-  report?: JsonObject; code?: ErrorCode }
+  report?: JsonObject; notes?: string[]; code?: ErrorCode; why?: string }
 interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: boolean; why?: string;
   versions: string[]; states: ('unlocked' | 'locked')[]; maxSeconds: number; maxPages: number; check: string }
 ```
@@ -114,16 +116,17 @@ interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: 
 
 | Operation | Does |
 |---|---|
-| `docs.start` (`jobId`, `op`, `options`) | Starts `render`, `read`, `ocr`, `rebuild` or `print` on files of the job's folder and answers at once |
-| `docs.status` (`jobId`) | `running` with pages done, `done`, `failed` or `gone`; kept for 24 hours |
+| `docs.start` (`jobId`, `step`, `op`, `files`, and what the step needs) | Starts `render`, `read`, `ocr` or `print` on files of the job's folder and answers at once. The new folder `step` in there gets what it makes. `rebuild` comes with L50b |
+| `docs.status` (`jobId`) | Of the newest step: `running` with pages done, `done`, `failed` with a code, or `gone`; kept for 24 hours |
 | `docs.cancel` (`jobId`) | Ends the worker; answers when it has ended |
 
-`render` draws pages as pictures; `read` gives the text of each page, fields, comments and information; `ocr` writes a
-text layer; `rebuild` makes a new PDF from pictures alone; `print` makes a PDF from an HTML file with every load
-refused (used by L51).
+`render` draws pages as pictures; `read` gives the text of each page, fields and comments; `ocr` gives the lines in a
+picture with their corners, and the daemon writes them behind the page; `print` makes a PDF from an HTML file with every
+load refused (used by L51). Each step is one process of `xinu-docs` in a sandbox (`CHANGES.md` 991).
 
-**Table `file_jobs`.** `id` (`fjb_`), `run_id`, `bot`, `space`, `kind`, `route`, `state`, `draft`, `action_id`,
-`created_at`, `ended_at` are `metadata`; `args`, `checks` and `outputs` are `content`.
+**Table `file_jobs`.** `args`, `checks`, `outputs` and `fault` are `content`; the rest is `metadata`: `id` (`fjb_`),
+conversation, run, bot, space, kind, route, state, `draft`, whether the giving out has begun, the times, the labels. A row
+goes with the messages of its run. The event `filejob.changed` holds the id and the state.
 
 **On disk:** `work/file-jobs/<jobId>/` in the data folder, mode 0700, removed when the job ends; `content`.
 
@@ -149,11 +152,11 @@ left as `unknown` and removes their folders.
 6. Every check has a name and one of three answers: passed, failed, could not run. A row lists its checks; a check
    that is not listed cannot be skipped by options.
 7. `done` needs every check passed. Anything else is `declined`, with the checks, and no output: no blob, no file
-   card, no attachment, no `saveTo`.
-8. **Giving out.** The digest of the checked bytes is taken; those bytes become a blob with the labels of the
-   inputs. With `saveTo`, the action is judged again at that moment (R-103) and the same bytes are written under a
-   name that does not exist yet. A crash between check and write leaves the blob and no half file.
-9. The action's content names the kind, the options, the inputs in order with their digests, and `saveTo`.
+   card, no attachment, nothing to `save`.
+8. **Giving out.** The digest of the bytes is taken before the check; those very bytes become a blob with the labels of
+   the inputs. `save` is judged when it happens (R-103) and writes the same bytes under a name that does not exist yet,
+   through the journal of the documents. A crash in between leaves the blob and no half file.
+9. The card of a `save` names the kind, the inputs in order, the checks that passed and the place.
 10. **An input with `untrusted`** is read only by the library rows. `route: 'owner'` for it makes a card that names
     the file; nothing opens it.
 11. **Stop** (`cancel`, the run's Stop, the system's pause): within 2 seconds no further helper call is made and
@@ -177,12 +180,14 @@ left as `unknown` and removes their folders.
 ### L50a: the first kinds
 15. **`pdf.pages`** takes pages of one or more files in the order given, through L45's page code. Checks: the page
     count; for each page, its picture equals the picture of its source page, and its text equals that page's text;
-    no page of an input that was not asked for is in the result.
-16. **`pdf.ocr`** adds a text layer where a page has none. Checks: each page picture equals the source's; every page
-    has text; the text of a page that had text before is unchanged. Recognised text is marked as such in `doc.read`.
-17. **`pdf.to_images`** gives one picture for each page asked. Check: count and size.
+    no page of an input that was not asked for is in the result. Where a signature of a person went (R-548), the checker
+    names the place, and that place alone may look otherwise.
+16. **`pdf.ocr`** adds a text layer where a page has none, behind the bytes of the file, which all stay. Checks: each
+    page picture equals the source's; each page has the words that were found on it, and one on which none were found is
+    named; the text of a page that had text before is unchanged; nothing but words was added. Recognised text is marked as such in `doc.read`.
+17. **`pdf.to_images`** gives one picture for each page asked, at most 20. Check: count and size.
 18. **`pdf.compare`** gives a report: pages added, removed and changed, with the changed text and both pictures. It
-    makes no file. Its fixture check: a file compared with itself reports nothing, and each planted change is found.
+    makes no file. It tells of the first 40 changed pages and shows four of them. Its fixture check: a file compared with itself reports nothing, and each planted change is found.
 19. A PDF that a person has signed is changed only when the owner orders it for exactly that file, and then in a copy
     from which the signature and its day are taken out; what the answer says and what is refused without the order is
     L45 rule 26 (R-548, `CHANGES.md` 696). The signature of a publisher on a blank form is no reason to refuse.
@@ -226,9 +231,9 @@ left as `unknown` and removes their folders.
 ## Files
 
 ```
-daemon/src/file-jobs/{index,tool,routes,job,publish,stop,handoff}.ts   daemon/src/file-jobs/kinds/*.ts
-daemon/src/file-jobs/checks/{pages,ocr,redact,draft}.ts                daemon/test/file-jobs/
-apps/mac/Packages/Docs/Sources/{Worker,Render,Read,Ocr,Rebuild,Print}.swift   apps/mac/Packages/Docs/Tests/
+daemon/src/file-jobs/{module,tool,options,routes,job,docs,picture,folder,rows,purge,handoff}.ts
+daemon/src/file-jobs/kinds/*.ts   daemon/src/file-jobs/checks/*.ts   daemon/test/file-jobs/
+apps/mac/Packages/Docs/Sources/{Ask,Desk,Work}/   apps/mac/Packages/Docs/{Tool,Tests}/
 evals/fixtures/file-jobs/    evals/live/file-jobs/
 ```
 
@@ -243,7 +248,7 @@ evals/fixtures/file-jobs/    evals/live/file-jobs/
 | `pages.wrong_scan` | integration | Two scans without text, joined in the wrong order, fail the picture check; a dropped and a doubled page fail (ST-121) |
 | `check.other_process` | integration | The checker runs in another process and reads the candidate's bytes; a candidate changed after the check is not given out |
 | `declined.nothing_out` | integration | For every kind, a failed and a missing check leave no blob, card, attachment or file |
-| `publish.once` | integration | A kill at each step between check and write leaves the checked blob or nothing; `saveTo` is judged again and never overwrites |
+| `publish.once` | integration | A kill at each step between check and write leaves the checked blob or nothing; `save` is judged when it happens and never overwrites |
 | `stop.fence` | integration | Stop mid-job: no helper call and no output after 2 seconds; `stopping`, then `cancelled`; a helper that hangs gives `unknown` |
 | `untrusted.library_only` | integration | An `untrusted` input reaches only library rows; the owner route opens nothing (ST-133) |
 | `idle.zero` | integration | With no job: no worker process, timer or poll for one hour |
