@@ -1,3 +1,4 @@
+import { wrong } from './limits.ts';
 import type { Condition } from './query/conditions.ts';
 import type { CellValue, TableRef } from './types.ts';
 
@@ -28,17 +29,26 @@ export interface ArrangeRows {
   sort?: { field: string; dir: 'asc' | 'desc' }[];
 }
 /** What can be done to a file on the disk. */
+/** What can be done to a file on the disk, and to a sheet at a service. */
 export type LocalChange = SetCells | AppendRows | ArrangeRows;
-/** Beside them what a service online does by itself. */
-export type CellChange =
-  | LocalChange
-  | {
-      op: 'structure';
-      kind: 'insert_rows' | 'delete_rows' | 'sort';
-      sheet: string;
-      at?: string;
-      by?: string;
-    };
+/** What a service online does beside them: empty rows between others, and rows that go by their numbers ("12:14"). */
+export interface Structure {
+  op: 'structure';
+  kind: 'insert_rows' | 'delete_rows';
+  sheet: string;
+  at: string;
+}
+export type CellChange = LocalChange | Structure;
+
+/** Rows that one edit puts in or takes out. */
+export const MOST_ROWS = 1_000;
+export function rowsIn(at: string): { from: number; count: number } {
+  const m = /^\s*(\d{1,7})(?:\s*[:-]\s*(\d{1,7}))?\s*$/.exec(at);
+  const [from, to] = [Number(m?.[1] ?? 0), Number(m?.[2] ?? m?.[1] ?? 0)];
+  if (from < 1 || to < from) throw wrong('give the rows in `at` as "12" or "12:14"');
+  if (to - from + 1 > MOST_ROWS) throw wrong(`one edit speaks of at most ${MOST_ROWS} rows`);
+  return { from, count: to - from + 1 };
+}
 
 /** The rows that an edit adds. Null for one that sets cells. */
 export const rowsOf = (changes: readonly LocalChange[]): AppendRows | null =>

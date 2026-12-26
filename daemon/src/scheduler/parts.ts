@@ -18,7 +18,7 @@ export interface Parts {
   home: () => HomeRepo;
   /** The files as they lie on the disk. */
   files: AutomationFiles;
-  roster: () => Pick<Roster, 'find'>;
+  roster: () => Pick<Roster, 'find' | 'list'>;
   mandates: () => Mandates;
   blobs: () => BlobStore;
   modelControl: () => Pick<ModelControl, 'profiles' | 'choices'> | null;
