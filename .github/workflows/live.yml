@@ -15,6 +15,7 @@ on:
             memory,
             skills,
             skills-set,
+            lookups,
             style,
             prefix,
             tasks,
@@ -29,7 +30,7 @@ on:
         type: choice
         options: ['1', '2', '3', '4', '5']
       only:
-        description: One provider alone (skills, skills-set, task-picks, task-routes and vault)
+        description: One provider alone (skills, skills-set, lookups, task-picks, task-routes and vault)
         default: all
         type: choice
         options: [all, anthropic, openai, google, ambient]
@@ -290,6 +291,27 @@ jobs:
           path: evals/out/told-orders.json
           retention-days: 90
           if-no-files-found: error
+
+  lookups:
+    if: inputs.suite == 'lookups'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+        run: node evals/live/skills/lookups.live.ts
 
   task-picks:
     if: inputs.suite == 'task-picks'
