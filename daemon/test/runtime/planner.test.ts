@@ -36,6 +36,15 @@ test('LN-5: an unattended run of a plan bot stays native, so its automation stil
   assert.equal(plan.lane, 'native');
 });
 
+test('OWN-10: what nobody has written, or a timer began, stays native, also while the owner watches', (t) => {
+  for (const by of [{ source: 'automation' }, { source: 'bot' }, { automation: 'aut_1' }])
+    assert.equal(
+      planner(t, PLAN).plan(fakeRun({ attended: true, ...by })).lane,
+      'native',
+      JSON.stringify(by),
+    );
+});
+
 test('LN-5: a child (sub-agent) turn of a plan bot stays native', (t) => {
   const plan = planner(t, PLAN).plan(fakeRun({ attended: true, parentId: 'run-parent' }));
   assert.equal(plan.lane, 'native');

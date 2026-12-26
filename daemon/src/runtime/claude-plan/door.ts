@@ -1,10 +1,10 @@
 /** The Claude plan at the owner's page of the sign-ins (R-563, R-579). */
-import { type PlanDoor, maskedAddress } from '../../models/plan-door.ts';
+import type { PlanDoor } from '../../models/plan-door.ts';
 import { needsSignIn, signedInAgain } from '../../models/profiles.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import type { PlanLogins } from '../plan-logins.ts';
-import { lapseBilling, lastAccount, rememberAccount } from './billing.ts';
+import { digested, lapseBilling, lastAccount, rememberAccount } from './billing.ts';
 import type { PlanHolds } from './holds.ts';
 import type { Installer } from './installer.ts';
 import { closeSignInCards } from './sign-in-cards.ts';
@@ -37,7 +37,7 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
       if (seen === null) return { step: 'signed_out' };
       return {
         step: 'signed_in',
-        ...(seen.email === undefined ? {} : { email: maskedAddress(seen.email) }),
+        ...(seen.shown === undefined ? {} : { email: seen.shown }),
       };
     },
     start: (profile) => signIn.start(profile),
@@ -70,12 +70,12 @@ export function signedInAs(
   o.store().tx((t) => {
     const before = lastAccount(t, profile);
     // Whoever came in at the page and is not named can be anybody. Only one who was there all the time is the same.
-    const isSame = who.email === undefined ? wasThere : before?.email === who.email;
+    const isSame = who.email === undefined ? wasThere : before?.email === digested(t, who).email;
     const isOther = before !== null && !isSame && !(wasThere && before.email === undefined);
     if (isOther) lapseBilling(t, profile, now);
     signedInAgain(t, profile);
     closeSignInCards(t, profile);
-    rememberAccount(t, profile, isOther ? who : { ...before, ...who }, now);
+    rememberAccount(t, profile, who, now, isOther ? null : before);
   });
   o.holds.signInOk({ provider: o.provider(profile), profile });
 }

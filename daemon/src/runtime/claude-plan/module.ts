@@ -13,23 +13,21 @@
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
-import { planSignInOf } from '../../models/profiles.ts';
+import { hasPlanAt, planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
-import type { BlobStore } from '../../store/index.ts';
 import { Contexts } from '../context.ts';
-import { noteReader } from '../pictures.ts';
+import { blobAsBase64, noteReader } from '../pictures.ts';
 import { PlanLogins } from '../plan-logins.ts';
-import { registerRuntime } from '../runtimes.ts';
+import { registerPlanLane, registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
 import { PINS, type FetchTarball, type Pins, type Ready, programEntry, thisPlatform } from './install.ts';
-import { lastAccount, rememberAccount, signedBilling } from './billing.ts';
+import { isOtherAccount, rememberAccount, signedBilling } from './billing.ts';
 import { claudeDoor, signedInAs } from './door.ts';
 import { planHolds } from './holds.ts';
 import { Installer, guardedFetch } from './installer.ts';
@@ -39,33 +37,6 @@ import { createSdkTransport } from './sdk-transport.ts';
 import { ClaudeSignIn } from './sign-in.ts';
 import { signedTrains } from './trains.ts';
 import type { SubscriptionTransport } from './transport.ts';
-
-/**
- * A small readiness port so the planner (L05) can keep a bot on its native model while this lane is off. The owner
- * reaches the program and its sign-ins through the door of the plan (`door.ts`).
- */
-export interface ClaudePlanStatus {
-  ready(): boolean;
-  /**
-   * Whether the sign-in behind this profile (account) id is proven plan-safe to run on right now (LN-4): the owner has
-   * signed that it bills the plan with paid overage off. Read through the SAME billing reader admission uses, so the
-   * lane-choose gate and admission never disagree. The planner calls this to pick the plan lane only for a proven
-   * plan-only login; an unproven one takes the native lane and the bot's next model instead.
-   */
-  billingSafe(profile: string): boolean;
-  /**
-   * Until when a reached plan limit of this sign-in holds it back (epoch ms), or null when it is not held. The planner
-   * reads it so that when only a held plan is set up — no other model to answer — the run still takes the runtime lane,
-   * whose held-path names the limit and its reset to the owner on every message, not only the first (LN-33).
-   */
-  planLimited(profile: string): number | null;
-}
-
-declare module '../../host.ts' {
-  interface PortMap {
-    claudePlan: ClaudePlanStatus;
-  }
-}
 
 export interface ClaudePlanOptions {
   /** Injected in tests; omitted in production, where `work` loads the real SDK transport. */
@@ -127,26 +98,6 @@ function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<str
   return out;
 }
 
-/** Whether an account of the owner is one at this plan. */
-const hasPlan = (r: Reader): boolean =>
-  r
-    .prepare(
-      `SELECT 1 FROM accounts WHERE kind = 'provider' AND state <> 'removing'
-         AND json_extract(config, '$.provider.runtime') = 'claude'`,
-    )
-    .get([]) !== undefined;
-
-/** Reads a blob's whole contents as base64, or null if it is gone. */
-async function readBlobBase64(blobs: BlobStore, sha256: string): Promise<{ base64: string } | null> {
-  try {
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of blobs.open(sha256)) chunks.push(chunk);
-    return { base64: Buffer.concat(chunks).toString('base64') };
-  } catch {
-    return null;
-  }
-}
-
 export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   let transport: SubscriptionTransport | null = o.transport ?? null;
   const baseEnv = cleanEnv(o.baseEnv ?? process.env);
@@ -176,7 +127,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // Read a picture's bytes from the one blob store, so an attached image reaches the child (N12).
       const image =
         o.image ??
-        ((blob: string): Promise<{ base64: string } | null> => readBlobBase64(h.port('blobs'), blob));
+        ((blob: string): Promise<{ base64: string } | null> => blobAsBase64(h.port('blobs'), blob));
       // The note L48 keeps for a picture, so the handover carries it across children rather than dropping it (LN-19).
       const noteOf = noteReader({
         log: () => h.log,
@@ -197,10 +148,6 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       logins = signIns;
       const reportLimit = o.reportLimit ?? ((p, resetsAt) => holds.limit(p, resetsAt));
       const reportSignInLost = o.reportSignInLost ?? ((p, why) => holds.signInLost(p, why));
-      // A turn clears only what was known when it began, so a sign-in that was lost since keeps its mark (BR8-7).
-      const heardSignIn = (p: { provider: string; profile: string }): number => holds.heardSignIn(p);
-      const reportSignInOk = (p: { provider: string; profile: string }, heard: number): boolean =>
-        holds.signInOk(p, heard);
       const reportBillingLapsed = o.reportBillingLapsed ?? ((p, why) => holds.billingLapsed(p, why));
       const admit: AdmitDeps = {
         subscriptionProvider,
@@ -246,14 +193,14 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           noteOf,
           reportLimit,
           reportSignInLost,
-          reportSignInOk,
-          heardSignIn,
+          reportSignInOk: (p, heard) => holds.signInOk(p, heard),
+          heardSignIn: (p) => holds.heardSignIn(p),
           reportBillingLapsed,
           // The last signed-in identity each sign-in showed, kept across runs so a login swapped between runs (each a
           // fresh runtime) still lapses the plan-only billing, not only a swap within one run (LN-4).
           rememberAccount: (profile, account) =>
             h.store.tx((t) => rememberAccount(t, profile, account, h.clock.now())),
-          lastAccount: (profile) => h.store.readTx((r) => lastAccount(r, profile)),
+          isOtherAccount: (profile, account) => h.store.readTx((r) => isOtherAccount(r, profile, account)),
           // Until when a reached plan limit of this sign-in holds it back, read before each child start so a continued
           // run does not ask the held plan again but hands the turn to the owner's next model at once (LN-31).
           planLimited: limitedUntil,
@@ -264,9 +211,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           // fast check guards the real installed tree, so it is skipped when a transport is injected (tests): there is
           // no tree on disk to re-check, and `checkInstalledFast` would wrongly report "not installed".
           programVersion: (o.pins ?? PINS).programVersion,
-          ...(o.transport === undefined
-            ? { checkInstalled: (): Promise<Ready> => installs.checkFast() }
-            : {}),
+          ...(o.transport === undefined ? { checkInstalled } : {}),
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),
@@ -287,10 +232,16 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         },
       });
       installer = installs;
+      /** Before each start. When it fails, an installation that is asked for has something to do. */
+      const checkInstalled = async (): Promise<Ready> => {
+        const ready = await installs.checkFast();
+        if (!ready.ready && o.transport === undefined) transport = null;
+        return ready;
+      };
       /** The vendor's `claude` PROGRAM (the platform binary), not the library we import (`sdk.mjs`) (LN-3). */
       const program = async (): Promise<string | null> => {
         if (o.executable !== undefined) return o.executable;
-        const r = await installs.checkFast();
+        const r = await checkInstalled();
         return r.ready ? programEntry(r.dir, o.platform ?? thisPlatform(), pins) : null;
       };
       const signIn: ClaudeSignIn = new ClaudeSignIn({
@@ -307,12 +258,13 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           signedInAs({ store: () => h.store, provider: providerOf, holds, clock: h.clock }, profile, who),
       });
       signer = signIn;
-      const status: ClaudePlanStatus = {
+      registerPlanLane('claude', {
+        make,
         ready: () => transport !== null,
+        // Read by the same reader that admission uses, so what chooses the lane and what lets a turn in never disagree.
         billingSafe: (profile) => admit.billing(profile).planOnly,
         planLimited: limitedUntil,
-      };
-      h.provide('claudePlan', status);
+      });
 
       registerPlanDoor(
         claudeDoor({
@@ -329,7 +281,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       if (ready?.ready !== true) {
         // Not there, or a file of it changed, and the planner keeps such bots on their next model (L40). Whoever has a
         // plan signed in has ordered the program: an update of Xinu Bot that pins another one must not end the plan.
-        if (h.store.readTx((r) => hasPlan(r))) installer?.start();
+        if (h.store.readTx((r) => hasPlanAt(r, 'claude'))) installer?.start();
         return;
       }
       const loaded = await createSdkTransport(ready.entry);

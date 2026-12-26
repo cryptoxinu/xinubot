@@ -12,6 +12,8 @@
  * the sign-in being held, not through this reader.
  */
 import type { Json } from '@xinu/proto';
+import { identityKey } from '../../connections/identity.ts';
+import { maskedAddress } from '../../models/plan-door.ts';
 import { itemsInForce } from '../../policy/signed-items.ts';
 import { restoredAt } from '../../restore/restored.ts';
 import type { SqlDriver, Store, Tx } from '../../store/index.ts';
@@ -59,15 +61,55 @@ export function lapseBilling(t: Tx, profile: string, now: number): void {
 const accountKey = (profile: string): string => `plan_account:${profile}`;
 
 /**
+ * Who was signed in last: digests under the key of this installation, as nothing but a comparison needs them (OWN-9), and
+ * the address as the owner is shown it.
+ */
+export interface LastAccount extends SdkAccount {
+  shown?: string;
+}
+
+/** An account as {@link rememberAccount} keeps it, to compare one with the other. */
+export function digested(r: Reader, { email, organization }: SdkAccount): SdkAccount {
+  const digest = (service: string, principal: string): string => identityKey(r, { service, principal });
+  return {
+    ...(email === undefined ? {} : { email: digest('plan.email', email) }),
+    ...(organization === undefined ? {} : { organization: digest('plan.organization', organization) }),
+  };
+}
+
+/**
+ * Two account blocks name different logins when a field present on BOTH differs (LN-4). Identity is the owner's email
+ * and organization together, since the published account carries no stable id. A field blank on either side is not read
+ * as a change, so the vendor omitting one does not look like a swap.
+ */
+export function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
+  const differs = (x: string | undefined, y: string | undefined): boolean =>
+    x !== undefined && y !== undefined && x !== y;
+  return differs(a.email, b.email) || differs(a.organization, b.organization);
+}
+/** Whether this is somebody else than who was signed in last, as far as both are known. */
+export function isOtherAccount(r: Reader, profile: string, account: SdkAccount): boolean {
+  const last = lastAccount(r, profile);
+  return last !== null && accountDiffers(last, digested(r, account));
+}
+
+/**
  * Remember the identity (owner email and organization) the lane's child reported for this account at open. Each run
  * uses a fresh runtime object, so the in-memory comparison catches a swap only within one run; keeping the last identity
  * in `meta` lets a new run compare against the one the run before it saw, so a login swapped between runs still lapses
- * the plan-only billing (LN-4). Only the two identity fields are stored; a blank field is kept as absent.
+ * the plan-only billing (LN-4). A blank field is kept as absent, or as it stands in `before`.
  */
-export function rememberAccount(t: Tx, profile: string, account: SdkAccount, now: number): void {
-  const identity: SdkAccount = {
-    ...(account.email === undefined ? {} : { email: account.email }),
-    ...(account.organization === undefined ? {} : { organization: account.organization }),
+export function rememberAccount(
+  t: Tx,
+  profile: string,
+  account: SdkAccount,
+  now: number,
+  before: LastAccount | null = null,
+): void {
+  const identity: LastAccount = {
+    ...before,
+    ...digested(t, account),
+    ...(account.email === undefined ? {} : { shown: maskedAddress(account.email) }),
   };
   t.prepare(
     'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
@@ -94,11 +136,10 @@ export function loginEnded(t: Tx, profile: string, { had, now }: { had: boolean;
 }
 
 /** The last signed-in identity this account's lane saw, across runs, or null if none was ever recorded (LN-4). */
-export function lastAccount(r: Reader, profile: string): SdkAccount | null {
+export function lastAccount(r: Reader, profile: string): LastAccount | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([accountKey(profile)]);
   if (row === undefined) return null;
-  const parsed = JSON.parse(String(row['value'])) as SdkAccount;
-  return parsed;
+  return JSON.parse(String(row['value'])) as LastAccount;
 }
 
 /** The time paid use last lapsed this account's plan-only billing, or null if it never has. */

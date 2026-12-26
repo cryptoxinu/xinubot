@@ -92,7 +92,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
   // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
   'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
-  'runtimes/': { out: 'installed again' },
+  'runtimes/': { out: 'installed again, and the owner signs in again to what has its sign-in there' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },

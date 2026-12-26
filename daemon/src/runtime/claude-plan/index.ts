@@ -4,7 +4,7 @@
  * `AgentRuntime` interface: every built-in off, Xinu's tools through one in-process MCP server, every call through the
  * same executor the native lane uses, and the daemon's history — not the SDK's disk resume — as the one truth.
  */
-export { claudePlanModule, type ClaudePlanOptions, type ClaudePlanStatus } from './module.ts';
+export { claudePlanModule, type ClaudePlanOptions } from './module.ts';
 export { ClaudePlanRuntime, type RuntimeDeps, type StepStore } from './runtime.ts';
 export { lockdown, BUILTIN_TOOLS, FORBIDDEN_ENV, type LockdownInput } from './lockdown.ts';
 export {

@@ -9,6 +9,7 @@ import { createLogger } from '../../../src/log.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import {
   lapseBilling,
+  isOtherAccount,
   lastAccount,
   rememberAccount,
   signedBilling,
@@ -237,18 +238,26 @@ test('billing.account_memory: the last signed-in identity round-trips through me
   store.tx((tx) =>
     rememberAccount(tx, ACCOUNT, { email: 'owner@example.test', organization: 'Acme' }, 1_000),
   );
+  const isOther = (email: string, organization?: string): boolean =>
+    store.readTx((r) =>
+      isOtherAccount(r, ACCOUNT, { email, ...(organization === undefined ? {} : { organization }) }),
+    );
+  assert.equal(isOther('owner@example.test', 'Acme'), false);
   assert.deepEqual(
-    store.readTx((r) => lastAccount(r, ACCOUNT)),
-    { email: 'owner@example.test', organization: 'Acme' },
-    'both identity fields round-trip',
+    [isOther('owner@example.test', 'Other'), isOther('else@example.test', 'Acme')],
+    [true, true],
   );
+  // Nothing but a comparison needs them, so neither stands in the database, and with it in a backup (OWN-9).
+  const kept = store.readTx((r) => JSON.stringify(r.prepare('SELECT value FROM meta').all()));
+  assert.deepEqual([kept.includes('owner@example.test'), kept.includes('Acme')], [false, false]);
+  assert.equal(store.readTx((r) => lastAccount(r, ACCOUNT))?.shown, 'o…@example.test');
   // Survives a restart on the same folder, and a later open overwrites the one before it.
   store.close();
   store = open();
   store.tx((tx) => rememberAccount(tx, ACCOUNT, { email: 'owner@example.test' }, 2_000));
   assert.deepEqual(
-    store.readTx((r) => lastAccount(r, ACCOUNT)),
-    { email: 'owner@example.test' },
+    [isOther('owner@example.test', 'Any'), isOther('else@example.test')],
+    [false, true],
     'a blank organization is stored as absent, and the newer identity replaces the old',
   );
   store.close();

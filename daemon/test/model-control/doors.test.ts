@@ -280,6 +280,12 @@ test('doors.plan: what the program of a plan says is what the page shows, and no
     [begun.state, begun.verificationUrl, begun.userCode],
     ['waiting', waiting.verificationUrl, waiting.userCode],
   );
+  // One that is not known to be the owner's may begin no sign-in, and so it sees nothing with which one is ended.
+  const stranger = await letIn(d, d.phone);
+  const { signIns } = await stranger.call('GET', '/models/doors');
+  const seen = (signIns as unknown as ModelSignIn[]).find((s) => s.id === made.id) ?? assert.fail();
+  assert.deepEqual([seen.state, seen.verificationUrl, seen.userCode], ['waiting', undefined, undefined]);
+  assert.equal((await at(d, made.id)).userCode, waiting.userCode, 'the phone of the owner');
   // Every table, those too that only the store reads. The daemon keeps its own file locked.
   const copy = join(d.root, 'copy-of-the-test.db');
   await d.store.snapshotInto(copy);

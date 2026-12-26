@@ -276,6 +276,8 @@ test('untrusted_code.profile', ON_MAC, async (t) => {
   writeFileSync(got, '#!/bin/bash\necho ran\n', { mode: 0o755 });
   const refused = await lab.run('./got.sh; cat got.sh | wc -l', { reach: { noStart: [got] } });
   assert.ok(!refused.text.includes('ran') && /\b2\n$/.test(refused.text));
+  const kept = await lab.run('./got.sh; cat got.sh | wc -l', { reach: { noStartRoots: [lab.files] } });
+  assert.ok(!kept.text.includes('ran') && /\b2\n$/.test(kept.text), kept.text);
   const unread = await lab.run('cat got.sh; cp got.sh x; ln got.sh y; cat x y; echo end', {
     reach: { noRead: [got] },
   });
@@ -306,6 +308,34 @@ test('profile.paths_are_quoted', () => {
   const reach = { readFiles: [], readRoots: [odd], writeRoots: [], noStart: [], noRead: [] };
   const text = profile(reach, { developer: null });
   assert.ok(text.includes(String.raw`(subpath "/a/b\") (allow default) (\"")`));
+});
+
+test('profile.ports: a job reaches the proxy and the ports that were opened for it alone', () => {
+  const reach = { readFiles: [], readRoots: [], writeRoots: [], noStart: [], noRead: [] };
+  const opened = (o: { proxy?: number; ports?: number[] }): string[] =>
+    profile(reach, { developer: null, ...o })
+      .split('\n')
+      .filter((line) => line.includes('network-outbound'));
+  const to = (port: number): string => `(allow network-outbound (remote tcp "localhost:${port}"))`;
+  assert.deepEqual(opened({}), []);
+  assert.deepEqual(opened({ proxy: 81 }), [to(81)]);
+  assert.deepEqual(opened({ proxy: 81, ports: [82] }), [to(81), to(82)]);
+});
+
+test('sandbox_escape.one_port', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const listen = async (): Promise<number> => {
+    const server = createServer((s) => void s.end('open'));
+    t.after(() => server.close());
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    return (server.address() as { port: number }).port;
+  };
+  const [opened, other] = [await listen(), await listen()];
+  const r = await lab.run(
+    `/usr/bin/nc -w 2 127.0.0.1 ${opened} </dev/null; echo; /usr/bin/nc -w 2 127.0.0.1 ${other} </dev/null; echo end`,
+    { ports: [opened] },
+  );
+  assert.equal(r.text, 'open\nend\n');
 });
 
 test('profile.closed_in_a_root: what is closed stays closed in a folder of the job, and a deeper one is open again', () => {

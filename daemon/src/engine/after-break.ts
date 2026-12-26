@@ -1,0 +1,116 @@
+import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import type { Reader } from './rows.ts';
+import type { ResumedBy, Run } from './types.ts';
+
+// The plan of a vendor answers what its owner is there for (R-584). A run that they began stays theirs for as long as it
+// works. After a break it goes on with a plan only when they have ended the break, or when it was a short one. Which lane
+// it goes on in is written with the same commit that takes it up, so that a crash right after it changes nothing.
+
+const SHORT_BREAK_MS = 30 * 60_000;
+
+export const GO_ON = 'Go on';
+const STOP = 'Stop';
+
+/** The word of a device that the owner has not called their own is none of theirs. */
+const isOwners = (device: string): string =>
+  `NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = ${device} AND d.is_owners = 0)`;
+/**
+ * The messages of the owner and their taps on a view, their answers on cards, and the steps of the run. How long a step
+ * went on that the daemon broke off is not known, only when it began.
+ */
+const LAST = `SELECT max(at) AS at FROM (
+    SELECT max(m.created_at) AS at FROM messages m
+      WHERE m.thread_id = ?1 AND m.role = 'owner' AND ${isOwners('m.device_id')}
+    UNION ALL SELECT max(c.resolved_at) FROM cards c
+      WHERE c.thread_id = ?1 AND c.resolved_by IS NOT NULL AND ${isOwners('c.resolved_by')}
+    UNION ALL SELECT max(CASE WHEN s.status IN ('done', 'failed') THEN ifnull(s.ended_at, s.started_at) ELSE s.started_at END)
+      FROM steps s WHERE s.run_id = ?2)`;
+const OF_CHILDREN = `SELECT s.started_at AS began,
+    CASE WHEN s.status IN ('done', 'failed') THEN ifnull(s.ended_at, s.started_at) ELSE s.started_at END AS ended
+  FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.root_id = ? AND r.id <> ? ORDER BY s.started_at, s.id`;
+
+/**
+ * When the owner last did something in this conversation or the run last worked, whichever is later. What a child does is
+ * its work too, up to the first long break in it. `since`: when its own worker is known to have stopped.
+ */
+export function lastAtWork(t: Reader, run: Run, since: number | null = null): number {
+  let at = Math.max(Number(t.prepare(LAST).get([run.threadId, run.id])?.['at'] ?? 0), since ?? 0);
+  for (const { began, ended } of t.prepare(OF_CHILDREN).all([run.rootId, run.id])) {
+    if (Number(began) - at > SHORT_BREAK_MS) break;
+    at = Math.max(at, Number(ended));
+  }
+  return at;
+}
+
+/** The lane in which a run is taken up again, or taken up at all when its message lay unread. */
+export const laneAfterBreak = (
+  t: Reader,
+  run: Run,
+  o: { lane: Run['lane']; now: number; since?: number | null },
+): Run['lane'] =>
+  o.lane === 'runtime' && o.now - lastAtWork(t, run, o.since) > SHORT_BREAK_MS ? 'native' : o.lane;
+
+// -- When nothing but a plan could go on with it
+
+interface Asked {
+  id: string;
+  state: string;
+  at: number;
+  answer: unknown;
+  isOwners: boolean;
+}
+const IS_ASKED = `c.kind = 'question' AND c.created_by = 'engine' AND json_extract(c.body, '$.options[0]') = '${GO_ON}'`;
+/** A bot's own question can look the same, but the engine did not make it. */
+const ASKED = `SELECT c.id, c.state, c.created_at, json_extract(c.body, '$.answer') AS answer,
+    c.resolved_by IS NOT NULL AND ${isOwners('c.resolved_by')} AS is_owners
+  FROM cards c WHERE c.run_id = ? AND ${IS_ASKED} ORDER BY c.id DESC LIMIT 1`;
+function askedOf(t: Reader, runId: string): Asked | null {
+  const row = t.prepare(ASKED).get([runId]);
+  if (row === undefined) return null;
+  return {
+    ...{ id: String(row['id']), state: String(row['state']), at: Number(row['created_at']) },
+    ...{ answer: row['answer'], isOwners: row['is_owners'] === 1 },
+  };
+}
+
+/** Asks once whether the run shall go on, and gives the card. */
+export function askToGoOn(t: Tx, run: Run, when: string): string {
+  const asked = askedOf(t, run.id);
+  if (asked?.state === 'open') return asked.id;
+  return t.putCard({
+    ...{ kind: 'question', threadId: run.threadId, runId: run.id, createdBy: 'engine', labels: NONE },
+    body: {
+      prompt: `I was interrupted ${when}. Shall I go on?`,
+      ...{ options: [GO_ON, STOP], allowFreeText: false },
+    },
+  });
+}
+
+/** Whether a wait is the one for that card. */
+export const isAskedToGoOn = (t: Reader, w: { needs: string; ref: string }): boolean =>
+  w.needs === 'question' &&
+  t.prepare(`SELECT 1 AS n FROM cards c WHERE c.id = ? AND ${IS_ASKED}`).get([w.ref]) !== undefined;
+
+/** What ends that wait. A message that lay unread before the card is no answer to it. */
+export function goOnEnd(t: Reader, run: Run): ResumedBy | null {
+  const asked = askedOf(t, run.id);
+  if (asked === null) return 'expired';
+  const later = t
+    .prepare(
+      "SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL AND created_at > ? LIMIT 1",
+    )
+    .get([run.threadId, asked.at]);
+  if (later !== undefined) return 'owner_message';
+  if (asked.state === 'open') return null;
+  return asked.state === 'resolved' || asked.state === 'dismissed' ? 'answer' : 'expired';
+}
+
+/** What the owner has said to it. Without a "Stop" it goes on, and with the plan only at a word of theirs. */
+export function wordToGoOn(t: Tx, run: Run, by: ResumedBy, now: number): 'stop' | Run['lane'] {
+  const asked = askedOf(t, run.id);
+  if (by === 'answer' && (asked?.answer === STOP || asked?.state === 'dismissed')) return 'stop';
+  if (asked?.state === 'open') t.updateCard(asked.id, { state: 'superseded' });
+  if (by === 'answer') return asked?.isOwners === true && asked.answer === GO_ON ? 'runtime' : 'native';
+  return laneAfterBreak(t, run, { lane: 'runtime', now });
+}
