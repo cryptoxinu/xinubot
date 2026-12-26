@@ -20,6 +20,7 @@ const PROGRAMS: Readonly<Record<string, string>> = {
   xcodegen: 'xcodegen/bin/xcodegen',
   // The runtime inside Xinu Host. No install fetches it, because no machine is the platform 'host-app'.
   node: 'node-v26.15.0-darwin-arm64/bin/node',
+  'llama-server': 'llama-b10090/llama-server',
 };
 
 export function pinnedTools(): PinnedTool[] {
@@ -47,28 +48,41 @@ export async function fetchTool(t: PinnedTool, cache = CACHE): Promise<void> {
   renameSync(`${target}.part`, target);
 }
 
+export interface Pins {
+  tools?: PinnedTool[];
+  cache?: string;
+  platform?: string;
+}
+
+/** What was fetched under this name, looked at again: a file changed in the cache is never used. */
+function fetched(name: string, o: Pins): { tool: PinnedTool; file: string; cache: string } {
+  const cache = o.cache ?? CACHE;
+  const platform = o.platform ?? PLATFORM;
+  const tool = (o.tools ?? pinnedTools()).find((t) => t.name === name && t.platform === platform);
+  if (tool === undefined) throw new Error(`${name} is not pinned for ${platform}`);
+  const file = archivePath(cache, tool);
+  if (!existsSync(file)) throw new Error(`${name} is missing: run pnpm install`);
+  if (sha256(readFileSync(file)) !== tool.sha256) throw new Error(`${name}: wrong SHA-256, not run`);
+  return { tool, file, cache };
+}
+
+/** A file that is pinned as it is, such as a model, and no archive. */
+export const pinnedFile = (name: string, o: Pins = {}): string => fetched(name, o).file;
+
 /**
  * The path of a program that may be run. The archive is checked against the stored digest and unpacked afresh each
  * time, so a program changed in the cache never runs.
  */
-export function toolPath(
-  name: string,
-  o: { tools?: PinnedTool[]; cache?: string; platform?: string } = {},
-): string {
-  const cache = o.cache ?? CACHE;
-  const platform = o.platform ?? PLATFORM;
-  const tool = (o.tools ?? pinnedTools()).find((t) => t.name === name && t.platform === platform);
+export function toolPath(name: string, o: Pins = {}): string {
   const inside = PROGRAMS[name];
-  if (tool === undefined || inside === undefined) throw new Error(`${name} is not pinned for ${platform}`);
-  const archive = archivePath(cache, tool);
-  if (!existsSync(archive)) throw new Error(`${name} is missing: run pnpm install`);
-  if (sha256(readFileSync(archive)) !== tool.sha256) throw new Error(`${name}: wrong SHA-256, not run`);
+  if (inside === undefined) throw new Error(`${name} is not pinned as a program`);
+  const { tool, file, cache } = fetched(name, o);
   const dir = join(cache, `run-${process.pid}-${name}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-  if (tool.url.endsWith('.zip')) execFileSync('unzip', ['-q', archive, '-d', dir]);
-  else execFileSync('tar', ['-xzf', archive, '-C', dir]);
+  if (tool.url.endsWith('.zip')) execFileSync('unzip', ['-q', file, '-d', dir]);
+  else execFileSync('tar', ['-xzf', file, '-C', dir]);
   return join(dir, inside);
 }
 

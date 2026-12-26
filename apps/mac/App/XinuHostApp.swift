@@ -29,6 +29,7 @@ struct XinuHostApp: App {
     window(.backup, "Backup") { BackupWindow(model: $0.backup) }
     window(.permissions, "Permissions") { PermissionsWindow(model: $0) }
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
+    window(.print, "If Something Is Lost") { PrintWindow(model: $0) }
   }
 
   private func window(
