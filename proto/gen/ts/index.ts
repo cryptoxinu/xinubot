@@ -108,6 +108,7 @@ export interface Labels {
   private: boolean;
   untrusted: boolean;
   privateSources: string[];
+  ownFiles?: boolean;
 }
 
 export interface Attachment {
@@ -2105,6 +2106,7 @@ export interface ProposalCard {
   diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
+  fullAccess?: boolean;
 }
 
 /** replaces is the id of the grant that ends. */
@@ -2649,7 +2651,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }

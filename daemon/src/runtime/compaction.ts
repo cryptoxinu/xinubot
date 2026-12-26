@@ -3,6 +3,7 @@ import type { Logger } from '../log.ts';
 import type { ModelInfo, ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Prefix } from '../prompt/types.ts';
+import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
@@ -153,10 +154,10 @@ export class Compactor {
       const brought = unionLabels(labelsOf(opening.entries), ofPrefix);
       this.#p.labels.add(t, run.threadId, brought, String(step?.['id'] ?? ''));
       const { labels } = this.#p.labels.read(run.threadId);
-      keepWhole(t, this.#p.blobs(), wholes, labels);
-      session = sessions.open(t, {
-        ...{ threadId: run.threadId, reason: 'compaction', prefix, labels, opening },
-      });
+      const { threadId } = run;
+      const next = sessions.open(t, { threadId, reason: 'compaction', prefix, labels, opening });
+      keepWhole(t, this.#p.blobs(), wholes, { holder: next.id, threadId, labels });
+      session = next;
     });
     if (session === null) throw new LeaseLost();
     log().info('runtime.compacted', {
@@ -242,10 +243,12 @@ export function keepWhole(
   t: Tx,
   blobs: BlobStore,
   wholes: readonly Whole[],
-  labels: ReturnType<LabelStore['read']>['labels'],
+  by: { holder: string; threadId: string; labels: ReturnType<LabelStore['read']>['labels'] },
 ): void {
+  const about = { origin: 'untrusted' as const, labels: by.labels };
   for (const { sha256, bytes } of wholes) {
-    blobs.putIn(t, bytes, { mediaType: 'text/plain', origin: 'untrusted', labels });
+    blobs.putIn(t, bytes, { mediaType: 'text/plain', ...about });
     blobs.addRef(t, sha256);
   }
+  if (wholes.length > 0) noteFiles(t, { ...about, ...by, files: wholes.map((w) => w.sha256) });
 }

@@ -127,6 +127,16 @@
     public var forgesProofs = false
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
+    /// The changes of the choice "Full access" that wait for a signature.
+    var accessWaiting: [FakeAccess] = []
+    /// Whether what full access turns on reaches other people.
+    public var reaches = false
+    /// Nil: a daemon that has no list of full access yet.
+    public var manifest: Sha256? = sha256Hex("the list of this version")
+    /// What a change says of itself. The words of the real daemon are its own.
+    public var wordsOfChange: @Sendable ([(key: String, value: JSONValue)]) -> String = {
+      $0.map { "\($0.key) changes" }.joined(separator: "\n")
+    }
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
     private var claim: Claim?
     private struct Claim {
@@ -223,13 +233,16 @@
         messages: messages)
     }
 
-    /// This one comes from the backup of another, with its own key and the next epoch.
-    public func restore(from backup: Backup) {
+    /// This one comes from the backup of another, with its own key and the next epoch. The backup is older than the
+    /// talks that are named.
+    public func restore(from backup: Backup, without young: Set<ThreadId> = []) {
       epoch = backup.epoch + 1
       bots = backup.bots
       for (id, pub) in backup.devices { former[id] = (pub, backup.secrets[id]) }
-      for thread in backup.threads { add(thread: thread) }
-      for message in backup.messages { add(message: message) }
+      for thread in backup.threads where !young.contains(thread.id) { add(thread: thread) }
+      for message in backup.messages where !young.contains(message.threadId) {
+        add(message: message)
+      }
     }
 
     public func revoke(signed: Bool = true) {
@@ -353,7 +366,7 @@
       inboxChanged()
     }
 
-    private func resolve(_ id: CardId, by device: DeviceId) {
+    func resolve(_ id: CardId, by device: DeviceId) {
       let at = now().millis
       update(id) {
         $0.state = .resolved
@@ -718,6 +731,13 @@
           throw refusal(.notFound)
         }
         try requireOpen(card)
+        // A change of the rules is signed as one, and only `/policy/confirm` takes that.
+        if accessWaiting.contains(where: { $0.id == words[1] }) {
+          guard fields["decision"] == .string("reject") else {
+            throw refusal(.needsApproval, ["pendingId": .string(words[1])])
+          }
+          dropAccess(words[1])
+        }
         if fields["decision"] == .string("accept") {
           guard case .proposal(let shown) = card.body else { throw refusal(.notFound) }
           let replaces = fields["confirmReplace"] == .bool(true)
@@ -808,7 +828,7 @@
       return message.threadId
     }
 
-    private func proposal(in card: CardRecord) -> ProposalId? {
+    func proposal(in card: CardRecord) -> ProposalId? {
       if case .proposal(let body) = card.body { body.proposalId } else { nil }
     }
 

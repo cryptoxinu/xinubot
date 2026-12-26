@@ -209,7 +209,7 @@ extension Store {
   }
 
   /// Ends quietly when the store closes, as it does when the phone locks.
-  private func stream<T: Sendable & Equatable>(
+  func stream<T: Sendable & Equatable>(
     _ fetch: @escaping @Sendable (Database) throws -> T
   ) -> AsyncStream<T> {
     let (stream, continuation) = AsyncStream.makeStream(

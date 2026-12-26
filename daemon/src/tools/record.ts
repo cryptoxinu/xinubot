@@ -5,6 +5,7 @@ import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { TOOL_CALL } from './call.ts';
@@ -185,7 +186,7 @@ export class StepRecords {
         ? new TextEncoder().encode(wholeText(out.content))
         : null;
     const full = long === null ? undefined : sha256Hex(long);
-    const holds = [...(full === undefined ? [] : [full]), ...this.#pictures(out)];
+    const holds = [...(full === undefined ? [] : [full]), ...this.#files(out)];
     const whole = resultOf(out, flags);
     const { origin } = whole;
     const result: StoredResult = {
@@ -198,6 +199,11 @@ export class StepRecords {
     const keep = (t: Tx): void => {
       if (long !== null) blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
       for (const sha256 of holds) blobs().addRef(t, sha256);
+      // What this conversation knows of them. Whoever has the same bytes knows them by a record of its own.
+      noteFiles(t, {
+        ...{ holder: at.stepId, threadId: at.ctx.run.threadId, files: holds },
+        ...{ origin, labels: flags },
+      });
       if (blob.sha256 !== at.blob) {
         blob.put(t);
         if (at.blob !== null) blobs().dropRef(t, at.blob);
@@ -227,9 +233,9 @@ export class StepRecords {
     noteWish(t, { threadId: at.ctx.run.threadId, asked, why, now: clock.now(), newId });
   }
 
-  /** The pictures in a result that are files here, each once: nothing else keeps one that a tool has just made. */
-  #pictures({ content }: Outcome): string[] {
-    const named = [...new Set(content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])))];
+  /** The pictures and files that a result names and that are here, each once: nothing else keeps what a tool has just made. */
+  #files({ content, files = [] }: Outcome): string[] {
+    const named = [...new Set([...content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])), ...files])];
     if (named.length === 0) return named;
     return this.#p.store().readTx((r) => {
       const there = r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?');

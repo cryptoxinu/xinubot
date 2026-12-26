@@ -1,0 +1,175 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import { SEND_KEY, isAccessKey } from './access-items.ts';
+import { accessText } from './access.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
+import { visible } from './odd-characters.ts';
+import { isLocalOnlyKey, mcpServer } from './settings.ts';
+
+/** Accepted risk 20 in words. The sheet shows them before the owner signs. */
+const HOST_RISK =
+  'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
+  'you touch the sensor, so that your touch approves something else.';
+
+const TOOL = /^(\*|[\w-]+)\/(\*|[\w-]+)\/(.+)$/;
+const RIGHT = /^([\w-]+)\.(.+)$/;
+const SKILL = /^skill:(?:bot\/([^:]+)|([^:]+)):(.+)$/;
+const ENTRY = /^([^/]+)\/(.+)$/;
+const PAUSED = /^connection\.(acc_[0-9A-Z]{26})\.paused$/;
+
+const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
+/** The names that stand in a value, each marked, on one line. */
+const listed = (v: Json | undefined): string =>
+  Array.isArray(v) && v.length > 0 ? v.map((x) => quote(typeof x === 'string' ? x : '?')).join(', ') : '';
+const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
+const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+
+/**
+ * What an item does when the owner signs it, in sentences of code (R-535). The line letter by letter stands beside them and
+ * is never the only thing that says it, so an item without a sentence is refused.
+ */
+export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): string[] {
+  const words =
+    kind === 'thing_setting'
+      ? ofThing(r, key, value)
+      : kind === 'bot_permission'
+        ? ofBot(key, value)
+        : kind === 'provider_entry'
+          ? ofEntry(key, value)
+          : null;
+  if (words === null) throw new XinuError('unsupported', 'nobody has put this item into words');
+  return words;
+}
+
+function ofThing(r: Reader, key: string, value: Json): string[] | null {
+  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value);
+  if (key === HOST_APPROVAL)
+    return value === 'allow'
+      ? ['Touch ID on the Mac that runs Xinu Host can approve too.', HOST_RISK]
+      : ['Touch ID on the Mac that runs Xinu Host approves nothing any more.'];
+  if (key === 'undo_seconds') {
+    if (value === 0) return ['What is sent goes at once, with no time for Undo.'];
+    return [`What is sent waits ${Number(value ?? DEFAULT_UNDO_SECONDS)} seconds, so that you can undo it.`];
+  }
+  if (isLocalOnlyKey(key)) {
+    const space = capital(key.slice(key.indexOf('.') + 1));
+    return value === true
+      ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
+      : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
+  }
+  // What one is that comes or stays, only its own lane can say.
+  if (mcpServer(key) !== null)
+    return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
+  const account = PAUSED.exec(key)?.[1];
+  if (account !== undefined) return value === false ? ofResumed(r, account) : null;
+  const [, bot, shared, skill] = SKILL.exec(key) ?? [];
+  if (skill !== undefined) return ofSkill({ skill, bot, source: shared ?? '' }, value);
+  const [, who, space, tool] = TOOL.exec(key) ?? [];
+  return who === undefined || space === undefined || tool === undefined
+    ? null
+    : [ofTool(who, space, tool, value)];
+}
+
+/** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
+function ofResumed(r: Reader, id: string): string[] | null {
+  const row = r.prepare('SELECT label, space FROM accounts WHERE id = ?').get([id]);
+  if (row === undefined) return null;
+  const name = `The account ${quote(String(row['label']))} in ${capital(String(row['space']))}`;
+  return [`${name} is no longer paused. Your bots may use it again, and what waited for it goes on.`];
+}
+
+function ofTool(who: string, space: string, tool: string, value: Json): string {
+  const where = space === '*' ? '' : ` in ${capital(space)}`;
+  const name = `${who === '*' ? 'Every bot' : `The bot ${who}`}${where}`;
+  if (value === 'block') return `${name} may never use ${tool}.`;
+  if (value === 'always_ask') return `${name} asks each time before it uses ${tool}.`;
+  if (value === 'allow')
+    return `${name} may use ${tool}. It is not blocked, and asks only when something else says so.`;
+  return `${name} has no setting for ${tool} any more, so a wider one or none counts.`;
+}
+
+function ofSkill(
+  { skill, bot, source }: { skill: string; bot: string | undefined; source: string },
+  value: Json,
+): string[] {
+  const from = bot !== undefined ? ` of the bot ${bot}` : source === 'shared' ? '' : ` from ${source}`;
+  const name = `The skill "${skill}"${from}`;
+  if (value === null) return [`${name} has no setting any more.`];
+  const { enabled, bots, scripts, vouched, localSummary } = fields(value);
+  if (enabled !== true) return [`${name} is off.`];
+  const named = listed(bots);
+  const count = Object.keys(fields(scripts ?? null)).length;
+  return [
+    `${name} is on, for ${named === '' ? 'every bot that has it' : `these bots: ${named}`}, as it is now.`,
+    ...(count === 0 ? [] : [`Bots may copy and run ${count === 1 ? 'its script' : `its ${count} scripts`}.`]),
+    ...(vouched === undefined ? [] : ['Its text counts as your own words.']),
+    ...(typeof localSummary === 'string' ? [`Bots read this about it: ${quote(localSummary)}.`] : []),
+  ];
+}
+
+/** What a right of one bot says. Null for a right that nobody has put into words. */
+export function ofBot(key: string, value: Json): string[] | null {
+  const [, bot = '', right = ''] = RIGHT.exec(key) ?? [];
+  const name = `The bot ${bot}`;
+  const names = listed(value);
+  switch (right) {
+    case 'mode':
+      if (value === 'run_everything')
+        return [
+          `${name} works without asking first while you are there. What always needs your signature still asks.`,
+        ];
+      if (value === 'read_only') return [`${name} only reads. It changes nothing and sends nothing.`];
+      return [`${name} asks first, before anything has an effect outside.`];
+    case 'spaces':
+      if (value === null) return [`${name} goes back to the spaces that it began with.`];
+      return [names === '' ? `${name} works in no space.` : `${name} works in: ${names}.`];
+    case 'primary':
+      return [value === true ? `${name} becomes your main bot.` : `${name} is not your main bot by name.`];
+    case 'tools.allow':
+      if (value === null) return [`${name} goes back to the tools that it began with.`];
+      return [
+        names === ''
+          ? `${name} may use no tool that has an effect outside.`
+          : `Of the tools that have an effect outside, the bot ${bot} may use: ${names}.`,
+      ];
+    case 'tools.pinned':
+      return [names === '' ? `${name} has no tool always at hand.` : `${name} always has at hand: ${names}.`];
+    case 'peers_readable':
+      return [
+        names === ''
+          ? `${name} may read the notes of no other bot.`
+          : `${name} may read the notes of these bots: ${names}.`,
+      ];
+    default:
+      return null;
+  }
+}
+
+function ofEntry(key: string, value: Json): string[] | null {
+  const [, space, name] = ENTRY.exec(key) ?? [];
+  if (space === undefined || name === undefined) return null;
+  const where = `Bots in ${capital(space)}`;
+  if (value === null) return [`${where} may no longer use ${name}.`];
+  const { kind, local, trains, dataClasses, models, profiles } = fields(value);
+  if (kind === 'search') return [`${where} may send what they look for to ${name}.`];
+  if (kind === 'reader') return [`${where} may have pages read by ${name}.`];
+  if (kind !== 'model') return [`${where} may use ${name} as it is written below.`];
+  const may = Array.isArray(models)
+    ? models.map((m) => (typeof m === 'string' ? m : (fields(m)['model'] ?? null)))
+    : [];
+  const signIns = Object.entries(fields(profiles ?? null)).flatMap(([id, on]) => (on === true ? [id] : []));
+  return [
+    local === true
+      ? `${where} may use ${name}, which runs on your own Mac.`
+      : `${where} may send what they work on to ${name}.`,
+    ...(listed(dataClasses) === '' ? [] : [`It may get data of these kinds: ${listed(dataClasses)}.`]),
+    ...(listed(may) === '' ? [] : [`Its models: ${listed(may)}.`]),
+    ...(signIns.length === 0 ? [] : [`With these sign-ins: ${listed(signIns)}.`]),
+    ...(trains === 'no'
+      ? [`You confirm that ${name} does not learn from what it gets.`]
+      : local === true
+        ? []
+        : ['Nobody has said that it does not learn from what it gets.']),
+  ];
+}

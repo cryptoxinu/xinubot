@@ -711,7 +711,18 @@
       "properties": {
         "name": {
           "type": "string",
-          "enum": ["host", "pair", "limits", "model_key", "ask", "backup", "accounts", "voices"]
+          "enum": [
+            "host",
+            "pair",
+            "limits",
+            "model_key",
+            "ask",
+            "access",
+            "permissions",
+            "backup",
+            "accounts",
+            "voices"
+          ]
         },
         "state": { "type": "string", "enum": ["done", "next", "later"] },
         "reason": { "type": "string" }

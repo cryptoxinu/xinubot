@@ -80,8 +80,9 @@ state and the receipt's reference.
 
 1. **Off until merged.** Until this lane is merged, a purchase, a payment and an order are the hard blocks of Phase
    1. After it, a purchase through this gate is an effect of reach `money`; everything else stays blocked (R-325).
-2. **Only here.** The number, the security code and the PIN of a `card` item are released to this lane's module and
-   to no other place. A page that asks for a card outside a checkout gets `wrong_place`.
+2. **Only here.** The number, the security code and the PIN of a `card` item are released to this lane's module and to
+   no other place, with one exception: the number, never the security code or the PIN, to the one model the owner
+   switched on for this card (SEC-334). A page that asks for a card outside a checkout gets `wrong_place`.
 3. **Read first.** `readCart` reads the shop's origin, each item, the sum with fees and currency, charges that
    depend on something later, words of a charge that repeats, and the method shown. A part it cannot read, a sum
    that is not one number in one currency, or two sums on the page, is `unreadable`: nothing is typed, and the
@@ -92,10 +93,11 @@ state and the receipt's reference.
    field is filled. The same intent again finds the row and does nothing new.
 6. **The choice.** "Never": refused. "Ask me": the `purchase` card with shop, items, sum and the card's last four
    digits; one Face ID signs it and opens the card for this action. "Always": point 7.
-7. **What "Always" pays.** The run's origin is `owner`, or `job_fired` with the card in the job's `items[]`; the
-   shop is on the card's list, was named by the owner as R-261 defines it, or is named by the job; the sum is
-   within the limit for one purchase; the month's total of `paid`, `sent`, `filled`, `reserved` and `unknown`
-   with this sum is within the limit for a month. Anything else asks, and the card says which part.
+7. **What "Always" pays.** The run's origin is `owner`; a job the owner set for a time is `owner`, one that somebody
+   else's message fired is not and asks; the shop is on the card's list, was named by the owner as R-261 defines it, or
+   is named by the job; the sum is within the limit for one purchase; the month's total of `paid`, `sent`, `filled`,
+   `reserved` and `unknown` with this sum is within the limit for a month. Anything else asks, and the card says which
+   part.
 8. A page with a charge that repeats, a method that is no item of the vault, and a run of the origin `other` ask in
    every case.
 9. **Fill.** The fields go into the top document of the shop, or into a frame whose origin is on the list of
@@ -142,10 +144,10 @@ daemon/test/checkout/      apps/shared/Packages/XinuFeatures/Sources/Vault/Purch
 | `cart.read` | unit, 30 recorded final pages of the fixture shop | Shop, items, sum, currency, later charges and "repeats" read right; two sums, a sum in an image and a missing currency are `unreadable` |
 | `pay.once` (ST-213) | integration | A kill at each step and a double call: one press across all of them; `sent` and `unknown` are never pressed again |
 | `pay.changed` | integration | A sum, an item or a shop that changes between the reading and the press: nothing pressed |
-| `always.inside` | integration | Inside the limits and at a named shop, from the owner: no card. Each of these asks: a higher sum, the month's limit reached by reserved and unknown rows, a shop a page led to, origin `other`, a charge that repeats, another method |
+| `always.inside` | integration | Inside the limits and at a named shop, from the owner: no card. Each of these asks: a higher sum, the month's limit reached by reserved and unknown rows, a shop a page led to, origin `other`, origin `job_fired` and a child of it, a charge that repeats, another method |
 | `ask.each` | integration | "Ask me": one card for each purchase, with the four facts; no card answer covers a second purchase |
 | `frame.list` (ST-214) | integration | A frame on the list is filled; one that is not, a look-alike of one, and a frame inside a frame are `handed_over` |
-| `only_here` | integration | `vault use` of a card's number or security code for any other place is `wrong_place` |
+| `only_here` | integration | `vault use` of a card's number or security code for any other place is `wrong_place`. With the switch of L84 off no model gets the number; with it on that one model gets the number and never the code |
 | `unknown.lookup` | integration | Found on the order page or in the mail: `paid`; not found: stays `unknown`, counts against the month, and only a signed `resolve` ends it |
 | `receipt.scrubbed` | integration | The receipt holds the order number and the sum and no card number beyond four digits |
 | `canary.everywhere` | journey | L80's test with a card paid at the fixture shop |
