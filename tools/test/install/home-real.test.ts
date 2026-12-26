@@ -70,7 +70,8 @@ const machine = () => ({
         x.replace(/^(\S+) +\d+ (.*?) +\d+ \w+ +\d+ +[\d:]+ /, '$1 $2 '),
       ),
     ])
-    .map(([folder, all]) => [folder, (all as string[]).filter((x) => !x.startsWith('total'))]),
+    // Sorted anew: a folder that macOS touched meanwhile would stand elsewhere because of its date.
+    .map(([folder, all]) => [folder, (all as string[]).filter((x) => !x.startsWith('total')).toSorted()]),
   leftOut: lines(
     spawnSync('sudo', ['-n', 'defaults', 'read', '/Library/Preferences/com.apple.TimeMachine'])
       .stdout.toString()

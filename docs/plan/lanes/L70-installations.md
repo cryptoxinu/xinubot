@@ -253,7 +253,7 @@ warden ending a process that is not the hosted account's.
 | Account name | `xinuhosted` and the generation |
 | Ports | Loopback 47615 plus the generation; published the same number |
 | Volume name | `XinuHosted` and the generation |
-| How the helper unlocks the volume at sign-in | As E14 found for every installation |
+| How the volume opens | By a job of root when the Mac starts, as for every installation (R-561) |
 | Fixed sentences of the pushes | "The person who runs this computer stopped your bot", and the same for started, changed its limits, placed a new version, is removing it |
 | The short list of the weekly scan | The first twenty ports above 47615 and the usual ports of remote login, screen sharing, file sharing and web servers; kept in the app |
 | Language of the command | English, one line for each fact, no colour |

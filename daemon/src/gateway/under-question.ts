@@ -24,6 +24,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Talk, and what comes of it.
   'POST /threads': 'named',
   'POST /threads/{id}/messages': 'back',
+  'PUT /threads/{id}/place': 'named',
   'POST /threads/{id}/reset': 'named',
   'PUT /threads/{id}/model': 'named',
   'POST /runs/{id}/steer': 'back',
