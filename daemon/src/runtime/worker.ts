@@ -141,12 +141,13 @@ export class Worker implements RunWorker {
       if (made !== null) ({ session, history } = made);
     }
 
+    // Read first: what cannot be read ends the run here, and the progress has a timer that only `finally` stops.
+    const tail = await contexts.tail(run.threadId);
     const progress = new Progress(clock, log, (line) =>
       ctx.commit((t) =>
         t.append({ type: 'step.progress', threadId: run.threadId, payload: { runId: run.id, ...line } }),
       ),
     );
-    const tail = await contexts.tail(run.threadId);
     // One steer hook for the run; the lane in flight registers its reader here, so a fallback to native re-points it
     // rather than leaving the stopped plan reader to receive steers (LN-6).
     let look: () => void = () => undefined;

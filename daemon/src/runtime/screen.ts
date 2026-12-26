@@ -77,7 +77,8 @@ export class Screen {
     const { run } = this.#ctx;
     let { written, open } = this.#p.store().readTx((r) => {
       const bots = r
-        .prepare("SELECT count(*) AS n FROM messages WHERE run_id = ? AND role = 'bot'")
+        // What code said for the bot in this run, such as the receipt of a teaching, is no answer.
+        .prepare("SELECT count(*) AS n FROM messages WHERE run_id = ? AND role = 'bot' AND origin = 'agent'")
         .get([run.id]);
       const told = r
         .prepare(
