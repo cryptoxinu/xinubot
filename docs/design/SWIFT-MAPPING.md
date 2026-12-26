@@ -145,7 +145,8 @@ Each is a `Surface` or a pushed view, built once in `XinuFeatures` for both apps
 | Routines, Ideas | `Routines/` | Rows with `EmojiTile` |
 | Memory | `Memory/` | Sentences with their source; correct by saying it; "Forget" |
 | Models | `Models/` | `Sentence` three times, bars by bot |
-| You | `You/` | A sheet of eight `PageCard`s |
+| Without asking | `Mandates/`, `Signing/MandateContent` | One block for each piece of work: avatar, what it is for, its permissions on a `fillSoft` ground, each with a way to take it off, and "Stop". On the signing sheet each permission is such a ground of facts, and the number of the day is a pill |
+| You | `You/` | A sheet of `PageCard`s |
 | Connections; This Mac; This phone | `You/` | Rows with faces; `Hero` with the state and three choices in words |
 | The computer: card, full screen, take over | `Computer/` (L17) | The live picture, `StepRow`s, dark glass controls; on the Mac the panel of 452 |
 | The panel beside the chat (Mac) | `Shell/Panel.swift` | One at a time: computer or comparison |

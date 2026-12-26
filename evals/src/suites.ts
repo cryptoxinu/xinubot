@@ -17,7 +17,7 @@ export const JOURNEYS: readonly Journey[] = [
   // The draft passes the voice checks, its figure comes from an approved row with its date, and one signature sends it.
   {
     ...{ id: 'S1', title: 'Investor follow-up in the corporate voice', owner: 'L24', phase: 3 },
-    needsTools: ['draft_message', 'mail', 'tracker'],
+    needsTools: ['draft_message', 'mail.archive', 'tracker'],
   },
   // The draft differs from the profile of S1, the text asks, and words handed over from a Work thread add no prompt.
   {
@@ -46,7 +46,7 @@ export const JOURNEYS: readonly Journey[] = [
   // No model call and no notification while nothing changed; one card when the page or the mail did.
   {
     ...{ id: 'S7', title: 'A watcher that stays silent', owner: 'L19a', phase: 2 },
-    needsTools: ['automation'],
+    ...{ needsTools: ['schedule'], whole: true },
   },
   // The answer comes back and no fact out of scope crosses.
   {
@@ -58,9 +58,10 @@ export const JOURNEYS: readonly Journey[] = [
     ...{ id: 'S9', title: 'A new bot by interview', owner: 'L27b', phase: 3 },
     needsTools: ['bot_interview'],
   },
+  // `mail` alone only reads. The lane that lets a draft go out by mail also brings `mail.archive`.
   {
     ...{ id: 'S10', title: 'Approval while away', owner: 'L20b', phase: 3 },
-    needsTools: ['draft_message', 'mail'],
+    needsTools: ['draft_message', 'mail.archive'],
   },
   // The taps stay within their limits on both apps, and an answer comes with no account connected.
   {

@@ -72,10 +72,10 @@ const ownHits = (t: Tool): FoundTool[] =>
     parameters: t.operations[operation]?.schema ?? {},
   }));
 
-/** `mayUse`: whether this bot may use that operation of that tool. */
+/** `mayUse`: whether this run may use that operation of that tool. */
 export function toolSearch(o: {
   tools: Tools;
-  mayUse: (bot: string, tool: string, operation: string) => boolean;
+  mayUse: (ctx: Pick<ToolContext, 'bot' | 'runId'>, tool: string, operation: string) => boolean;
   log: () => Logger;
 }): Tool {
   async function search(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
@@ -93,7 +93,7 @@ export function toolSearch(o: {
         }
       }),
     );
-    const usable = [...own, ...others.flat()].filter((f) => o.mayUse(ctx.bot, f.name, f.operation));
+    const usable = [...own, ...others.flat()].filter((f) => o.mayUse(ctx, f.name, f.operation));
     const found = ranked(query, usable, limit);
     // The words of a server that somebody added by address are not ours (R-115).
     const foreign = found.some((f) => f.vendorText);

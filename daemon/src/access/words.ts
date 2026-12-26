@@ -23,6 +23,9 @@ const CONNECTIONS = 'See which services are connected, and offer to connect one 
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
+const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
+const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
 /**
  * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
@@ -104,6 +107,14 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'schedule.list': PLANS,
+  'schedule.guide': PLANS,
+  'schedule.try': PLANS,
+  'schedule.remind': PLANS,
+  'schedule.stop': PLANS,
+  'schedule.start': PLANS,
+  'mandate.see': SHEETS,
+  'mandate.propose': SHEETS,
 };
 
 const NEVER: Readonly<Record<string, string>> = {
@@ -126,6 +137,9 @@ const NEVER: Readonly<Record<string, string>> = {
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',
   'bot_admin.create': 'Making a new bot. You sign its page once',
+  'schedule.create': PLANNING,
+  'schedule.update': PLANNING,
+  'schedule.enable': PLANNING,
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

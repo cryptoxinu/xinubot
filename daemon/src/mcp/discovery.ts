@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { issuerPlaces } from '../connections/oauth.ts';
 import { XinuError } from '../errors.ts';
 import type { Http } from '../web/http.ts';
 import type { RemoteServer } from './config.ts';
@@ -12,7 +13,9 @@ export interface SignInFacts {
   /** The issuer says that it names itself in each answer. */
   issAdvertised: boolean;
   /** How Xinu Bot becomes known to it: by itself, or as an app that the owner enters there, with or without a secret. */
-  registration: 'dynamic' | 'own_app' | 'own_app_secret';
+  registration: 'metadata_document' | 'dynamic' | 'own_app' | 'own_app_secret';
+  /** Of `metadata_document`: the address of our own document, under which it knows this program (L36 rule 37). */
+  document?: string;
   /** Where an access is ended, when the issuer has such an address. */
   revocation?: string;
 }
@@ -28,18 +31,26 @@ export interface DiscoveryParts {
   http: Http;
   server: string;
   signal: AbortSignal;
+  /** The address of our own document, when there is one. */
+  document?: string | null;
+}
+/** The facts, and which ways it offers for a program to become known there. */
+export interface Published {
+  facts: SignInFacts;
+  takesDocument: boolean;
+  registers: boolean;
 }
 
 /**
  * Reads the public metadata of a server and of whoever signs people in for it. It sends no token, starts nothing and
  * asks the server itself for nothing else. Null for a server that publishes none: then it wants no sign-in, or a key.
  */
-export async function discover(
-  d: RemoteServer,
+export async function published(
+  d: Pick<RemoteServer, 'url' | 'urlSecretKeys' | 'oauth'>,
   p: DiscoveryParts,
   /** The address that a refusal of the server named. It counts only on the server's own origin. */
   named: string | null = null,
-): Promise<SignInFacts | null> {
+): Promise<Published | null> {
   // What stands in the query for a value of the owner is no part of what a token is made for.
   const url = new URL(d.urlSecretKeys === undefined ? d.url : d.url.replace(/\?.*$/, ''));
   const own = d.oauth?.issuer;
@@ -59,17 +70,35 @@ export async function discover(
     });
   const revocation = as['revocation_endpoint'];
   const canEnd = typeof revocation === 'string' && URL.parse(revocation)?.protocol === 'https:';
+  const takesDocument = as['client_id_metadata_document_supported'] === true;
+  const registers = typeof as['registration_endpoint'] === 'string';
+  const hasClient = d.oauth?.clientId !== undefined;
+  const document = hasClient || !takesDocument ? undefined : (p.document ?? undefined);
   return {
-    ...(canEnd ? { revocation } : {}),
-    ...{ issuer, resource, scopes: d.oauth?.scopes ?? scopes },
-    issAdvertised: as['authorization_response_iss_parameter_supported'] === true,
-    registration:
-      d.oauth?.clientId === undefined && typeof as['registration_endpoint'] === 'string'
-        ? 'dynamic'
-        : wantsSecret(as)
-          ? 'own_app_secret'
-          : 'own_app',
+    ...{ takesDocument, registers },
+    facts: {
+      ...(canEnd ? { revocation } : {}),
+      ...{ issuer, resource, scopes: d.oauth?.scopes ?? scopes },
+      issAdvertised: as['authorization_response_iss_parameter_supported'] === true,
+      ...(document === undefined ? {} : { document }),
+      registration:
+        document !== undefined
+          ? 'metadata_document'
+          : registers && !hasClient
+            ? 'dynamic'
+            : wantsSecret(as)
+              ? 'own_app_secret'
+              : 'own_app',
+    },
   };
+}
+/** The facts alone. */
+export async function discover(
+  d: Pick<RemoteServer, 'url' | 'urlSecretKeys' | 'oauth'>,
+  p: DiscoveryParts,
+  named: string | null = null,
+): Promise<SignInFacts | null> {
+  return (await published(d, p, named))?.facts ?? null;
 }
 /** It says how a program proves who it is, and "not at all" is not among it. */
 function wantsSecret(as: JsonObject): boolean {
@@ -114,16 +143,9 @@ function covers(resource: string, url: URL): boolean {
   return url.pathname === above || url.pathname.startsWith(`${above}/`);
 }
 
-/** By both standard ways. The document has to name exactly the issuer that was asked for. */
+/** In the places where the sign-in looks as well. The document has to name exactly the issuer that was asked for. */
 async function issuerMetadata(issuer: string, p: DiscoveryParts): Promise<JsonObject> {
-  const url = new URL(issuer);
-  const path = url.pathname === '/' ? '' : url.pathname.replace(/\/$/, '');
-  const places = [
-    `${url.origin}/.well-known/oauth-authorization-server${path}`,
-    `${url.origin}/.well-known/openid-configuration${path}`,
-    ...(path === '' ? [] : [`${url.origin}${path}/.well-known/openid-configuration`]),
-  ];
-  for (const place of places) {
+  for (const place of issuerPlaces(issuer)) {
     const doc = await jsonAt(place, p);
     if (doc === null) continue;
     if (doc['issuer'] !== issuer) throw changed('the place where you sign in calls itself something else');

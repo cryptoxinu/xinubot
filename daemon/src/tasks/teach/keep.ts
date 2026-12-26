@@ -90,7 +90,7 @@ import {
 import type { Offer } from './offered.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
-import { uncheckedIn } from './unchecked.ts';
+import { stricterIn, uncheckedIn } from './unchecked.ts';
 import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
 import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
@@ -403,9 +403,10 @@ export class Keep {
     }
     if (same(task, to.task)) return () => ({ ...about, text: `That is so already in **${task.title}**.` });
     const { line, task: now } = to;
+    const [stricter, unchecked] = [stricterIn(task, now), uncheckedIn(task, now)];
     return (t) => ({
       ...{ ...about, text: `Done. ${line}` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, stricter, unchecked),
     });
   }
 

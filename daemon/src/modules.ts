@@ -4,6 +4,7 @@ import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -12,6 +13,7 @@ import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
@@ -30,6 +32,8 @@ import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { schedulerModule } from './scheduler/module.ts';
+import { silenceModule } from './scheduler/silence-module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -69,6 +73,8 @@ export const modules = (o: {
   apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
+  /** Only a test gives it: the services that the build knows, and where our own document is published. */
+  connections?: { directory?: unknown; document?: string };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
   /** Only a test gives it: the bytes that are free on the disk. */
@@ -113,11 +119,24 @@ export const modules = (o: {
             module: connectionsModule({
               isTest: BUILD_KIND !== 'release',
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+              ...(o.connections?.document === undefined ? {} : { document: o.connections.document }),
             }),
             whenPaused: true as const,
           },
+          // The files of an account at Google and at Microsoft (L36c). Mail is another part of the same suites.
+          {
+            module: cloudFilesModule({
+              ...{ folder: o.dir.root },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+          },
           // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
-          { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
+          {
+            module: mcpModule({
+              ...{ folder: o.dir.root, directory: o.connections?.directory },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+          },
           // The owner's mail at Google and Microsoft 365 (L20a). It reads and has no way to send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
@@ -128,6 +147,7 @@ export const modules = (o: {
     { module: policyModule({ dir: o.dir }), whenPaused: true },
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
+    { module: silenceModule() },
     // A send that is under way has two seconds, and then its receipt is written.
     { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
@@ -145,6 +165,11 @@ export const modules = (o: {
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
+          // starts nothing.
+          { module: macModule(), whenPaused: true as const },
+          // Nothing begins by itself while a daemon waits.
+          { module: schedulerModule({ dir: o.dir }) },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

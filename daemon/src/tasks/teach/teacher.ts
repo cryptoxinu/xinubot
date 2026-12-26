@@ -7,8 +7,10 @@ import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/
 import { TALK } from '../route/cues.ts';
 import {
   ADDRESS,
+  addressedTo,
   type Doubt,
   type KnownRule,
+  type KnownTask,
   type ReadStatement,
   readMessage,
   sentencesIn,
@@ -314,7 +316,7 @@ export class Teacher {
         const isFromOutside = isTainted(r, w.threadId);
         const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) =>
-          meantIn(s, read.statements, known, ask, isFromOutside).map((x): Placed =>
+          meantIn(s, read.statements, known, ask, isFromOutside, tasks).map((x): Placed =>
             s.announced === 'sure' ? { ...x, asks: true } : x,
           ),
         );
@@ -543,6 +545,7 @@ function meantIn(
   known: readonly TaughtRow[],
   { as, task, sentence, change }: TeachAsk,
   isFromOutside: boolean,
+  tasks: readonly KnownTask[],
 ): Placed[] {
   const all = sentencesIn(s.words);
   if (sentence !== undefined && all[sentence - 1] === undefined)
@@ -600,14 +603,18 @@ function meantIn(
   if (ours.length > 0) return ours.map(read);
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
-  const free = wanted.filter((x) => as === 'undo' || !s.words.slice(x.start, x.end).trimEnd().endsWith('?'));
+  // "Change Rental car:" says which task is meant, and is no word of its rule. An undo may be found by that name.
+  const opening = as === 'undo' ? 0 : (addressedTo(s.words, tasks)?.start ?? 0);
+  const free = wanted
+    .filter((x) => as === 'undo' || !s.words.slice(x.start, x.end).trimEnd().endsWith('?'))
+    .filter((x) => x.end > opening);
   const [first, last] = [free[0], free.at(-1)];
   if (first === undefined || last === undefined) return [];
   if (all.some((x) => x.start > first.start && x.end < last.end && !free.includes(x)))
     throw new XinuError('invalid_argument', 'say in "sentence" which sentence of that message teaches');
   return [
     read({
-      ...{ messageId: s.messageId, start: first.start, end: last.end, sure: false },
+      ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
       ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
     }),
   ];

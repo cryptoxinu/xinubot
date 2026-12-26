@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { WHY } from '../support/automations.ts';
 import { choose, sign, turnOn } from '../support/choice.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { until } from '../support/model-lab.ts';
@@ -106,6 +107,41 @@ test('access.daemon: one signature and the bot works without a question; one tap
   );
   await d.approve(JSON.parse(String(open?.['body'])) as ApprovalCard);
   await until('the script is there', () => existsSync(path('three.sh')));
+});
+
+const schedule = (operation: string, args: JsonObject): Turn =>
+  calls('tool_call', { op: 'call', name: 'schedule', operation, args });
+
+test('access.planning: what costs each time it starts by itself is signed for, also under full access', async (t) => {
+  const cron = (expr: string): JsonObject => ({ kind: 'cron', expr, tz: 'owner' });
+  const page = (prompt: string): JsonObject => ({
+    ...{ name: 'Evening page', slug: 'evening', prompt, why: WHY, trigger: cron('0 21 * * *') },
+  });
+  const tide: JsonObject = {
+    ...{ name: 'Tide', slug: 'tide', trigger: cron('0 8 * * *') },
+    script: { language: 'sh', source: 'true' },
+  };
+  const d = await wholeDaemon(t, [
+    schedule('create', { automation: tide }),
+    schedule('create', { automation: page('Write three lines about the day.') }),
+    says('Both are there.'),
+    schedule('disable', { slug: 'evening' }),
+    schedule('enable', { slug: 'evening' }),
+    says('It is on again.'),
+    schedule('update', { slug: 'evening', automation: page('Write thirty lines about the day.') }),
+  ]);
+  assert.equal(await d.host.need('scheduler'), 'ready');
+  await turnOn(d);
+  const isOn = (slug: string): unknown =>
+    d.rows('SELECT enabled FROM automations WHERE slug = ?', slug)[0]?.['enabled'];
+  assert.equal(await d.ask(await d.thread(), 'Set these up.'), 'needs_owner');
+  assert.deepEqual([isOn('tide'), isOn('evening'), approvals(d)], [1, undefined, 1], 'the free one is there');
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+  assert.equal(await d.ask(await d.thread(), 'Off, and on again.'), 'needs_owner');
+  assert.deepEqual([isOn('evening'), approvals(d)], [0, 2]);
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+  assert.equal(await d.ask(await d.thread(), 'Make it longer.'), 'needs_owner');
+  assert.deepEqual([isOn('evening'), approvals(d)], [1, 3]);
 });
 
 // The daemon in a process of its own asks macOS whose disk a folder is on. Elsewhere nobody can say, so it asks the owner.

@@ -5,6 +5,7 @@ import type { Logger } from '../log.ts';
 import type { Grants } from '../policy/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
+import type { ClientDocument } from './client-metadata.ts';
 import type { TokenAddress } from './oauth.ts';
 import type { AskService } from './types.ts';
 
@@ -26,6 +27,7 @@ export interface Parts {
   ask: AskService;
   tokens: TokenAddress;
   bundles: Bundles;
+  document: ClientDocument;
   signals: () => EngineSignals | null;
   grants: () => Grants | null;
   audit: () => AuditSink | null;

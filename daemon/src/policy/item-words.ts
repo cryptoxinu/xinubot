@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import { modelName, vendorName } from '../models/names.ts';
 import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
 import { isLocalOnlyKey } from './host-view.ts';
+import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -129,6 +130,11 @@ function setting(key: string, value: Json): string {
   if (key === 'mac_approval_on_host')
     return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
   if (key.startsWith('mcp:')) return connector(key, value);
+  if (key === MAC_LICENCE) return "You confirm Apple's terms for a Mac of the bot's own";
+  if (key.startsWith(MAC_KEYS)) {
+    const space = upper(named(spaceOfMacKey(key) ?? key));
+    return `The bot's own Mac for ${space} is switched ${value === true ? 'on' : 'off'}`;
+  }
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');

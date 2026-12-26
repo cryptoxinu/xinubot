@@ -90,6 +90,14 @@ const ON: OnRow[] = [
   op('house.group', 'house.group', 'internal_write', 'L92a'),
   op('house.runs', 'house.runs', 'internal_write', 'L92a'),
   op('house.save', 'house.save', 'internal_write', 'L92a'),
+  op('schedule.list', 'schedule.list', 'read', 'L19a'),
+  op('schedule.guide', 'schedule.guide', 'read', 'L19a'),
+  op('schedule.try', 'schedule.test_gate', 'read', 'L19a'),
+  op('schedule.remind', 'schedule.remind', 'by_call', 'L19a'),
+  op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
+  op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
+  op('mandate.see', 'mandate.status', 'read', 'L42c'),
+  op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
 
 const NEVER: NeverRow[] = [
@@ -114,6 +122,10 @@ const NEVER: NeverRow[] = [
   { what: 'authority', rule: 'R-154' },
   // The signature on the page of a new bot is what makes it, and what gives it its rights (R-265).
   { what: 'bot_admin.create', rule: 'R-154' },
+  // What begins by itself and is not free is signed as one version of it, or under a sheet of its own.
+  { what: 'schedule.create', rule: 'R-154' },
+  { what: 'schedule.update', rule: 'R-154' },
+  { what: 'schedule.enable', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

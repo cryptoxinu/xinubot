@@ -65,6 +65,14 @@ export const linkKeyIn = (o: PairingOffer | PairingBody | undefined): { linkPub?
 /** Thrown for a wrong code past the allowed rate: the caller drops the connection without an answer. */
 export class Silent extends Error {}
 
+function bodyOf(signed: SignedPairing): PairingBody | PairingAnswer {
+  try {
+    return parsePairing(signed.body);
+  } catch {
+    throw new XinuError('invalid_argument', 'not a pairing body');
+  }
+}
+
 /** Pairing with a code or an offer at Xinu Host (rules 9 to 12 and 29). Nothing remote can begin either. */
 export class Pairing implements PairingService {
   readonly #h: () => Host;
@@ -189,17 +197,16 @@ export class Pairing implements PairingService {
 
   /** `POST /pair/complete`: a claim, or the answer of the new device's owner to the six digits. */
   complete(signed: SignedPairing): PairCompleteAnswer {
-    let body: PairingBody | PairingAnswer;
-    try {
-      body = parsePairing(signed.body);
-    } catch {
-      throw new XinuError('invalid_argument', 'not a pairing body');
-    }
-    if (body.kind === 'pairing_answer') {
-      this.#answer(signed, body);
-      return {};
-    }
-    return this.#claim(signed, body);
+    const body = bodyOf(signed);
+    if (body.kind !== 'pairing_answer') return this.#claim(signed, body);
+    this.#answer(signed, body);
+    return {};
+  }
+
+  answer(signed: SignedPairing): void {
+    const body = bodyOf(signed);
+    if (body.kind !== 'pairing_answer') throw new XinuError('invalid_argument', 'that is no answer');
+    this.#answer(signed, body);
   }
 
   #claim(signed: SignedPairing, b: PairingBody): PairCompleteAnswer {
