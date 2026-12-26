@@ -67,6 +67,11 @@ export interface JobParts {
   ended?(t: Tx, o: Occurrence, params: JsonObject, cardId: string | null): void;
   /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */
   onTime?: true;
+  /**
+   * Of a job of which only code makes an automation: the one that it would make now for what the parameters name. Null: the
+   * owner has not asked for that, or it has ended. The right to run comes from here and from nothing in the file.
+   */
+  made?(r: Reader, params: JsonObject): Automation | null;
   /** It says itself when it is over. Any other that a time starts once is over after that. */
   endsItself?: true;
 }

@@ -11,7 +11,12 @@ export function gaveUp(asked: Asked): DocFault {
 function wordsFor(asked: Asked): string {
   if ('ask' in asked)
     return `the file could not be read here. It may be damaged, or written in a way that is not known here. ${ANEW}`;
-  switch (asked.work.change.op) {
+  const { work } = asked;
+  // Both only work something out: what a service is told goes out later, when there is a plan for it.
+  if (work.is === 'online')
+    return 'this change could not be worked out here, and nothing was sent. A smaller one may work, and the sheet can still be read';
+  if (work.is === 'same') return 'nobody could compare the new file with the old one here';
+  switch (work.change.op) {
     case 'make':
       return 'the new file could not be made, and nothing was written. A simpler one may work, such as one without its tables';
     case 'fill':

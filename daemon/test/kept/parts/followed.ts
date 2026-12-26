@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { jobs } from '../../../src/engine/registry.ts';
 import { ownerRoot } from '../../support/folders.ts';
+import { until } from '../../support/model-lab.ts';
 import { openFolder } from '../../support/open-folder.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import type { Part, World } from '../part.ts';
@@ -64,7 +64,7 @@ export const followed: Part = {
     const thread = await w.thread();
     await w.ask(thread, FILL);
     await w.ask(thread, KEEP);
-    await (jobs.get('sheet-links.look') ?? assert.fail('nobody looks')).fn();
+    await until('the first look at the sheet', () => linesOf(w).length > 0);
     assert.deepEqual(linesOf(w), [{ days: 3 }, { days: 7 }], w.shown().slice(-600));
     return {};
   },

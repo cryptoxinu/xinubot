@@ -83,7 +83,8 @@ const KINDS: Record<string, FormatKind | undefined> = {
   ...{ date: 'date', datetime: 'datetime', time: 'time', percent: 'percent' },
 };
 
-function read(code: string): Format {
+/** By its code alone, as a service online writes it. */
+export function formatBy(code: string): Format {
   let info: { type: string; scale: number };
   try {
     info = getFormatInfo(code);
@@ -99,10 +100,10 @@ function read(code: string): Format {
 /** The format of a cell by its number, with those that the file defines itself. */
 export function formatOf(id: number, own: ReadonlyMap<number, string>): Format {
   const code = own.get(id);
-  if (code !== undefined) return read(code);
+  if (code !== undefined) return formatBy(code);
   if (LOCAL_MONEY.has(id)) return { code: '#,##0.00', kind: 'number', unit: LOCAL_UNIT };
   if (EASTERN(id)) return { code: 'yyyy-mm-dd', kind: 'date' };
-  return read(BUILT_IN[id] ?? 'General');
+  return formatBy(BUILT_IN[id] ?? 'General');
 }
 
 /** How a spreadsheet shows this number. Only to be read: no figure is ever made of it. */

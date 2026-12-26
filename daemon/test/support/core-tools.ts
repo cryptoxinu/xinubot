@@ -10,6 +10,7 @@ import type { Helper } from '../../src/helper/client.ts';
 import type { VolumeReader } from '../../src/tools/files/local-volume.ts';
 import type { Quarantined } from '../../src/tools/files/outside.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import type { Clock } from '../../src/ports.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
 import type { ThreadLabels } from '../../src/tools/labels.ts';
@@ -24,12 +25,12 @@ import { changesStart } from './policy-changes.ts';
 import type { PolicyTest } from './policy-start.ts';
 import { NO_LABELS } from './temp-store.ts';
 
-/** Processes, unlike the rest of these tests, need a clock that goes on by itself. */
-export const onRealTime = (m: DaemonModule): DaemonModule => {
+/** A module with a clock of its own, made of the one of its daemon. */
+export const onClock = (m: DaemonModule, clockOf: (clock: Clock) => Clock): DaemonModule => {
   const real = (h: Host): Host =>
     new Proxy(h, {
       get(target, k) {
-        if (k === 'clock') return systemClock;
+        if (k === 'clock') return clockOf(target.clock);
         const v: unknown = Reflect.get(target, k, target);
         return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
       },
@@ -41,6 +42,8 @@ export const onRealTime = (m: DaemonModule): DaemonModule => {
     ...(work === undefined ? {} : { work: (h, t) => work(real(h), t) }),
   };
 };
+/** Processes, unlike the rest of these tests, need a clock that goes on by itself. */
+export const onRealTime = (m: DaemonModule): DaemonModule => onClock(m, () => systemClock);
 
 export interface CoreTools {
   p: PolicyTest;

@@ -9,6 +9,7 @@ import { k46, k47 } from './learnt.ts';
 import { k09, k12, k22, k31 } from './mail.ts';
 import { k13, k34 } from './pictures.ts';
 import { k49, k50 } from './taught.ts';
+import { k17 } from './shared-sheet.ts';
 import { k21 } from './tracker.ts';
 import { k25, k26, k27 } from './web.ts';
 
@@ -109,7 +110,7 @@ export const MANIFEST: readonly ManifestRow[] = [
 /** The tasks that are written. `at` is the owner's folder for the run, for a task that has one. */
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
-  ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
+  ...{ K02: k02, K15: k15, K17: k17, K19: k19, K59: k59 },
   ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21, K22: k22, K32: k32 },
   ...{ K41: k41, K42: k42, K44: k44 },
   ...{ K25: k25, K26: k26, K27: k27, K31: k31, K34: k34, K46: k46, K47: k47 },

@@ -133,6 +133,20 @@ test('collect: a skill that was loaded and then corrected is named, and its case
   );
 });
 
+test('collect: the run before a correction is found also when the clock was put back between them', async (t) => {
+  const lab = await learnLab(t);
+  for (const what of ['No, with parking', 'Wrong, a hotel with parking please']) {
+    await lab.turn('Plan a trip', { loads: ['skill:bot/primary:trips'] });
+    lab.b.clock.set(-2 * 60 * 60_000);
+    await lab.turn(what);
+  }
+  await lab.week();
+  assert.deepEqual(
+    lab.findings().map((f) => [f.kind, f.count, f.refs.length]),
+    [['loaded_corrected', 2, 4]],
+  );
+});
+
 test('learn.offer: two findings are no row, three are one row and nothing that rings, and the yes is signed', async (t) => {
   const lab = await learnLab(t);
   await lab.turn('Plan the trip to Bern');

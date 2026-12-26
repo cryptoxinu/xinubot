@@ -127,7 +127,7 @@ export async function runAgain(
     waiting: d
       .rows(
         `SELECT kind, body FROM cards WHERE state = 'open' AND thread_id = ?
-         AND kind IN ('question', 'approval', 'draft', 'proposal') ORDER BY id`,
+         AND kind IN ('question', 'approval', 'draft', 'proposal') ORDER BY rowid`,
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),

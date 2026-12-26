@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { shapeOf } from '../../src/documents/csv/read.ts';
 import { open } from '../../src/documents/parse.ts';
 import { TODAY, ask, csv, describe, openBook, readFile, refuses, tablesIn } from './support/books.ts';
 
@@ -47,6 +48,17 @@ test('open: a letter is a text and no table; a table keeps its reader without a 
   );
 });
 
+test('open.csv: a short table below more lines about it is a table, and a letter under such a name is none', async () => {
+  const about = Array.from({ length: 5 }, (_, i) => `About ${i};x\n`).join('');
+  const opened = await open(csv(`${about}Day;Item;Sum\n2024-01-05;a;1\n2024-01-06;b;2\n`), 'a.csv', {
+    today: TODAY,
+  });
+  assert.ok('book' in opened);
+  const letter =
+    'Dear Ann,\nplease send me the list, the plan, and the key.\nThanks,\nBen\n\nA line\nB line\nC\n';
+  assert.ok('doc' in (await open(csv(letter), 'a.csv', { today: TODAY })));
+});
+
 test('open.csv: a mark in the names or numbers does not part the fields; a guess is told and can be put right', async () => {
   const bytes = csv('Betrag, EUR;Menge\n1,5;2\n2,5;3\n');
   const [t] = await tablesIn(bytes);
@@ -64,6 +76,12 @@ test('open.csv: a mark in the names or numbers does not part the fields; a guess
   assert.ok('book' in stated);
   assert.deepEqual(stated.book.doubts, [], 'what is stated is no guess');
   assert.equal((await describe(csv('Item,Sum\na,1\nb,2\n'))).exact, true);
+  // Commas in amounts part nothing, though as many lines have one, or more.
+  for (const about of ['Paid;1,5', 'Paid;1,5\nOpen;2,5'])
+    for (const name of ['Sum', 'Sum, net']) {
+      const { mark, other } = shapeOf(csv(`${about}\nItem;${name};Paid\na;1,5;1\nb;2,5;3\nc;;3,25\n`));
+      assert.deepEqual([mark, other], [';', null]);
+    }
   // Written on another computer: which letters are meant is a guess.
   const old = Buffer.from('Name;Sum\nM\u00fcller;1\n', 'latin1');
   assert.match((await describe(old)).warnings.join(), /no UTF-8.*1 special letter/);
