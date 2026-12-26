@@ -175,7 +175,7 @@ test('house.host: a start that is refused, or given up, leaves no way in and no 
 });
 
 test('house.host: the started daemon asks Xinu Host for the network, and hears when it is another one', async (t) => {
-  const d = await wholeDaemon(t);
+  const d = await wholeDaemon(t, []);
   const side = d.host.port('houseHost');
   assert.equal(await side.mark(), null);
   d.mac.network = HOME;
