@@ -1,0 +1,3 @@
+bad=""; ends() { echo "=== $1"; if wait "$2"; then tail -n 8 "$OUT/$1.txt"; else bad="$bad [$1]"; grep -v "^ok \|^# Sub\|✔" "$OUT/$1.txt" | tail -n 300; fi; }
+node --test --test-concurrency=2 --test-reporter=spec daemon/test/kept/{kept,today}.test.ts "daemon/test/gateway/{joined,ops,permissions,under-question}.test.ts" "daemon/test/update/*.test.ts" "daemon/test/shipped/*.test.ts" "daemon/test/helper/*.test.ts" daemon/test/link/choice.test.ts daemon/test/push/expiry.test.ts "proto/test/**/*.test.ts" "tools/test/{build,plan,guide}/*.test.ts" "tools/test/install/host-app.test.ts" > "$OUT/around2.txt" 2>&1 & e=$!; ends around2 $e
+echo "BAD:$bad"; [ -z "$bad" ]
