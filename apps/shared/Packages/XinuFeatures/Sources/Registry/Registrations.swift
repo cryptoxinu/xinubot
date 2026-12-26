@@ -39,5 +39,6 @@ public let registrations: [Registration] = [
   .surface(PickerSurface.self),
   .surface(SignInsSurface.self),
   .surface(RecordChangesSurface.self),
+  .surface(WishesSurface.self),
   .surface(PutBackSurface.self),
 ]

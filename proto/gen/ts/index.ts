@@ -46,6 +46,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type WishId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -1410,6 +1412,7 @@ export interface TextBlock {
   text: string;
   inputKind?: "typed" | "spoken" | "pasted" | "quoted";
   ranges?: TextRange[];
+  checkpoint?: boolean;
 }
 
 export interface AttachmentBlock {
@@ -1900,6 +1903,19 @@ export interface RunStateChanged {
   state: RunState;
   reason?: string;
   needs?: Needs;
+  until?: Millis;
+}
+
+/** One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words. */
+export interface RunLeg {
+  runId: RunId;
+  leg: number;
+  line: string;
+  task: string;
+  spentMicro: number;
+  limitMicro: number;
+  startedAt: Millis;
+  deadlineAt?: Millis;
 }
 
 /** summary is written by code, never by a model. */
@@ -2429,15 +2445,23 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "follow" | "unfollow" | "use_now";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "follow" | "unfollow" | "use_now";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  raise?: NoticeRaise;
   opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+export interface NoticeRaise {
+  limit: "run" | "day" | "month";
+  runId?: RunId;
+  ceilingMicro: number;
 }
 
 /** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
@@ -3209,6 +3233,21 @@ export interface TasksQuery {
 export interface TasksPage {
   tasks: TaskRecord[];
   next?: string;
+}
+
+/** What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's. */
+export interface WishRecord {
+  kind: "not_built";
+  tool: string;
+  operation: string;
+  what?: string;
+  lane?: string;
+  count: number;
+  day: string;
+}
+
+export interface WishesAnswer {
+  wishes: WishRecord[];
 }
 
 export interface TaskAnswer {
@@ -6049,6 +6088,7 @@ export type EventFrame =
   | (EventFields & { type: "message.created"; payload: MessageCreated })
   | (EventFields & { type: "message.block"; payload: MessageBlockDone })
   | (EventFields & { type: "run.state"; payload: RunStateChanged })
+  | (EventFields & { type: "run.leg"; payload: RunLeg })
   | (EventFields & { type: "step.progress"; payload: StepProgress })
   | (EventFields & { type: "card.created"; payload: CardChanged })
   | (EventFields & { type: "card.updated"; payload: CardChanged })
@@ -6124,6 +6164,7 @@ export interface EventPayloads {
   "message.created": MessageCreated;
   "message.block": MessageBlockDone;
   "run.state": RunStateChanged;
+  "run.leg": RunLeg;
   "step.progress": StepProgress;
   "card.created": CardChanged;
   "card.updated": CardChanged;
@@ -6173,7 +6214,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -6240,6 +6281,7 @@ export const ROUTES = {
   "GET /inbox": {"method":"GET","path":"/inbox","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /setup": {"method":"GET","path":"/setup","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /tasks": {"method":"GET","path":"/tasks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /wishes": {"method":"GET","path":"/wishes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /tasks/{id}/cancel": {"method":"POST","path":"/tasks/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /bots": {"method":"GET","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /bots/{slug}": {"method":"GET","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

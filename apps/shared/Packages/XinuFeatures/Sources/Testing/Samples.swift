@@ -816,6 +816,17 @@
         opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
+    /// Long work that waits for the owner: for more money, or for a word.
+    public static func longWork(raises: Bool) -> CardRecord.Body {
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [raises ? .raise : .goOn, .stopHere],
+          raise: raises
+            ? NoticeRaise(
+              limit: .run, runId: "run_01JZ0000000000000000000009", ceilingMicro: 8_000_000) : nil))
+    }
+
     public static func reminder(
       _ text: String, late: Bool? = nil, every: String? = nil, source: String? = nil
     ) -> CardRecord.Body {
@@ -1061,6 +1072,7 @@
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
             code: "device_enrolled", [.ack, .notMe]),
+          Self.longWork(raises: true), Self.longWork(raises: false),
         ]
       case .modelPicker:
         return [
