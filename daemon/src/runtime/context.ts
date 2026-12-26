@@ -4,7 +4,16 @@ import type { ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
+import {
+  type Entry,
+  bare,
+  has,
+  hasState,
+  isAsk,
+  withoutRefused,
+  withoutState,
+  withoutVolatile,
+} from './history.ts';
 import { wasStopped } from '../engine/links.ts';
 import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
@@ -259,6 +268,24 @@ export class Contexts {
         tools.map(async (s) => ({ id: String(s['id']), stored: await this.#call(s['result_blob']) })),
       ),
     };
+  }
+
+  /** How many inputs of a run stand behind its last answer that ended a turn: nobody has answered them yet. */
+  async open(runId: string): Promise<number> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare(
+          'SELECT result_blob FROM steps WHERE run_id = ? AND session_id IS NOT NULL AND result_blob IS NOT NULL ORDER BY n DESC',
+        )
+        .all([runId]),
+    );
+    let open = 0;
+    for (const row of rows) {
+      const step = await this.#read(String(row['result_blob']));
+      if (step?.reason === 'end') break;
+      open += step?.input.filter(isAsk).length ?? 0;
+    }
+    return open;
   }
 
   /** Null: a purge has taken it. */

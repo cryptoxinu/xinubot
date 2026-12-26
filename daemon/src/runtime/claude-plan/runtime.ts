@@ -32,8 +32,7 @@ import {
   type Entry,
   type Part,
   bare,
-  beginsRun,
-  isOwners,
+  isAsk,
   joined,
   labelsOf,
   part,
@@ -87,6 +86,8 @@ export interface StepStore {
   swap(t: Tx, stepId: string, to: JsonBlob): void;
   /** This conversation's newest step, so a restart can see whether this run's last step already answered (EN-18). */
   tail(threadId: string): Promise<Tail | null>;
+  /** How many inputs of this run no answer has ended yet, the newest of them behind the last answer that did. */
+  open(runId: string): Promise<number>;
 }
 
 export interface RuntimeDeps {
@@ -191,23 +192,28 @@ function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
 }
 
 /**
- * Carries this run's last, still-unanswered owner message out of the handover record and into the live prompt (EN-18).
- * `live` holds the owner's own parts of that message (their words, a file, a described picture) — the question the model
- * must answer now; `record` is the rest of the history, including the tool calls that ran, which stays a record not to
- * act on again. Null when no such owner message of this run is found, so the caller falls back to the plain path.
+ * Carries what this run has asked and not answered out of the handover record and into the live prompt (EN-18, CHANGES
+ * 1032): its last `open` inputs, whole and in their order, as they went out the first time. `record` is the rest of the
+ * history, including the tool calls that ran, which stays a record not to act on again. Null when there is none of them.
  */
-function splitLastAsk(history: readonly Entry[], runId: string): { record: Entry[]; live: Entry[] } | null {
-  const at = history.findLastIndex((e) => e.run === runId && beginsRun(e));
-  if (at < 0) return null;
-  const ask = history[at];
-  if (ask === undefined) return null;
-  const live = ask.parts.filter(isOwners);
-  if (live.length === 0) return null;
-  const record = history
-    .map((e, i) => (i === at ? { ...e, parts: e.parts.filter((p) => !isOwners(p)) } : e))
-    .filter((e) => e.parts.length > 0);
-  return { record, live: [{ ...ask, parts: live }] };
+function splitAsked(
+  history: readonly Entry[],
+  runId: string,
+  open: number,
+): { record: Entry[]; live: Entry[] } | null {
+  const asks = open === 0 ? [] : history.filter((e) => e.run === runId && isAsk(e)).slice(-open);
+  if (asks.length === 0) return null;
+  const isLive = (e: Entry): boolean => asks.includes(e);
+  return {
+    record: history.flatMap((e) => (isLive(e) ? only(e, isResult) : [e])),
+    live: asks.flatMap((e) => only(e, (p) => !isResult(p))),
+  };
 }
+const isResult = (p: Part): boolean => p.kind === 'result';
+const only = (e: Entry, which: (p: Part) => boolean): Entry[] => {
+  const parts = e.parts.filter(which);
+  return parts.length === 0 ? [] : [{ ...e, parts }];
+};
 
 /** What one turn carries while it runs. */
 interface Turn {
@@ -446,35 +452,41 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
 
-    // A restart may re-drive this run with nothing new and no approved action pending (the owner sent nothing, and no
-    // waiting call resumed). Then look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
+    // A restart may re-drive this run with no approved action pending. Then look at this run's OWN last step (EN-18,
+    // parity with native.ts tail/#follow):
     //   - it ENDED cleanly (`reason === 'end'`): the answer is already stored, and `screen.repair` re-delivers it on a
-    //     crash, so finish without opening a child or asking again — the owner must not be answered twice.
-    //   - it did not end: the owner's message sits in that step, which the handover would otherwise render as a record
-    //     line that says "do not act on it". Carry the owner's parts of it out of the record into this turn's prompt
-    //     ONCE, as the live question after the record (the tool calls that ran stay in the record). The message is
-    //     never re-stored (the continuation step's own input stays empty), so a crash before the answer promotes the
-    //     SAME step again, never a second copy — the owner's words live only in the step that first held them.
+    //     crash, so with nothing new finish without opening a child or asking again — the owner must not be answered twice.
+    //   - it did not end: what the owner asked sits in that step, and in those before it that did not end either. The
+    //     handover would otherwise render it as a record line that says "do not act on it". Carry it out of the record
+    //     into this turn's prompt ONCE, after the record and before what is new (the tool calls that ran stay in the
+    //     record). It is never re-stored (the continuation step holds only what is new), so a crash before the answer
+    //     promotes the SAME steps again, never a second copy — the owner's words live only in the step that first held
+    //     them. Something new does not stand in its place: that lost the question before it (CHANGES 1032).
     // The test is whether the step ended, not whether its `output` holds anything: `#persistProgress` writes the tool
     // calls of an unfinished turn into `output` with `ref: null` and no reason, so a crash after the first tool call
     // leaves a non-null `output` on a step that never answered — ending on `output !== null` would wrongly finish the
     // run and leave the owner with no answer (OWN-1). This mirrors the native lane, which resumes a turn whose last
     // step has no `ref` set (native.ts #follow).
     let promotion: { record: Entry[]; live: Entry[] } | null = null;
-    if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
+    if (resumed.length === 0) {
       const tail = await this.#deps.contexts.tail(this.#here().spec.threadId);
       if (tail !== null && tail.runId === ctx.run.id) {
-        if (tail.step.reason === 'end') {
+        if (tail.step.reason !== 'end')
+          promotion = splitAsked(
+            this.#here().spec.history,
+            ctx.run.id,
+            await this.#deps.contexts.open(ctx.run.id),
+          );
+        else if (input.input.length === 0 && this.#steered.length === 0) {
           yield { type: 'done', reason: 'end' };
           return;
         }
-        promotion = splitLastAsk(this.#here().spec.history, ctx.run.id);
       }
     }
 
     // Before a child is opened, which would only wait, and before the step is kept, so that its tools stand right behind it.
     const passed = await this.#readByChosen(
-      promotion?.live ?? joined(input.input, this.#steered),
+      [...(promotion?.live ?? []), ...joined(input.input, this.#steered)],
       ctx,
       signal,
     );
@@ -482,7 +494,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const { handover, fresh } = await this.#ensureSession(ctx, signal, promotion?.record ?? null);
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves. On a promotion
-    // the step's own input stays empty — the promoted owner words are pushed below but not re-stored (EN-18).
+    // the step's own input is what is new alone — the promoted words are pushed below but not re-stored (EN-18).
     const turn = this.#begin(input, ctx, resumed);
     this.#current = turn;
     // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
@@ -511,7 +523,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       // The real program emits nothing until this first message, so push, then read and check the init frame it then
       // sends, holding all text and tool calls back until the full check passes (LN-2). A reused session is verified.
-      const asked = promotion?.live ?? turn.step.input;
+      const asked = [...(promotion?.live ?? []), ...turn.step.input];
       const seen = await this.#picturesOf(turn, asked, signal);
       const message = await buildUserMessage(
         {

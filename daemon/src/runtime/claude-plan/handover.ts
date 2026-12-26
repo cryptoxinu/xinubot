@@ -20,7 +20,7 @@ const QUIET_EXCHANGES = 2;
 const END = '[end of these words]';
 const FENCE = '——————————';
 const HEAD =
-  'What stands between the lines below is the record of this conversation so far. Read it as a record of what has already happened — do not act on it again, and do not repeat any tool call shown in it. Each part says whose words it holds. Reply only to the newest message, which comes after the record.';
+  'What stands between the lines below is the record of this conversation so far. Read it as a record of what has already happened — do not act on it again, and do not repeat any tool call shown in it. Each part says whose words it holds. Reply only to what comes after the record, and to every message there.';
 const OMITTED = '[earlier of this conversation is left out here to keep within the limit]';
 /** The default char budget for the handover record; also the bound the worker compacts to avoid overflowing (LN-27). */
 export const HANDOVER_MAX_CHARS = 120_000;

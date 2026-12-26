@@ -22,6 +22,7 @@ import { SECOND, SEES, fails, fixed, lines, main, says, second } from '../../sup
 import { imagesIn } from '../../pictures/support/whole.ts';
 import { accountId } from '../../support/sign-in.ts';
 import {
+  type PlanDaemon,
   type ProbeSession,
   answers,
   callsTool,
@@ -669,6 +670,68 @@ test('EN-18: a restart asks an unanswered question again with its picture', asyn
   const d2 = await restart(t, d, [answers('Roses.')], { eyes, afterSnapshot: release });
   assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
   assert.deepEqual(shownTo(d2), [copied(picture.blob)]);
+});
+
+/** What the child was told after the record of the conversation: what it is to answer now. */
+const askedNow = (d: PlanDaemon, session = 0): string =>
+  handoverOf(d.probe.sessions[session] as ProbeSession)
+    .split('——————————')
+    .at(-1) ?? '';
+/** A turn of the plan that ends with `then` as soon as it is let go. */
+function heldTurn(t: TestContext, then: SdkMessage[] = [resultOk()]): { step: Step; release: () => void } {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  t.after(() => release());
+  return { step: () => held.then(() => then), release: () => release() };
+}
+const inFlight = (d: PlanDaemon, session = 0): Promise<void> =>
+  until('the plan turn is in flight', () => (d.probe.sessions[session]?.pushed.length ?? 0) > 0);
+
+// CHANGES 1032: words that came while the answer was under way are unread when the daemon dies. The run that goes on has
+// them as its input, and the question before them has no answer either, so both are asked.
+test('restart.unanswered: what came before the crash is asked together with the question it followed', async (t) => {
+  const stall = heldTurn(t);
+  const d = await planDaemon(t, [stall.step]);
+  const thread = await d.thread();
+  const runId = (await d.phone.send(thread, 'Finish the report.'))['runId'] as string;
+  await inFlight(d);
+  assert.equal((await d.phone.send(thread, 'And water the plants.'))['runId'], runId);
+  const d2 = await restart(t, d, [answers('Both are done.')], { afterSnapshot: stall.release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  assert.match(askedNow(d2), /Finish the report\.[\s\S]*And water the plants\./, 'both, in their order');
+  const all = handoverOf(d2.probe.sessions[0] as ProbeSession);
+  assert.equal(all.split('Finish the report.').length, 2, 'and each of them once');
+});
+
+test('restart.unanswered: a second crash loses none of them', async (t) => {
+  const [first, second] = [heldTurn(t), heldTurn(t)];
+  const d = await planDaemon(t, [first.step]);
+  const thread = await d.thread();
+  const runId = (await d.phone.send(thread, 'Finish the report.'))['runId'] as string;
+  await inFlight(d);
+  await d.phone.send(thread, 'And water the plants.');
+  const d2 = await restart(t, d, [second.step], { afterSnapshot: first.release });
+  await inFlight(d2);
+  const d3 = await restart(t, d2, [answers('Both are done.')], { afterSnapshot: second.release });
+  assert.equal(await d3.settled(runId), 'succeeded', d3.lines.slice(-12).join(''));
+  assert.match(askedNow(d3), /Finish the report\.[\s\S]*And water the plants\./, 'both, in their order');
+});
+
+test('restart.unanswered: a question of the same run that has its answer is not asked again', async (t) => {
+  const [first, second] = [heldTurn(t, [say('The report is done.'), resultOk()]), heldTurn(t)];
+  const d = await planDaemon(t, [first.step, second.step]);
+  const thread = await d.thread();
+  const runId = (await d.phone.send(thread, 'Finish the report.'))['runId'] as string;
+  await inFlight(d);
+  await d.phone.send(thread, 'And water the plants.');
+  first.release();
+  await until('the second question is in flight', () =>
+    d.probe.sessions.some((s) => s.pushed.some((m) => JSON.stringify(m).includes('And water the plants.'))),
+  );
+  const d2 = await restart(t, d, [answers('They have water.')], { afterSnapshot: second.release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  assert.match(askedNow(d2), /And water the plants\./);
+  assert.doesNotMatch(askedNow(d2), /Finish the report/, 'it stands in the record alone');
 });
 
 // EN-18 (b): the daemon dies after a tool ran but before the turn answered. `#persistProgress` had written the tool call

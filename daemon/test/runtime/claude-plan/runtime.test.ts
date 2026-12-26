@@ -26,7 +26,14 @@ import type {
   SdkMessage,
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
-import { type Entry, part, resultPart, textPart, userEntry } from '../../../src/runtime/history.ts';
+import {
+  type Entry,
+  type Part,
+  part,
+  resultPart,
+  textPart,
+  userEntry,
+} from '../../../src/runtime/history.ts';
 import type { StoredStep } from '../../../src/runtime/context.ts';
 import { fileLine } from '../../../src/runtime/pictures.ts';
 import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
@@ -757,6 +764,43 @@ test('EN-18: a crash with a tool call in the step output (no reason) resumes, it
     [...pushed.matchAll(/Build it please/g)].length,
     1,
     'the owner words are the live question only, not duplicated in the record',
+  );
+});
+
+// CHANGES 1032: a message that comes while the child of a resumed run is opened is taken by the step that is kept then. It
+// was marked as read and never sent, as only the old question went out.
+test('restart.unanswered: words that come while the turn begins go out behind the old question', async () => {
+  const words = (text: string): Part => part('owner', { type: 'text', text }, HOME);
+  const m = makeRuntime({ onTurn: () => [say('Both.'), resultOk()] });
+  m.contexts.tailResult = {
+    ...{ runId: 'run-1', stopped: false, tools: [] },
+    step: { v: 2, sessionId: 'sess-1', ref: null, input: [], through: 0, output: null },
+  };
+  const history = [{ ...userEntry(words('Finish the report.')), run: 'run-1' }];
+  await m.rt.start(fakeSpec({ tools: m.executor, toolNames: TOOLS, history }));
+  const { input } = fakeTurnInput({ ctx: fakeRunContext().ctx, input: [] });
+  const take = (): void => m.rt.steer([words('And water the plants.')]);
+  await drain(m.rt.send({ ...input, take }));
+  assert.match(pushedText(m), /Finish the report\.[\s\S]*And water the plants\./);
+  assert.equal(m.contexts.last()?.input.length, 1, 'only what is new is kept with the new step');
+});
+
+// What code has answered already stands with the answer, as it did the first time.
+test('restart.unanswered: a question is asked anew with the notes that stood beside it', async () => {
+  const m = makeRuntime({ onTurn: () => [say('Rain.'), resultOk()] });
+  m.contexts.tailResult = {
+    ...{ runId: 'run-1', stopped: false, tools: [] },
+    step: { v: 2, sessionId: 'sess-1', ref: null, input: [], through: 0, output: null },
+  };
+  const asked = userEntry(
+    part('owner', { type: 'text', text: 'Set a timer.' }, HOME),
+    part('answered', { type: 'text', text: 'Code has set it.' }, HOME),
+    part('owner', { type: 'text', text: 'How is the weather?' }, HOME),
+  );
+  await turn(m, { input: [], history: [{ ...asked, run: 'run-1' }] });
+  assert.match(
+    pushedText(m).split('——————————').at(-1) ?? '',
+    /Set a timer\.[\s\S]*Code has set it\.[\s\S]*How is the weather\?/,
   );
 });
 
