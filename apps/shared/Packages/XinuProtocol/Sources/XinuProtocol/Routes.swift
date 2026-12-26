@@ -1111,6 +1111,7 @@ public struct PrepareRequest: Codable, Sendable, Equatable {
 public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var actionId: ActionId
   public var content: ActionContent
+  public var text: String
   public var digest: String
   public var expiresAt: Millis
   public var epoch: Int
@@ -1121,12 +1122,14 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var covers: [GrantSwitch]
   public var earlier: [EarlierCopy]
   public var flags: [DraftFlag]
+  public var mayHaveGone: String?
   public var warnings: [String]?
   public var grant: GrantBody?
 
-  public init(actionId: ActionId, content: ActionContent, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], warnings: [String]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], mayHaveGone: String? = nil, warnings: [String]? = nil, grant: GrantBody? = nil) {
     self.actionId = actionId
     self.content = content
+    self.text = text
     self.digest = digest
     self.expiresAt = expiresAt
     self.epoch = epoch
@@ -1137,6 +1140,7 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.covers = covers
     self.earlier = earlier
     self.flags = flags
+    self.mayHaveGone = mayHaveGone
     self.warnings = warnings
     self.grant = grant
   }
@@ -3244,13 +3248,14 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var unread: Int
   public var why: String?
   public var waitsFor: String?
+  public var waits: String?
   public var threadId: ThreadId?
   public var last: AutomationLast?
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -3270,6 +3275,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.unread = unread
     self.why = why
     self.waitsFor = waitsFor
+    self.waits = waits
     self.threadId = threadId
     self.last = last
     self.waiting = waiting
