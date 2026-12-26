@@ -5,6 +5,7 @@ import type { DaemonModule, Host } from '../../src/host.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import type { StillTrue } from '../../src/scheduler/registries.ts';
 import { type Occurrence, occurrencesWhere } from '../../src/scheduler/rows.ts';
+import type { WatchFolder } from '../../src/scheduler/triggers/file.ts';
 import { triggersModule } from '../../src/scheduler/triggers/module.ts';
 import {
   type FoundFiring,
@@ -83,10 +84,15 @@ export interface TriggersLab extends SchedulerLab {
 export async function triggersLab(
   t: TestContext,
   sources: Partial<Record<SourceName, TriggerSource>> = {},
-  o: { modules?: (dir: DataDir) => DaemonModule[]; wire?: (h: Host) => void } = {},
+  o: {
+    modules?: (dir: DataDir) => DaemonModule[];
+    wire?: (h: Host) => void;
+    watchFolder?: WatchFolder;
+    isOffline?: () => boolean;
+  } = {},
 ): Promise<TriggersLab> {
   const lab = await schedulerLab(t, {
-    modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule()],
+    modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule({ ...o, dir })],
     wire(h) {
       for (const [name, source] of Object.entries(sources)) registerTriggerSource(name as SourceName, source);
       o.wire?.(h);

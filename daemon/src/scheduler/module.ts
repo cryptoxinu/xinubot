@@ -171,6 +171,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           tools: () => h.port('toolRegistry').all(),
         },
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
+        ...{ robots: () => h.optional('robots'), files: () => h.optional('fileParts') },
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));

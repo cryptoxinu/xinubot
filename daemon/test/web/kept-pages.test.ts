@@ -130,3 +130,31 @@ test('readable.text: each cell of a wide table stands once, also at the edge of 
   const [head, body] = rowsOf(row(cells(48), '<td colspan="2">both</td>'), row(cells(50)));
   assert.deepEqual([head?.length, body?.length], [50, 50]);
 });
+
+test('fetch.places: a watch gets the places that it asks for, and all of a long text', async (t) => {
+  const x = await webLab(t);
+  const fetchPage = x.p.port('fetchPage');
+  const items =
+    '<li class="offer">Blue <b>12 €</b></li><li class="offer" hidden>Red 1 €</li><li class="offer">Green 9 €</li>';
+  x.web.set('/shop', {
+    body: `<!doctype html><title>Shop</title><script src="/a.js"></script><ul>${items}</ul>`,
+  });
+  const places = async (path: string, select: string) =>
+    fetchPage(SPACE, at(path), 'owner', undefined, 60_000, { whole: true, select });
+  const found = await places('/shop', 'li.offer');
+  assert.ok(found.status === 'ok', JSON.stringify(found));
+  assert.deepEqual(
+    found.parts?.map((p) => p.replaceAll('*', '')),
+    ['Blue 12 €', 'Green 9 €'],
+  );
+  const wrong = await places('/shop', 'li[[');
+  assert.ok(wrong.status === 'error' && /this selector cannot be read/.test(wrong.error.message));
+  x.web.set('/long', { type: 'application/json', body: JSON.stringify(['a'.repeat(100_000)]) });
+  const cut = await fetchPage(SPACE, at('/long'), 'owner');
+  const all = await fetchPage(SPACE, at('/long'), 'owner', undefined, 60_000, { whole: true });
+  assert.ok(cut.status === 'ok' && all.status === 'ok');
+  assert.deepEqual(
+    [cut.text.length < 50_000, (JSON.parse(all.text) as string[])[0]?.length],
+    [true, 100_000],
+  );
+});

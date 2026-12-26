@@ -91,14 +91,21 @@ export function nextLook(source: TriggerSource, w: Watch, state: unknown, now: n
 }
 
 const OURS: readonly SourceName[] = ['bot', 'time', 'tracker'];
-/** An event from outside is untrusted, and one of a connection is private to it, whatever its source says (rule 34). */
+const folderOf = (t: Trigger): string | null =>
+  t.kind === 'file'
+    ? t.path.folderId
+    : t.kind === 'event_source' && t.source.type === 'file'
+      ? t.source.path.folderId
+      : null;
+/** An event from outside is untrusted, and one of a connection or a folder is private to it, whatever its source says (rule 34). */
 export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   if (OURS.includes(name)) return given;
-  const account = accountOf(w.trigger);
+  const folder = folderOf(w.trigger);
+  const from = accountOf(w.trigger) ?? (folder === null ? null : `folder:${folder}`);
   const own = { ...NONE, untrusted: true };
   return unionLabels(
     given,
-    account === null ? own : { ...own, spaces: [w.space], private: true, privateSources: [account] },
+    from === null ? own : { ...own, spaces: [w.space], private: true, privateSources: [from] },
   );
 }
 
@@ -160,6 +167,11 @@ const wordsOf =
       const label = r?.prepare('SELECT label FROM accounts WHERE id = ?').get([id])?.['label'];
       return typeof label === 'string' && label !== '' ? quoted(label) : 'the connection';
     };
+    const placed = ({ folderId, relPath }: { folderId: string; relPath: string }): string => {
+      const label = r?.prepare('SELECT label FROM folders WHERE id = ?').get([folderId])?.['label'];
+      const folder = typeof label === 'string' ? `the folder ${quoted(label)}` : 'a folder of yours';
+      return relPath === '' ? folder : `${quoted(relPath)} in ${folder}`;
+    };
     if (isTimed(t)) return whenWords(t, owner);
     switch (t.kind) {
       case 'message':
@@ -182,11 +194,11 @@ const wordsOf =
       case 'bot':
         return `when the bot ${quoted(t.bot)} ${DID[t.event]}`;
       case 'file':
-        return `when ${t.path.relPath === '' ? 'the folder' : quoted(t.path.relPath)} changes`;
+        return `when something changes at ${placed(t.path)}`;
       case 'event_source': {
         const { source: from } = t;
         if (from.type === 'registered') return `when ${quoted(from.name)} says so`;
-        const what = from.type === 'web' ? from.url : quoted(from.path.relPath);
+        const what = from.type === 'web' ? from.url : placed(from.path);
         return `when ${what} ${SEEN[t.state]}, looked at every ${long(from.everyMinutes)}${matching(t.filter ?? [])}`;
       }
       case 'webhook':

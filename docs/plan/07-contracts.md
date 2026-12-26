@@ -919,6 +919,10 @@ interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Ar
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
   search(q: string, o: SearchOpts): Promise<SearchResult[]> }
+// A page for the owner outside a run. `whole`: all of its text, for code that compares it. `select`: a CSS selector, whose
+// places come back as `parts`; none there is an empty list.
+port fetchPage: (space: string, url: string, by: 'owner', signal?: AbortSignal, maxAgeMs?: number,
+  how?: { whole?: true; select?: string }) => Promise<FetchItem>;
 // Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
 // reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
 interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
@@ -1226,7 +1230,8 @@ claim in `drafts.claims` (R-125).
 the phone the owner last used, R-120), `once` (`at`), `message` (`account`,
 `filter`), `calendar` (`account`, `before` or `after`, `offset`), `tracker` (`space`, `collection`, `when`; it hands the
 automation the current rows), `file` (`path`), `webhook` (`hook`), `event_source` (`source`, `extract`, `state`,
-`filter?`, `cooldown`), `bot` (`bot`, `event`), `group` (`any[]`). Advancing a cursor and creating its occurrence are
+`filter?`, `cooldown`), `bot` (`bot`, `event`), `group` (`any[]`). A `path` is `{folderId, relPath}`; the tool `schedule`
+takes the whole path from a bot and writes it so. Advancing a cursor and creating its occurrence are
 one transaction (R-084).
 
 ## 11. Defaults

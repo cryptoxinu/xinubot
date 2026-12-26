@@ -1,6 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
-import type { Read } from './extract-job.ts';
+import { MOST_PARTS, MOST_TEXT, type Read } from './extract-job.ts';
 import { MOST_DEPTH, Markdown } from './markdown.ts';
 import { tagsIn } from './tags.ts';
 import type { Document, Element, Node } from './tree.ts';
@@ -127,8 +127,11 @@ const sizeOf = (s: string): number => s.replaceAll(/\s+/g, '').length;
 const isForPayers = (blocks: string[]): boolean =>
   blocks.some((b) => /"isAccessibleForFree"\s*:\s*(?:false|"false")/i.test(b));
 
-/** The text of a page and what its card needs. `url` is where it was read. */
-export function readHtml(html: string, url: string): Read {
+/** The selector is wrong, and not the page. */
+export class NoSelector extends Error {}
+
+/** The text of a page and what its card needs. `url` is where it was read; `select`: the places that are wanted. */
+export function readHtml(html: string, url: string, select?: string): Read {
   checkSize(html);
   const document = treeOf(
     /<html[\s>]/i.test(html) ? html : `<!doctype html><html><body>${html}</body></html>`,
@@ -199,6 +202,7 @@ export function readHtml(html: string, url: string): Read {
   if ((body as Element | null) === null) return { ...facts, text: '' };
   const own = url.split('#')[0] ?? url;
   const whole = (root: Element): string => visible(Markdown.of(root, base, own));
+  const parts = select === undefined ? undefined : partsOf(document, select, whole);
   const edges = all(EDGE).filter((el) => el.closest(MENU) === null);
 
   let text = '';
@@ -219,10 +223,30 @@ export function readHtml(html: string, url: string): Read {
   const edge = isAll ? '' : edgeOf(edges.map(whole), text);
   return {
     ...{ ...facts, text },
+    ...(parts === undefined ? {} : { parts }),
     ...(edge === '' ? {} : { edge }),
     ...(hidden === 0 ? {} : { hidden }),
     ...(beside === 0 ? {} : { beside }),
   };
+}
+
+/** What each of these places says to a reader of the page. One that says nothing is left out. */
+function partsOf(d: Document, select: string, whole: (el: Element) => string): string[] {
+  let found: Element[];
+  try {
+    found = [...d.querySelectorAll(select)];
+  } catch {
+    throw new NoSelector();
+  }
+  const parts: string[] = [];
+  let left = MOST_TEXT;
+  for (const el of found.slice(0, MOST_PARTS)) {
+    const said = whole(el).trim().slice(0, left);
+    if (said !== '') parts.push(said);
+    left -= said.length;
+    if (left <= 0) break;
+  }
+  return parts;
 }
 
 /** The lines at the foot and the side that say something, each once: not those that only lead somewhere. */

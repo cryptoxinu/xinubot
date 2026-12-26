@@ -139,7 +139,7 @@ export const modules = (o: {
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
-          { module: triggersModule() },
+          { module: triggersModule({ dir: o.dir }) },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

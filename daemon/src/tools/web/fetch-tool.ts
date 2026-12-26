@@ -244,6 +244,8 @@ export type FetchItem =
       note?: string;
       publishedAt?: string;
       author?: string;
+      /** The places that were asked for, in the order of the page. */
+      parts?: string[];
     }
   /** `until`: the time, in ISO form, before which the site is not asked again. */
   | { status: 'not_read'; requestedUrl: string; reason: string; browser: boolean; until?: string }
@@ -252,20 +254,25 @@ export type FetchItem =
       requestedUrl: string;
       error: { code: string; message: string; retryable: boolean };
     };
-/** `maxAgeMs`: how old a kept copy may be at most. */
+/**
+ * `maxAgeMs`: how old a kept copy may be at most. `whole`: all of its text, for code that compares it. `select`: the places
+ * that are wanted by themselves, as a CSS selector.
+ */
 export type FetchPage = (
   space: string,
   url: string,
   by: 'owner',
   signal?: AbortSignal,
   maxAgeMs?: number,
+  how?: { whole?: true; select?: string },
 ) => Promise<FetchItem>;
 
 export const pageForOwner =
   (p: Pick<FetchParts, 'pages' | 'reader' | 'hasBrowser' | 'store'>): FetchPage =>
-  async (space, url, _by, signal = new AbortController().signal, maxAgeMs = Infinity) => {
+  async (space, url, _by, signal = new AbortController().signal, maxAgeMs = Infinity, how = {}) => {
     const reader = p.store().readTx((r) => isLocalOnly(r, space)) ? undefined : p.reader(space);
-    const order = { space, url, signal, maxAgeMs };
+    const { select } = how;
+    const order = { space, url, signal, maxAgeMs, ...(select === undefined ? {} : { select }) };
     const x = await p.pages.open({ ...order, ...(reader === undefined ? {} : { reader }) });
     if (x.status === 'not_read')
       return {
@@ -276,13 +283,14 @@ export const pageForOwner =
       const { code, message, retryable } = x.error;
       return { status: 'error', requestedUrl: url, error: { code, message, retryable } };
     }
-    const { finalUrl, title, via, text, note, publishedAt, author } = x.page;
-    const { piece, nextOffset } = pieceOf(text, 0, CALL_CHARS);
+    const { finalUrl, title, via, text, note, publishedAt, author, parts } = x.page;
+    const { piece, nextOffset } = pieceOf(text, 0, how.whole === true ? Infinity : CALL_CHARS);
     return {
       ...{ status: 'ok', requestedUrl: url, finalUrl, title, text: piece, cached: x.cached, via },
       ...(note === undefined ? {} : { note }),
       ...(publishedAt === undefined ? {} : { publishedAt }),
       ...(author === undefined ? {} : { author }),
+      ...(parts === undefined ? {} : { parts }),
       ...(nextOffset === undefined ? {} : { nextOffset }),
     };
   };
