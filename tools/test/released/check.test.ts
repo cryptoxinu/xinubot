@@ -25,7 +25,10 @@ function released(
   before?: (root: string) => void,
 ): { root: string; file: (name: string) => string } {
   const root = scratchDir(t);
-  for (const path of ['proto/schema', 'proto/breaks.json', 'recipes', 'daemon/src/store/migrations'])
+  for (const path of [
+    ...['proto/schema', 'proto/breaks.json', 'recipes', 'daemon/src/store/migrations'],
+    'daemon/src/features/list.ts',
+  ])
     cpSync(join(ROOT, path), join(root, path), { recursive: true });
   before?.(root);
   const folder = join(root, 'releases', '0.1.0');

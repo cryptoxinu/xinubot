@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from '../git.ts';
+import { dayOf, overdue } from '../released/features.ts';
 import { byVersion, MADE_FROM, type MadeFrom, SHIPPED, SOURCES, releasesIn } from '../released/folder.ts';
 import { checkHistory } from '../released/history.ts';
 import type { KeptProtocol } from '../released/proto-diff.ts';
@@ -151,6 +152,7 @@ function against(p: {
     for (const name of silent(repo, main, tagOf(offered), about))
       reasons.push(`${name} changed an app or a bot and has no note. "for: none" with a reason is enough.`);
   }
+  reasons.push(...overdue(root, dayOf(new Date())));
   for (const { rule, file } of checkHistory(root)) reasons.push(`${file}: ${rule}`);
   for (const version of tags)
     if (

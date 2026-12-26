@@ -166,6 +166,10 @@ test('release.refuses: every reason is named, and all of them at once', async (t
   l.there.git('merge', '--quiet', '--no-ff', '-m', 'Merge t3/silent (abc) into the train', 't3/silent');
   l.lands({ 'releases/next/bad.md': 'for: nobody\n\nThe daemon has a new migration.\n' });
   l.there.git('rm', '-r', '--quiet', 'releases/0.1.0');
+  l.there.write(
+    'daemon/src/features/list.ts',
+    "export const FEATURES = {\n  lists: {\n    since: '2026-01-01',\n    until: '2026-05-01',\n  },\n} as const;\n",
+  );
   const bad = l.lands({});
   l.remote.ends(`ci.yml ${bad}`, 'red', ['supply']);
   l.remote.shown.push({ version: '0.0.9', isDraft: true });
@@ -179,6 +183,7 @@ test('release.refuses: every reason is named, and all of them at once', async (t
     /bad\.md: it has a word of our code$/,
     /^- releases\/0\.1\.0\/proto\.json: release-lost$/,
     /^- 0\.0\.9 is still a draft/,
+    /^- The switch "lists" was to go by 2026-05-01\./,
     /^- The environment "release" on GitHub has no XINU_DEVELOPER_ID\.$/,
     /^- "ci" failed \(supply\): https/,
   ])

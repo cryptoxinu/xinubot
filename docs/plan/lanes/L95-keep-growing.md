@@ -102,7 +102,7 @@ one file, so it has rows of its own and is no column of `shipped_parts`:
 |---|---|
 | `shipped_parts` | `bot`, `part` (the path below its folder), `recipe`, `version`, `given` (the text as it shipped), `change_id?`, `created_at`. Written anew with each version that is given |
 | `shipped_updates` | `bot`, `version`, `state` (`given`, `skipped`, `taken_back`), `change_id?`, `created_at` |
-| `feature_switches` | `feature`, `bot` (empty: all), `on`, `device_id`, `at` |
+| `feature_switches` | `feature`, `bot` (empty: all), `is_on`, `device_id?` (empty after a rescue), `created_at` |
 
 ## Behaviour
 
@@ -161,10 +161,10 @@ one file, so it has rows of its own and is no column of `shipped_parts`:
 
 | # | Rule |
 |---|---|
-| 31 | `daemon/src/features/list.ts` is the one list: id, a line for the owner, who looks after it, since which version, the date when the switch goes, and `off`, `one bot` or `on` as the start. A part joins it when it is on trial; finished parts have no switch. |
-| 32 | `isOn(r, id, bot)` is asked at each use, in the transaction that uses it. "Off" holds from the next step of a run, without a build and without a restart. The data of the part stays and is there again after "on". What waits because of it is told, not lost. A switch only narrows: it never stands in for a right, a rule or a signature. |
+| 31 | `daemon/src/features/list.ts` is the one list: id, a name and a line for the owner, where its code is, the day it joined, the day by which the switch goes, and `off`, one bot or `on` as the start. A day and no version, since nobody knows the number of a release before it begins. A part joins it when it is on trial; finished parts have no switch. |
+| 32 | `isOn(r, id, bot)` is asked at each use, in the transaction that uses it. "Off" holds from the next step of a run, without a build and without a restart. The data of the part stays and is there again after "on". The executor asks before each call, and the search for tools and the prompt leave the tool out. An approved act of such a part is not done, and the bot is told why. The owner still reads and corrects what the part has kept. A switch only narrows: it never stands in for a right, a rule or a signature. |
 | 33 | Any paired device of the owner may turn one, as it may pause. No tool, bot, page, release file or address on the network can. After a rescue (L86) all parts on trial start off, and one line says so. |
-| 34 | The date is at most 180 days after the version. When it has passed, the release is refused until the switch is taken out or the date is moved with a reason. The usual checks only warn, so that no lane turns red by the calendar. L95b puts at least one real part on it, the one that is newest then. |
+| 34 | The date is at most 180 days after the day it joined, or after the day on which it was moved with a reason. When it has passed, the release is refused until the switch is taken out or the date is moved. The usual checks only warn, so that no lane turns red by the calendar. L95b puts one real part on it, the newest: the lists that bots keep (`tracker`). |
 
 ### Tonight, the quiet line and upkeep (L95c)
 
@@ -222,7 +222,7 @@ daemon/src/try/  apps/shared/Packages/XinuFeatures/Sources/Update/
 | b | `shipped.no_rights` | integration | No update changes a right, a budget, a trigger or a signed digest; what gives more is a proposal with a key |
 | b | `shipped.undo`, `shipped.trial` | integration | Later edits stay, and nothing comes back. Nothing is given during a trial or by an older build |
 | b | `shipped.skill_stays_on` | integration | Rule 24, red today |
-| b | `features.off_now`, `features.owner_only` | integration | Off between two steps of a run, with the data still there; no tool, bot, file or network turns one |
+| b | `features.off_now`, `features.owner_only`, `features.ends`, `guide.switch` | integration, unit | Off between two steps of a run, with the data still there; no tool, bot, file or network turns one; a switch goes in time |
 | c | `tonight`, `quiet_line` | integration | Installed in the quiet hour, at most once, never after 24 hours; one line for each version, over 30 days |
 | c | `ages.rows`, `upkeep.issue` | unit | A date for each row of rule 37, 14 days ahead; one issue however often it runs; no text from outside in it |
 | d | `try.walls` | integration, macOS | Each wall alone holds with the other three taken down: mail, push, a purchase, the house, a page, a command of the shell |

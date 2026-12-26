@@ -11,6 +11,7 @@ import {
   type RunContext,
 } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { isOn, offText } from '../features/switches.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
@@ -265,6 +266,9 @@ export class Executor implements ToolExecutor {
         return refused('tool_failed', whyOff(module) ?? `${module} is switched off.`);
       const tool = await at.limits.run((signal) => tools.find(at.name, this.#context(at, signal)));
       if (tool === null) return unknown;
+      const { feature } = tool;
+      if (feature !== undefined && !this.#p.store().readTx((r) => isOn(r, feature, at.ctx.run.bot)))
+        return refused('policy_blocked', offText(feature));
       const op = Object.hasOwn(tool.operations, at.operation) ? tool.operations[at.operation] : undefined;
       if (op === undefined || op.engineOnly === true)
         return refused('invalid_argument', `${tool.name} has no such operation`);

@@ -10,6 +10,7 @@ import type {
   Receipt,
 } from '@xinu/proto';
 import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
+import type { FeatureId } from '../features/list.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
@@ -71,6 +72,8 @@ export interface Tool {
   load: 'always' | 'deferred';
   /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
   isOffered?(): boolean;
+  /** The part on trial that it belongs to: while that is off for a bot, it hears nothing of this tool and cannot use it. */
+  feature?: FeatureId;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */

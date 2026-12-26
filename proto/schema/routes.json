@@ -188,6 +188,46 @@
       "additionalProperties": false,
       "properties": { "commit": { "type": "string" } }
     },
+    "FeatureState": {
+      "description": "A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "line", "until", "on", "bots"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string" },
+        "line": { "type": "string" },
+        "until": { "type": "string" },
+        "on": { "type": "boolean" },
+        "bots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/FeatureOfBot" }
+        }
+      }
+    },
+    "FeatureOfBot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "on"],
+      "properties": { "bot": { "$ref": "common.json#/$defs/Slug" }, "on": { "type": "boolean" } }
+    },
+    "FeaturesAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["features"],
+      "properties": { "features": { "type": "array", "items": { "$ref": "#/$defs/FeatureState" } } }
+    },
+    "FeatureChange": {
+      "description": "bot: absent for all of them, which ends what was said of single ones.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "on"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "on": { "type": "boolean" },
+        "bot": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
     "UpdateStatus": {
       "description": "news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
       "type": "object",
@@ -4092,6 +4132,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /features": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/FeaturesAnswer" }
+    },
+    "POST /features/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/FeatureChange" },
+      "response": { "$ref": "#/$defs/FeatureState" }
     },
     "DELETE /update/aside/{id}": {
       "auth": "device",

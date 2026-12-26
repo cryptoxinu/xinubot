@@ -13,6 +13,7 @@ const READ = [
   '.github/workflows/release-mac.yml',
   '.github/workflows/testflight.yml',
   'daemon/src/access/manifests',
+  'daemon/src/features/list.ts',
   'proto/src/wire.ts',
   'recipes',
 ];

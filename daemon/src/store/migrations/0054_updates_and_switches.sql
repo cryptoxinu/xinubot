@@ -8,3 +8,14 @@ CREATE TABLE shipped_updates (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (bot, version)
 ) STRICT;
+
+-- What the owner has said of a part that is on trial (L95). `bot`: empty for all bots. `device_id`: null after a start in
+-- rescue, which switches all of them off.
+CREATE TABLE feature_switches (
+  feature TEXT NOT NULL,
+  bot TEXT NOT NULL,
+  is_on INTEGER NOT NULL CHECK (is_on IN (0, 1)),
+  device_id TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (feature, bot)
+) STRICT;

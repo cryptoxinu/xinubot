@@ -10,6 +10,7 @@ import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
+import { featuresModule } from './features/module.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
@@ -196,6 +197,10 @@ export const modules = (o: {
     },
     // What a new version brings to the bots that are there (L95b), once the update says that the version stays.
     ...(o.waits === undefined ? [{ module: shippedModule(), whenPaused: true as const }] : []),
+    // The switches of the parts that are on trial (L95b).
+    ...(o.waits === undefined
+      ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
+      : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.

@@ -50,6 +50,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'retention',
       'update',
       'shipped',
+      'features',
       'gateway',
       'push',
     ],

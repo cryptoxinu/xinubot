@@ -131,6 +131,19 @@ number than all before it. There is no way down: the way back is the copy that e
 A new file or folder in the data folder needs a line in `daemon/src/backup/set.ts` too, and one in
 `daemon/src/update/folders.ts` when an update has to copy it.
 
+### A part with a switch
+
+Tried by `guide.switch`. What may still go wrong at the owner's gets a switch on the page Updates, which they turn for all
+bots or for one. After a start in rescue every such part is off. A switch gives no right: rules and signatures stay.
+
+1. `daemon/src/features/list.ts`: a name and a line for the owner, where its code is, since when, and the day by which the
+   switch goes, at most 180 days later. Check: its own test.
+2. `daemon/src/tools/<name>/index.ts`: `feature` on each tool of the part. Code that is no tool asks `isOn` each time it
+   is used. Check: its own test.
+
+When the part has proved itself, take the line and the questions out. Once its day has passed no release can begin until
+you do, or until you move the day and say why. What the owner had switched off is on again then, so say it in a note.
+
 ### A page in the apps
 
 Tried by `guide.page`. Look at `docs/design/DESIGN.md` first, and take the parts that are there. Test what it does in

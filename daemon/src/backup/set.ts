@@ -34,7 +34,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['usage_months', 'file_refs', 'file_records'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   // Without it no bot could get a new version of the starter that it came from.
-  ...['shipped_parts', 'shipped_updates'],
+  ...['shipped_parts', 'shipped_updates', 'feature_switches'],
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',

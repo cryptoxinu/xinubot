@@ -355,6 +355,19 @@ public struct LeaseChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// A part on trial was switched. bot: absent when it holds for all.
+public struct FeaturesChanged: Codable, Sendable, Equatable {
+  public var id: String
+  public var on: Bool
+  public var bot: Slug?
+
+  public init(id: String, on: Bool, bot: Slug? = nil) {
+    self.id = id
+    self.on = on
+    self.bot = bot
+  }
+}
+
 /// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
 public struct UpdateState: Codable, Sendable, Equatable {
   public var state: State
@@ -780,6 +793,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
     case updateState(UpdateState)
+    case featuresChanged(FeaturesChanged)
     case withheld(Withheld)
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
@@ -828,6 +842,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
       case .updateState: "update.state"
+      case .featuresChanged: "features.changed"
       case .withheld: "withheld"
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
@@ -897,6 +912,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
+    case "features.changed": self.payload = .featuresChanged(try values.decode(FeaturesChanged.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
@@ -953,6 +969,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
     case .updateState(let value): try values.encode(value, forKey: .payload)
+    case .featuresChanged(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)

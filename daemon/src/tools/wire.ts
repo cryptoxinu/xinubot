@@ -1,6 +1,7 @@
 import { automationWork, intentOf } from '../engine/module.ts';
 import { onRunEnd } from '../engine/registry.ts';
 import { findRun } from '../engine/rows.ts';
+import { isOn } from '../features/switches.ts';
 import type { Host } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import { names, toolsOf } from '../policy/settings.ts';
@@ -38,6 +39,7 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
     toolSearch({
       tools,
       log: () => h.log,
+      isOn: (feature, bot) => store().readTx((r) => isOn(r, feature, bot)),
       mayUse: ({ bot, runId }, tool, operation) => {
         if (!isLeft(store(), runId, tool, operation)) return false;
         const own = tools.all().find((t) => t.name === tool);

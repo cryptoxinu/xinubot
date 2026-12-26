@@ -1259,6 +1259,16 @@
       },
       "primaryKey": ["bot", "version"]
     },
+    "feature_switches": {
+      "columns": {
+        "feature": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "is_on": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["feature", "bot"]
+    },
     "commit_map": {
       "columns": {
         "old_commit": { "type": "text", "mark": "metadata" },

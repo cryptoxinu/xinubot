@@ -1,3 +1,4 @@
+import type { FeatureId } from '../features/list.ts';
 import type { Logger } from '../log.ts';
 import { NONE } from './labels.ts';
 import type { Tools } from './registry.ts';
@@ -76,12 +77,15 @@ const ownHits = (t: Tool): FoundTool[] =>
 export function toolSearch(o: {
   tools: Tools;
   mayUse: (ctx: Pick<ToolContext, 'bot' | 'runId'>, tool: string, operation: string) => boolean;
+  /** Whether a part that is on trial is on for this bot. */
+  isOn: (feature: FeatureId, bot: string) => boolean;
   log: () => Logger;
 }): Tool {
   async function search(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
     const own = o.tools
       .all()
       .filter((t) => t.load === 'deferred' && t.isOffered?.() !== false)
+      .filter((t) => t.feature === undefined || o.isOn(t.feature, ctx.bot))
       .flatMap(ownHits);
     const others = await Promise.all(
       o.tools.sources().map(async ({ source, module }) => {
