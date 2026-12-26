@@ -115,7 +115,11 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
-/** The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs. */
+/**
+ * The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs,
+ * and each that writes a row when it begins: on a slow machine it would else do so between the copy of an update and the
+ * end of the older build. The house looks where the server is then, and notes that its things are out of reach.
+ */
 export async function ready(d: WholeDaemon): Promise<void> {
   for (const name of [
     'bots',
@@ -139,6 +143,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'scheduler',
     'shipped',
     'attention',
+    'house',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }
