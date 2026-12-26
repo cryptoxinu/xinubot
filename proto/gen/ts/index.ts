@@ -2124,7 +2124,15 @@ export interface NoticeCard {
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
+export interface NoticePlace {
+  place: "connection_sheet";
+  id?: string;
+  values?: JsonObject;
 }
 
 /** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */

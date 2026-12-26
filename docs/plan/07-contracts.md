@@ -548,6 +548,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `sheet` | deferred | read: `describe`, `sample`, `query`, `find` | per_result: those of the file, as with `files` | L45a |
 | `doc` | deferred | read: `read` | per_result: those of the file, as with `files` | L45a |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
+| `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
@@ -2001,7 +2002,7 @@ Each is added to the schema by its lane, not before.
 | `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
 | The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
 | Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |
-| `NoticeCard.opens?`: `{ place, id?, values? }` | L36d, then each lane for its place | What the action `open` of a notice opens, as data that code wrote and no model: `connection_sheet` with the service and the space (L36d), `editor_at` with one rule, limit or grant (L25a), `host_restart` with a time (L85b), `lost_device` with the device (L81b), `card_limits` with the shop and the sum (L83), `vault_item_read` with the item (L84b). An app that does not know a place opens nothing and says so |
+| `NoticeCard.opens?`: `{ place, id?, values? }` | L36d, then each lane for its place | What the action `open` of a notice opens, as data that code wrote and no model: `connection_sheet` with the service and the space (L36d), `editor_at` with one rule, limit or grant (L25a), `host_restart` with a time (L85b), `lost_device` with the device (L81b), `card_limits` with the shop and the sum (L83), `vault_item_read` with the item (L84b). An app that does not know a place opens nothing and says so. In `proto/` as `NoticePlace`; a lane adds its place there |
 | Helper method `vault.file_text` | L84a | The text of a picture or a file, read with the system's reader; answers text and keeps nothing (R-522) |
 | `POST /secrets/vault` field `sort` | L84a | The body is text as scanned or shared, and the host's `recognise` sorts it into fields before it is sealed (R-522) |
 | View sources `usage`, `health`, `waiting` | L25a | Three more names of the closed list of R-411: money by day, bot and provider under the limits; components with state and next step; what waits by kind and bot, never a body |
