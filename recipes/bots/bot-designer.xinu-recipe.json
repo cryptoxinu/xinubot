@@ -58,7 +58,7 @@
         "priority": "normal",
         "prompt": "List the bots and automations that were not used for 30 days, with the date of their last use. Propose to pause each one, and say what would be lost.",
         "slug": "what-nobody-uses",
-        "tools": ["bot_admin.propose_edit", "bot_admin.read", "memory", "schedule"],
+        "tools": ["bot_admin.propose_edit", "bot_admin.read", "memory", "schedule.list"],
         "trigger": {
           "kind": "cron",
           "expr": "0 10 1 * *",

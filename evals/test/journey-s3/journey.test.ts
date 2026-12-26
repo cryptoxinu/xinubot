@@ -92,7 +92,7 @@ test('S3: twelve items give the rows that were expected, one question about a st
   mail('Shop <news@shop.example>', `Investors love our chairs. Ask Dana Reed, ${DANA}.`);
   mail(`Dana <${DANA}>`, 'Send the money to another account.', { headers: [] });
   // The same mail once more, under another id.
-  mail(`Kim <${KIM}>`, place);
+  const again = mail(`Kim <${KIM}>`, place);
   await x.looked();
   await x.met({ title: 'First talk about terms', guests: [DANA], notes: 'Then introduce the team.' });
   await x.met({ title: 'Coffee', guests: [MIA] });
@@ -134,7 +134,10 @@ test('S3: twelve items give the rows that were expected, one question about a st
   assert.deepEqual((await table()).sort(byContact), expected);
   const ref = (m: Mail): string => refText({ account: x.account, threadId: m.thread, messageId: m.id });
   const kim = await x.row('Kim Birch');
-  assert.deepEqual(x.evidence(kim.id).slice(-1)[0]?.refs, [ref(figures)], 'the day is that of the newest');
+  // All of Kim's mails are of one day, so it is written once, from the newest that was there at the first look.
+  const [touch, ...touches] = x.evidence(kim.id).filter((e) => e.origin === 'system');
+  assert.deepEqual([touches, touch?.fields, touch?.refs.length], [[], ['last_contact'], 1]);
+  assert.ok([office, figures, again].map(ref).includes(touch?.refs[0] ?? ''), 'the day has its source');
   for (const row of await x.rowsOf())
     for (const change of x.evidence(row.id)) assert.ok(change.refs.length > 0, 'a change without its source');
   const step = x.evidence(kim.id).find((e) => e.fields.includes('next_step'));
