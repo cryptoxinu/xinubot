@@ -285,8 +285,13 @@ test('home.no_value: no writer but the owner puts one into a file', async (t) =>
 test('home.settings: a stand-in in a file of settings leaves the file whole', async (t) => {
   const x = await homeLab(t);
   const at = 'spaces/personal/trackers/club.yaml';
-  await x.edit(`name: club\nnote: the wifi password is ${PASSWORD}\n`, at);
-  assert.match((await x.inForce(at)) ?? '', /^name: club\nnote: ".*\[vault: Wi-Fi\]"\n$/);
+  const text = (option: string): string =>
+    `fields:\n  - name: club\n    type: select\n    options:\n      - ${option}\nkey: [club]\nwriters: [primary]\n`;
+  await x.edit(text(`the wifi password is ${PASSWORD}`), at);
+  const now = (await x.inForce(at)) ?? '';
+  const [option = ''] = /(?<=options:\n {6}- ).*/.exec(now) ?? [];
+  assert.match(option, /^".*\[vault: Wi-Fi\]"$/);
+  assert.equal(now, text(option));
 });
 
 test('home.start: what the owner put back is known after a new start', async (t) => {

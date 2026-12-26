@@ -119,7 +119,7 @@ test('fill.checks: what is no value of its field is left empty and counted, and 
   const d = await trackerDay(t, [
     fills(),
     fine,
-    fills({ columns: { Company: 'amount' } }),
+    fills({ columns: { Company: 'amount', Contact: '' } }),
     fine,
     fills({ columns: { Nothing: 'firm' } }),
     fine,
