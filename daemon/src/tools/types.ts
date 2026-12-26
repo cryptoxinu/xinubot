@@ -63,6 +63,10 @@ export interface Unsupported {
   what: string;
   /** Of `not_built`: the lane that brings it. */
   lane?: string;
+  /** One sentence for the owner: what comes closest and can be done now. */
+  nearest?: string;
+  /** Of `not_built`: what a bot could make that does it. It is offered once, and only where a bot can build one. */
+  build?: 'system' | 'job' | 'skill';
 }
 
 export interface Tool {
@@ -77,7 +81,10 @@ export interface Tool {
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
-  /** Subject, target, account, risks. A tool without it cannot have an external effect. */
+  /**
+   * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that
+   * can never be done, with the row of `notYet` that says why.
+   */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
   /**
    * Arguments that only the call itself needs. They go from its step when it has ended, and from the step of the model once
@@ -164,6 +171,11 @@ export interface ToolResult {
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */
   notYet?: string;
+  /**
+   * Every way that there is was tried and none led there: the row of `Tool.notYet`, of the kind `no_route`, that says so.
+   * `content` tells what was tried and stays; the executor adds the words of the row.
+   */
+  noRoute?: string;
   /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
   files?: string[];
 }
@@ -194,7 +206,7 @@ export interface Called extends ToolResult {
   stepId: string;
   /** Set when the tool did not run or failed: `policy_blocked`, `invalid_argument`, `timeout` and so on. */
   code?: ErrorCode;
-  /** With the code `unsupported`, from the table of the tool. */
+  /** With the code `unsupported`, or beside what was tried when no way was left. From the table of the tool. */
   unsupported?: Unsupported;
 }
 export interface Resumed {

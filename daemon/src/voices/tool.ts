@@ -86,7 +86,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
           r
             .prepare(
               `SELECT body ->> 'prompt' AS prompt, body ->> 'answer' AS answer FROM cards
-               WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY id`,
+               WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY rowid`,
             )
             .all([runId]),
         )
@@ -158,15 +158,18 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     notYet: {
       channel: {
         ...{ kind: 'not_built', lane: 'L22' },
-        what: 'I cannot write there for you yet: this version drafts mail, and no Slack message or text. I can give you the text here to copy.',
+        what: 'I cannot write there for you yet: this version drafts mail, and no Slack message or text.',
+        nearest: 'I can give you the text here to copy.',
       },
       account: {
         kind: 'needs_you',
-        what: 'No account for this is connected in this space. Connect one in Settings, and I write the draft.',
+        what: 'No account for this is connected in this space.',
+        nearest: 'Connect one in Settings, and I write the draft.',
       },
       thread: {
         ...{ kind: 'not_built', lane: 'L22' },
-        what: 'I cannot read that conversation in this version, so I cannot answer in it. I can write a new message.',
+        what: 'I cannot read that conversation in this version, so I cannot answer in it.',
+        nearest: 'I can write a new message.',
       },
     },
     run: async (_, args, ctx) => draft(checkedArgs(args), ctx),
@@ -175,7 +178,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       o.store().tx((t) => {
         const open = t
           .prepare(
-            "SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1",
           )
           .get([ctx.runId]);
         if (open !== undefined)

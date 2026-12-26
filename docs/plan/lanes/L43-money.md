@@ -52,9 +52,14 @@ Three things in rules 28 to 31 are read as the rulings have them, where the text
 - **The rounding of a value.** Rule 29 wants a total to equal the sum. For the value of holdings, half of the smallest unit
   for each line is allowed (R-593), because a price times a quantity was rounded by the bank in each line.
 
-What stays open after parts 1 and 2: a payment that the owner says and the same one in a file of the bank are two rows; a
-broker that lists one instrument in several lots is refused, because the rows have one line for each; a file whose dates
-with slashes can be read in two ways is refused, and there is no way yet to say which one is meant.
+- **Three things of every day** (CHANGES 1143, R-592 points 9 to 11, R-593 points 4 and 9). A payment that the owner said and the
+  same one in a file of the bank are one row with both sources, and what is not sure is asked. Several lots of one instrument stay
+  lots, in a fourth tracker `holding-lots`, and the holding is their sum. A date with slashes is read as the file, the bank
+  or the place shows it, and else asked once for each bank.
+
+What stays open after parts 1 and 2: several payments that the owner said and the bank booked as one line stay rows of their own
+and nobody is asked; without a rate nothing says whether an amount in another currency fits; nothing yet says what of a lot was
+sold, only that it is gone.
 
 ## What is there already
 
@@ -234,7 +239,8 @@ Read on 2026-12-23, as examples of what exists, not as a choice.
 ## Files
 
 ```
-L43a  daemon/src/money/views/{templates,said,file-import,which-row,view,connections}.ts   daemon/src/money/views/headers.json
+L43a  daemon/src/money/views/{templates,said,file-import,which-row,dates,facts,sums,lots,same,view,connections}.ts
+      daemon/src/money/pairs.ts   daemon/src/money/views/headers.json
       daemon/test/fixtures/money-files/ (invented exports: two brokers, two banks, two languages, one with a wrong total)
 L43b  daemon/src/money/{sheet,gate,risk,orders,fills,reconcile,stop,restore}.ts   daemon/src/tools/money/
       daemon/src/gateway/routes/money.ts   daemon/src/store/migrations/   apps/shared/Packages/ (the money sheet)
@@ -252,6 +258,13 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | `views.no_write_call`, `views.plan_limited`, `views.own_page` | integration | R-615. A new call in the published list closes the connection, and no row is written before the owner read the first report. A product that moves money, a changed plan and an answer that is not a clear refusal each close it, no row is deleted, and the sentence stands on the page. The check of point 3 is not made without the owner's yes, then once after a change of the plan and at most once a month. A sign-in page that is not the bank's own is refused |
 | `rows.said` | integration | "I hold 40 Larkwing at 31" makes one row by code with 0 model requests, one line and Undo; a model's `upsert` with a quantity that his message does not hold is `policy_blocked`; the trackers are private and are made only at the first row |
 | `rows.file` | integration | Each fixture export: the rows and the one line with the file's own total; a wrong total, an amount that does not parse and an unknown column whose mapping fails write nothing and say which check; the same file twice changes nothing; a newer file replaces by key |
+| `days.file`, `days.place`, `days.asked` | unit | One day settles its file; what was kept, the zone or the language settle it else, and the line says so; what nothing settles is one question with both days, and the answer holds for that bank |
+| `pairs.*` | integration | One sure match is one row with both sources, and Undo makes two of it for good; a doubtful one is asked, marked in `query` until then and joined by the answer alone; a crash between the file and the match; no bot writes the marks; a purge |
+| `pairs.parts`, `pairs.split`, `pairs.split_back`, `pairs.abroad` | unit and integration | Two or three lines to the cent, and a line in another currency, are asked once with the rows written out and joined by the answer alone; a cut in the middle joins all or nothing; "None of them", Undo, a line brought back and a purge leave every line of the bank |
+| `sums.twice` | integration | The sums of a `query` are code's, over all rows, by currency; what is marked is in none and is told with its amount; so for chosen rows and for a view |
+| `daemon.money_sums` | journey, the whole daemon | A tracker from before gets its new fields and keeps what the owner wrote; a split payment is in no sum twice before and after the answer, in chat and in a view; the same file again changes nothing |
+| `lots.*` | unit | Lots with and without a line for all of them; a wrong sum names its line; lines that are alike; sold lots; an older file |
+| `daemon.money_everyday` | journey, the whole daemon | A file whose days read two ways waits for the answer on the phone and goes in; the next one of that bank asks nothing; a payment that was said is joined, and taken apart by Undo; lots |
 | `rows.which`, `rows.age` | integration | Of three rows for one key the newest `as_of` stands and the history holds all three; a balance of 31 days ago is shown and said with its day |
 | `view.money` | integration, UI on iPhone and Mac | The view passes the kit's check; sums are code's and never mix currencies; a holding with no mark shows no value; kept, it changes when a row changes with 0 model requests |
 | `system.reads_money` | integration | A system with no line of use reads `holdings` under full access with no question; the same with a line of use asks its sheet, which names the tracker; a step's `rows` for one of the three trackers are refused |

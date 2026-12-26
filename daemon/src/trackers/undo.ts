@@ -36,9 +36,15 @@ export class Undo {
   readonly #store: RecordStore;
   /** Takes the file of a tracker away that was made for rows which are gone again (rule 44). */
   readonly #unmake: (t: Tx, c: Collection, by: By) => void;
+  readonly #heard: ((t: Tx, changeId: string) => void)[] = [];
   constructor(store: RecordStore, unmake: (t: Tx, c: Collection, by: By) => void) {
     this.#store = store;
     this.#unmake = unmake;
+  }
+
+  /** Told after a change was taken back as a whole, in the same transaction. */
+  onChange(fn: (t: Tx, changeId: string) => void): void {
+    this.#heard.push(fn);
   }
 
   /** Takes the newest change of a row back. `rev`: the row as the owner saw it. */
@@ -59,6 +65,24 @@ export class Undo {
     });
     this.#emptied(t, row, last.changeId, { deviceId: w.deviceId });
     return done;
+  }
+
+  /** Takes the newest change of a row back with every other row that it wrote. */
+  together(t: Tx, w: { id: string; rev: number; deviceId: string }): Written {
+    const row = findRow(t, w.id);
+    if (row === null) throw new XinuError('not_found', 'there is no such row');
+    if (row.rev !== w.rev) throw inTheWay(row, 'changed_since');
+    const last = nextToUndo(revisionsOf(t, w.id));
+    // Something was changed and taken back since, so this row would be left as it is.
+    if (last?.rev !== row.rev)
+      throw new XinuError('conflict', 'there is nothing left to undo', { reason: 'nothing_to_undo' });
+    this.change(t, last.changeId, w.deviceId);
+    const rev = findRow(t, w.id)?.rev ?? row.rev;
+    return {
+      id: w.id,
+      rev,
+      change: last.before === null ? 'removed' : last.after === null ? 'added' : 'changed',
+    };
   }
 
   /** Takes back all that one change wrote, as far as nothing was written over it. */
@@ -83,6 +107,7 @@ export class Undo {
       throw new XinuError('conflict', 'all of it was changed since', { reason: 'nothing_to_undo' });
     // One file can have begun two trackers.
     for (const row of touched.values()) this.#emptied(t, row, changeId, { deviceId });
+    for (const fn of this.#heard) fn(t, changeId);
     return { undone, left: all.length - undone };
   }
 

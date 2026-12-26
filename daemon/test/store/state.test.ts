@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
-import type { EventRow, OwnerStateRow } from '../../src/store/index.ts';
+import { CREATORS } from '../../src/store/cards.ts';
+import type { CardContent, EventRow, OwnerStateRow } from '../../src/store/index.ts';
 import { cardFor } from '../support/fake-gate.ts';
+import { sample } from '../support/routes.ts';
 import { DEVICE, NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
 
 test('owner_state.store: revisions rise, a cleared value stays listed, listeners hear after the commit', (t) => {
@@ -178,12 +182,19 @@ test('inbox.quiet: what was changed and can be taken back counts nowhere, and an
   );
 });
 
-test('cards: a bot cannot make a card that belongs to the engine', (t) => {
+test('cards.makers: only its makers make a card, and the apps know the same ones', (t) => {
+  const file = join(import.meta.dirname, '../../../proto/fixtures/card-creators.json');
+  assert.deepEqual(CREATORS, JSON.parse(readFileSync(file, 'utf8')) as Record<string, string[]>);
   const s = tempStore(t);
   const threadId = s.thread();
-  const body = cardFor(`act_${'0'.repeat(26)}`);
-  const put = (createdBy: 'bot' | 'engine'): string =>
-    s.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, kind: 'approval', body }));
-  assert.throws(() => put('bot'), /only the engine makes a card of kind approval/);
-  assert.match(put('engine'), /^crd_/);
+  const put = (createdBy: 'bot' | 'engine', card: CardContent): string =>
+    s.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, ...card }));
+  const approval: CardContent = { kind: 'approval', body: cardFor(`act_${'0'.repeat(26)}`) };
+  assert.throws(() => put('bot', approval), /only the engine makes a card of kind approval/);
+  assert.match(put('engine', approval), /^crd_/);
+  const progress: CardContent = { kind: 'progress', body: sample('ProgressCard') };
+  assert.throws(() => put('engine', progress), /only the bot makes a card of kind progress/);
+  assert.match(put('bot', progress), /^crd_/);
+  const text: CardContent = { kind: 'text', body: { markdown: 'It rains.' } };
+  for (const by of ['bot', 'engine'] as const) assert.match(put(by, text), /^crd_/);
 });

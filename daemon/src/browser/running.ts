@@ -162,7 +162,7 @@ export class Running {
   async #checked(signal: AbortSignal): Promise<string> {
     if (this.#isStopped) throw new XinuError('tool_failed', 'the browser is off');
     const app = this.#p.app();
-    if (app === null) throw new XinuError('unsupported', NO_CHROME);
+    if (app === null) throw new XinuError('unsupported', NO_CHROME, { notYet: 'chrome' });
     const { system } = this.#p;
     const version = await system.version(app);
     const isOther = this.#off?.version !== undefined && this.#off.version !== version;
@@ -334,7 +334,7 @@ export class Running {
 }
 
 class Late extends Error {}
-const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
+export const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
 
 /** In the owner's own folder of apps, or in that of the Mac. */
 export function chromeIn(homes: readonly string[], exists: (path: string) => boolean): string | null {

@@ -11,7 +11,8 @@ import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
-import type { Address } from './gateway/loopback.ts';
+import { findModule } from './find/module.ts';
+import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
@@ -28,6 +29,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
+import { sheetLinksModule } from './sheet-links/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
@@ -40,6 +42,7 @@ import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
+import { triggersModule } from './scheduler/triggers/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -69,6 +72,9 @@ const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
   },
 };
 
+/** Where other programs of this Mac call: beside the port of the daemon, so that two installations have two. */
+const besides = (own: Address | null): number => (own?.port === 0 ? 0 : (own?.port ?? PORT) + 1);
+
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
  * here does not exist (R-101).
@@ -97,6 +103,8 @@ export const modules = (o: {
   proves?: ProvenanceCheck;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: where other programs of this Mac call. */
+  hookPort?: number;
   /** Only a test gives it: how long the bots work on a new build before it is good. */
   trialMs?: number;
   /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
@@ -132,6 +140,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
     // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
     ...(o.waits === undefined ? [{ module: moneyModule() }] : []),
+    // Trackers that stay in step with a sheet that the owner keeps (L94).
+    ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
@@ -192,6 +202,8 @@ export const modules = (o: {
           // Behind the ledger, which knows at a start what a purge that was cut off has written there.
           { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
           { module: memoryModule({ dir: o.dir }) },
+          // Finds a file of the owner over the places that the modules above bring (L47a), and in what memory knows of it.
+          { module: findModule() },
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
@@ -200,6 +212,7 @@ export const modules = (o: {
           { module: macModule(), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
+          { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
         ]

@@ -26,7 +26,10 @@
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
       ).kind
-      let fromBot = ["text", "question", "file", "progress", "table", "trip", "view"].contains(kind)
+      let fromBot = [
+        "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
+      ]
+      .contains(kind)
       return CardRecord(
         id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
         createdBy: creator ?? (fromBot ? .bot : .engine), fallback: fallback, body: body)
@@ -86,6 +89,36 @@
         prompt: "Which train should I look at for Friday?",
         options: ["The one at 8:12, direct", "The one at 9:40, one change", "Neither"],
         allowFreeText: true))
+
+    /// Two leases and a place that could not be reached. `name` is one that a stranger may have given.
+    public static func files(
+      name: String = "Lease Harbour Street.pdf", place: String = "Your mail, from Ana Reyes",
+      waits: Bool = true, chosen: String? = nil, problem: String? = nil, isEmpty: Bool = false
+    ) -> CardRecord.Body {
+      let lease = FileCandidate(
+        id: "1-1", name: name, kind: .pdf, changedAt: 1_778_000_000_000, size: 482_113,
+        place: place, why: [.name, .date],
+        versions: [
+          FileVersion(
+            id: "1-1-1", name: "Lease Harbour Street (2).pdf", changedAt: 1_777_000_000_000,
+            size: 480_002, place: "Your chats, The flat")
+        ])
+      let plan = FileCandidate(
+        id: "1-2", name: "Harbour flat plan.png", kind: .picture, changedAt: 0, size: 0,
+        place: "Your cloud files, Flat", why: [.content], sharedBy: "Ana Reyes",
+        notDownloaded: true, versions: [])
+      return .files(
+        FilesCard(
+          findId: "fpk_01JZ0000000000000000000000", request: "the lease from last spring",
+          for: waits ? .work : .chat, candidates: isEmpty ? [] : [lease, plan],
+          more: isEmpty ? 0 : 2,
+          looked: [
+            LookedPlace(label: "Your chats", state: .searched, found: 1),
+            LookedPlace(label: "Your mail", state: .searched, found: isEmpty ? 0 : 1),
+            LookedPlace(label: "Your cloud files", state: .timedOut, found: 0),
+            LookedPlace(label: "Your space Work", state: .otherSpace, found: 0),
+          ], waits: waits && !isEmpty ? true : nil, chosen: chosen, problem: problem))
+    }
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -783,6 +816,17 @@
         opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
+    /// Long work that waits for the owner: for more money, or for a word.
+    public static func longWork(raises: Bool) -> CardRecord.Body {
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [raises ? .raise : .goOn, .stopHere],
+          raise: raises
+            ? NoticeRaise(
+              limit: .run, runId: "run_01JZ0000000000000000000009", ceilingMicro: 8_000_000) : nil))
+    }
+
     public static func reminder(
       _ text: String, late: Bool? = nil, every: String? = nil, source: String? = nil
     ) -> CardRecord.Body {
@@ -805,6 +849,89 @@
       return cards.enumerated().map { index, card in
         CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card)
       }
+    }
+
+    // MARK: What came in
+
+    public static func item(
+      _ id: String, _ title: String, _ summary: String = "", section: String? = nil,
+      sender: String? = "Dana Reed <dana@firm.example>", link: String? = nil, asks: Bool = false,
+      done: Bool? = nil, source: DigestSource = DigestSource(kind: "mail", ref: "acc_1/th/msg")
+    ) -> DigestItem {
+      DigestItem(
+        id: id, title: title, summary: summary, source: source, section: section, sender: sender,
+        link: link ?? "https://mail.example/\(id.count)", asksOwner: asks,
+        actions: asks ? [.draftReply, .open, .dismiss] : [.open, .dismiss], done: done)
+    }
+
+    public func digest(
+      _ title: String = "Mail of this morning", _ items: [DigestItem]? = nil,
+      gaps: [DigestGap] = [], leftOut: Int = 0
+    ) -> CardRecord.Body {
+      .digest(
+        DigestCard(
+          title: title,
+          range: DigestRange(from: at(minutes: -60 * 24), to: at(minutes: 0), gaps: gaps),
+          leftOut: leftOut,
+          items: items ?? [
+            Self.item(
+              "key", "The key of the side door", "She asks where it is, before Thursday.",
+              asks: true),
+            Self.item(
+              "rent", "The rent of January", "It is paid. Nothing to do.",
+              sender: "Kim <kim@home.example>",
+              done: true),
+            Self.item(
+              "plan", "The plan for the hall", "Two drawings came with it.\n2 attachments, not read"
+            ),
+          ]))
+    }
+
+    /// The card of a morning: more than a talk shows, of two spaces, with what is missing.
+    public var morning: CardRecord.Body {
+      let made = "crd_01JZ0000000000000000000009"
+      let offers = (1...4).map { n in
+        Self.item(
+          "\(made)/\(n)", "Offer \(n) for the roof", "They want an answer this week.",
+          section: "Home · Mail", asks: n == 4)
+      }
+      return digest(
+        "Friday, 26 December",
+        offers + [
+          Self.item(
+            "\(made)/5", "The minutes of the board", "Signed by all.", section: "Work · Mail",
+            asks: true),
+          Self.item(
+            "\(made)/card", "Prices of flights", "Two of them fell.", section: "Work · Prices",
+            sender: nil, link: "", source: DigestSource(kind: "card", ref: made)),
+        ],
+        gaps: [DigestGap(from: at(minutes: -300), to: at(minutes: -30))], leftOut: 3)
+    }
+
+    private var digests: [CardRecord.Body] {
+      let (long, trick) = (Self.longText, Self.trickText)
+      let word = String(repeating: "Donau", count: 16)
+      let name = String(repeating: "Maximiliane-Theodora ", count: 6)
+      let sender = "\(name)<\(word.lowercased())@a-rather-long-domain-name.example>"
+      let many = (0..<20).map { n in
+        Self.item(
+          "\(n)", "\(n) \(word)", long, section: "\(word) \(n / 9)", sender: sender,
+          asks: n % 3 == 0, done: n % 4 == 0)
+      }
+      let gaps = (0..<9).map { n in
+        DigestGap(from: at(minutes: Double(n - 99)), to: at(minutes: Double(n - 98)))
+      }
+      return [
+        digest(), morning, digest("Nothing needs you", []), digest("", []),
+        digest(long, many, gaps: gaps, leftOut: 1),
+        digest(
+          trick,
+          [
+            Self.item(
+              trick, trick, Self.lookAlike, section: trick, sender: trick, link: "javascript:x"),
+            Self.item("", "", "", section: "", sender: "", link: "", asks: true),
+          ]),
+      ]
     }
 
     private func bodies(_ kind: CardKind) -> [CardRecord.Body] {
@@ -855,6 +982,13 @@
           .file(FileCard(blob: sha256Hex("b"), name: "", preview: nil)),
           .file(FileCard(blob: sha256Hex("c"), name: "invoice\u{202E}fdp.app", preview: trick)),
         ]
+      case .files:
+        return [
+          Self.files(), Self.files(waits: false, isEmpty: true),
+          Self.files(chosen: "1-1-1"), Self.files(name: long, place: long, problem: long),
+          Self.files(name: "", place: ""), Self.files(name: trick, place: trick, problem: trick),
+          Self.files(name: "invoice\u{202E}fdp.app", place: word),
+        ]
       case .progress:
         return [
           Self.progress, Self.waitingProgress,
@@ -885,6 +1019,7 @@
               title: trick, columns: ["Approve", "Deny"], rows: [[trick], [], ["a", "b", "c"]])),
           Self.pipeline,
         ]
+      case .digest: return digests
       case .trip:
         return [
           Self.trip, .trip(TripCard(trip: "", segments: [], gaps: [])),
@@ -937,6 +1072,7 @@
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
             code: "device_enrolled", [.ack, .notMe]),
+          Self.longWork(raises: true), Self.longWork(raises: false),
         ]
       case .modelPicker:
         return [

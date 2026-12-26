@@ -40,6 +40,16 @@ import XinuProtocol
     #expect(house.look("Big lamp").spoken == "Big lamp. On, 62 percent. Living room")
   }
 
+  /// What is reached through a description asks for one act of his, and says so until then.
+  @Test func whatNobodyHasTriedSaysSo() {
+    var house = SampleHouse.design()
+    house.change("Big lamp") { $0.untried = true }
+    let lamp = house.view.parts.first { $0.name == "Big lamp" }
+    #expect(lamp.map(HouseWords.state) == "On · try it")
+    house.change("Big lamp") { $0.untried = nil }
+    #expect(house.view.parts.first { $0.name == "Big lamp" }.map(HouseWords.state) == "On · 62%")
+  }
+
   /// Nothing sees who stands under the door, so nobody is offered to close it. A gate that knows can be closed.
   @Test func whatOnlyTellsHasNoControl() {
     var house = SampleHouse.design()
