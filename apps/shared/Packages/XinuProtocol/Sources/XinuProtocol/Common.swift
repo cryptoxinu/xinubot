@@ -53,6 +53,8 @@ public typealias LeaseId = String
 
 public typealias GrantId = String
 
+public typealias MandateId = String
+
 public typealias AccountId = String
 
 public typealias FolderId = String

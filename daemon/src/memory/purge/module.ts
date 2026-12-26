@@ -29,6 +29,7 @@ export function purgeModule(o: { dir: DataDir }): DaemonModule {
       'auditLog',
       'contactsSent',
       'grants',
+      'mandates',
       'blobs',
       'ownerAuthority',
     ],
@@ -42,7 +43,11 @@ export function purgeModule(o: { dir: DataDir }): DaemonModule {
           told: (t, body) => void h.port('auditLog').append(t, { kind: 'purge', body }),
           audit: (t, rows, id) => h.port('auditLog').purge(t, rows, id),
           contact: (t, account, handle) => h.port('contactsSent').purge(t, account, handle),
-          grant: (t, id) => h.port('grants').revoke(t, id, 'purged'),
+          grant: (t, id, tombstoneId) => {
+            h.port('grants').revoke(t, id, 'purged');
+            h.port('mandates').purgeRow(t, 'term', id, tombstoneId);
+          },
+          mandate: (t, what, id, tombstoneId) => h.port('mandates').purgeRow(t, what, id, tombstoneId),
           denial: blankDenial,
           rule: purgeRule,
           vaultItem: (t, item) =>

@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { dateText } from '../dates.ts';
+import { isMoment } from '../dates.ts';
 import { isRun } from '../../tools/files/formulas.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
 import { format, parse, scaled } from '../decimal.ts';
@@ -155,7 +155,7 @@ function textFor(p: Placed, formulasAsText: boolean, notes: string[]): string {
       decimal: rule !== null && rule !== 'bool' && 'decimal' in rule ? rule.decimal : null,
     });
   const day = 'date' in value ? value.date : value.datetime;
-  if (dateText(day) === null) throw wrong(`${ref}: there is no such day`);
+  if (!isMoment(value)) throw wrong(`${ref}: there is no such day or time`);
   const made =
     rule !== null && rule !== 'bool' && 'order' in rule
       ? dayLike(day, like, rule.order)

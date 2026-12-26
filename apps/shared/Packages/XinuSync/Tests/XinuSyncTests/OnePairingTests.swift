@@ -308,7 +308,8 @@ import XinuVerify
     try await eventually("it has the new one") { phone.identity?.gaveSecret == true }
     await second.pauseSync()
     #expect(
-      phone.end.log.prefix(6) == [
+      // What the first one was writing as it was paused can still come before.
+      phone.end.log.drop(while: { $0 == "paired" }).prefix(6) == [
         "refreshing", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()

@@ -99,7 +99,8 @@ export type Named =
  * counts for nothing here, nor what he pasted, quoted or forwarded, nor a device that is not his.
  *
  * `strict`: something from outside is in this talk. Then only the words count that began this run, and a kind of service
- * ("my mail") names one only when there is no other of that kind: else whoever wrote the page would choose.
+ * ("my mail") names one only when there is no other of that very kind: else whoever wrote the page would choose. That
+ * another one has a calendar as well says nothing about mail.
  */
 export function namedByOwner(
   r: Reader,
@@ -107,29 +108,37 @@ export function namedByOwner(
   o: { service: Nameable; all: readonly Nameable[]; strict: boolean },
 ): Named {
   const { service, all, strict } = o;
-  const others = all.some(
-    (n) => n.id !== service.id && n.available && n.kinds.some((k) => service.kinds.includes(k)),
-  );
+  const others = strict ? all.filter((n) => n.id !== service.id && n.available) : [];
+  const enough = service.kinds.filter((k) => !others.some((n) => n.kinds.includes(k)));
   const said = saidBy(r, run, strict);
-  const names = (texts: readonly string[]): boolean =>
-    texts.some((x) => isNamedIn(x, service, !strict || !others));
+  const names = (texts: readonly string[]): boolean => texts.some((x) => isNamedIn(x, service, enough));
   if (names(said.onScreen)) return 'yes';
   return names(said.onCommandLine) ? 'on_a_command_line' : 'no';
 }
 
+const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
+const OF_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
+  WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.id DESC LIMIT ?`;
+/**
+ * From the newest event back to the reset, for a chat may be years old. The number of the event tells what came before it:
+ * a message and a reset can have one time.
+ */
+const SINCE_THE_RESET = `SELECT m.blocks, d.kind FROM events e
+  CROSS JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
+  CROSS JOIN devices d ON d.id = m.device_id
+  WHERE e.thread_id = ?1 AND e.type = 'message.created' AND ${BY_OWNER}
+    AND e.seq > COALESCE((SELECT s.from_seq FROM sessions s JOIN threads h ON h.id = s.thread_id
+      WHERE s.thread_id = ?1 AND s.session_no = h.session_no), 0)
+  ORDER BY e.seq DESC LIMIT ?2`;
+
 /**
  * The own words of the owner, by where he said them: messages, and answers to questions of the bot. What he picks there
- * was written by the bot, so in a strict talk it says nothing.
+ * was written by the bot, so in a strict talk it says nothing. A Reset begins anew: what was said before it is over.
  */
 function saidBy(r: Reader, run: Run, strict: boolean): { onScreen: string[]; onCommandLine: string[] } {
   const messages = r
-    .prepare(
-      `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1
-         AND (m.run_id = ?1 OR (?2 = 0 AND m.thread_id = ?3))
-       ORDER BY m.id DESC LIMIT ?4`,
-    )
-    .all([run.id, strict ? 1 : 0, run.threadId, MESSAGES_BACK])
+    .prepare(strict ? OF_THE_RUN : SINCE_THE_RESET)
+    .all([strict ? run.id : run.threadId, MESSAGES_BACK])
     .map((m) => ({
       ...{ kind: String(m['kind']), text: ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]) },
     }));

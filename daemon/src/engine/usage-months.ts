@@ -1,4 +1,5 @@
 import type { Row, Tx } from '../store/index.ts';
+import type { Stretch } from './usage.ts';
 import { type Period, monthOf } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -6,7 +7,7 @@ type Reader = Pick<Tx, 'prepare'>;
 /** The name of one row, as the table has it, and what is added up in it. */
 const KEY = [
   ...['month', 'from_at', 'bot', 'space', 'source', 'automation', 'provider', 'model', 'profile'],
-  'private_to',
+  ...['private_to', 'mandate', 'attended'],
 ] as const;
 const SUMS = [
   ...['requests', 'input', 'cached_read', 'cache_write', 'output', 'cost_micro', 'estimated'],
@@ -102,6 +103,26 @@ export const usedSince = (
          WHERE provider = ?1 AND from_at >= ?2 AND (?3 IS NULL OR profile = ?3)) AS n`,
     [provider, since, profile],
   ) ?? 0;
+
+/**
+ * What of a stretch has no detail any more, by who was there and by mandate. Nobody knows its days, so a month is a part
+ * of the stretch in which it begins.
+ */
+export const foldedStretch = (r: Reader, period: Period, deviceId?: string): Stretch[] =>
+  r
+    .prepare(
+      `SELECT attended, mandate, sum(cost_micro) AS cost FROM usage_months
+       WHERE from_at >= ?1 AND from_at < ?2 AND (?3 IS NULL OR private_to IN ('', ?3)) GROUP BY 1, 2`,
+    )
+    .all([period.from, period.to, deviceId ?? null])
+    .map((x) => ({
+      ...{
+        kind: 'usage',
+        attended: String(x['attended']) as Stretch['attended'],
+        costMicro: Number(x['cost']),
+      },
+      mandate: x['mandate'] === '' ? null : String(x['mandate']),
+    }));
 
 /** The highest number of input tokens for each byte of a request, over the requests whose tokens were counted. */
 export const ratioOf = (r: Reader, provider: string, model: string): number | null =>

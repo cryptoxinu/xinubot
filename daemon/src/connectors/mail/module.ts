@@ -1,10 +1,7 @@
 import { registerAccountTool } from '../../web/accounts.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { registerConnection, registerGuide, registerSuite } from '../../connections/registry.ts';
-import { googleGuide } from '../../connections/guides/google.ts';
-import { microsoftGuide } from '../../connections/guides/microsoft.ts';
-import { googleSuite } from '../../connections/suites/google.ts';
-import { microsoftSuite } from '../../connections/suites/microsoft.ts';
+import { registerConnection } from '../../connections/registry.ts';
+import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
@@ -87,11 +84,7 @@ export function mailModule(o: {
       const made = new Poller({ clock, store, mail: connector, log: () => h.log, knows });
       poller = made;
 
-      // The lane with the first part of a suite registers it (R-146).
-      registerSuite(googleSuite(() => h.port('connections').ask));
-      registerSuite(microsoftSuite());
-      registerGuide(googleGuide);
-      registerGuide(microsoftGuide);
+      bringSuites(() => h.port('connections').ask);
       for (const d of mailDescriptors({ clock, store, mail: connector, poller: made, backends, mask }))
         registerConnection(d);
 
