@@ -37,7 +37,8 @@ function comparedUnits(q: SheetQuery, fields: Fields): string[] {
 /**
  * Answers a typed question about one table. All arithmetic is decimal, and all of it is here. The answer is worked out
  * as the table is most likely meant, and once more in each other way in which it can be read; where both agree nobody
- * is told of the other one. `second`: the other file that a lookup reads its table from.
+ * is told of the other one. `tag`: of all that is read, for reading on. `second`: the other file that a lookup reads its
+ * table from.
  */
 export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: Book): Promise<QueryResult> {
   const check = new SumCheck(book);
