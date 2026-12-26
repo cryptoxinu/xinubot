@@ -177,7 +177,10 @@ test('R-542: what works by itself is off before a house is asked that does not a
   await app.put(automation({ slug: 'shop' }));
   const updates = d.host.port('updates');
   const again = (): string =>
-    String(d.rows("SELECT value FROM meta WHERE key = 'update_again'")[0]?.['value'] ?? '');
+    d
+      .rows("SELECT value FROM meta WHERE key = 'update_again'")
+      .map((row) => String(row['value']))
+      .join();
   const resume = () =>
     d.phone.change('POST', '/resume', {
       authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,

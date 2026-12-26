@@ -50,6 +50,8 @@ test('R-542: a bot that was put away after the copy is put away again, and that 
 
 test('R-542: the first bot of the older data stays, and the owner hears why', async (t) => {
   const b = await withBots(t);
+  // A notice stands in a conversation.
+  b.thread();
   await b.again(['primary', 'cook']);
   assert.deepEqual([stateOf(b, 'primary'), stateOf(b, 'cook')], ['active', 'archived']);
   const told = b.cards('notice').map((c) => JSON.stringify(c.body));
