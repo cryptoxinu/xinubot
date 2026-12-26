@@ -9,7 +9,7 @@ export const putCard = (
   g: FakeGateway,
   threadId: string,
   content: CardContent,
-  o: { actionId?: string; runId?: string } = {},
+  o: { actionId?: string; runId?: string; fallback?: string } = {},
 ): string =>
   g.host.store.tx((t) => t.putCard({ threadId, createdBy: 'engine', labels: NO_LABELS, ...content, ...o }));
 
