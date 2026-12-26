@@ -23,12 +23,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm codegen:check
-      - run: pnpm check:released
-      - run: pnpm build
+      # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm lint
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm typecheck
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm codegen:check
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:released
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm build
 
   # The whole suite needs more than 20 minutes on one machine, so four take a part each. `ci` waits for all of them.
   test:
@@ -55,10 +62,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm check:licences
-      - run: pnpm check:vulns
-      - run: pnpm check:workflows
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:licences
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:vulns
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:workflows
 
   history:
     runs-on: ubuntu-24.04

@@ -1,6 +1,6 @@
 import type { Block, ListBlock, TableBlock, View } from '@xinu/proto';
 import { type Amount, amountOf, clockOf, instant, momentOf, sayAmount, sayNumber } from './numbers.ts';
-import { type Row, type State, blockRows, matches, stateOf, textOf } from './rows.ts';
+import { type Row, type State, blockRows, judged, matches, stateOf, textOf } from './rows.ts';
 import { aspect, sorted } from './local.ts';
 
 /** What a card shows of a view, and what it says of the rest (R-404, R-406). `Rules/Cut.swift` in XinuKit does the same. */
@@ -39,17 +39,19 @@ export function valueColumn(t: TableBlock): string | undefined {
   return found?.key;
 }
 
-function seen(block: Block, row: Row): Seen {
+const isKept = (row: Row): boolean => row['keep'] === true || row['state'] === 'not_checked';
+
+function seen(block: Block, row: Row, judge: (row: Row) => Row): Seen {
   const own = {
     pick: row['pick'] === true,
-    keep: row['keep'] === true || row['state'] === 'not_checked',
+    keep: isKept(row),
     total: row['isTotal'] === true,
     group: textOf(row['group']),
   };
   if (block.type === 'table') {
     const key = valueColumn(block);
     const column = block.columns.find((c) => c.key === key);
-    const amount = key === undefined ? null : amountOf(row[key]);
+    const amount = key === undefined ? null : amountOf(judge(row)[key]);
     const unit = amount?.unit === '' ? (column?.unit ?? '') : (amount?.unit ?? '');
     return {
       ...own,
@@ -101,6 +103,15 @@ export function sayMore(m: More): string {
   return v.count === m.count ? `${m.count} more, ${range}` : `${m.count} more, ${v.count} of them ${range}`;
 }
 
+/** "2 more: Paint, Lamps; also Net, VAT": a total that stands over the last one is no row that is counted, and is named. */
+function lineOf(more: More | null, totals: readonly Seen[]): string | null {
+  if (totals.length === 0) return more === null ? null : sayMore(more);
+  const rest = totals.length - 2;
+  const names = totals.slice(0, 2).map((s) => s.name);
+  const also = `${names.join(', ')}${rest <= 0 ? '' : ` and ${rest} ${rest === 1 ? 'other' : 'others'}`}`;
+  return more === null ? `Also ${also}` : `${sayMore(more)}; also ${also}`;
+}
+
 export interface CutGroup {
   group: string;
   /** The rows that stand, as places in the block. */
@@ -120,8 +131,11 @@ export function standing(
 ): { index: number; row: Row }[] {
   const bare = 'where' in block ? { ...block, where: undefined } : block;
   const all = (blockRows(view, bare as Block, state) ?? []).map((row, index) => ({ row, index }));
+  const judge = judged(block);
   const wheres = [(block as ListBlock).where, state[aspect(block.id, 'where')] as ListBlock['where']];
-  const stands = all.filter(({ row }) => wheres.every((w) => w === undefined || matches(row, w, state)));
+  const stands = all.filter(({ row }) =>
+    wheres.every((w) => w === undefined || matches(judge(row), w, state)),
+  );
   const isTotal = (e: { row: Row }): boolean => e.row['isTotal'] === true;
   const kept = wheres[1] === undefined ? stands : stands.filter((e) => !isTotal(e));
   const below = (list: typeof kept): typeof kept => [
@@ -140,7 +154,7 @@ export function standing(
   if (typeof by !== 'string') return kept;
   return below(
     sorted(
-      kept.map((k) => k.row),
+      kept.map((k) => judge(k.row)),
       by,
     ).flatMap((i) => kept[i] ?? []),
   );
@@ -179,7 +193,8 @@ export function cutRows(
   const standingRows = standing(view, block, o.state);
   const source: Row[] = [];
   for (const { index, row } of standingRows) source[index] = row;
-  const rows = standingRows.map(({ index, row }) => ({ index, ...seen(block, row) }));
+  const judge = judged(block);
+  const rows = standingRows.map(({ index, row }) => ({ index, ...seen(block, row, judge) }));
   const groups = [...new Set(rows.map((r) => r.group))];
   return groups.map((group) => {
     const own = rows.filter((r) => r.group === group);
@@ -205,7 +220,10 @@ export function cutRows(
       group,
       rows: own.filter((r) => stand.has(r.index)).map((r) => r.index),
       more,
-      line: more === null ? null : sayMore(more),
+      line: lineOf(
+        more,
+        own.filter((r) => r.total && hidden(r)),
+      ),
     };
   });
 }
@@ -230,8 +248,7 @@ export function cardBlocks(view: View, given: State = {}): string[] {
   const never = (b: Block): boolean =>
     (b.type === 'text' && b.kind === 'warning') ||
     b.type === 'left_out' ||
-    ((b.type === 'list' || b.type === 'timeline') &&
-      (blockRows(view, b, state) ?? []).some((r) => seen(b, r).keep));
+    ((b.type === 'list' || b.type === 'timeline') && (blockRows(view, b, state) ?? []).some(isKept));
   const all = view.blocks.filter(stands);
   const lead = all.find((b) => b.id === view.lead) ?? all[0];
   let room: number = CARD.more - all.filter((b) => b !== lead && never(b)).length;

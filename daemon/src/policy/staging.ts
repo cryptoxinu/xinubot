@@ -1,4 +1,6 @@
 import type { GrantBody, Json, JsonObject, Subject } from '@xinu/proto';
+import { SEND_KEY, isAccessKey, isOfAccess } from './access-items.ts';
+import { checkAccess } from './access.ts';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -6,6 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { findAccount } from './case.ts';
 import { accountOf, bindingOf, longestGrant, toolDigestOf } from './grants.ts';
+import { wordsOfItem } from './signed-words.ts';
 import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';
@@ -66,6 +69,9 @@ export function settingItems(given: readonly Json[]): SettingItem[] {
     if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
   }
   if (new Set(items.map((i) => i.key)).size < items.length) wrong('an item is there twice');
+  // Its sheet says "Turn on full access", so nothing else stands on it.
+  if (items.some(isOfAccess) && !items.every(isOfAccess))
+    wrong('full access and whom bots may write to are changed by themselves');
   return items;
 }
 
@@ -129,6 +135,7 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
       if (value !== null && typeof value !== 'boolean') wrong('"This Mac only" is on or off');
       return;
     }
+    if (isAccessKey(key) || SEND_KEY.test(key)) return checkAccess(key, value);
     if (key === HOST_APPROVAL) {
       if (value !== null && value !== 'allow') wrong('this is allowed or not set');
       return;
@@ -212,12 +219,7 @@ export function mintFrom(
   }
 }
 
-/** Accepted risk 20 in words. The sheet shows them before the owner signs. */
-const HOST_RISK =
-  'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
-  'you touch the sensor, so that your touch approves something else.';
-
-/** What each item changes, in words that code writes. */
+/** What each item changes: the line that is signed letter by letter, and what it means in sentences of code. */
 export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] {
   const loose = loosenedBy(r, items);
   return items.map(({ kind, key, value }) =>
@@ -225,12 +227,21 @@ export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] 
       ? [takenBack(r, key)]
       : [
           itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
-          ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
-          ...changeRulesOf(kind, key)
-            .flatMap((rule) => rule.words?.(r, { key, value }, items) ?? [])
-            .map(under),
+          ...sentencesOf(r, { kind, key, value }, items),
         ],
   );
+}
+
+/** What an item does. None is signed by its letters alone (R-536). */
+function sentencesOf(r: Reader, { kind, key, value }: SettingItem, items: readonly SettingItem[]): string[] {
+  const more = changeRulesOf(kind, key)
+    .flatMap((rule) => rule.words?.(r, { key, value }, items) ?? [])
+    .map(under);
+  // A connector is described by whoever reads its server.
+  if (kind === 'thing_setting' && mcpServer(key) !== null && more.length > 0) return more;
+  const own = wordsOfItem(r, kind, key, value);
+  // The app cuts the change of a connector into its items by the lines that stand further in.
+  return [...(isOfOneServer(items) ? own.map(under) : own), ...more];
 }
 
 /** One line that stands further in. Some of its words can be those of a stranger. */

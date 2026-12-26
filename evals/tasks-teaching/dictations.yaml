@@ -1,21 +1,28 @@
 # Thirty things that an owner might dictate, as speech becomes text: few commas, fillers, repairs in mid-sentence.
 # `when`, `places`, `steps`, `rules`: what the task must hold, in the owner's words.
+# `inputs`: what it needs each time, by name and type. `asks`: how the first answer asks for them.
 # `writes`: how the writer said a part instead, where it did not repeat the words.
 # `adds`: what the writer made up, and what may stand nowhere afterwards.
 # `silent`: the writer gave no answer, so that code makes the task by itself.
 - say: whenever I ask for flights check Farefinch and also um Kestrel and put them side by side
   title: Flight search
+  inputs: { place: place, dates: days }
+  asks: a place and dates
   when: whenever I ask for flights
   places: [Farefinch, Kestrel]
   steps: [put them side by side]
 - say: every time I ask for a hotel look at Innfinder and Roomwell and never show me hostels
   title: Hotel search
+  inputs: { place: place, dates: days }
+  asks: a place and dates
   when: every time I ask for a hotel
   places: [Innfinder, Roomwell]
   rules: [never show me hostels]
   adds: { places: [Bedcloud], rules: [stay below 150 euros] }
 - say: so when I ask for a rental car you look at Rondo and Wayline and uh always tell me the total with insurance
   title: Rental car
+  inputs: { place: place, dates: days }
+  asks: a place and dates
   when: when I ask for a rental car
   places: [Rondo, Wayline]
   rules: [always tell me the total with insurance]
@@ -26,12 +33,16 @@
   adds: { steps: [send it to the board] }
 - say: if I ask for a restaurant check Tablefinch and look whether they have a table outside and never book anything
   title: Restaurant search
+  inputs: { city: place, date: date }
+  asks: a place and a date
   when: if I ask for a restaurant
   places: [Tablefinch]
   steps: [look whether they have a table outside]
   rules: [never book anything]
 - say: whenever I ask you to log into point.me check award fares also the rental costs with my company rate gather all rates and compare them also check Google Flights
   title: Trip search
+  inputs: { place: place, dates: days }
+  asks: a place and dates
   when: whenever I ask you to log into point.me
   places: [award fares, the rental costs with my company rate, Google Flights]
   steps: [gather all rates and compare them]
@@ -47,6 +58,8 @@
   steps: [read the total, add it to the expenses sheet]
 - say: from now on when I ask for train tickets look at Railbird first and then at Trackwise and always the quiet coach
   title: Train tickets
+  inputs: { place: place, date: date }
+  asks: a place and a date
   when: when I ask for train tickets
   places: [Railbird, Trackwise]
   rules: [always the quiet coach]
@@ -58,6 +71,8 @@
   adds: { places: [Megamart] }
 - say: when I ask for a supplier check look them up in the register and the news and never use the paid database
   title: Supplier check
+  inputs: { company: text }
+  asks: a company
   when: when I ask for a supplier check
   places: [the register, the news]
   rules: [never use the paid database]
@@ -143,7 +158,7 @@
   silent: true
   when: every time I ask for the electricity price
   steps: [open the page of the grid, give me the cheapest three hours]
-- say: "when I ask for a translation, keep the names as they are, and never make it more formal"
+- say: 'when I ask for a translation, keep the names as they are, and never make it more formal'
   silent: true
   when: when I ask for a translation
   steps: [keep the names as they are, never make it more formal]

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { LIMITS, PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
-import { partOf } from '../../src/test-parts.ts';
+import { outdated, partOf } from '../../src/test-parts.ts';
 import { scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
@@ -183,6 +183,48 @@ test('runner: the parts are even by time, and a file that runs alone counts for 
   // It takes nearly two minutes with nothing beside it: as long as 80 short files, three at once.
   const load = 'daemon/test/house/load.test.ts';
   assert.deepEqual(allParts([...short, load], 2), [[load], short.sort()]);
+});
+
+test('runner: how long each file took is told, and a file that the list has wrongly or not at all is named', (t) => {
+  const root = scratchDir(t);
+  const area = 'proto/test/area';
+  mkdirSync(join(root, area), { recursive: true });
+  const waits = `import { test } from 'node:test'; test('a', () => new Promise((r) => setTimeout(r, 700)));`;
+  writeFileSync(join(root, area, 'a.test.ts'), waits);
+  writeFileSync(join(root, area, 'b.test.ts'), GOOD);
+  writeFileSync(
+    join(root, area, 'port.test.ts'),
+    "import { test } from 'node:test'; test('a', () => { throw 1; });",
+  );
+  let seconds: ReadonlyMap<string, number> = new Map();
+  const onTimes = (s: ReadonlyMap<string, number>): void => void (seconds = s);
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  assert.equal(runTests(root, files, { stdio: 'ignore', onTimes }), 1);
+  assert.deepEqual([...seconds.keys()].sort(), files, 'one that failed too');
+  const slow = seconds.get(`${area}/a.test.ts`) ?? 0;
+  assert.ok(slow >= 0.7 && slow < 60, String(slow));
+  assert.ok(slow > (seconds.get(`${area}/b.test.ts`) ?? slow));
+
+  const listed = 'daemon/test/house/load.test.ts';
+  assert.deepEqual(
+    outdated(
+      new Map([
+        [listed, 107],
+        ['a.test.ts', 19.4],
+      ]),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    outdated(
+      new Map([
+        [listed, 30.2],
+        ['b.test.ts', 41.6],
+        ['a.test.ts', 20],
+      ]),
+    ),
+    ["'a.test.ts': 20, // not listed", "'b.test.ts': 42, // not listed", `'${listed}': 30, // 107`],
+  );
 });
 
 test('runner: a file that never ends is a failure, and nothing of it is left', async (t) => {

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { openBytes, sealBytes, withTag } from '../../src/backup/seal.ts';
 import { XinuError } from '../../src/errors.ts';
 import { putMeta } from '../../src/backup/claim.ts';
+import { DISK_FLOOR } from '../../src/engine/disk.ts';
 import { openOf } from '../../src/store/index.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import { openDataDir } from '../../src/store/datadir.ts';
@@ -34,7 +35,11 @@ const nothingThere = (root: string): void => {
 };
 
 /** Refused with this reason, noted in the journal, and with nothing in place. */
-async function refused(mac: NewMac, reason: string, o: { free?: number; kept?: true } = {}): Promise<void> {
+async function refused(
+  mac: NewMac,
+  reason: string,
+  o: { free?: number | (() => number); kept?: true } = {},
+): Promise<void> {
   await assert.rejects(step3(mac, o), (e: XinuError) => {
     assert.ok(e instanceof XinuError, String(e));
     assert.equal(e.details?.['reason'] ?? e.code, reason, e.message);
@@ -135,6 +140,31 @@ test('restore.refusals: a set under the right key whose parts do not agree with 
   await lab.clock.advance(DAY);
   await lab.runner.run('nightly');
   await refused(newMac(t, { disk, key, set: lab.sets().at(-1) ?? '' }), 'set_damaged');
+});
+
+test('restore.refusals: another try needs no room for what the first one has fetched', async (t) => {
+  const { lab, newer, disk } = await twoSets(t);
+  const { manifest } = await lab.open(newer);
+  const sizes = [...manifest.files, ...manifest.blobs].map((f) => f.size);
+  const needed = sizes.reduce((a, b) => a + b, 0) + 2 * Math.max(...sizes);
+  const mac = newMac(t, { disk, key: lab.key, set: newer });
+  const staging = join(mac.root, 'restore', 'staging');
+  /** Just enough for all of the set, less what lies there by now. The few bytes more are for what a try notes. */
+  const free = (): number => {
+    const files = existsSync(staging)
+      ? readdirSync(staging, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
+      : [];
+    const used = files.map((f) => statSync(join(f.parentPath, f.name)).size).reduce((a, b) => a + b, 0);
+    return DISK_FLOOR + needed + 16_384 - used;
+  };
+  const path = join(disk, 'blobs', `${manifest.blobs[0]?.stored ?? ''}.age`);
+  const right = readFileSync(path);
+  flip(path, -100);
+  await refused(mac, 'files_lost', { free });
+  assert.ok(DISK_FLOOR + needed - free() > 16_384, 'the rest of it has come');
+  writeFileSync(path, right);
+  await step3(mac, { free });
+  assert.equal(mac.files.journal()?.step, 'placed');
 });
 
 test('restore.refusals: a full disk, a disk that is away, a folder with data and a damaged journal', async (t) => {

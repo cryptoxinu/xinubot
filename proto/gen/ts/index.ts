@@ -106,6 +106,7 @@ export interface Labels {
   private: boolean;
   untrusted: boolean;
   privateSources: string[];
+  ownFiles?: boolean;
 }
 
 export interface Attachment {
@@ -119,7 +120,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -445,11 +446,23 @@ export interface OwnerDevice {
   deviceKind: "mac" | "phone";
   signPub: string;
   approvePub?: string;
-  linkPub?: string;
+  link?: OfferedLink;
   hostInstalled: boolean;
 }
 
 export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
+
+/** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
+export interface OfferedRelay {
+  kind: "own" | "free";
+  url: string;
+}
+
+/** The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519). */
+export interface OfferedLink {
+  id: string;
+  relays: OfferedRelay[];
+}
 
 export interface PairingOffer {
   v: 1;
@@ -458,7 +471,7 @@ export interface PairingOffer {
   kind: "phone" | "mac";
   signPub: string;
   approvePub?: string;
-  linkPub?: string;
+  link?: OfferedLink;
   hostInstalled: boolean;
   issuedAt: number;
   expiresAt: number;
@@ -2089,6 +2102,7 @@ export interface ProposalCard {
   diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
+  fullAccess?: boolean;
 }
 
 /** replaces is the id of the grant that ends. */
@@ -2237,6 +2251,7 @@ export interface PairStatus {
   epoch: number;
   daemonPub: string;
   hostTag?: string;
+  link?: LinkPlace;
 }
 
 /** Its form never changes, so that sides of any age can read it (R-334). */
@@ -2448,6 +2463,7 @@ export interface StreamHello {
 export interface StreamPresence {
   presence: "active" | "idle";
   timeZone: string;
+  kit?: number;
 }
 
 export interface StreamPing {
@@ -2625,7 +2641,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -4288,8 +4304,14 @@ export interface LinkPlace {
 export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
+  offered?: LinkKey[];
   gone?: LinkGone[];
   off?: string;
+}
+
+/** `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it. */
+export interface LinkDialed {
+  link?: LinkPlace;
 }
 
 /** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
@@ -4700,7 +4722,7 @@ export interface LiveEventPayloads {
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -4943,6 +4965,7 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.link_dial": DeviceEnrolParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -5043,6 +5066,7 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.link_dial": LinkDialed;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;

@@ -16,6 +16,11 @@ async function listening({ phone, g }: PushLab): Promise<void> {
   await phone.resume();
   await until(() => g.host.port('presence').connected(phone.id));
 }
+/** The owner has the answer of this run forgotten, and these. */
+function forget(x: PushLab, run: string, more: string[] = []): void {
+  const message = String(x.g.rows('SELECT id FROM messages WHERE run_id = ?', run)[0]?.['id']);
+  x.forgets([...more, message]);
+}
 const approval = (expiresAt: number, summary = 'Send the letter to Ana'): CardContent => ({
   kind: 'approval',
   body: { ...sample<ApprovalCard>('ApprovalCard'), summary, expiresAt },
@@ -233,18 +238,127 @@ test('push: what was forgotten leaves the lock screen, and nothing else does', a
   x.ends(run, 'Forget this too.');
   putCard(x.g, thread, question('Keep me?'));
   await x.told(3);
-  const message = String(x.g.rows('SELECT id FROM messages WHERE run_id = ?', run)[0]?.['id']);
-  x.g.host.store.tx((t2) =>
-    t2.append({
-      type: 'purge.applied',
-      payload: { n: 1, tombstoneId: `tmb_${'0'.repeat(26)}`, refs: [card, message], seqs: [] },
-    }),
-  );
+  forget(x, run, [card]);
   await x.g.clock.advance(1000);
   await until(() => x.apple.quiet.length === 1);
   const [quiet] = x.apple.quiet;
   assert.ok(quiet !== undefined);
   assert.deepEqual((await x.open(quiet)).ids?.sort(), [card, other].sort());
+});
+
+test('push: what was forgotten leaves the lock screen of a phone that counts as listening, too', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const run = x.run(thread);
+  x.ends(run, 'Forget this.');
+  await x.told(1);
+  await listening(x);
+  forget(x, run);
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+  const [quiet] = x.apple.quiet;
+  assert.ok(quiet !== undefined);
+  assert.deepEqual((await x.open(quiet)).ids, [thread]);
+});
+
+/** What each answer of a thread became, in the order they were given. */
+const became = (x: PushLab, thread: string): unknown[] =>
+  x.g.rows('SELECT state FROM pushes WHERE thread_id = ? ORDER BY rowid', thread).map((r) => r['state']);
+/** One answer after the other: a thread has one run at a time. */
+function answers(x: PushLab, thread: string, words: string): string {
+  const run = x.run(thread);
+  x.ends(run, words);
+  return run;
+}
+/** Another device has read this thread through the answer of this run, and says so now. */
+async function readThrough(x: PushLab, by: ScriptedDevice, thread: string, run: string): Promise<void> {
+  const [row] = x.g.rows(
+    "SELECT seq FROM events WHERE type = 'message.created' AND payload ->> '$.message.runId' = ?",
+    run,
+  );
+  await by.putState(`read:${thread}`, { seq: Number(row?.['seq']) }, 0);
+}
+
+test('PushRead: a late mark through an older answer leaves the notice of a newer one', async (t) => {
+  const x = await pushLab(t);
+  const mac = await x.add('mac');
+  await x.told(1);
+  await there(x, mac);
+  const thread = x.g.thread();
+  const first = answers(x, thread, 'The first.');
+  const second = answers(x, thread, 'The second.');
+  await readThrough(x, mac, thread, first);
+  assert.deepEqual(became(x, thread), ['ended', 'waiting']);
+  await x.g.clock.advance(20_000);
+  assert.equal((await x.told(2))[1]?.body, 'The second.');
+  await readThrough(x, mac, thread, second);
+  assert.deepEqual(became(x, thread), ['ended', 'taken_back']);
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+});
+
+test('PushRead: of two that went out the newer stays on the screen until it was read, too', async (t) => {
+  const x = await pushLab(t);
+  const mac = await x.add('mac');
+  await x.told(1);
+  const thread = x.g.thread();
+  const wordless = x.run(x.g.thread());
+  const first = answers(x, thread, 'The first.');
+  await x.told(2);
+  const second = answers(x, thread, 'The second.');
+  await x.told(3);
+  await readThrough(x, mac, thread, first);
+  await x.g.clock.advance(1000);
+  await x.calm();
+  assert.deepEqual([became(x, thread), x.apple.quiet.length], [['taken_back', 'sent'], 0]);
+  await readThrough(x, mac, thread, second);
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+  // One that ended without words is covered by a mark that lies behind its end.
+  const other = String(x.g.rows('SELECT thread_id FROM runs WHERE id = ?', wordless)[0]?.['thread_id']);
+  const before = x.g.host.store.head().seq;
+  x.ends(wordless, undefined, 'failed');
+  await x.told(4);
+  await mac.putState(`read:${other}`, { seq: before }, 0);
+  assert.deepEqual(became(x, other), ['sent']);
+  await mac.putState(`read:${other}`, { seq: before + 1 }, 0);
+  assert.deepEqual(became(x, other), ['taken_back']);
+});
+
+test('PushRead: a newer answer that goes out in that second is not taken away with the older one', async (t) => {
+  const x = await pushLab(t);
+  const mac = await x.add('mac');
+  await x.told(1);
+  const thread = x.g.thread();
+  const first = answers(x, thread, 'The first.');
+  await x.told(2);
+  await readThrough(x, mac, thread, first);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  x.apple.next.push({ later: promise });
+  answers(x, thread, 'The second.');
+  await until(() => x.apple.alerts.length === 3);
+  await x.g.clock.advance(1000);
+  assert.equal(x.apple.quiet.length, 0, 'nobody knows yet which of the two is shown');
+  resolve();
+  await x.calm();
+  await x.g.clock.advance(1000);
+  await x.calm();
+  assert.equal(x.apple.quiet.length, 0);
+  assert.deepEqual(became(x, thread), ['taken_back', 'sent']);
+});
+
+test('push: more than forty that end together are all taken away', async (t) => {
+  const x = await pushLab(t);
+  const cli = await x.add('cli');
+  const thread = x.g.thread();
+  const cards = Array.from({ length: 41 }, (_, i) => putCard(x.g, thread, question(`${String(i)}?`)));
+  await x.told(42);
+  x.forgets(cards);
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 2);
+  const ids = (await Promise.all(x.apple.quiet.map((p) => x.open(p)))).flatMap((said) => said.ids ?? []);
+  assert.deepEqual(ids.sort(), [...cards].sort());
+  assert.ok(!ids.includes(cli.id));
 });
 
 test('push: a thread that is private to another device is not told here', async (t) => {

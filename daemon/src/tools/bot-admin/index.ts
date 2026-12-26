@@ -9,7 +9,6 @@ import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
 import type { Home } from '../../bots/home-repo.ts';
 import { parsed } from '../../bots/import/recipe.ts';
 import { textOf } from '../../bots/import/registry.ts';
-import { requireOwnName } from '../../bots/like-names.ts';
 import { COLOURS, SHAPES } from '../../bots/look.ts';
 import { isBotSlug, isSpace } from '../../bots/names.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
@@ -339,10 +338,6 @@ export function botAdmin(o: BotAdminParts): Tool {
       }
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
-      if (kind === 'bot') {
-        const { name } = readBot(newText).file;
-        if (name !== target.file?.name) requireOwnName(t, o.roster, target.slug, name);
-      }
       const elsewhere =
         kind === 'memory' || kind === 'note' ? [] : target.rights.spaces.filter((s) => s !== ctx.space);
       const also = elsewhere.map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`).join(' and ');

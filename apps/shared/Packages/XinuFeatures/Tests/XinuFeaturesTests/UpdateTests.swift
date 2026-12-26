@@ -174,6 +174,19 @@ import XinuSync
     #expect(look(.daemon, false).step == nil)
   }
 
+  /// Without the proof nothing is sent to it, so neither page promises that.
+  @Test(arguments: [LinkState.TooOld.app, .daemon], [true, false])
+  func onlyAMacThatProvedWhoItIsTakesAStopWhileASideIsTooOld(side: LinkState.TooOld, isProven: Bool)
+  {
+    let link = LinkState.tooOld(side, isProven: isProven)
+    for isPhone in [true, false] {
+      let text = UpdateLook.now(nil, link, releases: nil, isPhone: isPhone).text ?? ""
+      #expect(text.contains("you can read"))
+      #expect(text.contains("stop and deny") == link.takesStop)
+      #expect(text.contains("sent later") == isProven)
+    }
+  }
+
   @Test func whatIsShownFollowsTheMac() {
     let day: TimeInterval = 24 * 60 * 60
     var time = Date(timeIntervalSince1970: 1_700_000_000)

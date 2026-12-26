@@ -110,9 +110,9 @@ export class ServiceRung implements Rung, SearchProvider {
       if (e instanceof XinuError && e.code === 'price_unknown') return { skip: 'price_unknown' };
       throw e;
     }
-    const { perItem, title } = this.#source;
+    const { perItem, hasCap, title } = this.#source;
     const held = { amountMicro: worst.micro, priceVersion: worst.priceVersion };
-    if (perItem === undefined || billing.cap === 'enforced') return held;
+    if (perItem === undefined || (hasCap === true && billing.cap === 'enforced')) return held;
     const accepted = billing.acceptedMicro;
     if (accepted === undefined) {
       this.#tell('open', q, 'search_no_cap', [
