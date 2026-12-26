@@ -8599,6 +8599,35 @@ limit that was raised, or a sign-in that works again, leaves no sign of who did 
 
 *Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
 
+**R-616. What the owner signs for a form is the digest of one record, and code builds that record again before anything leaves.**
+
+1. The record holds every line with its source and the digest of its value, whom the page sends to, the boxes to agree to, how
+   many pages may be sent on, whether the form may be sent, and the limits. The terms on the signing sheet name its digest and
+   no site, so they are good for this form at this revision and for nothing else.
+2. The app works the digest out itself from the record that it shows. A sheet whose digest is another one is not offered for
+   signing, and a permission that holds terms of a form is not signed without the lines beside it.
+3. Before each release, and again when the pointer is on the button, the record is built anew from the sources and compared
+   with the signed one. The kept rows of the lines are a second witness: when one is gone or says something else, nothing goes
+   out, whichever of the two is right.
+4. The page is read at the same moment. A field without a line that holds a value, a new recipient, a word of money that was
+   not there, and a button that does something else each end the press with the proof that nothing was sent.
+
+Tests: `term.binding`, `sheet.defaults`, `booking.free`, `controls.class` (L46a); `VerifyErrandTests`, `ErrandTests`.
+
+**R-617. A press in doubt is never made again, and only a word of receipt is called "sent".**
+
+1. The row of a release is written before the act. After a crash a release without an end is `unknown`: nothing more of this
+   form goes out, and the owner is told that nobody knows.
+2. The engine looks again three times and only reads the page that is open. Nothing is reloaded. What stays in doubt is the
+   owner's to answer, "It arrived" or "It did not". A new try is a new sheet with "Send again" ticked, which shows the first.
+3. "Sent" takes all of it: an answer below 400 to the form's own request, a page of a site on the sheet without the form, an
+   error or a sign-in, and words of receipt or a reference. A failure of the server is doubt, since it may have kept the form.
+4. A refusal by the site ends what was signed. The next try needs a new signature.
+5. Where the page speaks of money or could not be read whole, the last press waits for a yes of its own, whatever was ticked.
+   An order, a payment, a new account, a sign-in and a puzzle are handed to the owner.
+
+Tests: `release.once`, `outcome.site_said`, `again.explicit` (L46a).
+
 **R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
 confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
 Only the first was built, and it is the one that counts. Settled:
