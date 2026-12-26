@@ -480,7 +480,7 @@ function checkChart(b: Extract<Block, { type: 'chart' }>, view: View, path: stri
       report.fault(
         `${path}.series`,
         'uneven',
-        `the series ${JSON.stringify(s.name)} has ${s.values.length} values for ${x.length} points in \`x\``,
+        `the series ${JSON.stringify(s.name)} has ${s.values.length} values for ${x.length} points in \`x\`. Give each series one for each point, in the order of \`x\`, and null where it has none`,
       );
     else if (b.rows !== undefined && s.values.every((v) => v === null))
       report.fault(

@@ -57,6 +57,43 @@ describe('view.chart: what a chart may not make of its numbers', () => {
     assert.deepEqual([b.x, b.series[0]?.values], [DAYS, [1, 2, 3]]);
   });
 
+  describe('takes each series by its own labels', () => {
+    const points = (...all: [string, number][]): object[] => all.map(([x, y]) => ({ x, y }));
+    const [one, two, three] = ['2027-03-11', '2027-03-12', '2027-03-13'];
+    const inn = { name: 'Inn', values: points([one, 10], [two, 20]) };
+    const lines = (second: object[], more: object = {}): object => ({
+      ...{ type: 'chart', id: 'line', kind: 'line', unit: 'EUR', ...more },
+      series: [inn, { name: 'Mill', values: second }],
+    });
+    const drawnOf = (b: object): unknown[] => {
+      const { view, faults } = check([b]);
+      assert.deepEqual(faults, []);
+      const [c] = view?.blocks ?? [];
+      return c?.type === 'chart' ? [c.x, ...c.series.map((s) => s.values)] : [];
+    };
+
+    it('in whatever order they come', () => {
+      const falls = [[one, two], [10, 20], [40, 30]]; // prettier-ignore
+      assert.deepEqual(drawnOf(lines(points([one, 40], [two, 30]))), falls);
+      assert.deepEqual(drawnOf(lines(points([two, 30], [one, 40]))), falls);
+      assert.deepEqual(drawnOf(lines(points([two, 30], [one, 40]), { x: [one, two] })), falls);
+    });
+
+    it('and by their places where the axis has names of its own', () => {
+      const named = drawnOf(lines(points([one, 40], [two, 30]), { x: ['Thu', 'Fri'] }));
+      assert.deepEqual(named, [['Thu', 'Fri'], [10, 20], [40, 30]]); // prettier-ignore
+    });
+
+    it('and sends back what has other labels', () => {
+      for (const second of [points([two, 30], [three, 40]), points([one, 30], [one, 40])]) {
+        const found = check([lines(second)]);
+        assert.deepEqual(codes(found), ['uneven']);
+        assert.match(found.faults[0]?.says ?? '', /"Mill".*in the order of `x`, and null where it has none/);
+      }
+      assert.deepEqual(codes(check([lines(points([two, 30], [three, 40]), { x: [one, two] })])), ['uneven']);
+    });
+  });
+
   const falls = chart(DAYS, [{ name: 'Price', values: [100, 95, 90] }], { unit: 'EUR' });
   const stat = (change: string): object => ({
     type: 'stat',
