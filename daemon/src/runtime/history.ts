@@ -254,6 +254,12 @@ export const hasState = (e: Entry): boolean => e.parts.some(isState);
 export const withoutState = (e: Entry): Entry =>
   hasState(e) ? { ...e, parts: e.parts.filter((p) => !isState(p)) } : e;
 
+/** The calls of an answer and what they brought, without its words. Null: it has none. */
+export function workIn(answer: Entry | null): Entry | null {
+  const parts = answer?.parts.filter((p) => ['tool_call', 'tool_result'].includes(p.block.type)) ?? [];
+  return answer === null || parts.length === 0 ? null : { ...answer, parts };
+}
+
 /**
  * The plan lane writes a turn's tool calls and their results into one assistant entry; the native lane keeps a call's
  * result in a user entry right behind the call that made it. When the native lane takes over a history the plan lane

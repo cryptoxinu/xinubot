@@ -16,6 +16,7 @@ import { provesWith } from '../support/update-proof.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { OFF_MS, type Opened, openFolder, readBeside, secretsOf } from './beside.ts';
 import { type Fault, triesParts } from './tries.ts';
+import { ready } from './world.ts';
 
 /**
  * Rule 11 (h) in three acts on one folder. The first and the last are done by the build of the release, from its own tag,
@@ -125,9 +126,13 @@ export async function uses(t: TestContext, folder: string): Promise<Fault[]> {
     writeFileSync(path, JSON.stringify({ ...journal, migrations: length - 1 }));
   const seen = { state: 'good', from: version, to: TO, previous: version } as const;
   const { asked, options } = await hostOf(t, TO, seen);
-  const { w, found, leave } = await openFolder(t, folder, { version: TO, off: MINUTE, ...options });
+  const { w, found, leave } = await openFolder(t, folder, {
+    ...{ version: TO, off: MINUTE, isPaused: true },
+    ...options,
+  });
   const { d } = w;
   await isIn(d, 'good');
+  await ready(d);
   const faults = await triesParts({ w, found }, { version, only: USES });
   const { previous } = await statusOf(d);
   if (previous?.dataFrom === undefined) throw new Error(`no way back: ${JSON.stringify(previous)}`);
@@ -156,16 +161,19 @@ export async function returns(t: TestContext, folder: string): Promise<Opened & 
     'xinu.db': createHash('sha256')
       .update(readFileSync(dataDir(root).database))
       .digest('hex'),
-    ...Object.assign({}, ...Object.keys(HELD).map((name) => under(name, digestsIn(join(root, name))))),
+    ...Object.fromEntries(
+      Object.keys(HELD).flatMap((name) => Object.entries(under(name, digestsIn(join(root, name))))),
+    ),
   };
   const differs = Object.keys(copy).filter((name) => now[name] !== copy[name]);
   const { options } = await hostOf(t, version, {});
-  const { w, found } = await openFolder(t, folder, { version, off: OFF_MS, ...options });
+  const { w, found } = await openFolder(t, folder, { version, off: OFF_MS, isPaused: true, ...options });
   const { d } = w;
   await isIn(d, 'went_back');
   // A way back always begins paused.
   await d.phone.change('POST', '/resume', {
     authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
   });
+  await ready(d);
   return { ...{ w, found, differs } };
 }

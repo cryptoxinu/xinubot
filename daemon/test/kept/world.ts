@@ -23,7 +23,7 @@ import { SITE } from './parts/rules.ts';
 import { CUT, NEWS_PAGE } from './parts/sends.ts';
 import { TRIP } from './parts/tasks.ts';
 import { listens } from './said.ts';
-import { plays } from './talk.ts';
+import { plays, remembers } from './talk.ts';
 
 /** `web`: the internet of a test that has laid something out there. */
 export type WorldOptions = NonNullable<Parameters<typeof wholeDaemon>[2]> & { web?: FixtureWeb };
@@ -72,7 +72,9 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
-  const d = await wholeDaemon(t, answers, {
+  const d = await wholeDaemon(t, (seen) => remembers(seen) ?? answers(seen), {
+    // The made-up services have a mail of their own.
+    without: ['mail'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);

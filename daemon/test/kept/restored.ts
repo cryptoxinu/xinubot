@@ -23,7 +23,6 @@ export async function openRestored(t: TestContext, packed: Buffer): Promise<Open
     again: { root: mac.root, secrets: mac.secrets },
   });
   const { d } = w;
-  await ready(d);
   const { qr } = d.host.port('pairing').begin();
   await d.phone.pair(qr, { rePair: { deviceId: phone.id, epoch: phone.epoch } });
   await d.phone.call('POST', '/sync/ledger', { entries: [] });
@@ -31,6 +30,7 @@ export async function openRestored(t: TestContext, packed: Buffer): Promise<Open
   await d.phone.snapshot();
   await rested(d);
   await resume(d.phone);
+  await ready(d);
   d.signIn();
   return { w, found };
 }

@@ -14,6 +14,7 @@ import { signed, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const send = calls({ name: 'chatter', args: { op: 'send', text: 'Friday works.' } });
 
 /** Both bots may write to Sam, and what is sent to them never comes back with an answer. */
@@ -195,6 +196,48 @@ test('stop.all_of_a_thread: a crash behind the word of the owner brings nothing 
     ['cancelled', 'cancelled'],
   );
   assert.equal(x.runs("link = 'result'").length, 0);
+});
+
+/** A chat that begins one long part after the other, under a clock that can be put back. */
+async function parts(t: TestContext) {
+  const x = await delegationLab(t);
+  // The prices of the models hold from the start of the test, so the clock is never put back behind it.
+  x.clock.set(3 * HOUR);
+  const thread = x.chat();
+  const begin = async (title: string): Promise<Run> => {
+    x.plays('primary', spawn(title, ['memory']), says('Started.'));
+    x.plays('primary/child', slowly(10 * HOUR, says('Late.')));
+    await x.talk(thread, `Do ${title}.`);
+    await soon(x, `${title} works`, () => x.runs("link = 'spawn'").at(-1)?.state === 'running');
+    const run = x.runs("link = 'spawn'").at(-1);
+    assert.ok(run);
+    return run;
+  };
+  return { x, thread, begin };
+}
+
+test('stop.all_of_a_thread: "stop" ends all that began before it, also when the clock was put back since', async (t) => {
+  const { x, thread, begin } = await parts(t);
+  const [a, b] = [await begin('A'), await begin('B')];
+  x.clock.set(-HOUR);
+  x.say(thread, 'stop');
+  await soon(x, 'the word is done', over(x, b.id), 20);
+  await x.wait(5000);
+  assert.deepEqual([x.run(a.id).state, x.run(b.id).state], ['cancelled', 'cancelled']);
+});
+
+test('stop.all_of_a_thread: a start does not end what began after the word, also when the clock was put back since', async (t) => {
+  const { x, thread, begin } = await parts(t);
+  const a = await begin('A');
+  x.say(thread, 'stop');
+  await soon(x, 'the word is done', over(x, a.id), 20);
+  x.clock.set(-HOUR);
+  const b = await begin('B');
+  assert.notEqual(b.id, a.id);
+  x.plays('primary/child', slowly(10 * HOUR, says('Late.')));
+  await x.crash();
+  await x.wait(5000);
+  assert.deepEqual([x.run(a.id).state, x.run(b.id).state], ['cancelled', 'running']);
 });
 
 test('spawn.same_thread: "stop that" later reaches what the same bot began in the same chat, and nothing else', async (t) => {

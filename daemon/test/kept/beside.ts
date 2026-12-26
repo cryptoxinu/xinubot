@@ -79,9 +79,9 @@ export function writeBeside(
 export async function openFolder(
   t: TestContext,
   folder: string,
-  o: { version: string; off?: number } & WorldOptions,
+  o: { version: string; off?: number; isPaused?: boolean } & WorldOptions,
 ): Promise<Opened & { leave: () => Promise<void> }> {
-  const { version, off = OFF_MS, ...more } = o;
+  const { version, off = OFF_MS, isPaused = false, ...more } = o;
   const { seed, at, opened = 0, mac, phone, found } = readBeside(folder);
   const { identity, backup } = await secretsOf(seed);
   const w = await world(t, version, {
@@ -97,7 +97,8 @@ export async function openFolder(
   const { d } = w;
   Object.assign(d.phone, { ...phone, hostTag: phone.hostTag ?? undefined });
   for (let i = 0; i < NONCES * (opened + 1); i += 1) d.phone.nonce();
-  await ready(d);
+  // What is paused begins once somebody has ended that: an update by itself, a way back by the owner.
+  if (!isPaused) await ready(d);
   // After a way back the daemon counts higher than the phone knows.
   d.phone.epoch = Number((await d.mac.call('daemon.status', {})).epoch);
   await d.phone.snapshot();
