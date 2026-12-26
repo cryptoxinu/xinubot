@@ -1,0 +1,98 @@
+# L92d and L92j: the seam of `xinu-near`
+
+CHANGES 1192, R-631. `xinu-near` speaks to one device at home over plain HTTP, for one connector that the owner has signed
+(rules 69 to 71). `xinu-house` has no TCP (R-624) and keeps the keys of the house, so it is not the one. L92d builds the
+program, the protocol and the simulated host; L92j builds the half of Xinu Host. Both build against this page.
+
+**One process for one device.** Its port is an argument and a part of its profile, and it gets the key of that device alone.
+Another device, or the same one at another port, is another process. At most four run at once. The program is
+`daemon/src/house/near/main.ts`, the side of `xinud` is `daemon/src/house/nears.ts`. L92d adds the two methods to
+`proto/schema/helper.json`.
+
+## Xinu Host, asked by `xinud`
+
+| Method | Parameters | What it does |
+|---|---|---|
+| `near.start` | `slot` 1 to 4, `word` as in `house.start`, `port` 1 to 65535, a whole number | Ends what runs in that slot, waits for its end, checks the signature, connects to `run/near<slot>.sock`, says the word and starts the program with that connection. Answers `ok` |
+| `near.stop` | `slot` | SIGTERM, after 2 s SIGKILL. `ok` too when nothing runs. The program has nothing to write down |
+
+- Errors as with `house.start`: `unsupported` (not in this build), `conflict` (stopped, or the old one lives on),
+  `tool_failed` (signature, door, start). Xinu Host starts none by itself and none a second time.
+- It ends all four with the daemon, and records each like `xinu-house`, so that Stop finds it.
+- It learns the port and no address, no name of a device and no key. None of the parameters goes into a log but the slot.
+
+## How it is started
+
+- `sandbox-exec -p <profile> <node> <xinu-near.mjs> --port <port>`, folder `/`, empty environment, no standard input. What it
+  writes to standard error goes to the log as that of `xinu-house` does.
+- Descriptor 3: the connection to `xinud`. Descriptor 4: from Xinu Host, one JSON object a line, and only this:
+  `{"waysOut": ["192.0.2.1", "fe80::1%en0"]}`, or `{"waysOut": null}` for "not known". It comes first after the start and again
+  with each change, exactly as for `xinu-house`. An empty list means that there is no router.
+- **Nothing that the program writes to descriptor 4 is answered.** The store of the keys of the house does not hang on it.
+- It ends by itself, with 0, when either descriptor closes or at SIGTERM.
+
+## The profile
+
+**Not proven yet:** that a rule for one port holds is being tried on a GitHub Mac. Until it has
+answered, build nothing that relies on it. If it does not hold, this section says so, and the process can reach every port.
+
+Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
+
+```
+(version 1)
+(deny default)
+(allow process-exec (literal NODE))
+(allow sysctl-read)
+(deny sysctl-read (sysctl-name-prefix "kern.proc") (sysctl-name-prefix "net."))
+(allow sysctl-read (sysctl-name "net.routetable.0.0.3.0"))
+(deny process-info*)
+(allow process-info* (target self))
+(allow signal (target self))
+(allow file-read* (literal "/") (literal NODE) (literal PROGRAM) (literal "/private/etc/localtime")
+  (literal "/private/etc/ssl/openssl.cnf") (subpath "/private/var/db/timezone") (subpath "/usr/lib") (subpath "/System/Library")
+  (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/private/var/db/dyld"))
+(allow file-read-metadata (path-ancestors NODE) (path-ancestors PROGRAM) (literal "/etc") (literal "/var") (literal "/tmp"))
+(allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
+(allow system-socket)
+(allow network-outbound (remote tcp4 "*:PORT") (remote tcp6 "*:PORT"))
+(deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
+(deny network-outbound (local tcp "localhost:*"))
+```
+
+No service of the system, so no name is looked up and no key of the Keychain is asked for; no datagram, no listening, no file but
+its own, no child. A rule can name a port and `localhost` and no other address, so which device is dialled is held by the program
+alone.
+
+## Descriptor 3, between `xinud` and the program
+
+One JSON object a line, one request at a time.
+
+- From the program, once: `{"event":"ready"}`.
+- `{"id":1,"op":"send","address":"…","interface":"en0","method":"GET","path":"/…","headers":[["name","value"]],"body":null}`.
+  `body` is base64 or null. The address is the one that `xinu-house` hears the device announce now (its new question `where`,
+  which L92d adds). `interface` is the one on which it was heard.
+- `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
+  `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`.
+
+Before the dial the program refuses an address that is not on the network of that interface, that is one of the ways out, for
+which the ways out are not known, or that is one of this Mac's, whose list it asks the system for each time. It judges the
+address of the open connection by the same rules, and writes the first byte only then. No name is looked up, no redirect is
+followed, 256 KB and 10 s are the most, and `Host` is written by the program.
+
+`xinud` asks for `near.stop` 60 s after the last answer, at once when the server leaves the home or the connector goes, and for
+the longest idle one when a fifth device is asked for.
+
+## Off until three proofs are there
+
+`near.start` answers `unsupported`, and `xinud` offers no connector for a device at home and says why, until the sitting of E25
+has said yes three times (`spikes/E25/near-sitting.sh`):
+
+1. macOS asks no second question "Local Network" for this program.
+2. The profile holds: the one port of the home answers, and every other try from inside fails.
+3. Inside the profile it can list the addresses of this Mac.
+
+## What remains
+
+- The key and the answer go over the home network unprotected, and another program there can pose as the device. The sheet
+  says so before the owner signs.
+- A router can have an address that is no way out, such as one for guests. Such a one is not in `waysOut`.
