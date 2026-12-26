@@ -1,6 +1,15 @@
 import { asksToSign } from '../pdf/owners-fields.ts';
 import type { Signed } from '../signed.ts';
-import { type Mark, type Verdict, captionOf, dayIn, isParty, judge, personAt } from '../signing.ts';
+import {
+  type Mark,
+  type Span,
+  type Verdict,
+  captionOf,
+  dayIn,
+  isParty,
+  judge,
+  personAt,
+} from '../signing.ts';
 
 /** A piece of a text between wide gaps, with the caption that it begins with and what stands behind that. */
 export interface Asked {
@@ -96,9 +105,9 @@ export const typedBy = (at: string, text: string, who: string | null): Signed =>
   ...{ as: 'typed', part: 'signature', at, text: text.trim(), who, isUnsure: false },
 });
 /** The name in what stands at a caption, and where it ends. What somebody is stays there. */
-export function nameIn(value: string): { to: number; who: string | null } {
-  const { to = value.length, who = null } = personAt(value) ?? {};
-  return { to, who };
+export function nameIn(value: string): { to: number; who: string | null; day: Span | null } {
+  const { to = value.length, who = null, day = null } = personAt(value) ?? {};
+  return { to, who, day };
 }
 export const ofMark = (m: Mark, at = ''): Signed => typedBy(at, m.text, m.who);
 /** The day at a caption for one, beside a signature that stands there. */

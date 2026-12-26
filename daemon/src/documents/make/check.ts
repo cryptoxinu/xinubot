@@ -1,3 +1,4 @@
+import { instantOf } from '../dates.ts';
 import { compare, parse } from '../decimal.ts';
 import { plain } from '../grid.ts';
 import { notMade } from '../limits.ts';
@@ -59,8 +60,7 @@ async function checkBook(book: Book, sheets: readonly NewSheet[], isText: boolea
 const shapeOf = (v: NewCell): unknown => {
   if (v === '' || v === null) return null;
   if (typeof v === 'object' && 'n' in v) return { n: String(Number(v.n)) };
-  if (typeof v === 'object' && 'date' in v) return { day: v.date };
-  if (typeof v === 'object' && 'datetime' in v) return { day: v.datetime.replace(/T00:00(?::00)?$/, '') };
+  if (typeof v === 'object' && ('date' in v || 'datetime' in v)) return { at: instantOf(v) };
   return v;
 };
 function seenIn(v: Exclude<NewCell, { formula: string }>, text: string): boolean {

@@ -26,6 +26,8 @@ export interface Person extends Span {
   who: string;
   /** Nothing else follows but what they are. In a sentence that goes on somebody only speaks of them. */
   isAlone: boolean;
+  /** A day behind words in brackets that are no part of the signature: `Ana Example (Tenant), 4 March 2026`. */
+  day: Span | null;
 }
 
 const MONTH_DAY = String.raw`\d{1,2}\.?\s+(?:de\s+)?\p{L}{3,10}\.?,?\s+(?:de\s+)?\d{4}|\p{L}{3,10}\.?\s+\d{1,2},?\s+\d{4}`;
@@ -35,10 +37,13 @@ const LEAD = new RegExp(
   String.raw`^[\s:]*(?:[\s,;]*(?:${DAY}|(?:dr|prof|mrs?|ms|mx|herrn?|frau|sra?|do\u00f1a|mme|mlle|mag|dipl\.-ing|ing|i\.\s?[av]|ppa|p\.\s?p)\.?(?=\s)))*[\s,;]*`,
   'iu',
 );
-const TAIL = new RegExp(
-  String.raw`^(?:[\s,;|\u2013-]*(?:(?:on|am|el|le)\s+)?(?:${DAY}|${HOUR}|\([^()]*\)))+`,
-  'iu',
-);
+/** Brackets that hold a day or words of signing and nothing else: `(signed on 4 March 2026)`. */
+const OF_SIGNING = String.raw`\((?:[\s,;]|:(?=\s)|${DAY}|${HOUR}|(?:e-?)?sign(?:ed|ature)|digital(?:ly)?|electronic(?:ally)?|elektronisch|(?:unter|ge)zeichnet|unterschrieben|unterschrift|signiert|gez\.|firmad[oa]|firma|sign[e\u00e9]e?|on|am|el|le|at|um|by|dated?|datum|fecha)+\)`;
+const tailOf = (brackets: string): RegExp =>
+  new RegExp(String.raw`^(?:[\s,;|\u2013-]*(?:(?:on|am|el|le)\s+)?(?:${DAY}|${HOUR}|${brackets}))+`, 'iu');
+/** What goes with a name, and all that may follow it while nobody only speaks of somebody. */
+const [TAIL, BEHIND] = [tailOf(OF_SIGNING), tailOf(String.raw`\([^()]*\)`)];
+const WHEN = new RegExp(String.raw`${DAY}(?:[\s,]*${HOUR})?`, 'iu');
 const IS_DAY = new RegExp(String.raw`^${DAY}`, 'iu');
 const SMALL = /^(van|von|vom|zu|zur|der|den|de|del|della|di|da|dos|du|la|le|el|al|bin|ibn)$/iu;
 const NAME = /^\p{Lu}[\p{L}\p{M}'\u2019.-]*$/u;
@@ -66,13 +71,18 @@ export function personAt(text: string, mayBeOne = false): Person | null {
   const who = text.slice(from, to).replaceAll(/\s+/gu, ' ');
   const isOne = mayBeOne && words === 1 && who.length > 2 && !/^[\p{Lu}.]{1,5}$/u.test(who);
   if (sure === 0 || (words < 2 && !isOne)) return null;
+  const end = to + (BEHIND.exec(text.slice(to))?.[0].length ?? 0);
   to += TAIL.exec(text.slice(to))?.[0].length ?? 0;
+  // What stands within brackets that stay belongs to them.
+  const kept = text.slice(to, end).replaceAll(/\([^()]*\)/g, (b) => ' '.repeat(b.length));
+  const when = WHEN.exec(kept);
+  const day = when === null ? null : { from: to + when.index, to: to + when.index + when[0].length };
   const rest = text
-    .slice(to)
+    .slice(end)
     .replaceAll(/[\s\p{P}|_]+/gu, ' ')
     .trim();
   const isAlone = rest === '' || (rest.split(' ').length <= 4 && !isFirm(rest) && isAskedOf(rest));
-  return { from: text.length - text.trimStart().length, to, who, isAlone };
+  return { from: text.length - text.trimStart().length, to, who, isAlone, day };
 }
 
 /** A name that stands alone near a caption: written with large letters, or as people type it in haste. */
@@ -164,16 +174,18 @@ const BY_PROGRAM =
 /** `Signed by` without a colon also stands in what somebody writes about a signature. */
 const PLAIN = /^\s*(signed|unterschrieben|unterzeichnet|firmado|sign[e\u00e9]) (by|von|por|par)$/iu;
 const ITS_DAY = new RegExp(
-  String.raw`^[\s,;]*(?:date|datum|fecha|on|am)\s*:?\s*(${DAY}(?:[\s,]*${HOUR})?)`,
+  String.raw`^(?:[\s,;]|\([^()]*\))*(?:date|datum|fecha|on|am)\s*:?\s*(${DAY}(?:[\s,]*${HOUR})?)`,
   'iu',
 );
 const PIECE = /(?:(?!\t|\n|\ufffc| {3,}).)+/gsu;
 
+const MAY_SIGN = /\/s\/|gez|sign|unterschr|unterz|firmad/iu;
 export function marksIn(text: string): Mark[] {
   const out: Mark[] = [];
+  if (!MAY_SIGN.test(text)) return out;
   for (const piece of text.matchAll(PIECE)) {
     const [said] = piece;
-    if (!/\/s\/|gez|sign|unterschr|unterz|firmad/iu.test(said)) continue;
+    if (!MAY_SIGN.test(said)) continue;
     const all = [
       ...[...said.matchAll(BY_SOMEBODY)].map((m) => ({ m, isPlain: false, isHand: true })),
       ...[...said.matchAll(BY_PROGRAM)].map((m) => ({ m, isPlain: PLAIN.test(m[0]), isHand: false })),
@@ -183,7 +195,9 @@ export function marksIn(text: string): Mark[] {
       const begins = m.index + m[0].length;
       const rest = said.slice(begins, next);
       const from = m.index + (m[0].length - m[0].trimStart().length);
-      const person = personAt(rest, !isPlain);
+      const isSlash = /^\/s\/$/iu.test(m[0]);
+      // However much stands behind it, `/s/` says what the name after it is.
+      const person = personAt(isSlash ? rest.slice(0, LONGEST) : rest, !isPlain);
       if (person === null) {
         // Behind a sign that nothing else has, whatever it is may be somebody.
         const own = rest.trim();
@@ -193,7 +207,6 @@ export function marksIn(text: string): Mark[] {
         continue;
       }
       const day = ITS_DAY.exec(rest.slice(person.to));
-      const isSlash = /^\/s\/$/iu.test(m[0]);
       // `gez.` also stands for a drawing or a plan, and a sentence may speak of who has signed.
       const isOpen = isSlash || !isHand || /(^|[:.,;!)])\s*$/u.test(said.slice(0, m.index));
       const behind = rest.slice(person.to);
@@ -213,6 +226,10 @@ export function marksIn(text: string): Mark[] {
         const [whole, own = ''] = day;
         const start = piece.index + begins + person.to + whole.length - own.length;
         mark.day = { from: start, to: start + own.length, text: own };
+      } else if (person.day !== null) {
+        const { from, to } = person.day;
+        const base = piece.index + begins;
+        mark.day = { from: base + from, to: base + to, text: rest.slice(from, to) };
       }
       out.push(mark);
     }
@@ -230,6 +247,12 @@ const at = (
   ...{ from: base + from, to: base + to, text: said.slice(from, to), who, is },
 });
 
+/** Whether a text surely reads as somebody's signature that did not stand in the old one. Only the owner signs. */
+export function signsAnew(was: string, now: string): boolean {
+  const old = marksIn(was).map((m) => m.text);
+  return marksIn(now).some((m) => m.is === 'signed' && !old.includes(m.text));
+}
+
 /** Words that a letter ends with. What stands below them may be a signature. */
 export const isEnd = (text: string): boolean => text.length < 60 && END.test(text);
 const END =
@@ -242,7 +265,7 @@ export const isParty = (text: string): boolean => PARTY.test(text);
 /** The day in a text at a caption for one, where nothing else is meant by it. */
 export function dayIn(caption: string, value: string): Span | null {
   if (dayAskedIn(caption) === null || !isDayOfSigning(caption)) return null;
-  const m = new RegExp(String.raw`${DAY}(?:[\s,]*${HOUR})?`, 'iu').exec(value);
+  const m = WHEN.exec(value);
   if (m !== null) return { from: m.index, to: m.index + m[0].length };
   const own = value.trim();
   return /^[\d\s./:-]{3,}$/u.test(own)

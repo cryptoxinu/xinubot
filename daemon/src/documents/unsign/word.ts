@@ -1,4 +1,4 @@
-import { type Letter, type Paragraph, textFlows, textOf } from '../patch/text.ts';
+import { type Letter, type Paragraph, type PartFlow, textOf } from '../patch/text.ts';
 import type { Parts } from '../patch/zip.ts';
 import type { Signed } from '../signed.ts';
 import {
@@ -37,25 +37,31 @@ const LONGEST = 80;
 const MOST_WORDS = 5;
 const NOTHING = { value: '', from: 0 };
 
-type Placed = Paragraph & { text: string; asked: Asked[]; drawings: Drawing[] };
+type Placed = Paragraph & { text: string; asked: Asked[]; drawings: Drawing[]; spot: string };
 type Piece = Pick<Asked, 'value' | 'from'>;
 type Cell = NonNullable<Paragraph['cell']>;
 /**
  * The signatures in the text of a Word file: a name typed at a place for one or behind `/s/`, a picture there, and the days
  * beside them. What may be one and may be something else is told and stays where it is.
  */
-export function signedTexts(parts: Parts, main: string, isSpanish: boolean): Found {
+export function signedTexts(
+  parts: Parts,
+  flows: readonly PartFlow[],
+  { main, isSpanish }: { main: string; isSpanish: boolean },
+): Found {
   const found: Found = {
     ...{ standing: [], doubts: [], left: [], spans: new Map(), cells: [], texts: [], stuck: null },
   };
-  for (const { part, flow } of textFlows(parts, main)) {
+  for (const { part, flow } of flows) {
     const drawings = drawingsIn(parts.text(part), HOLDERS);
     const all = flow.paragraphs
-      .filter((p) => !p.isHeading)
-      .map((p): Placed => {
+      .map((p, i): Placed => {
         const text = textOf(p);
-        return { ...p, text, asked: askedIn(text, isSpanish), drawings: [] };
+        const asked = p.isHeading ? [] : askedIn(text, isSpanish);
+        return { ...p, text, asked, drawings: [], spot: `${part} ${i}` };
       })
+      // A heading is no caption. What says of itself that it is a signature is one there too.
+      .filter((p) => !p.isHeading || marksIn(p.text).some((m) => m.is === 'signed'))
       .sort((a, b) => a.from - b.from);
     for (const d of drawings) all.findLast((p) => p.from < d.from && p.to > d.to)?.drawings.push(d);
     new Search(part, all, { isSpanish, isMain: part === main }, found).run();
@@ -388,8 +394,11 @@ class Search {
 
   /** Takes the name that stands there. What follows it says what somebody is, and stays. */
   #name(p: Placed, { value, from }: Piece, caption: string): void {
-    const { to, who } = nameIn(value);
+    const { to, who, day } = nameIn(value);
     this.#text(p, { value: value.slice(0, to), from }, typedBy(caption, value.slice(0, to), who));
+    if (day === null) return;
+    const text = value.slice(day.from, day.to);
+    this.#text(p, { value: text, from: from + day.from }, { ...typedBy(caption, text, null), part: 'date' });
   }
   #text(p: Placed, { value, from }: Piece, signed: Signed): void {
     const to = from + value.length;
@@ -397,7 +406,7 @@ class Search {
     if (own.some((x) => x.from < to && from < x.to)) return;
     this.#taken.set(p, [...own, { from, to }]);
     const { standing, texts } = this.#found;
-    standing.push({ ...signed, name: p.at });
+    standing.push({ ...signed, name: p.at, spot: p.spot });
     texts.push({ at: p.at, text: value });
     if (signed.part === 'date') this.#dayed.add(p);
     else if (!this.#signed.includes(p)) this.#signed.push(p);

@@ -1,6 +1,6 @@
 import type { PDFArray, PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { DocFault, failed } from '../limits.ts';
-import type { FieldValues } from './change.ts';
+import { type FieldValues, stoodIn } from './change.ts';
 import { type Told, numbersIn, totalsIn } from './check-totals.ts';
 import { leavable } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
@@ -8,6 +8,7 @@ import { outwardIn } from './pages.ts';
 import { ownersPart, picturesIn } from './read.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
 import type { OwnersWord } from '../signed.ts';
+import { signsAnew } from '../signing.ts';
 import { closedBy, goesWith, standingIn } from './take-out.ts';
 
 /** What filling a field may touch: its value, its picture and which of its pictures is shown. */
@@ -66,6 +67,11 @@ export async function checkFilled(
         if (key !== 'SigFlags' && d.has(l.PDFName.of(key))) throw failed(`${key} is left in it`);
   }
   const form = a.getForm();
+  for (const [name, value] of Object.entries(fields)) {
+    if (around.owners.has(name)) throw failed(`"${name}" is a place that only the owner fills in`);
+    if (typeof value === 'string' && signsAnew(word === 'blank' ? stoodIn(l, form, name) : '', value))
+      throw failed(`"${name}" would hold a signature, and nobody but the owner signs`);
+  }
   const seen = await picturesIn(next);
   const totals = totalsIn(l, a, b, fields, told, around.pictures, seen);
   const emptied = standing.flatMap(({ name }) =>

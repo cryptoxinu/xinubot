@@ -1,6 +1,8 @@
 import { isInSpanish } from '../pdf/owners-fields.ts';
+import { momentOf } from '../dates.ts';
+import { formatsIn, is1904 } from '../patch/styles.ts';
 import { type Parts, attribute, plain, utf8 } from '../patch/zip.ts';
-import { parseRef } from '../refs.ts';
+import { parseRef, refOf } from '../refs.ts';
 import type { Signed } from '../signed.ts';
 import {
   type Kind,
@@ -33,16 +35,19 @@ interface Cell {
   ref: string;
   text: string;
   hasFormula: boolean;
+  /** Of a number: the name of its look, which says whether it is a day. */
+  style?: string | undefined;
   /** Its place in the list of texts that all sheets share. */
   shared?: number;
 }
-const CELL = /<(?:[\w.-]+:)?c\s([^>]*?)(?:\/>|>([^]*?)<\/(?:[\w.-]+:)?c>)/g;
+/** The begin of a row, or a cell. */
+const CELL = /<(?:[\w.-]+:)?(?:row(?=[\s/>])([^>]*)>|c(?=[\s/>])([^>]*?)(?:\/>|>([^]*?)<\/(?:[\w.-]+:)?c>))/g;
 const ITEMS = /<(?:[\w.-]+:)?si(?:\s[^>]*)?(?:\/>|>([^]*?)<\/(?:[\w.-]+:)?si>)/g;
 const TEXTS = /<(?:[\w.-]+:)?t(?:\s[^>]*)?>([^<]*)</g;
 const PHONETIC = /<(?:[\w.-]+:)?rPh[\s>][^]*?<\/(?:[\w.-]+:)?rPh>/g;
 const said = (xml: string): string =>
   plain(utf8([...xml.replaceAll(PHONETIC, '').matchAll(TEXTS)].map(([, t = '']) => t).join('')));
-/** A longer text is no caption, no name and no day. */
+/** A longer text is no caption, no name and no day. What says of itself that it is a signature is one in any. */
 const LONGEST = 140;
 /** Cells between a caption and what belongs to it, to its right, and rows of a picture above its caption. */
 const [RIGHT, ABOVE] = [4, 4];
@@ -74,9 +79,19 @@ export function signedCells(parts: Parts, main: string): Found {
         ].map(([, xml = '']) => said(xml));
   const isSpanish = isInSpanish(shared.slice(0, 2_000));
   const mayAsk = (text: string): boolean =>
-    text.length <= LONGEST &&
-    (marksIn(text).length > 0 ||
-      askedIn(text, isSpanish).some((a) => captionOf(a.caption, isSpanish) !== null));
+    text.length > LONGEST
+      ? marksIn(text).some((m) => m.is === 'signed')
+      : marksIn(text).length > 0 ||
+        askedIn(text, isSpanish).some((a) => captionOf(a.caption, isSpanish) !== null);
+  let formats: ReturnType<typeof formatsIn> | undefined;
+  const from1904 = is1904(parts.text(main));
+  /** The day or the text that a cell shows. A number without the look of a day is an amount, and nothing for this. */
+  const dayOf = ({ text, style }: Cell): string => {
+    if (style === undefined) return text;
+    const { kind } = (formats ??= formatsIn(parts, main))(style);
+    const moment = kind === 'date' || kind === 'datetime' ? momentOf(text, from1904) : null;
+    return moment === null ? '' : 'date' in moment ? moment.date : moment.datetime.slice(0, 10);
+  };
   const asking = new Set(shared.flatMap((s, i) => (mayAsk(s) ? [i] : [])));
   const taken = new Set<number>();
   const sheets = [...parts.text(main).matchAll(/<(?:[\w.-]+:)?sheet\s([^>]*)>/g)].flatMap(([, a = '']) => {
@@ -108,7 +123,7 @@ export function signedCells(parts: Parts, main: string): Found {
       for (const c of cellsIn(xml, shared))
         if (!c.hasFormula && (c.shared === undefined ? mayAsk(c.text) : asking.has(c.shared))) isNear(c.row);
     const cells = near.size === 0 ? [] : [...cellsIn(xml, shared)].filter((c) => near.has(c.row));
-    for (const i of search(name, cells, over, isSpanish, mayAsk, found)) taken.add(i);
+    for (const i of search(name, cells, over, { isSpanish, mayAsk, dayOf }, found)) taken.add(i);
   }
   // A text that no cell shows any more would still be in the file.
   if (taken.size > 0 && strings !== undefined) {
@@ -127,12 +142,19 @@ export function signedCells(parts: Parts, main: string): Found {
   }
   return found;
 }
-/** The cells of a sheet that hold something, one after the other. */
+/** The cells of a sheet that hold something, one after the other. One that does not say its place stands behind the last. */
 function* cellsIn(xml: string, shared: readonly string[]): Generator<Cell> {
-  for (const [, b = '', body = ''] of xml.matchAll(CELL)) {
-    const ref = attribute(b, 'r') ?? '';
-    const at = parseRef(ref);
-    if (at === null || body === '') continue;
+  let [row, column] = [0, 0];
+  for (const [, ofRow, b = '', body = ''] of xml.matchAll(CELL)) {
+    if (ofRow !== undefined) {
+      [row, column] = [Number(attribute(ofRow, 'r') ?? row + 1), 0];
+      continue;
+    }
+    const given = attribute(b, 'r');
+    const at = given === undefined ? { row, column: column + 1 } : parseRef(given);
+    if (at === null) continue;
+    ({ column } = at);
+    if (body === '') continue;
     const type = attribute(b, 't');
     const [, value = ''] = /<(?:[\w.-]+:)?v(?:\s[^>]*)?>([^<]*)</.exec(body) ?? [];
     const isShared = type === 's';
@@ -143,7 +165,12 @@ function* cellsIn(xml: string, shared: readonly string[]): Generator<Cell> {
         : plain(utf8(value));
     if (text.trim() === '') continue;
     const hasFormula = /<(?:[\w.-]+:)?f[\s/>]/.test(body);
-    yield { ...at, ref, text, hasFormula, ...(isShared ? { shared: Number(value) } : {}) };
+    const isNumber = type === undefined || type === 'n';
+    yield {
+      ...{ ...at, ref: given ?? refOf(at.row, at.column), text, hasFormula },
+      ...(isNumber ? { style: attribute(b, 's') ?? '0' } : {}),
+      ...(isShared ? { shared: Number(value) } : {}),
+    };
   }
 }
 
@@ -172,8 +199,11 @@ function search(
   sheet: string,
   cells: readonly Cell[],
   over: readonly Over[],
-  isSpanish: boolean,
-  mayAsk: (text: string) => boolean,
+  {
+    isSpanish,
+    mayAsk,
+    dayOf,
+  }: { isSpanish: boolean; mayAsk: (text: string) => boolean; dayOf: (c: Cell) => string },
   found: Found,
 ): number[] {
   const rows = Map.groupBy(cells, (c) => c.row);
@@ -194,8 +224,11 @@ function search(
   };
   /** The name that stands there. What follows it says what somebody is, and stays. */
   const name = (c: Cell, { value, from }: Piece, caption: string): void => {
-    const { to, who } = nameIn(value);
+    const { to, who, day } = nameIn(value);
     text(c, { value: value.slice(0, to), from }, typedBy(caption, value.slice(0, to), who));
+    if (day === null) return;
+    const when = value.slice(day.from, day.to);
+    text(c, { value: when, from: from + day.from }, { ...typedBy(caption, when, null), part: 'date' });
   };
   const picture = (d: Over, at: string, { row, column }: Cell): void => {
     if (d.isTaken) return;
@@ -259,7 +292,7 @@ function search(
             { ...typedBy('', m.day.text, null), part: 'date' },
           );
       }
-    for (const a of asked(c)) {
+    for (const a of c.text.length > LONGEST ? [] : asked(c)) {
       const kind = kindOf(a);
       const to = a.from + a.value.length;
       if (kind === null) continue;
@@ -325,7 +358,7 @@ function search(
     }
     const beside = next(c);
     if (beside === undefined || beside.hasFormula || (at.row !== row && isHead(c))) return false;
-    const said = dayOf(beside.text);
+    const said = dayOf(beside);
     const day = dayAt({ ...a, value: said });
     if (day === null) return false;
     // What is only a number in its cell goes as a whole.
@@ -350,7 +383,8 @@ function search(
     if (own.some((row) => takeDay(row, at))) continue;
     for (const row of [...below, ...above])
       for (const { c, a } of daysOf(row, at.column)) {
-        const day = dayAt({ caption: 'Date', value: a.value === '' ? dayOf(next(c)?.text ?? '') : a.value });
+        const beside = a.value === '' ? next(c) : undefined;
+        const day = dayAt({ caption: 'Date', value: beside === undefined ? a.value : dayOf(beside) });
         if (day !== null && !taken.has(c)) found.left.push(`"${day.signed.text}" in ${sheet}!${c.ref}`);
       }
   }
@@ -371,10 +405,3 @@ function search(
   return [...taken.keys()].flatMap((c) => (c.shared === undefined ? [] : [c.shared]));
 }
 const whole = (text: string): Piece => ({ value: text.trim(), from: text.length - text.trimStart().length });
-/** A day in a cell is a number of days, which says nothing to whoever reads of it. */
-function dayOf(text: string): string {
-  const n = Number(text);
-  const [first, last] = [20_000, 80_000];
-  if (!(n >= first && n <= last)) return text;
-  return new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86_400_000).toISOString().slice(0, 10);
-}

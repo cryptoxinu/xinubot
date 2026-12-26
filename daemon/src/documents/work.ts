@@ -1,8 +1,8 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Separator } from './csv/read.ts';
 import { editBook, partOfBook } from './edit-book.ts';
-import type { OneCell, SetCells, TextChange } from './edits.ts';
-import { DocFault, LIMITS, broken, failed } from './limits.ts';
+import { type OneCell, type SetCells, type TextChange, mayName } from './edits.ts';
+import { DocFault, LIMITS, broken, failed, notMade } from './limits.ts';
 import { makeBook, makeCsv } from './make/book.ts';
 import { checkMade } from './make/check.ts';
 import { makeDeck } from './make/deck.ts';
@@ -21,6 +21,7 @@ import type { Given, InputName, Request } from './request.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Doc } from './text.ts';
 import { verifyText } from './verify-text.ts';
+import { requireUnsigned, signedMade } from './unsign/made.ts';
 import { checkUnsigned } from './unsign/unsign.ts';
 import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
 
@@ -79,11 +80,8 @@ export async function carryOut(
   };
   if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
   const done = await write(work.change, read);
-  if ((done.made?.length ?? 0) > LIMITS.placeBytes)
-    throw new DocFault(
-      'too_large',
-      `the new file would be larger than ${LIMITS.placeBytes / 1024 / 1024} MB`,
-    );
+  if ((done.made?.length ?? 0) > LIMITS.madeBytes)
+    throw new DocFault('too_large', `the new file would be larger than ${LIMITS.madeBytes / 1024 / 1024} MB`);
   return done;
 }
 
@@ -97,6 +95,7 @@ async function write(change: Change, read: Read): Promise<Done> {
   if (change.op === 'make') {
     const { file, isUntrusted } = change;
     const made = await makeFile(file, isUntrusted);
+    requireUnsigned(file, made.bytes);
     return { kind: file.kind, answer: json({ open: made.open }), made: made.bytes };
   }
   const old = read('input');
@@ -172,6 +171,8 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
   const kind = 'book' in nextFile ? nextFile.book.kind : nextFile.doc.kind;
   if (change.op === 'make') {
     await checkMade(next.bytes, change.file, nextFile);
+    if (signedMade(change.file, next.bytes).length > 0)
+      throw notMade('a name stands in it as a signature, and nobody but the owner signs');
     return { kind, answer: {} };
   }
   const old = read('input');
@@ -185,7 +186,10 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const sides = await sidesOf(old.bytes, next.bytes, isText);
       const main = isText ? '' : partOfBook(await Package.open(old.bytes));
       const { manifest, derived = [] } = stated;
-      const out = isText ? null : unsigned(old.bytes, next.bytes, manifest, change.onSigned);
+      const names = change.changes.some((c) => c.cells.some((x) => mayName(x.value)));
+      const out = isText
+        ? null
+        : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
       const cells = asked(change.changes, stated, out?.cells);
       const verified = await verifyBook({
         ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },
@@ -197,7 +201,10 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const [a, b] = [docOf(oldFile), docOf(nextFile)];
       const sides = await sidesOf(old.bytes, next.bytes, false);
       const { manifest } = stated;
-      const { parts: gone, texts } = unsigned(old.bytes, next.bytes, manifest, change.onSigned);
+      const { parts: gone, texts } = checkUnsigned(old.bytes, next.bytes, {
+        manifest,
+        onSigned: change.onSigned,
+      });
       const told = await verifyText({
         ...{ old: a, next: b, sides, change: change.change, manifest, gone, texts },
       });
@@ -229,12 +236,6 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
     }
   }
 }
-const unsigned = (
-  old: Buffer,
-  next: Buffer,
-  manifest: readonly StatedSpan[],
-  onSigned?: OwnersWord,
-): ReturnType<typeof checkUnsigned> => checkUnsigned(old, next, { manifest, onSigned });
 const docOf = (o: Opened): Doc => {
   if (!('doc' in o)) throw failed('it is no text');
   return o.doc;

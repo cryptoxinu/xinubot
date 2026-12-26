@@ -7,6 +7,8 @@ export interface Signed {
   part: 'signature' | 'date';
   /** The name of its field, or the page or the place that it stands on. */
   name?: string;
+  /** Its paragraph, counted in the part of the file, which stays the same when others are emptied. */
+  spot?: string;
   page?: number;
   /** The caption of its place, what stands there, and who has signed. Each may be empty. */
   at: string;

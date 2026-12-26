@@ -1,6 +1,7 @@
 import type { OneCell } from '../edits.ts';
 import { isInSpanish } from '../pdf/owners-fields.ts';
 import type { Signed, Unclear } from '../signed.ts';
+import { slidesOf, textFlows, textOf } from '../patch/text.ts';
 import { type Parts, attribute, plain, utf8 } from '../patch/zip.ts';
 import { digitalIn } from './digital.ts';
 import { signedCells } from './sheets.ts';
@@ -40,17 +41,21 @@ export interface Found {
   stuck: string | null;
 }
 
-export function signedOffice(parts: Parts): SignedOffice {
+/** The part that holds the text or the list of the sheets, and what kind of file it makes. */
+function mainOf(parts: Parts): { main: string; text: string; root: string | undefined } {
   const main = parts.links('').find((l) => l.type === 'officeDocument')?.part ?? '';
-  const digital = digitalIn(parts);
   const text = parts.names.includes(main) ? parts.text(main) : '';
-  const root = /<(?:[\w.-]+:)?(document|workbook)[\s>]/.exec(text)?.[1];
+  return { main, text, root: /<(?:[\w.-]+:)?(document|workbook|presentation)[\s>]/.exec(text)?.[1] };
+}
+export function signedOffice(parts: Parts): SignedOffice {
+  const { main, text, root } = mainOf(parts);
+  const digital = digitalIn(parts);
   const none: Found = {
     ...{ standing: [], doubts: [], left: [], spans: new Map(), cells: [], texts: [], stuck: null },
   };
   const found =
     root === 'document'
-      ? signedTexts(parts, main, isInSpanish([utf8(text.slice(0, SAMPLE))]))
+      ? signedTexts(parts, textFlows(parts, main), { main, isSpanish: isSpanishIn(text) })
       : root === 'workbook'
         ? signedCells(parts, main)
         : none;
@@ -67,6 +72,32 @@ export function signedOffice(parts: Parts): SignedOffice {
 }
 /** A paragraph has the words of its language long before this. */
 const SAMPLE = 400_000;
+const isSpanishIn = (text: string): boolean => isInSpanish([utf8(text.slice(0, SAMPLE))]);
+
+/**
+ * The names that surely stand somewhere as signatures, by their letters alone. `found`: what the file gave already. A deck
+ * is held by nobody for such a text, but no change may write one into it, so its slides are looked through as well.
+ */
+export function namesIn(parts: Parts, found: SignedOffice): Signed[] {
+  const { main, root } = mainOf(parts);
+  let { standing } = found;
+  if (root === 'presentation') {
+    const flows = slidesOf(parts, main);
+    const isSpanish = isInSpanish(flows.flatMap((f) => f.flow.paragraphs.map(textOf)));
+    ({ standing } = signedTexts(parts, flows, { main, isSpanish }));
+  }
+  return standing.filter((s) => s.as === 'typed' && s.part === 'signature');
+}
+/** Those that did not stand at the same place with the same words before. */
+export function addedTo(was: readonly Signed[], now: readonly Signed[]): Signed[] {
+  const keyOf = ({ spot, name, text }: Signed): string => JSON.stringify([spot ?? name, text]);
+  const left = was.map(keyOf);
+  return now.filter((s) => {
+    const at = left.indexOf(keyOf(s));
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+}
 
 const merged = (all: readonly Gone[]): Gone[] => {
   const out: Gone[] = [];

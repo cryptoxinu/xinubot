@@ -77,9 +77,14 @@ test('docx.replace: a text over three runs, with comments and tracked changes eq
   assert.match(text, /We agreed on \[\+new words\+\]\[-old words-\] in May/);
   const comments = await readFile(made.bytes, { part: 'comments' });
   assert.equal(comments.text, '[p2] Ada: Is this still right?');
-  // The first of the runs keeps the new words with its looks, and the comment still goes around its place.
+  // The new price stands where the old one did, between the marks of the comment about it, and the words around it stay.
   const xml = await partOf(made.bytes, 'word/document.xml');
-  assert.match(xml, /The price is 950 euro<\/w:t><\/w:r><w:commentRangeStart/);
+  assert.match(xml, /The price is <\/w:t><\/w:r><w:commentRangeStart w:id="0"\/>/);
+  const about = /<w:commentRangeStart[^>]*>([^]*)<w:commentRangeEnd/.exec(xml)?.[1] ?? '';
+  assert.equal(about.replaceAll(/<[^>]*>/g, ''), '950 euro');
+  assert.deepEqual(made.notes, [
+    'The new words in p2 all look as the first of the old ones did, which had more than one look.',
+  ]);
   assert.equal(
     await partOf(made.bytes, 'word/comments.xml'),
     await partOf(LETTER, 'word/comments.xml'),
@@ -262,4 +267,109 @@ test('docx.told: a link keeps its target and a locked field was locked by somebo
   assert.match((await notes('the garden')).join(), /^The text in p2 is a link/);
   assert.match((await notes('Fixed')).join(), /^The text in p3 stands in a field that its author has locked/);
   for (const free of ['for more', 'is open', 'Free']) assert.deepEqual(await notes(free), []);
+});
+
+/** The texts of a paragraph with the looks of their runs, without the empty ones. */
+const runsIn = (xml: string): [looks: string, text: string][] =>
+  [...xml.matchAll(/<w:r>(?:<w:rPr>([^]*?)<\/w:rPr>)?<w:t[^>]*>([^<]*)<\/w:t><\/w:r>/g)].flatMap(
+    ([, looks = '', text = '']) => (text === '' ? [] : [[looks, text]]),
+  );
+const edited = async (
+  body: string,
+  find: string,
+  replace: string,
+): Promise<{ xml: string; notes: string[] }> => {
+  const { bytes, notes } = await change(makeWord({ body }), { edits: [{ find, replace }] });
+  return { xml: await partOf(bytes, 'word/document.xml'), notes };
+};
+test('docx.looks: only the words that are new are written, and each of the others keeps its looks', async (t) => {
+  const BOLD = '<w:b/>';
+  const rent = `<w:p>${run('The rent is ')}${run('500 EUR', BOLD)}${run(' a month')}</w:p>`;
+  const first = `<w:p>${run('Rent', BOLD)}${run(' is due on 1 May')}</w:p>`;
+  const cases: [body: string, find: string, replace: string, runs: [string, string][]][] = [
+    [
+      ...([rent, 'The rent is 500 EUR a month', 'The rent is 600 EUR a month'] as const),
+      [
+        ['', 'The rent is '],
+        [BOLD, '600 EUR'],
+        ['', ' a month'],
+      ],
+    ],
+    [
+      ...([first, 'Rent is due on 1 May', 'Rent is due on 1 June'] as const),
+      [
+        [BOLD, 'Rent'],
+        ['', ' is due on 1 June'],
+      ],
+    ],
+    // Words that are only added, or only taken away.
+    [
+      ...([rent, 'is 500', 'is now 500'] as const),
+      [
+        ['', 'The rent is now '],
+        [BOLD, '500 EUR'],
+        ['', ' a month'],
+      ],
+    ],
+    [
+      ...([rent, '500 EUR a month', '500 EUR'] as const),
+      [
+        ['', 'The rent is '],
+        [BOLD, '500 EUR'],
+      ],
+    ],
+    // A figure is one word, so no part of it is left.
+    [
+      ...([`<w:p>${run('Pay ')}${run('1,200.50', BOLD)}</w:p>`, 'Pay 1,200.50', 'Pay 1,250.50'] as const),
+      [
+        ['', 'Pay '],
+        [BOLD, '1,250.50'],
+      ],
+    ],
+  ];
+  for (const [body, find, replace, runs] of cases)
+    await t.test(`${find} becomes ${replace}`, async () => {
+      const { xml, notes } = await edited(body, find, replace);
+      assert.deepEqual(runsIn(xml), runs);
+      assert.deepEqual(notes, []);
+    });
+});
+test('docx.looks: new words over several looks are written and told, and what is only a mark of the program is none', async () => {
+  const both = (a: string, b: string): string =>
+    `<w:p>${run('Pay ')}${run('ten', a)}${run(' euro', b)}</w:p>`;
+  const { xml, notes } = await edited(both('<w:b/>', '<w:i/>'), 'Pay ten euro', 'Pay nothing');
+  assert.deepEqual(runsIn(xml), [
+    ['', 'Pay '],
+    ['<w:b/>', 'nothing'],
+  ]);
+  assert.match(notes.join(), /p1 all look as the first of the old ones did/);
+  const plain = await edited(both('<w:lang w:val="de"/>', '<w:noProof/>'), 'ten euro', 'nothing');
+  assert.deepEqual(plain.notes, []);
+});
+test('docx.link: the words of a link are its new words, and a change over its edge is sent back', async () => {
+  const link = `<w:p>${run('Read ')}<w:hyperlink w:anchor="a">${run('terms')}</w:hyperlink>${run(' today')}</w:p>`;
+  const inLink = (xml: string): string =>
+    (/<w:hyperlink[^>]*>([^]*?)<\/w:hyperlink>/.exec(xml)?.[1] ?? '').replaceAll(/<[^>]*>/g, '');
+  const near = await edited(link, 'Read terms today', 'Read policy today');
+  assert.equal(inLink(near.xml), 'policy');
+  assert.match(near.notes.join(), /p1 is a link\. Only its words are new/);
+  assert.equal(inLink((await edited(link, 'terms', 'policy')).xml), 'policy');
+  const beside = await edited(link, 'Read terms', 'See terms');
+  assert.equal(inLink(beside.xml), 'terms');
+  assert.deepEqual(beside.notes, []);
+  await refused(
+    edited(link, 'Read terms today', 'See policy today'),
+    /goes over the edge of a link\. Give a smaller piece/,
+    'invalid_argument',
+  );
+});
+test('docx.comment: a change over the edge of what a comment is about is sent back', async () => {
+  const change_ = (find: string, replace: string): Promise<unknown> =>
+    change(LETTER, { edits: [{ find, replace }] });
+  await refused(
+    change_('price is 1200', 'cost was 950'),
+    /goes over the edge of the words that a comment is about/,
+    'invalid_argument',
+  );
+  await change_('price is', 'cost was');
 });

@@ -4,6 +4,7 @@ import { short } from './answer.ts';
 import { type Grid, type Value, plain } from './grid.ts';
 import { failed } from './limits.ts';
 import type { Package } from './package.ts';
+import { instantOf } from './dates.ts';
 import { compare, parse } from './decimal.ts';
 import { place } from './fit.ts';
 import { refOf } from './refs.ts';
@@ -194,7 +195,8 @@ function checkCells(old: Grid, next: Grid, named: ReadonlySet<string>, derived: 
   }
 }
 
-const isAsked = (v: Value, given: OneCell['value'], isText: boolean): boolean => {
+/** `was`: what stood there. A time keeps its zone, since nobody has asked for another one. */
+const isAsked = (v: Value, given: OneCell['value'], isText: boolean, was: Value): boolean => {
   const now = plain(v);
   if (given === null) return now === null && v.kind === 'empty';
   if (typeof given === 'string') return now === given || (isText && now === `'${given}`);
@@ -204,7 +206,8 @@ const isAsked = (v: Value, given: OneCell['value'], isText: boolean): boolean =>
     const [a, b] = ['n' in now ? parse(now.n) : null, parse(given.n)];
     return a !== null && b !== null && compare(a, b) === 0;
   }
-  return JSON.stringify(now) === JSON.stringify(given);
+  if ('n' in now || instantOf(now) !== instantOf(given)) return false;
+  return v.kind !== 'datetime' || was.kind !== 'datetime' || v.unit === was.unit;
 };
 
 export interface Verified {
@@ -256,9 +259,11 @@ export async function verifyBook(o: {
     const now = after[i] ?? p;
     const cell = now.grid.find(now.row, now.column);
     const value = now.holds?.value(cell) ?? now.grid.value(cell);
+    const at = p.grid.find(p.row, p.column);
+    const was = p.holds?.value(at) ?? p.grid.value(at);
     // In a text file the letters are the value, whatever a column of them is taken for.
     const isWritten = isText && typeof p.cell.value === 'string' && now.grid.textOf(cell) === p.cell.value;
-    if (!isWritten && !isAsked(value, p.cell.value, isText))
+    if (!isWritten && !isAsked(value, p.cell.value, isText, was))
       throw failed(`${p.cell.sheet}!${p.cell.ref} does not read back as it was asked for`);
     return { ...lineOf(p.grid, p.row, p.column, p.table), after: short(now.grid.shown(cell), 200) };
   });

@@ -17,11 +17,19 @@ const cpuMs = (): number => {
   return (user + system) / 1000;
 };
 const DIGITAL_ONLY = 'The file holds a digital signature, and who has signed could not be read.';
+const NOT_LOOKED = 'Whether it is signed was not checked.';
 
 /** Whether an Office file is signed, by whom and when, so that it is known before anybody tries a change (R-548). */
 export function officeSigned(bytes: Buffer): string[] {
-  const parts = new Parts(bytes);
-  return readsSigned((bytes.length > MOST_BYTES ? digitalIn(parts) : signedOffice(parts)).standing);
+  let digital: string[] = [];
+  try {
+    const parts = new Parts(bytes);
+    digital = readsSigned(digitalIn(parts).standing);
+    return bytes.length > MOST_BYTES ? digital : readsSigned(signedOffice(parts).standing);
+  } catch {
+    // It is looked at with the eyes of a change, which takes fewer files than are read. It is read all the same.
+    return digital.length > 0 ? digital : [NOT_LOOKED];
+  }
 }
 /** The same of a PDF. Nothing is said when nothing was found, as nobody can be sure of that from here. */
 export async function pdfSigned(bytes: Buffer, pages: number): Promise<string[]> {

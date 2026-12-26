@@ -47,3 +47,5 @@ export interface DiffLine {
 /** What changes in a Word file or a deck: texts that stand there once, or marks of the form `{{name}}` (rule 25). */
 export type TextChange =
   { edits: { find: string; replace: string; in?: string }[] } | { fill: Record<string, string> };
+/** Whether a value may bring a name to a cell, or lets one stand where another text has stood. */
+export const mayName = (value: CellValue): boolean => value === null || typeof value === 'string';

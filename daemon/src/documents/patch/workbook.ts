@@ -1,14 +1,15 @@
 import { DocFault, broken, needsApp, tooLarge, wrong } from '../limits.ts';
-import type { OneCell } from '../edits.ts';
+import { type OneCell, mayName } from '../edits.ts';
 import type { OwnersWord } from '../signed.ts';
 import type { CellValue } from '../types.ts';
-import { type Format, formatOf } from '../formats.ts';
+import type { Format } from '../formats.ts';
 import { letterOf } from '../refs.ts';
 import { Unsigned } from '../unsign/unsign.ts';
 import { type WaysOut, waysOutOf } from './functions.ts';
 import { notUpdatedOf } from './shown-elsewhere.ts';
 import { type Area, type Names, type NamedTable, areaOf, dependants, holds } from './references.ts';
 import { type Scanned, cellKey, prefixOf, scan } from './scan.ts';
+import { formatsIn, is1904 } from './styles.ts';
 import {
   type ChangedSpan,
   type Link,
@@ -143,23 +144,6 @@ function readPivot(text: string, index: number, { blocked }: Main): void {
   blocked.push({ area: { ...at, top }, why: 'a pivot table fills it' });
 }
 
-/** The formats of the cells by their style, for the question whether a cell shows a day. */
-function formatsIn(parts: Parts, main: string): (style: string | undefined) => Format {
-  const part = parts.links(main).find((l) => l.type === 'styles')?.part;
-  const text = part === undefined ? '' : parts.text(part);
-  const own = new Map(
-    [...text.matchAll(/<(?:\w+:)?numFmt\s([^>]*)>/g)].map(([, a = '']) => [
-      Number(attribute(a, 'numFmtId')),
-      decoded(a, 'formatCode'),
-    ]),
-  );
-  const list = /<(?:\w+:)?cellXfs(?=[\s>])[^>]*>([^]*?)<\/(?:\w+:)?cellXfs>/.exec(text)?.[1] ?? '';
-  const ids = [...list.matchAll(/<(?:\w+:)?xf(?=[\s/>])([^>]*)>/g)].map(([, a = '']) =>
-    Number(attribute(a, 'numFmtId') ?? 0),
-  );
-  return (style) => formatOf(ids[Number(style ?? 0)] ?? 0, own);
-}
-
 const DAY_MS = 86_400_000;
 /** The number of a day in one of the two systems. The system of 1900 has a 29 February in that year. */
 export function serialOf(text: string, from1904: boolean): string | null {
@@ -283,7 +267,7 @@ export function patchWorkbook(
     if (list === undefined) spans.set(part, [span]);
     else list.push(span);
   };
-  const from1904 = /\sdate1904\s*=\s*["'](?:1|true)["']/.test(main.text);
+  const from1904 = is1904(main.text);
   const set = { formats: formatsIn(parts, main.part), from1904, formulasAsText: o.formulasAsText };
   for (const t of targets) {
     const sheet = sheets[t.at.sheet];
@@ -324,7 +308,10 @@ export function patchWorkbook(
     next.set(part, made.bytes);
   }
   const made = replaceParts(parts.zip, next, unsigned.parts);
-  const { notes, takenOut } = unsigned.done(made);
+  const { notes, takenOut } = unsigned.done(
+    made,
+    cells.some((c) => mayName(c.value)),
+  );
   return {
     ...{ bytes: made, manifest, derived, emptied: all.slice(cells.length), takenOut },
     notUpdated,

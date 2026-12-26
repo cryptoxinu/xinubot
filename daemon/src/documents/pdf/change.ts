@@ -15,7 +15,7 @@ import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile, signsFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
-import { marksIn } from '../signing.ts';
+import { marksIn, signsAnew } from '../signing.ts';
 import { type OwnersWord, type Signed, leftAs, outOf, toSignAgain, unclearOf, unsureOf } from '../signed.ts';
 import type { Doubt } from './by-hand.ts';
 import type { StatedSpan } from '../verify.ts';
@@ -200,7 +200,9 @@ export async function fillPdf(
     if (part !== undefined) throw needsApp(isOwners(name, part));
     // The signature that was just taken out does not come back in another field.
     const by = typeof value === 'string' ? marksIn(value).flatMap((m) => m.who ?? []) : [];
-    if (standing.some((s) => s.who !== null && by.includes(s.who))) throw needsApp(readsAsOne(name));
+    const isBack = standing.some((s) => s.who !== null && by.includes(s.who));
+    if (isBack || (typeof value === 'string' && signsAnew(stoodIn(l, form, name), value)))
+      throw needsApp(readsAsOne(name));
     const closed = !isAdded && closedBy(l, signatures, name) ? form.getField(name) : null;
     if (closed?.isReadOnly() === true) closed.disableReadOnly();
     keep(name, 'DA');
@@ -380,6 +382,12 @@ const objectsOf = (l: Library, pdf: PDFDocument): Map<PDFRef, string> =>
 function lackingIn(font: PDFFont, text: string): string[] {
   const letters = new Set(font.getCharacterSet());
   return [...text].filter((c) => !letters.has(c.codePointAt(0) ?? 0) && !/\s/.test(c));
+}
+
+/** The words in a field. What the owner has called blank may stay in it as it is. */
+export function stoodIn(l: Library, form: PDFForm, name: string): string {
+  const field = form.getFieldMaybe(name);
+  return field instanceof l.PDFTextField ? (textIn(l, field) ?? '') : '';
 }
 
 /** `held`: the bare number, where the field has the look of one. `after` is then what it shows. */

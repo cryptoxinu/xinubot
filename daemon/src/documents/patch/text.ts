@@ -27,6 +27,8 @@ export interface Node {
   /** Where the sign that ends its tag stands, for an attribute that has to go in. */
   tagEnd: number;
   keepsSpaces: boolean;
+  /** How its run looks, as the file writes it. */
+  look: string;
 }
 export interface Paragraph {
   part: string;
@@ -43,6 +45,8 @@ export interface Paragraph {
   closed: { from: number; to: number; why: string }[];
   /** What is told of a change of some of its text: `why` stands behind the place. */
   told: { from: number; to: number; why: string }[];
+  /** The letters before which the range of a comment begins or ends. */
+  edges: number[];
   /** The older form of a text box, which repeats what stands in the newer one. */
   isTwin: boolean;
 }
@@ -51,6 +55,14 @@ const TAG = /<(\/?)(?:([\w.-]+):)?([\w.-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^'
 const PIECE = /&[^;<&]{1,10};|[\xc0-\xff][\x80-\xbf]+|[^]/g;
 const LOCKED = 'stands in a field that its author has locked against typing in Word';
 const LINKED = 'is a link. Only its words are new: it leads where it has led before';
+/** The looks of a run without what nobody sees: its language, and the marks of a spelling check. */
+const lookOf = (properties: string): string =>
+  properties
+    .replaceAll(
+      /<(?:\w+:)?(?:lang|noProof)(?=[\s/>])[^>]*>|\s(?:lang|altLang|dirty|err|smtClean|noProof)="[^"]*"/g,
+      '',
+    )
+    .trim();
 const isOff = (v: string | undefined): boolean => v === '0' || v === 'false' || v === 'off';
 
 /** Fields whose result somebody types. The app works out the result of every other one again. */
@@ -93,6 +105,9 @@ function paragraphsOf(
   const locked: boolean[] = [];
   let [numbered, tableCount, fallback, deleted, properties] = [0, 0, 0, 0, 0];
   let own: string | null = null;
+  /** The look of the run that stands open, and where the inside of its properties begins. */
+  let look = '';
+  let looks: { attributes: string; from: number } | null = null;
   let main: { prefix: string | undefined } | undefined;
   TAG.lastIndex = 0;
   for (let m = TAG.exec(text); m !== null; m = TAG.exec(text)) {
@@ -123,7 +138,7 @@ function paragraphsOf(
           const [outer] = tables;
           const made: Open = {
             ...{ part, at: '', letters: [], isHeading: false, closed: [], told: [], isTwin: fallback > 0 },
-            ...{ from: m.index, to: m.index },
+            ...{ from: m.index, to: m.index, edges: [] },
             ...(outer === undefined
               ? {}
               : { cell: { table: outer.number, row: outer.rows, column: outer.cells } }),
@@ -153,7 +168,8 @@ function paragraphsOf(
         if (now !== undefined && headings.has(value() ?? '')) now.isHeading = true;
         break;
       case 'outlineLvl':
-        if (now !== undefined) now.isHeading = true;
+        // Level 9 is that of the body.
+        if (now !== undefined && Number(value() ?? 9) < 9) now.isHeading = true;
         break;
       case 'tbl':
         if (isClose) tables.pop();
@@ -182,9 +198,19 @@ function paragraphsOf(
       case 'moveFrom':
         if (!isBoth && properties === 0) deleted += isClose ? -1 : 1;
         break;
+      case 'commentRangeStart':
+      case 'commentRangeEnd':
+        if (isOpen) now?.edges.push(now.letters.length);
+        break;
       case 'pPr':
       case 'rPr':
       case 'trPr':
+        // Those of a run, and no others: a paragraph has some for its mark as well.
+        if (tag === 'rPr' && properties === (isClose ? 1 : 0)) {
+          if (isBoth) look = lookOf(attributes);
+          else if (isOpen) looks = { attributes, from: TAG.lastIndex };
+          else if (looks !== null) look = lookOf(looks.attributes + text.slice(looks.from, m.index));
+        }
         if (!isBoth) properties += isClose ? -1 : 1;
         break;
       case 'sdt':
@@ -210,6 +236,7 @@ function paragraphsOf(
         if (isOpen) tell(LINKED);
         break;
       case 'r':
+        if (isOpen) look = '';
         if (isClose && isSlide) told(LINKED);
         break;
       case 'dataBinding':
@@ -265,7 +292,7 @@ function paragraphsOf(
       case 'checkBox': {
         if (now === undefined || isClose || properties > 0) break;
         if (tag !== 'tab' && tag !== 'br' && tag !== 'cr') now.hasMore = true;
-        const node = { tagEnd: -1, keepsSpaces: true };
+        const node = { tagEnd: -1, keepsSpaces: true, look };
         const char = tag === 'tab' ? '\t' : tag === 'br' || tag === 'cr' ? '\n' : '\ufffc';
         now.letters.push({ char, node, from: -1, to: -1 });
         break;
@@ -284,6 +311,7 @@ function paragraphsOf(
         }
         const node = {
           tagEnd: from - 1,
+          look,
           keepsSpaces: isSlide || /xml:space\s*=\s*["']preserve["']/.test(attributes),
         };
         let at = from;
@@ -401,7 +429,10 @@ export function patchText(
   return {
     ...{ bytes: made, manifest, takenOut, ...told },
     diff: [...touched].map((p) => lineOf(p, matches)),
-    notes: [...notes, ...new Set(matches.flatMap(notesOf))].slice(0, MOST_NOTES),
+    notes: [
+      ...notes,
+      ...new Set(matches.flatMap((m) => [...notesOf(m), ...('edits' in change ? looksOf(m) : [])])),
+    ].slice(0, MOST_NOTES),
     notUpdated: [
       ...(has('hasContents') && [...touched].some((p) => p.isHeading) ? ['the table of contents'] : []),
       ...(has('hasSums') && [...touched].some((p) => p.at.startsWith('t'))
@@ -415,6 +446,16 @@ const MOST_NOTES = 20;
 const notesOf = ({ paragraph: p, from, to }: Match): string[] =>
   p.told.filter((c) => from < c.to && to > c.from).map(({ why }) => `The text in ${p.at} ${why}.`);
 
+/** What is told where the old words had more than one look, as the new ones get that of the first. */
+function looksOf({ paragraph: p, from, to, replace }: Match): string[] {
+  const looks = new Set(
+    p.letters.slice(from, to).flatMap((l) => (l.char.trim() === '' ? [] : [l.node.look])),
+  );
+  return looks.size < 2 || replace.trim() === ''
+    ? []
+    : [`The new words in ${p.at} all look as the first of the old ones did, which had more than one look.`];
+}
+
 function lineOf(p: Paragraph, matches: readonly Match[]): DiffLine {
   const before = textOf(p);
   let after = before;
@@ -423,7 +464,7 @@ function lineOf(p: Paragraph, matches: readonly Match[]): DiffLine {
   return { sheet: '', ref: p.at, before: short(before, 400), after: short(after, 400) };
 }
 
-interface PartFlow {
+export interface PartFlow {
   part: string;
   flow: Flow;
 }
@@ -481,7 +522,7 @@ function headingsIn(parts: Parts, part: string | undefined): Set<string> {
   );
 }
 
-function slidesOf(parts: Parts, main: string): PartFlow[] {
+export function slidesOf(parts: Parts, main: string): PartFlow[] {
   const links = parts.links(main);
   const order = [...parts.text(main).matchAll(/<(?:\w+:)?sldId\s([^>]*)>/g)].map(([, a = '']) =>
     attribute(a, '\\w+:id'),
@@ -498,9 +539,57 @@ function slidesOf(parts: Parts, main: string): PartFlow[] {
   });
 }
 
+const IN_WORD = /^[\p{L}\p{M}\p{N}\ud800-\udfff]{2}$/u;
+/** Whether this place lies within a word or a figure, as in `1,200.50`. */
+const isWithin = (text: string, at: number): boolean =>
+  /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(at - 1, at + 1)) ||
+  IN_WORD.test(text.slice(at - 1, at + 1)) ||
+  /^\d[.,:'\u2019/]\d/.test(text.slice(at - 1, at + 2)) ||
+  (at > 1 && /^\d[.,:'\u2019/]\d/.test(text.slice(at - 2, at + 1)));
+/**
+ * The words of a change that are new, without those around them that stay. Whoever asks quotes more than changes, and each
+ * of the words that stay keeps its looks, its link and its comment.
+ */
+function core(m: Match): Match {
+  const { paragraph, from, to, replace } = m;
+  const [was, now] = [seen(textOf(paragraph).slice(from, to)), seen(replace)];
+  const isEdge = (first: number, last: number): boolean => !isWithin(was, first) && !isWithin(now, last);
+  let [head, tail] = [0, 0];
+  const most = Math.min(was.length, now.length);
+  while (head < most && was[head] === now[head]) head++;
+  while (head > 0 && !isEdge(head, head)) head--;
+  while (tail < most - head && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
+  while (tail > 0 && !isEdge(was.length - tail, now.length - tail)) tail--;
+  const cut = { from: from + head, to: to - tail, replace: replace.slice(head, replace.length - tail) };
+  if (cut.from < cut.to || cut.replace === '') return { ...m, ...cut };
+  // Words that are only added are written into the place of the letter before them, or of the one behind them.
+  const letter = (at: number): string | null => {
+    const l = at < from || at >= to ? undefined : paragraph.letters[at];
+    const isClosed = paragraph.closed.some((c) => c.from <= at && at < c.to);
+    return l === undefined || l.from < 0 || isClosed || isPaired(l.char) ? null : l.char;
+  };
+  const [before, behind] = [letter(cut.from - 1), letter(cut.to)];
+  if (before !== null) return { ...m, from: cut.from - 1, to: cut.to, replace: before + cut.replace };
+  if (behind !== null) return { ...m, from: cut.from, to: cut.to + 1, replace: cut.replace + behind };
+  return m;
+}
+/** Half of a sign that takes two places. */
+const isPaired = (char: string): boolean => /[\ud800-\udfff]/.test(char);
+
 /** Looks whether a match may be changed. */
 function checked(m: Match): Match {
   const { paragraph: p, from, to } = m;
+  const over = p.told.some(
+    (c) => c.why === LINKED && c.from < c.to && from < c.to && to > c.from && (from < c.from || to > c.to),
+  )
+    ? 'a link'
+    : p.edges.some((e) => from < e && e < to)
+      ? 'the words that a comment is about'
+      : null;
+  if (over !== null)
+    throw wrong(
+      `"${short(textOf(p).slice(from, to), 60)}" in ${p.at} goes over the edge of ${over}. Give a smaller piece: the words on one side of that edge, and those on the other as a change of their own`,
+    );
   for (const c of p.closed)
     if (from < c.to && to > c.from)
       throw needsApp(`"${short(textOf(p).slice(from, to), 60)}" in ${p.at}: ${c.why}`);
@@ -544,9 +633,9 @@ function editsIn(
       );
     if (matches.some((m) => m.paragraph === hit.paragraph && m.from < hit.to && hit.from < m.to))
       throw wrong(`${said} overlaps with another change of this call`);
-    matches.push(checked(hit));
+    matches.push(hit);
   }
-  return { matches, notFound: [], left: [] };
+  return { matches: matches.map((m) => checked(core(m))), notFound: [], left: [] };
 }
 
 const MARK = /\{\{\s*([^{}]{1,200}?)\s*\}\}/g;

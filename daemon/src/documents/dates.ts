@@ -6,6 +6,9 @@ const [SINCE_1900, SINCE_1904] = [25_569, 24_107];
 const LAST_YEAR = 9999;
 
 export type Moment = { date: string } | { datetime: string };
+/** The same moment gives the same number, however it is written: with seconds or without, and midnight as a day alone. */
+export const instantOf = (m: Moment): number =>
+  Date.parse(`${'date' in m ? `${m.date}T00:00` : m.datetime.replace(' ', 'T')}Z`);
 
 const two = (n: number): string => String(n).padStart(2, '0');
 function clockText(ms: number): string {

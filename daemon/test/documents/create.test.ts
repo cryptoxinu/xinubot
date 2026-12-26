@@ -89,6 +89,13 @@ describe('create.offline', () => {
     assert.equal(grid.textOf(grid.find(4, 1)), '007');
   });
 
+  it('a time without seconds, and midnight, are read back as what they are', async () => {
+    const rows = ['2027-01-05T13:20', '2027-01-05T00:00', '2027-01-05T07:00:30'].map((datetime) => [
+      { datetime },
+    ]);
+    const sheets = [{ name: 'A', columns: [{ name: 'Start' }], rows }];
+    for (const kind of ['xlsx', 'csv'] as const) await madeFile({ kind, sheets });
+  });
   it('formulas: only reviewed ones, and nothing that reaches outside', async () => {
     const formula = (f: string): Promise<Buffer> =>
       madeFile({ kind: 'xlsx', sheets: [{ name: 'A', columns: [{ name: 'x' }], rows: [[{ formula: f }]] }] });

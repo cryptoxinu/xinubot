@@ -4,6 +4,8 @@ const MB = 1024 * 1024;
 export const LIMITS = {
   sentBytes: 50 * MB,
   placeBytes: 100 * MB,
+  /** A file that is written here. The keeper of the files reads it back, and reads no larger one (`tools/files/hash.ts`). */
+  madeBytes: 50 * MB,
   parts: 2_000,
   unpackedBytes: 400 * MB,
   /** Unpacked, for a file that is changed: its memory grows with it. */
