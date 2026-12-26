@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
+import type { ErrorBody, Json, JsonObject, Labels } from '@xinu/proto';
 import { localWhen } from '../../../src/engine/zone.ts';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
@@ -102,6 +102,7 @@ function makeRuntime(o: {
   initFails?: boolean;
   endsAfterTurn?: boolean;
   throwsAfterTurn?: boolean;
+  throwsBeforeInit?: boolean;
   accounts?: (SdkAccount | null)[];
   zone?: () => string;
 }): Made {
@@ -112,6 +113,7 @@ function makeRuntime(o: {
     ...(o.initFails === undefined ? {} : { initFails: o.initFails }),
     ...(o.endsAfterTurn === undefined ? {} : { endsAfterTurn: o.endsAfterTurn }),
     ...(o.throwsAfterTurn === undefined ? {} : { throwsAfterTurn: o.throwsAfterTurn }),
+    ...(o.throwsBeforeInit === undefined ? {} : { throwsBeforeInit: o.throwsBeforeInit }),
     ...(o.accounts === undefined ? {} : { accounts: o.accounts }),
     onTurn: o.onTurn,
   });
@@ -202,7 +204,8 @@ test('a plain turn persists one model step and books one owner-zero plan turn', 
   assert.equal(step.reason, 'end');
   assert.deepEqual(step.ref, { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' });
   const text = step.output?.parts.flatMap((p) => (p.block.type === 'text' ? [p.block.text] : [])).join('');
-  assert.equal(text, 'Hi there');
+  // BR8-3: the stored answer passes through the 'store' redactor (here the MarkingRedactor, which marks it).
+  assert.equal(text, '[store]Hi there');
 });
 
 test('usage carries a zero cost even though the SDK reports a vendor total', async () => {
@@ -303,6 +306,37 @@ test('admission refuses a turn whose provider this lane does not serve', async (
   assert.equal(done(events).error?.code, 'provider_not_allowed');
   assert.equal(m.transport.sessions.length, 0);
 });
+
+// EN-17 (security): the child always runs the chosen model, chain[0]. A context a contributing space allows only to
+// ANOTHER sign-in or model of the same provider must not admit the turn — the plan's single login would otherwise see
+// data meant for a different account. RED before the repair: admission filtered the WHOLE chain and admitted whenever
+// any same-provider entry survived, so a chain whose chain[0] is forbidden but whose chain[1] is allowed ran chain[0]
+// anyway and the owner's message reached it.
+for (const kind of ['another model', 'another profile'] as const) {
+  test(`EN-17: a context allowed only to ${kind} of this provider does not admit chain[0]`, async () => {
+    const self: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
+    const other: ModelRef =
+      kind === 'another model'
+        ? { provider: 'anthropic', model: 'claude-opus-5-6' }
+        : { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'other' };
+    const m = makeRuntime({
+      onTurn: () => [resultOk()],
+      // The space policy drops the chosen model (chain[0]) but keeps the OTHER same-provider entry.
+      admit: fakeAdmit({
+        allowed: (chain) =>
+          chain.filter((r) => r.model !== self.model || (r.profile ?? null) !== (self.profile ?? null)),
+      }),
+    });
+    const { events, taken } = await turn(m, { chain: [self, other] });
+    assert.equal(
+      done(events).error?.code,
+      'provider_not_allowed',
+      'chain[0] is forbidden, so the turn is refused',
+    );
+    assert.equal(m.transport.sessions.length, 0, 'nothing of the owner message reached a child');
+    assert.ok(taken, 'the input is marked read so the next model picks it up, not shown twice');
+  });
+}
 
 // -- Init checks (A5, A6, R-147)
 
@@ -521,6 +555,27 @@ test('LN-33: a limit frame before init is kept, not dropped', async () => {
   assert.equal(d.error?.details?.['ownText'], true);
   assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the reset time from the pre-init frame is kept');
   assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// BR8-5: a raw error thrown reading the stream BEFORE the first `init` frame (the child dies at start-up, the transport
+// breaks) is a failed start, not a bare provider_error: like a hung start it ends as a held plan limit, so the sign-in
+// is held briefly and the owner's next model answers, rather than dead-ending the message on a start failure.
+test('BR8-5: a raw throw before init is a failed start, held and handed on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    throwsBeforeInit: true,
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.reason, 'error');
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'a start failure before init is a held limit, not provider_error',
+  );
+  assert.equal(d.error?.details?.['ownText'], true, 'the held-plan sentence is the runtime’s own');
+  assert.equal(limits.length, 1, 'the sign-in is held so the next model answers');
 });
 
 // LN-21: a `credits_required` frame carries status `allowed`, not `rejected`, so only the dedicated branch ends the
@@ -801,6 +856,38 @@ test('LN-4: a login swap across runs, each a fresh runtime, still lapses the pla
     [{ provider: 'anthropic', profile: 'anthropic' }],
     'a different account on a later run lapsed the plan billing, though the runtime was fresh',
   );
+});
+
+// BR8-2: the lapse and the remember are two separate store transactions. On a login swap the lapse must be recorded
+// FIRST, so a power cut between the two cannot leave the new login stored as the plan-only one the owner signed while
+// the billing yes still stands. RED before the repair: the new identity was remembered before the lapse.
+test('BR8-2: a changed login lapses the billing before it remembers the new identity', async () => {
+  const order: string[] = [];
+  const kept = new Map<string, SdkAccount>();
+  const remember = (profile: string, account: SdkAccount): void => {
+    order.push('remember');
+    kept.set(profile, account);
+  };
+  const last = (profile: string): SdkAccount | null => kept.get(profile) ?? null;
+
+  const runA = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [{ email: 'owner@example.test', organization: 'Acme' }],
+  });
+  await turn(runA, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  order.length = 0; // only the swap run's order matters
+
+  const runB = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: () => order.push('lapse'),
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [{ email: 'intruder@example.test', organization: 'Acme' }],
+  });
+  await turn(runB, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  assert.deepEqual(order, ['lapse', 'remember'], 'the lapse is recorded before the new identity');
 });
 
 test('LN-4: the same login across runs, each a fresh runtime, does not lapse billing', async () => {
@@ -1133,6 +1220,44 @@ test('a tool call runs through the executor and its result is redacted at the pr
     tool.map((e) => (e as { phase: string }).phase),
     ['started', 'finished'],
   );
+});
+
+// BR8-3: the model's own output on the plan lane -- its answer text and the arguments of a tool it calls -- is stored
+// through the 'store' redactor, so a secret it writes never reaches a saved step (what goes to the program is redacted
+// on the way out, and tool results are cleaned where they are recorded). RED before the repair: the answer and args
+// were stored as given. The marker is split across two deltas to prove the whole answer is redacted, not each delta.
+test('BR8-3: the plan lane stores the answer and tool arguments with a secret removed', async () => {
+  const MARK = 'ZZSECRETZZ';
+  const strip = (s: string): string => s.split(MARK).join('');
+  const places: RedactPlace[] = [];
+  const redactor: Redactor = {
+    redact(text, place) {
+      places.push(place);
+      return { text: place === 'store' ? strip(text) : text, hits: [], edits: [] };
+    },
+    redactJson(v, place) {
+      places.push(place);
+      return { value: place === 'store' ? (JSON.parse(strip(JSON.stringify(v))) as Json) : v, hits: [] };
+    },
+    keep: () => () => undefined,
+    isKept: () => false,
+  };
+  const m = makeRuntime({
+    redactor,
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'read', args: { path: `p-${MARK}` } });
+      return [say('the token is ZZSEC'), say('RETZZ now'), resultOk()];
+    },
+  });
+  const { events } = await turn(m);
+  assert.equal(done(events).reason, 'end');
+  assert.ok(places.includes('store'), 'the store redactor was applied to the plan output');
+  for (const w of m.contexts.written) {
+    assert.ok(
+      !JSON.stringify(w.step.output).includes(MARK),
+      `no secret marker in a stored step: ${JSON.stringify(w.step.output)}`,
+    );
+  }
 });
 
 test('LN-8: a finished tool call is written into the open step before the turn ends', async () => {

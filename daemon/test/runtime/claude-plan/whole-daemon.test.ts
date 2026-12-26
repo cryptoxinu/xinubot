@@ -306,6 +306,33 @@ test('BR8-1: a held first model does not stop the plan that the resolver selecte
   assert.equal(d.probe.sessions.length, 1, 'one plan child opened, for the selected plan model');
 });
 
+// BR8-4: the plan hits its limit and falls to the owner's next model, but that model is refused by the owner's own
+// spending limit before it runs. The run must END on the budget limit -- a wait the owner can lift by raising it -- not
+// fail terminally behind the plan's quota error. RED before the repair: only `provider_auth` survived, so the budget
+// refusal was replaced by the plan's "limit reached" and the run failed, which no raise could resume.
+test('BR8-4: a budget refusal on the next model waits for the owner, not fails with the plan limit', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    dayMicro: 1, // a one-micro ceiling: the priced next model cannot reserve its cost
+    native: [{ expect: { provider: 'other' }, events: [{ text: 'should never be asked' }, { stop: 'end' }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  const state = await d.settled(runId);
+  assert.equal(
+    state,
+    'out_of_budget',
+    `the run waits on the budget limit, not fails with the plan quota; got ${state}: ${d.lines.slice(-12).join('')}`,
+  );
+});
+
 // audit N12: an attached picture reaches the child (the runtime builds a reader from the blob store).
 test('audit N12: an attached picture is passed to the child', async (t) => {
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'); // a PNG header, enough to be a blob
@@ -404,6 +431,51 @@ test('LN-7: a second talk on the same lost sign-in raises no second card, and ei
     after[0]?.['state'],
     'superseded',
     'a good answer in the other talk clears the account’s card',
+  );
+});
+
+// BR8-7: a good answer clears only the sign_in card that was open when ITS turn began, not one a newer lost-login
+// raised while the turn was in flight. Talk A begins and stalls mid-turn (its heard-generation captured at the start);
+// talk B then loses the sign-in and raises the account's card; finally A answers successfully. A must not clear B's
+// fresh card. RED before the repair: reportSignInOk read the heard-generation at the END of A's turn — always the
+// current one — so A wiped the newer card and left the owner with no "needs sign-in".
+test('BR8-7: an older turn finishing does not clear a newer lost-login card', async (t) => {
+  let aStarted: () => void = () => undefined;
+  const aIsRunning = new Promise<void>((r) => (aStarted = r));
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  // Talk A: begin the turn (signalling once its step runs), stall on the gate, then answer with real words.
+  const aStall: Step = async () => {
+    aStarted();
+    await gate;
+    return [say('Done from the first talk.'), resultOk()];
+  };
+  // Talk B: the sign-in is lost, which raises the account's sign_in card (a newer heard-generation).
+  const authFail: Step = () =>
+    Promise.resolve([
+      { type: 'assistant', message: { content: [] }, error: 'authentication_failed' },
+      resultOk({ is_error: true }),
+    ]);
+  const d = await planDaemon(t, [aStall, authFail]);
+  t.after(() => release());
+  const one = await d.thread();
+  const two = await d.thread();
+  // A begins and stalls: its turn-start generation is captured before B loses the sign-in.
+  const runA = (await d.phone.send(one, 'Think about it'))['runId'] as string;
+  await aIsRunning;
+  // B loses the sign-in while A is still in flight.
+  await d.ask(two, 'Hi from the second talk');
+  const open = d.rows("SELECT state FROM cards WHERE kind = 'sign_in' AND state = 'open'");
+  assert.equal(open.length, 1, 'the lost sign-in raised one card while talk A was in flight');
+  // A now answers successfully. Because it began before the loss, it must leave B's fresh card standing.
+  release();
+  assert.equal(await d.settled(runA), 'succeeded', d.lines.slice(-10).join(''));
+  const after = d.rows("SELECT state FROM cards WHERE kind = 'sign_in'");
+  assert.equal(after.length, 1, 'still the one card, no new one');
+  assert.equal(
+    after[0]?.['state'],
+    'open',
+    'the newer lost-login card stays open; an older finishing turn does not clear it',
   );
 });
 
