@@ -145,6 +145,8 @@ async function journey(
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const d = await wholeDaemon(t, turns, {
     web,
+    // The made-up services have a mail of their own.
+    without: ['mail'],
     tools: turns.length === 0 ? [] : [reads(port, account), ...more],
     rules() {
       registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });

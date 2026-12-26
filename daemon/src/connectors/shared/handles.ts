@@ -47,7 +47,8 @@ function mailAddress(given: string): string | null {
   // Empty for what is no name of a host.
   const ascii = domainToASCII(domain).toLowerCase();
   if (ascii === '' || ascii.length > MOST_DOMAIN || !/^[a-z0-9.-]+$/.test(ascii)) return null;
-  if (!ascii.includes('.') || ascii.startsWith('.') || ascii.endsWith('.')) return null;
+  // Between two dots of a name there is always something.
+  if (!ascii.includes('.') || ascii.split('.').includes('')) return null;
   return `${local}@${ascii}`;
 }
 

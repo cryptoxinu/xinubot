@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { AccountsAnswer, ConnectionView, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
+import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
+import { PROFILES, startAuth } from './fake-auth/profiles.ts';
+import type { FakeAuth, Person } from './fake-auth/server.ts';
+import { FakeMail, type MailProvider } from './fake-mail/index.ts';
+import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
+import { until } from './model-lab.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+const SECRET = 'the-secret-of-the-program';
+
+const ENTRIES = {
+  google: { client_id: GOOGLE_CLIENT, client_secret: SECRET },
+  microsoft: { client_id: MICROSOFT_CLIENT },
+};
+
+/** The sign-ins of Google and Microsoft and the mailboxes behind them, on the internet of a test. */
+export interface MailWorld {
+  auth: Record<MailProvider, FakeAuth>;
+  mails: FakeMail;
+}
+export function mailWorld(web: FixtureWeb): MailWorld {
+  const auth = {
+    google: startAuth(web, systemClock, PROFILES.google),
+    microsoft: startAuth(web, systemClock, PROFILES.microsoft),
+  };
+  auth.google.clients.set(GOOGLE_CLIENT, SECRET);
+  auth.microsoft.clients.set(MICROSOFT_CLIENT, null);
+  return { auth, mails: new FakeMail(web, systemClock, auth) };
+}
+/** For the `rules` of a daemon: that a backup was proven is a matter of other tests. */
+export const mayConnect = (): void => registerConnectGuard('test', () => null);
+
+/** What the owner does on the phone to connect their mail. Gives the ids of the suite and of its mail. */
+export async function connectMail(
+  d: WholeDaemon,
+  { auth }: MailWorld,
+  provider: MailProvider,
+  person: Person,
+  space = 'personal',
+): Promise<{ suite: string; mail: string }> {
+  for (const name of ['connections', 'mail'])
+    assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
+  const { phone } = d;
+  const view = async (id: string): Promise<ConnectionView> => {
+    const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
+    return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
+  };
+  const made = await phone.change('POST', '/accounts', { service: provider, space });
+  const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
+  for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
+    for (const [entry, value] of Object.entries(ENTRIES[provider]))
+      await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
+    await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
+  }
+  const redirect = { kind: 'loopback', port: 49391 };
+  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect });
+  const back = auth[provider].consent((start as unknown as OAuthStart).url, { as: person });
+  const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
+  assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
+  const mail = (await view(id)).parts?.find((p) => p.service === `${provider}_mail`)?.id;
+  if (mail === undefined) return assert.fail('there is no mail in it');
+  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
+  await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
+  return { suite: id, mail };
+}
+
+export interface MailDaemon extends MailWorld {
+  d: WholeDaemon;
+  web: FixtureWeb;
+  connect(provider: MailProvider, person: Person, space?: string): Promise<{ suite: string; mail: string }>;
+}
+/** The daemon as it ships, with made-up people whose mail lies at a stand-in for Google and Microsoft. */
+export async function mailDaemon(
+  t: TestContext,
+  turns: Turn[] | ((seen: Seen) => Turn | undefined),
+  o: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'web' | 'rules'> = {},
+): Promise<MailDaemon> {
+  const web = await startFixtureWeb(t);
+  const world = mailWorld(web);
+  const d = await wholeDaemon(t, turns, { ...o, web, rules: mayConnect });
+  return { ...{ d, web, ...world }, connect: (...a) => connectMail(d, world, ...a) };
+}

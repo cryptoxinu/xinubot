@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import type { Account } from '../../src/connections/types.ts';
+import { rowOf } from '../../src/connections/rows.ts';
+import type { MailPort } from '../../src/connectors/mail/module.ts';
+import { mailModule } from '../../src/connectors/mail/module.ts';
+import type { MailWatcher } from '../../src/connectors/mail/poller.ts';
+import type { RunContext } from '../../src/engine/types.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import type { Called } from '../../src/tools/types.ts';
+import { wireTools } from '../../src/tools/wire.ts';
+import { type ConnectionsTest, type SignInOptions, connectionsStart } from './connections-start.ts';
+import type { Person } from './fake-auth/server.ts';
+import { FakeMail, type MailBox, type MailProvider } from './fake-mail/index.ts';
+import { fakeModule } from './fake-start.ts';
+import { hostOfFiles, oneDisk } from './mac-disk.ts';
+import { inTime } from './mcp-start.ts';
+
+/** A question that was turned away and may go nowhere else. */
+export interface Refused {
+  runId: string;
+  account: string;
+  query: string;
+  reason: string | undefined;
+}
+export interface MailTest extends ConnectionsTest {
+  mails: FakeMail;
+  readonly mailPort: MailPort;
+  refusedSearches: Refused[];
+  /** Signs this person in and gives the id of their mail account, in the space `work` unless it is said. */
+  link(provider: MailProvider, person: Person, o?: SignInOptions): Promise<string>;
+  box(p: Person): MailBox;
+  account(id: string): Account;
+  /** A call of the tool, as a model makes it. Time goes on until it is over. */
+  tool(w: { ctx: RunContext }, op: string, args: JsonObject): Promise<Called>;
+  /** What a call that waited gives, once what it waited for is there, or its time is over. */
+  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'timeout'): Promise<Called>;
+}
+
+/** The facts of a result, which stand in its first text. */
+export function factsOf(c: Called): JsonObject {
+  const [first] = c.content;
+  assert.ok(c.isError !== true && first?.type === 'text', textOf(c));
+  return JSON.parse(first.text) as JsonObject;
+}
+export const mailsOf = (c: Called): JsonObject[] => factsOf(c)['mails'] as JsonObject[];
+export const textOf = (c: Pick<Called, 'content'>): string =>
+  c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+
+/** The mail of made-up people, read by the real module through real Connections, policy, tools and store. */
+export async function mailStart(
+  t: TestContext,
+  o: { watch?: (x: () => MailTest) => MailWatcher } = {},
+): Promise<MailTest> {
+  let got!: ReturnType<typeof wireTools>;
+  const refusedSearches: Refused[] = [];
+  const watch = o.watch?.(() => x);
+  const c = await connectionsStart(t, {
+    mail: 'ships',
+    more(h) {
+      got = wireTools(h);
+      h.provide('refusedSearches', {
+        refuse: (runId, account, query, reason) =>
+          void refusedSearches.push({ runId, account, query, reason }),
+      });
+    },
+    beside: ({ root }, web) => [
+      coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
+      mailModule({ ca: web.ca }),
+      fakeModule('watcher', {
+        requires: ['mail'],
+        wire(h) {
+          if (watch !== undefined) h.extend('mail', (m) => m.watch(watch));
+        },
+      }),
+    ],
+  });
+  let calls = 0;
+  const again = c.restart.bind(c);
+  const x: MailTest = Object.assign(c, {
+    mails: new FakeMail(c.web, c.clock, { google: c.auth.google, microsoft: c.auth.microsoft }),
+    refusedSearches,
+    get mailPort() {
+      return c.port('mail');
+    },
+    async restart() {
+      await again();
+      await c.f.host?.need('mail');
+    },
+    async link(provider: MailProvider, person: Person, w: SignInOptions = {}) {
+      const all = { space: 'work', parts: [`${provider}_mail`], ...w };
+      const v = await inTime(c, c.connect(provider, c.auth[provider], person, all));
+      const id =
+        v.parts?.find((p) => p.service === `${provider}_mail`)?.id ?? assert.fail('there is no mail');
+      await caughtUp(x, id);
+      return id;
+    },
+    box: (p: Person) => x.mails.box(p),
+    account: (id: string) => c.read((r) => rowOf(r, id)),
+    tool: (w: { ctx: RunContext }, operation: string, args: JsonObject) =>
+      inTime(
+        c,
+        got.executor.call(
+          { id: `call_${++calls}`, name: 'tool_call', args: { op: 'call', name: 'mail', operation, args } },
+          w.ctx,
+        ),
+      ),
+    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'timeout' = 'answer') {
+      const { wait } = called;
+      const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
+      const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));
+      return (
+        all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
+      );
+    },
+  });
+  await c.f.host?.need('mail');
+  return x;
+}
+
+/** Until the addresses of the owner stand in the account, and its place in the mailbox. */
+async function caughtUp(x: MailTest, id: string): Promise<void> {
+  for (let n = 0; n < 200; n += 1) {
+    const there = x.read((r) =>
+      r.prepare("SELECT 1 AS n FROM cursors WHERE account_id = ? AND stream = 'mail.inbox'").get([id]),
+    );
+    if (there !== undefined && x.account(id).config['address'] !== undefined) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await x.clock.advance(100);
+  }
+  assert.fail('the mail account does not catch up');
+}

@@ -46,10 +46,13 @@ export const ownOf = (a: Pick<Account, 'config'>): string[] => {
   const { address, ownAddresses = [] } = configOf(a);
   return [...new Set([...(address === undefined ? [] : [address]), ...ownAddresses])];
 };
+const BACKENDS: readonly string[] = ['gmail', 'graph'] satisfies MailBackend['id'][];
+/** A row of mail that somebody here can read. */
+const isMail = (a: Account): boolean => a.kind === 'mail' && BACKENDS.includes(configOf(a).backend);
 export function mailRow(r: Reader, id: string, space?: string): Account {
   const a = findRow(r, id);
   // Whether another space has it is not told, nor whether it is something else than mail.
-  if (a === null || a.kind !== 'mail' || (space !== undefined && a.space !== space))
+  if (a === null || !isMail(a) || (space !== undefined && a.space !== space))
     throw new XinuError('not_found', 'there is no such mail account in this space');
   return a;
 }
@@ -90,7 +93,8 @@ export class MailConnector {
           "SELECT id FROM accounts WHERE kind = 'mail' AND space = ? AND state <> 'removing' ORDER BY id",
         )
         .all([space])
-        .map((x) => mailRow(r, String(x['id']))),
+        .flatMap((x) => findRow(r, String(x['id'])) ?? [])
+        .filter(isMail),
     );
   }
 

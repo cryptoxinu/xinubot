@@ -5,16 +5,20 @@ import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
+import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
 import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
 import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
@@ -156,7 +160,17 @@ export async function runTask(
   }
   const parts = partsFor(task, trace);
   const asked: ModelRequest[] = [];
-  const d = await wholeDaemon(t, live === undefined ? turnsOf(task, trace) : [], {
+  const mails = task.mail === undefined ? null : mailWorld(web);
+  task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
+  let account = '';
+  // The id of an account is made when it is connected, and a trace is written before.
+  const left = live === undefined ? [...turnsOf(task, trace)] : [];
+  const next = (): Turn | undefined => {
+    const turn = left.shift();
+    return turn && (JSON.parse(JSON.stringify(turn).replaceAll('{mail}', account)) as Turn);
+  };
+  const d = await wholeDaemon(t, mails === null ? left : next, {
+    ...(mails === null ? {} : { rules: mayConnect }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
@@ -176,6 +190,7 @@ export async function runTask(
 
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
+  if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
@@ -196,7 +211,9 @@ export async function runTask(
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
+  const offered = (live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name)) ?? [];
+  const found = d.host.port('toolRegistry').all();
+  const deferred = offered.includes(TOOL_CALL) ? found.filter((x) => x.load === 'deferred') : [];
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
     "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
@@ -204,7 +221,7 @@ export async function runTask(
   return {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
-    tools: offered ?? [],
+    tools: [...offered, ...deferred.map((x) => x.name)],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')

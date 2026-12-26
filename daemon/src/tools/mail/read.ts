@@ -8,7 +8,6 @@ import {
   type MailQuery,
   type MailRef,
   type MailSummary,
-  MOST_FILES,
   MOST_FILE_BYTES,
   mailRow,
   needsOwner,
@@ -258,7 +257,6 @@ function notGiven(p: MailToolParts, { account, error }: Unread, ctx: ToolContext
         expiresAt: ctx.clock.now() + DAY_MS,
       },
     };
-  if (reasonIn(error) === null && error instanceof XinuError) throw error;
   if (reasonIn(error) === null) throw error;
   throw new XinuError('tool_failed', `${whyOf(account, error)}. Go on without it, and say so`);
 }

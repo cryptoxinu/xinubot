@@ -152,10 +152,9 @@ export class Graph implements MailBackend {
   }
 
   async message(c: Credentials, id: string): Promise<Whole> {
-    const [m, folders] = await Promise.all([
-      this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: WHOLE }),
-      this.#folders(c),
-    ]);
+    // The mail alone, and then its folders: more than four questions at once are refused for one mailbox.
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: WHOLE });
+    const folders = await this.#folders(c);
     return this.#whole(c, m, folders);
   }
   async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
@@ -170,7 +169,7 @@ export class Graph implements MailBackend {
       .sort((a, b) => a.date - b.date)
       .slice(-limit);
     const out: Whole[] = [];
-    // One after the other: more than four at once are refused for one mailbox.
+    // One after the other, for the same reason.
     for (const h of newest) {
       try {
         const m = await this.#client.json(c, `${ME}/messages/${idIn(h.id)}`, { $select: WHOLE });

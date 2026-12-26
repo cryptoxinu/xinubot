@@ -62,9 +62,13 @@ const slackScopes = (use: Use): string[] => [
 
 /**
  * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
- * a directory, and three that take a key. Each brings one descriptor and nothing else.
+ * a directory, and three that take a key. Each brings one descriptor and nothing else. `mail: 'ships'`: the module that
+ * reads mail is there, and brings both suites and its own part of each.
  */
-export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; waits: Waits }): void {
+export function registerFakes(
+  ask: AskService,
+  { told, waits, mail = 'made_up' }: { told: Told[]; waits: Waits; mail?: 'made_up' | 'ships' },
+): void {
   /** The parts that every descriptor of this test shares. */
   const common = (id: string, service: string, ask: AskService, scope?: string) =>
     ({
@@ -175,10 +179,12 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
     };
   };
 
-  registerSuite(googleSuite(() => ask));
-  registerSuite(microsoftSuite());
-  registerGuide(googleGuide);
-  registerGuide(microsoftGuide);
+  if (mail === 'made_up') {
+    registerSuite(googleSuite(() => ask));
+    registerSuite(microsoftSuite());
+    registerGuide(googleGuide);
+    registerGuide(microsoftGuide);
+  }
   registerGuide(slackGuide(['channels:history']));
   registerGuide({
     ...{ id: 'own_app', name: 'Own notes', ownedBy: 'organisation', serves: 'one_account' },
@@ -193,7 +199,8 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
     ['microsoft', ['Mail', 'Calendar']],
   ] as const)
     for (const name of names)
-      registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
+      if (name !== 'Mail' || mail === 'made_up')
+        registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
   registerConnection({
     ...common('slack', 'slack', ask),
     ...{ id: 'slack', name: 'Slack', group: 'chat', accountKind: 'slack', signIn: 'oauth' },

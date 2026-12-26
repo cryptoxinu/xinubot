@@ -146,6 +146,8 @@ export async function connectionsStart(
     more?: (h: Host, ask: AskService) => void;
     /** Modules that work beside it. With them `more` provides the labels and the tools. */
     beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
+    /** `ships`: the module that reads mail is one of those beside it. */
+    mail?: 'made_up' | 'ships';
   } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
@@ -187,7 +189,7 @@ export async function connectionsStart(
         dialer.connect = (...a) => (mine.alive ? connect(...a) : new Promise(() => undefined));
         h.provide('guardedDialer', dialer);
         const ask: AskService = (q) => h.port('connections').ask(q);
-        registerFakes(ask, { told, waits });
+        registerFakes(ask, { told, waits, mail: o.mail ?? 'made_up' });
         if (o.isTest !== false) registerConnectGuard('test', (...a) => o.guard?.(...a) ?? guard.reason);
         o.more?.(h, ask);
       },

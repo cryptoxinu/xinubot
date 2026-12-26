@@ -14,7 +14,8 @@ const SIGN_IN_CODE = String.raw`(?:(?:verification|security|confirmation|authent
 const PLAIN_CODE = String.raw`${OTHER}(?:codes?|c[óo]digos?|codice)`;
 const WORD = String.raw`(?<![\p{L}\d])(?:(?<own>${SIGN_IN_CODE})|(?<plain>${PLAIN_CODE}))(?![\p{L}\d])${COMPOUND}`;
 
-const NUMBER = String.raw`(?:[A-Z]-)?(?:\d{3}[ -]\d{3}|\d{4,8})(?![\w%€]|[.,:/-]\d)`;
+/** A mail that shows each digit in a box of its own has a blank between any two. */
+const NUMBER = String.raw`(?:[A-Z]-)?(?:\d(?: \d){3,7}(?! ?\d)|\d{3}[ -]\d{3}|\d{4,8})(?![\w%€]|[.,:/-]\d)`;
 /** Several codes in a row count as one secret. */
 const NUMBERS = String.raw`(?<s>${NUMBER}(?:(?:\s{0,2}[,;/]\s{0,2}|\s{1,3}(?:(?:and|or|und|oder|et|ou|y|o|e)\s{1,2})?)${NUMBER})*)`;
 /** What makes the number a price or a count. */
@@ -45,6 +46,21 @@ function signsIn(m: RegExpExecArray): boolean {
 const BOOKED =
   /^confirmation[ -]codes?\W+(?:for|of|from|at) (?:[\p{L}'’-]+ ){0,3}(?:hotel|hostel|flight|airline|booking|reservation|restaurant|trip|car|table|room|train|cruise)(?!\p{L})/iu;
 
+/** So far above and below a number on a line of its own the words are looked for that say what it is. */
+const AROUND = 200;
+const SAYS_CODE = new RegExp(WORD, 'iu');
+const IS_BOOKED =
+  /(?<!\p{L})(?:hotel|hostel|flight|airline|booking|booked|reservation|restaurant|check-in|itinerary|rental|train|cruise|boarding)(?!\p{L})/iu;
+/** `Use the code below to sign in.`, and the number stands alone two lines further down. */
+function saidAround(m: RegExpExecArray): boolean {
+  const end = m.index + m[0].length;
+  const around = `${m.input.slice(Math.max(0, m.index - AROUND), m.index)}\n${m.input.slice(end, end + AROUND)}`;
+  const word = SAYS_CODE.exec(around);
+  if (word === null) return false;
+  const isSigningIn = SIGNING_IN.test(around);
+  return isSigningIn || (word.groups?.['own'] !== undefined && !IS_BOOKED.test(around));
+}
+
 /** `Your code`, `Your Acme code`, `Code` at the start of a sentence: what stands before the word in such a message. */
 const OPENS =
   /(?:^|[\n.!?:;,()[\]"'“”*>–—-])\s{0,3}$|(?<!\p{L})(?:[Yy]our|[Mm]y|[Tt]h(?:e|is)|[Nn]ew|[Dd]ein|[Ii]hr|[Tt]u|[Ss]u|[Vv]otre|[Tt]on) (?:\p{Lu}[\p{L}\d.&-]{0,20} ){0,2}$/u;
@@ -73,5 +89,10 @@ export const CODE_PATTERNS: readonly Pattern[] = [
       'giu',
     ),
     accept: (_, m) => m.groups?.['own'] !== undefined || BRAND.test(m.groups?.['gap'] ?? '') || signsIn(m),
+  },
+  {
+    kind: 'one_time_code',
+    find: new RegExp(`(?<![^\\n])[^\\S\\n]{0,20}(?<s>${NUMBER})[^\\S\\n]{0,20}(?![^\\n])`, 'giu'),
+    accept: (s, m) => !YEAR.test(s) && saidAround(m),
   },
 ];
