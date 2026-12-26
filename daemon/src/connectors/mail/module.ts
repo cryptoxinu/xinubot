@@ -22,6 +22,7 @@ import { MailClient } from './client.ts';
 import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
+import { Imap } from './imap/index.ts';
 import { MailConnector } from './index.ts';
 import { linksIn } from './links.ts';
 import { type MailWatcher, Poller } from './poller.ts';
@@ -51,7 +52,7 @@ declare module '../../host.ts' {
   }
 }
 
-/** The owner's mail at Google and Microsoft 365: read, searched and drafted from, and never changed. */
+/** The owner's mail at Google, at Microsoft 365 and at any server of IMAP: read, searched and drafted from, and never changed. */
 export function mailModule(o: {
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
@@ -75,6 +76,10 @@ export function mailModule(o: {
       const backends = {
         gmail: new Gmail(new MailClient({ http, clock, provider: GMAIL })),
         graph: new Graph(new MailClient({ http, clock, provider: GRAPH }), clock),
+        imap: new Imap({
+          ...{ dialer: () => h.port('guardedDialer'), clock },
+          ...(o.ca === undefined ? {} : { ca: o.ca }),
+        }),
       };
       const connector = new MailConnector({
         ...{ clock, store, backends, mask },
