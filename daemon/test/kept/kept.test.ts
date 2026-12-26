@@ -46,6 +46,11 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
+  {
+    letter: 'e',
+    part: 'reminders',
+    does: "UPDATE automations SET enabled = 0 WHERE slug = (SELECT max(slug) FROM automations WHERE slug LIKE 'r-%')",
+  },
   { letter: 'e', part: 'mail', does: "UPDATE cards SET state = 'superseded' WHERE kind = 'draft'" },
   { letter: 'e', part: 'mail', does: 'DELETE FROM style_events' },
   { letter: 'e', part: 'mail', does: 'DELETE FROM contacts_sent' },
