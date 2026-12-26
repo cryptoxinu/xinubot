@@ -2555,10 +2555,9 @@ FileVault, the data folder stays in that account's home, and "Set up" and Health
 "the owner's account" in SEC-015 to SEC-018 (D90).
 
 The posture check follows from this. That the installation's own account is an administrator is a fault. The
-administrators of the host are a list that Xinu Host shows at the Mac before pairing and that the owner signs once,
-right after pairing, as the policy item `host_admins`; system accounts whose names begin with `_` are left out. From
-then on a new administrator is the fault, and the list itself is not. Chrome, and every program the installation starts,
-belongs to root or to this account.
+administrators of the host are a list that Xinu Host shows at the Mac and that the owner confirms there once (R-622);
+system accounts whose names begin with `_` are left out. From then on a new administrator is the fault, and the list
+itself is not. Chrome, and every program the installation starts, belongs to root or to this account.
 
 **R-261. Composed addresses and typed text have limits in code and raise no question nobody can judge.** An address
 taken unchanged from the owner, a search result, or a page, mail, message or file already read is opened as before. For
@@ -2608,9 +2607,9 @@ device with the run and the policy engine caps it. The CLI is paired only in the
 of the owner's own, never in an account that other programs share.
 
 **R-265. A setting that widens authority is checked against its signature at every use.** A bot's mode, the spaces a bot
-has joined, approving on the host's Mac, the list of administrators and every other setting that only a signature may
-widen are stored with their signed body and checked as grants are. A row without a valid signature counts as the
-narrowest value, so a write to the database switches nothing on.
+has joined, approving on the host's Mac and every other setting that only a signature may widen are stored with their
+signed body and checked as grants are. A row without a valid signature counts as the narrowest value, so a write to the
+database switches nothing on.
 
 **R-266. "This Mac only".** Each space has one choice, "This Mac only". With it on, text of that space goes to a local
 model alone (R-273) and to no search provider and no page-reading provider; where no local model is allowed the run
@@ -2686,7 +2685,8 @@ lane is named. Decisions D09, D39 and D95 to D97 give the reasons.
 journal lines and the rounds of chats. A search runs the full-text query of L12 rule 14 and a scan of the vectors of
 one small local model, and joins the two lists by rank. The scopes a bot may read and "not named by a tombstone" are
 conditions of both searches, never a filter after them. Vectors get 120 of the 150 ms a recall may take; when they are
-late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. No
+late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. A
+search that the bot makes by itself waits up to a second for its vector. No
 vector database, no reranker and no cloud embedding: every text is embedded on the host, for every space, "This Mac
 only" included. This replaces "no vectors at launch" (D09). Tests: `recall.hybrid`, `recall.fallback`,
 `recall.scope_before_rank`.
@@ -2849,7 +2849,7 @@ holds at all; any other row found by words is left to the vectors. The test: L12
 word, in its store filled to 50,000 rows by seed, with the measure and without it. It stays only if it finds at least
 two more of the 15 and loses at most one of the other questions; otherwise it is taken out, the bar for that part is 6
 of 15, and the brief says so. Keeping two places for the nearest vectors, which E8 proposed, gained nothing on its
-tuning part and is not built. The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
+tuning part and is not built; two places for the nearest facts among facts are (CHANGES 1120). The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
 test.
 
 **R-304. A secret is never a fact; memory may hold that it exists.** A password, a card number, an identity number
@@ -8440,6 +8440,18 @@ something up on a site goes without a card when the owner's yes for the task is 
 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
+
+**R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
+confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
+Only the first was built, and it is the one that counts. Settled:
+
+1. Xinu Host reads who may administer the Mac, shows the list in Setup, and keeps what the owner confirmed there in its
+   own state. Neither xinud nor a bot holds a copy, so neither can change it.
+2. From then on a new name is the critical fault of the posture check, and Xinu Host names it. A list that cannot be read
+   whole is unknown and shown as such. The owner takes the rights away, or confirms the list anew at the Mac.
+3. There is no signature on the phone for it, and no policy item.
+
+Tests: `HealthTests` of `HelperCore` (L08).
 
 ## 36. OpenAI's models on the owner's own plan
 
