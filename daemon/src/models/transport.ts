@@ -14,6 +14,11 @@ const NEVER_ARRIVED = new Set([
   ...['ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'],
 ]);
 
+/** The connection itself failed, and no time ran out. */
+const BROKEN = new Set([
+  ...['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_SOCKET'],
+]);
+
 /** The code of a failed connection, wherever `fetch` has put it. */
 export function connectionCode(e: unknown): string | null {
   for (let at = e, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) {
@@ -78,6 +83,8 @@ export class Transport {
   failure: HttpFailure | null = null;
   refused: unknown = null;
   unreachable = false;
+  /** The connection broke before a byte of the answer came. The provider may have had the request, and may bill it. */
+  broken = false;
   /** The socket is not one that this account alone can answer at, so nothing was sent. */
   misplaced: XinuError | null = null;
 
@@ -163,7 +170,7 @@ export class Transport {
     this.#leave();
     const timer = this.#timer();
     timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
-    let res: Response;
+    let res: Response | null = null;
     try {
       const asked = { method: init?.method ?? 'POST', headers, body, signal: this.#abort.signal };
       res = await (line === null
@@ -178,6 +185,7 @@ export class Transport {
       }
     } catch (e) {
       timer.cancel();
+      this.broken = res === null && !this.timedOut && BROKEN.has(connectionCode(e) ?? '');
       if (neverArrived(e)) {
         this.unreachable = true;
         this.sent = false;

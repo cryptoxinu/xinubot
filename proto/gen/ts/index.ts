@@ -1975,7 +1975,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough";
 
 export interface RecipientName {
   handle: string;
@@ -1994,6 +1994,32 @@ export interface EarlierCopy {
 export interface Settles {
   handoffId?: string;
   actionId?: ActionId;
+}
+
+/** Why nothing but the owner's own Send may send it (R-119). */
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
+
+/** One line for the owner about a flag, with the time, the bot or the figure it is about. */
+export interface DraftNote {
+  flag: DraftFlag;
+  text: string;
+}
+
+/** Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none. */
+export interface DraftAudience {
+  handle: string;
+  entity?: string;
+  name?: string;
+  taken?: string;
+  choices: string[];
+}
+
+/** "Same person as {name}, {known}?" Only the answer `join` joins them. */
+export interface SamePerson {
+  handle: string;
+  entity: string;
+  name: string;
+  known: string;
 }
 
 export interface DraftCard {
@@ -2018,6 +2044,11 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  accountName?: string;
+  noGrant?: NoGrant;
+  notes?: DraftNote[];
+  audience?: DraftAudience;
+  samePerson?: SamePerson;
   earlier: EarlierCopy[];
 }
 

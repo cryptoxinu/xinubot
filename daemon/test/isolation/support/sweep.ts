@@ -298,7 +298,7 @@ const OF_THE_MAC = new Set(
 /**
  * What the shell touches when it tries its sandbox at each start. It starts the sandbox of the Mac, and gives the job a
  * link to the runtime under the name `node`: before a link the runtime asks for its whole permission, which has no path,
- * and for reading and writing where the link leads. Nothing in it is of an owner.
+ * and for reading and writing where the link leads. Nothing is opened there; what lies there is searched all the same.
  */
 const BY_THE_SELF_CHECK = new Set([
   'FileSystemRead /usr/bin/sandbox-exec',
@@ -312,19 +312,21 @@ export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
     ...as.outside
       .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
-      .filter((o) => !BY_THE_SELF_CHECK.has(`${o.permission} ${o.resource}`))
-      .map((o) => ({ path: o.resource, how: o.permission })),
+      .map((o) => ({
+        ...{ path: o.resource, how: o.permission },
+        opened: !BY_THE_SELF_CHECK.has(`${o.permission} ${o.resource}`),
+      })),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
-      .map((path) => ({ path, how: 'holds it open' })),
+      .map((path) => ({ path, how: 'holds it open', opened: true })),
   ];
-  return beyond.map(({ path, how }) => ({
+  return beyond.map(({ path, how, opened }) => ({
     place: {
       kind: path.startsWith(other.folder) ? 'file' : 'temp',
       name: relative(dirname(as.folder), path),
     },
     ...{
-      opened: true,
+      opened,
       marks: existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0,
     },
     how: `${as.id}: ${how}`,

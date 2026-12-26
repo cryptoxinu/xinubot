@@ -78,8 +78,9 @@ export async function usedDaemon(
   });
   const blob = sha256Hex(Buffer.from(text));
   const file = { type: 'attachment', blob, name: 'list.txt', mediaType: 'text/plain', size: text.length };
+  // A line that is known by its words, and one that is too short for that.
   const blocks = [
-    ...typed('remember the word marzipan'),
+    ...typed('remember the word marzipan for the next letter\nmarzipan and nuts please'),
     { ...file, inputKind: 'attached' },
   ] as unknown as Json;
   const { runId } = await d.phone.change('POST', `/threads/${thread}/messages`, { blocks });

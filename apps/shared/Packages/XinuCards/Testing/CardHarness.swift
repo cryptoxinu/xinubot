@@ -201,6 +201,8 @@
     public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
+    /// What the daemon answers, by the path.
+    public var answers: [String: Data] = [:]
     public var failure: (any Error)?
     /// The newest revision of each. Those before it can be read by their number, as from the daemon.
     public var views: [ViewId: KitView] = [:] {
@@ -254,6 +256,12 @@
       if let refusal { throw refusal }
       sentNow.append(mutation)
       return answer
+    }
+
+    public func read(_ path: String) async throws -> Data {
+      if let failure { throw failure }
+      guard let data = answers[path] else { throw TransportError.hostSilent }
+      return data
     }
 
     public func atHome(_ mutation: Mutation) async throws {
