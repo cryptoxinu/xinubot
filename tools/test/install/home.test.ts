@@ -141,7 +141,7 @@ test('home-setup: the data gets its whole share, and the own Mac of the bot wait
   // Once, at the end, in one line.
   const lines = [...first.text.matchAll(said)].map((m) => [m[1], m[2]]);
   assert.deepEqual(lines, [[String(BOTH - 1), String(BOTH)]]);
-  assert.match(first.text, /install[^]*a Mac of its own later/);
+  assert.match(first.text, /Check the image and put Xinu Host in place[^]*a Mac of its own later/);
   const [data, ...none] = l.mac.volumes;
   assert.ok(data !== undefined && none.length === 0);
   assert.equal(data.options[4], '40g');
@@ -609,6 +609,7 @@ test('home-setup: the first question comes also right after sudo asked for somet
   const r = l.run([l.image]);
   assert.equal(r.status, 0, r.text);
   assert.match(r.text, /You will be asked for 4 passwords/);
+  assert.doesNotMatch(r.text, /Terminated/);
   assert.equal(r.text.split(question).length, 2, r.text);
   assert.ok(r.text.indexOf(question) < r.text.indexOf('Make the standard user'));
 

@@ -745,6 +745,8 @@ if [ -z "$dry" ]; then
   # So that no other question comes, however long somebody thinks about a new password or the app takes. It ends with this script.
   (while kill -0 $$ 2>/dev/null && "$SUDO" -n -v; do sleep 50; done) </dev/null >/dev/null 2>&1 8<&- &
   keeper=$!
+  # Without a word of bash about it when it ends.
+  disown "$keeper"
 fi
 if [ -n "$dry" ]; then
   say "Only shown, nothing is changed. Links, and what the new user could reach, are looked at in the real run"
@@ -1027,7 +1029,8 @@ if [ $# -gt 0 ]; then
   [ -e "$app" ] || note app "$app"
   if [ -n "$dry" ]; then say "The next step checks the image, and also makes a second job of root that puts later builds in place after you confirmed them"; fi
   [ -n "$dry" ] || say "The app comes now. The first time about 2.7 GB are fetched for it, which takes some minutes. You need not stay"
-  step "Check the image and put Xinu Host in place" "$installer" --account "$account" "$@" 8<&-
+  # Without the lock, as above. For a function the bash of macOS only puts it at another number, which the program then gets.
+  (exec 8<&- && step "Check the image and put Xinu Host in place" "$installer" --account "$account" "$@")
 else
   say "No image was given, so the app was left out"
 fi

@@ -382,6 +382,8 @@ test(
       r = l.run(['--dry-run']);
       assert.equal(r.status, 0, r.text);
     }
+    // Most Macs have this folder of macOS. Where it is missing the installer makes it, and it stays there, empty.
+    root('install', '-d', '-m', '1755', '/Library/PrivilegedHelperTools');
     const start = machine();
 
     // Four passwords, typed at the questions of macOS, in the order that was said. The first round has room for the data alone.
