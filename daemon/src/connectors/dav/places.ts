@@ -26,6 +26,15 @@ const OTHERS: ReadonlySet<string> = new Set([
   ...['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
 ]);
 
+/** Those whose servers lie at several addresses of their own. Of nobody else is it known which names are theirs. */
+const FAMILIES = ['icloud.com', 'fastmail.com', 'gmx.net', 'web.de', 'yahoo.com', 'mailbox.org'];
+/** Whether the password for one address may go to the other: the same host and port, or another server of a known service. */
+export function isSamePlace(theirs: URL, other: URL): boolean {
+  if (theirs.host === other.host) return true;
+  const isOf = (u: URL, family: string): boolean => u.port === '' && u.hostname.endsWith(`.${family}`);
+  return FAMILIES.some((x) => isOf(theirs, x) && isOf(other, x));
+}
+
 /** What the owner has entered, in the form in which it is used. */
 export interface Entered {
   user: string;

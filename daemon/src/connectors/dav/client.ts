@@ -1,4 +1,3 @@
-import { siteOf } from '../../connections/directory.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
@@ -9,7 +8,7 @@ import { NOBODY_SAYS, seenBy } from '../calendar/seen.ts';
 import { EVERYBODY, type Seen } from '../calendar/types.ts';
 import { ProviderRefused } from '../shared/api-reader.ts';
 import { ChangedMeanwhile } from '../shared/api-writer.ts';
-import { type Entered, type Kind, enteredIn } from './places.ts';
+import { type Entered, type Kind, enteredIn, isSamePlace } from './places.ts';
 import { type Said, childIn, childrenIn, hrefsIn, propfind, saidIn } from './xml.ts';
 
 // WebDAV as calendars and address books use it: RFC 4918, with the discovery of RFC 5397 and RFC 6764.
@@ -73,7 +72,7 @@ export class DavClient {
     const isTheirs =
       url !== null &&
       [url.protocol === 'https:', url.username === '', url.password === ''].every(Boolean) &&
-      siteOf(url.hostname) === siteOf(this.entered(c).start.hostname);
+      isSamePlace(this.entered(c).start, url);
     if (!isTheirs) throw new XinuError('provider_error', `${WORDS[this.kind].service} led to another place`);
     return url;
   }

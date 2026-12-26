@@ -65,6 +65,9 @@ const CAME: Readonly<Record<string, string>> = {
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
+  // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
+  memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
+    WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */

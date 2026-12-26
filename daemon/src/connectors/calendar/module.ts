@@ -1,5 +1,6 @@
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
+import { registerSystemJob } from '../../engine/module.ts';
 import { XinuError } from '../../errors.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
@@ -110,6 +111,7 @@ export function calendarModule(o: {
         },
         { alsoSettled: true },
       );
+      registerSystemJob('calendar.undo', 'daily@04:25', () => Promise.try(() => taking.sweep()));
       h.provide('calendar', { connector: calendar, contacts });
     },
     work() {

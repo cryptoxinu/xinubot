@@ -104,7 +104,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'memory_audit.target memory_audit.before memory_audit.after', table: 'memory_audit' },
     ...{ kind: 'log', ids: 'mad_', key: 'x.id', at: 'x.created_at' },
     // A question to the owner, and the line that says what was settled, keep what they are about.
-    goes: `SELECT id AS ref FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT}`,
+    goes: `SELECT id AS ref FROM memory_audit a WHERE (op IN ('asked', 'settled') AND ${ABOUT})
+             OR (op IN ('people_join', 'people_split') AND (target IN ${REFS}
+               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}))`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {
@@ -118,7 +120,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
-               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR p.kind = 'tracker_field'))`,
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR j.atom GLOB 'ent_*' OR p.kind = 'tracker_field'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -456,6 +458,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },
     ...{ key: "x.account_id || ':' || x.stream", at: 'x.created_at' },
+    // What the button of a card needs goes with the card.
+    goes: `SELECT 'cur:' || account_id || ':' || stream AS ref FROM cursors
+             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}`,
     remove: "DELETE FROM cursors WHERE account_id || ':' || stream = :key",
   },
   {

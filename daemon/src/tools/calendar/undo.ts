@@ -41,6 +41,8 @@ type Ended = 'back' | 'changed' | 'gone' | 'unknown';
 
 const stream = (cardId: string): string => `card:${cardId}`;
 const TRIES = 5;
+/** So long what an event held before stays here. Whoever wants it back presses sooner. */
+const KEPT_MS = 7 * 24 * 60 * 60_000;
 const AGAIN_MS = 20_000;
 
 /** The event as the change left it. `eventId`: of the service, and not as a bot names it. */
@@ -110,6 +112,18 @@ export class CalendarUndo {
     this.#keep(t, card.id, { ...kept, asked: true });
     openOf(t).afterCommit.push(() => void this.resume());
     return 'final';
+  }
+
+  /** Lets go of what nobody has asked back for a week. What is being put back now is not touched. */
+  sweep(): void {
+    this.#p.store().tx((t) =>
+      t
+        .prepare(
+          `DELETE FROM cursors WHERE stream GLOB 'card:crd_*' AND account_id GLOB 'acc_*' AND created_at < ?
+             AND json_valid(position) AND position ->> '$.act' IS NOT NULL AND position ->> '$.asked' IS NULL`,
+        )
+        .run([this.#p.clock.now() - KEPT_MS]),
+    );
   }
 
   /** Goes on with every press that nobody has answered yet. It never throws. */

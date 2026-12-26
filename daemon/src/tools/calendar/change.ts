@@ -25,7 +25,8 @@ import { RESET_HIDDEN, SIGN_IN_HIDDEN } from '../../connectors/shared/mask.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { handleOf } from '../../policy/case.ts';
-import { isKnown, writtenLast } from '../../policy/correspondents.ts';
+import { writtenLately } from '../../memory/people.ts';
+import { isKnown } from '../../policy/correspondents.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
@@ -187,7 +188,12 @@ const usualEnd = (start: EventTime): EventTime =>
     : timedAt(utcOf(start, start.timeZone) + HOUR_MS, start.timeZone);
 
 /** Addresses, in the one form in which they are compared. A person of this space stands for the address they have. */
-function peopleOf(p: CalendarToolParts, space: string, given: readonly string[], own: string): string[] {
+function peopleOf(
+  p: CalendarToolParts,
+  { space, clock }: Pick<ToolContext, 'space' | 'clock'>,
+  given: readonly string[],
+  own: string,
+): string[] {
   const all = given.map((x) => {
     if (x.includes('@')) {
       const h = parseHandle('email', x);
@@ -196,18 +202,15 @@ function peopleOf(p: CalendarToolParts, space: string, given: readonly string[],
       return h.value;
     }
     const { id, addresses } = p.addressesOf(space, x);
-    const [only] = addresses;
-    const picked =
+    // Of several the one that the owner writes to these days. With two of those, or none, the owner says which.
+    const [picked, other] =
       addresses.length === 1
-        ? only
-        : p.store().readTx((r) =>
-            r
-              .prepare('SELECT id FROM accounts WHERE space = ? ORDER BY id')
-              .all([space])
-              .map((a) => writtenLast(r, String(a['id']), addresses))
-              .find((h) => h !== null),
-          );
-    if (picked === undefined)
+        ? addresses
+        : p.store().readTx((r) => {
+            const late = new Set(writtenLately(r, space, clock.now()));
+            return addresses.filter((h) => late.has(handleOf(h)));
+          });
+    if (picked === undefined || other !== undefined)
       throw new XinuError(
         'invalid_argument',
         `"${x}" has more than one address: contacts.get with ${id} lists them. Ask the owner which, and name that address`,
@@ -317,7 +320,7 @@ export class Planner {
       },
       { signal: ctx.signal },
     );
-    const attendees = peopleOf(this.#p, ctx.space, args.attendees ?? [], own);
+    const attendees = peopleOf(this.#p, ctx, args.attendees ?? [], own);
     const after: EventDraft = {
       ...{ title: args.title.trim(), start, end, attendees },
       ...(args.location === undefined ? {} : { location: args.location }),
@@ -351,7 +354,7 @@ export class Planner {
       ...(c.title === undefined ? {} : { title: c.title.trim() }),
       ...(c.location === undefined ? {} : { location: c.location }),
       ...(c.notes === undefined ? {} : { notes: c.notes }),
-      ...(c.attendees === undefined ? {} : { attendees: peopleOf(this.#p, ctx.space, c.attendees, own) }),
+      ...(c.attendees === undefined ? {} : { attendees: peopleOf(this.#p, ctx, c.attendees, own) }),
       ...this.#times(c, event, aimed, owners),
       ...(c.recurrence === undefined
         ? {}

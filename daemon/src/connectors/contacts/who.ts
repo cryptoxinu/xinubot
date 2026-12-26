@@ -1,7 +1,7 @@
 import type { Proposals } from '../../bots/proposals.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import type { PeopleParts, People } from '../../memory/people.ts';
+import type { People, PeopleParts, Person } from '../../memory/people.ts';
 import type { Store } from '../../store/index.ts';
 import { parseHandle, shownHandle } from '../shared/handles.ts';
 
@@ -37,7 +37,7 @@ export const whoIsIt =
           same: { space, entity: p.entityId, said: [...said] },
           ...{ spaces: [], origin: 'system', tainted: false },
           labels: { spaces: [space], private: true, untrusted: false, privateSources: [`people:${space}`] },
-          source: { space, choices: [...o.choices(t, space)] },
+          source: { space, entity: p.entityId, choices: [...o.choices(t, space)] },
           diff: `${p.name}, ${shownHandle(first)}${known}\n`,
           oneLine: `Who is ${p.name} to you?`,
         }),
@@ -48,7 +48,7 @@ export const whoIsIt =
     }
   };
 
-/** The mail addresses of the one person who is meant, for an invitation. */
+/** The mail addresses of the one person who is meant, for an invitation. One that their card has no more is none. */
 export function mailOf(
   store: Pick<Store, 'readTx'>,
   people: People,
@@ -56,11 +56,24 @@ export function mailOf(
   asked: string,
 ): { name: string; id: string; addresses: string[] } {
   const isMail = (h: string): boolean => parseHandle('email', h) !== null;
-  const found = store.readTx((r) => {
-    const all = people.find(r, { space }, asked).filter((p) => p.handles.some((h) => isMail(h.value)));
-    return people.narrow(r, { space }, all, { channel: isMail });
+  const mailsOf = (p: Person, isOld = false): string[] =>
+    p.handles.filter((h) => isMail(h.value) && (h.old === true) === isOld).map((h) => h.value);
+  const { found, left } = store.readTx((r) => {
+    const all = people.find(r, { space }, asked);
+    const reached = all.filter((p) => mailsOf(p).length > 0);
+    return {
+      found: people.narrow(r, { space }, reached, { channel: isMail }),
+      left: reached.length > 0 ? [] : all.filter((p) => mailsOf(p, true).length > 0),
+    };
   });
   const [one, ...more] = found;
+  if (left.length > 0)
+    throw new XinuError(
+      'not_found',
+      `the address that was known of ${asked} is no longer in the address book. ` +
+        `Look at ${left.map((p) => p.entityId).join(', ')} with contacts.get and ask the owner which address to use`,
+      { name: asked },
+    );
   if (one === undefined)
     throw new XinuError(
       'not_found',
@@ -75,5 +88,5 @@ export function mailOf(
         'Look at them with contacts.get and ask the owner which',
       { name: asked },
     );
-  return { name: one.name, id: one.entityId, addresses: one.handles.map((h) => h.value).filter(isMail) };
+  return { name: one.name, id: one.entityId, addresses: mailsOf(one) };
 }

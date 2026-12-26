@@ -16,8 +16,9 @@ export function todaySection(p: { calendar: CalendarConnector }): BriefSection {
     const day = dayIn(now, zone);
     const range = { start: midnightOf(day, zone), end: midnightOf(dayAfter(day), zone) };
     const unread: string[] = [];
+    const accounts = calendar.accounts(space);
     const all = await Promise.all(
-      calendar.accounts(space).map(async (a: Account) => {
+      accounts.map(async (a: Account) => {
         try {
           const { events, failed, partly } = await calendar.list(a, range, { whose: 'mine' });
           unread.push(...failed, ...partly);
@@ -44,7 +45,7 @@ export function todaySection(p: { calendar: CalendarConnector }): BriefSection {
           `Not read whole: ${[...new Set(unread)].join(', ')}.`,
         ),
       );
-    return items;
+    return { items, accounts: accounts.map((a) => a.id) };
   };
 }
 

@@ -20,7 +20,10 @@ const idOf = (q: RouteInput): string => q.params['id'] ?? '';
 const shown = (p: Person): JsonObject => ({
   ...{ entityId: p.entityId, kind: 'person', name: p.name, audience: p.audience },
   ...{ audienceConfirmed: p.audienceConfirmed, voicePin: p.voicePin },
-  handles: p.handles.map((h) => ({ ...h })),
+  handles: p.handles.map(({ kind, value, accountId }) => ({
+    ...{ kind, value },
+    ...(accountId === undefined ? {} : { accountId }),
+  })),
 });
 
 /** The people, organisations and places of a space, and what only the owner may say of them (rules 19 to 22). */
