@@ -76,8 +76,11 @@ const no = (why: Refusal, digest?: string): Judged => ({
 export const isBotThere = (p: Pick<Parts, 'roster'>, r: Reader, s: Pick<Stored, 'bot' | 'space'>): boolean =>
   p.roster().find(r, s.bot)?.state === 'active' && spacesOf(r, s.bot).includes(s.space);
 
-/** Rules 2 and 4, before every start and again after every wait: the file as it lies on the disk, and its right. */
-export function judge(p: Parts, r: Reader, s: Stored): Judged {
+/**
+ * Rules 2 and 4, before every start and again after every wait: the file as it lies on the disk, and its right.
+ * `isExtra`: a firing that no clock made, as one that the owner put off, which comes after the last time, too.
+ */
+export function judge(p: Parts, r: Reader, s: Stored, { isExtra = false } = {}): Judged {
   if (s.approvedDigest === null || s.authority === null) return no('unsigned');
   if (!s.enabled) return no('disabled');
   if (s.holds.length > 0) return no('held');
@@ -86,7 +89,7 @@ export function judge(p: Parts, r: Reader, s: Stored): Judged {
   if (a === null) return no('digest', 'unreadable');
   const digest = digestFor(r, s.bot, a, s.authority.by);
   if (digest !== s.approvedDigest) return no('digest', digest);
-  if (a.expiresAt !== undefined && a.expiresAt <= p.clock.now()) return no('expired');
+  if (!isExtra && a.expiresAt !== undefined && a.expiresAt <= p.clock.now()) return no('expired');
   if (isOurs(a)) return isWanted(r, a) ? { ok: true, a } : no('unwanted');
   switch (s.authority.by) {
     case 'free':

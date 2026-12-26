@@ -47,8 +47,10 @@ struct Answered: Sendable, Equatable {
 
   /// Whether this firing must not ring as the Mac still has it.
   func ends(_ other: FiringNotice) -> Bool {
-    if state == .remove { return other.route == route }
-    return isOver && other.firing == firing
+    guard other.route == route else { return false }
+    // Another time takes the place of all that would have come.
+    if state == .remove || (state == .edit && at != nil) { return true }
+    return isOver && firing.map(FiringNotice.root) == FiringNotice.root(of: other.firing)
   }
 
   /// Done, put off, removed, or given another time.
@@ -87,7 +89,9 @@ struct Answered: Sendable, Equatable {
     return clock(until, in: calendar)
   }
 
-  static let clockParts: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute]
+  static let clockParts: Set<Calendar.Component> = [
+    .era, .year, .month, .day, .hour, .minute, .second,
+  ]
 
   /// `2027-03-14T09:00`, as the clock of this device shows it, in whichever calendar its owner counts.
   static func clock(_ local: String, in calendar: Calendar) -> NoticeTime? {
