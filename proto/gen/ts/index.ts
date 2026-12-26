@@ -1629,6 +1629,7 @@ export interface LeaseRecord {
   resource: string;
   pinned: boolean;
   expiresAt: Millis;
+  place?: number;
 }
 
 export interface ProposalRecord {
