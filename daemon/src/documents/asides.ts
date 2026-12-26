@@ -80,7 +80,8 @@ export function asidesOf(grid: Grid, range: Range, headerRows: number, rows: rea
   const firstHead = heads[0] === undefined ? 0 : grid.columnOf(heads[0]);
 
   const left: number[] = [];
-  const single: { at: number; k: number; text: string; column: number }[] = [];
+  /** `at`: the place of the row. `only`: the number of its one cell, by which the grid knows its formula. */
+  const single: { at: number; only: number; k: number; text: string; column: number }[] = [];
   let wide = 0;
   rows.forEach((at) => {
     const [from, to] = grid.bounds(at);
@@ -106,7 +107,7 @@ export function asidesOf(grid: Grid, range: Range, headerRows: number, rows: rea
       const [only] = own;
       const text = only === undefined ? null : grid.textOf(only);
       if (own.length === 1 && only !== undefined && text !== null)
-        single.push({ at, k: left.length, text, column: grid.columnOf(only) });
+        single.push({ at, only, k: left.length, text, column: grid.columnOf(only) });
     }
     if (cells * 2 > width) wide++;
     const start = grid.textOf(from);
@@ -168,7 +169,7 @@ export function asidesOf(grid: Grid, range: Range, headerRows: number, rows: rea
   const merged = open.filter(isOverPart);
   for (const s of merged) put('heading', s.at);
   const rest = open.filter(
-    (s) => !merged.includes(s) && s.column === range.left && grid.formulas.get(s.at) === undefined,
+    (s) => !merged.includes(s) && s.column === range.left && !grid.formulas.has(s.only),
   );
   // With two columns a name without a number is a gap as well as a heading.
   const isHeaded = width > 2 ? wide >= rest.length : rest.length > 1 && rest[0]?.k === 0;
