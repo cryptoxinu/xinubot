@@ -260,7 +260,10 @@ export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null =
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
-export function budgetFailures({ id }: DrawnTask, o: Outcome): string[] {
+export function budgetFailures(
+  { id }: Pick<DrawnTask, 'id'>,
+  o: Pick<Outcome, 'steps' | 'costMicro'>,
+): string[] {
   const { steps, micro } = budgetOf(id);
   return [...(o.steps > steps ? ['steps'] : []), ...(o.costMicro > micro ? ['cost'] : [])];
 }

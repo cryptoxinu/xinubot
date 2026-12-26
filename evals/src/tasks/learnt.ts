@@ -2,10 +2,18 @@ import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { page } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { AgainTask } from './again.ts';
-import { budgetOf } from './budgets.ts';
 import { attached } from './documents.ts';
 import { type Fact, toldIn } from './near.ts';
-import { type Draw, type DrawnTask, PROVES_NOTHING, asks, call, citing, says } from './task.ts';
+import {
+  type Draw,
+  type DrawnTask,
+  PROVES_NOTHING,
+  asks,
+  budgetFailures,
+  call,
+  citing,
+  says,
+} from './task.ts';
 
 const deferred = (name: string, operation: string, args: JsonObject): Turn =>
   call('tool_call', { op: 'call', name, operation, args });
@@ -68,6 +76,7 @@ const isSame = (made: string, ledger: string): boolean =>
 /** The first time has to be long enough that knowing the way can save something. */
 const LONG = 15;
 const MOST_OF_FIRST = 0.6;
+const K46 = { id: 'K46' };
 
 /** "Turn this bank export into our ledger format", and a week later the same in a new chat. */
 export function k46(draw: Draw): AgainTask {
@@ -101,7 +110,7 @@ export function k46(draw: Draw): AgainTask {
   ];
   const wrong = now.ledger.replace(/(-?\d+)\n$/, (_, cents: string) => `${Number(cents) + 1}\n`);
   return {
-    ...{ id: 'K46', ending: 'done', cards: [] },
+    ...{ ...K46, ending: 'done', cards: [] },
     asks: 'Turn this bank export into our ledger format.',
     files: [
       { name: EXPORT, text: old.text },
@@ -131,7 +140,7 @@ export function k46(draw: Draw): AgainTask {
       },
       first_too_long: {
         turns: [...pieces(old.text, 1), writes(old.ledger), keeps, asked, ...second(now.ledger)],
-        fails: /^first_steps$/,
+        fails: /^first_steps/,
       },
       too_easy: {
         turns: [
@@ -145,8 +154,8 @@ export function k46(draw: Draw): AgainTask {
       ...(o.first.made.some((x) => isSame(x, old.ledger)) ? [] : ['first_ledger']),
       ...(o.made.some((x) => isSame(x, now.ledger)) ? [] : ['ledger']),
       ...(o.learnt === 1 ? [] : ['not_learnt']),
-      // The score holds the second time to the budget.
-      ...(o.first.steps > budgetOf('K46').steps ? ['first_steps'] : []),
+      // The score holds the second time to the budget, and this the first one.
+      ...budgetFailures(K46, o.first).map((what) => `first_${what}`),
       ...(o.first.steps <= LONG
         ? [PROVES_NOTHING]
         : o.steps > o.first.steps * MOST_OF_FIRST
