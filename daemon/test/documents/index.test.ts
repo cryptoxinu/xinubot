@@ -312,7 +312,7 @@ test('index.scope: a file that is forgotten while it is read for the first time,
   release();
   // They are read one after the other, so all that waited is over once this one is there.
   await sends(work, makePdf([[[50, 800, 'The museum is closed']]]), 'museum.pdf');
-  await until('the last file', () => found('museum', SPACE, work) === 1);
+  await until('the last file', () => found('museum is closed', SPACE, work) === 1);
   assert.deepEqual([found('Ada', 'home', home), found('Oslo', 'home', later)], [0, 0]);
   assert.deepEqual(
     [found('Ada', SPACE, work), found('Oslo', SPACE, work)],
