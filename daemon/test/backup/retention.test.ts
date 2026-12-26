@@ -258,8 +258,9 @@ test('sets.stale: a purge that keeps the older sets marks them once, and a later
   await lab.runner.run('nightly');
   assert.ok(!lab.sets().includes(older));
 
+  // Several sets of one second: the name of the last one says a later time than the purge that comes after it.
   const [next = ''] = lab.sets();
-  await lab.clock.advance(1000);
+  assert.ok((readSetName(next)?.at ?? 0) > lab.clock.now());
   lab.purge('tmb_2', { keep: true });
   await lab.clock.advance(DAY);
   await lab.runner.run('nightly');
