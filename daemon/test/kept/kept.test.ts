@@ -10,6 +10,7 @@ import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
 import { EMPTY, isLater } from './empty.ts';
+import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
@@ -179,9 +180,13 @@ test('kept: every release is opened by the build of today, and works there as it
     assert.ok(today.length <= MAX_KEPT_BYTES, size);
   });
 
-  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', () => {
-    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
+  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', (one) => {
     const texts = textsOfKeep(today) ?? assert.fail('it is not whole');
+    const db = new DatabaseSync(unpacked(one, today).database);
+    const hits = hitsIn(texts, db);
+    db.close();
+    assert.deepEqual(hits, []);
+    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
     assert.deepEqual(
       scanPieces(texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false }))),
       [],
