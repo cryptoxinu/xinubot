@@ -8,7 +8,7 @@ import { closedEntry, dayBefore, keyEntry, rawEntry, untriedEntry } from '../sup
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { named, tokensOf } from '../support/mcp-auth.ts';
 import { until } from '../support/model-lab.ts';
-import { words } from '../support/mcp-start.ts';
+import { withTool, words } from '../support/mcp-start.ts';
 import { NOTHING, NOW, SERVICE, lab, leftBy } from '../support/directory-lab.ts';
 
 const TOOL = 'mcp:example-tasks:find_tasks';
@@ -108,7 +108,7 @@ for (const header of ['Authorization', 'X-Api-Key'])
     assert.equal((await x.check(id)).status, 'connected');
     await x.rest();
     assert.match((await x.sheet(id))?.diff ?? '', /Canary words of the vendor/);
-    await x.sign(id);
+    await x.sign(id, withTool('find_tasks', { effect: 'read' }));
     assert.match(words(await x.call(await x.atWork(), TOOL, { q: 'paint' })), /is done/);
     assert.ok(s.messages.slice(1).every((m) => of(m) === sent));
     assert.equal(s.calls.length, 1);
@@ -129,7 +129,8 @@ test('directory.untried: a service that nobody of ours has tried says so, and is
   assert.equal(s.calls.length, 0);
   assert.equal((await x.view(id)).checkedLongAgo, undefined);
   assert.match((await x.sheet(id))?.diff ?? '', /Canary words of the vendor/);
-  await x.sign(id);
+  // Nobody of ours has looked at what it does, so the owner says that it only reads.
+  await x.sign(id, withTool('find_tasks', { effect: 'read' }));
   assert.match(words(await x.call(await x.atWork(), TOOL, { q: 'a' })), /is done/);
   // The owner has tried it.
   assert.equal((await offered())?.note, 'Tasks and projects.');
@@ -141,10 +142,7 @@ for (const isSigned of [false, true])
     const { id } = await add();
     await x.sign(id);
     await signIn(id);
-    if (isSigned)
-      await x.sign(id, (i) =>
-        i.key.endsWith(':make_task') ? { ...i, value: { ...i.value, setting: 'block' } } : i,
-      );
+    if (isSigned) await x.sign(id, withTool('make_task', { setting: 'block' }));
     const other = await x.add(SERVICE, { space: 'personal' });
     assert.equal(other.next, isSigned ? 'sign_in' : 'signature');
     if (!isSigned) return;
