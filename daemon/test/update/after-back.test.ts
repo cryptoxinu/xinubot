@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject, UpdateStatus } from '@xinu/proto';
 import { parse, stringify } from 'yaml';
@@ -32,8 +32,8 @@ test('R-542: after a way back that returned the data a Mac without a backup disk
     await mac.hostGoesOn();
     assert.equal((await mac.status()).state?.state, 'waits_for_owner', `time ${time}`);
     assert.equal((await goesBack(mac)).state?.state, 'went_back', `time ${time}`);
-    // Nobody has changed anything in the files of the rules, so nothing is said of them.
-    assert.doesNotMatch(await mac.told('update_aside'), /rules\//);
+    // Nobody has changed anything by hand, so nothing is said of that.
+    assert.equal(await mac.told('update_hand_work'), '');
     assert.equal(existsSync(journal), false, 'the return of the data is over');
     await mac.settledBack();
     await mac.down();
@@ -103,10 +103,48 @@ test('R-542: what the owner changed in the file of the rules around an update st
   );
   for (const what of [/undo_seconds: .* 12/, /fixture_other\.do: .* "block"/])
     assert.match(pending[0]?.diff ?? '', what);
-  assert.match(await mac.told('update_aside'), /changed in rules\/rules\.yaml .* waits for you again/);
+  assert.match(await mac.told('update_hand_work'), /changed rules\/rules\.yaml by hand\. That waits/);
   const [aside] = asidesIn(mac.root);
   assert.equal(
     readFileSync(join(asideOf(mac.root, aside?.id ?? ''), 'home', 'rules', 'rules.yaml'), 'utf8'),
     mine,
   );
+});
+
+test('R-542: what the owner changed by hand in home/ before and after an update waits for them after the way back', async (t) => {
+  const mac = new UpdateMac(t, await Shelf.open(t));
+  mac.builds.set('2.0.0', await newerSchema(t, '2.0.0'));
+  const [soul, note] = ['bots/primary/SOUL.md', 'bots/primary/notes/by-hand.md'];
+  const path = (name: string): string => join(mac.root, 'home', name);
+  await mac.up();
+  await mac.pair();
+  const { entry } = mac.shelf.put('2.0.0');
+  await mac.offered('2.0.0');
+  const before = readFileSync(path(soul), 'utf8');
+  writeFileSync(path(soul), `${before}\nA line of the owner.\n`);
+  await mac.sign(entry);
+  await mac.takes();
+  await mac.up();
+  await mac.rests('trial');
+  mkdirSync(dirname(path(note)), { recursive: true });
+  writeFileSync(path(note), 'A note that nobody has looked at.\n');
+  assert.equal((await goesBack(mac)).state?.state, 'went_back');
+
+  const open = async (): Promise<{ target: string; diff: string }[]> => {
+    const page = (await mac.phone.call('GET', '/proposals?state=open')) as unknown as {
+      proposals: { target: string; diff: string }[];
+    };
+    return page.proposals.sort((a, b) => (a.target < b.target ? -1 : 1));
+  };
+  const [one, two, ...others] = await open();
+  assert.deepEqual([one?.target, two?.target, others], [soul, note, []]);
+  assert.match(one?.diff ?? '', /^\+A line of the owner\.$/m);
+  assert.match(two?.diff ?? '', /^\+A note that nobody has looked at\.$/m);
+  assert.equal(readFileSync(path(soul), 'utf8'), before, 'nothing is in force without a yes');
+  const told = await mac.told('update_hand_work');
+  assert.ok(told.includes(soul) && told.includes(note), told);
+  // They are asked for once, and a later look or a new start does not lose them.
+  await mac.down();
+  await mac.up();
+  assert.equal((await open()).length, 2);
 });

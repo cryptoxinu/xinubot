@@ -74,6 +74,10 @@ export interface BackJournal {
   unread?: TakenKind[];
   /** The files of `home/rules/` that the owner had changed, without an answer yet. */
   edits?: RulesFile[];
+  /** Those of which such a change lies aside, as it was made on other rules than the older data has. */
+  lies?: RulesFile[];
+  /** The commits that the files of `home/` were made from. */
+  shown?: string[];
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);

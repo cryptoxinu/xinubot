@@ -1,4 +1,3 @@
-import { openDatabase } from '../store/driver-node-sqlite.ts';
 import type { SqlDriver } from '../store/index.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -54,32 +53,22 @@ const READ: Readonly<Record<TakenKind, (newer: Reader, older: Reader, since: num
   },
 };
 
-/** `unread`: a kind that nobody could read, which the owner is told. */
+/** `older`: the copy, null when it cannot be read. `unread`: a kind that nobody could read, which the owner is told. */
 export function takenAway(
   newer: Reader,
-  copy: string,
+  older: Reader | null,
   since: number,
 ): { taken: TakenAway; unread: TakenKind[] } {
   const taken: TakenAway = {};
   const unread: TakenKind[] = [];
-  let older: SqlDriver | null = null;
-  try {
-    older = openDatabase(copy, { waitMs: 1000, readOnly: true });
-  } catch {
-    // Without a copy that can be read there is no way back either.
-  }
-  try {
-    for (const [kind, read] of Object.entries(READ) as [TakenKind, (typeof READ)[TakenKind]][]) {
-      try {
-        if (older === null) throw new Error('no copy');
-        const found = read(newer, older, since);
-        if (found.length > 0) taken[kind] = found;
-      } catch {
-        unread.push(kind);
-      }
+  for (const [kind, read] of Object.entries(READ) as [TakenKind, (typeof READ)[TakenKind]][]) {
+    try {
+      if (older === null) throw new Error('no copy');
+      const found = read(newer, older, since);
+      if (found.length > 0) taken[kind] = found;
+    } catch {
+      unread.push(kind);
     }
-  } finally {
-    older?.close();
   }
   return { taken, unread };
 }

@@ -5,12 +5,14 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { WorkerLink } from '../../src/backup/worker-link.ts';
+import { Repository } from '../../src/bots/git/branch.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import { place } from '../../src/restore/place.ts';
-import { asideOf, asidesIn, dropAside, notePurge, writeAside } from '../../src/update/aside.ts';
+import { asideOf, asidesIn, dropAside, handWorkIn, notePurge, writeAside } from '../../src/update/aside.ts';
 import { UpdateFiles } from '../../src/update/journal.ts';
 import { makeSnapshot, snapshotNote } from '../../src/update/snapshot.ts';
+import { gitIn } from '../support/real-git.ts';
 import { says } from '../support/used-daemon.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -46,6 +48,9 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   await d.host.need('bots');
   const history = (commit: string): Promise<Uint8Array> => d.host.port('homeRepo').exportAt(commit);
   const blobs = join(root, 'blobs');
+  const rules = join(root, 'home', 'rules');
+  mkdirSync(rules, { recursive: true });
+  for (const file of ['rules.yaml', 'grants.yaml']) writeFileSync(join(rules, file), `${file} of before`);
   await makeSnapshot({ root, blobs, store: d.store, history, now: AT, version: '1.0.0' });
   await d.ask(thread, 'And this came later.');
   await d.stop();
@@ -54,9 +59,10 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   writeFileSync(join(blobs, name), later);
   writeFileSync(join(house, 'matter.json'), 'after');
   writeFileSync(join(house, 'simulated-secrets.json'), 'a key');
-  const rules = join(root, 'home', 'rules');
-  mkdirSync(rules, { recursive: true });
   for (const file of ['rules.yaml', 'grants.yaml']) writeFileSync(join(rules, file), `my ${file}`);
+  const soul = 'bots/primary/SOUL.md';
+  const before = readFileSync(join(root, 'home', soul), 'utf8');
+  writeFileSync(join(root, 'home', soul), 'by hand\n');
   const count = messages(join(root, 'xinu.db'));
   const whole = readdirSync(blobs).sort();
   assert.ok(whole.includes(known) && whole.includes(name));
@@ -98,9 +104,16 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
       ['before', 'after'],
     );
     assert.ok(existsSync(join(aside, 'home', '.git')) && existsSync(join(copy, 'home', '.git')), where);
-    // The one with an edit comes along. The other one is written anew.
-    assert.deepEqual(readdirSync(join(copy, 'home', 'rules')), ['rules.yaml'], where);
+    // The one with an edit that fits comes along, and of the other one that of before.
+    assert.deepEqual(readdirSync(join(copy, 'home', 'rules')).sort(), ['grants.yaml', 'rules.yaml'], where);
     assert.equal(read(copy, 'home', 'rules', 'rules.yaml'), 'my rules.yaml');
+    assert.equal(read(copy, 'home', 'rules', 'grants.yaml'), 'grants.yaml of before');
+    // What was changed by hand is kept to be asked about, once, and the file says what is in force.
+    const [name, ...more] = new Repository(join(copy, 'home', '.git')).kept().keys();
+    assert.deepEqual(more, [], where);
+    assert.equal(gitIn(join(copy, 'home'), 'show', `${String(name)}:${soul}`), 'by hand', where);
+    assert.equal(read(copy, 'home', soul), before, where);
+    assert.deepEqual(handWorkIn(aside)?.waits, [soul], where);
     assert.deepEqual(readdirSync(join(aside, 'home', 'rules')).sort(), ['grants.yaml', 'rules.yaml']);
     assert.equal(read(aside, 'blobs', name), later);
     // The data of before lets go of it one day. What lies aside does not lose it with that.

@@ -37,7 +37,8 @@ test('R-542: what was taken away since the copy is found by its id, and what nob
     LINK('hl_b', 'bridge') +
     DEVICE('dev_1', 'hl_f') +
     DEVICE('dev_2', 'hl_f');
-  const older = made('older.db', before + DEVICE('dev_3', 'hl_b'));
+  const older = openDatabase(made('older.db', before + DEVICE('dev_3', 'hl_b')), { waitMs: 0 });
+  t.after(() => older.close());
   const read = (sql: string): ReturnType<typeof takenAway> => {
     const newer = openDatabase(made(`newer-${sql.length}.db`, sql), { waitMs: 0 });
     try {
@@ -59,7 +60,7 @@ test('R-542: what was taken away since the copy is found by its id, and what nob
   assert.deepEqual(read('').taken, { house: [ALL] });
   // A newer build keeps them in another way. Nobody guesses, and the owner is told.
   assert.deepEqual(read(`${before} DROP TABLE vault_takes;`), { taken: {}, unread: ['vault'] });
-  const none = store.readTx((r) => takenAway(r, at('nowhere.db'), 5));
+  const none = store.readTx((r) => takenAway(r, null, 5));
   assert.deepEqual(none, {
     taken: {},
     unread: ['house', 'vault'],

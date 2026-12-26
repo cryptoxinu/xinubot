@@ -77,10 +77,10 @@ export async function turnBack(root: string, version: string): Promise<void> {
     const restore = new RestoreFiles(root);
     if (restore.journal() === null) {
       mkdirSync(join(root, 'restore'), { recursive: true, mode: 0o700 });
-      const { minEpoch, startedAt, accounts = null, edits = [] } = back;
+      const { minEpoch, startedAt, accounts = null, edits = [], shown = [] } = back;
       restore.write({
         ...{ v: 1, kind: 'rollback', set: `before ${back.from}`, step: 'begun' },
-        ...{ minEpoch, startedAt, accounts, edits },
+        ...{ minEpoch, startedAt, accounts, edits, shown },
       });
     }
   }

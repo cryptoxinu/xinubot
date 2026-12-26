@@ -7399,8 +7399,13 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
-    An edit in `home/rules/` that the owner has not answered is in no history. Such a file is also laid into the older data,
-    where it waits for their answer again, and the notice names it.
+    **What the owner changed by hand in `home/` and has not answered waits for their answer again,** also what nobody had looked
+    at yet: `home/` is looked at before the copy is made, and the copy takes such changes along. After the way back they stand
+    beside the history as a commit made by hand, so the next look asks. No file is written over. Where the older data has other
+    lines than the change was made on, only the lines of the owner are asked for, or the whole text when both changed the same.
+    A file of `home/rules/` is in no history. The one with an edit comes along when the older data has the rules that it was
+    made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
+    notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none.
 

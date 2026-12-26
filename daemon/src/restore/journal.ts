@@ -49,6 +49,8 @@ export interface Journal {
   accounts?: AccountNote[] | null;
   /** Of a rollback: files of `home/rules/` with an edit that waits for the owner. They come along. */
   edits?: RulesFile[];
+  /** Of a rollback: the commits that the files of `home/` were made from, by which an edit is known. */
+  shown?: string[];
   /** The owner's word, written by Xinu Host: go on without these files of `restore/staging/lost.json`, by name. */
   without?: string[];
 }
@@ -121,7 +123,7 @@ export class RestoreFiles {
       isCount(j['startedAt']) &&
       STEPS.some((s) => s === j['step']) &&
       (j['accounts'] === undefined || j['accounts'] === null || Array.isArray(j['accounts'])) &&
-      (j['edits'] === undefined || Array.isArray(j['edits'])) &&
+      [j['edits'], j['shown']].every((x) => x === undefined || Array.isArray(x)) &&
       (j['without'] === undefined || (Array.isArray(j['without']) && j['without'].every(isDigest)));
     // It is never guessed at: what is half in place would be taken for a whole system.
     if (!right)
