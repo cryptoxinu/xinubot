@@ -85,7 +85,8 @@ export function participantGate(p: GateParts): (i: GateInput) => Promise<GateOut
           ...{ spaces: [space], private: true, untrusted: true },
           privateSources: [...new Set(now.map((x) => sourceRef(x.accountId)))],
         };
-        return { wake: true, state: state as unknown as Json, labels, context: contextOf(now) };
+        // The events name people and mails, and a name can hold an order: the run has the list and no more.
+        return { wake: true, isAll: true, state: state as unknown as Json, labels, context: contextOf(now) };
       }),
     );
 }

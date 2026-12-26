@@ -25,6 +25,8 @@ export interface GateOutput {
   wake: boolean;
   /** At most 8,000 characters. */
   context?: string;
+  /** Of a check of ours: the run is given `context` alone, and nothing of the events that fired it. */
+  isAll?: true;
   /** At most 64 KB. */
   state?: Json;
   /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */

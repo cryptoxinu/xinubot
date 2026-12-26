@@ -9274,10 +9274,11 @@ outside and counts as data.
    they are one. It notes when each proved person was in touch, by their address, and puts the items of investors down
    to be read. They wait in a table, so a run that fails loses none. One run is given twenty at most, the oldest first; an item
    that three runs have not read is given up.
-4. **The run hears no word of an item.** It gets numbers and calls `tracker.upsert` with `extractor` and `source`. Code reads the
-   item at its service, as it is then, and asks one question with no tool, no memory and a closed form. A second one follows
-   an answer that has not that form. After two, or when the limit on costs is reached, one card names the item for the owner,
-   and it is not tried again.
+4. **The run hears no word of an item.** It gets numbers and calls `tracker.upsert` with `extractor` and `source`. The events that
+   fired it name people and mails, so the check says that its list is all (`GateOutput.isAll`), and the scheduler hands none of
+   them over. Code reads the item at its service, as it is then, and asks one question with no tool, no memory and a closed
+   form. The client asks a model once more by itself when an answer has not that form. After two, or when the limit on costs is
+   reached, one card names the item for the owner, and it is not tried again.
 5. **Each value has to stand in the text,** word for word on one line; a firm as a word of its own; a day as a day that the text
    names, within two years; a stage as one of the tracker's, with the words that say so. Anything else stays empty. Of one
    investor alone code says who it is, whatever the model says; of several the model names one by number, or nothing is written.

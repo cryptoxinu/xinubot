@@ -9,8 +9,6 @@ import { folded } from './values.ts';
 
 const MOST_TOKENS = 1200;
 const MOST_MS = 60_000;
-/** The first answer and one more. */
-const TRIES = 2;
 
 /** Reads one kind of thing out of an item. */
 export interface Extractor<T, With = undefined> {
@@ -34,30 +32,28 @@ const objectIn = (said: string): JsonObject | null => {
   }
 };
 
-/** Null: no answer could be used, twice. A limit of the run that is reached is thrown. */
+/**
+ * Null: no answer could be used. The client asks a model once more by itself when its answer has not the form, so nobody
+ * does so here. A limit of the run that is reached is thrown.
+ */
 export async function extracted<T, With>(
   p: WriterParts,
   x: Extractor<T, With>,
   o: { of: OneCall; stepId: string; item: SourceItem; more: With },
   signal: AbortSignal,
 ): Promise<T | null> {
-  for (let n = 0; n < TRIES; n += 1) {
-    const said = await askOnce(
-      p,
-      o.of,
-      {
-        ...{ system: x.system, body: x.requestOf(o.item, o.more), output: x.output, labels: o.item.labels },
-        // The second one is a request of its own in what the run cost.
-        ...{ maxOutputTokens: MOST_TOKENS, ms: MOST_MS, stepId: n === 0 ? o.stepId : `${o.stepId}:again` },
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const raw = said === null ? null : objectIn(said);
-    const got = raw === null ? null : x.validate(raw, o.item, o.more);
-    if (got !== null) return got;
-  }
-  return null;
+  const said = await askOnce(
+    p,
+    o.of,
+    {
+      ...{ system: x.system, body: x.requestOf(o.item, o.more), output: x.output, labels: o.item.labels },
+      ...{ maxOutputTokens: MOST_TOKENS, ms: MOST_MS, stepId: o.stepId },
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  const raw = said === null ? null : objectIn(said);
+  return raw === null ? null : x.validate(raw, o.item, o.more);
 }
 
 /** The text between two lines that nothing in it can end. */

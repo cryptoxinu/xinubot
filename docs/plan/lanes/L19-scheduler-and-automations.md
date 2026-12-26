@@ -169,7 +169,8 @@ function fire(t: Tx, a: AutomationRef, f: Firing): 'created' | 'folded' | 'repea
 interface GateInput { v: 1; bot: string; automation: string; occurrenceId: string; dueAt: number; now: number;
   state: JsonValue | null; events: JsonObject[];
   recorded?: { url: string; blob: string }[] }                           // test only: blobs of this run's `web_fetch`
-interface GateOutput { wake: boolean; context?: string; state?: JsonValue }           // 8,000 characters; 64 KB
+interface GateOutput { wake: boolean; context?: string; state?: JsonValue             // 8,000 characters; 64 KB
+  isAll?: true }                         // of a check of ours: the run gets `context` and nothing of the events (R-635)
 function registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
 type JobOutput = { result: 'nothing' | 'report'; text?: string; card?: CardDraft; state?: JsonValue;
   wake?: { context: string } };          // a job with a judgement asks the scheduler for one model run, rule 16

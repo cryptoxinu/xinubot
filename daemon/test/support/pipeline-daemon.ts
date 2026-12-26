@@ -20,6 +20,8 @@ export const BOT = 'fundraising';
 const MINUTE = 60_000;
 /** So long after a meeting has ended the bot looks at it, and so often the calendars are read. */
 const AFTER_MEETING = 31 * MINUTE;
+/** After so long a jump the daemon takes the Mac to have slept, and makes up for what it missed two minutes later. */
+const CAUGHT_UP = 2 * MINUTE + 1000;
 
 /** What a model fills in about one mail or meeting. What a test leaves out is null. */
 export interface Form {
@@ -186,11 +188,14 @@ export async function pipelineDaemon(
   if (wanted.includes('investor-mail')) await until('it knows its place in the mail', () => mailAt() > 0);
   if (wanted.includes('after-the-meeting'))
     await until('it knows its place in the calendar', () => calendarAt() > 0);
+  const underWay = () =>
+    d.rows(
+      `SELECT o.automation, o.state, o.due_at, r.state AS run, r.state_reason FROM occurrences o
+       LEFT JOIN runs r ON r.id = o.run_id WHERE o.state IN ('due', 'running')`,
+    );
   const quiet = (): Promise<void> =>
-    until(
-      'nothing is under way',
-      () => d.rows("SELECT id FROM occurrences WHERE state IN ('due', 'running')").length === 0,
-      90_000,
+    until('nothing is under way', () => underWay().length === 0, 90_000).catch((e: unknown) =>
+      assert.fail(`${String(e)}: ${JSON.stringify(underWay())}\n${d.lines.slice(-8).join('')}`),
     );
   const box = m.mails.box(samAtWork);
   const book = calendars.book(samAtWork);
@@ -235,6 +240,7 @@ export async function pipelineDaemon(
       const before = calendarAt();
       await d.waited(AFTER_MEETING);
       await until('the calendar was looked at', () => calendarAt() > before, 60_000);
+      await d.waited(CAUGHT_UP);
       await quiet();
     },
     async row(contact) {

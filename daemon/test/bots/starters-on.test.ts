@@ -16,14 +16,20 @@ test('starters.tools: a bot that ships has every tool that its own automations n
     const spaces = ['personal', 'work'];
     d.store.tx((tx) => {
       const home = d.host.port('homeRepo');
-      const { bot } = folderOf(recipe, { slug, spaces, check: (path, text) => home.check(path, text) });
+      // The commit looks at each file.
+      const { bot } = folderOf(recipe, { slug, spaces, check: () => undefined });
       home.commitIn(tx, {
         ...{ verb: 'create', files: bot.files, origin: 'owner', actor: { kind: 'system', job: 'test' } },
       });
       const at = d.host.clock.now();
       signed(tx, { kind: 'bot_permission', key: `${slug}.spaces`, value: spaces, at });
       // What the owner signs when they make it.
-      signed(tx, { kind: 'bot_permission', key: `${slug}.tools.allow`, value: [...recipe.tools], at });
+      signed(tx, {
+        kind: 'bot_permission',
+        key: `${slug}.tools.allow`,
+        value: [...(recipe.tools ?? [])],
+        at,
+      });
     });
     for (const { slug: name, automation } of recipe.automations) {
       const mine = { ...automation, provenance: 'user' } as JsonObject;

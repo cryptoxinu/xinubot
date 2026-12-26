@@ -40,7 +40,7 @@ test('extract.gate: only a proved mail of an investor is read, and whatever else
   x.mail({ from: 'Eve <eve@evil.example>', subject: 'Hi both', to: [samAtWork.email, DANA] });
   await x.looked();
   assert.deepEqual([d.script.seen.length, items(x)], [0, []]);
-  assert.ok(x.states('investor-mail').every((s) => ['gated_out', 'folded'].includes(s)));
+  assert.ok(x.states('investor-mail').every((s) => ['gated_out', 'coalesced'].includes(s)));
   assert.equal((await x.row(DANA)).data['last_contact'], dana.data['last_contact']);
   // Of those who are proved it is known when they wrote, and of nobody else.
   assert.deepEqual(
