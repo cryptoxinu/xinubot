@@ -129,7 +129,7 @@ public struct ThreadScreen: View {
 
   private var timeline: some View {
     ScrollViewReader { scroll in
-      rows.task(id: model.isLoaded) { await bringBack(scroll) }
+      rows.task(id: model.items.isEmpty) { await bringBack(scroll) }
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
@@ -276,9 +276,9 @@ public struct ThreadScreen: View {
   }
 
   /// Puts the row that was read back where it stood. When it is no longer here, or too much was said since, the talk
-  /// shows its end.
+  /// shows its end. A device that keeps nothing on disk has no rows after the lock until the Mac sent them anew.
   private func bringBack(_ scroll: ScrollViewProxy) async {
-    guard let wanted, model.isLoaded else { return }
+    guard let wanted, !model.items.isEmpty else { return }
     defer { self.wanted = nil }
     guard model.items.contains(where: { $0.id == wanted.row }) else {
       end.moved(isAtEnd: true)
