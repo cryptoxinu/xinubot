@@ -96,7 +96,10 @@ export const mail: Part = {
       d.rows("SELECT id, change FROM proposals WHERE kind = 'audience' AND state = 'open'");
     await until('Dana is found', () => offers().some((p) => String(p['change']).includes(DANA)));
     const offer = String(offers()[0]?.['id']);
-    await phone.change('POST', `/proposals/${offer}/resolve`, { accept: true, editedText: 'friend' });
+    await phone.change('POST', `/proposals/${offer}/resolve`, {
+      decision: 'accept',
+      editedText: 'friend',
+    });
 
     await w.ask(await w.thread(), FIRST.asks);
     const made = newest(w);
