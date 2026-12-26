@@ -74,7 +74,8 @@ const OF_SWIFT = new Set(['Type', 'Protocol', 'Self']);
 const enumOfField = (json: string): string =>
   OF_SWIFT.has(pascal(json)) ? `${pascal(json)}Name` : pascal(json);
 const id = (name: string): string => (RESERVED.has(name) || QUOTED.has(name) ? `\`${name}\`` : name);
-const caseName = (value: string): string => id(camel(value));
+/** No name in Swift begins with a number: `1h` is `_1h`. */
+const caseName = (value: string): string => id(camel(value).replace(/^(?=\d)/, '_'));
 const quote = (s: string): string => JSON.stringify(s);
 const doc = (n: Node, indent = ''): string =>
   n.description === undefined ? '' : `${indent}/// ${n.description}\n`;

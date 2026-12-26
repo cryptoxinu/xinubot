@@ -53,7 +53,7 @@ extension Store {
         let kept = ClientEntry(
           kind: .init(rawValue: entry.kind.rawValue)!, id: entry.id, refs: entry.refs,
           proof: entry.proof)
-        try keep(kept, n: entry.n, db)
+        try keepEntry(kept, n: entry.n, db)
       }
       try dropMirror(db)
       if before.epoch == 0 {
@@ -192,7 +192,7 @@ extension Store {
       try remove(refs: purge.refs, seqs: purge.seqs, db)
       try drop(reworded: purge.reworded ?? [], db)
       if let proof = purge.proof {
-        try keep(
+        try keepEntry(
           ClientEntry(kind: .purge, id: purge.tombstoneId, refs: purge.refs, proof: proof),
           n: purge.n, db)
       }
@@ -200,7 +200,7 @@ extension Store {
         sql: "UPDATE link SET ledger_n = max(ledger_n, ?)", arguments: [purge.n])
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
-      if let entry = change.entry { try keep(entry, n: 0, db) }
+      if let entry = change.entry { try keepEntry(entry, n: 0, db) }
     case .viewChanged(let change): try heard(of: change.viewId, rev: change.rev, db)
     default: break
     }

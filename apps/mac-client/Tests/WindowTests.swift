@@ -238,6 +238,52 @@ final class TestWindow {
     }
   }
 
+  /// A card that was opened whole lies beside the talk and not over it, and is there again after the lock.
+  @Test func aCardOpensBesideTheTalk() async throws {
+    let app = try await TestWindow("mac.draft")
+    app.desk.open("post")
+    try await app.settle()
+    app.desk.openCard()
+    try await app.wait("the card is beside the talk") { app.element("panel.close") != nil }
+    #expect(app.window.attachedSheet == nil && app.element("composer.text") != nil)
+    app.session.send(.locked)
+    try await app.wait("it is gone behind the lock") { app.element("panel.close") == nil }
+    app.session.send(.active)
+    try await app.wait("it is there again") { app.element("panel.close") != nil }
+    app.press(TestWindow.escape.0, code: TestWindow.escape.1)
+    try await app.wait("Escape puts it away") { app.desk.isPlain }
+  }
+
+  /// Whoever read further up finds the same words there after another bot, and after the lock.
+  @Test func aTalkIsFoundWhereItWasRead() async throws {
+    let app = try await TestWindow { demo in await Self.fill(demo, 200) }
+    try await app.settle()
+    let talk = try #require(app.talk)
+    for _ in 0..<40 {
+      let top = talk.contentView.bounds.minY
+      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - 60)))
+      talk.reflectScrolledClipView(talk.contentView)
+      try await app.settle(.milliseconds(16))
+    }
+    try await app.settle()
+    let read = app.words()
+    #expect(read.count > 2)
+    func isThere(_ when: Comment) async throws {
+      try await app.settle(.milliseconds(900))
+      let moves = app.words().compactMap { text, y in read[text].map { abs($0 - y) } }
+      #expect(moves.count > 2 && moves.allSatisfy { $0 < 4 }, when)
+    }
+    app.desk.open("mara")
+    try await app.settle()
+    app.desk.open("poppy")
+    try await isThere("after another bot")
+    app.session.send(.locked)
+    try await app.wait("locked") { !app.desk.isReady }
+    app.session.send(.active)
+    try await app.wait("open again") { app.desk.isReady }
+    try await isThere("after the lock")
+  }
+
   /// The letters pick only when the card has the keyboard; in the composer they are text.
   @Test func aLetterPicksOnceTheCardHasTheKeyboard() async throws {
     let app = try await TestWindow("mac.choice")
