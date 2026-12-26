@@ -215,6 +215,8 @@ export async function judge(
   p: { clock: Clock; redactor: () => Redactor; client: () => ModelClient },
   q: {
     runId: string;
+    /** The conversation that the order is of, for what must not go out in it. */
+    threadId: string;
     budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
     signal: AbortSignal;
     stepId: string;
@@ -232,12 +234,15 @@ export async function judge(
   const stop = new AbortController();
   const timer = p.clock.setTimer(MOST_MS, () => stop.abort());
   const signal = AbortSignal.any([q.signal, stop.signal]);
-  const { text } = p.redactor().redact(QUESTION.words(q.wanted, q.answer), 'provider');
+  const { text } = p.redactor().redact(QUESTION.words(q.wanted, q.answer), 'provider', {
+    thread: q.threadId,
+  });
   let said = '';
   try {
     const answer = p.client().stream(
       {
-        ...{ chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT, cacheTtl: 'short', attempts: gate },
+        ...{ threadId: q.threadId, chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT },
+        ...{ cacheTtl: 'short', attempts: gate },
         system: [{ text: QUESTION.system }],
         messages: [{ role: 'user', content: [{ type: 'text', text }] }],
         output: QUESTION.output,

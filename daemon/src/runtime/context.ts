@@ -1,7 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
-import type { Clock } from '../ports.ts';
+import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
 import {
@@ -150,18 +150,24 @@ export class Contexts {
   readonly #clock: Clock;
   readonly #store: () => Store;
   readonly #blobs: () => BlobStore;
+  readonly #redactor: (() => Redactor) | undefined;
 
-  constructor(clock: Clock, store: () => Store, blobs: () => BlobStore) {
+  constructor(clock: Clock, store: () => Store, blobs: () => BlobStore, redactor?: () => Redactor) {
     this.#clock = clock;
     this.#store = store;
     this.#blobs = blobs;
+    this.#redactor = redactor;
   }
 
-  blob(step: StoredStep, labels: Labels): JsonBlob {
-    return jsonBlob(this.#blobs(), step, { origin: 'agent', labels });
+  /** A run may have in its memory what went into the vault since, and that is not written down again. */
+  blob(step: StoredStep, labels: Labels, thread: string): JsonBlob {
+    const kept = this.#redactor?.().withoutWithheld(step, { thread, inMemory: true }) ?? step;
+    return jsonBlob(this.#blobs(), kept, { origin: 'agent', labels });
   }
-  /** Puts another blob in the place of the one that a step holds. */
-  swap(t: Tx, stepId: string, from: string | null, to: JsonBlob): void {
+  /** Puts another blob in the place of the one that a step holds now. */
+  swap(t: Tx, stepId: string, to: JsonBlob): void {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    const from = typeof now === 'string' ? now : null;
     if (from === to.sha256) return;
     to.put(t);
     if (from !== null) this.#blobs().dropRef(t, from);
@@ -250,11 +256,11 @@ export class Contexts {
   /**
    * Takes back the words of a step that was kept already, so that it reads as unanswered. The calls that a plan's program
    * made in it stay with what they brought, as that work is done. False: the step is not as it was, as a purge can have
-   * been there.
+   * been there, or the vault: what `step` still holds is then not written down again.
    */
   takeBack(
     t: Tx,
-    { stepId, blob, step }: { stepId: string; blob: string; step: StoredStep },
+    { stepId, blob, step, thread }: { stepId: string; blob: string; step: StoredStep; thread: string },
     declined: NonNullable<StoredStep['declined']>,
     labels: Labels,
   ): boolean {
@@ -263,7 +269,7 @@ export class Contexts {
     const unanswered: StoredStep = { ...step, ref: null, output: workIn(step.output), declined };
     delete unanswered.reason;
     delete unanswered.size;
-    this.swap(t, stepId, blob, this.blob(unanswered, labels));
+    this.swap(t, stepId, this.blob(unanswered, labels, thread));
     return true;
   }
 

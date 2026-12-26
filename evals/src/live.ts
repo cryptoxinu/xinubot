@@ -13,6 +13,7 @@ import { type Routed, ownSentences } from '../live/tasks/route.ts';
 import { jobs, plain } from '../live/told/play.ts';
 import { LABELLED } from '../told/form.ts';
 import { DUE } from '../told/score.ts';
+import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
 
@@ -117,6 +118,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
   told: toldLoad,
+  vault: () => loadOf(),
   models: () => null,
   memory: () => null,
 };

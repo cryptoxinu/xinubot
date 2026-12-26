@@ -187,7 +187,7 @@ export class Screen {
   #settle(text: string): Settled[] {
     if (text.trim() === '') return [];
     const cited = this.#p.citations?.()?.render(this.#ctx.run.id, text) ?? text;
-    const clean = this.#p.redactor().redact(cited, 'store').text;
+    const clean = this.#p.redactor().redact(cited, 'store', { thread: this.#ctx.run.threadId }).text;
     return pieces(clean, BLOCK).map((piece) => {
       const block: MessageBlock = { type: 'text', text: piece };
       const bytes = sizeOf(block);

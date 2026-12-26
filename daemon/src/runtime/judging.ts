@@ -125,7 +125,7 @@ export class Judging {
         if (this.#p.store().readTx((r) => isExcused(r, run.id, calls))) return 'missing';
       }
       return await judge(this.#p, {
-        ...{ runId: run.id, stepId: held.stepId, wanted, answer, signal },
+        ...{ runId: run.id, threadId: run.threadId, stepId: held.stepId, wanted, answer, signal },
         ...(await judgesOf(this.#p, run)),
         budget: {
           reserve: (q) => budget.reserve(q),

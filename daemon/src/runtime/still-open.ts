@@ -47,10 +47,15 @@ async function lateOf(
     held: {
       ...{ by, stepId },
       takeBack: (t, verdict) =>
-        p.contexts.takeBack(t, { stepId, ...kept }, { by, verdict }, p.labels.read(run.threadId).labels),
+        p.contexts.takeBack(
+          t,
+          { stepId, ...kept, thread: run.threadId },
+          { by, verdict },
+          p.labels.read(run.threadId).labels,
+        ),
     },
     verdict: judge(p, {
-      ...{ runId, stepId, wanted, answer, signal: stop.signal },
+      ...{ runId, threadId: run.threadId, stepId, wanted, answer, signal: stop.signal },
       ...judges,
       budget: p.budget().quiet(),
     }),

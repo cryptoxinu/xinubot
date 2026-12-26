@@ -55,11 +55,11 @@ export interface Held {
 
 /** The slice of `Contexts` that writes a step. */
 export interface HeldSteps {
-  blob(step: StoredStep, labels: Labels): JsonBlob;
-  swap(t: Tx, stepId: string, from: string | null, to: JsonBlob): void;
+  blob(step: StoredStep, labels: Labels, thread: string): JsonBlob;
+  swap(t: Tx, stepId: string, to: JsonBlob): void;
   takeBack(
     t: Tx,
-    at: { stepId: string; blob: string; step: StoredStep },
+    at: { stepId: string; blob: string; step: StoredStep; thread: string },
     declined: NonNullable<StoredStep['declined']>,
     labels: Labels,
   ): boolean;
@@ -73,11 +73,12 @@ export function heldStep(
 ): Held {
   const { by, stepId, shows, step, whole } = o;
   let { blob } = o;
-  const labels = (): Labels => p.labels.read(ctx.run.threadId).labels;
+  const thread = ctx.run.threadId;
+  const labels = (): Labels => p.labels.read(thread).labels;
   const swap = (more: Partial<StoredStep>, also?: (t: Tx) => void): void => {
-    const next = p.contexts.blob({ ...step, ...more }, labels());
+    const next = p.contexts.blob({ ...step, ...more }, labels(), thread);
     ctx.commit((t) => {
-      p.contexts.swap(t, stepId, blob, next);
+      p.contexts.swap(t, stepId, next);
       also?.(t);
     });
     blob = next.sha256;
@@ -86,6 +87,7 @@ export function heldStep(
     ...{ by, stepId, shows },
     keep: (also) => swap(whole, also),
     drop: (verdict, also) => swap({ declined: { by, verdict } }, also),
-    takeBack: (t, verdict) => p.contexts.takeBack(t, { stepId, blob, step }, { by, verdict }, labels()),
+    takeBack: (t, verdict) =>
+      p.contexts.takeBack(t, { stepId, blob, step, thread }, { by, verdict }, labels()),
   };
 }

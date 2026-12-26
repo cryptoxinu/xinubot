@@ -131,7 +131,6 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const { run } = ctx;
   const { id: stepId } = ctx.beginStep({ kind: 'model' });
   let kept: { step: StoredStep; entries: Entry[] } | null = null;
-  let blob = '';
   FAULT: fault('before_ask_commit');
   ctx.commit((t) => {
     const { step, entries } = q.keep(t, stepId);
@@ -139,23 +138,22 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     p.labels.add(t, run.threadId, labelsOf(entries), stepId);
     const { labels } = p.labels.read(run.threadId);
     kept = { step: { ...step, input: step.input.map(bare) }, entries };
-    const first = p.contexts.blob(kept.step, labels);
-    p.contexts.swap(t, stepId, null, first);
+    const first = p.contexts.blob(kept.step, labels, run.threadId);
+    p.contexts.swap(t, stepId, first);
     t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
       ...[JSON.stringify(labels), step.aside === undefined ? step.sessionId : null, stepId],
     ]);
-    blob = first.sha256;
   });
   if (kept === null) throw new LeaseLost();
   FAULT: fault('after_ask_commit');
   const { step, entries } = kept as { step: StoredStep; entries: Entry[] };
   const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + tokensOf(entries);
 
-  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
-    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
-    const before = blob;
-    ctx.endStep(stepId, { status, resultBlob: before }, (t) => p.contexts.swap(t, stepId, before, next));
-    blob = next.sha256;
+  /** Answers with the blob that the step holds now. */
+  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): string => {
+    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels, run.threadId);
+    ctx.endStep(stepId, { status }, (t) => p.contexts.swap(t, stepId, next));
+    return next.sha256;
   };
   const failed = (
     error: ErrorBody,
@@ -184,6 +182,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     const left = q.left ?? [];
     const request = {
       ...q.request,
+      threadId: run.threadId,
       chain,
       left,
       policy,
@@ -224,7 +223,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const said = (kinds: readonly ContentBlock['type'][]): Entry | null => {
     const content = pieces.content(kinds);
     if (content === null) return null;
-    const { value, hits } = p.redactor().redactJson(content, 'store');
+    const { value, hits } = p.redactor().redactJson(content, 'store', { thread: run.threadId });
     const clean =
       hits.length === 0
         ? content
@@ -267,7 +266,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const by = q.holds?.(output, end.reason) ?? null;
   const shows = curtain?.lift() ?? [];
   if (by === null) yield* shows;
-  close('done', by === null ? whole : {});
+  const blob = close('done', by === null ? whole : {});
   FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
   p.log().info('runtime.answer', {

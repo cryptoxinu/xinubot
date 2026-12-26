@@ -142,7 +142,12 @@ const done = (reason: 'end' | 'interrupted'): Done => ({ type: 'done', reason })
 const failed = (error: ErrorBody): Done => ({ type: 'done', reason: 'error', error });
 const errorBody = (e: unknown): ErrorBody =>
   e instanceof XinuError
-    ? { code: e.code, message: e.message, retryable: e.retryable }
+    ? {
+        ...{ code: e.code, message: e.message, retryable: e.retryable },
+        // Keep the error's details (e.g. the limit an out_of_budget refusal names), as the plan lane does: the worker
+        // needs them to tell a budget wait from a terminal failure (BR8-4).
+        ...(e.details !== undefined ? { details: e.details } : {}),
+      }
     : { code: 'provider_error', message: `the turn failed: ${errorFields(e).error}`, retryable: false };
 
 /** What the turn waits for, when one of these calls waits. */

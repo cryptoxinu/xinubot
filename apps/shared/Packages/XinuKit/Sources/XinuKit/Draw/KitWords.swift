@@ -63,6 +63,17 @@ enum KitWords {
       ? String(localized: "1 \(thing) not counted")
       : String(localized: "\(thing) not counted for \(count)")
   }
+  /// "1 not shown: total not known": a filter leaves a row out, and nobody can tell whether it fits.
+  static func notShown(_ count: Int, _ thing: String?, isWord: Bool) -> String {
+    guard let thing else {
+      return count == 1
+        ? String(localized: "1 not shown: not known whether it fits")
+        : String(localized: "\(count) not shown: not known whether they fit")
+    }
+    return isWord
+      ? String(localized: "\(count) not shown: \(thing) not counted")
+      : String(localized: "\(count) not shown: \(thing) not known")
+  }
   static var notRanked: String { String(localized: "not ranked") }
   static var noCurrency: String { String(localized: "currency not known") }
   static var next: String { String(localized: "Next") }
