@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
@@ -77,7 +76,7 @@ function bench(t: TestContext) {
   const typed: Record<string, string>[] = [];
   const bytes: Uint8Array[] = [];
   const x = {
-    ...{ clock, dir: s.dir, store, stage, tab, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
+    ...{ clock, store, stage, tab, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
     lock: () => (isLocked = true),
     /** What the page makes of the login. */
@@ -831,11 +830,18 @@ function withCard(t: TestContext) {
           .run([ACCOUNT, binding]).changes,
       ) > 0,
   });
-  cards.onEnd((r, e) => x.signIns.cardEnded(r, e));
+  let isFull = false;
+  cards.onEnd((r, e) => {
+    const decided = x.signIns.cardEnded(r, e);
+    if (isFull) throw new XinuError('disk_low', 'the disk is full');
+    return decided;
+  });
   x.cards = cards;
   x.cardId = cards.signIn(x.tab, ACCOUNT).cardId;
   return {
     ...{ x, cards, sees: (fn: typeof looks) => void (looks = fn) },
+    /** From here on nothing that is decided with a card can be written. */
+    fills: () => void (isFull = true),
     done: () => cards.look(x.tab.id, { asked: 'owner' }),
     /** As the route of the card does it. */
     giveUp() {
@@ -887,14 +893,7 @@ void test('end.one_place: account, attempt, link and card say the same, whoever 
   const d = withCard(t);
   d.x.page = () => toConfirm;
   await d.x.whole();
-  const db = new DatabaseSync(d.x.dir.database);
-  try {
-    db.exec(
-      "CREATE TRIGGER no_card BEFORE UPDATE ON cards WHEN NEW.state = 'resolved' BEGIN SELECT RAISE (ABORT, 'no'); END",
-    );
-  } finally {
-    db.close();
-  }
+  d.fills();
   assert.equal(await d.done(), false);
   assert.deepEqual([d.x.rows(), d.x.stands(), d.state()], [['confirm null'], 'needs_sign_in 3', 'open']);
 });
