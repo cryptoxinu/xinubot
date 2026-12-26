@@ -471,7 +471,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       const said = 'the check still waits for the owner; `snapshot` of this tab waits for it again.';
       if (end.by === 'owner_message')
         return result(browser.labelsOf(tab), { tab: tab.id, note: `${said}${BEFORE[pressed]}` });
-      await browser.challenges.look(tab.id, { asked: true });
+      await browser.challenges.look(tab.id, { asked: 'run' });
     }
     const how = browser.challenges.endOf(cardId);
     if (how === 'lost') return lost(pressed);

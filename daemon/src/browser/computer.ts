@@ -3,7 +3,7 @@ import type { ComputerId, ComputerInfo, LookCheck } from '../computers/types.ts'
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Browser } from './service.ts';
-import { IDLE_MS, type OpenTab } from './tabs.ts';
+import { IDLE_MS, type OpenTab, frontOf } from './tabs.ts';
 
 /** The picture of one tab for the view: L54 takes its frames and gives its input through this session (rule 44). */
 export interface ComputerPage {
@@ -180,9 +180,10 @@ export function browserComputers(p: {
     },
     shown(id, at) {
       const o = pageOf(id, at);
-      const session = o?.page?.guard.session ?? null;
-      if (o?.page == null || session === null) return null;
-      return { tab: o.id, page: o.page.page, session, origin: o.page.origin };
+      const page = o === null ? null : frontOf(o);
+      const session = page?.guard.session ?? null;
+      if (o === null || page === null || session === null) return null;
+      return { tab: o.id, page: page.page, session, origin: page.origin };
     },
     watch(id) {
       spaceOf(id);
@@ -211,8 +212,9 @@ export function browserComputers(p: {
     },
     async target(id, at, point) {
       const o = pageOf(id);
-      const seen = (await o?.page?.targetAt(point ?? null)) ?? null;
-      if (seen === null || o === null) return null;
+      if (o === null) return null;
+      const seen = (await frontOf(o)?.targetAt(point ?? null)) ?? null;
+      if (seen === null) return null;
       return { ...seen, secret: seen.secret || o.hold !== null, otherTab: o.id !== at };
     },
     async sensitive(id) {
@@ -222,8 +224,9 @@ export function browserComputers(p: {
     },
     async lookCheck(id) {
       const o = pageOf(id);
-      const hasPassword = o?.page != null && (await o.page.holdsPassword());
-      const filled = o?.page != null && (await o.page.hasTyped());
+      const page = o === null ? null : frontOf(o);
+      const hasPassword = page !== null && (await page.holdsPassword());
+      const filled = page !== null && (await page.hasTyped());
       const why: LookCheck['why'] = [
         ...(filled ? (['filled_field'] as const) : []),
         ...(hasPassword ? (['password_field'] as const) : []),

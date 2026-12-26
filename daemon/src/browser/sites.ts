@@ -305,9 +305,12 @@ const WHY_NOT = {
   no: 'this bot may not use the login there yet: the owner puts it on the list of the site in Settings. What is public there opens without `account`',
 } as const;
 
-/** The page that the owner left still wants somebody to sign in, and so does the site when it is opened anew. */
+/**
+ * The page that the owner left still wants somebody to sign in, and so does the site when it is opened anew. A page of
+ * another site, where they may have signed in for this one, says nothing about it.
+ */
 async function isAsking(site: Site, page: PageView): Promise<boolean> {
-  if ((await page.asksToSignIn()) === null) return false;
+  if (site.origins.has(page.origin) && (await page.asksToSignIn()) === null) return false;
   await page.open(site.signInUrl);
   return (await page.asksToSignIn()) !== null;
 }

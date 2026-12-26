@@ -13,6 +13,8 @@ const MOST_OF_A_SITE = 3;
 const LOOK_MS = 4000;
 
 type Kind = 'challenge' | 'sign_in';
+/** Who wants to know whether it is over: the owner, who says that it is done, a run that asks once more, or the clock. */
+export type Asker = 'owner' | 'run' | null;
 interface Waiting {
   kind: Kind;
   tab: OpenTab;
@@ -29,7 +31,7 @@ export interface ChallengesParts {
   pin(id: string, until: number, why: Kind): void;
   unpin(id: string): void;
   /** Whether it is over: the check is gone, or the right person is signed in. */
-  isOver(tab: OpenTab, kind: Kind, asked: boolean): Promise<boolean>;
+  isOver(tab: OpenTab, kind: Kind, asked: Asker): Promise<boolean>;
 }
 
 /** Shown to the owner. */
@@ -140,8 +142,8 @@ export class Challenges {
     w.timer = this.#p.clock.setTimer(Math.max(0, next), () => void this.look(w.tab.id));
   }
 
-  /** Looks once. `asked`: the owner says that it is done. */
-  async look(tab: string, { asked = false } = {}): Promise<boolean> {
+  /** Looks once. */
+  async look(tab: string, { asked = null }: { asked?: Asker } = {}): Promise<boolean> {
     const w = this.#open.get(tab);
     if (w === undefined) return true;
     if (this.#p.clock.now() >= w.until) {

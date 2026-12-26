@@ -8372,3 +8372,27 @@ something up on a site goes without a card when the owner's yes for the task is 
 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
+
+## 36. Signing in without the bot seeing it
+
+**R-618. While the owner signs in by hand, the page is theirs alone, wherever the site leads them.** L17 kept a tab with
+a login at the addresses of its site, also under the hold of a sign-in by hand. Many sites sign in at another address or
+in a window of their own, and there the owner could not go on. Settled:
+
+1. **Where they may go.** Under the hold `owner_sign_in` the tab may go to any encrypted address of the open internet.
+   What controls Xinu Bot or this Mac, and what lies in a private network, stays shut as in every tab. Without that hold
+   the tab stays at its site, as before.
+2. **A window that the page opens** is a part of that tab: it has no lease and no name, so no tool can name it and no
+   answer mentions it. The view shows the one that came last. At most three stand at once, and they end with the hold. A
+   window that names no opener counts to the tab where the owner signs in.
+3. **Where they are is told to nobody.** While the hold lasts, neither the row of the lease nor an answer has the address
+   or the title of the page: such an address can hold a code. Both say the site's own page to sign in at.
+4. **It stands still under their hands.** A run that asks whether they are done looks at the page as it is. While that
+   page asks for a password or a code, while a window stands above it and while the owner has the browser, nothing is
+   opened or loaded anew. Only the owner's own "Done" has the site opened for a look.
+5. **What the bot gets** is a page of the site that was loaded after the sign-in: the page that shows the name, or else
+   its start. If that does not open, or leads to another site, the tab is empty. What the last page of the sign-in
+   showed, its address too, is gone before the hold ends.
+6. A hold begins only when nothing that was under way in the tab goes on.
+
+Tests: `byhand.elsewhere`, `byhand.window`, `byhand.still`, `byhand.fresh`, `byhand.view`.

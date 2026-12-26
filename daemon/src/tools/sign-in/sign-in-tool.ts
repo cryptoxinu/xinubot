@@ -60,7 +60,7 @@ export function signInTool(p: SignInParts): Tool {
       .ofRun(runId)
       .filter((o) => o.hold === 'owner_sign_in' && o.as !== 'public' && o.as.account === account);
     if (open !== undefined && browser.challenges.isWaiting(open.id)) {
-      if (!(await browser.challenges.look(open.id, { asked: true })))
+      if (!(await browser.challenges.look(open.id, { asked: 'run' })))
         return waits(open, site, browser.challenges.signIn(open, account), ctx);
       await browser.signedIn(open);
       return answer({ ok: true, how: 'owner' }, open);
@@ -137,7 +137,7 @@ export function signInTool(p: SignInParts): Tool {
       const { tab, cardId, site } = h;
       const { challenges } = browser;
       if (challenges.isWaiting(tab.id) && end.by !== 'expired') {
-        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: true });
+        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: 'owner' });
         if (challenges.isWaiting(tab.id)) {
           const note = `the owner has not signed in to ${site.label} yet; ask again with sign_in when they say so`;
           return answer({ ok: false, reason: 'needs_owner' }, null, note);

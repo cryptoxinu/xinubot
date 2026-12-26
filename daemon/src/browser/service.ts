@@ -12,7 +12,7 @@ import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
 import { AdList } from './ad-list.ts';
-import { Challenges } from './challenges.ts';
+import { type Asker, Challenges } from './challenges.ts';
 import type { ChromeStart, Chrome } from './chrome/chrome.ts';
 import type { BrowserSystem } from './chrome/system.ts';
 import { ChromePages } from './chrome-pages.ts';
@@ -23,7 +23,7 @@ import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
-import { type OpenTab, type PageView, Tabs } from './tabs.ts';
+import { type OpenTab, type PageView, Tabs, isByHand } from './tabs.ts';
 import type {
   ActResult,
   BlobRef,
@@ -153,6 +153,12 @@ export class Browser implements BrowserService {
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       isOfAds: (host) => this.ads.has(host),
       adopt: (from, make) => this.tabs.adopt(from, make),
+      putAbove: (from, view) => {
+        const stays = this.tabs.putAbove(from, view);
+        if (stays) view.page.once('close', () => this.#changed());
+        this.#changed();
+        return stays;
+      },
       lost: (o) => this.#lost(o),
       born: (page, opener) => this.files.watch(page, opener),
     });
@@ -273,7 +279,8 @@ export class Browser implements BrowserService {
     } catch (e) {
       return e instanceof XinuError ? e.message : 'this site may not be used now';
     }
-    const why = this.sites.why(url, site);
+    // The owner signs in where the site leads them, which is often another address. No bot is there with them.
+    const why = this.sites.why(url, isByHand(o) ? null : site);
     if (why !== null || url.protocol !== 'http:') return why;
     return this.#plain.get(o.id)?.has(url.origin) === true
       ? null
@@ -531,14 +538,18 @@ export class Browser implements BrowserService {
       { holder: true, asOwner: true },
     );
   }
-  async #isSignedIn(o: OpenTab, asked: boolean): Promise<boolean> {
-    if (!asked) return false;
+  async #isSignedIn(o: OpenTab, asked: Asker): Promise<boolean> {
+    if (asked === null) return false;
+    const isAtWork = (): boolean => this.#frozen.has(o.space) || o.above.length > 0;
     return this.#in(
       o,
       async (page) => {
+        // The page stands still under the hands of the owner: a run that asks moves nothing that they could be typing in.
+        if (asked === 'run' && (isAtWork() || (await page.asksToSignIn()) === 'form')) return false;
         const site = this.siteOf(o);
         if (site === null || (await this.sites.claim(site, page))) return true;
-        await page.open(site.signInUrl);
+        // Back from where the site shows who somebody is.
+        if (site.identity !== null) await page.open(site.signInUrl);
         return false;
       },
       { holder: true, asOwner: true },
@@ -546,7 +557,7 @@ export class Browser implements BrowserService {
   }
   /** Opens the page to sign in at, for the owner alone: nobody reads it (rules 32 and 33). */
   async bySignIn(o: OpenTab, site: Site, signal: AbortSignal): Promise<{ cardId: string; until: number }> {
-    o.hold = 'owner_sign_in';
+    [o.hold, o.address, o.title] = ['owner_sign_in', site.signInUrl, ''];
     await this.#in(o, (page) => page.open(site.signInUrl), {
       opens: true,
       holder: true,
@@ -557,7 +568,23 @@ export class Browser implements BrowserService {
     const { cardId, until } = this.challenges.signIn(o, site.account);
     return { cardId, until };
   }
+  /** The bot gets the tab with a page of the site that was loaded after the sign-in, and with nothing of before. */
   async signedIn(o: OpenTab): Promise<void> {
+    await this.tabs.clearAbove(o);
+    await this.#in(
+      o,
+      async (page) => {
+        const site = this.siteOf(o);
+        // The page that shows the name was opened for that a moment ago.
+        if (site === null || (site.identity !== null && this.sites.isKnown(site))) return;
+        const isThere = await page.open(`${site.origin}/`).then(
+          () => site.origins.has(page.origin),
+          () => false,
+        );
+        if (!isThere) await page.page.goto('about:blank');
+      },
+      { opens: true, holder: true, asOwner: true },
+    );
     o.hold = null;
     await this.#in(o, () => Promise.resolve());
   }
@@ -806,16 +833,18 @@ export class Browser implements BrowserService {
     await this.#toFront(tab);
     return end.promise;
   }
-  hold(id: string, why: HoldReason): Promise<{ release(): Promise<void> }> {
+  /** Resolves when nothing that began before is under way in the tab. */
+  async hold(id: string, why: HoldReason): Promise<{ release(): Promise<void> }> {
     const o = this.tabs.get(id);
     if (o.hold !== null) throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
     o.hold = why;
-    return Promise.resolve({
-      release: () => {
+    await o.queue;
+    return {
+      release: async () => {
+        await this.tabs.clearAbove(o);
         o.hold = null;
-        return Promise.resolve();
       },
-    });
+    };
   }
   async clearProfile(space: string): Promise<void> {
     await Promise.all(this.tabs.all.filter((o) => o.space === space).map((o) => this.drop(o)));

@@ -7,7 +7,7 @@ import type { SiteRule } from './classify.ts';
 import type { Guard } from './page/guard.ts';
 import { Tab } from './page/tab.ts';
 import type { Running } from './running.ts';
-import type { OpenTab, PageView, Pages } from './tabs.ts';
+import { type OpenTab, type PageView, type Pages, isByHand } from './tabs.ts';
 
 export interface PageRules {
   /** Why this tab may not go to this address; null when it may. */
@@ -21,6 +21,8 @@ export interface ChromePagesParts extends PageRules {
   running: Running;
   /** Something that a page opened by itself. */
   adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean>;
+  /** The same for a window of a tab that is held: it belongs to that tab. False: it may not stay. */
+  putAbove(from: OpenTab, view: PageView): boolean;
   /** Every page is gone with the Chrome that was replaced on the disk while it ran. `o` gets the first of the new one. */
   lost(o: OpenTab): void;
   /** Every page there is, before anything is loaded in it. `opener`: the page of ours that it belongs to, if it is a window. */
@@ -154,7 +156,10 @@ export class ChromePages implements Pages {
       void this.#met(page, opener).catch(() => undefined);
     });
   }
-  /** Null for one that we opened. A window that names no opener belongs to the tab that was used last. */
+  /**
+   * Null for one that we opened. A window that names no opener belongs to the tab where the owner signs in, so that
+   * what opens there is seen by nobody else, or else to the one that was used last.
+   */
   async #openerOf(context: BrowserContext, page: Page): Promise<Page | null> {
     await this.#making.get(context);
     if (this.#tabs.has(page)) return null;
@@ -166,6 +171,7 @@ export class ChromePages implements Pages {
     if (page.isClosed() || this.#tabs.has(page)) return;
     const from = opener === null ? undefined : this.#tabs.get(opener);
     const { chrome } = this.#p.running;
+    if (from !== undefined && from.hold !== null) return this.#metAbove(page, from, chrome);
     const stays =
       from !== undefined &&
       chrome !== null &&
@@ -181,10 +187,17 @@ export class ChromePages implements Pages {
       }));
     if (!stays) await page.close().catch(() => undefined);
   }
+  /** A site that signs in somewhere else often does it in a window. The bot never hears of it. */
+  async #metAbove(page: Page, from: OpenTab, chrome: Chrome | null): Promise<void> {
+    this.#tabs.set(page, from);
+    const view = chrome === null ? null : await this.#dress(from, page, chrome).catch(() => null);
+    // Its first document was judged by the same rules before it was loaded.
+    if (view === null || !this.#p.putAbove(from, view)) await page.close().catch(() => undefined);
+  }
   #lastIn(context: BrowserContext): Page | null {
     const [last] = [...this.#tabs]
       .filter(([page]) => page.context() === context)
-      .toSorted(([, a], [, b]) => b.usedAt - a.usedAt);
+      .toSorted(([, a], [, b]) => Number(isByHand(b)) - Number(isByHand(a)) || b.usedAt - a.usedAt);
     return last?.[0] ?? null;
   }
 

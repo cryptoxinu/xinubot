@@ -180,7 +180,7 @@ function answered(browser: Browser, card: CardRecord, answer: Json): 'final' | '
     throw new XinuError('invalid_argument', 'this card takes "done_at_mac" and "give_up"');
   const tab = browser.challenges.ofCard(card.id);
   if (tab === null) throw new XinuError('conflict', 'the page of this card is gone');
-  queueMicrotask(() => void browser.challenges.look(tab, { asked: true }));
+  queueMicrotask(() => void browser.challenges.look(tab, { asked: 'owner' }));
   return 'stays';
 }
 
