@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { MOST_BACK_MS } from '../../src/connectors/mail/source.ts';
+import { isOn } from '../../src/connectors/mail/switches.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { type MailTest, mailStart } from '../support/mail-start.ts';
@@ -211,6 +212,39 @@ both(
     const next = box.put({ at: x.clock.now() });
     await w.look();
     assert.deepEqual(w.ids(), [next.id]);
+  },
+);
+
+both(
+  'source.switched: after a sign-in it is asked first whose mailbox it is, and another address starts nothing',
+  async (o, p) => {
+    const { x, id, w } = o;
+    const address = (): unknown => x.account(id).config['address'];
+    const again = async (): Promise<void> => {
+      // The question that follows a sign-in gets no answer.
+      x.mails.refuse(
+        { status: 503, body: 'later' },
+        { times: 50, when: p === 'google' ? /^\/profile$/ : /^$/ },
+      );
+      await inTime(x, x.signIn(x.account(id).connection?.suite ?? '', x.auth[p], sam));
+      await x.clock.advance(MINUTE);
+      x.box(sam).put({ at: x.clock.now() });
+      await assert.rejects(w.ask(), 'nobody knows whose it is');
+      x.mails.refusals.length = 0;
+    };
+    // It is still the same one: the place has stayed, and nothing is missed.
+    await again();
+    await w.look();
+    assert.equal(w.got.length, 1);
+    x.box(sam).address = 'office@firm.example';
+    await again();
+    assert.equal(address(), sam.email);
+    w.keep(await w.ask());
+    assert.deepEqual([w.got.length, w.state, address()], [1, null, 'office@firm.example']);
+    assert.equal(
+      x.read((r) => isOn(r, id, 'starts_work')),
+      false,
+    );
   },
 );
 
