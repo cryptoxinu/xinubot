@@ -25,6 +25,9 @@ public protocol StageHost: AnyObject {
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
+  /// What the owner has begun to write on a card, as this device kept it. Nil: nothing.
+  func halfWritten(on card: CardId) async -> JSONObject?
+  func keep(halfWritten words: JSONObject?, on card: CardId) async
   /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
@@ -53,6 +56,12 @@ extension Workspace: StageHost {
   public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)
+  }
+  public func halfWritten(on card: CardId) async -> JSONObject? {
+    try? await store.halfWritten(on: card)
+  }
+  public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+    try? await store.keep(halfWritten: words, on: card)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }

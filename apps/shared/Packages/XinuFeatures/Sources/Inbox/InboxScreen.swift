@@ -140,7 +140,7 @@ struct InboxScreen: View {
       state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
-      now: model.workspace.now())
+      noOK: model.workspace.whyNoOK(card), now: model.workspace.now())
   }
 
   // MARK: One thing

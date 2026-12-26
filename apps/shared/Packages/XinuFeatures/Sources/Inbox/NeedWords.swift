@@ -79,7 +79,7 @@ enum NeedWords {
         "\(GrantWords.what($0.body)) \(GrantWords.subject($0.body.subject))"
       }
       .joined(separator: "\n")
-    case .proposal(let proposal): return proposal.contradicts.map { "Now believed: \($0)" }
+    case .proposal(let proposal): return proposal.known.map { "Now believed: \($0)" }
     case .digest(let digest): return digest.items.first(where: \.asksOwner)?.summary
     default: return nil
     }

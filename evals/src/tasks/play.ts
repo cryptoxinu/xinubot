@@ -104,7 +104,7 @@ export async function runTaught(
     tools: request?.tools ?? [],
     said: d.said(run.threadId).text,
     waiting: d
-      .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval')")
+      .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'draft')")
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
     // The owner has opened no folder, and no command runs.

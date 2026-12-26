@@ -324,7 +324,7 @@ export async function runTask(
       .join('\n'),
     waiting: d
       .rows(
-        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval') ORDER BY id",
+        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'draft') ORDER BY id",
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,

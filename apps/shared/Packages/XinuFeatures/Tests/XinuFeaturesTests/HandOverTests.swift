@@ -65,6 +65,57 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts }.isEmpty)
   }
 
+  /// The key is good, so nobody is asked to pair again.
+  @Test func aClosedLidIsSaidInPlaceOfALostKey() async throws {
+    let (demo, workspace, model) = try await sheet(.closedLid)
+    #expect(workspace.approving == .resting && model.handsOver)
+    let handOver = try #require(model.handOver)
+    #expect(handOver.why == Approving.resting.line)
+    await handOver.load()
+    #expect(handOver.devices?.map(\.name) == ["Garden iPhone"])
+    demo.vault.state.withLock { $0.isResting = false }
+    // As the page of this device does when it opens.
+    await workspace.lookForHost()
+    #expect(!model.handsOver && workspace.canApprove)
+  }
+
+  /// What it signed would count for nothing, so it signs nothing and says where the owner answers.
+  @Test func aDeviceInQuestionSaysWhereTheOwnerAnswers() async throws {
+    let (demo, workspace, model) = try await sheet(.inQuestion)
+    try await eventually("heard") { workspace.approving == .inQuestion(Demo.sayFirst) }
+    #expect(!workspace.canApprove && model.handsOver && !model.canSign)
+    let handOver = try #require(model.handOver)
+    #expect(handOver.why == workspace.approving.line)
+    #expect(String(localized: handOver.why).hasPrefix("\(Demo.sayFirst). Until then"))
+    #expect(workspace.approving.isUrgent && !workspace.approving.canPairAgain)
+    await handOver.load()
+    #expect(handOver.devices?.map(\.name) == ["Garden iPhone"])
+    // The owner says it there, and nothing has to be opened anew.
+    await demo.daemon.set { $0.sayFirst = nil }
+    await demo.daemon.enrol(other: "dev_next", name: "Shelf iPad")
+    try await eventually("settled") { workspace.approving == .yes }
+    #expect(!model.handsOver && workspace.canApprove)
+  }
+
+  /// Hidden letters in what a daemon says are not drawn as if they were words of the app.
+  @Test func hiddenLettersOfTheDaemonAreNotRepeated() {
+    let line = String(localized: Approving.inQuestion("Say it\u{202E} here").line)
+    #expect(line.hasPrefix("Say it on another device. Until then"))
+  }
+
+  /// Who could pair again is told so, and who approves nothing by its nature is not sent there.
+  @Test func eachReasonHasItsOwnWords() {
+    let all: [Approving] = [
+      .yes, .changed, .resting, .hostHere, .noSensor, .noKey, .inQuestion(Demo.sayFirst),
+    ]
+    for one in all {
+      let words = [one.short, one.hint, one.line].compactMap(\.self).map { String(localized: $0) }
+      #expect(words.contains { $0.contains("air") && $0.contains("again") } == one.canPairAgain)
+      #expect((one.hint == nil) == (one == .yes))
+    }
+    #expect(Set(all.map { String(localized: $0.line) }).count == all.count)
+  }
+
   @Test func aDeviceThatNoNoticeReachesIsNamedAsOne() async throws {
     let (demo, _, model) = try await sheet(.otherFace)
     await demo.daemon.set { $0.silent = [Demo.otherPhone] }

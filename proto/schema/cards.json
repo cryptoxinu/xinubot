@@ -100,7 +100,8 @@
         "you_replied",
         "thread_moved",
         "other_draft",
-        "rough"
+        "rough",
+        "answers_elsewhere"
       ]
     },
     "RecipientName": {
@@ -458,6 +459,10 @@
         "diff": { "type": "string" },
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "contradicts": { "type": "string" },
+        "known": {
+          "description": "What the fact says that contradicts names, for the owner to read.",
+          "type": "string"
+        },
         "oneLine": { "type": "string" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
         "items": { "type": "array", "items": { "$ref": "#/$defs/ProposalItem" }, "maxItems": 100 },

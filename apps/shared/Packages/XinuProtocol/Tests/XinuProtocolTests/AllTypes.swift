@@ -599,6 +599,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "VaultSaveAnswer": VaultSaveAnswer.self,
   "SecretRequest": SecretRequest.self,
   "DevicesAnswer": DevicesAnswer.self,
+  "NotByYou": NotByYou.self,
   "EnrolRequest": EnrolRequest.self,
   "EnrolAnswer": EnrolAnswer.self,
   "DropApprovalRequest": DropApprovalRequest.self,

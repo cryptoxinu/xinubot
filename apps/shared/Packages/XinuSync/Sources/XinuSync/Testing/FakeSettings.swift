@@ -74,12 +74,17 @@
     public var answers: Set<Slug> = ["personal", "work"]
     public var hasAsked = true
     public var hostIsReady = true
+    public var twoCanApprove = true
     /// Pausing takes effect only when the test lets it.
     public var isPaused = false
     /// What was handed over, by its name. A test looks whether it is this and nowhere else.
     public var secrets: [String: String] = [:]
     /// Devices that the owner has still to answer for, and that no other than this one could ask about.
     public var inQuestion: [DeviceId] = []
+    /// The owner is still asked about the device that this fake talks to: what it is told of that.
+    public var sayFirst: String?
+    /// New devices for which it cannot say that they are the owner's.
+    public var notByYou: [NotByYou] = []
     /// What each device has at work.
     public var work: [DeviceId: [DeviceWork]] = [:]
     /// Devices whose approval key is dead or that never had one.
@@ -108,7 +113,7 @@
     public static var fresh: FakeSettings {
       var new = FakeSettings()
       (new.limits, new.answers, new.hasAsked) = ([:], [], false)
-      (new.hasChosen, new.hasPermissions) = (false, false)
+      (new.hasChosen, new.hasPermissions, new.twoCanApprove) = (false, false, false)
       return new
     }
 
@@ -137,6 +142,9 @@
         hasAsked || canAnswer
           ? row(.ask, hasAsked, "Ask your first question.")
           : SetupRow(name: .ask, state: .later, reason: "After a model can answer."),
+        row(
+          .secondDevice, twoCanApprove,
+          "Add a phone, or a Mac with Touch ID. If you lose one, the other still approves."),
         row(
           .access, hasChosen || choices[FakeAccess.every] != nil,
           "Choose whether bots ask you first, or work with full access."),
@@ -171,7 +179,8 @@
         id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
         state: .enrolled,
         lastSeenAt: now().millis, canApprove: !settings.cannotApprove.contains(id),
-        hostInstalled: false, presence: .offline)
+        approvalKeyId: approvalKey(of: id), hostInstalled: besideHost.contains(id),
+        presence: .offline)
     }
 
     /// The pages about the Mac. Nil for every other path.
@@ -199,7 +208,10 @@
         let page = found.prefix(settings.auditPage)
         return try json(AuditPage(entries: Array(page), more: page.count < found.count))
       case ["devices"]:
-        return try json(["devices": devices.keys.sorted().map(record)])
+        return try json(
+          DevicesAnswer(
+            devices: devices.keys.sorted().map(record), sayFirst: settings.sayFirst,
+            notByYou: settings.notByYou.isEmpty ? nil : settings.notByYou))
       case _ where words.first == "devices" && words.last == "work":
         return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
       case ["policy"]:
