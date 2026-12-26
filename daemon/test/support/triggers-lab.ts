@@ -104,9 +104,13 @@ export async function triggersLab(
   } = {},
 ): Promise<TriggersLab> {
   const secrets = new Map<string, string>();
+  const triggers: DaemonModule[] = [];
   const lab = await schedulerLab(t, {
     needs: ['triggers'],
-    modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule({ ...o, dir, hookPort: 0 })],
+    modules: (dir) => {
+      triggers.push(triggersModule({ ...o, dir, hookPort: 0 }));
+      return [...(o.modules?.(dir) ?? []), ...triggers.slice(-1)];
+    },
     wire(h) {
       h.provide('secretSource', {
         get(name) {
@@ -126,6 +130,12 @@ export async function triggersLab(
     },
   });
   const { b } = lab;
+  const abandon = b.f.abandon.bind(b.f);
+  b.f.abandon = () => {
+    abandon();
+    // The system takes back the port of a process that was killed. Here it would stay open, and this file would not end.
+    void triggers.at(-1)?.stop?.(0);
+  };
   b.tx((x) => {
     for (const [kind, account] of Object.entries(ACCOUNTS))
       x.prepare(

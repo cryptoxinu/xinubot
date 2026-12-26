@@ -1,5 +1,6 @@
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
+import { closeRule } from './closed.ts';
 import { noteRule } from './rule-log.ts';
 import { type KeptSignature, noteSigned } from './signed-items.ts';
 
@@ -24,4 +25,20 @@ export function putSkillSetting(
     `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
      VALUES (?, 'thing_setting', ?, ?, 'in_force', ?, ?, ?)`,
   ).run([o.id, item.key, JSON.stringify(item.value), o.deviceId, JSON.stringify(kept), o.at]);
+}
+
+/** Switches a skill off, which takes no signature. What the owner has signed for it before counts no more. */
+export function switchSkillOff(
+  t: Tx,
+  o: { id: string; key: string; value: JsonObject & { enabled: false }; at: number; deviceId: string },
+): void {
+  noteRule(t, {
+    ...{ kind: 'thing_setting', key: o.key, after: o.value, deviceId: o.deviceId, at: o.at },
+    loosens: false,
+  });
+  closeRule(t, 'thing_setting', o.key);
+  t.prepare(
+    `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, created_at)
+     VALUES (?, 'thing_setting', ?, ?, 'in_force', ?, ?)`,
+  ).run([o.id, o.key, JSON.stringify(o.value), o.deviceId, o.at]);
 }
