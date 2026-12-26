@@ -91,7 +91,10 @@ private let new = "home/new.md"
     try bench.scratch.write("data/xinu.db", "restored")
     try bench.scratch.write("data/\(new)", "restored")
     try bench.scratch.write("data/restore/staging/db", "restored")
-    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    guard case .underWay(var journal) = bench.parts.files.look() else {
+      Issue.record("there is no journal of a restore")
+      return
+    }
     (journal.step, journal.error) = ("placed", "copy_damaged")
     try bench.parts.files.write(journal)
   }
@@ -202,7 +205,10 @@ private let new = "home/new.md"
   @Test func onceItHasServedThereIsNoWayBack() throws {
     let bench = try used()
     try begin(bench)
-    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    guard case .underWay(var journal) = bench.parts.files.look() else {
+      Issue.record("there is no journal of a restore")
+      return
+    }
     journal.step = "replayed"
     try bench.parts.files.write(journal)
     #expect(throws: HelperFailure.self) { try bench.parts.aside.giveUp(at: bench.clock.now()) }
@@ -376,7 +382,10 @@ private let new = "home/new.md"
   @Test func afterTheReportADamagedJournalIsNoWayBack() async throws {
     let bench = try used()
     try begin(bench)
-    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    guard case .underWay(var journal) = bench.parts.files.look() else {
+      Issue.record("there is no journal of a restore")
+      return
+    }
     journal.step = "replayed"
     try bench.parts.files.write(journal)
     try bench.scratch.write("data/xinu.db", "restored")

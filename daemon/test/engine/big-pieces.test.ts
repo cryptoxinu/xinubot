@@ -134,7 +134,7 @@ void test('disk.machine: what a machine may still write is counted for others an
 void test('disk.machine: a machine on a volume of its own takes nothing from the data', async (t) => {
   const x = await lab(t, 40);
   const growth = 40 * GB;
-  const outside = growth + 110 * GB;
+  const outside = growth + 110e9;
   const ask = (freeOutsideBytes: number, volumeFreeBytes: number) => {
     // The volume of the data is nearly full, and that is no matter here.
     x.host = { loadPerCore: 0, memory: memory(40), freeDiskBytes: 6 * GB, freeOutsideBytes };
@@ -160,6 +160,23 @@ void test('disk.machine: a machine that runs goes once when others need the disk
   // With none up there is nobody to tell.
   await x.clock.advance(5 * MINUTE);
   assert.equal(x.gone.length, 1);
+});
+
+void test('disk.machine: 110 and 100 GB are decimal, as macOS and the setup count them (R-560)', async (t) => {
+  const x = await lab(t, 40);
+  const growth = 27e9;
+  x.host = { ...x.host, freeDiskBytes: 40e9, freeOutsideBytes: growth + 110e9 };
+  const release = await x.e.pieces.take('machine', { memoryBytes: 6 * GB, diskBytes: growth });
+  for (const [free, gone] of [
+    [106e9, []],
+    [100e9, []],
+    [99.9e9, ['machine tight']],
+  ] as const) {
+    x.host.freeOutsideBytes = free;
+    await x.clock.advance(MINUTE);
+    assert.deepEqual(x.gone, gone, String(free));
+  }
+  release();
 });
 
 void test('memory.room: two that ask at once do not count on the same memory', async (t) => {

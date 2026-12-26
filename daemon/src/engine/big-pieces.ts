@@ -8,10 +8,10 @@ import type { BigPieces, HostMemory, HostSample, MemoryLevel, Need, Piece } from
 const GB = 1024 ** 3;
 /** What stays free beside a piece when it starts: more than the mark at which the first one has to go again. */
 const BESIDE = { machine: 8 * GB, reader: 8 * GB, browser: 7 * GB, embedder: 7 * GB } as const;
-/** Under this a machine goes: others on this host need so much of the disk. */
-export const MACHINE_DISK_FLOOR = 100 * GB;
+/** Under this a machine goes: others on this host need so much of the disk. Sizes of a disk are decimal (R-560). */
+export const MACHINE_DISK_FLOOR = 100e9;
 /** What must be free beyond it at a start: others can take so much within minutes, and the machine would go again. */
-export const MACHINE_DISK_SPARE = 10 * GB;
+export const MACHINE_DISK_SPARE = 10e9;
 /** A piece that has just started does not hold yet what it will hold, so its whole limit counts for so long. */
 const SETTLES_MS = 2 * 60_000;
 /** The first to go stands first. The daemon is in no list: it is never given up. */
