@@ -81,6 +81,14 @@ test('reminders.said: found by its words and cancelled, and what is not sure goe
   assert.equal(x.script.seen.length, 3);
 });
 
+test('reminders.said: a device that the owner has not called theirs yet has no such way', async (t) => {
+  const { x, thread } = await start(t, [says('I cannot do that yet.')]);
+  x.host.store.tx((w) => void w.prepare('UPDATE devices SET is_owners = 0 WHERE id = ?').run([x.phone.id]));
+  await x.ask(thread, 'Remind me in 20 minutes to water the plants');
+  assert.equal(x.script.seen.length, 1, 'the model hears it, with all that holds there');
+  assert.equal(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length, 0);
+});
+
 test('reminders.said: the line of an older change takes back no newer one', async (t) => {
   const { x, app, thread } = await start(t);
   await x.ask(thread, 'Remind me in 2 hours to call the dentist');

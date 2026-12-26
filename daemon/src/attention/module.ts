@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { IN_HAND } from '../gateway/owner-act.ts';
 import type { DaemonModule } from '../host.ts';
 import { PART_CHANGED, ReminderTalk } from '../reminders/talk.ts';
 import { REMINDER_CHANGED } from '../reminders/which.ts';
@@ -25,6 +26,8 @@ export function attentionModule(): DaemonModule {
       // Behind the tasks that are taught (5) and the model of a talk (10), before capture (30) and the house (40).
       const attention = new AttentionTalk(h.clock);
       registerTurnHandler('reminders', 20, (m, ctx) => {
+        // Whoever has a device that the owner has not called theirs yet talks to the model, with all that holds there.
+        if (!ctx.read((r) => isFromOwners(r, m.id))) return 'pass';
         const first = attention.answer(m, ctx);
         return first === 'pass' ? talk.answer(m, ctx) : first;
       });
@@ -39,3 +42,10 @@ export function attentionModule(): DaemonModule {
     },
   };
 }
+
+const isFromOwners = (r: Reader, messageId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM devices WHERE ${IN_HAND} AND id = (SELECT device_id FROM messages WHERE id = ?)`,
+    )
+    .get([messageId]) !== undefined;
