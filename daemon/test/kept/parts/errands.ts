@@ -13,6 +13,8 @@ import { until } from '../../support/model-lab.ts';
 import { FORMS, LOST } from '../../support/played-forms.ts';
 import type { Part, World } from '../part.ts';
 
+/** The engine asks for the last time this long after a press of which nobody knows the end. */
+const LOOKS_MS = 30_000;
 const [DONE, WAITS] = [`${FORMS}/one`, `${FORMS}/two`];
 
 /** One form that was sent, one that waits for a signature, and one of which nobody knows whether it arrived. */
@@ -31,6 +33,7 @@ export const errands: Part = {
       const id = await fillsForm(w.d, thread);
       if (name !== 'waits') await signsForm(w.d, thread);
       await until(`the form is ${ends}`, () => formState(w.d, id) === ends, 80_000);
+      if (name !== 'waits') await isOver(w, thread, name === 'lost');
       found[name] = { id, thread };
     }
     return found;
@@ -59,6 +62,16 @@ export const errands: Part = {
     await isKnownAgain(w, found);
   },
 };
+
+/**
+ * The run that sent it has ended. While the engine still looks for the answer to a press, a run waits in the middle of a
+ * step, and one that is stopped there never ends in this process.
+ */
+async function isOver({ d }: World, thread: string, looks: boolean): Promise<void> {
+  const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1', thread);
+  if (looks) await d.waited(LOOKS_MS);
+  assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'succeeded');
+}
 
 type Found = Record<'done' | 'waits' | 'lost', { id: string; thread: string }>;
 
