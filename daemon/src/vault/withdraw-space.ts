@@ -78,6 +78,9 @@ function rewriteEntries({ t, clock }: Parts, picture: string, swaps: readonly Sw
 const KIND: RedactKind = 'password';
 const SHOWS =
   'A picture you sent shows something that is in your vault now, so no model gets to see it any more. The picture itself stays in the conversation until you delete it.';
+/** For another space that has the same picture: not a word about where the secret is known from. */
+const SHOWS_THERE =
+  'A picture you sent here shows a password or key; bots no longer look at it. The picture itself stays in the conversation until you delete it.';
 /**
  * The words in a picture belong to its bytes, and every space that has the same ones reads them here. So nothing in their
  * place may tell the name of an item of one space.
@@ -85,9 +88,9 @@ const SHOWS =
 function changeNote(p: Parts, x: Row, swaps: readonly Swap[]): void {
   const { t, blobs, space } = p;
   const neutral = swaps.map((s) => ({ ...s, standIn: placeholder(KIND), item: '' }));
-  const [text, blob] = [String(x['text']), String(x['blob'])];
-  const next = swapped(text, neutral);
-  if (next === text) return;
+  const [words, blob] = [String(x['text']), String(x['blob'])];
+  const next = swapped(words, neutral);
+  if (next === words) return;
   const hides = [...new Set([...(parsed(x['hides']) as RedactKind[]), KIND])];
   // The copy is what a model would be shown.
   t.prepare('UPDATE blob_notes SET text = ?, hides = ?, copy = NULL WHERE rowid = ?').run([
@@ -96,20 +99,21 @@ function changeNote(p: Parts, x: Row, swaps: readonly Swap[]): void {
   if (typeof x['copy'] === 'string') blobs.dropNow(t, x['copy']);
   for (const r of t.prepare('SELECT id, space FROM picture_refs WHERE blob = ?').all([blob]))
     rewriteEntries(p, String(r['id']), r['space'] === space ? swaps : neutral);
-  // The picture is the owner's and stays, so they are told.
-  for (const { id } of t
+  // The picture is the owner's and stays, so they are told, wherever they sent it.
+  for (const { id, space: there } of t
     .prepare(
-      `SELECT DISTINCT th.id FROM messages m JOIN threads th ON th.id = m.thread_id, json_each(m.blocks) b
-       WHERE th.space = ?1 AND m.role = 'owner' AND instr(m.blocks, ?2) > 0 AND b.value ->> 'blob' = ?2`,
+      `SELECT DISTINCT th.id, th.space FROM messages m JOIN threads th ON th.id = m.thread_id, json_each(m.blocks) b
+       WHERE m.role = 'owner' AND instr(m.blocks, ?1) > 0 AND b.value ->> 'blob' = ?1`,
     )
-    .all([space, blob])) {
+    .all([blob])) {
+    const text = there === space ? SHOWS : SHOWS_THERE;
     const said = t
       .prepare(
         `SELECT 1 AS n FROM cards WHERE thread_id = ? AND kind = 'notice' AND state = 'open'
            AND json_extract(body, '$.text') = ? LIMIT 1`,
       )
-      .get([String(id), SHOWS]);
-    if (said === undefined) putNotice(t, { code: SHOWS_SECRET, text: SHOWS, threadId: String(id) });
+      .get([String(id), text]);
+    if (said === undefined) putNotice(t, { code: SHOWS_SECRET, text, threadId: String(id) });
   }
 }
 

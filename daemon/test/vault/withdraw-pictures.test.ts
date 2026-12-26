@@ -71,7 +71,8 @@ test('another space that has the same picture keeps what was said there, and rea
   const file = { bytes, name: 'IMG_0001.png' };
   await d.shows(await d.thread(), 'What is on it?', file);
   const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-  await d.shows((thread as { id: string }).id, 'What does it say?', file);
+  const there = (thread as { id: string }).id;
+  await d.shows(there, 'What does it say?', file);
 
   assert.equal(await d.ask(await d.thread(), `my netflix password is ${VALUE}`), 'succeeded');
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
@@ -80,7 +81,11 @@ test('another space that has the same picture keeps what was said there, and rea
   assert.equal(ofWork['description'], `It says ${VALUE}.`);
   assert.doesNotMatch(JSON.stringify(d.rows(ENTRIES, 'work')), /vault:/);
   assert.match(JSON.stringify(d.rows(ENTRIES, 'personal')), /vault:/);
-  assert.equal(d.rows(NOTICE).length, 1, 'only the space that has the item is told');
+  // Both are told, and there without a word about where it is known from.
+  assert.equal(d.rows(NOTICE).length, 1);
+  const told = row(d, "SELECT body FROM cards WHERE kind = 'notice' AND thread_id = ?", there);
+  assert.match(String(told['body']), /shows a password or key; bots no longer look at it\./);
+  assert.doesNotMatch(String(told['body']), /vault|netflix/i);
 });
 
 /** Pages as their part will write them: one about a matter, with what the owner said of it and a line. */
