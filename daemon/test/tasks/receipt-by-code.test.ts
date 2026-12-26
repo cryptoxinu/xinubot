@@ -166,6 +166,26 @@ test('a limit at one place leaves the place in the task, and is a rule', () => {
   assert.equal(both?.rules.length, 2);
 });
 
+test('a limit that no check holds is said anew with another number, and takes the place of the old one', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const rules = (...said: string[]): string[] =>
+    said.reduce((t, words) => after(t, words)?.task ?? t, task).rules.map((r) => r.words);
+  const all = 'Never book anything.';
+  for (const [old, now] of [
+    ['At most 200 dollars per night.', 'At most 150 dollars per night.'],
+    ['Never above 900 euros in July.', 'Never above 700 euros in July.'],
+    ['Never book before 8 am.', 'Never book before 9 am.'],
+  ] as const)
+    assert.deepEqual(rules(old, now), [all, now]);
+  for (const [one, other] of [
+    ['At most 200 dollars per night.', 'At most 900 dollars per week.'],
+    ['Never above 900 euros in July.', 'Never above 700 euros in May.'],
+    ['Never book before 8 am.', 'Never book after 8 am.'],
+    ['At most 200 dollars per night.', 'At most 900 dollars.'],
+  ] as const)
+    assert.deepEqual(rules(one, other), [all, one, other]);
+});
+
 test('a numbered place is dropped and added as any other, and a limit beside a new place is kept', () => {
   const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
   const added = after(task, 'Also check Skylark, at most 900 euros.')?.task;

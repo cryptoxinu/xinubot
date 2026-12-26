@@ -49,6 +49,11 @@ export interface ChangeRule {
    * now. They stand under its line and further in, so none of them can be taken for the line of an item.
    */
   words?(r: Reader, item: ChangedItem, all: readonly ChangedItem[]): string[];
+  /**
+   * How the sentences call what the item is about, when its key alone would mislead: a name that somebody gave to an
+   * address looks like that of a company.
+   */
+  called?(r: Reader, key: string): string | undefined;
   /** Once, after all items of the change are in force. `before`: what each of them said until then, by key. */
   after?(t: Tx, items: readonly ChangedItem[], deviceId: string, before: ReadonlyMap<string, Json>): void;
 }
@@ -318,3 +323,7 @@ export const changeRulesOf = (kind: string, key: string): ChangeRule[] =>
     .flatMap((k) => changeRules.get(k) ?? [])
     .filter((x) => x.kind === kind && key.startsWith(x.keyPrefix))
     .map((x) => x.rule);
+export const calledIn = (r: Reader, kind: string, key: string): string | undefined =>
+  changeRulesOf(kind, key)
+    .map((rule) => rule.called?.(r, key))
+    .find((name) => name !== undefined);

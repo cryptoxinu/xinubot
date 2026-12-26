@@ -540,7 +540,7 @@
         "label": { "type": "string" }
       }
     },
-    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone"] },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone", "automatic"] },
     "ModelPickerChange": {
       "description": "A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.",
       "type": "object",
