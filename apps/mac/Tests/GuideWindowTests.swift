@@ -81,7 +81,7 @@ private struct ComesBack: StopTool {
       window.makeKeyAndOrderFront(nil)
       // SwiftUI names its elements only where assistive technology asks for them.
       NSApplication.shared.perform(
-        Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber,
+        NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber,
         with: "AXEnhancedUserInterface")
     }
     func close() {
