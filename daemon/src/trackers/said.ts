@@ -60,7 +60,7 @@ export function askedBy(
   return r
     .prepare(
       `SELECT m.id, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND m.role = 'owner' ORDER BY m.id`,
+       WHERE m.run_id = ? AND m.role = 'owner' ORDER BY m.n`,
     )
     .all([runId])
     .map((m) => {
