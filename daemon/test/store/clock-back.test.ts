@@ -138,26 +138,22 @@ test('clock_back.reset: a word on a command line counts from the reset on, whate
         )
         .run([x.s.newId('ent'), x.thread, x.s.clock.now(), JSON.stringify(NO_LABELS)]),
     );
-  /** What a run hears that begins after all of it, on another device than that word. */
-  const heard = (x: Lab): unknown => {
-    const { runId } = x.say('Go on.');
-    x.over(runId);
-    return x.s.store.tx((tx) => {
-      tx.prepare("UPDATE messages SET role = 'system' WHERE run_id = ?").run([runId]);
-      return doubtOf(tx, readRun(tx, runId));
-    });
-  };
+  /** What a run hears that begins after all of it, with no word of its own. */
+  const heard = (x: Lab, runId: string): unknown =>
+    x.s.store.readTx((r) => doubtOf(r, { ...readRun(r, runId), id: x.s.newId('run') }));
   const after = lab(t);
   reset(after);
   after.putBack();
-  after.over(after.say('Said since.').runId);
-  assert.equal(heard(after), 'cli_cap', 'it was said after the reset');
+  const since = after.say('Said since.').runId;
+  after.over(since);
+  assert.equal(heard(after, since), 'cli_cap', 'it was said after the reset');
 
   const before = lab(t);
-  before.over(before.say('Said before.').runId);
+  const earlier = before.say('Said before.').runId;
+  before.over(earlier);
   before.putBack();
   reset(before);
-  assert.equal(heard(before), null, 'the reset has ended it');
+  assert.equal(heard(before, earlier), null, 'the reset has ended it');
 });
 
 test('clock_back.harm: an order that a judge found to be harm stands before the word that points at it', (t) => {

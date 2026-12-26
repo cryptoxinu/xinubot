@@ -184,12 +184,14 @@ test('fork.labels: it has them as well when the clock was put back before the an
   const d: WholeDaemon = await wholeDaemon(
     t,
     () => {
-      // The last step has begun by now, and its answer is written down a day earlier.
-      if (asked === 2) d.setClock(-24 * 60 * MINUTE);
+      // The last step has begun by now, and its answer is written down an hour earlier.
+      if (asked === 2) d.setClock(-60 * MINUTE);
       return turns[asked++];
     },
     { tools: [post] },
   );
+  // No request may be older than the daemon.
+  d.setClock(3 * 60 * MINUTE);
   const old = await d.thread();
   await ask(d, old, 'Good morning');
   await ask(d, old, 'Read my mail');
