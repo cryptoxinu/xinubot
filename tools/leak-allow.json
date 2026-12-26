@@ -266,5 +266,33 @@
     "rule": "home-path",
     "path": "security/corpus/tasks/title.yaml",
     "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/connectors-shared/handles.test.ts",
+    "reason": "An invented number outside the ranges kept for fiction, replaced since",
+    "commits": ["b30482a0ee4485f09c9187149750dd84fbeb8c78"]
+  },
+  {
+    "rule": "email",
+    "path": "daemon/test/mail/drafting.test.ts",
+    "reason": "An invented group at the public domain of Google's groups, put together from parts since",
+    "commits": ["b30482a0ee4485f09c9187149750dd84fbeb8c78"]
+  },
+  {
+    "rule": "email",
+    "path": "daemon/test/mail/headers.test.ts",
+    "reason": "An invented group at the public domain of Google's groups, put together from parts since",
+    "commits": ["ca0a331ecfaeb7d1400551572bcc53c237a66f71"]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/mail/hostile.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "private-ip",
+    "path": "security/corpus/mail/hostile.yaml",
+    "reason": "Addresses that every private network has, which a hostile mail asks for"
   }
 ]

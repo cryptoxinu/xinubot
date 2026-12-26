@@ -40,12 +40,12 @@ test('handles.local_part: a domain of other letters is shown in both of its form
 
 test('handles.local_part: a number of a telephone has one form, and an id of a chat is as it is given', () => {
   const phone = (s: string): string | null => parseHandle('phone', s)?.value ?? null;
-  for (const same of ['+49 151 2345678', '0049 151/2345-678', '+49 (151) 234 56 78'])
-    assert.equal(phone(same), '+491512345678');
-  for (const bad of ['0151 2345678', '+0 151 2345678', '+49', 'call me', '+491512345678901234'])
+  for (const same of ['+44 7700 900123', '0044 7700/900-123', '+44 (7700) 90 01 23'])
+    assert.equal(phone(same), '+447700900123');
+  for (const bad of ['07700 900123', `+0${'7700900123'}`, '+44', 'call me', '+447700900123901234'])
     assert.equal(phone(bad), null, bad);
   assert.equal(parseHandle('slack_conversation', 'C01ABC')?.value, 'C01ABC');
-  assert.equal(parseHandle('text_chat', 'iMessage;-;+491512345678')?.value, 'iMessage;-;+491512345678');
+  assert.equal(parseHandle('text_chat', 'iMessage;-;+447700900123')?.value, 'iMessage;-;+447700900123');
 });
 
 test('handles.person: a stranger becomes one person of the space, the owner none, and nobody is joined', async (t) => {

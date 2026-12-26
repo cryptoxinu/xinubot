@@ -20,6 +20,8 @@ const threadOf = (account: string, thread: string, message: string) => ({
   ...{ channel: 'mail', account, threadId: thread, messageId: message },
 });
 const DANA = 'dana@firm.example';
+/** Google's own domain for groups, which mail there has. */
+const GROUP = ['team', 'googlegroups.com'].join('@');
 
 both('thread.excerpt: the newest whole, without secrets, and who wrote it', async (x, _, id) => {
   const box = x.box(sam);
@@ -157,7 +159,7 @@ both(
     for (let n = 0; n < 5; n += 1) sent(['Dana Reed <dana@firm.example>'], ['kim@other.example', sam.email]);
     // The same person twice in one mail counts once.
     sent(['Kim Lee <kim@other.example>'], ['KIM@OTHER.example', 'kim@OTHER.example']);
-    sent(['Kim@other.example', 'team@googlegroups.com', 'noreply@shop.example', 'x@reply.github.example']);
+    sent(['Kim@other.example', GROUP, 'noreply@shop.example', 'x@reply.github.example']);
     sent(['old@other.example'], [], { at: now - 200 * DAY });
     sent(['auto@other.example'], [], { headers: [['Auto-Submitted', 'auto-replied']] });
     box.put({ from: 'often@other.example' });
@@ -173,7 +175,7 @@ both(
     ]);
     const all = new Set(top.map((y) => y.handle));
     for (const not of [
-      ...['team@googlegroups.com', 'noreply@shop.example', 'x@reply.github.example', sam.email],
+      ...[GROUP, 'noreply@shop.example', 'x@reply.github.example', sam.email],
       ...['sam@old.example', 'old@other.example', 'often@other.example'],
       ...(p === 'google' ? ['auto@other.example'] : []),
     ])

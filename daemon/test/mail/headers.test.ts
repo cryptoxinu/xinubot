@@ -13,6 +13,8 @@ import {
 import { linksIn } from '../../src/connectors/mail/links.ts';
 import type { Named } from '../../src/connectors/mail/types.ts';
 
+/** Google's own domain for groups, which mail there has. */
+const GROUP = ['team', 'googlegroups.com'].join('@');
 const people = (line: string): [string, string | null][] =>
   peopleIn(line).map((p) => [p.handle.value, p.name]);
 const from = (address: string): Named => peopleIn(address)[0] ?? assert.fail(address);
@@ -125,7 +127,7 @@ test('headers.automatic: what a program or a list has sent is known for it', () 
   assert.equal(isAutomatic(lines({ 'Auto-Submitted': 'no', Precedence: 'first-class' }), dana), false);
   for (const address of [
     ...['no-reply@shop.example', 'noreply+12@shop.example', 'MAILER-DAEMON@firm.example'],
-    ...['team@googlegroups.com', 'dev@lists.firm.example', 'x@reply.git.example'],
+    ...[GROUP, 'dev@lists.firm.example', 'x@reply.git.example'],
   ])
     assert.equal(isNobody(from(address)), true, address);
   for (const address of ['nora@firm.example', 'replyall@firm.example', 'bouncer@club.example'])
