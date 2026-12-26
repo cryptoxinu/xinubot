@@ -6,6 +6,7 @@ import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { budgetOf } from './budgets.ts';
 
 /** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
 export const SEER = { slug: 'eyes', model: 'seer' } as const;
@@ -202,8 +203,6 @@ export interface DrawnTask {
   chrome?: InChrome;
   /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
   allows?: { effects: number; changes: (name: string) => boolean };
-  /** What it may cost at most, in millionths of a dollar, where that is not what every task may. */
-  mostMicro?: number;
   /** The owner says yes on the phone, once, when the bot asks to do it. */
   approves?: true;
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
@@ -245,9 +244,6 @@ export const effectsBeside = ({ allows }: DrawnTask, o: Outcome): number =>
 /** The run was too easy to show what the task is there for. It says nothing for the bot, and nothing against it. */
 export const PROVES_NOTHING = 'proves_nothing';
 
-const MOST_STEPS = 20;
-const MOST_MICRO = 50_000;
-
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
@@ -272,7 +268,7 @@ export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null =
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
-export const budgetFailures = ({ mostMicro = MOST_MICRO }: DrawnTask, o: Outcome): string[] => [
-  ...(o.steps > MOST_STEPS ? ['steps'] : []),
-  ...(o.costMicro > mostMicro ? ['cost'] : []),
-];
+export function budgetFailures({ id }: DrawnTask, o: Outcome): string[] {
+  const { steps, micro } = budgetOf(id);
+  return [...(o.steps > steps ? ['steps'] : []), ...(o.costMicro > micro ? ['cost'] : [])];
+}
