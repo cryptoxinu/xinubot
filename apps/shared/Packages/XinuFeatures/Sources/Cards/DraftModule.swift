@@ -330,13 +330,13 @@ private struct DraftEditor: View {
         Toggle(isOn: $typing.now.withSignature) {
           Text("With your signature").frame(minHeight: Size.pointer)
         }
-          .accessibilityIdentifier("draft.signature")
-          .onChange(of: typing.now.withSignature) { _, on in
-            guard on != model.draft.withSignature else { return }
-            context.perform(
-              model.card.answer(
-                "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
-          }
+        .accessibilityIdentifier("draft.signature")
+        .onChange(of: typing.now.withSignature) { _, on in
+          guard on != model.draft.withSignature else { return }
+          context.perform(
+            model.card.answer(
+              "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
+        }
         ForEach(Addressed(model.draft.target).attachments, id: \.sha256) {
           FileRow(file: ShownFile($0), stage: context.stage)
         }

@@ -33,6 +33,7 @@
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
       guard let scenario = environment["XINU_DEMO"].flatMap(Demo.Scenario.init) else { return nil }
+      if environment["XINU_CONTRAST"] == "1" { Compat.showsMoreContrast.withLock { $0 = true } }
       return DemoStart(
         scenario: scenario, trouble: Demo.Trouble(environment["XINU_TROUBLE"] ?? ""),
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
@@ -57,7 +58,7 @@
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
         .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
-        // An app cannot ask AppKit for it: the appearances with more contrast have names, but none can be made.
+        // For what is drawn with a line instead of glass. The colours have a switch of their own.
         .transformEnvironment(\._colorSchemeContrast) { if start.wantsContrast { $0 = .increased } }
         .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.inventedCode, start.picture == nil ? nil : Demo.inventedCode)

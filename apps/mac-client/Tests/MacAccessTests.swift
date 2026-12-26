@@ -43,14 +43,24 @@ extension WindowTests {
     #expect((app.window.firstResponder as? NSTextView)?.string == "")
   }
 
-  /// Whoever asks the system for more contrast gets it: the second colour of text and the lines are darker then.
-  @Test(arguments: [ColorScheme.light, .dark]) func moreContrastIsHeard(_ scheme: ColorScheme) {
-    var usual = EnvironmentValues()
-    usual.colorScheme = scheme
-    var more = usual
-    more._colorSchemeContrast = .increased
+  /// With more contrast the second colour of text and the lines are darker. That the system asks for it cannot be tested
+  /// here: it would do so for the whole Mac.
+  @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+  func moreContrastMakesColoursStronger(_ name: NSAppearance.Name) throws {
+    defer { Compat.showsMoreContrast.withLock { $0 = false } }
+    let appearance = try #require(NSAppearance(named: name))
+    func strength(_ colour: Color) -> CGFloat {
+      var found: CGFloat = 0
+      appearance.performAsCurrentDrawingAppearance {
+        found = NSColor(colour).usingColorSpace(.sRGB)?.alphaComponent ?? 0
+      }
+      return found
+    }
     for colour in [Tint.text2, Tint.hairline] {
-      #expect(colour.resolve(in: more).opacity > colour.resolve(in: usual).opacity + 0.1)
+      Compat.showsMoreContrast.withLock { $0 = false }
+      let usual = strength(colour)
+      Compat.showsMoreContrast.withLock { $0 = true }
+      #expect(usual > 0 && strength(colour) > usual + 0.1)
     }
   }
 }
