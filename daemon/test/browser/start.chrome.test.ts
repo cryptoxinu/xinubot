@@ -3,11 +3,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { chromium } from 'playwright-core';
 import { type Chrome, WHOLE_START_MS } from '../../src/browser/chrome/chrome.ts';
 import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
 import { macBrowserSystem, processesIn } from '../../src/browser/chrome/system.ts';
 import { MOST_WAIT_MS, Running, STUCK, STUCK_MS } from '../../src/browser/running.ts';
-import { systemClock } from '../../src/clock.ts';
+import { systemClock, withDeadline } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { CHROME_APP, type ChromeLab, chromeLab, noChrome } from '../support/chrome-lab.ts';
@@ -323,6 +324,30 @@ test(
     await new Promise<void>((ok) => void systemClock.setTimer(500, ok));
     assert.equal(await (await c.blank()).evaluate('1 + 1'), 2);
     assert.equal(ended.length, length, 'the late end of the first one ends nothing');
+    await running.close();
+  },
+);
+
+test(
+  'chrome.stop_in_launch: a start that is told to end does not wait for the library',
+  { skip },
+  async (t) => {
+    const x = await chromeLab(t);
+    const { running } = runningOn(x, systemClock);
+    const real = chromium.launchPersistentContext.bind(chromium);
+    t.after(() => (chromium.launchPersistentContext = real));
+    chromium.launchPersistentContext = (...a) => {
+      real(...a).catch(() => undefined);
+      return new Promise<never>(() => undefined);
+    };
+    const first = assert.rejects(running.need('work'), codeIs('tool_failed'));
+    const left = () => macBrowserSystem.processesOf(join(x.folder, 'work'));
+    while ((await left()).length === 0) await new Promise<void>((ok) => void systemClock.setTimer(20, ok));
+    await withDeadline(systemClock, 15_000, running.close(), () => new Error('the start does not end'));
+    await first;
+    assert.deepEqual(await left(), []);
+    chromium.launchPersistentContext = real;
+    assert.equal(await (await (await running.need('work')).blank()).evaluate('1 + 1'), 2);
     await running.close();
   },
 );

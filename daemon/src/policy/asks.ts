@@ -5,11 +5,16 @@
 export const CONDITIONS = [
   ...(['automation', 'package', 'first_contact', 'several_people', 'group', 'invitation', 'text'] as const),
   ...(['same_text', 'desktop_commit', 'bulk_trash', 'bulk_move', 'errand', 'new_bot'] as const),
+  /** A calendar that others can see, or of which nobody knows who sees it. */
+  ...(['shared_calendar'] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
   /** A reply that does not go to exactly the people of its conversation (L13b). */
   ...(['other_people'] as const),
+  /** Of a calendar (R-608): no permission and no mode answers any of these. */
+  ...(['answers_invitation', 'whole_series', 'many_events', 'no_way_back'] as const),
+  ...(['hidden_text', 'books_room'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;

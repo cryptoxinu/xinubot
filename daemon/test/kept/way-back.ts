@@ -234,7 +234,8 @@ export async function returns(t: TestContext, folder: string): Promise<Opened & 
   const { w, found } = await openFolder(t, folder, { version, off: OFF_MS, isPaused: true, ...options });
   const { d } = w;
   await isIn(d, 'went_back');
-  // A way back always begins paused.
+  // A way back always begins paused, and nothing goes on before what was switched off or put away is so again.
+  await until('it rests', () => !/features|bots|automations/.test(metaOf(d, 'update_again')));
   await d.phone.change('POST', '/resume', {
     authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
   });

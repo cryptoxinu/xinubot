@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { starter } from '../../../daemon/src/bots/starters.ts';
+import { systemClock } from '../../../daemon/src/clock.ts';
 import { dayOf, ownerZone } from '../../../daemon/src/engine/zone.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { sam, samAtWork } from '../../../daemon/test/support/fake-auth/profiles.ts';
+import { FakeCalendars } from '../../../daemon/test/support/fake-calendar/index.ts';
 import { lineIn } from '../../../daemon/test/support/fake-mail/arrived.ts';
 import { proofLines } from '../../../daemon/test/support/fake-mail/index.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
-import { type MailDaemon, allowMail, mailDaemon, tapSend } from '../../../daemon/test/support/mail-daemon.ts';
+import {
+  type MailDaemon,
+  allowMail,
+  knowsWhose,
+  mailDaemon,
+  tapSend,
+} from '../../../daemon/test/support/mail-daemon.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import { Refused } from '../../../daemon/test/support/scripted-client.ts';
@@ -16,8 +24,7 @@ import type { DraftCard, JsonObject, PrepareAnswer } from '../../../proto/gen/ts
 import { canonicalJson } from '../../../proto/src/signing.ts';
 import { calls, says } from '../../src/world/story.ts';
 
-// S1 without its calendar: nobody has built the way to the meeting of Tuesday yet, so the journey is not whole. All else is
-// what ships. Played are the mailbox, the sign-in, the model and Xinu Host.
+// S1, on what ships. Played are the mailbox, the calendar, the sign-in, the model and Xinu Host.
 
 const HOUR = 60 * 60_000;
 /** The owner's undo time (contracts, section 11), and a little more. */
@@ -31,10 +38,12 @@ const FOLLOWS =
 const MEETS =
   'Dana Reed told me that you look at tools for small teams. We build exactly that, and I would like to show you how it works.';
 const SECRET = 'The birthday party of Dana is a surprise.';
+const [MEETING, LESSON] = ['First talk with Firm Partners', 'Piano lesson'];
 
 type Shown = DraftCard & { cardId: string; cardState: string };
 interface Story extends MailDaemon {
   account: string;
+  calendars: FakeCalendars;
   /** What the model says next. */
   next: Turn[];
   run(): string;
@@ -48,6 +57,12 @@ interface Story extends MailDaemon {
 const track = (operation: string, args: JsonObject): Turn =>
   calls('tool_call', { op: 'call', name: 'tracker', operation, args });
 const writes = (text: string): Turn => says(JSON.stringify({ text, missing: [] }));
+/** The last Tuesday before today, as the owner has it. */
+function tuesday({ d }: Pick<MailDaemon, 'd'>): { day: string; zone: string } {
+  const zone = d.store.readTx(ownerZone);
+  const today = Temporal.PlainDate.from(dayOf(d.host.clock.now(), zone).name);
+  return { day: today.subtract({ days: (today.dayOfWeek + 5) % 7 || 7 }).toString(), zone };
+}
 
 /** The Fundraising bot in Work, with a pipeline and figures that it and the owner have kept, and a mail of the investor. */
 async function story(t: TestContext): Promise<Story> {
@@ -62,16 +77,27 @@ async function story(t: TestContext): Promise<Story> {
     { spaces: ['personal', 'work'] },
   );
   const { d, mails } = x;
-  for (const name of ['bots', 'memory', 'voices', 'trackers', 'mail', 'outbound'])
+  const calendars = new FakeCalendars(x.web, systemClock, x.auth);
+  for (const name of ['bots', 'memory', 'voices', 'trackers', 'mail', 'calendar-contacts', 'outbound'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  const { mail: account } = await x.connect('google', samAtWork, 'work');
+  const { mail: account } = await x.connect('google', samAtWork, 'work', ['google_calendar']);
   await allowMail(x, 'google', samAtWork, account);
-  await x.connect('google', sam, 'personal');
+  await x.connect('google', sam, 'personal', ['google_calendar']);
+  const read = d.rows("SELECT id FROM accounts WHERE kind = 'calendar'").map((a) => String(a['id']));
+  assert.equal(read.length, 2);
+  for (const id of read) await knowsWhose(d, id);
+  // On Tuesday there was the meeting in Work, and something of the owner's own that is no matter of this bot.
+  const { day, zone } = tuesday(x);
+  calendars.book(samAtWork).put({
+    ...{ title: MEETING, start: { at: `${day}T10:00`, zone } },
+    guests: [{ address: DANA, name: 'Dana Reed', answer: 'accepted' }],
+  });
+  calendars.book(sam).put({ title: LESSON, start: { at: `${day}T18:00`, zone } });
   d.store.tx((tx) => {
     const at = d.host.clock.now();
     const { soul } = starter('fundraising').profile;
     putBot(d.host, tx, { slug: 'fundraising', soul, spaces: ['work'], at });
-    const allowed = ['draft_message', 'mail'];
+    const allowed = ['draft_message', 'mail', 'calendar'];
     signed(tx, { kind: 'bot_permission', key: 'fundraising.tools.allow', value: allowed, at });
     // The owner has let mail go out without a question. A stranger is asked about all the same.
     signed(tx, { kind: 'thing_setting', key: '*/*/draft_message.send', value: 'allow', at });
@@ -121,7 +147,7 @@ async function story(t: TestContext): Promise<Story> {
   });
   let run = '';
   return {
-    ...{ ...x, account, next },
+    ...{ ...x, account, calendars, next },
     run: () => run,
     drafts: () =>
       d
@@ -137,6 +163,10 @@ async function story(t: TestContext): Promise<Story> {
     async start() {
       const ref = { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' };
       next.push(
+        calls('tool_call', {
+          ...{ op: 'call', name: 'calendar', operation: 'list' },
+          args: { from: day, to: day },
+        }),
         calls('tool_call', {
           op: 'call',
           name: 'mail',
@@ -197,9 +227,15 @@ test('S1: a follow-up with the approved figure and a first note go out, each aft
     claimsOf(x, follow).map((c) => [c['recordId'], c['asOf']]),
     [[approved?.id, '2026-11-30']],
   );
-  const heard = d.script.seen.slice(before).map(textOf).join('\n');
+  const asked = d.script.seen.slice(before).map(textOf);
+  // Whom the owner met is said by the calendar, before any mail was read.
+  const met = asked.find((s) => s.includes(MEETING)) ?? assert.fail('the meeting of Tuesday was not found');
+  assert.match(met.slice(met.indexOf(MEETING)), new RegExp(DANA));
+  assert.ok(!met.includes('Good to meet you'), 'the mail comes after it');
+  const heard = asked.join('\n');
   assert.ok(heard.includes(FIGURE), 'the bot was given the words for the figure');
-  assert.doesNotMatch(heard, /4\.4/, 'and not the draft one');
+  // A time of day has such numbers too, as in 16:33:34.426.
+  assert.doesNotMatch(heard, /(?<!\d)4\.4(?!\d)/, 'and not the draft one');
   await d.waited(UNDONE_BY);
   assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions')], [[], []], 'nothing goes by itself');
 
@@ -278,7 +314,9 @@ test('S1: a follow-up with the approved figure and a first note go out, each aft
   assert.ok(styles.some((s) => s['draft_id'] === follow.draftId && s['kind'] === 'edited'));
   // Nothing of Personal was recalled, and none of it went to the model.
   assert.doesNotMatch(JSON.stringify(d.rows('SELECT items, labels FROM recall_log')), /personal|fct_0/);
-  assert.ok(!JSON.stringify(d.script.seen).includes(SECRET));
+  const seen = JSON.stringify(d.script.seen);
+  assert.deepEqual([seen.includes(SECRET), seen.includes(LESSON)], [false, false]);
+  assert.deepEqual(x.calendars.writes(), [], 'the calendar was only read');
 });
 
 test('S1: undone within ten seconds nothing leaves; answered elsewhere the card says so, and it goes when the owner sends it anyway', async (t) => {

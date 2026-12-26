@@ -38,6 +38,7 @@ import { type Makers, onBotCreated } from './new-bot.ts';
 import { OutsideEdits } from './outside-edits.ts';
 import { modelsOf, promptParts } from './prompt.ts';
 import { ProposalQueue } from './proposals.ts';
+import { putAwayAgain } from './put-away.ts';
 import { RECIPE_FORM } from './recipe.ts';
 import { RightsChange } from './rights-change.ts';
 import { Roster } from './roster.ts';
@@ -179,6 +180,15 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
     const holds = () => h.port('holds');
     d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
   });
+  h.extend('updates', (u) =>
+    u.onAgain('bots', async (slugs) => {
+      await h.need('bots');
+      h.store.tx((t) => {
+        putAwayAgain(t, { roster, ends }, slugs);
+      });
+      home.show();
+    }),
+  );
   home.onChange((t, { proposalId }, { commit, paths }) => {
     const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
     lapseStale(t, { home, proposals: queue, again }, paths, proposalId);

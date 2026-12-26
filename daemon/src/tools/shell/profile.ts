@@ -32,6 +32,8 @@ export interface Given {
   proxy?: number;
   /** Other ports of this Mac on which the daemon itself waits for this one job. */
   ports?: readonly number[];
+  /** It reaches the service that keeps the settings of all programs, which then tells it none of them. */
+  asksPreferences?: boolean;
 }
 
 const TOOLS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/lib', '/usr/share', '/System'];
@@ -122,7 +124,10 @@ function closedWithin(
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
  */
-export function profile(r: Reach, { developer, runtime = null, mark, proxy, ports = [] }: Given): string {
+export function profile(
+  r: Reach,
+  { developer, runtime = null, mark, proxy, ports = [], asksPreferences = false }: Given,
+): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
@@ -233,6 +238,14 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy, port
     ...[...(proxy === undefined ? [] : [proxy]), ...ports].map(
       (port) => `(allow network-outbound (remote tcp "localhost:${port}"))`,
     ),
+    // It is asked in two parts, each with a mark in memory for "something has changed". What it may tell is a rule of its
+    // own, `user-preference-read`, and that one is given to nobody.
+    ...(asksPreferences
+      ? [
+          '(allow mach-lookup (global-name "com.apple.cfprefsd.agent") (global-name "com.apple.cfprefsd.daemon"))',
+          '(allow ipc-posix-shm-read-data (ipc-posix-name-prefix "apple.cfprefs."))',
+        ]
+      : []),
     // The first two leave the group of the job. What the others make would be there after its end.
     rule('deny syscall-unix', KEPT_CALLS.map((name) => `(syscall-number SYS_${name})`).join(' ')),
     '',

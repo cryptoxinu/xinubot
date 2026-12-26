@@ -86,7 +86,9 @@ test('kinds.people: each of them counts, and what else speaks against it stays',
     async () => {
       const two = at(x, KNOWN, ALSO);
       const moved = { path: '/event', audience: audience({ recipients: two }), invites: true };
-      assert.deepEqual(await answer(other({ target: moved })), ['allow', ['full_access.send.known']]);
+      // Only a permission that names these people answers an invitation (R-608).
+      const [moves, why] = await answer(other({ target: moved }));
+      assert.deepEqual([moves, why.includes('floor.invitation')], ['ask', true]);
       const added = { ...moved, audience: audience({ recipients: [...two, ...at(x, NEW)] }) };
       const [asked, rules] = await answer(other({ target: added }));
       assert.equal(asked, 'ask');

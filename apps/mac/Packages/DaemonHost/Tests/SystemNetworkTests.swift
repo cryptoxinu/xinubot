@@ -143,7 +143,12 @@ private struct Table {
         == HomeFacts(
           interface: "en0", v4: "192.168.4.9", v6: "fe80::9%en0",
           prefixes: ["192.168.4.0/22", "fd12:3456:789a:1::/64"],
-          routes: [.init(prefix: "fd42:1:2:3::/64", router: "fe80::b0%en0")]))
+          routes: [.init(prefix: "fd42:1:2:3::/64", router: "fe80::b0%en0")],
+          // Of every interface, and none of the loopback one.
+          own: [
+            "10.200.0.2", "10.9.0.8", "192.168.4.9", "2001:db8:0:1::9", "fd12:3456:789a:1::9",
+            "fe80::7%utun4", "fe80::8%en1", "fe80::9%en0",
+          ]))
   }
 
   @Test func aVPNChangesNeitherTheHomeNorItsMark() throws {
@@ -185,10 +190,17 @@ private struct Table {
       let facts = try Table.facts(Table.with(line))
       #expect(facts?.home == (try Table.facts(Table.home))?.home, "\(why)")
     }
-    // As many as fit into one word. The daemon takes none of a longer list.
+    // As many as fit into one word. The daemon takes none of a longer list. The order of the system chooses none of them,
+    // and how many were left out is known.
     let many = (1...40).map { "fd42:9:0:\($0)::/64  fe80::b0%en0  UGc  en0" }
-    let facts = try Table.facts(Table.with(many.joined(separator: "\n")))
-    #expect(facts?.home?.routes.count == HomeFacts.most)
+    let found = try [many, many.reversed()].map {
+      try #require(try Table.facts(Table.with($0.joined(separator: "\n")))?.home)
+    }
+    #expect(found[0] == found[1])
+    #expect(found[0].routes.count == HomeFacts.most && found[0].leftOut == 41 - HomeFacts.most)
+    let last = many.first(where: { $0.hasPrefix("fd42:9:0:17:") }) ?? ""
+    let one = try Table.facts(Table.with((many.prefix(16) + [last]).joined(separator: "\n")))
+    #expect(one?.home?.leftOut == 2, "one of the home, sixteen, and one more")
   }
 
   @Test func theConnectionInUseIsTheOneThatCounts() throws {

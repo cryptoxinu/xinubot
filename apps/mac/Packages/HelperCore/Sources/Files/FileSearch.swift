@@ -1,5 +1,6 @@
 import CoreServices
 import Foundation
+import Synchronization
 import UniformTypeIdentifiers
 import XinuProtocol
 
@@ -35,34 +36,74 @@ public struct FileSearch: Sendable {
       _ question: String, _ folder: String, _ most: Int, _ until: ContinuousClock.Instant
     ) throws -> Gathered
 
-  let ask: Index
-  public init(ask: @escaping Index = Self.askSpotlight) { self.ask = ask }
+  /// Does something after so many milliseconds.
+  typealias Later = @Sendable (_ millis: Int, _ work: @escaping @Sendable () -> Void) -> Void
 
-  /// The index answers when it likes, so it gets a thread of its own.
+  typealias Done = @Sendable (Result<FileFindResult, any Error>) -> Void
+
+  let ask: Index
+  private let later: Later
+  private let places = Places(free: FileSearch.most)
+  public init(ask: @escaping Index = Self.askSpotlight) {
+    self.init(ask: ask) { millis, work in
+      Self.clock.asyncAfter(deadline: .now() + .milliseconds(millis), execute: work)
+    }
+  }
+  /// A test says itself when the time is over.
+  init(ask: @escaping Index, later: @escaping Later) { (self.ask, self.later) = (ask, later) }
+
+  /// So many searches are with the index at once.
+  static let most = 4
+  /// So long before its end a search asks no more, and reads what it has. A tenth of a short one.
+  private static let reading = 300
+  /// It has a thread of its own, so that no search that hangs holds it up.
+  private static let clock = DispatchQueue(label: "file-search.clock", qos: .userInitiated)
+
   func answer(_ p: FileFindParams) async throws -> FileFindResult {
-    try await withCheckedThrowingContinuation { done in
-      DispatchQueue.global().async { done.resume(with: Result { try find(p) }) }
+    try await withCheckedThrowingContinuation { waits in begin(p) { waits.resume(with: $0) } }
+  }
+
+  /// The calls of the system can take minutes, and none of them can be stopped. So the search has a thread, and `done` hears
+  /// the answer once: when it is there, or when the time is over, with what was found until then.
+  func begin(_ p: FileFindParams, done: @escaping Done) {
+    let reading = min(Self.reading, p.timeoutMs / 10)
+    let last = ContinuousClock.now + .milliseconds(p.timeoutMs - reading)
+    let asking = Asking(done)
+    let place = places.enter {
+      let result = Result { try find(p, until: last) { asking.note($0) } }
+      asking.end { _ in result }
+    }
+    later(p.timeoutMs) {
+      places.leave(place)
+      asking.end { rows in Result { try Self.cut(rows, p.limit) } }
     }
   }
 
-  func find(_ p: FileFindParams) throws -> FileFindResult {
+  /// `told` hears of all that is found so far.
+  func find(
+    _ p: FileFindParams, until last: ContinuousClock.Instant? = nil,
+    told: ([Row]) -> Void = { _ in }
+  ) throws -> FileFindResult {
+    let until = last ?? ContinuousClock.now + .milliseconds(p.timeoutMs)
     let folder = try OwnerFiles.absolute(p.path)
     var facts = stat()
     guard lstat(folder, &facts) == 0, facts.st_mode & S_IFMT == S_IFDIR else {
       throw HelperFailure(.notFound, "there is no such folder")
     }
-    let until = ContinuousClock.now + .milliseconds(p.timeoutMs)
     let questions = try Questions(p)
     var (rows, seen): ([Row], Set<String>) = ([], [])
     var (isCut, isLate) = (false, false)
     // Those with the name first, so that no number of files which only speak of it takes their place.
     for question in [questions.named, questions.whole].compactMap(\.self) {
+      isLate = isLate || ContinuousClock.now >= until
+      if isLate { break }
       let got = try ask(question, folder, p.limit, until)
       isCut = isCut || got.isCut
       isLate = isLate || got.isLate
       for row in got.rows where Self.isBelow(row.path, folder) && seen.insert(row.path).inserted {
         rows.append(row)
       }
+      told(rows)
     }
     var isCovered = !rows.isEmpty
     if !isCovered, !isLate {
@@ -70,21 +111,28 @@ public struct FileSearch: Sendable {
       isLate = any.isLate
       isCovered = !any.rows.isEmpty
     }
-    if isLate, rows.isEmpty {
-      throw HelperFailure(.timeout, "the index of this Mac did not answer in time")
-    }
+    if isLate { return try Self.cut(rows, p.limit) }
     let shown = rows.prefix(p.limit)
     var textless: Set<String> = []
-    if shown.contains(where: { Self.mayBeScan($0.type) }) {
+    if ContinuousClock.now < until, shown.contains(where: { Self.mayBeScan($0.type) }) {
       textless = Set(try ask(questions.textless, folder, p.limit, until).rows.map(\.path))
     }
     return FileFindResult(
-      hits: shown.map { row in
-        FileFound(
-          path: row.path, type: Self.mediaType(row.type),
-          textless: textless.contains(row.path) ? true : nil, from: row.from)
-      },
-      covered: isCovered, truncated: isCut || isLate || rows.count > p.limit)
+      hits: shown.map { Self.found($0, isTextless: textless.contains($0.path)) },
+      covered: isCovered, truncated: isCut || rows.count > p.limit)
+  }
+
+  /// The answer of a search whose time was over before the index had said all. That it found nothing yet is no answer.
+  private static func cut(_ rows: [Row], _ limit: Int) throws -> FileFindResult {
+    guard !rows.isEmpty else {
+      throw HelperFailure(.timeout, "the index of this Mac did not answer in time")
+    }
+    return FileFindResult(
+      hits: rows.prefix(limit).map { found($0) }, covered: true, truncated: true)
+  }
+  private static func found(_ row: Row, isTextless: Bool = false) -> FileFound {
+    FileFound(
+      path: row.path, type: mediaType(row.type), textless: isTextless ? true : nil, from: row.from)
   }
 
   private static func isBelow(_ path: String, _ folder: String) -> Bool {
@@ -109,6 +157,68 @@ public struct FileSearch: Sendable {
     }
     let names = authors.filter { !$0.isEmpty }.joined(separator: ", ")
     return names.isEmpty ? nil : String(names.prefix(255))
+  }
+
+  // MARK: Searches under way
+
+  /// One search, with what it has found so far. It is answered once: by itself, or by the end of its time.
+  private final class Asking: Sendable {
+    private struct State {
+      var rows: [Row] = []
+      var done: Done?
+    }
+    private let state: Mutex<State>
+    init(_ done: @escaping Done) { state = Mutex(State(done: done)) }
+
+    func note(_ rows: [Row]) { state.withLock { $0.rows = rows } }
+    func end(_ result: ([Row]) -> Result<FileFindResult, any Error>) {
+      let (done, rows) = state.withLock { now in
+        defer { now.done = nil }
+        return (now.done, now.rows)
+      }
+      done?(result(rows))
+    }
+  }
+
+  /// The threads for searches. One that the system does not let go keeps its place, so no number of questions takes more
+  /// threads than there are places. The next ones stand in line for as long as their time lasts.
+  private final class Places: Sendable {
+    typealias Work = @Sendable () -> Void
+    private struct State {
+      var free: Int
+      var line: [(number: Int, work: Work)] = []
+      var last = 0
+    }
+    private let state: Mutex<State>
+    init(free: Int) { state = Mutex(State(free: free)) }
+
+    /// Gives the number by which one leaves the line.
+    func enter(_ work: @escaping Work) -> Int {
+      let (number, mayBegin) = state.withLock { now in
+        now.last += 1
+        now.line.append((now.last, work))
+        let mayBegin = now.free > 0
+        if mayBegin { now.free -= 1 }
+        return (now.last, mayBegin)
+      }
+      if mayBegin {
+        // A thread of the common pool would wait for whatever else is there.
+        Thread.detachNewThread { while let work = self.next() { work() } }
+      }
+      return number
+    }
+    func leave(_ number: Int) {
+      state.withLock { now in now.line.removeAll { $0.number == number } }
+    }
+    private func next() -> Work? {
+      state.withLock { now in
+        if now.line.isEmpty {
+          now.free += 1
+          return nil
+        }
+        return now.line.removeFirst().work
+      }
+    }
   }
 
   // MARK: The language of the index

@@ -23,7 +23,7 @@ struct DataFolder: Sendable {
     guard exists(Self.database) else { return isEmpty ? .empty : .used }
     return isUnused() ? .unused : .used
   }
-  /// What the first start does not fill: the profiles of the agent's browser, downloads, the house, and whatever a later
+  /// What the first start does not fill: the profiles of the agent's browser, downloads, and whatever a later
   /// lane adds. A restore that is given up removes all that lies here, so this goes aside too. Nil: nobody can say.
   private func others() -> [String]? {
     guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return [] }

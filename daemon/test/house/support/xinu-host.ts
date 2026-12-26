@@ -47,12 +47,14 @@ export class XinuHost {
         if (m === 'daemon.network_moved') this.#moved = fn as unknown as Moved;
       },
       call: async <M extends HelperMethod>(m: M, p: HelperParams[M]) =>
-        (await this.#answer(m, p as { word?: string })) as HelperResults[M],
+        (await this.#answer(m, p as { word?: string; mark?: string })) as HelperResults[M],
     };
     onEnd(t, () => this.#stop());
   }
 
   moveTo(mark: NetworkMark | null): void {
+    // It says of another network to nobody that the program may speak there, and ends it by itself.
+    if (mark?.mark !== this.mark?.mark) this.running?.kill('SIGTERM');
     this.mark = mark;
     this.#moved(mark === null ? {} : { mark });
   }
@@ -60,18 +62,20 @@ export class XinuHost {
     return this.programs.find((p) => p.exitCode === null && p.signalCode === null);
   }
 
-  async #answer(m: HelperMethod, { word }: { word?: string }): Promise<object> {
+  async #answer(m: HelperMethod, { word, mark }: { word?: string; mark?: string }): Promise<object> {
     this.calls.push(m);
     if (m === 'system.network_mark') return this.mark === null ? {} : { mark: this.mark };
-    if (m === 'house.start') await this.#start(word ?? '');
+    if (m === 'house.start') await this.#start(word ?? '', mark);
     else if (m === 'house.stop') await this.#stop();
     else throw new XinuError('unsupported', `${m} is not here`);
     return { ok: true };
   }
 
-  async #start(word: string): Promise<void> {
+  async #start(word: string, mark?: string): Promise<void> {
     await this.#stop();
     if (this.refuses !== null) throw this.refuses;
+    if (mark === undefined || mark !== this.mark?.mark)
+      throw new XinuError('conflict', 'this Mac is in another network');
     const { run, dir, hub, secrets } = this.#o;
     await this.before(join(run, HOUSE));
     const socket = createConnection(join(run, HOUSE));

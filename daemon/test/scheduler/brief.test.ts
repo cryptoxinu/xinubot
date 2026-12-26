@@ -88,6 +88,8 @@ test('brief.quiet_morning: nothing anywhere is one card and one push without a m
   assert.deepEqual(lab.runs(), []);
 });
 
+/** Where the meetings come from. */
+const CALENDAR = `acc_${'0'.repeat(25)}7`;
 test('brief.missing: what failed, was late or stands still is named, and an empty part is not', async (t) => {
   const item: DigestItem = {
     ...{ id: 'm1', title: 'Dentist', summary: 'At eleven.', asksOwner: false, actions: ['open'] },
@@ -96,7 +98,9 @@ test('brief.missing: what failed, was late or stands still is named, and an empt
   const lab = await schedulerLab(t, {
     wire(h) {
       void h;
-      registerBriefSection('Meetings', (space) => Promise.resolve(space === 'personal' ? [item] : []));
+      registerBriefSection('Meetings', (space) =>
+        Promise.resolve({ items: space === 'personal' ? [item] : [], accounts: [CALENDAR] }),
+      );
       registerBriefSection('Deadlines', () => Promise.reject(new Error('no answer')));
     },
   });
@@ -125,6 +129,8 @@ test('brief.missing: what failed, was late or stands still is named, and an empt
     ],
   );
   assert.equal(lab.runs().length, 1, 'the meeting is of its own space');
+  // Whoever forgets that calendar forgets what the card said of it.
+  assert.ok(card?.labels.privateSources.includes(CALENDAR), card?.labels.privateSources.join());
   slow.resolve({ result: 'nothing' });
   await rest();
 });

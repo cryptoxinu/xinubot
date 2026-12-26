@@ -106,15 +106,21 @@ export class Chrome {
     });
     const { signal } = o;
     const ending: Promise<void>[] = [];
+    // The library can wait its whole minute for the first word of a Chrome that was ended. Nobody waits for that with it.
+    const ended = Promise.withResolvers<never>();
+    ended.promise.catch(() => undefined);
     const stop = (): void => {
-      ending.push(endAll(p, o).catch(() => undefined));
+      const isGone = endAll(p, o).then((hadSome) => {
+        if (hadSome) ended.reject(new XinuError('tool_failed', 'the browser was ended while it started'));
+      });
+      ending.push(isGone.catch(() => undefined));
     };
     signal.addEventListener('abort', stop, { once: true });
     try {
       for (let n = 1; ; n++) {
         try {
           signal.throwIfAborted();
-          const c = await Chrome.#once(p, o);
+          const c = await Chrome.#once(p, o, ended.promise);
           if (signal.aborted) await c.close({ atOnce: true });
           signal.throwIfAborted();
           return c;
@@ -133,7 +139,7 @@ export class Chrome {
     }
   }
 
-  static async #once(p: ChromeParts, o: ChromeStart): Promise<Chrome> {
+  static async #once(p: ChromeParts, o: ChromeStart, ended: Promise<never>): Promise<Chrome> {
     const credential = await p.proxy().issue({ client: 'chrome', ...refusing(o) });
     try {
       const { chromium } = await library();
@@ -150,7 +156,7 @@ export class Chrome {
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
       o.onLaunch?.(launch);
-      const context = await launch;
+      const context = await Promise.race([launch, ended]);
       const c = new Chrome(p, o, context);
       c.#credentials.set(context, credential);
       await context.addInitScript(NO_COPY);
@@ -389,20 +395,21 @@ async function notInUse(p: ChromeParts, o: Folder): Promise<void> {
   await endAll(p, o);
 }
 
-/** Only for a folder that `notInUse` has let us have: whatever is on it then is ours. */
-async function endAll(p: ChromeParts, { profile, letGo }: Folder): Promise<void> {
+/** Only for a folder that `notInUse` has let us have: whatever is on it then is ours. True: something was, and is gone. */
+async function endAll(p: ChromeParts, { profile, letGo }: Folder): Promise<boolean> {
   const end = p.clock.elapsed() + GONE_MS;
   for (let [signals, silent] = [0, 0]; ; await after(p.clock, LOOK_MS)) {
     try {
       const left = await p.system.processesOf(profile);
-      if (left.length === 0 || letGo?.aborted === true) return;
+      if (letGo?.aborted === true) return false;
+      if (left.length === 0) return signals > 0;
       await p.system.end(left, signals++ === 0 ? 'SIGTERM' : 'SIGKILL', () => letGo?.aborted !== true);
       silent = 0;
     } catch (e) {
       // A Mac that is full of other work can be too slow to say which there are: it is asked again, or they would stay.
       if (++silent >= MOST_SILENT) throw e;
     }
-    if (letGo?.aborted === true) return;
+    if (letGo?.aborted === true) return false;
     // Nobody is given up on who was not told to end.
     if (signals > 2 && p.clock.elapsed() > end)
       throw new XinuError('conflict', 'the profile of the browser is in use and does not get free');

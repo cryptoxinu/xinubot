@@ -61,6 +61,29 @@ test('house.away: in another network the program is stopped, each thing is out o
   assert.deepEqual(h.driver.asked, [], 'nothing that was asked for meanwhile is done now');
 });
 
+test('house.away: while it is not known where the server is, that is what is said, and it goes on by itself (R-464)', async (t) => {
+  const h = await fakeHouse(t, { has: lamp });
+  h.host.moves('unknown');
+  await h.clock.advance(10);
+  const words = 'I cannot tell yet whether the server is at home.';
+  assert.deepEqual([h.view().place, h.part(1)?.reach, h.view().line], ['unknown', 'lost', words]);
+  assert.equal(h.part(1)?.state[0]?.value, 'off', 'what it was is still shown');
+  const act = h.act(1, 'power', 'on');
+  assert.deepEqual([act.outcomes[0]?.result, act.outcomes[0]?.words], ['away', words]);
+  await assert.rejects(h.house.find(), codeIs('house_not_home'));
+  h.host.moves('home');
+  await h.clock.advance(10);
+  assert.deepEqual([h.view().place, h.part(1)?.reach], ['here', 'ok']);
+});
+
+test('house.away: with nothing of his too it says that it cannot tell yet, and no more than that', async (t) => {
+  const h = await fakeHouse(t, { mark: 'unknown' });
+  assert.equal(h.view().line, 'I cannot tell yet whether the server is at home.');
+  h.host.moves(null);
+  await h.clock.advance(10);
+  assert.match(h.view().line, /not at your home/);
+});
+
 test('house.away: with nothing of his and in another network the empty page says why it cannot see', async (t) => {
   const h = await fakeHouse(t, { mark: 'cafe' });
   assert.equal(h.view().line, 'The server Mac is not at your home, so it cannot see your devices by itself.');

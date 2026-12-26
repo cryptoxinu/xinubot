@@ -48,6 +48,8 @@ test('house.describe.check: what is shipped passes, and each thing that a file m
     [`${power}.path`, '/v1/{word}', /has a place \{word\} that nothing fills/],
     [`${power}.path`, '/v1/{key}', /has a place \{key\} that nothing fills/],
     [`${power}.body`, { power: 'x'.repeat(2100) }, /body is larger than 2 KB/],
+    // Two bytes each.
+    [`${power}.body`, { power: '{value}', name: '\u00e4'.repeat(1100) }, /body is larger than 2 KB/],
     [`${power}.method`, 'DELETE', /method is no method that is sent/],
     ['abilities.power.slots', undefined, /place \{value\} that nothing fills/],
     ['abilities.power.read.at', 'power', /read\.at is no pointer/],
@@ -172,6 +174,12 @@ test('house.describe.run: an act is one request to the one host, with the key in
   assert.deepEqual(await does('power', 'toggle'), no);
   assert.deepEqual(await does('level', 101), no);
   assert.deepEqual(await doneAt(lifx(), w, { ref: '../../x', ability: 'power', value: 'on' }), no);
+  // Filled in, its body is larger than 2 KB: each of these letters has two bytes.
+  const long = but('abilities.power.slots', { value: { is: { on: '\u00e4'.repeat(1100), off: 'off' } } });
+  await assert.rejects(
+    doneAt(long, w, { ref, ability: 'power', value: 'on' }),
+    (e: unknown) => (e as ConnectionError).reason === 'not_supported',
+  );
   assert.equal(w.asked.length, 0, 'none of these went out');
 });
 

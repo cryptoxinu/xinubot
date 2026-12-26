@@ -107,14 +107,18 @@ enum NetworkWays {
   }
 
   /// Zeros stand for one that the system does not say. A group is no device, and routers that stand in for each other share
-  /// an address that is the same in every network which has such a pair (VRRP and HSRP).
+  /// an address that is the same in every network which has such a pair (VRRP, HSRP and GLBP).
   static func isOneOfAKind(hardware bytes: [UInt8]) -> Bool {
     guard bytes.count == 6, bytes[0] & 1 == 0, bytes.dropFirst().contains(where: { $0 != 0 })
     else { return false }
     let shared: [[UInt8]] = [
-      [0, 0, 0x5e, 0, 1], [0, 0, 0x5e, 0, 2], [0, 0, 0x0c, 0x07, 0xac],
+      [0, 0, 0x5e, 0, 1], [0, 0, 0x5e, 0, 2], [0, 0, 0x0c, 0x07, 0xac], [0, 0x07, 0xb4, 0],
     ]
-    return !shared.contains(Array(bytes.prefix(5)))
+    if shared.contains(where: { bytes.starts(with: $0) }) { return false }
+    // HSRP in its second version, and for IPv6: half of the fifth byte belongs to the number of the pair.
+    let half = bytes[4] & 0xf0
+    return !(bytes.starts(with: [0, 0, 0x0c, 0x9f]) && half == 0xf0)
+      && !(bytes.starts(with: [0, 0x05, 0x73, 0xa0]) && half == 0)
   }
 
   /// `fe80::1` is the router of a great many homes: somebody typed it. One by chance has bytes everywhere.

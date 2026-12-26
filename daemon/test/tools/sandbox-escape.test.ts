@@ -322,6 +322,45 @@ test('profile.ports: a job reaches the proxy and the ports that were opened for 
   assert.deepEqual(opened({ proxy: 81, ports: [82] }), [to(81), to(82)]);
 });
 
+test('profile.preferences: a job that may ask for settings is given no right to be told any', () => {
+  const reach = { readFiles: [], readRoots: [], writeRoots: [], noStart: [], noRead: [] };
+  const opened = (o: { asksPreferences?: true }): string[] =>
+    profile(reach, { developer: null, ...o })
+      .split('\n')
+      .filter((line) => /cfprefs|user-preference/.test(line));
+  assert.deepEqual(opened({}), []);
+  assert.deepEqual(opened({ asksPreferences: true }), [
+    '(allow mach-lookup (global-name "com.apple.cfprefsd.agent") (global-name "com.apple.cfprefsd.daemon"))',
+    '(allow ipc-posix-shm-read-data (ipc-posix-name-prefix "apple.cfprefs."))',
+  ]);
+});
+
+test('sandbox_escape.preferences', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const key = `xinuTest${process.pid}`;
+  const places = [`dev.example.one.${process.pid}`, '-g'];
+  const defaults = (...args: string[]): string =>
+    execFileSync('/usr/bin/defaults', args, { encoding: 'utf8' }).trim();
+  for (const place of places) {
+    defaults('write', place, key, PLANTED);
+    t.after(() => defaults('delete', place, key));
+  }
+  // One who asks with the folder of the account, too, and not with that of the job.
+  const looks = `
+    for home in "$HOME" '${homedir()}'; do for place in ${places.join(' ')}; do
+      HOME="$home" /usr/bin/defaults read $place ${key} 2>/dev/null
+      HOME="$home" /usr/bin/defaults write $place ${key} changed 2>/dev/null
+    done; done
+    echo end`;
+  assert.equal((await lab.run(looks)).text, 'end\n');
+  assert.equal(
+    (await lab.run(looks, { asksPreferences: true })).text,
+    'end\n',
+    'it may ask, and is told none',
+  );
+  for (const place of places) assert.equal(defaults('read', place, key), PLANTED, 'none is changed');
+});
+
 test('sandbox_escape.one_port', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const listen = async (): Promise<number> => {

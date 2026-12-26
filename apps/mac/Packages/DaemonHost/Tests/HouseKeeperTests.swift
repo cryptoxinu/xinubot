@@ -44,6 +44,8 @@ final class Door: Sendable {
 
 private struct Bench {
   static let word = String(repeating: "w", count: 43)
+  static let mark = String(repeating: "m", count: 43)
+  static let other = String(repeating: "o", count: 43)
   let clock = TestClock()
   let launcher: StubLauncher
   let memory = Memory()
@@ -52,29 +54,40 @@ private struct Bench {
   let door: Door
   let keeper: HouseKeeper
   let isOurs = Allowed()
-  let home = Home()
+  let network = Network()
+  let log = Log()
   final class Allowed: Sendable { let now = Mutex(true) }
-  final class Home: Sendable { let now = Mutex<HomeFacts?>(nil) }
+  final class Network: Sendable { let now = Mutex(NetworkNow(mark: Bench.mark)) }
+  final class Log: Sendable { let said = Mutex<[String]>([]) }
 
-  init(obeys: Set<Int32> = [SIGTERM, SIGKILL], hasProfile: Bool = true) throws {
+  init(obeys: Set<Int32> = [SIGTERM, SIGKILL], hasProfile: Bool = true) async throws {
     launcher = StubLauncher(obeys: obeys)
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     door = try Door(run)
-    let (data, isOurs, home) = (scratch.url, isOurs, home)
+    let (data, isOurs, network, log) = (scratch.url, isOurs, network, log)
     var parts = HouseKeeper.Parts(
       plan: {
         hasProfile
           ? LaunchPlan(house: ["/bin/x", "house"], profile: "(version 1)", data: data) : nil
       }, isOurs: { isOurs.now.withLock { $0 } }, secrets: Secrets(vault: memory), run: run,
       table: launcher.table, clock: clock,
-      home: { home.now.withLock { $0 } }, log: { _ in })
+      network: { network.now.withLock { $0 } },
+      log: { line in log.said.withLock { $0.append(String(decoding: line, as: UTF8.self)) } })
     parts.launcher = launcher
     keeper = HouseKeeper(parts)
+    // The door lies in this process, so this process is the daemon.
+    await keeper.serves(getpid())
   }
 
-  func start() async throws {
-    _ = try await keeper.handle(.houseStart, .object(["word": .string(Self.word)]))
+  func start(in mark: String = Self.mark) async throws {
+    let asked: JSONObject = ["word": .string(Self.word), "mark": .string(mark)]
+    _ = try await keeper.handle(.houseStart, .object(asked))
+  }
+  /// What a start answers that is refused.
+  func refusal(in mark: String = Self.mark) async -> ErrorCode? {
+    do { try await start(in: mark) } catch { return (error as? HelperFailure)?.code }
+    return nil
   }
   func stop() async throws { _ = try await keeper.handle(.houseStop, .object([:])) }
   var roles: [String] { run.records().all.map(\.role) }
@@ -95,7 +108,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
 
 @Suite("house.keeper") struct HouseKeeperTests {
   @Test func theProgramGetsTheConnectionOnWhichTheWordWasSaid() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start()
     #expect(b.launcher.count == 1 && b.roles == ["house"])
     let daemon = b.door.next()
@@ -123,22 +136,22 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
   }
 
   @Test func withoutAProfileOrWithAChangedFileNothingIsStarted() async throws {
-    let none = try Bench(hasProfile: false)
+    let none = try await Bench(hasProfile: false)
     let failure = await #expect(throws: HelperFailure.self) { try await none.start() }
     #expect(failure?.code == .unsupported && none.launcher.count == 0)
-    let changed = try Bench()
+    let changed = try await Bench()
     changed.isOurs.now.withLock { $0 = false }
     await #expect(throws: HelperFailure.self) { try await changed.start() }
     #expect(changed.launcher.count == 0)
     // Nor after a Stop of the owner.
-    let stopped = try Bench()
+    let stopped = try await Bench()
     try stopped.run.markStopped()
     await #expect(throws: HelperFailure.self) { try await stopped.start() }
     #expect(stopped.launcher.count == 0)
   }
 
   @Test func afterAFallItWaitsForTheDaemonToAskAgain() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start()
     b.launcher.last.end(DaemonExit(code: nil))
     await until { b.roles.isEmpty }
@@ -150,7 +163,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
 
   @Test func thereIsNeverASecondOneBesideTheFirst() async throws {
     // It hears a KILL alone.
-    let b = try Bench(obeys: [SIGKILL])
+    let b = try await Bench(obeys: [SIGKILL])
     try await b.start()
     let first = b.launcher.last
     let second = Task { try await b.start() }
@@ -161,7 +174,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     #expect(first.signals == [SIGTERM, SIGKILL] && b.launcher.count == 2)
 
     // One that nothing ends keeps its record, and the next start is refused.
-    let c = try Bench(obeys: [])
+    let c = try await Bench(obeys: [])
     try await c.start()
     let refused = Task { try await c.start() }
     await until { c.clock.waits(HouseKeeper.orderly) }
@@ -175,7 +188,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
   }
 
   @Test func theProgramAloneHearsHowOneLeavesThisNetwork() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     // Before anybody has looked it is not known, and that is said as such.
     try await b.start()
     var first = b.launcher.last.far.lines.makeAsyncIterator()
@@ -201,15 +214,16 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     "house.home: the program hears what it may reach at its start, at each change and every 30 seconds"
   )
   func itHearsOfTheHomeForAsLongAsItRuns() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start()
     var lines = b.launcher.last.far.lines.makeAsyncIterator()
     #expect(try await said("home", &lines) == .null)
     // The ways out are the same, and the home is another one all the same.
-    b.home.now.withLock {
-      $0 = HomeFacts(
+    b.network.now.withLock {
+      $0.home = HomeFacts(
         interface: "en7", v4: nil, v6: "fe80::9%en7", prefixes: ["fd00:1::/64"],
-        routes: [.init(prefix: "fd00:2::/64", router: "fe80::1%en7")])
+        routes: [.init(prefix: "fd00:2::/64", router: "fe80::1%en7")],
+        own: ["192.0.2.9", "fe80::9%en7"])
     }
     await b.keeper.leaves(by: nil)
     func known() -> JSONValue {
@@ -219,6 +233,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
       return .object([
         "interface": .string("en7"), "v4": .null, "v6": .string("fe80::9%en7"),
         "prefixes": .array([.string("fd00:1::/64")]), "routes": .array([.object(route)]),
+        "own": .array([.string("192.0.2.9"), .string("fe80::9%en7")]),
         "until": .integer(Int64(b.clock.now().millis) + 45_000),
       ])
     }
@@ -230,7 +245,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
       b.clock.advance(HouseKeeper.sayHome)
       #expect(try await said("home", &lines) == known())
     }
-    b.home.now.withLock { $0 = nil }
+    b.network.now.withLock { $0.home = nil }
     await b.keeper.leaves(by: nil)
     #expect(try await said("home", &lines) == .null)
     await until { b.clock.waits(HouseKeeper.sayHome) }
@@ -238,8 +253,134 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     await until { b.clock.sleepers == 0 }
   }
 
+  private static let place = HomeFacts(
+    interface: "en7", v4: nil, v6: "fe80::9%en7", prefixes: ["fd00:1::/64"], routes: [])
+
+  @Test("house.home: only in the network that was confirmed is anything started")
+  func itStartsInTheConfirmedNetworkAlone() async throws {
+    let b = try await Bench()
+    #expect(await b.refusal(in: Bench.other) == .conflict)
+    b.network.now.withLock { $0 = NetworkNow() }
+    #expect(await b.refusal() == .conflict)
+    b.network.now.withLock { $0 = NetworkNow(isUnsure: true) }
+    #expect(await b.refusal() == .conflict)
+    #expect(b.launcher.count == 0)
+    // And no other word than a whole one: an older daemon names no home.
+    let old = JSONValue.object(["word": .string(Bench.word)])
+    let failure = await #expect(throws: HelperFailure.self) {
+      try await b.keeper.handle(.houseStart, old)
+    }
+    #expect(failure?.code == .invalidArgument && b.launcher.count == 0)
+  }
+
+  @Test("house.home: in another network the program hears of no home at all, and ends")
+  func itEndsWhenTheNetworkIsAnotherOne() async throws {
+    let b = try await Bench()
+    b.network.now.withLock { $0.home = Self.place }
+    try await b.start()
+    let program = b.launcher.last
+    var lines = program.far.lines.makeAsyncIterator()
+    #expect(try await said("home", &lines) != .null)
+    // For a moment nobody can say which network it is: it reaches nothing, and stays.
+    b.network.now.withLock { $0 = NetworkNow(isUnsure: true) }
+    await b.keeper.leaves(by: nil)
+    #expect(try await said("home", &lines) == .null)
+    b.network.now.withLock { $0 = NetworkNow(mark: Bench.mark, home: Self.place) }
+    await b.keeper.leaves(by: nil)
+    #expect(try await said("home", &lines) != .null)
+    #expect(program.signals.isEmpty)
+    // Another one, with a home of its own. That is the first thing that the program hears.
+    b.network.now.withLock { $0 = NetworkNow(mark: Bench.other, home: Self.place) }
+    await b.keeper.leaves(by: ["192.0.2.1"])
+    let first = try JSONDecoder().decode(JSONValue.self, from: try #require(await lines.next()))
+    #expect(first.fields == ["home": .null])
+    await until { b.roles.isEmpty }
+    #expect(program.signals == [SIGTERM])
+  }
+
+  @Test("house.home: also a change of which nobody told is seen before the next word")
+  func theMarkIsLookedAtBeforeEachWord() async throws {
+    let b = try await Bench()
+    b.network.now.withLock { $0.home = Self.place }
+    try await b.start()
+    var lines = b.launcher.last.far.lines.makeAsyncIterator()
+    #expect(try await said("home", &lines) != .null)
+    b.network.now.withLock { $0.mark = Bench.other }
+    await until { b.clock.waits(HouseKeeper.sayHome) }
+    b.clock.advance(HouseKeeper.sayHome)
+    #expect(try await said("home", &lines) == .null)
+    await until { b.launcher.last.signals == [SIGTERM] }
+  }
+
+  @Test("house.start: what changed while the one before ended counts")
+  func everythingIsLookedAtAgainAfterTheWait() async throws {
+    for (why, change) in [
+      ("a stop", { try $0.run.markStopped() }),
+      ("another file", { $0.isOurs.now.withLock { $0 = false } }),
+      ("another network", { $0.network.now.withLock { $0.mark = Bench.other } }),
+    ] as [(String, (Bench) throws -> Void)] {
+      let b = try await Bench(obeys: [SIGKILL])
+      try await b.start()
+      let second = Task { await b.refusal() }
+      await until { b.clock.waits(HouseKeeper.orderly) }
+      try change(b)
+      b.clock.advance(HouseKeeper.orderly)
+      #expect(await second.value != nil, "\(why)")
+      #expect(b.launcher.count == 1, "\(why)")
+    }
+  }
+
+  @Test("house.start: the word is said to the daemon that this app runs, and to no other program")
+  func onlyTheDaemonOfThisAppHearsTheWord() async throws {
+    let b = try await Bench()
+    // The socket belongs to this process, and the daemon is another one.
+    await b.keeper.serves(getppid())
+    #expect(await b.refusal() == .toolFailed)
+    #expect(b.launcher.count == 0)
+    var lines = b.door.next().lines.makeAsyncIterator()
+    #expect(await lines.next() == nil, "nothing was said")
+    // Nor without a daemon.
+    await b.keeper.stop()
+    #expect(await b.refusal() == .conflict)
+  }
+
+  @Test("house.start: one that an earlier Xinu Host left behind ends first")
+  func oneOfAnEarlierHostEndsFirst() async throws {
+    let b = try await Bench()
+    func leave(_ pid: Int32, obeys: Set<Int32>, role: String = "house") throws {
+      b.launcher.table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: obeys) }
+      try b.run.add(
+        ProcessRecord(pid: pid, startedAt: 1, role: role, group: true, boot: "boot 1"))
+    }
+    try leave(900, obeys: [SIGTERM])
+    try leave(901, obeys: [SIGTERM], role: "link")
+    try await b.start()
+    #expect(b.launcher.table.signals.withLock { $0.map(\.pid) } == [900])
+    #expect(b.launcher.count == 1 && b.roles.sorted() == ["house", "link"])
+    try await b.stop()
+    // One that nothing ends: two would write to the same files.
+    try leave(902, obeys: [])
+    let refusal = await finish(b.clock) { await b.refusal() }
+    #expect(refusal == .conflict && b.launcher.count == 1)
+    let sent = b.launcher.table.signals.withLock { $0.filter { $0.pid == 902 }.map(\.signal) }
+    #expect(sent == [SIGTERM, SIGKILL])
+  }
+
+  @Test func howManyNetworksWereLeftOutIsLoggedOnceAndNoneIsNamed() async throws {
+    let b = try await Bench()
+    b.network.now.withLock {
+      $0.home = Self.place
+      $0.home?.leftOut = 3
+    }
+    try await b.start()
+    await b.keeper.leaves(by: nil)
+    try await b.stop()
+    let said = b.log.said.withLock { $0 }
+    #expect(said == [#"{"event":"house.networks_left_out","count":3}"# + "\n"])
+  }
+
   @Test func itReadsAndStoresTheKeysOfTheHouseAndNoOther() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     b.memory.items.withLock { $0["provider.a"] = Data("theirs".utf8) }
     try await b.start()
     let program = b.launcher.last.far

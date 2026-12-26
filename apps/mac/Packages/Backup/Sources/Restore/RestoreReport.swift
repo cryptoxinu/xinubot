@@ -99,6 +99,12 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
       ) {
         "\($0) for your signature: routines, permissions and settings."
       })
+    if !isWayBack {
+      add(
+        "pencil",
+        "What you changed by hand in the files of your bots, and had not said yes to yet, is not in a backup."
+      )
+    }
     return lines
   }
 

@@ -1,6 +1,6 @@
 import { visible } from '../../web/fetch/visible.ts';
 import { domainOf, parseHandle } from '../shared/handles.ts';
-import { oneLine } from './as-sent.ts';
+import { cutName, oneLine } from './as-sent.ts';
 import type { Linked, Named, Proof } from './types.ts';
 
 // What stands above a mail. A stranger writes most of it, so each part is read by its own rules and nothing is guessed.
@@ -98,11 +98,24 @@ export const typedLine = (s: string, most: number): string => {
   const line = oneLine(s.replaceAll(/\r?\n(?=[ \t])/g, ''));
   return [...line.slice(0, 2 * most)].slice(0, most).join('').trimEnd();
 };
-export const subjectOf = (raw: string): string => typedLine(decodedWords(raw), MOST_SUBJECT);
-export const nameOf = (raw: string): string | null => {
-  const name = lineOf(decodedWords(raw), MOST_NAME);
+/** Of a line of the mail itself, as it stands there. */
+export const subjectOf = (raw: string): string => givenSubject(decodedWords(raw));
+export const nameOf = (raw: string): string | null => givenName(decodedWords(raw));
+/** From a service that has read the line already. What looks like a coded word in it is what somebody has typed. */
+export const givenSubject = (text: string): string => typedLine(text, MOST_SUBJECT);
+export const givenName = (text: string): string | null => {
+  const name = lineOf(text, MOST_NAME);
   return name === '' ? null : name;
 };
+
+/** Several signs in a row that show nothing, also those that count as letters. */
+const LONG_BLANK = /[\s\p{Z}\u115f\u1160\u2800\u3164\uffa0]{4,}/gu;
+/**
+ * The name that a stranger has given to a file. What it is stands at its end, so nothing may push that out of sight: neither
+ * a long row of blanks nor a name that is longer than one can be.
+ */
+export const fileNameOf = (name: string): string =>
+  cutName(oneLine(name.replaceAll(/\r?\n(?=[ \t])/g, '')).replaceAll(LONG_BLANK, ' ')).trim();
 
 /**
  * The people of a line, by its marks alone: what stands in quotes, in brackets or in an encoded name never becomes an

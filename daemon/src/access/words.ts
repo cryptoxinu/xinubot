@@ -23,6 +23,11 @@ const BROWSE =
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const CALENDAR = 'Look at your calendars and find free time';
+const EVENTS =
+  'Make, change and delete single events in calendars that only you can see. What others can see or are told of still asks, and so do whole series and what cannot be undone';
+const PEOPLE =
+  'Look up people in your address books, and ask you who somebody is or whether two are one person';
 const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
@@ -108,6 +113,15 @@ const ROWS: Readonly<Record<string, string>> = {
   'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'calendar.list': CALENDAR,
+  'calendar.free_time': CALENDAR,
+  'calendar.create': EVENTS,
+  'calendar.update': EVENTS,
+  'calendar.delete': EVENTS,
+  'contacts.search': PEOPLE,
+  'contacts.get': PEOPLE,
+  'contacts.suggest': PEOPLE,
+  'contacts.same': PEOPLE,
   'mail.label': MAIL_ORDER,
   'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
@@ -189,6 +203,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'calendar.respond': 'Answering an invitation in your name',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

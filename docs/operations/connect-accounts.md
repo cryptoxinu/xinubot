@@ -22,7 +22,7 @@ opens each page for you; the addresses stand here for those who do it at another
 1. Open <https://console.cloud.google.com/projectcreate>. You see a form for a new project, which is only a name at
    Google. Write Xinu Bot in the box "Project name" and press "Create".
 2. In the app press "Open Google". You see the question which project this is for. Choose Xinu Bot and press "Next".
-3. You see the names of Gmail, Calendar, Drive and Sheets. Press "Enable".
+3. You see the names of Gmail, Calendar, People, Drive and Sheets. Press "Enable".
 4. Open <https://console.cloud.google.com/auth/overview>. You see that nothing is set up here yet. Press "Get started".
 5. You see a short form in four parts. Call the app Xinu Bot, choose "External", and give your own address both times.
    At its end press "Create".
@@ -66,6 +66,42 @@ work account and gives you a text to send. A private account needs nobody.
 4. You see the page of your new app. Copy what stands beside "Application (client) ID" and paste it in the app.
 
 There is no password to copy. If the page offers a client secret, you do not need one.
+
+## Who sees a calendar
+
+Bots change your own calendar without asking for each event, and ask when others see it. They go by what your provider
+says of it, and three things are good to know:
+
+- A calendar that you have published as a link counts as shared where the provider tells of the link. Not every provider
+  does: iCloud, and Microsoft for some links, may not. End such links in the calendar's own settings, or leave that
+  calendar out when you connect the account.
+- In a calendar of a firm everybody there usually sees when you are busy. So it counts as shared, and bots ask until you
+  allow that calendar on a card. The card says who sees it.
+- When somebody more gets to see the calendar later, that permission ends and you are asked again.
+
+## iCloud and other calendars and address books
+
+No registration is needed here. You make a password that only Xinu Bot uses, and you can end it at any time. Calendars
+and address books are two connections, "iCloud and other calendars" and "iCloud and other address books"; the same
+password is good for both, and for your iCloud mail.
+
+1. Open <https://account.apple.com> and sign in. Your account needs two-factor sign-in.
+2. Choose "Sign-In and Security", then "App-Specific Passwords", and make one. Call it Xinu Bot.
+3. In the app enter your mail address at Apple and that password. Never enter the password of your Apple account.
+
+At another provider look for "app password" in its settings. If the app then asks for the server, your provider's help
+names it under CalDAV or CardDAV. Enter the very name of the server: Xinu Bot does not take your password along when a
+server sends it to another name. A server inside your own home network cannot be reached.
+
+What is different from Google and Microsoft:
+
+- Bots read events with other people in them but do not invite, change or answer there. They say so, and you do it in
+  your calendar app.
+- Such a server keeps nothing that is deleted, so a bot asks before each deletion.
+- Address books are only read.
+
+Changing the password of your Apple account ends all passwords of this kind. Make a new one and press "Sign in" on the
+connection.
 
 ## The check
 

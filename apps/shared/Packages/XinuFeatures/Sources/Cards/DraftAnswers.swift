@@ -59,9 +59,13 @@ extension DraftModule.Model {
         : "Is \(same.handle) the same person as \(same.name), \(same.known)?"
     }
     /// The only answer that joins the two. Without it they stay apart.
-    var answer: CardAnswerBody {
+    var answer: CardAnswerBody { said("join") }
+    /// They are two, and nobody asks it of this address again.
+    var apart: CardAnswerBody { said("apart") }
+
+    private func said(_ action: String) -> CardAnswerBody {
       CardAnswerBody(
-        action: "join", ["handle": .string(same.handle), "entity": .string(same.entity)])
+        action: action, ["handle": .string(same.handle), "entity": .string(same.entity)])
     }
   }
 }

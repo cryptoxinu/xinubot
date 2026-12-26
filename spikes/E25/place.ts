@@ -14,8 +14,11 @@ export function placeHere(name?: string, families: readonly (4 | 6)[] = [4, 6]):
     const v6 = all.find((a) => a.family === 'IPv6' && a.address.startsWith('fe80:'));
     // The link-local range is reached by its interface and stands in no list of prefixes, and no global one does.
     const prefixes = all.flatMap((a) => (a.cidr !== null && isPrivateNetwork(a.cidr) ? [a.cidr] : []));
+    const own = Object.entries(networkInterfaces()).flatMap(([name, its = []]) =>
+      its.filter((a) => !a.internal).map((a) => (a.address.startsWith('fe80:') ? `${a.address}%${name}` : a.address)),
+    );
     return {
-      ...{ interface: on, prefixes, routes: [], until: Date.now() + HOLDS_MS },
+      ...{ interface: on, prefixes, routes: [], own, until: Date.now() + HOLDS_MS },
       v4: families.includes(4) ? v4.address : null,
       v6: families.includes(6) && v6 !== undefined ? `${v6.address}%${on}` : null,
     };

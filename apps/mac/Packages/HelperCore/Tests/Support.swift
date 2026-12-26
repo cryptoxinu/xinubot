@@ -181,7 +181,7 @@ struct TestHost {
     dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
     signer: (any HostSigning)? = nil,
     search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) }),
-    network: @escaping @Sendable () async -> NetworkMark? = { nil }
+    network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() }
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(

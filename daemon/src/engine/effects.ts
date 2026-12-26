@@ -1,6 +1,7 @@
 import type { Receipt } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError, errorFields } from '../errors.ts';
+import { readGroups } from '../policy/mandates/groups.ts';
 import { isOver } from '../policy/mandates/rows.ts';
 import { readAccess } from '../policy/store-access.ts';
 import { RefusedNow, type StoreAccess, StricterAnswer } from '../policy/types.ts';
@@ -175,7 +176,10 @@ export class StoredEffects implements Effects {
       throw error;
     }
     // Last, so that as little as possible can change between this and the write (R-269).
-    const fresh = await readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target });
+    const [fresh] = await Promise.all([
+      readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target }),
+      readGroups(e, { ...a.facts, target: a.target }),
+    ]);
     FAULT: await faultAt('before_dispatch_commit');
     let reservation: string | null;
     try {

@@ -132,6 +132,7 @@ test('house.host: start, fall, another network and stop of the program over the 
 
 test('house.host: only the one that says the word gets in, and only this account can come', async (t) => {
   const { xinu, side, door } = await host(t);
+  xinu.mark = HOME;
   const strangers: Promise<void>[] = [];
   xinu.before = async (path) => {
     assert.equal(statSync(path).mode & 0o777, 0o600);
@@ -143,7 +144,7 @@ test('house.host: only the one that says the word gets in, and only this account
       c.write(said);
     }
   };
-  const channel = await side.start();
+  const channel = await side.start(HOME.mark);
   await Promise.all(strangers);
   assert.equal(existsSync(door), false);
   const first = await new Promise<string>((resolve) => linesOf(channel.stream, resolve));
@@ -156,14 +157,17 @@ test('house.host: only the one that says the word gets in, and only this account
 
 test('house.host: a start that is refused, or given up, leaves no way in and no program', async (t) => {
   const { xinu, side, door } = await host(t);
+  xinu.mark = HOME;
   xinu.refuses = new XinuError('unsupported', 'this build cannot start the house');
-  await assert.rejects(side.start(), /cannot start the house/);
+  await assert.rejects(side.start(HOME.mark), /cannot start the house/);
   assert.equal(existsSync(door), false);
   xinu.refuses = null;
+  await assert.rejects(side.start(markOf('o').mark), { code: 'conflict' });
+  assert.deepEqual([existsSync(door), xinu.programs.length], [false, 0]);
   // Xinu Host does not come.
   const waits = Promise.withResolvers<void>();
   xinu.before = () => waits.promise;
-  const start = side.start();
+  const start = side.start(HOME.mark);
   const refused = assert.rejects(start, /given up/);
   await until(() => xinu.calls.at(-1) === 'house.start' && existsSync(door), 'the start is on its way');
   await side.stop();
@@ -185,7 +189,8 @@ test('house.host: the started daemon asks Xinu Host for the network, and hears w
   side.onMark((m) => void heard.push(m));
   await d.mac.call('daemon.network_moved', { mark: markOf('o') });
   await d.mac.call('daemon.network_moved', {});
-  assert.deepEqual(heard, [markOf('o'), null]);
+  await d.mac.call('daemon.network_moved', { unknown: true });
+  assert.deepEqual(heard, [markOf('o'), null, 'unknown']);
 });
 
 test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the owner has a home and wants something of it', async (t) => {
@@ -226,15 +231,16 @@ test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the ow
 
 test('house.host: without a home the program of a release opens nothing and says nothing, and with an address that is not there it ends', async (t) => {
   const { xinu, side } = await host(t);
+  xinu.mark = HOME;
   xinu.home = null;
-  const channel = await side.start();
+  const channel = await side.start(HOME.mark);
   const said: string[] = [];
   linesOf(channel.stream, (line) => void said.push(line));
   let isOver = false;
   channel.onEnd(() => (isOver = true));
   // What the daemon says does not count: there it is no word of the house at all.
   const home = {
-    ...{ interface: 'en0', v4: null, v6: 'fe80::9%en0', prefixes: [], routes: [] },
+    ...{ interface: 'en0', v4: null, v6: 'fe80::9%en0', prefixes: [], routes: [], own: [] },
     until: Date.now() + 40_000,
   };
   channel.stream.write(`${JSON.stringify({ home })}\n`);
@@ -253,7 +259,7 @@ test('house.host: the house of a release asks the Xinu Host that the daemon has,
   assert.deepEqual(await found.mark(), HOME);
   const none = xinuHost({ extend: () => undefined });
   assert.equal(await none.mark(), null);
-  await assert.rejects(none.start(), /nothing here can start/);
+  await assert.rejects(none.start(HOME.mark), /nothing here can start/);
 });
 
 test('house.host: without an answer of Xinu Host no network is known, and the daemon goes on', async (t) => {
@@ -262,7 +268,7 @@ test('house.host: without an answer of Xinu Host no network is known, and the da
     client: { handle: () => undefined, call: () => Promise.reject(new XinuError('timeout', 'late')) },
     ...{ run: tempRoot(t), log: () => log },
   });
-  assert.equal(await side.mark(), null);
+  assert.equal(await side.mark(), 'unknown');
   assert.equal(log.said.length, 1);
 });
 

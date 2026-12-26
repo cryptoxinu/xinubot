@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, ReleaseEntry, UpdateSeen, UpdateStatus } from '@xinu/proto';
@@ -402,3 +402,29 @@ for (const inTrial of [false, true])
     await goesBack();
     await until('it is taken', () => u.asked.includes('back'));
   });
+
+test('R-542: what the owner switches off after they signed the way back, until this build ends, is known too', async (t) => {
+  const u = await updating(t, []);
+  await u.sign();
+  await u.asksToInstall();
+  // Only a build with a new migration gives the data back, and this one is taken for one.
+  const path = join(u.d.root, 'update', 'journal.json');
+  const journal = JSON.parse(readFileSync(path, 'utf8')) as { migrations: number };
+  writeFileSync(path, JSON.stringify({ ...journal, migrations: journal.migrations - 1 }));
+  const n = await u.asNew();
+  takesPhone(n, u.d);
+  await isGood(n);
+  const { previous } = (await n.phone.call('GET', '/update')) as unknown as UpdateStatus;
+  const { dataFrom } = previous ?? {};
+  assert.ok(dataFrom !== undefined);
+  await n.phone.change('POST', '/update/back', {
+    authority: n.phone.own({ kind: 'rollback', version: '1.0.0', dataFrom }) as unknown as JsonObject,
+  });
+  await until('it is taken', () => u.asked.includes('back'));
+  const written = (): { taken?: { features?: string[] } } =>
+    JSON.parse(readFileSync(join(n.root, 'update', 'back.json'), 'utf8')) as ReturnType<typeof written>;
+  assert.equal(written().taken?.features, undefined);
+  await n.phone.change('POST', '/features/trackers', { on: false });
+  await n.stop();
+  assert.deepEqual(written().taken?.features, ['trackers']);
+});
