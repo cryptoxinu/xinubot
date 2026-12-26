@@ -9,6 +9,7 @@ export const SITE = 'https://board.example.com';
 const setting = (operation: string, value: string, bot = '*'): JsonObject => ({
   ...{ kind: 'thing_setting', key: `${bot}/*/post.${operation}`, value },
 });
+const PURPOSE = 'Keeps our board in order.';
 const SAYS = {
   excepted: 'Put the shopping on the board.',
   granted: 'Pin the shopping on our own board.',
@@ -16,7 +17,7 @@ const SAYS = {
   never: 'Shout the news to everybody.',
 };
 
-/** "Always" for one place, "Ask me" and "Never", and a bot that is an exception from a rule for all. */
+/** "Always" for one place, "Ask me" and "Never", a sheet for one piece of work, and a bot that is an exception from a rule for all. */
 export const rules: Part = {
   ...{ name: 'rules', letter: 'd' },
   talk: {
@@ -35,6 +36,8 @@ export const rules: Part = {
     const app = mandateApp(w.d, w.d.phone);
     const pin = { tool: 'post', operation: 'pin', subject: { kind: 'site', origin: SITE } };
     await app.confirm(app.sign(await app.stage({ everyday: true, add: [pin] })));
+    const balance = { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 };
+    await app.confirm(app.sign(await app.stage({ purpose: PURPOSE, balance, add: [pin] })));
     return {};
   },
   async tries(w) {
@@ -55,6 +58,12 @@ export const rules: Part = {
       news(),
       ['ask me: news', 'excepted: bread', 'granted: milk'],
       'what may be done was not',
+    );
+    const { mandates } = await mandateApp(d, d.phone).all();
+    assert.deepEqual(
+      mandates.map((m) => JSON.stringify([m.everyday, m.state, m.terms.length])).sort(),
+      ['[false,"in_force",1]', '[true,"in_force",1]'],
+      'a sheet that the owner signed does not count any more',
     );
     const { items } = await d.phone.call('GET', '/policy');
     const idle = (items as { key: string; counts: boolean }[]).filter((i) => !i.counts).map((i) => i.key);
