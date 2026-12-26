@@ -1178,6 +1178,7 @@ sender is a proposal and alters nothing.
 | 8 | | 15:30, "every other Tuesday except holidays" | `every` is a day, a weekday, a week, a month or a cron expression; none says every other week or a holiday | set-up | R-446 |
 | 9 | | 16:10, "nag me until I have called her" | One card and three fixed snoozes | nothing | R-447 |
 | 10 | | 17:00, he answers a reminder with "not now, after dinner" | He has to pick one of three times or type a clock time | set-up | R-447 |
+| 1084 | 2026-12-26 | faster-checks builder | L00, L16 | **The job `host` of `mac.yml` builds its packages once.** The clearing of the backups and the whole chain of the link need the daemon, and each built its Swift packages anew for that, about five of the job's 21 minutes. Now one step runs both groups in what the first step has built, with `xcodebuild test-without-building`. Without the daemon they would be skipped, which is green for Xcode, so the result has to name a test that passed in both. The release stays a build of its own, for it is made with other settings. | `.github/workflows/mac.yml` | in-lane | |
 | 11 | | 18:00, a reminder to write to the bank fires; he wrote at 16:30 | Nothing sees that it is done | annoying | R-447, point 3 |
 | 12 | | 21:00, he asked Sam something on Friday and nothing came back | Nothing says so | nothing | R-432 `no_answer` |
 | 13 | A travel day | 05:10, when to leave for the airport | Reminders exist for the rental car alone (L24, rule 28) | nothing | R-450, "Leave by" |

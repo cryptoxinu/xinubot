@@ -752,6 +752,27 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.ok(
     step('host', 'swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"'),
   );
+  // Two groups of the host's tests need the daemon. They run in what was built for the others, and none may be skipped.
+  const joined = jobs['host']?.steps.find((s) => s.run?.includes('xcodebuild test-without-building'));
+  for (const [group, file, name] of [
+    ['BackupTests/ClearingTests', 'Packages/Backup/Tests/ClearingTests.swift', 'XINU_CLEARING'],
+    [
+      'LinkProgramTests/WholeChainTests',
+      'Tools/xinu-link/Tests/LinkProgramTests/WholeChainTests.swift',
+      'XINU_SERVER',
+    ],
+  ] as const) {
+    const [bundle = '', suite = ''] = group.split('/');
+    const swift = readFileSync(join(ROOT, 'apps/mac', file), 'utf8');
+    assert.ok(swift.includes(`environment["${name}"]`) && swift.includes(`struct ${suite} `), group);
+    assert.match(
+      joined?.env?.[`TEST_RUNNER_${name}`] ?? '',
+      /^node \$\{\{ github\.workspace \}\}\/daemon\/test\/support\//,
+    );
+    assert.ok(joined?.run?.includes(`-only-testing:${group} `), group);
+    // The bundle has no other group in this run, so a test that passed in it is one of the group.
+    assert.match(joined.run, new RegExp(`shared-tests\\.ts ran \\S+ .*\\b${bundle}\\b`));
+  }
   // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
   const long = step('daemon', 'pnpm test:area composition-long');
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');

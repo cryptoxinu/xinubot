@@ -73,13 +73,20 @@ jobs:
         uses: ./.github/actions/pictures
         with:
           part: host
-      # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
+      # Two groups of tests that need the daemon, with what was just built. The real listing of Xinu Host feeds its real
+      # clearing, which deletes what no listed set needs. And a phone, `xinu-link` in its sandbox and the daemon talk, with
+      # a port of this machine as the network. Without the daemon both are skipped, and `ran` is red.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
-          XINU_CLEARING: node ${{ github.workspace }}/daemon/test/support/clearing.ts
-        run: >-
-          swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
-          --filter ClearingTests
+          TEST_RUNNER_XINU_CLEARING: node ${{ github.workspace }}/daemon/test/support/clearing.ts
+          TEST_RUNNER_XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
+        run: |
+          xcodebuild test-without-building -project apps/mac/XinuHost.xcodeproj -scheme XinuHost \
+            -destination 'platform=macOS' -only-testing:BackupTests/ClearingTests \
+            -only-testing:LinkProgramTests/WholeChainTests \
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/daemon.xcresult" CODE_SIGNING_ALLOWED=NO
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/daemon.xcresult" > "$RUNNER_TEMP/daemon.json"
+          node tools/src/shared-tests.ts ran "$RUNNER_TEMP/daemon.json" BackupTests LinkProgramTests
       # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
@@ -95,13 +102,6 @@ jobs:
       # The release as it is built for signing, with every file in it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: ./.github/actions/host-app
-      # A phone, `xinu-link` in its sandbox and the daemon, with a port of this machine as the network.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        env:
-          XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
-        run: >-
-          swift test --package-path apps/mac/Tools/xinu-link --scratch-path "$RUNNER_TEMP/link"
-          --filter WholeChainTests
 
   phone:
     needs: changes
