@@ -3582,18 +3582,18 @@ public struct TodayRow: Codable, Sendable, Equatable {
 public enum TodayAction: OpenEnum {
   case open
   case done
-  case 1h
+  case _1h
   case tomorrow
   case dismiss
   case unknown(String)
 
-  public static let known: [Self] = [.open, .done, .1h, .tomorrow, .dismiss]
+  public static let known: [Self] = [.open, .done, ._1h, .tomorrow, .dismiss]
 
   public init(rawValue: String) {
     switch rawValue {
     case "open": self = .open
     case "done": self = .done
-    case "1h": self = .1h
+    case "1h": self = ._1h
     case "tomorrow": self = .tomorrow
     case "dismiss": self = .dismiss
     default: self = .unknown(rawValue)
@@ -3604,7 +3604,7 @@ public enum TodayAction: OpenEnum {
     switch self {
     case .open: "open"
     case .done: "done"
-    case .1h: "1h"
+    case ._1h: "1h"
     case .tomorrow: "tomorrow"
     case .dismiss: "dismiss"
     case .unknown(let value): value
