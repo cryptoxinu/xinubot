@@ -39,14 +39,22 @@ struct ConnectionPage: View {
           line: Text("Your Mac says it as soon as it is connected."))
       }
     } buttons: {
-      if let view = connection.view, view.relay(.own) == nil {
-        Pill("Add your own relay", size: .large, id: "connection.add") { go(.ownRelay) }
+      if let view = connection.view {
+        if view.relay(.own) == nil {
+          Pill("Add your own relay", size: .large, id: "connection.add") { go(.ownRelay) }
+        } else {
+          Pill("Change or remove our relay", .pale, size: .large, id: "connection.change") {
+            go(.ownRelay)
+          }
+        }
       }
     }
   }
 
+  /// What the proof in `daemon/test/link/sealed.test.ts` found at our relay. The whole of it is in
+  /// `docs/operations/relay.md`.
   private static let seen: LocalizedStringKey =
-    "A relay sees which of your devices connect, when, and how much they send. It cannot read any of it. Your Mac can always be reached on both relays, so a change here cuts nobody off."
+    "Whoever runs a relay can see that your devices and your Mac connect, when, from which internet addresses, and how much they send. They cannot read your messages, files or notices, and they cannot pretend to be your Mac. Your Mac stays on both relays, so a change here cuts nobody off."
 
   // MARK: The choice
 
@@ -120,14 +128,12 @@ struct ConnectionPage: View {
         Facts {
           FactRow(Text("Address")) { Text(verbatim: relay.url).exactly() }
           if let line = view.ownLine { FactRow(Text("Now")) { Text(verbatim: line) } }
-          FactRow(Text("The other one")) { Text(verbatim: view.freeLine) }
+          FactRow(Text("Free relay")) { Text(verbatim: view.freeLine) }
           if let spend = view.spend {
             FactRow(Text("Passed on")) { Text(verbatim: spend.used) }
             FactRow(Text("Costs")) { Text(verbatim: spend.estimate) }
           }
         }
-        WordButton("Change or remove it", .ink, id: "connection.change") { go(.ownRelay) }
-          .frame(minHeight: Size.touch)
       }
     }
   }

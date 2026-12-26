@@ -23,19 +23,28 @@ struct OwnRelayPage: View {
 
   var body: some View {
     SidePage("Your own relay", id: "relay") {
-      VStack(alignment: .leading, spacing: Space.l) {
-        if let relay { present(relay) } else { offer }
-        entry
+      if connection.view == nil {
+        // Whether there is one is not known yet, so nothing is offered.
+        Hero(
+          .app, state: .waiting, title: Text("Not known yet"),
+          line: Text("Your Mac says it as soon as it is connected."))
+      } else {
+        VStack(alignment: .leading, spacing: Space.l) {
+          if let relay { present(relay) } else { offer }
+          entry
+        }
+        .padding(.horizontal, Space.page)
       }
-      .padding(.horizontal, Space.page)
     } buttons: {
-      Pill(
-        relay == nil ? "Use this relay" : "Save the change", size: .large, id: "relay.save",
-        action: save
-      )
-      .disabled(isWrong)
-      if relay != nil {
-        Pill("Stop using it", .danger, size: .large, id: "relay.remove") { sign(nil, nil) }
+      if connection.view != nil {
+        Pill(
+          relay == nil ? "Use this relay" : "Save the change", size: .large, id: "relay.save",
+          action: save
+        )
+        .disabled(isWrong)
+        if relay != nil {
+          Pill("Stop using it", .danger, size: .large, id: "relay.remove") { sign(nil, nil) }
+        }
       }
     }
     .onAppear(perform: fill)
@@ -56,7 +65,9 @@ struct OwnRelayPage: View {
           )
         }
         FactRow(Text("Sees")) {
-          Text("Which of your devices connect, when, and how much. No content.")
+          Text(
+            "When your devices and your Mac connect, from which internet addresses, and how much they send. No content."
+          )
         }
         FactRow(Text("First")) {
           VStack(alignment: .leading, spacing: Space.s) {
