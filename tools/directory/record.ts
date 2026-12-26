@@ -58,7 +58,7 @@ export function withTools(
     return {
       ...{ name: x.name, toolDigest: x.digest, summary: '', description: '' },
       // Nothing is held for harmless until somebody has said so.
-      ...{ schema: withoutProse(x.schema) as JsonObject, effect: 'external_effect', readsPrivate: true },
+      ...{ schema: withoutProse(x.schema), effect: 'external_effect', readsPrivate: true },
     };
   });
   return {
