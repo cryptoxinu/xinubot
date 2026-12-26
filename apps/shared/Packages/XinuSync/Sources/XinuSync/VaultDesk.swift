@@ -23,6 +23,8 @@ public enum VaultProblem: Error, Equatable {
   case needsLink
   /// The item changed since the screen drew it.
   case changed
+  /// An update is under way at the Mac, and the vault's key changes only once that has settled.
+  case updateFirst
   /// What came does not open, or is another item than the one that was asked for.
   case broken
   /// The item is sealed as something else than the list says: another kind, space or field (VK-15).
@@ -236,7 +238,9 @@ public final class VaultDesk {
     return switch (error as? DaemonError)?.code {
     case .vaultUnavailable: VaultProblem.notReady
     case .needsDevice: VaultProblem.cannotOpen
-    case .conflict: VaultProblem.changed
+    case .conflict:
+      (error as? DaemonError)?.body?.waitsForUpdate == true
+        ? VaultProblem.updateFirst : VaultProblem.changed
     default: error
     }
   }

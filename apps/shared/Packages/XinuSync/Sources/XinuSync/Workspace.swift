@@ -630,8 +630,10 @@ public final class Workspace {
   /// The private half goes with the wraps alone: for this device, and for the recovery key when the Mac has one. It is in
   /// memory for as long as the caller holds the key.
   private func setUp(_ owner: OwnerKey) async throws -> OwnerBody {
+    let heard = try? await secrets.heard()
+    guard heard?.answer.afterUpdate != true else { throw VaultProblem.updateFirst }
     var wraps = [try owner.letIn(deviceId, try vaultPub())]
-    if let paper = try? await secrets.heard().said.recoveryPub {
+    if let paper = heard?.said.recoveryPub {
       wraps.append(try owner.letIn(VaultDesk.paperName, paper))
     }
     return .vaultSetup(

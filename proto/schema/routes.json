@@ -129,7 +129,7 @@
       }
     },
     "UpdateStatus": {
-      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
+      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. noPrevious: why the build before is no longer offered while this one is on trial: the vault has a key that the older data does not know.",
       "type": "object",
       "additionalProperties": false,
       "required": ["current", "ways"],
@@ -137,6 +137,7 @@
         "current": { "$ref": "#/$defs/UpdateCurrent" },
         "available": { "$ref": "#/$defs/UpdateOffer" },
         "previous": { "$ref": "#/$defs/UpdatePrevious" },
+        "noPrevious": { "type": "string", "enum": ["vault_key"] },
         "state": { "$ref": "events.json#/$defs/UpdateState" },
         "checkedAt": { "$ref": "common.json#/$defs/Millis" },
         "ways": { "type": "string", "enum": ["ready", "no_updater", "no_source"] },
@@ -1994,7 +1995,7 @@
       }
     },
     "VaultKeysAnswer": {
-      "description": "`said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now.",
+      "description": "`said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now. `afterUpdate`: an update is under way, and the key can be set up or changed only once that has settled.",
       "type": "object",
       "additionalProperties": false,
       "required": ["said", "holders"],
@@ -2002,7 +2003,8 @@
         "said": { "$ref": "signing.json#/$defs/VaultWord" },
         "ownerPub": { "type": "string", "maxLength": 128 },
         "ownerWrap": { "type": "string", "maxLength": 512 },
-        "holders": { "type": "array", "items": { "$ref": "#/$defs/VaultHolder" } }
+        "holders": { "type": "array", "items": { "$ref": "#/$defs/VaultHolder" } },
+        "afterUpdate": { "type": "boolean" }
       }
     },
     "VaultAskRequest": {

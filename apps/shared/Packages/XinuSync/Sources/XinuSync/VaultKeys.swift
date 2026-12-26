@@ -170,6 +170,8 @@ extension VaultDesk {
   /// opened the vault before does so after it, except whoever is no device any more.
   public func changeKey(reason: String) async throws {
     guard let workspace else { throw VaultProblem.needsLink }
+    // Nobody is asked for a face in vain.
+    guard try await keys().0.afterUpdate != true else { throw VaultProblem.updateFirst }
     let gesture = try await workspace.gesture(.openAndSign, reason: reason)
     for attempt in 1... {
       do {
@@ -230,6 +232,7 @@ extension VaultDesk {
     guard !answer.holders.contains(where: { $0.recipient == Self.paperName }) else {
       throw VaultProblem.changed
     }
+    guard answer.afterUpdate != true else { throw VaultProblem.updateFirst }
     let next = OwnerKey()
     var wraps = [try next.letIn(workspace.deviceId, try workspace.vaultPub())]
     if let paper = said?.recoveryPub { wraps.append(try next.letIn(Self.paperName, paper)) }

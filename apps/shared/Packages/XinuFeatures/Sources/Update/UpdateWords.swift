@@ -151,10 +151,14 @@ struct UpdateLook: Equatable {
 
   /// The bots work on it. It stays when they have done so for ten minutes.
   private static func trial(_ state: UpdateState, _ status: UpdateStatus) -> UpdateLook {
-    UpdateLook(
+    let rest =
+      status.noPrevious == .vaultKey
+      ? "You can no longer go back to the version before, as your vault has a new key that its data does not know."
+      : "If it falls before that, the version before returns by itself."
+    return UpdateLook(
       title: "\(state.version.map { "Version \($0)" } ?? "The new version") is being tried",
       text:
-        "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
+        "Your bots are at work on it. After ten minutes without a fault it stays. \(rest)",
       other: status.previous)
   }
 

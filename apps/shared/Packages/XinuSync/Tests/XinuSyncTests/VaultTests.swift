@@ -62,6 +62,19 @@ let madeUpLogin = [
     await daemon.seen.map { $0.path + String(decoding: $0.body, as: UTF8.self) }.joined()
   }
 
+  /// The first key of the vault waits for an update as each later one does.
+  @Test func theSetUpWaitsForAnUpdate() async throws {
+    let (device, workspace) = try await open(setUp: false)
+    await daemon.turn { $0.room.isUpdating = true }
+    let item = try #require(workspace.secrets.item("itm_1"))
+    await #expect(throws: VaultProblem.updateFirst) { try await workspace.secrets.show(item) }
+    #expect(prompts(device).isEmpty)
+    await daemon.turn { $0.room.isUpdating = false }
+    try await workspace.secrets.show(item)
+    #expect(workspace.secrets.shown?.text("password") == madeUpSecret)
+    await workspace.close()
+  }
+
   /// `show.on_device`: one prompt, then the value is on this device and nowhere else.
   @Test func aValueIsShownOnThisDeviceAlone() async throws {
     let (device, workspace) = try await open()

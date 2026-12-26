@@ -173,6 +173,31 @@ import XinuVaultBox
     await one.close()
   }
 
+  /// The data of before an update would not know a new key. Nobody is asked for a face in vain, and afterwards it goes.
+  @Test func theKeyWaitsForAnUpdate() async throws {
+    let (device, one) = try await first()
+    let before = await daemon.vaultOwner
+    await daemon.turn { $0.room.isUpdating = true }
+    await #expect(throws: VaultProblem.updateFirst) {
+      try await one.secrets.changeKey(reason: "Change the vault's key")
+    }
+    #expect(prompts(device).isEmpty)
+    // It began while the face was asked for: that is no change of the vault, so it is not tried again.
+    await daemon.turn { $0.room.saysUpdate = false }
+    await #expect(throws: VaultProblem.updateFirst) {
+      try await one.secrets.changeKey(reason: "Change the vault's key")
+    }
+    #expect(prompts(device).count == 1)
+    #expect(await daemon.vaultOwner == before)
+    #expect(try await opens(one))
+
+    await daemon.turn { $0.room.isUpdating = false }
+    try await one.secrets.changeKey(reason: "Change the vault's key")
+    #expect(await daemon.vaultOwner != before)
+    #expect(try await opens(one))
+    await one.close()
+  }
+
   /// No device opens the vault, and there is no recovery key: from now on this one does.
   @Test func startingOver() async throws {
     let (_, one) = try await first()

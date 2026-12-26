@@ -186,11 +186,12 @@ public struct UpdatePrevious: Codable, Sendable, Equatable {
   }
 }
 
-/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
+/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. noPrevious: why the build before is no longer offered while this one is on trial: the vault has a key that the older data does not know.
 public struct UpdateStatus: Codable, Sendable, Equatable {
   public var current: UpdateCurrent
   public var available: UpdateOffer?
   public var previous: UpdatePrevious?
+  public var noPrevious: NoPrevious?
   public var state: UpdateState?
   public var checkedAt: Millis?
   public var ways: Ways
@@ -198,16 +199,38 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
   public var again: String?
   public var aside: [UpdateAside]?
 
-  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil) {
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, noPrevious: NoPrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil) {
     self.current = current
     self.available = available
     self.previous = previous
+    self.noPrevious = noPrevious
     self.state = state
     self.checkedAt = checkedAt
     self.ways = ways
     self.updater = updater
     self.again = again
     self.aside = aside
+  }
+
+  public enum NoPrevious: OpenEnum {
+    case vaultKey
+    case unknown(String)
+
+    public static let known: [Self] = [.vaultKey]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "vault_key": self = .vaultKey
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .vaultKey: "vault_key"
+      case .unknown(let value): value
+      }
+    }
   }
 
   public enum Ways: OpenEnum {
@@ -3921,18 +3944,20 @@ public struct VaultHolder: Codable, Sendable, Equatable {
   }
 }
 
-/// `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now.
+/// `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now. `afterUpdate`: an update is under way, and the key can be set up or changed only once that has settled.
 public struct VaultKeysAnswer: Codable, Sendable, Equatable {
   public var said: VaultWord
   public var ownerPub: String?
   public var ownerWrap: String?
   public var holders: [VaultHolder]
+  public var afterUpdate: Bool?
 
-  public init(said: VaultWord, ownerPub: String? = nil, ownerWrap: String? = nil, holders: [VaultHolder]) {
+  public init(said: VaultWord, ownerPub: String? = nil, ownerWrap: String? = nil, holders: [VaultHolder], afterUpdate: Bool? = nil) {
     self.said = said
     self.ownerPub = ownerPub
     self.ownerWrap = ownerWrap
     self.holders = holders
+    self.afterUpdate = afterUpdate
   }
 }
 

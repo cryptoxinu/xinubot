@@ -46,6 +46,9 @@
     var waiting: [ItemId: VaultWrap] = [:]
     /// Somebody puts something in, just before the locks are handed in.
     var disturb = 0
+    /// An update is under way at the Mac. It says so, or it began a moment after it was asked.
+    var isUpdating = false
+    var saysUpdate = true
     /// The ten minutes of "Put back" are over.
     var isLate = false
     /// Who was removed, with the owner's key that it had.
@@ -87,9 +90,16 @@
         return
       }
       guard ownerPub == nil else { throw Refusal(.conflict) }
+      try mayChangeKey()
       (ownerPub, hostOwner) = (signed.ownerPub, signed.ownerPub)
       for wrap in signed.wraps { wraps[wrap.deviceId] = wrap }
       for index in kept.indices { try seal(index) }
+    }
+
+    private func mayChangeKey() throws {
+      guard !isUpdating else {
+        throw Refusal(.conflict, nil, ["reason": .string("update_unsettled")])
+      }
     }
 
     // MARK: Who opens it
@@ -112,7 +122,8 @@
         said: try replayed ?? said(nonce), ownerPub: own == nil ? nil : ownerPub,
         ownerWrap: own?.wrap,
         holders: wraps.values.sorted { $0.deviceId < $1.deviceId }
-          .map { VaultHolder(recipient: $0.deviceId, vaultPub: $0.vaultPub, proof: $0.proof) })
+          .map { VaultHolder(recipient: $0.deviceId, vaultPub: $0.vaultPub, proof: $0.proof) },
+        afterUpdate: isUpdating && saysUpdate ? true : nil)
     }
 
     mutating func ask(_ word: VaultWord, _ device: DeviceId) throws -> VaultAskAnswer {
@@ -149,6 +160,7 @@
       }
     }
     mutating func rekey(_ signed: OwnerVaultRekey) throws {
+      try mayChangeKey()
       if disturb > 0 {
         disturb -= 1
         try seal(0)

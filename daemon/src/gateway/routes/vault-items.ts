@@ -200,6 +200,7 @@ export function mountVaultItems(p: Parts): void {
         response: {
           ...{ said: said as VaultWord, holders: holdersOf(t) },
           ...(owner === null || lock === null ? {} : { ownerPub: owner.pub, ownerWrap: lock.wrap }),
+          ...(h().port('vault').keyWaits(t) ? { afterUpdate: true } : {}),
         },
       };
     },

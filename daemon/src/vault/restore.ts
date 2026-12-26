@@ -23,13 +23,14 @@ const PRIVATE_TALK = `SELECT h.id FROM vault_takes k
  * "Ask me", and one card lists it. Each choice, and each item that is gone, is told to Xinu Host again, whose newer word
  * wins, so that an older row never brings an "Always" back. A key that was about to change does not.
  *
- * After a rollback Xinu Host is the same, so what it still holds for "Always" may stay so.
+ * After a rollback Xinu Host is the same, so what it still holds for "Always" may stay so. A key that was about to change
+ * may be in force there by now, so it still waits here, and the vault asks which one holds.
  */
 export function restoreVault(t: Tx, kind: 'restore' | 'rollback', now: number): void {
-  stopRekey(t, now);
   forgetHost(t, now);
   t.prepare('DELETE FROM vault_asks').run();
   if (kind === 'restore') {
+    stopRekey(t, now);
     const were = t
       .prepare("SELECT id FROM vault_items WHERE choice = 'always' AND state <> 'removed' ORDER BY title, id")
       .all()

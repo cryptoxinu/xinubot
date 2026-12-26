@@ -161,6 +161,14 @@ export class UpdateFiles {
     if (!this.owesPurge()) this.#put('purge-owed', { v: 1 });
   }
 
+  /** The vault got a key that the copy of the data does not know. */
+  hasNewKey(): boolean {
+    return existsSync(join(this.folder, 'key-changed.json'));
+  }
+  noteNewKey(): void {
+    if (!this.hasNewKey()) this.#put('key-changed', { v: 1 });
+  }
+
   emptyStaging(): void {
     rmSync(this.staging, { recursive: true, force: true });
     mkdirSync(this.staging, { recursive: true, mode: 0o700 });
@@ -176,7 +184,7 @@ export class UpdateFiles {
   done(which: 'journal' | 'back'): void {
     if (which === 'journal')
       for (const path of [this.staging, this.listener]) rmSync(path, { recursive: true, force: true });
-    if (which === 'journal') this.#drop('purge-owed.json');
+    if (which === 'journal') for (const name of ['purge-owed.json', 'key-changed.json']) this.#drop(name);
     this.#drop(`${which}.json`);
   }
   #drop(name: string): void {

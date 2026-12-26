@@ -136,6 +136,7 @@ public enum Words {
     where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
       body.message + "."
     case DaemonError.refused(let body) where body.countsLater: countsLater
+    case DaemonError.refused(let body) where body.waitsForUpdate: vault(.updateFirst)
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
@@ -162,6 +163,7 @@ public enum Words {
     case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."
     case .needsLink: "This needs a connection to your Mac. Nothing was done."
     case .changed: "This changed since you opened it. Look at it again."
+    case .updateFirst: "This can be changed once the update has settled."
     case .broken: "This does not open. Nothing was shown."
     case .another:
       "Your Mac keeps something else under this name, so nothing was allowed. Remove it and add it again."

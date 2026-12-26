@@ -3,7 +3,10 @@ import { describe, test } from 'node:test';
 import type { JsonObject, OwnerSigned, VaultEnvelope, VaultEnvelopeAnswer } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
+import { XinuError } from '../../src/errors.ts';
+import type { Updates } from '../../src/update/service.ts';
 import { locksText } from '../../src/vault/rekey.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import type { FakeVault } from '../support/fake-vault.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { isTheirs } from '../support/newcomers.ts';
@@ -416,4 +419,48 @@ test('rekey.digest: the text over the new locks is the one that the device write
   });
   const digest = sha256Hex(locksText([lock('itm_a', 1), lock('itm_b', 12)]));
   assert.equal(digest, '6829e08415e361d6466d5940337f89d85a29f230a9d8c1149f981078276ca562');
+});
+
+test('rekey.update: while an update is under way the key waits, except when a device that is gone still has it', async (t) => {
+  const isUrgent: boolean[] = [];
+  let isUnderWay = true;
+  const updates = {
+    onAgain: () => undefined,
+    keyMayChange: (_: unknown, urgent: boolean) => urgent || !isUnderWay,
+    keyChanges(_: unknown, urgent: boolean) {
+      isUrgent.push(urgent);
+      if (!urgent && isUnderWay) throw new XinuError('conflict', 'once the update has settled');
+    },
+  } as unknown as Updates;
+  const update = fakeModule('update', { wire: (h) => h.provide('updates', updates) });
+  const x = await vaultLab(t, { modules: [update] });
+  const waits = async (): Promise<boolean | undefined> => (await x.keys()).afterUpdate;
+
+  // The first set-up is a new key too, and leaves nothing here when it has to wait.
+  assert.equal(await waits(), true);
+  await assert.rejects(x.setUp(), { code: 'conflict' });
+  assert.equal(x.g.rows('SELECT 1 FROM vault_keys').length, 0);
+  assert.equal(x.mac.vault.ownerPub, null);
+  isUnderWay = false;
+  const { cabin } = await twoItems(x);
+  isUnderWay = true;
+  // The same key once more is no change.
+  await x.setUp();
+
+  const mac = await x.add('mac');
+  await isTheirs(x, mac);
+  await letIn(x, mac.id, new PairOfKeys());
+  await assert.rejects(x.rekey(), { code: 'conflict' });
+  assert.equal(isWaiting(x), false);
+  assert.equal(x.mac.vault.ownerPub, x.owner.pub);
+  assert.equal(await waits(), true);
+
+  await x.phone.change('POST', `/devices/${mac.id}/revoke`);
+  assert.equal(await waits(), undefined);
+  const next = await x.rekey();
+  assert.equal(x.mac.vault.ownerPub, next.pub);
+  assert.equal((await x.open(cabin))['password'], 'quillmast-lake-77');
+  // Nobody else has the new key, so the next change waits again.
+  assert.equal(await waits(), true);
+  assert.deepEqual(isUrgent, [false, false, false, true]);
 });

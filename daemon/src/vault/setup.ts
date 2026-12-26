@@ -100,6 +100,16 @@ export const canApprove = (r: Reader, deviceId: string): boolean =>
     )
     .get([deviceId]) !== undefined;
 
+/** Whether somebody has the vault's key who may not open it now: a device that is gone, or one that no longer approves. */
+export const isKeyLost = (r: Reader): boolean =>
+  r
+    .prepare(
+      `SELECT recipient FROM vault_keys WHERE state <> 'waiting' AND recipient <> '${PAPER}'
+         AND generation = (SELECT max(generation) FROM vault_keys WHERE state <> 'waiting')`,
+    )
+    .all()
+    .some((x) => !canApprove(r, String(x['recipient'])));
+
 export function addWrap(
   t: Tx,
   w: OwnerKeyWrap,
@@ -122,9 +132,9 @@ export function addWrap(
 
 /**
  * The wraps of a new owner's key, before Xinu Host hears of it: a stop in between leaves a wrap that nobody needs, and
- * never a key in use that nobody can open.
+ * never a key in use that nobody can open. `known`: this key is in force already.
  */
-export function noteSetup(t: Tx, body: Setup, clock: Clock): void {
+export function noteSetup(t: Tx, body: Setup, clock: Clock): 'waits' | 'known' {
   const now = ownerKeyOf(t);
   if (now !== null && now.pub !== body.ownerPub)
     throw new XinuError('conflict', 'The vault is set up already.');
@@ -138,11 +148,12 @@ export function noteSetup(t: Tx, body: Setup, clock: Clock): void {
         'needs_device',
         'The vault is set up, but this device cannot open it yet. Let it in from a device that can, or type your recovery key at your Mac.',
       );
-    return;
+    return 'known';
   }
   if (metaOf(t, 'vault_rekey') !== null)
     throw new XinuError('conflict', 'The key of the vault is just changing. Try again.');
   for (const w of body.wraps) addWrap(t, w, { pub: body.ownerPub, generation: 1, state: 'waiting', clock });
+  return 'waits';
 }
 
 /** Xinu Host has this key: what was written for it holds, and what was written for another one is for nothing. */

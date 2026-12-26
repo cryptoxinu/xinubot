@@ -35,6 +35,7 @@ import {
   dropDevice,
   dropSetup,
   inUse,
+  isKeyLost,
   letInByPaper,
   noteSetup,
   openers,
@@ -67,6 +68,8 @@ export interface VaultPort {
    * `settle`.
    */
   rekey(body: Rekey, signed: OwnerSigned): Promise<void>;
+  /** Whether the owner's key can be set up or changed only once an update has settled. */
+  keyWaits(t: Tx): boolean;
   /** What the owner wants of one item, from the row to Xinu Host. `writeChoice` ends it. */
   choose(by: string, read: (t: Tx) => Wanted): Promise<Chosen>;
   /** What Xinu Host says of the public halves, signed for the device that sent the nonce. */
@@ -203,7 +206,9 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
   async function setUp(body: Setup, signed: OwnerSigned): Promise<void> {
     const helper = host.optional('helper');
     if (helper === null) throw away();
-    host.store.tx((t) => noteSetup(t, body, host.clock));
+    host.store.tx((t) => {
+      if (noteSetup(t, body, host.clock) === 'waits') keyChanges(t);
+    });
     FAULT: fault('vault.setup_noted');
     let keys: VaultKeysResult;
     try {
@@ -268,6 +273,9 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
     await settle();
   }
 
+  /** An update may stand in the way: the data that a way back brings would not know the new key. */
+  const keyChanges = (t: Tx): void => host.optional('updates')?.keyChanges(t, isKeyLost(t));
+
   /** One change of the key at a time, or two would ask Xinu Host for the same. */
   let turn: Promise<unknown> = Promise.resolve();
   function inTurn(work: () => Promise<void>): Promise<void> {
@@ -280,7 +288,12 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
     if (host.optional('helper') === null) throw away();
     // The one before may only have lost its answer. A repeat of the same is done with it.
     await finishWaiting();
-    if (host.store.tx((t) => noteRekey(t, body, signed, parts())) === 'done') return;
+    const noted = host.store.tx((t) => {
+      const how = noteRekey(t, body, signed, parts());
+      if (how === 'waits') keyChanges(t);
+      return how;
+    });
+    if (noted === 'done') return;
     FAULT: fault('vault.rekey_noted');
     await takeOver({ body, signed });
   }
@@ -400,6 +413,7 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
         ...{ settle, setUp, keysFor, letIn },
         settleSoon: () => later(WAITS[0]),
         rekey: (body, signed) => inTurn(() => rekey(body, signed)),
+        keyWaits: (t) => h.optional('updates')?.keyMayChange(t, isKeyLost(t)) === false,
         async choose(by, read) {
           await lookAtPaper().catch((e: unknown) => h.log.error('vault.keys_failed', e));
           return choices.choose(by, read);

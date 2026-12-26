@@ -1991,11 +1991,12 @@ export interface UpdatePrevious {
   added?: UpdateAdded;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. noPrevious: why the build before is no longer offered while this one is on trial: the vault has a key that the older data does not know. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
   previous?: UpdatePrevious;
+  noPrevious?: "vault_key" | "unknown";
   state?: UpdateState;
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source" | "unknown";
@@ -3177,12 +3178,13 @@ export interface VaultHolder {
   proof: string;
 }
 
-/** `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now. */
+/** `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now. `afterUpdate`: an update is under way, and the key can be set up or changed only once that has settled. */
 export interface VaultKeysAnswer {
   said: VaultWord;
   ownerPub?: string;
   ownerWrap?: string;
   holders: VaultHolder[];
+  afterUpdate?: boolean;
 }
 
 export interface VaultAskRequest {
