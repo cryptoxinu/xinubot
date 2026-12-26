@@ -148,9 +148,11 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
       .db.prepare("UPDATE meta SET value = ? WHERE key = 'restored_from'")
       .run([JSON.stringify([before, back])]),
   );
+  // As after every restore, the phone first sends what it knows.
+  await phone.call('POST', '/sync/ledger', { entries: [] });
   const older = await shown();
   assert.deepEqual([older?.id, older?.kind, older?.seen], [before.epoch, 'restore', false]);
-  await assert.rejects(resumeUnread(phone), { code: 'conflict' });
+  await assert.rejects(resumeUnread(phone), /restore_unread/);
   await assert.rejects(phone.change('POST', '/restore/seen', { restore: back.epoch }), { code: 'conflict' });
   await phone.change('POST', '/restore/seen', { restore: before.epoch });
   assert.deepEqual(await resumeUnread(phone), { paused: false });
