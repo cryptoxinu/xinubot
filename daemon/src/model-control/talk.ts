@@ -239,7 +239,7 @@ export class ModelTalk {
       deviceId,
       threadId: here.threadId,
     });
-    this.#told(t, here, { role, who: WHO[scope], changeId });
+    this.#told(t, here, { role, who: WHO[scope], choice, changeId });
   }
 
   /** What a change for everyone would do, on a card that waits for a yes. */
@@ -270,7 +270,7 @@ export class ModelTalk {
     const { role, choice } = changes.askedWith(t, id);
     try {
       const { changeId } = changes.apply(t, id, digest, deviceId);
-      this.#told(t, here, { role, who: WHO.everyone, changeId });
+      this.#told(t, here, { role, who: WHO.everyone, choice: choice ?? AUTOMATIC, changeId });
     } catch (e) {
       // A card is only made for a model, never for none.
       if (!(e instanceof XinuError) || e.code !== 'conflict' || choice === null) throw e;
@@ -307,15 +307,20 @@ export class ModelTalk {
     this.#say(t, here, INFO, `Taken back. ${inUse(this.#resolve(t, 'talk', here))}${kept}`);
   }
 
-  /** What holds from now on, with the way back. */
-  #told(t: Tx, here: Here, o: { role: Role; who: string; changeId: string | undefined }): void {
+  /** What was chosen, with the way back, and what this talk goes on with when that is something else. */
+  #told(
+    t: Tx,
+    here: Here,
+    o: { role: Role; who: string; choice: Selection; changeId: string | undefined },
+  ): void {
     const found = this.#resolve(t, o.role, here);
     const { chosen, now, why, mode } = found;
     const what = o.role === 'talk' ? '' : ` for ${ROLE_WORDS[o.role]}`;
-    const name = mode === 'automatic' ? 'Automatic' : (chosen[0]?.model ?? 'nothing');
+    const name = nameIn(o.choice);
+    const itsName = mode === 'automatic' ? 'Automatic' : (chosen[0]?.model ?? 'nothing');
     // It can be chosen while it is out. Then the owner reads at once who answers until it is back.
     const isOut = now !== undefined && mode !== 'automatic' && !meant(found).some((c) => sameRef(c, now));
-    const until = isOut ? ` For now it is ${why}` : '';
+    const until = itsName !== name ? ` This talk keeps ${itsName}.` : isOut ? ` For now it is ${why}` : '';
     if (o.changeId === undefined)
       return void this.#say(t, here, INFO, `${o.who} uses ${name}${what} already.${until}`);
     const text = `${o.who} uses ${name}${what} from now on.${until}`;

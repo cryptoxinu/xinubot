@@ -121,6 +121,19 @@ test('talk: for this bot, for everyone after it, and back: each has what it had'
   d.script.check();
 });
 
+test('talk: a choice for the bot is told as it is, and what this talk keeps beside it', async (t) => {
+  const d = await twoModels(t, []);
+  const id = await d.thread();
+  await d.ask(id, 'Switch to main for this chat');
+  await d.ask(id, 'Always use second');
+  await d.ask(id, 'Always use second');
+  assert.deepEqual(lines(d, id), [
+    'This talk uses main from now on.',
+    'This bot uses second from now on. This talk keeps main.',
+    'This bot uses second already. This talk keeps main.',
+  ]);
+});
+
 test('talk: a yes to what has changed since shows how it would be now, and changes nothing', async (t) => {
   const d = await twoModels(t, []);
   const id = await d.thread();
