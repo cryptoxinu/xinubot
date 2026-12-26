@@ -115,6 +115,64 @@ test('classify: a rule of a site asks more or names a control, and never frees a
   assert.equal(classify(actOf('click'), control('Sign'), { allow: ['Sign'] }).class, 'sign');
 });
 
+test('classify.field_only: text goes to a field and nowhere else, whatever a control says that it is', () => {
+  const says = (kind: string, name: string, o: Partial<ControlFacts>): string =>
+    classify(actOf(kind), control(name, o), null).class;
+  const PRESSED: [name: string, facts: Partial<ControlFacts>][] = [
+    ['Send', {}],
+    ['Buy now', {}],
+    ['Show more', { opensMenu: true }],
+    ['Newsletter', { role: 'checkbox', tag: 'input', inputType: 'checkbox' }],
+    ['Express', { role: 'radio', tag: 'input', inputType: 'radio' }],
+    ['Public profile', { role: 'switch' }],
+    ['Prices', { role: 'link', tag: 'a', hrefScheme: 'https' }],
+    // The role is the page's own word.
+    ['Send', { role: 'textbox', takesText: false }],
+    ['Country', { role: 'combobox', takesText: false }],
+  ];
+  for (const [name, facts] of PRESSED)
+    for (const kind of ['type', 'Backspace'])
+      assert.equal(says(kind, name, facts), 'unclassified', `${kind} ${name} ${facts.role ?? ''}`);
+  assert.equal(says('Space', 'Send', { role: 'textbox', takesText: false }), 'write');
+  assert.equal(says('Space', 'Buy now', { role: 'textbox', takesText: false }), 'order');
+  assert.equal(says('click', 'Send', { role: 'textbox', takesText: false }), 'write');
+  for (const kind of ['type', 'Backspace', 'Space', 'click'])
+    assert.equal(says(kind, 'Message', { role: 'textbox', tag: 'textarea' }), 'read', kind);
+  // The site rule of the owner frees a control, and no letters for it.
+  assert.equal(classify(actOf('type'), control('Do it'), { allow: ['Do it'] }).class, 'unclassified');
+});
+
+test('classify.arrows: where the owner is signed in, an arrow on a choice makes it, as a click does', () => {
+  const search = form({ isSearch: true });
+  const KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
+  const choices: Partial<ControlFacts>[] = [
+    { role: 'radio', tag: 'input', inputType: 'radio' },
+    { role: 'slider', tag: 'input', inputType: 'range' },
+    { role: 'slider', tag: 'div', takesText: false },
+    { role: 'spinbutton', tag: 'input', inputType: 'number' },
+    { role: 'option', tag: 'li' },
+    { role: 'listbox', tag: 'select' },
+    { role: 'radiogroup', tag: 'div' },
+    { role: 'combobox', tag: 'select' },
+  ];
+  for (const facts of choices)
+    for (const key of KEYS) {
+      const f = control('Who sees it', facts);
+      const at = `${key} ${facts.role ?? ''} ${facts.tag ?? ''}`;
+      assert.equal(classify(actOf(key), { ...f, isAccount: true }, null).class, 'write', at);
+      assert.equal(classify(actOf(key), f, null).class, 'read', at);
+      assert.equal(classify(actOf(key), { ...f, isAccount: true, form: search }, null).class, 'read', at);
+    }
+  const slider = control('Volume', { role: 'slider', tag: 'input', inputType: 'range', isAccount: true });
+  for (const kind of ['type', 'click'])
+    assert.equal(classify(actOf(kind), slider, null).class, 'write', kind);
+  for (const role of ['textbox', 'link', 'heading']) {
+    const f = control('Notes', { role, tag: 'div', isAccount: true });
+    assert.equal(classify(actOf('ArrowDown'), f, null).class, 'read', role);
+  }
+  for (const key of ['Tab', 'Escape']) assert.equal(classify(actOf(key), slider, null).class, 'read', key);
+});
+
 /** What an invented page of a booking says, and whether nothing hangs on it. */
 const FREE_PAGES: [lang: string, button: string, words: string][] = [
   ['en', 'Book now', 'Free cancellation. No payment needed.'],

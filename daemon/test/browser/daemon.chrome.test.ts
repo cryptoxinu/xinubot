@@ -145,3 +145,42 @@ test(
     assert.equal(web.hits('/guarded'), 1, 'nothing is opened by itself');
   },
 );
+
+test(
+  'restart.lost_challenge: a form was sent before the check came, and after a restart nobody is told to send it again',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    web.set('/contact', {
+      body: `<title>Contact</title><form method=post action="/sent">
+      <label>Message <textarea name=text></textarea></label><button>Send</button></form>`,
+    });
+    web.set('/sent', { status: 303, headers: { location: '/guarded' } });
+    web.set('/guarded', {
+      ...{ status: 403, headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' } },
+      body: '<title>Just a moment</title>',
+    });
+    let daemon: WholeDaemon | null = null;
+    const d = (): WholeDaemon => daemon ?? assert.fail('it has not started');
+    daemon = await started(t, web, [
+      browser({ op: 'open', url: `${SHOP}/contact` }),
+      acts(d, (o) => ({ kind: 'click', ref: refIn(o, 'button', 'Send') })),
+      says('I do not know yet whether they have it.'),
+    ]);
+    const thread = await daemon.thread();
+    assert.equal(await daemon.ask(thread, `Write to ${SHOP}/contact`), 'needs_owner');
+    await daemon.approve();
+    await until('the site asks for a person', () => cards(d(), 'challenge').length === 1, 60_000);
+    assert.equal(web.hits('/sent'), 1);
+    daemon.phone.drop();
+    const again = await daemon.asProcess();
+    await until('the model is asked', () => d().script.seen.length >= 3, 120_000);
+    await again.helper.call('daemon.shutdown', {});
+    await again.ended;
+    const told = textOf(daemon.script.seen[2]);
+    assert.match(told, /challenge_lost: [^"]*The press was made before the check came/);
+    assert.doesNotMatch(told, /nothing was sent|sent nothing/);
+    assert.equal(web.hits('/sent'), 1);
+    assert.equal(daemon.rows("SELECT state FROM actions WHERE tool = 'browser'")[0]?.['state'], 'confirmed');
+  },
+);

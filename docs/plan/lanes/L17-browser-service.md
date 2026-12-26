@@ -197,11 +197,11 @@ tab's lease id. Every change emits `lease.changed`.
 |---|---|
 | 8 | A tab exists only under a lease. The limits of section 11 (per run, and in total over both instances) are checked in one transaction. **A fair line in place of a refusal** (R-378, point 5): over a limit, `open` waits in one line for each person and answers when a tab is free; `line` gives its place, and `lease.changed` carries it to the apps. The line is served run by run in turn, oldest request of each run first, so a run with many requests starves no other. While another run waits, a run holds at most two tabs: its third is given only when the line is empty. A request leaves the line after 15 minutes with `lease_limit` and the reason `busy`; a caller that passes `wait: false` gets `lease_limit` at once with the run's open tabs, as before. No one else's tab is taken. The limits are constants that this lane's gate measures on the real host. |
 | 9 | A pop-up or new target counts against both limits. Within them it gets a lease; else it is closed and counted. |
-| 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
+| 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it, also while its run thinks or waits for an answer; while something is done in it or waits for its place there, the lease goes on. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
 | 11 | A tab waiting for the owner is pinned: a challenge for up to 24 hours, an approval or sign-in until that card expires, an errand of L46 while it waits for the owner, at most 24 hours; an errand's pin counts among the two. Pinned tabs count against the limits. At most two are pinned for a challenge; a third challenge is not pinned, gets no card, and the call returns `challenge` with the reason `pin_limit`. |
 | 12 | States per instance: `active` while it has a lease, a pinned one included; `grace` for two minutes after its last use (the last action in a tab, or the end of the last lease or pin); then `stopped`, with its process group gone 10 seconds later. |
 | 13 | **Watchdog.** Every 30 seconds add up the memory of each process tree. Above the limit (from E3) that Chrome is stopped at once, whoever holds control. Three stops in an hour keep it off, with a health alert. |
-| 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. A crash during a read is `tool_failed`, retryable. |
+| 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. When a check came after a press and is lost, not passed or out of time, the answer says that the press was made, or may have been, and never that nothing was sent. A crash during a read is `tool_failed`, retryable. |
 | 15 | **A pinned challenge does not survive a restart.** Its card goes to `lost`, the pin ends, the run resumes and the call returns `challenge_lost`. "Start again" on it only opens the address. A pinned sign-in ends the same way. |
 | 16 | Pause cancels actions and closes both instances in 2 seconds. Under the disk floor or over quota: `disk_low`. |
 
@@ -218,7 +218,9 @@ tab's lease id. Every change emits `lease.changed`.
     for that first, with the pointer over it and nothing pressed. What ends there was given nothing and says so.
 19. An action waits at most 15 seconds, a navigation 30. `unverified` is an honest answer. A page that gives no answer
     after it was pressed may have taken it: the action is `unconfirmed`, never `failed`. The same holds for an approved
-    text that was typed, and for every approved read that ran out of time or was stopped while it ran.
+    text that was typed, and for every approved read that ran out of time or was stopped while it ran. Right before
+    anything is given to the page code asks once more whether the run still goes on and the owner has not taken over;
+    if not, nothing is pressed and the action is `failed`.
 20. **Classes.** `classify` is a pure function. First match wins. `write` and `unclassified` are external effects.
 
     | # | Case | Class |
@@ -226,10 +228,10 @@ tab's lease id. Every change emits `lease.changed`.
     | 1 | A control that places an order or pays: buy, pay, order, purchase, check out, book and donate, and their forms | order: hard block; the owner does it in the live view. One exception, for `book`, `reserve` and their forms only: the control is a write when `payment` of that form shows positive proof (R-159): every document and frame of the form was read, none holds a card or payment field, a payment provider's frame or an amount of money, and the page says in words of the reviewed list that nothing is charged, held or due on cancelling. Buy, pay, order, purchase, check out and donate stay orders whatever the page says |
     | 2 | No facts, no accessible name, or facts that contradict each other | unclassified |
     | 3 | A per-site rule the owner confirmed: always ask, or a named control allowed | as the rule says |
-    | 4 | `hover`, `scroll`, Tab, Escape, arrow and page keys; `type` or `select` in a field | read |
+    | 4 | `hover`, `scroll`, Tab, Escape, arrow and page keys; `type`, Backspace or `select` in a field | read. What takes text is told by what the element is and never by its role; `type` elsewhere is refused with `invalid_argument`, since a space presses a button |
     | 5 | `upload`, or a control that opens a file chooser | write |
     | 6 | A name on the write list: send, post, delete, remove, confirm, invite, accept, subscribe, and their forms | write |
-    | 6a | In an account tab: a tick, a radio button, an entry of a list or a `select`, outside a search form | write: many a site saves it at once |
+    | 6a | In an account tab: a tick, a radio button, an entry of a list or a `select`, outside a search form; an arrow or page key on one, on a slider or on a number | write: many a site saves it at once. Such a key without a `ref` is refused while a choice has the focus |
     | 6b | In a notice about cookies, or a dialog over a public page: refusing, closing, or showing the choices ("Manage options") | read. To accept asks |
     | 6c | "Add adult", "Fewer rooms" and the like, by a reviewed list, where nothing else is in the name and nothing is sent; "Apply" beside a code in a form that only searches | read |
     | 6d | In an account tab: a name that begins with a word of doing (make public, unfriend, pin, hide, going, turn off), by a reviewed list in four languages | write, whatever mark of a menu, a fold, a tab or a calendar the control carries |

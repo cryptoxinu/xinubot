@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
+import { XinuError } from '../../errors.ts';
 import type { Risk } from '../../policy/types.ts';
 
 /** What the owner allows of one act: which control, where, and everything that would be sent with it (rule 23). */
@@ -55,6 +56,16 @@ export const risksOf = (act: BrowserAct, c: ControlClass): Risk[] => [
   // A file that leaves is always looked at by the owner.
   ...(act.kind === 'upload' && c !== 'unclassified' ? (['unclassified_control'] as const) : []),
 ];
+
+/** What it gives the site stands in a field of the page, and that is all it was. Whatever is pressed may do more. */
+const FILLS: ReadonlySet<BrowserAct['kind']> = new Set(['type', 'select']);
+/** For an approved act that the page gave no answer to: of a press nobody may say "done" (rule 19). */
+export function refuseUnclear(outcome: string, act: BrowserAct, approved: Approved): void {
+  if (outcome !== 'unverified' || approved === undefined) return;
+  if (FILLS.has(act.kind) && approved.target['class'] === 'read') return;
+  throw new XinuError('tool_failed', 'the page gave no answer after it', { applied: 'unknown' });
+}
+type Approved = { target: JsonObject } | undefined;
 
 /** What is signed beside the payload. */
 export const targetOf = (now: Judged, o: { account: string | null; url: string }): JsonObject => ({

@@ -409,6 +409,81 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.match(t.url, /\/found\?/);
   });
 
+  test('act.field_only: letters go to a field and press nothing', async () => {
+    const t = await tab(
+      '/keys',
+      `<form method=post action="/pressed"><button>Send</button><button role=textbox aria-label=Notes>Place order</button></form>
+      <label><input type=checkbox onclick="document.title='ticked'">Gift</label>
+      <label><input type=radio onclick="document.title='chosen'">Express</label>
+      <div role=button tabindex=0 onkeydown="document.title='key'">Join</div>
+      <div contenteditable role=textbox aria-label=Letter></div><input type=date aria-label=Day>
+      <input type=range min=0 max=9 aria-label=Volume>`,
+    );
+    x.web.set('/pressed', { body: page('Pressed', 'It was sent') });
+    const { snapshotId: id } = await t.snapshot();
+    const text = ' ';
+    for (const [role, name] of [
+      ['button', 'Send'],
+      ['textbox', 'Notes'],
+      ['checkbox', 'Gift'],
+      ['radio', 'Express'],
+      ['button', 'Join'],
+    ] as const) {
+      const a = { kind: 'type', ref: refOf(t, role, name), text } as const;
+      const why = (e: XinuError): boolean =>
+        e.code === 'invalid_argument' && /no field for text/.test(e.message);
+      assert.throws(() => t.judged(id, a), why, name);
+      // Nor when somebody does it without asking what it is.
+      await assert.rejects(t.act(id, a), why, name);
+    }
+    await t.pause(300);
+    assert.deepEqual([await t.title(), x.web.hits('/pressed')], ['', 0]);
+    const type = (name: string, words: string, role = 'textbox') =>
+      act(t, id, { kind: 'type', ref: refOf(t, role, name), text: words });
+    for (const [name, words, role] of [
+      ['Letter', 'Dear Sam', 'textbox'],
+      ['Day', '2027-03-14', 'textbox'],
+      ['Volume', '7', 'slider'],
+    ] as const)
+      assert.equal((await type(name, words, role)).class, 'read', name);
+    const now = `[document.querySelector('[contenteditable]').textContent, ...[...document.querySelectorAll('[type=date],[type=range]')].map((e) => e.value)].join('|')`;
+    assert.equal(await t.page.evaluate(now), 'Dear Sam|2027-03-14|7');
+  });
+
+  test('act.arrows: without a ref an arrow changes no choice where the owner is signed in', async () => {
+    const body = `<fieldset onchange="document.title='changed'"><label><input type=radio name=who checked>Friends</label>
+      <label><input type=radio name=who>Everyone</label></fieldset><input aria-label=Note>
+      <x-part></x-part><iframe srcdoc="<select onchange='parent.document.title=1'><option>1<option>2</select>"></iframe>
+      <script>customElements.define('x-part',class extends HTMLElement{constructor(){super();
+        this.attachShadow({mode:'open'}).innerHTML='<input type=range>'}})</script>`;
+    const down = { kind: 'key', key: 'ArrowDown' } as const;
+    const focus = {
+      radio: `document.querySelector('[type=radio]').focus()`,
+      part: `document.querySelector('x-part').shadowRoot.querySelector('input').focus()`,
+      frame: `document.querySelector('iframe').contentDocument.querySelector('select').focus()`,
+      note: `document.querySelector('[aria-label=Note]').focus()`,
+      nothing: `document.activeElement.blur()`,
+    };
+    const own = await tab('/who', body, undefined, false);
+    const { snapshotId: id } = await own.snapshot();
+    for (const [what, script] of Object.entries(focus)) {
+      await own.page.evaluate(script);
+      if (what === 'note' || what === 'nothing') await own.act(id, down);
+      else
+        await assert.rejects(
+          own.act(id, down),
+          (e: XinuError) => e.code === 'invalid_argument' && e.details?.['applied'] === false,
+          what,
+        );
+      assert.equal(await own.title(), '', what);
+    }
+    const open = await tab('/who');
+    const { snapshotId } = await open.snapshot();
+    await open.page.evaluate(focus.radio);
+    await open.act(snapshotId, down);
+    assert.equal(await open.title(), 'changed');
+  });
+
   test('form.planned: what was planned before a page was read makes a search of the press', async () => {
     const t = await tab(
       '/flights',

@@ -89,6 +89,8 @@ export interface ControlFacts {
   /** A day or month in a calendar. */
   isCalendar: boolean;
   opensFileChooser: boolean;
+  /** Letters that are typed in it stand in it, by what it is and not by what it says of itself. */
+  takesText: boolean;
   /** It stands in a notice about cookies, or in a banner or a dialog over a public page. */
   inNotice: boolean;
   /** The tab is one of a site where the owner is signed in. */
@@ -107,9 +109,14 @@ export interface Classed {
 }
 
 const is = (c: ControlClass, reason: string): Classed => ({ class: c, reason });
-/** One takes text, a choice, or nothing at all when it is pressed. */
-const TEXT_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton']);
 const CHOICE_ROLES = new Set(['checkbox', 'radio', 'option', 'menuitemradio', 'menuitemcheckbox', 'slider']);
+/** What the arrows change where it stands. Many a site saves that at once. */
+const ADJUSTED_ROLES = new Set([...CHOICE_ROLES, 'spinbutton', 'listbox', 'radiogroup']);
+const ADJUSTING: ReadonlySet<BrowserKey> = new Set([
+  ...(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const),
+  ...(['PageUp', 'PageDown', 'Home', 'End'] as const),
+]);
+export const isAdjustingKey = (a: BrowserAct): boolean => a.kind === 'key' && ADJUSTING.has(a.key);
 const LINK_TAGS = new Set(['a', 'area']);
 /** An entry of a menu and a tab with an address lead there, as a link does. */
 const LINK_ROLES = new Set(['link', 'menuitem', 'tab']);
@@ -132,12 +139,15 @@ export function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule |
         return is('password_change', 'it makes an account or a password');
     }
   }
-  if (a.kind === 'scroll' || (a.kind === 'key' && isMoveKey(a.key)) || a.kind === 'hover')
+  if (a.kind === 'scroll' || (a.kind === 'key' && isMoveKey(a.key) && !adjusts(a, f)) || a.kind === 'hover')
     return is('read', 'it only moves');
   if (f === null) return is('unclassified', 'nothing is known of the control');
   if (words === null) return is('unclassified', 'its name mixes scripts');
   const doubt = contradiction(f);
   if (doubt !== null) return is('unclassified', doubt);
+  // A letter given to anything else is a key pressed there, and a space presses a button.
+  if ((a.kind === 'type' || (a.kind === 'key' && a.key === 'Backspace')) && !f.takesText)
+    return is('unclassified', 'it is no field for text');
   const isField = a.kind === 'type' || a.kind === 'select';
   if (words.length === 0 && !isField && !f.isPaging && !f.isTab && !f.isCalendar && !f.opensMenu)
     return is('unclassified', 'it has no name');
@@ -176,7 +186,8 @@ function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Clas
   const sends = form !== undefined && (f.submits || (a.kind === 'key' && a.key === 'Enter'));
   if (!sends && (f.opensMenu || f.isTab || f.isPaging || f.isCalendar))
     return is('read', 'it shows more of the page');
-  if (isPlainField(a, f)) return is('read', 'it goes to a field');
+  if (isPlainField(a, f) || (a.kind === 'click' && f.role === 'combobox' && !f.submits))
+    return is('read', 'it goes to a field');
   if (isChoice(a, f) && (form !== undefined || f.role === 'option'))
     return is('read', 'it makes a choice in a form');
   if (sends && form.method === 'get' && form.isSearch) return is('read', 'it sends a search');
@@ -188,7 +199,12 @@ function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Clas
 
 /** A tick, a radio button, or one entry of a list. */
 const isChoice = (a: BrowserAct, f: ControlFacts): boolean =>
-  a.kind === 'select' || (CHOICE_ROLES.has(f.role) && (a.kind === 'click' || isSpace(a)));
+  a.kind === 'select' ||
+  (CHOICE_ROLES.has(f.role) && (a.kind === 'click' || a.kind === 'type' || isSpace(a))) ||
+  adjusts(a, f);
+/** An arrow on a slider, a radio button or a list where the owner is signed in chooses as a click does. */
+const adjusts = (a: BrowserAct, f: ControlFacts | null): boolean =>
+  f?.isAccount === true && isAdjustingKey(a) && (ADJUSTED_ROLES.has(f.role) || f.tag === 'select');
 const isSpace = (a: BrowserAct): boolean => a.kind === 'key' && a.key === 'Space';
 
 /** Each thing it is called by refuses, closes or shows the choices. A cross alone says nothing. */
@@ -283,14 +299,17 @@ function isPress(a: BrowserAct, f: ControlFacts | null): boolean {
   if (a.kind !== 'key') return false;
   if (a.key === 'Enter') return true;
   // A space in a text is a letter. Anywhere else it presses.
-  return a.key === 'Space' && !(f !== null && TEXT_ROLES.has(f.role));
+  return a.key === 'Space' && f?.takesText !== true;
 }
 const isMoveKey = (k: BrowserKey): boolean => k !== 'Enter' && k !== 'Space' && k !== 'Backspace';
 const isPlainLink = (f: ControlFacts): boolean =>
   LINK_TAGS.has(f.tag) && LINK_ROLES.has(f.role) && f.hrefScheme === 'https' && !f.submits;
-/** A click into a field, which only puts the cursor there. */
+/** A click into a field, which only puts the cursor there. A button can say of itself that it is one. */
 const isPlainField = (a: BrowserAct, f: ControlFacts): boolean =>
-  a.kind === 'click' && TEXT_ROLES.has(f.role) && !f.submits;
+  a.kind === 'click' && !f.submits && (takesCursor(f) || (f.tag === 'select' && f.role === 'combobox'));
+/** A slider takes a value, and a click on it sets one. */
+const takesCursor = (f: ControlFacts): boolean =>
+  f.takesText && f.inputType !== 'range' && !CHOICE_ROLES.has(f.role);
 
 function contradiction(f: ControlFacts): string | null {
   if (f.role === 'link' && !isPlainLink(f) && !(f.isPaging || f.isTab || f.opensMenu))

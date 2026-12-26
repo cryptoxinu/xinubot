@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { LeaseLost } from '../../src/engine/types.ts';
 import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
@@ -278,6 +279,27 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     });
     assert.equal(free.wait, undefined, words(free));
     await w.end();
+  });
+
+  test('act.unknown: a link that the owner allowed is pressed once, and without an answer it is not told as done', async () => {
+    who = 'Alex@example.com';
+    const busy = 'const e=performance.now()+17000;while(performance.now()<e);';
+    const sends = "event.preventDefault();fetch('/took',{method:'POST',keepalive:true});";
+    x.web.set(`${HOST}/`, {
+      body: `<title>Club</title><a href="/friends/accept/7" onclick="${sends}setTimeout(()=>{${busy}},50)">See the photos</a>`,
+    });
+    x.web.set(`${HOST}/took`, { body: 'ok' });
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, url, { account: x.site('club', HOST) });
+    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'See the photos') });
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    await x.answer(w, c).then(
+      (r) => assert.equal(r.isError, true, words(r)),
+      (e: unknown) => assert.ok(e instanceof LeaseLost, String(e)),
+    );
+    assert.deepEqual([x.web.hits(`${HOST}/took`), x.actionOf(c).state], [1, 'unconfirmed']);
+    assert.equal((await w.end()).state, 'outcome_unknown');
+    await x.browser.running.close();
   });
 
   test('site.session: searching, reading five results, paging and filtering as the owner asks nothing', async () => {

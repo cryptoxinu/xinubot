@@ -46,6 +46,8 @@ export interface RawControl {
   isFilled: boolean;
   value: string;
   isChecked: boolean;
+  /** Letters that are typed in it stand in it. */
+  takesText: boolean;
   form: RawForm | null;
 }
 
@@ -238,6 +240,16 @@ export function readControl(el: Dom): RawControl {
     };
   }
 
+  const isInput = tagOf(el) === 'input';
+  const PRESSED =
+    'button, a, summary, label, select, [role=button], [role=link], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option], [role=tab]';
+  const takesText =
+    tagOf(el) === 'textarea' ||
+    (isInput &&
+      ['text', 'search', 'email', 'tel', 'url', 'number', 'password', 'date', 'time', 'month', 'week']
+        .concat('datetime-local', 'color', 'range')
+        .includes((el.type ?? '') || 'text')) ||
+    (!isInput && el.isContentEditable === true && el.closest(PRESSED) === null);
   const popup = pressed.getAttribute('aria-haspopup') ?? el.getAttribute('aria-haspopup');
   const role = el.getAttribute('role') ?? pressed.getAttribute('role') ?? '';
   const paging = el.closest(
@@ -284,8 +296,22 @@ export function readControl(el: Dom): RawControl {
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
+    takesText,
     form,
   };
+}
+
+/** What an arrow key would change in this document now. `frame`: the focus is further inside. */
+export function readFocus(): 'choice' | 'frame' | 'other' {
+  type Holder = { activeElement?: Dom | null } | null;
+  let at = document.activeElement;
+  for (let next = at; next != null; next = (next.shadowRoot as Holder)?.activeElement ?? null) at = next;
+  if (at === null) return 'other';
+  if (at.matches('iframe, frame')) return 'frame';
+  const choice =
+    'select, input[type=radio], input[type=range], input[type=number], [role=slider], [role=radio], [role=radiogroup], [role=spinbutton], [role=option], [role=listbox], [role=menuitemradio]';
+  // Nobody can look into a part of a page that is closed.
+  return at.matches(choice) || at.tagName.includes('-') ? 'choice' : 'other';
 }
 
 /** Hides what stands in a field, and gives the style that it had. */
