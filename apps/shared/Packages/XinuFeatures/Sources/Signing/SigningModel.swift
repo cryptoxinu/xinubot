@@ -253,7 +253,7 @@ final class SigningModel {
       StrangeAddress.all(in: approval.content, payload: approval.payloadText)
     case .owner(_, let change, _, _): change.map(StrangeAddress.all(in:)) ?? []
     // Those of a renewal and of the sheets are left out before they are shown.
-    case .loading, .renewal, .mandate, .limits, .refused: []
+    case .loading, .renewal, .mandate, .limits, .keys, .refused: []
     }
   }
 
