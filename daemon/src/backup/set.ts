@@ -18,6 +18,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
+  // The totals of what expired, and which message has which file.
+  ...['usage_months', 'file_refs'],
   ...[
     'grants',
     'denials',
@@ -55,6 +57,7 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
 

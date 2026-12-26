@@ -23,10 +23,14 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: stri
 };
 
 /**
- * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` writes
- * the build provenance of the image that it signed, and `publish` lays it at a draft of the release.
+ * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
+ * `upload` write the build provenance of what they signed, and `publish` lays the image at a draft of the release.
  */
-const MAY_WRITE: readonly string[] = ['release-mac.yml/host_app', 'release-mac.yml/publish'];
+const MAY_WRITE: readonly string[] = [
+  'release-mac.yml/host_app',
+  'release-mac.yml/publish',
+  'testflight.yml/upload',
+];
 /** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
 const HISTORY_JOBS: Readonly<Record<string, string>> = { 'ci.yml': 'history', 'pushed.yml': 'pushed' };
 
