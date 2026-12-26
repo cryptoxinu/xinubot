@@ -334,7 +334,7 @@ export class Running {
 }
 
 class Late extends Error {}
-const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
+export const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
 
 /** In the owner's own folder of apps, or in that of the Mac. */
 export function chromeIn(homes: readonly string[], exists: (path: string) => boolean): string | null {
