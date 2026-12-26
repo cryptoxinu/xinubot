@@ -2,6 +2,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { mailBehind } from '../../src/connectors/mail/source.ts';
 import { isOn } from '../../src/connectors/mail/switches.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
+import type { StillTrue } from '../../src/scheduler/registries.ts';
 import {
   type FoundFiring,
   type Look,
@@ -14,6 +15,13 @@ import { inTime } from './mcp-start.ts';
 
 /** Every mail, whoever it is from. */
 export const ANY: JsonObject[] = [{ field: 'authenticated', op: 'equals', value: 'false' }];
+
+/** What the owner is told of new mail that has started nothing. */
+export const toldOf = (x: MailTest, code = 'mail_in_doubt'): string[] =>
+  x
+    .cards('notice')
+    .filter((c) => c.body['code'] === code)
+    .map((c) => c.body['text'] as string);
 
 /**
  * One automation that waits for mail, once the owner has allowed that mail starts work, asked as the watcher of the triggers asks it: what a look gives back and its state
@@ -34,7 +42,7 @@ export class MailWatch {
     const trigger = { kind: 'message', account, filter } as unknown as Trigger;
     this.watch = {
       ...{ bot: 'primary', slug, member: 0, trigger, space: 'work' },
-      a: { slug, trigger } as unknown as Automation,
+      a: { slug, name: `The ${slug}`, trigger } as unknown as Automation,
     };
     this.state = x.read((r) => this.source.begin?.(r, this.watch) ?? null);
   }
@@ -60,6 +68,12 @@ export class MailWatch {
       this.keep(found);
       more = found.more === true;
     }
+  }
+  /** What is left of these right before the work, as the scheduler asks it. */
+  confirm(keys = this.got.map((f) => f.key), signal = new AbortController().signal): Promise<StillTrue> {
+    const { confirm } = this.source;
+    if (confirm === undefined) throw new Error('it asks nobody before the work');
+    return inTime(this.#x, confirm.call(this.source, this.watch, keys, signal));
   }
   /** The mails that it was told of, by their ids. */
   ids(): string[] {

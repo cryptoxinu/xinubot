@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Json, JsonObject, SendTarget } from '@xinu/proto';
 import { validateSendTarget } from '@xinu/proto/validators';
+import { readersIn } from '../connectors/shared/mail-address.ts';
 import { XinuError } from '../errors.ts';
 import type { Recipient } from './types.ts';
 
@@ -47,5 +48,12 @@ export function retarget(now: JsonObject, wanted: Json | undefined, subject: str
     files.splice(at, 1);
   }
   if (peopleIn(target)?.length === 0) return refuse('somebody has to get it');
-  return target;
+  const written = inForm(target);
+  return isDeepStrictEqual(written, now) ? now : written;
+}
+/** An address of a mail in the form in which it goes out, so that "Send" finds nothing in it that it has to change first. */
+function inForm(target: JsonObject): JsonObject {
+  if (target['channel'] !== 'mail') return target;
+  const readers = PEOPLE.map((kind) => [kind, readersIn((target[kind] ?? []) as string[])] as const);
+  return { ...target, ...Object.fromEntries(readers) };
 }

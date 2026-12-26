@@ -1,9 +1,10 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { SPACE_NAMES } from '../bots/names.ts';
+import { shownHandle } from '../connectors/shared/handles.ts';
 import { depthOf } from '../engine/links.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
-import { handleOf, recipientsOf, sendTargetOf, writtenOf } from './case.ts';
+import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
@@ -106,18 +107,21 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
 }
 
 interface Receiver {
-  /** As it was written: letters that look like others are seen for what they are, which its plain name would hide. */
+  /** A domain in other letters stands there in both of its forms: that in which it goes out, and that which people read. */
   handle: string;
   fields: string[];
   isNew: boolean;
 }
+
+/** Letters that look like others are seen for what they are only beside the plain name of their domain. */
+const readable = (handle: string): string =>
+  handle.includes('@') ? shownHandle({ kind: 'email', value: handle }) : handle;
 
 /** Who gets it, by the field in which they stand, and whether anything was ever sent there. */
 function receiversOf(r: Reader, a: Action): Receiver[] {
   const send = sendTargetOf(a.target);
   const stated = a.facts.recipients ?? [];
   const fields = new Map<string, string[]>();
-  const written = new Map(stated.map((p) => [handleOf(p.handle), writtenOf(p.handle)]));
   if (send?.channel === 'mail')
     for (const [field, handles] of [
       ['To', send.to],
@@ -127,14 +131,13 @@ function receiversOf(r: Reader, a: Action): Receiver[] {
       for (const one of handles) {
         const h = handleOf(one);
         fields.set(h, [...(fields.get(h) ?? []), field]);
-        written.set(h, writtenOf(one));
       }
   // Who wrote in the thread counts only where the judgement believed it.
   const wrote = a.decision.rules.some((x) => x.ruleId === 'floor.first_contact')
     ? []
     : (a.facts.repliedTo ?? []);
   return recipientsOf(send, stated).map(({ account, handle }) => ({
-    ...{ handle: written.get(handle) ?? handle, fields: [...new Set(fields.get(handle) ?? [])] },
+    ...{ handle: readable(handle), fields: [...new Set(fields.get(handle) ?? [])] },
     isNew: isFirstContact(r, account, handle, wrote),
   }));
 }
@@ -291,7 +294,7 @@ export function placeOf(target: string, facts: string | null): string | undefine
   const t = JSON.parse(target) as JsonObject;
   if ('purged' in t) return undefined;
   const { recipients = [] } = JSON.parse(facts ?? '{}') as Partial<StoredFacts>;
-  const people = recipientsOf(sendTargetOf(t), recipients).map((p) => visible(p.handle));
+  const people = recipientsOf(sendTargetOf(t), recipients).map((p) => visible(readable(p.handle)));
   if (people.length === 0) return undefined;
   return firstOf(people);
 }

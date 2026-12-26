@@ -79,6 +79,8 @@ struct DraftTyping: Equatable {
     var subject: String
     var to: String
     var copies: String
+    /// Those of whom the others do not read.
+    var hidden: String
     var withSignature: Bool
     /// The files of the card that the owner took out.
     var without: [SignedAttachment] = []
@@ -89,8 +91,16 @@ struct DraftTyping: Equatable {
       subject = target.subject ?? ""
       to = target.to.joined(separator: ", ")
       copies = target.copies.joined(separator: ", ")
+      hidden = target.hidden.joined(separator: ", ")
       withSignature = draft.withSignature
     }
+  }
+
+  /// `files`: those of the card then, as a file that is there no more can have been taken out by saving this.
+  private struct Kept: Codable {
+    var now: Fields
+    var card: Fields
+    var files: [SignedAttachment]
   }
 
   static var behind: LocalizedStringKey {
@@ -133,6 +143,7 @@ struct DraftTyping: Equatable {
     case .mail(var mail):
       mail.to = Self.list(now.to)
       mail.cc = Self.list(now.copies)
+      mail.bcc = Self.list(now.hidden)
       mail.subject = now.subject
       mail.attachments = filesLeft
       return .mail(mail)
@@ -157,9 +168,9 @@ struct DraftTyping: Equatable {
   var kept: JSONObject? {
     var before = card
     before.withSignature = now.withSignature
-    guard now != before, let data = try? JSONEncoder().encode(["now": now, "card": before]) else {
-      return nil
-    }
+    guard now != before,
+      let data = try? JSONEncoder().encode(Kept(now: now, card: before, files: files))
+    else { return nil }
     return try? JSONDecoder().decode(JSONObject.self, from: data)
   }
 
@@ -167,27 +178,35 @@ struct DraftTyping: Equatable {
   /// typed already stay.
   mutating func goOn(from kept: JSONObject) {
     guard now == card, let data = try? JSONEncoder().encode(kept),
-      let parts = try? JSONDecoder().decode([String: Fields].self, from: data),
-      var mine = parts["now"], var before = parts["card"]
+      let then = try? JSONDecoder().decode(Kept.self, from: data)
     else { return }
-    let next = card
-    mine.withSignature = next.withSignature
-    before.withSignature = next.withSignature
-    (now, card) = (mine, before)
-    forgetGone()
+    let (next, there) = (card, files)
+    (now, card, files) = (then.now, then.card, then.files)
+    now.withSignature = next.withSignature
+    card.withSignature = next.withSignature
+    meet(there)
     meet(next)
   }
 
   mutating func meet(_ draft: DraftCard) {
-    files = Addressed(draft.target).attachments
-    forgetGone()
+    meet(Addressed(draft.target).attachments)
     meet(Fields(draft))
   }
 
-  /// A file that the draft has no more needs no taking out, and one that comes back later is a new one.
-  private mutating func forgetGone() {
-    var there = files
+  /// A file that the draft has no more needs no taking out, and one that comes back later is a new one. Of two that are the
+  /// same one can be gone and the other one still there: then one of them is taken out no more.
+  private mutating func meet(_ next: [SignedAttachment]) {
+    var gone = files
+    for file in next {
+      if let at = gone.firstIndex(of: file) { gone.remove(at: at) }
+    }
+    files = next
+    var there = next
     now.without = now.without.filter { file in
+      if let at = gone.firstIndex(of: file) {
+        gone.remove(at: at)
+        return false
+      }
       guard let at = there.firstIndex(of: file) else { return false }
       there.remove(at: at)
       return true
@@ -210,6 +229,7 @@ struct DraftTyping: Equatable {
     follow(\.subject)
     follow(\.to)
     follow(\.copies)
+    follow(\.hidden)
     follow(\.withSignature)
     card = next
     var words = now

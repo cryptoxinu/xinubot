@@ -56,7 +56,7 @@ export const sendIdOf = (a: Action): SendId | null =>
     ? null
     : {
         ...{ targetKey: a.targetKey, textDigest: a.textDigest, intentId: a.intentId ?? '', actionId: a.id },
-        send: sendTargetOf(a.target),
+        ...{ bare: a.facts.bare ?? null, send: sendTargetOf(a.target) },
       };
 
 /** The only maker of `approval` cards (rule 12), and of what any surface may offer for an action. */

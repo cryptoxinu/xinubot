@@ -25,3 +25,7 @@ export function mailAddress(raw: string): string | null {
   if (!ascii.includes('.') || ascii.split('.').includes('')) return null;
   return `${local}@${ascii}`.toLowerCase();
 }
+/** The readers of a mail in that form, each once. What is no address stays, and is refused as that. */
+export const readersIn = (all: readonly string[]): string[] => [
+  ...new Set(all.map((h) => mailAddress(h) ?? h)),
+];

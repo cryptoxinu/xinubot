@@ -328,6 +328,7 @@ private struct DraftEditor: View {
         if mail != nil {
           entry("To", $typing.now.to).plainAddress()
           entry("Copy", $typing.now.copies).plainAddress()
+          entry("Hidden copy", $typing.now.hidden).plainAddress()
           entry("Subject", $typing.now.subject)
         } else {
           DraftHead(draft: model.draft)

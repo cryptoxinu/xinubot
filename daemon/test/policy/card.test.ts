@@ -44,6 +44,14 @@ test('card.receivers', async (t) => {
     for (const one of many) assert.ok(summary.includes(`${one} (Bcc)`), one);
   });
 
+  await t.test('a domain in other letters stands in both of its forms', async (t) => {
+    for (const to of ['Eve@B\u00fccher.example', 'eve@xn--bcher-kva.example']) {
+      const { summary, rule } = await drawn(t, (p) => send(mail(p.mail, { to: [to] })));
+      for (const said of [summary, rule])
+        assert.ok(said.includes('eve@xn--bcher-kva.example (b\u00fccher.example)'), said);
+    }
+  });
+
   await t.test('who wrote in the thread is no stranger', async (t) => {
     const p = await policyStart(t);
     const { ctx } = await p.atWork();

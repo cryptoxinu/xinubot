@@ -1,5 +1,5 @@
 import type { MailTarget } from '@xinu/proto';
-import { mailAddress } from '../shared/mail-address.ts';
+import { readersIn } from '../shared/mail-address.ts';
 import { visible } from '../../web/fetch/visible.ts';
 
 // A mail as it can leave. Its readers, the subject and the names of files are brought into that form before the owner sees
@@ -39,13 +39,12 @@ function cutName(line: string): string {
   const ending = line.slice(Math.max(dot, line.length - MOST_ENDING)).replace(/^[\udc00-\udfff]/, '');
   return `${cut(line, MOST_NAME - ending.length)}${ending}`;
 }
-/** A domain in other letters goes out under its plain name. What is no address stays, and is refused as that. */
-const readersAsSent = (all: readonly string[]): string[] => [...new Set(all.map((h) => mailAddress(h) ?? h))];
 
 /** The target with readers, a subject and names that a mail carries as they are. */
 export const asSent = (t: MailTarget): MailTarget => ({
   ...t,
-  ...{ to: readersAsSent(t.to), cc: readersAsSent(t.cc), bcc: readersAsSent(t.bcc) },
+  // A domain in other letters goes out under its plain name.
+  ...{ to: readersIn(t.to), cc: readersIn(t.cc), bcc: readersIn(t.bcc) },
   subject: subjectAsSent(t.subject),
   attachments: t.attachments.map((f) => ({ ...f, name: fileNameAsSent(f.name) })),
 });

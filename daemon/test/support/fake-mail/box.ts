@@ -21,6 +21,10 @@ export interface Mail {
   files: MailFile[];
   folder: Folder;
   labels: string[];
+  /** For a mail server: marked as deleted in the folder where it lies, until some program clears that up. */
+  marked?: true;
+  /** For a mail server: the name of a folder that the owner has made, in which it lies in the place of `folder`. */
+  inside?: string;
 }
 export interface MailFile {
   name: string;
@@ -91,9 +95,21 @@ export class MailBox {
     if (!this.labels.includes(label)) this.labels.push(label);
   }
   /** Moved by the owner in another program, or by this one. A mail server gives it a new number there. */
-  move(m: Mail, folder: Folder): void {
+  move(m: Mail, folder: Folder, inside?: string): void {
     m.folder = folder;
+    delete m.inside;
+    if (inside !== undefined) m.inside = inside;
     this.came.push({ n: (this.now += 1), id: m.id });
+  }
+  /** As a program does that cannot move a mail: it makes the same one elsewhere, and marks the first one as deleted. */
+  copy(m: Mail, folder: Folder, inside?: string): Mail {
+    const id = `${m.id}-copy-${this.now}`;
+    // What a program would read as its id stays, whatever this box calls it.
+    const headers = hasId(m) ? m.headers : [...m.headers, ['Message-ID', ownId(m)] as [string, string]];
+    const made = this.put({ ...m, id, thread: id, headers, folder });
+    if (inside !== undefined) made.inside = inside;
+    m.marked = true;
+    return made;
   }
   /** Deleted for good, by the owner in another program. */
   remove(id: string): void {

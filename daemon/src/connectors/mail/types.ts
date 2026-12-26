@@ -91,6 +91,8 @@ export interface Head {
    * else, as a sender chooses the first word of it.
    */
   sameAs?: string;
+  /** In its place for a mail that has no `Message-ID`: two that agree in it look the same, and can still be two. */
+  alike?: string;
 }
 export interface Body {
   html: string | null;
@@ -178,11 +180,18 @@ export interface MailBackend {
   /** The ids of what came into the inbox since then, for a position that is lost. */
   inboxSince(c: Credentials, since: number, limit: number): Promise<{ ids: string[]; all: boolean }>;
   /**
-   * For a provider that gives a mail a new id when it is moved: the one of this very time that `isIt`, wherever it can be read
-   * now. Null when it is nowhere but in the bin.
+   * For a provider that gives a mail a new id when it is moved: goes through all folders once and says of each of these where
+   * it lies now, null for one in the bin, of which a copy can still be found after that. What it finds before it breaks off is
+   * said as well. False when it could not see every folder: then nobody knows of the others whether they are gone.
    */
-  moved?(c: Credentials, date: number, isIt: (h: Head) => boolean): Promise<Whole | null>;
+  moved?(c: Credentials, all: readonly Lost[], found: Found): Promise<boolean>;
 }
+/** A mail that is not where it was: the time that its provider gave it, and what else tells it. */
+export interface Lost {
+  date: number;
+  isIt: (h: Head) => boolean;
+}
+export type Found = (which: Lost, m: Whole | null) => void;
 
 /** `accounts.config` of a mail account, beside `connection`. */
 export interface MailConfig {

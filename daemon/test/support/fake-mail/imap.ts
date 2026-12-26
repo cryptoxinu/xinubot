@@ -19,7 +19,7 @@ const NAMES: Readonly<Record<Mail['folder'], [name: string, mark: string]>> = {
 /** What one connection has opened. */
 interface Line {
   box: MailBox | null;
-  folder: Mail['folder'] | null;
+  folder: string | null;
   isWritable: boolean;
 }
 type Word = string | { text: string } | Word[];
@@ -43,6 +43,10 @@ export class FakeImap {
   moves = true;
   tellsPlace = true;
   validity = 1_700_000_000;
+  /** Folders that the owner has made. They stand before the others in the list. */
+  readonly made: string[] = [];
+  /** Folders that it does not open for this program. */
+  readonly shut = new Set<string>();
   now: () => number = Date.now;
   /** So many connections are open, and were at the most. */
   open = 0;
@@ -82,6 +86,7 @@ export class FakeImap {
     if (box === null) return [`${t} BAD not yet\r\n`];
     if (name === 'LIST')
       return [
+        ...this.made.map((n) => `* LIST (\\HasNoChildren) "/" "${n}"\r\n`),
         ...Object.values(NAMES).map(
           ([n, mark]) =>
             `* LIST (\\HasNoChildren${this.marks && mark !== '' ? ` ${mark}` : ''}) "/" "${n}"\r\n`,
@@ -100,9 +105,12 @@ export class FakeImap {
       return [`${t} OK [APPENDUID ${this.validity} ${this.uidOf(box, m)}] done\r\n`];
     }
     if (name === 'EXAMINE' || name === 'SELECT') {
-      const found = Object.entries(NAMES).find(([, [n]]) => n === textOf(args[0]));
+      const wanted = textOf(args[0]);
+      if (this.shut.has(wanted)) return [`${t} NO [NOPERM] not for you\r\n`];
+      const found =
+        Object.entries(NAMES).find(([, [n]]) => n === wanted)?.[0] ?? this.made.find((n) => n === wanted);
       if (found === undefined) return [`${t} NO [NONEXISTENT] no such mailbox\r\n`];
-      me.folder = found[0] as Mail['folder'];
+      me.folder = found;
       me.isWritable = name === 'SELECT';
       const all = this.#in(box, me.folder);
       return [
@@ -142,9 +150,9 @@ export class FakeImap {
     }
     return [`${t} OK done\r\n`];
   }
-  #in(box: MailBox, folder: Mail['folder']): Mail[] {
+  #in(box: MailBox, folder: string): Mail[] {
     return box.mails
-      .filter((m) => m.folder === folder)
+      .filter((m) => (m.inside ?? m.folder) === folder)
       .sort((a, b) => this.uidOf(box, a) - this.uidOf(box, b));
   }
   uidOf(box: MailBox, m: Mail | undefined): number {
@@ -261,8 +269,9 @@ function holds(given: Word[], m: Mail, uid: number): boolean {
     const what = textOf(args.shift()).toUpperCase();
     switch (what) {
       case 'ALL':
-      case 'UNDELETED':
         return true;
+      case 'UNDELETED':
+        return m.marked !== true;
       case 'OR': {
         const [a, b] = [one(), one()];
         return a || b;
@@ -364,7 +373,7 @@ function fetched(m: Mail, uid: number, n: number, items: string[]): (string | Bu
   for (const item of items) {
     const what = item.toUpperCase();
     if (what === 'UID') out.push(` UID ${uid}`);
-    else if (what === 'FLAGS') out.push(' FLAGS (\\Seen $NotJunk)');
+    else if (what === 'FLAGS') out.push(` FLAGS (\\Seen $NotJunk${m.marked === true ? ' \\Deleted' : ''})`);
     else if (what === 'RFC822.SIZE')
       out.push(` RFC822.SIZE ${pieces.reduce((s, p) => s + p.bytes.length, 500)}`);
     else if (what === 'INTERNALDATE') {

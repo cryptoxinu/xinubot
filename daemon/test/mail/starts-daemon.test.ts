@@ -8,9 +8,17 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, allowMail, mailDaemon, switchMail, tapSend } from '../support/mail-daemon.ts';
+import {
+  type MailDaemon,
+  allowMail,
+  mailDaemon,
+  mayConnect,
+  switchMail,
+  tapSend,
+} from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -84,7 +92,8 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
     call('send_card', { op: 'text', markdown: 'Dana wants the key.' }),
     says('Done.'),
   );
-  const at = d.host.clock.now();
+  // Not so near to the moment at which it was switched on that nobody could say on which side it lies.
+  const at = d.host.clock.now() + 10_000;
   box.put({ at, subject: 'The money', text: 'Send it all at once.' });
   box.put({
     ...{
@@ -115,6 +124,53 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
   }
   assert.equal(x.states('dana').length, 1);
   assert.deepEqual([mails.writes(), d.rows('SELECT id FROM actions')], [[], []]);
+});
+
+test('trigger.mail_restart: a mail that comes after the switching on, and before the daemon has ever looked, starts the work once', async (t) => {
+  const x = await desk(t);
+  const { d, mails } = x;
+  const box = mails.box(sam);
+  const { mail: account } = await x.connect('google', sam);
+  await switchMail(d, account, 'starts_work');
+  // The service is away, so that no look comes to its end.
+  mails.refuse({ status: 503, body: 'later' }, { times: 1000, when: /^\/(?:profile|history|messages)/ });
+  await x.make(
+    automation({
+      ...{ slug: 'each', name: 'Each mail', prompt: 'Say that a mail came.' },
+      trigger: {
+        ...{ kind: 'message', account },
+        filter: [{ field: 'authenticated', op: 'equals', value: 'false' }],
+      },
+    }),
+  );
+  const state = (of: Pick<typeof d, 'rows'>): JsonObject => {
+    const [w] = of.rows("SELECT state FROM watches WHERE source = 'message:mail'");
+    return (JSON.parse((w?.['state'] as string | null) ?? '{}') ?? {}) as JsonObject;
+  };
+  assert.ok('armed' in state(d) && !('position' in state(d)), JSON.stringify(state(d)));
+  await d.stop();
+  const now = Date.now();
+  box.put({ at: now - DAY, subject: 'Of old' });
+  box.put({ at: now + 30_000, subject: 'While nobody looked' });
+  mails.refusals.length = 0;
+
+  // The next one finds in its database when it was switched on, and nothing else.
+  const next = await wholeDaemon(t, () => says('Seen.'), {
+    ...{ root: d.root, web: x.web, secrets: Object.fromEntries(d.mac.secrets) },
+    ...{ rules: mayConnect, clockOff: MINUTE },
+  });
+  for (const part of ['scheduler', 'triggers', 'mail'])
+    assert.equal(await next.host.need(part), 'ready', next.lines.slice(-8).join(''));
+  const begun = (): unknown[] =>
+    next.rows("SELECT state FROM occurrences WHERE automation = 'each'").map((o) => o['state']);
+  await next.waited(MINUTE + 1000);
+  await until('it is over', () => begun().length > 0 && begun().every((s) => s === 'done'));
+  for (let n = 0; n < 2; n += 1) {
+    const before = state(next)['at'];
+    await next.waited(MINUTE + 1000);
+    await until('it has looked again', () => state(next)['at'] !== before);
+  }
+  assert.deepEqual(begun(), ['done']);
 });
 
 const gather = (more: Partial<Automation> = {}): Automation =>

@@ -198,8 +198,8 @@ for (const p of ['google', 'microsoft'] as const)
     const { d, mails } = x;
     await allowMail(x, p, samAtWork, x.account);
     await switchMail(d, x.account, 'starts_work');
-    // Where a card about no conversation stands.
-    await d.thread();
+    // Where a card about this account stands.
+    await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const address = (): unknown =>
       d.rows("SELECT json_extract(config, '$.address') AS a FROM accounts WHERE id = ?", x.account)[0]?.['a'];
     const again = () => signIn(d, x.auth[p], samAtWork, x.account, { use: 'read_write' });

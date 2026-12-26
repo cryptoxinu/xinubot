@@ -4,7 +4,7 @@ import type { Connections } from '../../connections/service.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
-import { XinuError } from '../../errors.ts';
+import { Quoted, XinuError } from '../../errors.ts';
 import { typeByEnding } from '../../find/kinds.ts';
 import type { Logger } from '../../log.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
@@ -148,7 +148,9 @@ export class MailSender implements Sender {
       const known = r.prepare('SELECT size FROM blobs WHERE sha256 = ?');
       const attachments = target.attachments.map((f) => {
         const row = known.get([f.sha256]);
-        if (row === undefined) throw new XinuError('not_found', `the file “${f.name}” is not here any more`);
+        // The name is for the owner alone: a stranger can have chosen it, and the owner has deleted the file.
+        if (row === undefined)
+          throw new Quoted(new XinuError('not_found', `the file “${f.name}” is not here any more`));
         return { ...f, size: Number(row['size']) };
       });
       return { ...target, attachments };

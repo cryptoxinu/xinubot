@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConnectionError } from '../../../connections/oauth.ts';
 import type { Credentials } from '../../../connections/types.ts';
 import { EffectNotApplied } from '../../../engine/types.ts';
@@ -24,8 +25,10 @@ import type {
   Body,
   Changes,
   Filed,
+  Found,
   Head,
   Linked,
+  Lost,
   MailAttachment,
   MailBackend,
   MailQuery,
@@ -119,12 +122,20 @@ function placed(all: readonly Box[]): Placed[] {
 }
 const isRead = (b: Placed): boolean => ['inbox', 'sent', 'archive', 'other'].includes(b.role);
 const ORDER: Partial<Record<Role, number>> = { inbox: 0, sent: 1 };
+const inOrder = (all: readonly Placed[], order: Partial<Record<Role, number>>): Placed[] =>
+  all.toSorted((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
 /** Those in which a mail is looked for: the inbox and what was sent first. */
 const readBoxes = (all: readonly Placed[]): Placed[] =>
-  all
-    .filter(isRead)
-    .sort((a, b) => (ORDER[a.role] ?? 2) - (ORDER[b.role] ?? 2))
-    .slice(0, MOST_BOXES);
+  inOrder(all.filter(isRead), ORDER).slice(0, MOST_BOXES);
+/**
+ * All in which one that was moved can lie, however many there are. The bin comes early, as most of what is gone from the inbox
+ * lies there, and the one that has a copy of everything comes last.
+ */
+const placesOf = (all: readonly Placed[]): Placed[] =>
+  inOrder(
+    all.filter((b) => b.role !== 'sent' && b.role !== 'drafts'),
+    { inbox: 0, bin: 1, spam: 2, archive: 3, all: 10 },
+  );
 
 // -- Ids
 
@@ -212,6 +223,7 @@ function headOf(box: Placed, validity: string, f: Fetched): Head {
   const [messageId] = idsIn(lines, 'message-id');
   const date = dateOf(f);
   const size = f.get('rfc822.size');
+  const rest = `${date} ${typeof size === 'string' ? size : ''}`;
   return {
     ...{ id, threadId: threadIdOf(lines, id), date },
     ...{ from, fromText: lineOf(decodedWords(valuesOf(lines, 'from')[0] ?? ''), 300) },
@@ -224,10 +236,11 @@ function headOf(box: Placed, validity: string, f: Fetched): Head {
     // No server but those of the two suites has been seen from inside yet, so nobody is taken for proved (rule 11).
     authenticated: valuesOf(lines, 'from').length > 1 ? 'fail' : 'none',
     ...(messageId === undefined
-      ? {}
-      : { sameAs: `${messageId} ${date} ${typeof size === 'string' ? size : ''}` }),
+      ? { alike: `${digestOf(bytesIn(f, /^body\[header/))} ${rest}` }
+      : { sameAs: `${messageId} ${rest}` }),
   };
 }
+const digestOf = (b: Buffer): string => createHash('sha256').update(b).digest('base64url');
 
 type Work<T> = (s: Session, boxes: Placed[]) => Promise<T>;
 
@@ -427,12 +440,10 @@ export class Imap implements MailBackend {
       const own = once(newest(all.filter((h) => h.threadId === id && !h.draft && !h.away)));
       if (own.length === 0) throw noMail();
       const out: Whole[] = [];
-      for (const h of own.slice(0, limit).toReversed())
-        try {
-          out.push(await this.#whole(s, boxes, placeIn(h.id)));
-        } catch (e) {
-          if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
-        }
+      for (const h of own.slice(0, limit).toReversed()) {
+        const m = await orGone(this.#whole(s, boxes, placeIn(h.id)));
+        if (m !== null) out.push(m);
+      }
       return out;
     });
   }
@@ -612,25 +623,59 @@ export class Imap implements MailBackend {
       return { ids, all: late.length <= limit };
     });
   }
-  moved(c: Credentials, date: number, isIt: (h: Head) => boolean): Promise<Whole | null> {
-    // A day more on both sides, as servers count days in a zone of their own.
-    const thatDay: Arg[] = ['SINCE', sinceDay(date), 'BEFORE', dayText(date + 2 * DAY), 'UNDELETED'];
+  moved(c: Credentials, all: readonly Lost[], found: Found): Promise<boolean> {
+    // A line that breaks off is tried again, and what was found by then is not looked for once more.
+    const left = new Set(all);
     return this.#at(c, async (s, boxes) => {
-      for (const box of readBoxes(boxes).filter((b) => b.role !== 'sent')) {
-        const at = await opened(s, box);
-        const uids = at === null || at.count === 0 ? [] : await s.search(thatDay);
-        const same: number[] = [];
-        // The time alone first, as whole heads of three days are much for a question right before the work.
-        for (let n = 0; n < uids.length; n += PIECE)
-          for (const f of await s.fetch(uids.slice(n, n + PIECE), ['UID', 'INTERNALDATE']))
-            if (dateOf(f) === date) same.push(uidOf(f));
-        if (at === null || same.length === 0) continue;
-        const found = (await this.#heads(s, box, at, same)).find((h) => !h.draft && !h.away && isIt(h));
-        if (found !== undefined) return this.#whole(s, boxes, placeIn(found.id));
+      let isWhole = true;
+      for (const box of placesOf(boxes)) {
+        if (left.size === 0) return true;
+        const heads = await this.#cameAt(s, box, new Set([...left].map((l) => l.date)));
+        // One that the server does not show can hold any of them.
+        if (heads === null) isWhole = false;
+        for (const which of left) {
+          const h = heads?.find((x) => !x.draft && x.date === which.date && which.isIt(x));
+          if (h === undefined) continue;
+          const m = h.away ? null : await orGone(this.#whole(s, boxes, placeIn(h.id)));
+          // Moved on in this very moment, maybe to a folder that was looked at already.
+          if (m === null && !h.away) isWhole = false;
+          else found(which, m);
+          // Of one in the bin a copy can lie in another folder, and then it is the copy that counts.
+          if (m !== null) left.delete(which);
+        }
       }
-      return null;
+      return isWhole;
     });
   }
+  /** What came into this folder at one of these times. Null when the server does not show it. */
+  async #cameAt(s: Session, box: Placed, dates: ReadonlySet<number>): Promise<Head[] | null> {
+    try {
+      const at = await s.examine(box.raw);
+      return at.count === 0 ? [] : await this.#heads(s, box, at, await ofTimes(s, box, dates));
+    } catch (e) {
+      if (e instanceof ImapNo) return null;
+      throw e;
+    }
+  }
+}
+/** The numbers of the mails in the open folder that came at one of these times. */
+async function ofTimes(s: Session, box: Placed, dates: ReadonlySet<number>): Promise<number[]> {
+  // What is marked as deleted lies in its folder as if it were not there. In the bin it is what it is.
+  const alive: Arg[] = box.role === 'bin' ? [] : ['UNDELETED'];
+  const uids = new Set<number>();
+  // A day more on both sides, as servers count days in a zone of their own.
+  for (const day of Map.groupBy(dates, dayText).values()) {
+    const [date = 0] = day;
+    for (const uid of await s.search(['SINCE', sinceDay(date), 'BEFORE', dayText(date + 2 * DAY), ...alive]))
+      uids.add(uid);
+  }
+  const all = [...uids];
+  const same: number[] = [];
+  // The time alone first, as whole heads of three days are much for a question right before the work.
+  for (let n = 0; n < all.length; n += PIECE)
+    for (const f of await s.fetch(all.slice(n, n + PIECE), ['UID', 'INTERNALDATE']))
+      if (dates.has(dateOf(f))) same.push(uidOf(f));
+  return same;
 }
 
 const newest = (all: readonly Head[]): Head[] => all.toSorted((a, b) => b.date - a.date);
@@ -651,6 +696,15 @@ async function opened(s: Session, box: Placed): Promise<Opened | null> {
     return await s.examine(box.raw);
   } catch (e) {
     if (e instanceof ImapNo) return null;
+    throw e;
+  }
+}
+/** Null for one that another program has just taken away. */
+async function orGone(work: Promise<Whole>): Promise<Whole | null> {
+  try {
+    return await work;
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'not_found') return null;
     throw e;
   }
 }

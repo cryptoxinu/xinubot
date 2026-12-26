@@ -177,6 +177,47 @@ import XinuProtocol
     #expect(typing.filesLeft.isEmpty && typing.now.without.count == 2)
   }
 
+  /// Saved, the card has one of them left, and that one stays: here, after the next change, and after an end of the app.
+  @Test func theOtherOfTwoSameFilesStaysOnceItIsSaved() throws {
+    let (plan, map) = (file("plan.pdf"), file("map.png", "b"))
+    var typing = DraftTyping(draft(with: [plan, plan]))
+    typing.takeOut(plan)
+    let kept = try #require(typing.kept)
+    let saved = draft(with: [plan], rev: 4)
+    typing.meet(saved)
+    #expect(typing.filesLeft == [plan] && typing.now.without.isEmpty && typing.kept == nil)
+    #expect(typing.target(of: saved) == saved.target, "saving again takes nothing more")
+
+    var next = DraftTyping(saved)
+    next.goOn(from: kept)
+    #expect(next.filesLeft == [plan] && next.kept == nil)
+    // It was not saved yet, and the bot has added another file.
+    var unsaved = DraftTyping(draft(with: [plan, map, plan], rev: 4))
+    unsaved.goOn(from: kept)
+    #expect(unsaved.filesLeft.count == 2 && unsaved.now.without == [plan])
+  }
+
+  /// Whoever gets a hidden copy stands in the editor as on the card, and can be taken off there.
+  @Test func aHiddenCopyIsSeenAndChanged() throws {
+    var body = draft()
+    var mail = Samples.mail
+    mail.bcc = ["kim@other.example"]
+    body.target = .mail(mail)
+    var typing = DraftTyping(body)
+    #expect(typing.now.hidden == "kim@other.example")
+    #expect(typing.target(of: body) == body.target)
+    typing.now.hidden = ""
+    #expect(typing.kept != nil)
+    #expect(Addressed(typing.target(of: body)).hidden.isEmpty)
+    // The bot adds one while the owner writes something else.
+    var other = DraftTyping(body)
+    other.now.text = "Friday is fine."
+    mail.bcc.append("ann@firm.example")
+    body.target = .mail(mail)
+    other.meet(body)
+    #expect(other.now.hidden == "kim@other.example, ann@firm.example")
+  }
+
   /// A file that the bot adds meanwhile is there, and one that is saved as taken out needs no word any more.
   @Test func filesFollowTheCard() throws {
     let (plan, map) = (file("plan.pdf"), file("map.png", "b"))

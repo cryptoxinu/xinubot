@@ -285,7 +285,8 @@ test('duplicate.address_forms: one person is one, however their address is writt
         assert.deepEqual(await again(), [[id], ['dup.unresolved']], 'the key of an older version');
         // Once the owner has it purged nobody can read to whom it was. The key that stays has the one form.
         change('target_key = ?', today ?? '');
-        change('target = \'{"purged":"one"}\', facts = \'{"purged":"one"}\'');
+        p.tx((t) => p.port('actionPurge').blank(t, id, 'tmb_1'));
+        assert.ok(!JSON.stringify(p.action(id)).includes('@'), 'nothing says to whom it was');
         assert.deepEqual(await again(), [[id], ['dup.unresolved']], 'purged');
       });
 });
