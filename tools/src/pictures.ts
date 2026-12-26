@@ -41,8 +41,9 @@ function fromName(name: string): Omit<Picture, 'state'> {
   const said: string[] = [];
   while (words.length > 1 && /^(light|dark|largest|usual)$/.test(words[0] ?? ''))
     said.push(words.shift() ?? '');
-  const mode = said.filter((w) => w === 'light' || w === 'dark');
-  const size = said.filter((w) => !mode.includes(w));
+  const isMode = (word: string): boolean => word === 'light' || word === 'dark';
+  const mode = said.filter((word) => isMode(word));
+  const size = said.filter((word) => !isMode(word));
   return { page: `XinuPhone/${words.join('-')}`, file: `${['phone', ...size, ...mode].join('-')}.png` };
 }
 
