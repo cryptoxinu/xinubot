@@ -233,8 +233,12 @@ public final class Workspace {
         }
       },
       unsent: { [store] in
-        let kept = (try? await store.outbox())?.count { $0.state == .kept } ?? 0
-        return kept + ((try? await store.unsentTexts()) ?? 0)
+        // Refused or too late, the words are still here for the owner to take, and nowhere else.
+        let left = (try? await store.outbox())?.count {
+          $0.state == .kept
+            || $0.mutation.kind == .message && [.refused, .expired].contains($0.state)
+        }
+        return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
       answers: { [engine] in await engine.daemon.isThere() },
       pause: { [engine] in try await engine.daemon.pauseEverything($0) })

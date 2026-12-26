@@ -47,7 +47,8 @@
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "epoch": { "type": "integer", "minimum": 0 },
         "daemonPub": { "type": "string" },
-        "hostTag": { "type": "string" }
+        "hostTag": { "type": "string" },
+        "link": { "$ref": "helper.json#/$defs/LinkPlace" }
       }
     },
     "HelloRequest": {

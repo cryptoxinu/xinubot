@@ -20,10 +20,11 @@ import { ASIDE, connectionOf } from '../under-question.ts';
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
   const h = p.host;
-  const { devices, offers, ownerSigned } = p;
+  const { devices, offered, offers, ownerSigned } = p;
 
-  const settle = (deviceId: string): void => {
-    offers.settle(deviceId);
+  const undo = (c: CheckedOffer): void => {
+    offered.undo(c);
+    offers.undo(c);
     devices.sendHostCalls();
   };
 
@@ -38,41 +39,44 @@ export function mountDevices(p: Parts): void {
           throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
         }
         offers.spend(t, found.offer);
-        const { deviceId, approveKeyId: keyId = null, existed } = found;
-        offers.note(t, { deviceId, keyId, existed });
         return found;
       });
       try {
-        await offers.atHost(checked, body.owner);
+        // First: Xinu Host remembers what it stored and had to undo as revoked, and the same Mac shows a new code.
+        if (!checked.knowsTheWay) await offered.reach(checked, body.owner);
+        await offers.atHost(checked, body.owner, offered.leftFor(checked));
       } catch (e) {
-        settle(checked.deviceId);
+        undo(checked);
         throw e;
       }
       return checked;
     },
     undo(prepared) {
-      settle((prepared as CheckedOffer).deviceId);
+      undo(prepared as CheckedOffer);
     },
     handle(t, { body }, c, prepared) {
-      const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = prepared as CheckedOffer;
+      const checked = prepared as CheckedOffer;
+      const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = checked;
       const there = devices.bySignKey(t, signKeyId);
       // The helper took its time: the device can have been revoked, or enrolled by another offer.
       if (existed ? there?.id !== deviceId || there.revoked : there !== null && !there.revoked) {
         throw new XinuError('conflict', 'the device changed meanwhile. Show a new offer');
       }
-      devices.enrol(t, {
+      const now = h().clock.now();
+      const device = {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
         ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag, letInBy: c.deviceId },
         ...linkKeyIn(offer),
-      });
+      };
+      devices.enrol(t, device, now);
       if (keyId !== undefined && offer.approvePub !== undefined) {
-        devices.addApprovalKey(t, {
-          ...{ deviceId, keyId, pub: offer.approvePub, state: 'pending' },
-          ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
-        });
+        const key = { deviceId, keyId, pub: offer.approvePub, state: 'pending' as const };
+        const signed = { owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) };
+        devices.addApprovalKey(t, { ...key, ...signed }, now);
       }
       devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
-      offers.clearNote(t, deviceId);
+      offers.done(t, checked);
+      offered.letIn(checked);
       return { status: 201, response: { deviceId } };
     },
     after: () => devices.watchLate(),

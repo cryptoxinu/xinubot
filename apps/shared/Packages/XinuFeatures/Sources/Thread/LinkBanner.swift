@@ -136,6 +136,8 @@ struct EarlierMacRefusal: View {
   var body: some View {
     switch state {
     case .notPaused: Text("It did not take the pause.").foregroundStyle(Tint.danger)
+    case .unsure:
+      Text("It is not known whether it took the pause. Try again.").foregroundStyle(Tint.danger)
     case .down:
       Text(
         "Xinu Bot did not come up on it, so your bots do nothing there for now. Try again later."

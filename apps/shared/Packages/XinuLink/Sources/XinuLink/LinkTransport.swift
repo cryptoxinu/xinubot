@@ -88,6 +88,9 @@ public final class LinkTransport: Transport {
     }
   }
 
+  /// How many requests with a body wait for a place.
+  var inLine: Int { turns.inLine }
+
   public func woke() { line.doubt() }
   public func close() { line.close() }
 
