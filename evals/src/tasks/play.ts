@@ -107,8 +107,8 @@ export async function runTaught(
       .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval')")
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
-    // The owner has opened no folder, and no command runs.
-    ...{ changed: [], placed: [] },
+    // The owner has opened no folder and attached no picture, and no command runs.
+    ...{ changed: [], placed: [], seenBy: [] },
     opened: pages.map((a) => `https://${a.host}${a.path}`),
     read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]

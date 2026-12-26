@@ -169,15 +169,21 @@ async function blinds(d: WholeDaemon, { provider, model }: ModelRef): Promise<vo
   );
 }
 
-/** The notes, the bots that were given work, and all that a model read. `asked`: the requests of a live run. */
+/**
+ * The notes, the bots that were given work, what waits for a yes, and all that a model read. `asked`: the requests of a
+ * live run.
+ */
 export const leftBehind = (
   d: WholeDaemon,
   asked?: readonly ModelRequest[],
-): Pick<Outcome, 'notes' | 'peers' | 'prompts'> => ({
+): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals'> => ({
   notes: d.store.readTx((r) => {
     const home = d.host.port('homeRepo').view(r);
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
+  proposals: d
+    .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
+    .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
@@ -292,9 +298,6 @@ export async function runTask(
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
-    proposals: d
-      .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
-      .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
     seenBy: [
       ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
       // A live model is asked elsewhere, and the daemon counts what it sends there.
