@@ -7,7 +7,7 @@ import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
-import { type AccessAnswer, isNewSinceSigned, startsByItself } from './kinds.ts';
+import { type AccessAnswer, isNewSinceSigned, leavesOwner, startsByItself } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
@@ -156,6 +156,7 @@ export function startOf(
     return { answer: 'ask', rules: [fired(5, 'other_space')] };
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
+  if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
   if (c.isLeftBehind) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'device_gone')] };

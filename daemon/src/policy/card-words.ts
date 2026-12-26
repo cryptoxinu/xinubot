@@ -35,6 +35,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.show.kind.site': 'This goes to a site, and you want to see that first.',
   'full_access.asks.not_kept': 'This cannot be undone.',
   'full_access.asks.starts': 'Something could start this file by itself.',
+  'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
