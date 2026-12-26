@@ -192,10 +192,16 @@ test('vault.replaced: only the newest value is taken back', async (t) => {
 });
 
 test('vault.given_twice: after the same new password twice "Undo that" does not say that the older one holds again', async (t) => {
-  const { send, items, item } = await fares(t);
+  const { d, send, items, item } = await fares(t);
   await send(`The password for point.me is ${NEW}.`);
-  await send(`The password for point.me is ${NEW}.`);
+  // In another talk, so that "that" is still the first one here.
+  const { runId } = await d.phone.send(await d.thread(), `The password for point.me is ${NEW}.`, {});
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-6).join(''));
   assert.equal(items()[0]?.version, item.version + 1);
+  assert.equal(
+    d.rows('SELECT 1 FROM vault_takes WHERE item_id = ? AND version = ?', item.id, item.version + 1).length,
+    2,
+  );
   const back = (await send('Undo that.')).join();
   assert.match(back, /was changed again since, so I left it as it is/);
   assert.doesNotMatch(back, /holds again/);
