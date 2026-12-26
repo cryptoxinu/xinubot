@@ -7,9 +7,8 @@ import { lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { startImap } from '../support/fake-mail/imap.ts';
 import { startSmtp } from '../support/fake-mail/smtp.ts';
-import { textOf } from '../support/loop-lab.ts';
 import { allowMail, mailDaemon, tapSend } from '../support/mail-daemon.ts';
-import { DANA, UNDO_MS, WROTE, desk, says } from '../support/mail-desk.ts';
+import { DANA, UNDO_MS, WROTE, desk, writesToDana } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 
 // A mail that is gone cannot be taken back. Here the owner has said yes, and until it goes something is not as it was.
@@ -155,13 +154,7 @@ test('mail.paused_between: a pause of the account after the yes holds the mail, 
 });
 
 test('mail.other_account: somebody else signs in after the yes, and nothing goes for them without a yes of its own', async (t) => {
-  const draft = { op: 'draft', channel: 'mail', brief: 'the key is at the front desk', subject: 'The key' };
-  const x = await mailDaemon(t, (seen) => {
-    if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: WROTE, missing: [] }));
-    if (seen.blocks.at(-1)?.type === 'tool_result') return says('It is on the card.');
-    const args: JsonObject = { ...draft, recipients: [{ handle: DANA }] };
-    return { events: [{ tool_call: { name: 'draft_message', args } }, { stop: 'tool_calls' }] };
-  });
+  const x = await mailDaemon(t, writesToDana);
   const { d } = x;
   for (const name of ['connections', 'mail', 'outbound'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
