@@ -4,7 +4,7 @@ import { type FileHandle, open, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
-import { isLent } from '../store/guests.ts';
+import { isForeign } from '../store/guests.ts';
 import { heldFile } from '../tools/files/attachments.ts';
 import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
@@ -187,9 +187,9 @@ export function keptFile(
   ctx: Pick<ToolContext, 'blobs' | 'threadId'> & { runId?: string },
   name = digest,
 ): DocFile {
-  const { known, lent } = p.store().readTx((r) => ({
+  const { known, isKept } = p.store().readTx((r) => ({
     known: heldFile(r, digest, ctx),
-    lent: isLent(r, digest, ctx.threadId),
+    isKept: isForeign(r, digest, ctx.threadId),
   }));
   if (known === null) throw new XinuError('not_found', 'there is no such file in this conversation');
   return {
@@ -197,7 +197,7 @@ export function keptFile(
     copy: (to) => copied(ctx.blobs.open(digest), to, LIMITS.sentBytes),
     knownOf: () => Promise.resolve(known),
     // What a guest reads for one call is not kept for the search.
-    reference: () => (lent ? null : { place: `blob:${digest}`, ...privately(p, ctx.threadId) }),
+    reference: () => (isKept ? null : { place: `blob:${digest}`, ...privately(p, ctx.threadId) }),
   };
 }
 
@@ -205,11 +205,11 @@ function referenceOf(p: FileParts, at: Resolved, tag: string, ctx: ToolContext):
   const { inWorkspace, folderId, real } = at;
   if (inWorkspace !== undefined) {
     // An attachment is the same file in every run and conversation of its space that has it.
-    const { isAttached, lent } = p.store().readTx((r) => ({
+    const { isAttached, isKept } = p.store().readTx((r) => ({
       isAttached: inWorkspace.startsWith('files/in/') && heldFile(r, tag, ctx) !== null,
-      lent: isLent(r, tag, ctx.threadId),
+      isKept: isForeign(r, tag, ctx.threadId),
     }));
-    if (lent) return null;
+    if (isKept) return null;
     return isAttached
       ? { place: `blob:${tag}`, ...privately(p, ctx.threadId) }
       : { place: inWorkspace, thread: ctx.threadId };
