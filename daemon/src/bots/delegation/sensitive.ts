@@ -228,11 +228,11 @@ export class Telling {
   requireStands(r: Reader, stepId: string, { from, to }: Pick<Saying<object>, 'from' | 'to'>): void {
     const yes = r
       .prepare(
-        `SELECT max(p.created_at) AS at FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
+        `SELECT max(p.seq) AS seq FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
          WHERE a.step_id = ?`,
       )
       .get([stepId]);
-    if (Number(yes?.['at'] ?? 0) > this.#keptSince(r, from.threadId, to)) return;
+    if (Number(yes?.['seq'] ?? -1) >= this.#keptSince(r, from.threadId, to)) return;
     // With its reason, as "it was not done" alone would make the bot try it again.
     throw new NeverBegun(
       new XinuError(
