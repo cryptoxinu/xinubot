@@ -1,6 +1,7 @@
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// What the last restore of the Mac changed, as the daemon tells it each time, and the way on.
