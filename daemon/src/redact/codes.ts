@@ -80,7 +80,10 @@ const BRAND = /^(?:\p{Lu}[\p{L}\d.&-]{0,20} ){0,2}$/u;
 const YEAR = /^(?:19|20)\d\d$/;
 
 /** All that an `accept` here calls and reads, as in `patterns.ts`. */
-export const CODE_PARTS = { IS, SIGNING_IN, NEAR, signsIn, BOOKED, OPENS, BRAND, YEAR };
+export const CODE_PARTS = {
+  ...{ IS, SIGNING_IN, NEAR, signsIn, BOOKED, OPENS, BRAND, YEAR },
+  ...{ isOfBooking, saidAround, AROUND, SAYS_CODE, IS_BOOKED, IS_USED },
+};
 
 export const CODE_PATTERNS: readonly Pattern[] = [
   {

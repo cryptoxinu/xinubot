@@ -45,6 +45,8 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
 
   private let state = Mutex(State())
   private let copies: URL?
+  /// What lies there is locked with the phone. The disk of a Mac knows no such lock.
+  private let locks: Bool
   /// The session of the system, and the one of the app itself.
   private var background: URLSession?
   private var plain: URLSession!
@@ -54,11 +56,13 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   /// phone is locked. A copy here can be read on by whoever has it open already, and by nobody else.
   public convenience init(background: (name: String, copies: URL)? = nil) {
     self.init(
-      system: background.map { .background(withIdentifier: $0.name) }, copies: background?.copies)
+      system: background.map { .background(withIdentifier: $0.name) }, copies: background?.copies,
+      locks: background != nil)
   }
 
-  init(system: URLSessionConfiguration?, copies: URL?) {
+  init(system: URLSessionConfiguration?, copies: URL?, locks: Bool = false) {
     self.copies = copies
+    self.locks = locks
     super.init()
     background = system.map { session($0) }
     plain = session(.ephemeral)
@@ -185,10 +189,10 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     } else {
       try FileManager.default.copyItem(at: url, to: copy)
     }
-    #if os(iOS)
+    if locks {
       try FileManager.default.setAttributes(
         [.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: copy.path)
-    #endif
+    }
     return copy
   }
 
@@ -208,11 +212,8 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     let kept = Kept(
       nonce: carried.nonce, status: carried.answer.status, headers: carried.answer.headers,
       body: carried.answer.body, at: Date())
-    #if os(iOS)
-      let options: Data.WritingOptions = [.atomic, .completeFileProtectionUnlessOpen]
-    #else
-      let options: Data.WritingOptions = .atomic
-    #endif
+    let options: Data.WritingOptions =
+      locks ? [.atomic, .completeFileProtectionUnlessOpen] : .atomic
     // Without it the file goes up once more.
     try? JSONEncoder().encode(kept)
       .write(to: copies.appending(path: "\(name).\(Self.answer)"), options: options)

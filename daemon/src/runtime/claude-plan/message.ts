@@ -9,7 +9,7 @@ import type { Logger } from '../../log.ts';
 import type { Redactor } from '../../ports.ts';
 import type { Resumed } from '../../tools/types.ts';
 import { type Entry, inWords, isOwners, plainText } from '../history.ts';
-import type { PlanPicture } from './pictures.ts';
+import type { PlanPicture } from '../plan-pictures.ts';
 import type { SdkUserMessage } from './transport.ts';
 
 /**

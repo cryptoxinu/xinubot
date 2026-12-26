@@ -804,6 +804,9 @@ test('waits.unanswered: the picture of the question is there again after the wai
   assert.deepEqual([shownTo(d), shownTo(d, 1)], [[copied(picture.blob)], [copied(picture.blob)]]);
 });
 
+/** How often a message stands there as it was sent. A note of ours may quote it, as one does that asks what it means. */
+const timesSaid = (all: string, words: string): number => all.split('\n').filter((l) => l === words).length;
+
 test('one_message: a talk that goes on from another one asks the plan its own question alone, and once', async (t) => {
   const d = await planDaemon(t, [answers('Pack the tent.'), answers('At eight.')]);
   const old = await d.thread();
@@ -818,7 +821,7 @@ test('one_message: a talk that goes on from another one asks the plan its own qu
   assert.doesNotMatch(askedNow(d, 1), /What do I need/, 'the old question has its answer');
   const all = handoverOf(session);
   for (const words of ['What do I need for the island?', 'Pack the tent.', 'When does the ferry leave?'])
-    assert.equal(all.split(words).length, 2, `${words} stands there once`);
+    assert.equal(timesSaid(all, words), 1, `${words} stands there once`);
 });
 
 test('one_message: a plan that the owner picks in a running talk is asked what they say next, and once', async (t) => {
@@ -840,7 +843,7 @@ test('one_message: a plan that the owner picks in a running talk is asked what t
   assert.doesNotMatch(askedNow(d), /What do I need/);
   const all = handoverOf(d.probe.sessions[0] as ProbeSession);
   for (const words of ['What do I need for the island?', 'Pack the tent.', 'When does the ferry leave?'])
-    assert.equal(all.split(words).length, 2, `${words} stands there once`);
+    assert.equal(timesSaid(all, words), 1, `${words} stands there once`);
   d.script.check();
 });
 

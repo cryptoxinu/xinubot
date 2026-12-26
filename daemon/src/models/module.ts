@@ -1,4 +1,3 @@
-import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';

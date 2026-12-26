@@ -71,7 +71,7 @@ test('origin.taint: a row from a mail is marked, and a chat that reads it later 
 test('origin.picture: a protected value that was read in a photo of the owner waits for them, and one that is not on it stays out', async (t) => {
   const photo = 'ab'.repeat(32);
   const reads: DaemonModule = {
-    ...{ name: 'reads-photos', core: false },
+    ...{ name: 'reads-photos', core: false, requires: [] },
     wire: (h) =>
       h.extend('pictures', (p) => {
         p.attachmentNote = (blob) => `[Picture, file ${blob}: Baker Street. Total: EUR 48.20]`;
