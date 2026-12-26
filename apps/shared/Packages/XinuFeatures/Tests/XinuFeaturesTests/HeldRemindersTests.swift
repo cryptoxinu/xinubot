@@ -87,6 +87,9 @@ private final class Reminders: Sendable {
     #expect(mac.state.withLock { $0.held } == [["one", "two"]])
     let bodies = demo.notifier.state.withLock { $0.scheduled.map(\.notice.body) }
     #expect(!bodies.contains("Water the plants"), "no words before the owner switched them on")
+    #expect(
+      demo.notifier.state.withLock { $0.scheduled.allSatisfy(\.notice.comesOverApp) },
+      "the app may stand open on a Mac with nobody before it")
     try workspace.show(previews: true)
     mac.set([("one", "Water the plants", soon), ("three", nil, soon + 60)])
     try await HeldReminders.refresh(workspace)
