@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, QuestionCard } from '@xinu/proto';
+import { Citations } from '../../src/web/citations.ts';
 import { app } from '../support/connections-journey.ts';
 import { turnOn } from '../support/choice.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
@@ -76,6 +77,11 @@ test('lookups.umbrella: one tap, then the answer with a card and its source, and
   assert.match(x.read(), /14:00 to 18:00/);
   assert.match(x.card(), /Weather in Lisbon.*80 %/);
   assert.match(said(x.d), /\(https:\/\/open-meteo\.com\/\)/);
+  // A daemon that starts anew reads the sources of a run from its steps.
+  const anew = new Citations({ store: () => x.d.store, blobs: () => x.d.host.port('blobs') });
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  await anew.load(runId);
+  assert.equal(anew.named(runId, 'Rain [s1]'), 'Rain (open-meteo.com)');
   const [first, second] = x.web.asked.map((a) => new URL(a.path, `https://${a.host}`));
   assert.deepEqual(
     [first?.host, first?.searchParams.get('name')],

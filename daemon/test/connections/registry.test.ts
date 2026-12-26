@@ -18,6 +18,7 @@ import { Tools } from '../../src/tools/registry.ts';
 import { connectionsStart, over, refused } from '../support/connections-start.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { fakeModule, fakeStart } from '../support/fake-start.ts';
+import { codeIs } from '../support/temp-store.ts';
 
 const missing = (e: unknown): boolean => (e as { code?: string }).code === 'not_found';
 const bare: ConnectionDescriptor = {
@@ -212,7 +213,7 @@ test('open_service: it holds no account of the owner, so it is let in before the
     x.read((r) => services.state(r, 'places')),
     'off',
   );
-  assert.throws(() => x.tx((tx) => services.turnOn(tx, 'places')), refused('paused'), 'only the owner does');
+  assert.throws(() => x.tx((tx) => services.turnOn(tx, 'places')), codeIs('paused'), 'only the owner does');
   await x.resume(places.id);
   assert.equal(
     x.read((r) => services.state(r, 'places')),
