@@ -122,6 +122,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'delegation',
     'web',
     'views',
+    'sheet-links',
     'backup',
     'push',
     'scheduler',
