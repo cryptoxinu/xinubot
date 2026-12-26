@@ -122,6 +122,11 @@ for (const p of ['google', 'microsoft'] as const)
 
     const second = await x.draft();
     const undone = await x.send(second);
+    assert.deepEqual(
+      undone.earlier.map((e) => e.id),
+      [actionId],
+      'that Dana has an answer already stands on the card',
+    );
     await d.phone.answer(second.cardId, { action: 'undo', actionId: undone.actionId });
     await d.waited(UNDO_MS + 2000);
     assert.deepEqual([x.now(second).state, mails.taken.length], ['open', 1]);
