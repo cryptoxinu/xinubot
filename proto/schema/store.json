@@ -1509,6 +1509,30 @@
       },
       "primaryKey": ["id"]
     },
+    "learn_findings": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "key": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["corrected", "loaded_corrected", "other_way", "series", "unused"],
+          "mark": "metadata"
+        },
+        "refs": { "type": "json", "mark": "metadata" },
+        "count": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["bot", "space", "key"]
+    },
+    "skill_loads": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "skill": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id", "skill"]
+    },
     "tasks": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

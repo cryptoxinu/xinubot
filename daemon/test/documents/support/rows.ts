@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { AppendRows } from '../../../src/documents/edits.ts';
+import type { AppendRows, ArrangeRows, LocalChange } from '../../../src/documents/edits.ts';
 import { Package } from '../../../src/documents/package.ts';
 import type { OwnersWord } from '../../../src/documents/signed.ts';
 import type { CellValue } from '../../../src/documents/types.ts';
@@ -11,7 +11,8 @@ export const n = (digits: string | number): CellValue => ({ n: String(digits) })
 export interface Added {
   bytes: Buffer;
   told: { takenOut?: string[]; notes: string[]; notUpdated: string[]; asText: string[]; sends: string[] };
-  seen: Verified;
+  /** `counts`: of an edit that brings cells. One that arranges rows counts those that go and those that move. */
+  seen: Omit<Verified, 'counts'> & { counts: { cells: number; derived: number } };
   /** The formula of a cell, or how it shows: `=B5*C5`, `12`, or nothing. */
   at: (sheet: string, ref: string) => Promise<string>;
   part: (name: string) => Promise<string>;
@@ -22,21 +23,34 @@ export async function partIn(bytes: Buffer, name: string): Promise<string> {
   return Buffer.concat(await Array.fromAsync(p.stream(name))).toString('utf8');
 }
 
-/** Adds rows by one step and checks them by the other one, as two processes do it. `spoil`: the writer does more or less than it says. */
-export async function added(
+interface How {
+  onSigned?: OwnersWord;
+  name?: string;
+  isUntrusted?: boolean;
+  /** The writer does more or less than it says. */
+  spoil?: (bytes: Buffer, done: Done) => Promise<Buffer>;
+}
+export const added = (
   old: Buffer,
   table: AppendRows['table'],
   rows: AppendRows['rows'],
-  o: {
-    onSigned?: OwnersWord;
-    name?: string;
-    isUntrusted?: boolean;
-    spoil?: (bytes: Buffer, done: Done) => Promise<Buffer>;
-  } = {},
-): Promise<Added> {
+  o: How & { after?: number } = {},
+): Promise<Added> => {
+  const { after, ...how } = o;
+  return changed(old, [{ op: 'append', table, rows, ...(after === undefined ? {} : { after }) }], how);
+};
+export const arranged = (
+  old: Buffer,
+  table: ArrangeRows['table'],
+  how: Pick<ArrangeRows, 'remove' | 'sort'>,
+  o: How = {},
+): Promise<Added> => changed(old, [{ op: 'arrange', table, ...how }], o);
+
+/** Changes a workbook by one step and checks it by the other one, as two processes do it. */
+export async function changed(old: Buffer, changes: LocalChange[], o: How = {}): Promise<Added> {
   const { name = 'book.xlsx' } = o;
   const change: Change = {
-    ...{ op: 'cells', changes: [{ op: 'append', table, rows }], formulasAsText: o.isUntrusted === true },
+    ...{ op: 'cells', changes, formulasAsText: o.isUntrusted === true },
     ...(o.onSigned === undefined ? {} : { onSigned: o.onSigned }),
   };
   const given = { name, tag: tagOf(old) };
@@ -55,7 +69,7 @@ export async function added(
   return {
     bytes,
     told: { notes: [], notUpdated: [], asText: [], sends: [], ...done.answer } as unknown as Added['told'],
-    seen: answer as unknown as Verified,
+    seen: answer as unknown as Added['seen'],
     at: async (sheet, ref) => {
       const { grid } = (await book.sheet(sheet)) ?? assert.fail(sheet);
       const [, letters = '', row = ''] = /^([A-Z]+)(\d+)$/.exec(ref) ?? [];
