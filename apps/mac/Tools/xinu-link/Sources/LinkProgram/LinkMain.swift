@@ -6,7 +6,25 @@ import XinuProtocol
 import XinuSigning
 
 public enum LinkMain {
+  /// The check runs outside the sandbox. Decide before constructing either network client.
+  /// L88, change 1253: the real carrier needs independent destination enforcement first.
+  static func exitBeforeStart(_ arguments: [String], built: Bool, fixtures: Bool = false) -> Int32? {
+    guard arguments.count == 1 || arguments.dropFirst() == [LinkExit.check] else {
+      return LinkExit.badOrder
+    }
+    if built { return LinkExit.blocked }
+    return fixtures && arguments.count == 1 ? nil : LinkExit.notBuilt
+  }
+
   public static func run(_ arguments: [String]) async {
+    #if DEBUG
+      let fixtures = true
+    #else
+      let fixtures = false
+    #endif
+    if let status = exitBeforeStart(arguments, built: RealCarrier.isBuilt, fixtures: fixtures) {
+      exit(status)
+    }
     let carrier: (any LinkCarrier)?
     #if DEBUG
       // A build for tests says itself which of the two it takes: by the address of the relay.
@@ -14,11 +32,7 @@ public enum LinkMain {
     #else
       carrier = try? RealCarrier.make()
     #endif
-    if arguments.dropFirst() == [LinkExit.check] {
-      exit(RealCarrier.isBuilt ? LinkExit.done : LinkExit.notBuilt)
-    }
-    guard arguments.count == 1 else { exit(LinkExit.badOrder) }
-    guard let carrier else { exit(LinkExit.notBuilt) }
+    guard let carrier else { exit(LinkExit.blocked) }
     // No picture of the memory, which holds the key, and no end by a socket that was closed.
     var none = rlimit(rlim_cur: 0, rlim_max: 0)
     setrlimit(RLIMIT_CORE, &none)
