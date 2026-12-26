@@ -121,7 +121,13 @@ test('every_model.outside: no name, price or class that a catalogue states can p
   await x.clock.advance(1_000);
   stated('plain-9', micro(2));
   assert.equal(x.may('plain-9'), false);
+  // Another spelling has a cheap price of its own, so nothing but what the first one has cost keeps it out.
+  const why = (model: string): unknown =>
+    x.host.port('modelFacts').standing({ provider: 'acme', model, profile: x.signIn }, 'personal').why;
+  for (const id of ['PLAIN_9', 'plain-8']) stated(id, micro(2));
   assert.equal(x.may('PLAIN_9'), false, 'nor under another spelling');
+  assert.deepEqual([why('plain-9'), why('PLAIN_9')], ['once_dearer', 'once_dearer']);
+  assert.deepEqual([x.may('plain-8'), why('plain-8')], [true, undefined], 'one that was never dear');
   x.price('acme', 'plain-9', { input: micro(1), output: micro(2) });
   assert.equal(x.may('plain-9'), true);
 });

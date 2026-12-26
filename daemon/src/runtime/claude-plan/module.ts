@@ -125,14 +125,15 @@ function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<str
   return out;
 }
 
-/** Whether an account of the owner is one at this plan. */
+/** Whether somebody is signed in at this plan. An account whose login has ended, or never began, orders nothing. */
 const hasPlan = (r: Reader): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM accounts WHERE kind = 'provider' AND state <> 'removing'
+      `SELECT id FROM accounts WHERE kind = 'provider' AND state <> 'removing'
          AND json_extract(config, '$.provider.runtime') = 'claude'`,
     )
-    .get([]) !== undefined;
+    .all([])
+    .some((x) => lastAccount(r, String(x['id'])) !== null);
 
 export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   let transport: SubscriptionTransport | null = o.transport ?? null;
@@ -178,7 +179,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const heardSignIn = (p: { provider: string; profile: string }): number => holds.heardSignIn(p);
       const reportSignInOk = (p: { provider: string; profile: string }, heard: number): boolean =>
         holds.signInOk(p, heard);
-      const reportBillingLapsed = o.reportBillingLapsed ?? ((p, why) => holds.billingLapsed(p, why));
+      const reportBillingLapsed = o.reportBillingLapsed ?? ((p) => holds.billingLapsed(p));
       const admit: AdmitDeps = {
         subscriptionProvider,
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
@@ -234,6 +235,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           reportSignInOk,
           heardSignIn,
           reportBillingLapsed,
+          reportModelRefused: (profile, model) => holds.modelRefused(profile, model),
           // The last signed-in identity each sign-in showed, kept across runs so a login swapped between runs (each a
           // fresh runtime) still lapses the plan-only billing, not only a swap within one run (LN-4).
           rememberAccount: (profile, account) =>
