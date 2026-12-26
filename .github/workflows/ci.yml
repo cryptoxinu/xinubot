@@ -97,6 +97,8 @@ jobs:
       - run: pnpm check:leaks
       # Every commit that the log names has to be there, so it runs where the whole history is.
       - run: pnpm evals:log-check
+      # The history knows every release, also one that a merge has lost.
+      - run: pnpm check:kept
 
   guard:
     runs-on: ubuntu-24.04

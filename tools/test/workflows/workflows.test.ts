@@ -358,8 +358,8 @@ test('workflows.table: the jobs that read the history stay whole', () => {
   }
   assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
   const leaks = '      - run: pnpm check:leaks';
-  const beside = flow().replace(leaks, `${leaks}\n      - run: pnpm evals:log-check`);
-  assert.deepEqual(rulesOf('ci.yml', beside), []);
+  for (const run of ['pnpm evals:log-check', 'pnpm check:kept'])
+    assert.deepEqual(rulesOf('ci.yml', flow().replace(leaks, `${leaks}\n      - run: ${run}`)), []);
   const instead = flow().replace(leaks, '      - run: pnpm evals:log-check');
   assert.deepEqual(rulesOf('ci.yml', instead), ['history-job-changed']);
 });

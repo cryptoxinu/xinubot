@@ -87,8 +87,8 @@ function imagesPinned(value: unknown): boolean {
 
 const SETUP = './.github/actions/setup';
 const HISTORY_RUNS = ['pnpm check:secrets', 'pnpm check:leaks'];
-/** It needs the whole history as well, and may stand beside them. */
-const ALSO_THERE = 'pnpm evals:log-check';
+/** They need the whole history as well, and may stand beside them. */
+const ALSO_THERE = ['pnpm evals:log-check', 'pnpm check:kept'];
 const only = (part: Map_, ...keys: string[]): boolean => Object.keys(part).every((k) => keys.includes(k));
 
 /**
@@ -107,7 +107,7 @@ function historyWhole(doc: Map_, job: Map_): boolean {
       );
     return s['uses'] === SETUP
       ? only(s, 'uses')
-      : only(s, 'run') && [...HISTORY_RUNS, ALSO_THERE].includes(text(s['run']));
+      : only(s, 'run') && [...HISTORY_RUNS, ...ALSO_THERE].includes(text(s['run']));
   };
   return (
     doc['defaults'] === undefined &&
