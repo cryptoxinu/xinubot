@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { join } from '../../src/shipped/join.ts';
+
+const SOUL = 'Travel finds the way.\nTrains first.\nPlanes last.\nIt names one offer.\n';
+const NEWER = SOUL.replace('one offer', 'three offers');
+
+test('shipped.join: what only we changed comes in, and what the owner changed stays', () => {
+  const of = (given: string | null, now: string | null, ships: string | null) =>
+    join('SOUL.md', { given, now, ships });
+  assert.deepEqual(of(SOUL, SOUL, NEWER), { text: NEWER });
+  assert.deepEqual(of(SOUL, `${SOUL}Mine.\n`, SOUL), {}, 'nothing of ours is new');
+  assert.deepEqual(of(SOUL, NEWER, NEWER), {}, 'it stands there already');
+  assert.deepEqual(of(SOUL, SOUL.replace('Trains', 'Boats'), NEWER), {
+    text: NEWER.replace('Trains', 'Boats'),
+  });
+  assert.deepEqual(of(SOUL, SOUL.replace('one offer', 'no offer'), NEWER), { offer: NEWER });
+});
+
+test('shipped.join: a file comes, goes and stays away', () => {
+  const of = (given: string | null, now: string | null, ships: string | null) =>
+    join('skills/packing/SKILL.md', { given, now, ships });
+  assert.deepEqual(of(null, null, 'new\n'), { text: 'new\n' });
+  assert.deepEqual(of(null, 'theirs\n', 'new\n'), { offer: 'new\n' });
+  assert.deepEqual(of('old\n', null, 'new\n'), {}, 'what the owner has taken out does not come back');
+  assert.deepEqual(of('old\n', 'old\n', null), { text: null });
+  assert.deepEqual(of('old\n', 'theirs\n', null), {}, 'what the owner has made theirs does not go');
+});
+
+test('shipped.join: of BOT.yaml only what we say of the bot, field by field, and no right', () => {
+  const bot = (role: string, more = ''): string =>
+    `# mine\nname: Rio\nrole: ${role}\nmode: ask\nallow: [files]\n${more}`;
+  const of = (given: string, now: string, ships: string) => join('BOT.yaml', { given, now, ships });
+  const wider = bot('Plans trips').replace('mode: ask', 'mode: auto').replace('[files]', '[files, shell]');
+  assert.deepEqual(of(bot('Plans trips'), bot('Plans trips'), wider), {}, 'a right came in by itself');
+  assert.deepEqual(of(bot('Plans trips'), bot('Plans trips', 'look: green\n'), bot('Plans journeys')), {
+    text: bot('Plans journeys', 'look: green\n').replace('allow: [files]', 'allow: [ files ]'),
+  });
+  const { text, offer } = of(
+    bot('Plans trips', 'attention: {quiet: low}\n'),
+    bot('Books boats', 'attention: {quiet: low}\n'),
+    bot('Plans journeys', 'attention: {quiet: high}\n'),
+  );
+  assert.match(text ?? '', /role: Books boats\n[^]*quiet: high/, 'the field that nobody touched is new');
+  assert.match(offer ?? '', /role: Plans journeys\n[^]*quiet: high/);
+});
