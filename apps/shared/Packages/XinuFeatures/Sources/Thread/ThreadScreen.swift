@@ -504,9 +504,12 @@ private struct ThreadCard: View {
 }
 
 /// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
-private struct Seen: ViewModifier {
+struct Seen: ViewModifier {
   let cards: [CardRecord]
-  let model: ThreadModel
+  /// Nil until the talk of a kept view is here.
+  let model: ThreadModel?
+  /// It has the screen for itself and can be longer than that, so no part of it is asked for.
+  var isWhole = false
   @State private var isVisible = false
   @Environment(\.scenePhase) private var scenePhase
 
@@ -514,7 +517,7 @@ private struct Seen: ViewModifier {
     content
       .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
       .task(id: isInFront) {
-        guard isInFront else { return }
+        guard isInFront, let model else { return }
         try? await Task.sleep(for: .seconds(1))
         guard !Task.isCancelled else { return }
         for card in cards { await model.saw(card) }
@@ -522,6 +525,6 @@ private struct Seen: ViewModifier {
   }
 
   private var isInFront: Bool {
-    isVisible && scenePhase == .active && model.workspace.link.isLive
+    (isWhole || isVisible) && scenePhase == .active && model?.workspace.link.isLive == true
   }
 }
