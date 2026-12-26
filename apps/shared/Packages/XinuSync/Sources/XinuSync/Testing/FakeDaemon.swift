@@ -733,7 +733,8 @@
       }
       switch (words[0], words.last ?? "") {
       case ("pause", _):
-        pauses += 1
+        if !settings.isPaused { pauses += 1 }
+        _ = try change(words, fields, by: device)
         return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret

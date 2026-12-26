@@ -249,7 +249,7 @@ public final class Workspace {
         return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
       answers: { [engine] in await engine.daemon.isThere() },
-      pause: { [engine] in try await engine.daemon.pauseEverything($0) })
+      pause: { [engine] in try await engine.daemon.pauseEverything() })
   }
 
   func close() async {

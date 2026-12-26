@@ -77,7 +77,7 @@ export class DocumentReader implements Workbooks, DocText {
       // What is kept of this file has the labels of it alone.
       const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
-        this.#p.later((s) => this.#index(file, ctx.space, s, made.id));
+        this.#p.later((s) => this.#index(file, ctx.space, s, { id: made.id }));
       return { known, path: file.name, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
@@ -101,11 +101,16 @@ export class DocumentReader implements Workbooks, DocText {
     return docFile(this.#p.files(), source.path, ctx);
   }
 
-  /** Reads a file once for the search alone. `id`: the reference that it is for, which may be gone by now. */
-  async #index(file: DocFile, space: string, signal: AbortSignal, id?: string): Promise<void> {
+  /** Reads a file once for the search alone. `of`: the reference or the message that it is for, gone by now perhaps. */
+  async #index(
+    file: DocFile,
+    space: string,
+    signal: AbortSignal,
+    of: { id: string } | { message: string },
+  ): Promise<void> {
     const { parser, references } = this.#p;
-    if (id !== undefined && !references.isKept(id)) return;
-    const reading = references.begin();
+    if ('id' in of && !references.isKept(of.id)) return;
+    const reading = references.begin('message' in of ? of.message : undefined);
     try {
       const got = await parser.ask(file, {
         ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal },
@@ -140,12 +145,17 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** A file has come with a message of the owner: its entries are made without a word of a model (rule 13). */
-  arrived(o: Pick<ToolContext, 'space' | 'threadId' | 'blobs'> & { digest: string; name: string }): void {
+  arrived(
+    o: Pick<ToolContext, 'space' | 'threadId' | 'blobs'> & { digest: string; name: string; message: string },
+  ): void {
+    const { message } = o;
     const file = keptFile(this.#p, o.digest, o, o.name);
     const reference = file.reference(o.digest);
     const isMissing = (): boolean =>
-      reference !== null && this.#p.references.lacks(o.space, reference, o.digest);
+      reference !== null && this.#p.references.lacks(o.space, reference, o.digest, message);
     if (isMissing())
-      this.#p.later((signal) => (isMissing() ? this.#index(file, o.space, signal) : Promise.resolve()));
+      this.#p.later((signal) =>
+        isMissing() ? this.#index(file, o.space, signal, { message }) : Promise.resolve(),
+      );
   }
 }

@@ -165,8 +165,11 @@ import XinuVerify
     await second.close()
   }
 
-  @Test("a first Mac that still answers is named, and paused once")
-  func twoMacs() async throws {
+  /// After a lost answer nobody knows whether the pause still stands: another device can have ended it.
+  @Test(
+    "a first Mac that still answers is named, and is paused when the page says so",
+    arguments: [false, true])
+  func twoMacs(isResumed: Bool) async throws {
     defer { clean() }
     await mac.add(thread: plainThread())
     let phone = Phone([mac, new], folder: folder)
@@ -181,12 +184,13 @@ import XinuVerify
     await pairing.pauseEarlier()
     #expect(pairing.earlier == .unsure && pairing.earlier.isUnpaused)
     #expect(await mac.pauses == 1, "it took it, and nobody heard so")
+    if isResumed { await mac.turn { $0.settings.isPaused = false } }
     await pairing.pauseEarlier()
     #expect(pairing.earlier == .paused)
-    #expect(await mac.pauses == 1)
+    #expect(await mac.settings.isPaused)
+    #expect(await mac.pauses == (isResumed ? 2 : 1), "one that stands already changes nothing")
     await pairing.pauseEarlier()
-    let pauses = await mac.seen.filter { $0.path == "/pause" }.map(\.body)
-    #expect(pauses.count == 2 && Set(pauses).count == 1, "the same order, so it counts once")
+    #expect(await mac.seen.count { $0.path == "/pause" } == 2)
     #expect(await !new.seen.contains { $0.path == "/pause" })
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
@@ -285,10 +289,12 @@ import XinuVerify
     if isPaused {
       await earlier.pause()
       #expect(earlier.state == .unsure && again.identity?.earlier != nil)
+      await mac.turn { $0.settings.isPaused = false }
       await earlier.pause()
       #expect(earlier.state == .paused)
+      #expect(await mac.settings.isPaused, "it goes on nowhere while nobody asks it any more")
       let pauses = await mac.seen.filter { $0.path == "/pause" }
-      #expect(pauses.count == 2 && Set(pauses.map(\.body)).count == 1)
+      #expect(pauses.count == 2)
       #expect(pauses.allSatisfy { $0.device == old }, "it speaks as the device that this Mac knows")
     } else {
       earlier.leaveOn()
