@@ -229,7 +229,11 @@ export function botAdmin(o: BotAdminParts): Tool {
         deviceId: String(row['device_id']),
         actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
         origin: args.recipeBlob !== undefined ? 'imported' : labels.untrusted ? 'untrusted' : 'agent',
-        told: { actionId: key, ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }) },
+        told: {
+          actionId: key,
+          ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }),
+          ...(args.starter === undefined ? {} : { starter: args.starter }),
+        },
       });
     });
     const ignored = ['mode', 'grants'].filter((k) => args[k] !== undefined);

@@ -11,13 +11,15 @@ import {
   unionMembers,
   unionTag,
 } from './schema.ts';
+import { FIRST_WORDS } from './additions.ts';
+import { PROTOCOL } from './wire.ts';
 
 export interface Problem {
   rule: string;
   at: string;
 }
 
-const ANNOTATIONS = ['description', 'examples', 'x-nullable'];
+const ANNOTATIONS = ['description', 'examples', 'x-nullable', 'x-since'];
 const KEYWORDS: Record<string, readonly string[]> = {
   ref: ['$ref', 'x-maxSize'],
   const: ['const'],
@@ -26,7 +28,7 @@ const KEYWORDS: Record<string, readonly string[]> = {
   json: ['x-json', 'type', 'x-maxSize'],
   object: ['type', 'additionalProperties', 'required', 'properties', 'x-exactlyOne'],
   array: ['type', 'items', 'maxItems'],
-  string: ['type', 'enum', 'pattern', 'maxLength'],
+  string: ['type', 'enum', 'pattern', 'maxLength', 'x-valuesSince'],
   integer: ['type', 'minimum', 'maximum'],
   number: ['type', 'minimum', 'maximum'],
   boolean: ['type'],
@@ -44,14 +46,33 @@ function shapeOf(n: Node): string {
 const FILE_KEYS = ['$schema', '$id', '$defs', 'x-closed', 'events', 'cards', 'routes', 'methods'];
 const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
 
-/** Checks the files against the allowed subset of JSON Schema and the rules of this protocol. */
-export function lintSchema(raw: RawSchema): Problem[] {
+/** Checks the files against the allowed subset of JSON Schema and the rules of this protocol, whose newest is `max`. */
+export function lintSchema(raw: RawSchema, max = PROTOCOL.max): Problem[] {
   const found: Problem[] = [];
   const say = (rule: string, at: string): number => found.push({ rule, at });
   const schema = buildSchema(raw);
   const isType = (n: string): boolean => schema.defs.has(n) || schema.envelopes.has(n);
 
-  const checkNode = (n: Node, at: string, file: string, top: boolean, closed: boolean): void => {
+  /** The first protocol brought nothing: all was new. `may`: a field, a member of a union, or a route. */
+  const checkSince = (since: unknown, at: string, may: boolean): void => {
+    if (since === undefined) return;
+    if (!may) say('since-place', at);
+    if (typeof since !== 'number' || !Number.isInteger(since) || since < 2 || since > max)
+      say('since-value', at);
+  };
+
+  /** `isPart`: a field or a member of a union, which can be new. */
+  const checkNode = (
+    n: Node,
+    at: string,
+    file: string,
+    top: boolean,
+    closed: boolean,
+    isPart = false,
+  ): void => {
+    checkSince(n['x-since'], at, isPart);
+    for (const [value, since] of Object.entries(n['x-valuesSince'] ?? {}))
+      checkSince(since, `${at} ${value}`, !closed && n.enum?.includes(value) === true);
     const shape = shapeOf(n);
     const allowed = KEYWORDS[shape];
     if (allowed === undefined) return void say('type-refused', at);
@@ -108,7 +129,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
   };
 
   const checkUnion = (n: Node, at: string, file: string, closed: boolean): void => {
-    for (const [i, m] of (n.oneOf ?? []).entries()) checkNode(m, `${at}|${i}`, file, false, closed);
+    for (const [i, m] of (n.oneOf ?? []).entries()) checkNode(m, `${at}|${i}`, file, false, closed, true);
     if ((n.oneOf ?? []).some((m) => m.$ref === undefined)) return void say('union-inline', at);
     if (unionTag(schema, n) === null) return void say('union-tag', at);
     const tags = unionMembers(schema, n).map(([tag]) => tag);
@@ -137,7 +158,9 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (choice !== undefined && (new Set(choice).size < 2 || !choice.every(optional))) say('choice', at);
     for (const [name, p] of Object.entries(properties)) {
       if (!/^[a-z][A-Za-z0-9]*$/.test(name)) say('field-name', `${at}.${name}`);
-      checkNode(p, `${at}.${name}`, file, false, closed);
+      // What is signed has one form. A new one is a new kind of body, or a break (R-566).
+      const canBeNew = !closed && n.required?.includes(name) !== true && !FIRST_WORDS.includes(at);
+      checkNode(p, `${at}.${name}`, file, false, closed, canBeNew);
     }
   };
 
@@ -225,6 +248,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     for (const n of [...(r.clientFrames ?? []), ...(r.serverFrames ?? [])]) use(n, `${id} frame`, 'routes');
     for (const n of [r.request, r.query, ...(r.clientFrames ?? [])])
       if (n !== undefined) needBounds(n, id, false);
+    checkSince(r['x-since'], id, true);
     checkRoute(id, r, say, carriesOp(refName(r.request?.$ref ?? '')));
   }
   for (const [id, m] of Object.entries(schema.methods)) {

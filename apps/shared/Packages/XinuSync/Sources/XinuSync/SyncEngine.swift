@@ -308,7 +308,7 @@ public actor SyncEngine {
     // What answers at this address now can be another one than before.
     isProven = false
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
-    try await daemon.hello()
+    daemon.spoken.max = try await daemon.hello()
     if try await store.link().needsLedger { try await bringLedger() }
     // Reading what was missed can take long, or fail each time. Stop and Deny do not wait for it.
     isProven = true
@@ -580,7 +580,8 @@ public actor SyncEngine {
   private func tellPresence() async throws {
     guard let socket else { return }
     let frame = StreamPresence(presence: presence, timeZone: TimeZone.current.identifier)
-    try await socket.send(String(decoding: JSONEncoder().encode(frame), as: UTF8.self))
+    try await socket.send(
+      String(decoding: daemon.bytes(frame, for: "WS", "/stream"), as: UTF8.self))
   }
 
   // MARK: Outbox
@@ -601,15 +602,20 @@ public actor SyncEngine {
         let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
       {
         do {
-          try await upload(item.files, lane)
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await proven(for: lane).send(
-            method, path, Daemon.bytes(item.mutation.body), mutation: true)
+          let body = try daemon.spoken.fit(method, path, item.mutation.body)
+          // Every try is the same bytes, also to a daemon that was updated in between.
+          if body != item.mutation.body { try await store.shorten(item.id, to: body) }
+          try await upload(item.files, lane)
+          _ = try await proven(for: lane).send(method, path, Daemon.bytes(body), mutation: true)
           try await store.settle(item.id, .accepted)
           refusals[lane] = nil
           gotThrough = true
         } catch DaemonError.refused(let body) {
           if await refused(item, body, lane) { return }
+        } catch DaemonError.tooOld(.daemon) {
+          // It asks for something that comes with an update of the Mac. The rest does not wait for it.
+          try? await store.settle(item.id, .refused, error: .daemonTooOld)
         } catch {
           // The item stays as it is and goes again with the next connection.
           reconnect()
@@ -683,6 +689,14 @@ public actor SyncEngine {
     current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
   }
 
+  /// Whether the Mac is new enough for this route. A screen that needs it says so in its own place.
+  func has(_ route: String) -> Bool { daemon.spoken.has(route) }
+
+  #if DEBUG
+    /// For a test, since what ships has nothing yet that is newer than its daemon.
+    func know(_ additions: [Addition]) { daemon.spoken.additions = additions }
+  #endif
+
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
   func read(_ path: String) async throws -> Data {
     guard isProven, takes("GET \(path)") else { throw TransportError.hostSilent }
@@ -735,7 +749,7 @@ public actor SyncEngine {
           body[name] = times.flatMap { daemonClock.time(at: $0.tapped + after) }
             .map { .integer(Int64($0)) }
         }
-        let bytes = try sent ?? Daemon.bytes(body)
+        let bytes = try sent ?? daemon.bytes(body, for: method, path)
         sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
           if let side = (error as? DaemonError)?.body?.tooOld {

@@ -246,7 +246,9 @@ export async function policyStart(
       fakes,
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
-      ...(o.bots === 'real' ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }] : []),
+      ...(o.bots === 'real'
+        ? [{ module: botsModule({ dir: f.dir, version: () => '1.0.0' }), whenPaused: true as const }]
+        : []),
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),

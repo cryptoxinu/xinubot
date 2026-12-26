@@ -24,6 +24,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm codegen:check
+      - run: pnpm check:released
       - run: pnpm build
 
   # The whole suite needs more than 20 minutes on one machine, so four take a part each. `ci` waits for all of them.

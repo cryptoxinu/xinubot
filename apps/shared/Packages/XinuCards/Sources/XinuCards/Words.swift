@@ -129,6 +129,7 @@ public enum Words {
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
+    case DaemonError.tooOld(.daemon): refusal(.daemonTooOld)
     case DaemonError.tooOld: "This app and your bot’s computer have to be updated first."
     case HouseError.notSent: "Not sent: no way to the server."
     // It left, so nobody may say that nothing was done.
@@ -164,6 +165,7 @@ public enum Words {
     case .needsSignIn: "This account needs a new sign-in."
     case .duplicateUnresolved: "An earlier copy may have gone. Check that first."
     case .unsupported: "Your Mac does not support this yet."
+    case .daemonTooOld: "Update Xinu Bot on your Mac first. Nothing was done."
     case .notFound: "This is no longer there."
     case .diskLow: "The disk of your Mac is almost full."
     // It was asked, and whether it did it nobody knows.

@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { scanTree } from '../../src/leaks.ts';
+import { textsIn } from '../../src/released/words.ts';
+import { openKeep, packFolder, readKeep } from '../../src/released/xkeep.ts';
+import { scanSecretsInCommits, scanSecretsInTree } from '../../src/secrets.ts';
+import { PRIVATE_ADDRESS, fakeKey, scratchDir, scratchRepo } from '../helpers.ts';
+import { packed, waysToHold } from './kept.ts';
+
+const NAME = 'releases/1.0.0/installation.xkeep';
+
+test('released.xkeep: a folder comes back as it was, with who may read it', (t) => {
+  const [from, to] = [scratchDir(t), join(scratchDir(t), 'to')];
+  mkdirSync(join(from, 'empty'), { mode: 0o700 });
+  mkdirSync(join(from, 'a/b'), { recursive: true });
+  writeFileSync(join(from, 'a/b/key'), randomBytes(300), { mode: 0o600 });
+  writeFileSync(join(from, 'none'), '');
+  const one = packFolder(from);
+  assert.ok(one.equals(packFolder(from)), 'the same folder gives the same bytes');
+  mkdirSync(to);
+  openKeep(one, to);
+  assert.ok(readFileSync(join(to, 'a/b/key')).equals(readFileSync(join(from, 'a/b/key'))));
+  assert.deepEqual(
+    [statSync(join(to, 'a/b/key')).mode & 0o777, statSync(join(to, 'empty')).mode & 0o777],
+    [0o600, 0o700],
+  );
+  assert.ok(packFolder(to).equals(one));
+
+  symlinkSync('/etc', join(from, 'out'));
+  assert.throws(() => packFolder(from), /out is no plain file/);
+});
+
+test('released.xkeep: one that is cut, longer or leads out is refused', (t) => {
+  const good = packed(t, { a: 'one' });
+  assert.throws(() => readKeep(good.subarray(0, -9)));
+  assert.throws(() => readKeep(Buffer.from('PK')), /no kept installation/);
+  const made = (path: string, size: number, content: string): Buffer => {
+    const head = Buffer.from(JSON.stringify([{ path, mode: 0o600, size }]));
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(head.length);
+    const body = Buffer.concat([length, head, Buffer.from(content)]);
+    return Buffer.concat([Buffer.from('XKEEP1\n'), gzipSync(body)]);
+  };
+  assert.equal(readKeep(made('a', 3, 'one')).length, 1);
+  for (const path of ['../a', '/a', 'a/../../b', 'a//b', '.'])
+    assert.throws(() => readKeep(made(path, 3, 'one')), /leads out/, path);
+  assert.throws(() => readKeep(made('a', 4, 'one')), /not whole/);
+  assert.throws(() => readKeep(made('a', 2, 'one')), /more than it says/);
+});
+
+test('released.words: what is sealed is no text, and what is in it by chance is nobody’s', () => {
+  assert.deepEqual(textsIn(randomBytes(20_000)), []);
+  assert.deepEqual(textsIn(Buffer.from('a plain text')), ['a plain text']);
+});
+
+test('leaks.kept: a private word is found wherever it lies in a kept installation', (t) => {
+  const repo = scratchRepo(t);
+  repo.write(NAME, packed(t, { 'logs/a.log': 'all is well\n' }));
+  assert.deepEqual(scanTree(repo.dir), []);
+  repo.write(NAME, packed(t, waysToHold(PRIVATE_ADDRESS)));
+  const found = scanTree(repo.dir);
+  assert.deepEqual([...new Set(found.map((f) => f.rule))], ['email']);
+  assert.deepEqual([...new Set(found.map((f) => f.file))].sort(), [
+    `${NAME}!db/b.db`,
+    `${NAME}!home/c.pack`,
+    `${NAME}!logs/a.log`,
+  ]);
+  repo.write(NAME, packed(t, { a: 'one' }).subarray(0, -9));
+  assert.deepEqual(
+    scanTree(repo.dir).map((f) => f.rule),
+    ['opaque-file'],
+  );
+});
+
+test('secrets.kept: a key is found wherever it lies in a kept installation, in the files and in the history', (t) => {
+  const repo = scratchRepo(t);
+  repo.write(NAME, packed(t, waysToHold(`token: ${fakeKey()}`)));
+  const files = (found: { file?: string }[]): (string | undefined)[] =>
+    [...new Set(found.map((f) => f.file))].sort();
+  const all = [`${NAME}!db/b.db`, `${NAME}!home/c.pack`, `${NAME}!logs/a.log`];
+  assert.deepEqual(files(scanSecretsInTree(repo.dir)), all);
+  repo.commit('feat: keep one');
+  repo.write(NAME, packed(t, { a: 'one' }));
+  repo.commit('feat: keep another');
+  assert.deepEqual(scanSecretsInTree(repo.dir), []);
+  assert.deepEqual(files(scanSecretsInCommits(repo.dir, ['HEAD'])), all);
+});

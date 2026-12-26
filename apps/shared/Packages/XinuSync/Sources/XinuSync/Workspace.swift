@@ -155,6 +155,10 @@ public final class Workspace {
 
   // MARK: Acting
 
+  /// Whether the Mac is new enough for this route of the protocol, such as `GET /update`. A screen that needs a newer
+  /// one says "Update Xinu Bot on your Mac" in its own place, and the rest goes on.
+  public func has(_ route: String) async -> Bool { await engine.has(route) }
+
   /// Another route on a live, verified link, or not at all.
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {

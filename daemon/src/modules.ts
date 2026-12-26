@@ -78,7 +78,7 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
     ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
-    { module: botsModule({ dir: o.dir }), whenPaused: true },
+    { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
     { module: coreToolsModule({ folder: o.dir.root }) },
     { module: coreShellModule({ folder: o.dir.root }) },
     // A switch on the wall and its tile stay in step while the bots are paused.

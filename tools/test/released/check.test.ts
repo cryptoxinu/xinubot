@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { chmodSync, cpSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { ROOT } from '../../src/lib.ts';
+import { checkReleased } from '../../src/released/check.ts';
+import { byVersion, filesOf, filesOfRelease, migrationsNow, releasesIn } from '../../src/released/folder.ts';
+import { checkMigrations } from '../../src/released/migrations.ts';
+import { openKeep, packFolder, readKeep } from '../../src/released/xkeep.ts';
+import { scratchDir } from '../helpers.ts';
+
+/** What the check reads of the repository, with one release of the commit as it is. */
+function released(t: TestContext): { root: string; file: (name: string) => string } {
+  const root = scratchDir(t);
+  for (const path of ['proto/schema', 'proto/breaks.json', 'recipes', 'daemon/src/store/migrations'])
+    cpSync(join(ROOT, path), join(root, path), { recursive: true });
+  const folder = join(root, 'releases', '0.1.0');
+  mkdirSync(folder, { recursive: true });
+  for (const [name, bytes] of filesOfRelease(root, 'a'.repeat(40), Buffer.from('not looked into here')))
+    writeFileSync(join(folder, name), bytes);
+  return { root, file: (name) => join(folder, name) };
+}
+const rules = (root: string): string[] => checkReleased(root).map((f) => f.rule);
+
+test('released.committed: this commit fits the releases before it', () => {
+  assert.deepEqual(checkReleased(ROOT), []);
+});
+
+test('released.files: a release is whole and stays as it was made', (t) => {
+  const { root, file } = released(t);
+  assert.deepEqual(rules(root), []);
+  mkdirSync(join(root, 'releases', 'next'));
+  assert.deepEqual(releasesIn(root), ['0.1.0']);
+  writeFileSync(file('recipes.json'), '{}');
+  assert.deepEqual(rules(root), ['release-changed']);
+  writeFileSync(file('more.txt'), '');
+  assert.deepEqual(rules(root), ['release-changed', 'release-has-more']);
+  assert.deepEqual(['0.9.0', '0.10.0', '1.0.0', '0.9.2'].sort(byVersion), [
+    '1.0.0',
+    '0.10.0',
+    '0.9.2',
+    '0.9.0',
+  ]);
+  assert.ok('bots/travel.xinu-recipe.json' in filesOf(ROOT, 'recipes'));
+});
+
+test('released.migrations: what ran on a Mac stays as it is, and a new one comes after it', (t) => {
+  const { root } = released(t);
+  const folder = join(root, 'daemon/src/store/migrations');
+  writeFileSync(join(folder, '0019_late.sql'), 'SELECT 1;\n');
+  assert.deepEqual(rules(root), ['migration-too-low']);
+
+  const all = migrationsNow(ROOT);
+  const [first = assert.fail()] = all;
+  const top = { version: 9001, name: '9001_new.sql', digest: 'd' };
+  const was = [{ version: '0.1.0', kept: all }];
+  const said = (now: typeof all): string[] => checkMigrations(now, was).map((f) => f.rule);
+  assert.deepEqual(said([...all, top]), []);
+  assert.deepEqual(said(all.slice(1)), ['migration-gone']);
+  assert.deepEqual(said([{ ...first, digest: 'x' }, ...all.slice(1)]), ['migration-changed']);
+  // A release that is not the last one counts too.
+  const older = [{ version: '0.2.0', kept: [] }, ...was];
+  assert.deepEqual(checkMigrations([], older).length, all.length);
+});
+
+test('released.xkeep: a folder comes out as it went in, and nothing else is opened', (t) => {
+  const dir = scratchDir(t);
+  const [from, to] = [join(dir, 'from'), join(dir, 'to')];
+  mkdirSync(join(from, 'data', 'empty'), { recursive: true });
+  writeFileSync(join(from, 'data', 'secret'), Buffer.from([0, 1, 2]), { mode: 0o600 });
+  writeFileSync(join(from, 'list.json'), '{}');
+  chmodSync(join(from, 'data'), 0o700);
+  const packed = packFolder(from);
+  assert.deepEqual(packed, packFolder(from));
+  openKeep(packed, to);
+  assert.deepEqual(filesOf(to, '.'), filesOf(from, '.'));
+  assert.equal(statSync(join(to, 'data', 'secret')).mode & 0o777, 0o600);
+  assert.equal(statSync(join(to, 'data')).mode & 0o777, 0o700);
+  assert.deepEqual(readFileSync(join(to, 'data', 'secret')), Buffer.from([0, 1, 2]));
+  assert.ok(statSync(join(to, 'data', 'empty')).isDirectory());
+
+  const forged = (path: string, more = Buffer.alloc(0)): Buffer => {
+    const head = Buffer.from(JSON.stringify([{ path, mode: 0o600, size: 1 }]));
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(head.length);
+    const body = gzipSync(Buffer.concat([length, head, Buffer.from('x'), more]));
+    return Buffer.concat([Buffer.from('XKEEP1\n'), body]);
+  };
+  assert.equal(readKeep(forged('a/b')).length, 1);
+  for (const path of ['../a', '/a', 'a/../../b', 'a//b', 'a/./b', ''])
+    assert.throws(() => readKeep(forged(path)), /leads out/);
+  assert.throws(() => readKeep(forged('a', Buffer.from('y'))), /more than it says/);
+  assert.throws(() => readKeep(Buffer.from('something else')), /no kept installation/);
+  symlinkSync('/', join(from, 'link'));
+  assert.throws(() => packFolder(from), /no plain file/);
+});
