@@ -89,11 +89,13 @@ test('spec-conformance: scripts and digests', () => {
 const SHIPPED = join(import.meta.dirname, '../../../recipes/skills');
 const names = readdirSync(SHIPPED).sort();
 
-test('builtin-text: seven skills that parse, fit their limits, and hold no account and no script', () => {
+test('builtin-text: fourteen skills that parse, fit their limits, and hold no account and no script', () => {
   assert.deepEqual(names, [
-    ...['adding-a-connector', 'designing-a-bot', 'inbox-clean-up', 'learn-loop', 'long-running-tasks'],
-    ...['sign-in-and-secrets', 'skill-authoring'],
+    ...['adding-a-connector', 'automation-authoring', 'contract-duties', 'decision-help', 'designing-a-bot'],
+    ...['inbox-clean-up', 'learn-loop', 'long-running-tasks', 'page-wont-open', 'receipts-into-a-list'],
+    ...['sign-in-and-secrets', 'skill-authoring', 'subscriptions-and-prices', 'writing-for-the-owner'],
   ]);
+  let lines = '';
   for (const name of names) {
     assert.deepEqual(readdirSync(join(SHIPPED, name)), ['SKILL.md'], name);
     const text = readFileSync(join(SHIPPED, name, 'SKILL.md'), 'utf8');
@@ -104,6 +106,7 @@ test('builtin-text: seven skills that parse, fit their limits, and hold no accou
     assert.deepEqual(more, isLoop ? { name, 'disable-model-invocation': true } : { name });
     const keys = isLoop ? [] : ['xinu-when', 'xinu-not-for'];
     assert.deepEqual(Object.keys(metadata as object), keys, name);
+    if (!isLoop) lines += `${name}: ${String(description)}\n`;
     assert.ok(String(description).length <= 110, `${name}: ${String(description).length} characters`);
     assert.ok(textTokens(body) <= 1500, `${name}: ${textTokens(body)} tokens`);
     assert.doesNotMatch(text, /@|https?:|\/Users\/|~\//, name);
@@ -112,4 +115,6 @@ test('builtin-text: seven skills that parse, fit their limits, and hold no accou
     for (const [, other = ''] of text.matchAll(/the skill `([\w-]+)`/g))
       assert.ok(names.includes(other), other);
   }
+  // Every request of every bot holds these lines, so more of them have to be shorter.
+  assert.ok(textTokens(lines) <= 400, `${textTokens(lines)} tokens`);
 });
