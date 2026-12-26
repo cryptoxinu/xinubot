@@ -620,7 +620,10 @@
     // MARK: Helpers
 
     private func prepare(_ bots: [BotRecord], pinned: [Slug]) async {
-      await daemon.turn { $0.bots = bots }
+      await daemon.turn { [now] in
+        $0.bots = bots
+        $0.home = DemoHome.files(bots, now: now)
+      }
       await daemon.store(
         "roster",
         .object([

@@ -79,9 +79,10 @@
         next: end < all.count ? all[end].ref : nil)
     }
 
+    /// Never that of a thing that was there before: those are counted from one.
     private mutating func id(_ prefix: String) -> String {
       count += 1
-      return "\(prefix)_\(count)"
+      return "\(prefix)_new\(count)"
     }
 
     /// A message takes along what was kept from it.

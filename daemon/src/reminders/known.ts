@@ -6,7 +6,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Store } from '../store/index.ts';
 import { DAYPARTS, partsOf, usualParts } from './dayparts.ts';
 import { PARTS } from './form.ts';
-import { putTime } from './talk.ts';
+import { putTime } from './acts.ts';
 
 const rowOf = (store: Store) => store.ownerState({ key: DAYPARTS })[0];
 

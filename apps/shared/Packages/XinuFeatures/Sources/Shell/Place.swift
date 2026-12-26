@@ -141,7 +141,8 @@ struct PhoneShell: View {
     }
     .onChange(of: roster.setUp.isUnfinished, initial: true) { openSetUp() }
     #if DEBUG
-      .task(id: roster.threads.count) {
+      // Without any talk the count stays as it was before the list came.
+      .task(id: roster.isLoaded ? roster.threads.count : -1) {
         if let place = asked { go(place) }
       }
       // Asked for like an owner can: only when the app is in front. The system may lose a sheet that comes earlier.

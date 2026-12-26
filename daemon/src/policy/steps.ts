@@ -135,9 +135,9 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
          WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
            AND m.n > ${atReset('?2')}))
            -- What a device wrote that was never the owner's is in no run that begins after they have said so.
-           AND ifnull(d.disowned_at >= ?3, 1) LIMIT 1`,
+           AND ifnull(d.out_run >= (SELECT rowid FROM runs WHERE id = ?1), 1) LIMIT 1`,
       )
-      .get([at.id, at.threadId, at.createdAt]);
+      .get([at.id, at.threadId]);
     if (row !== undefined) return 'cli_cap';
   }
   return inQuestion(r, run.id) ? 'device_cap' : null;
@@ -165,7 +165,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  'mandate.propose',
+  ...['mandate.propose', 'skill_admin.learn'],
 ]);
 
 /**

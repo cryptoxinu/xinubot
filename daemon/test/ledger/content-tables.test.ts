@@ -59,12 +59,13 @@ const GOES: Record<string, Record<string, string>> = {
     kept_files: 'path moved_to temporary old_blob made_folders put_aside',
   },
   'the documents (L45a and L45b, their own rows in the list of L12)': {
-    ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
+    ...{ doc_files: 'place name', doc_edits: 'path diff earlier online' },
     find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
     ...{ sheet_links: 'rel_path place columns', sheet_base: 'key data was' },
   },
+  'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },

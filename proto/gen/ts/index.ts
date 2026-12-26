@@ -72,6 +72,8 @@ export type PictureId = string;
 
 export type DocEditId = string;
 
+export type FileJobId = string;
+
 export type FindId = string;
 
 export type RoomId = string;
@@ -130,7 +132,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -295,9 +297,16 @@ export interface MailReplyTo {
   messageId: string;
 }
 
+/** Whose mail it is, as the service of the account says it: what the readers see as the sender. */
+export interface MailFrom {
+  address: string;
+  name?: string;
+}
+
 export interface MailTarget {
   channel: "mail";
   account: string;
+  from?: MailFrom;
   to: string[];
   cc: string[];
   bcc: string[];
@@ -2087,6 +2096,12 @@ export interface AutomationChanged {
   holds: AutomationHold[];
 }
 
+/** A job on files of the owner (L50) has another state. */
+export interface FileJobChanged {
+  jobId: FileJobId;
+  state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
+}
+
 export interface RecordChanged {
   space: Slug;
   collection: Slug;
@@ -2198,7 +2213,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "answers_elsewhere";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "answers_elsewhere" | "from_outside";
 
 export interface RecipientName {
   handle: string;
@@ -2220,7 +2235,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy";
@@ -2270,6 +2285,8 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  notSent?: string;
+  warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
   noGrant?: NoGrant;
@@ -2426,6 +2443,39 @@ export interface ProposalCard {
   recordId?: RecordId;
   items?: ProposalItem[];
   fullAccess?: boolean;
+  task?: ProposedTask;
+}
+
+/** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
+export interface ProposedTask {
+  title: string;
+  becomes: "new" | "changed" | "off";
+  sharedBy: "bot" | "all";
+  text: ProposedLine[];
+  isCut?: boolean;
+  pasted?: string[];
+  programs?: ProposedProgram[];
+  wants?: string[];
+  example?: ProposedExample;
+}
+
+/** A line without a mark stays as it was. */
+export interface ProposedLine {
+  text: string;
+  mark?: "added" | "gone";
+}
+
+/** A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode. */
+export interface ProposedProgram {
+  path: string;
+  trial: "ended" | "stopped" | "no_sandbox" | "not_runnable";
+  exitCode?: number;
+  wrote?: string;
+}
+
+export interface ProposedExample {
+  given: string;
+  expected: string;
 }
 
 /** One line that the owner may leave out: its id goes into drop. */
@@ -2445,7 +2495,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "follow" | "unfollow" | "use_now";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now";
 
 export interface NoticeCard {
   code: string;
@@ -2454,7 +2504,13 @@ export interface NoticeCard {
   device?: NoticeDevice;
   raise?: NoticeRaise;
   opens?: NoticePlace;
+  other?: NoticeOther;
   chips?: VaultChip[];
+}
+
+/** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
+export interface NoticeOther {
+  label: string;
 }
 
 /** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
@@ -2953,6 +3009,8 @@ export interface NoticeShow {
 export interface NoticeGone {
   type: "gone";
   notices: string[];
+  id?: string;
+  held?: HeldGone[];
 }
 
 /** The number on the icon of the app. */
@@ -3115,6 +3173,7 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  warnings?: string[];
   grant?: GrantBody;
 }
 
@@ -3891,20 +3950,44 @@ export interface AutomationPutAnswer {
   proposalId?: string;
 }
 
-/** at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule. */
+/** A value in a row of a tracker of the same space. key: the id of the row, or what stands in the first field of its key. */
+export interface RowCondition {
+  row: RowIs;
+}
+
+export interface RowIs {
+  space: Slug;
+  tracker: Slug;
+  key: string;
+  field: string;
+  op: "is" | "above" | "below";
+  value: Json;
+}
+
+/** Said again until it is done: at most 12 times in a day of the owner, and for at most 14 days. */
+export interface NagWish {
+  everyMinutes: number;
+  mostADay?: number;
+  until?: Millis;
+}
+
+/** text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule. */
 export interface ReminderRequest {
   clientOpId: ClientOpId;
   bot: Slug;
   space?: Slug;
-  text: string;
+  words?: string;
+  said?: Millis;
+  text?: string;
   at?: string;
   every?: string;
+  except?: string[];
   tz?: string;
   until?: string;
-  unless?: Json;
-  nag?: Json;
-  doneWhen?: Json;
-  last?: Json;
+  unless?: RowCondition;
+  nag?: NagWish;
+  doneWhen?: RowCondition;
+  last?: Millis;
 }
 
 export interface ReminderAnswer {
@@ -3912,18 +3995,64 @@ export interface ReminderAnswer {
   slug: Slug;
   line: string;
   nextAt?: Millis;
+  other?: ReminderOther;
 }
 
-/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. */
+/** The one tap to what may have been meant instead. change goes to the state route as it is. */
+export interface ReminderOther {
+  label: string;
+  change: ReminderChange;
+}
+
+export interface ReminderWhen {
+  at?: string;
+  every?: string;
+  except?: string[];
+}
+
+/** Both days count. */
+export interface ReminderSpan {
+  from: string;
+  to: string;
+}
+
+/** until: the day on which it goes on. */
+export interface ReminderPause {
+  until?: string;
+}
+
+/** Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names. */
+export interface ReminderChange {
+  when?: ReminderWhen;
+  shiftMinutes?: number;
+  skip?: ReminderSpan;
+  rule?: string;
+  except?: string[];
+  pause?: ReminderPause;
+  resume?: boolean;
+  end?: "occurrence" | "all";
+  done?: boolean;
+}
+
+/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words. */
 export interface ReminderStateRequest {
   clientOpId: ClientOpId;
-  state: "done" | "snooze" | "edit" | "remove" | "undo";
+  state: "done" | "snooze" | "edit" | "remove" | "undo" | "change";
   firingId?: string;
   until?: string;
+  words?: string;
+  said?: Millis;
+  change?: ReminderChange;
   text?: string;
   at?: string;
   every?: string;
+  except?: string[];
   tz?: string;
+  unless?: RowCondition;
+  nag?: NagWish;
+  doneWhen?: RowCondition;
+  last?: Millis;
+  without?: ("unless" | "nag" | "doneWhen" | "last")[];
 }
 
 export interface UpcomingQuery {
@@ -3942,21 +4071,31 @@ export interface UpcomingFiring {
   zone: string;
   text: string;
   actions: string[];
+  nags?: string;
+  unchecked?: string;
 }
 
 export interface UpcomingAnswer {
+  seq: number;
   firings: UpcomingFiring[];
 }
 
 export interface HeldFiring {
   firingId: string;
   rev: string;
+  backup?: boolean;
 }
 
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
   held: HeldFiring[];
+  shown?: string[];
+}
+
+/** The firings of held and shown that are wrong by now. The device takes them away. */
+export interface HeldAnswer {
+  gone: string[];
 }
 
 export interface HeldBackQuery {
@@ -4074,6 +4213,7 @@ export interface ConnectionPart {
   words: string;
   paused: boolean;
   reason?: string;
+  edits?: "on" | "off";
 }
 
 export interface ConnectionView {
@@ -4546,6 +4686,13 @@ export interface PushBody {
   actionId?: ActionId;
   badge?: number;
   ids?: string[];
+  held?: HeldGone[];
+}
+
+/** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
+export interface HeldGone {
+  before: number;
+  ids: string[];
 }
 
 /** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */
@@ -4956,6 +5103,47 @@ export interface FilePublishParams {
   path: string;
   temporary: string;
   replaces: boolean;
+}
+
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+export interface DocsStartParams {
+  jobId: FileJobId;
+  step: string;
+  op: "render" | "read" | "ocr" | "print";
+  files: string[];
+  pages?: DocsPage[];
+  dpi?: number;
+  edge?: number;
+  form?: "raw" | "png";
+  languages?: string[];
+}
+
+export interface DocsPage {
+  file: number;
+  page: number;
+  turn?: number;
+}
+
+export interface DocsJobParams {
+  jobId: FileJobId;
+}
+
+export interface DocsStarted {
+  started: boolean;
+}
+
+/** Of the newest step of the job, kept for 24 hours. done: pages that are ready. gone: nobody here knows of it. code and message: why it failed, in words that name nothing of the file. */
+export interface DocsStatus {
+  step?: string;
+  state: "running" | "done" | "failed" | "gone";
+  done: number;
+  code?: ErrorCode;
+  message?: string;
+}
+
+/** ended: no worker of this job is left. */
+export interface DocsCancelled {
+  ended: boolean;
 }
 
 export interface MediaConvertParams {
@@ -6127,6 +6315,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
@@ -6203,6 +6392,7 @@ export interface EventPayloads {
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
+  "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
   "system.paused": PausedOrResumed;
@@ -6223,9 +6413,9 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -6431,6 +6621,9 @@ export const ROUTES = {
 export type HelperMethod = keyof HelperParams;
 export interface HelperParams {
   "system.health": HealthParams;
+  "docs.start": DocsStartParams;
+  "docs.status": DocsJobParams;
+  "docs.cancel": DocsJobParams;
   "media.convert": MediaConvertParams;
   "media.text": MediaTextParams;
   "media.page": MediaPageParams;
@@ -6554,6 +6747,9 @@ export interface HelperParams {
 
 export interface HelperResults {
   "system.health": HealthResult;
+  "docs.start": DocsStarted;
+  "docs.status": DocsStatus;
+  "docs.cancel": DocsCancelled;
   "media.convert": MediaCopy;
   "media.text": MediaText;
   "media.page": MediaCopy;

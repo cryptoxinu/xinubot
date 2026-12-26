@@ -5,10 +5,11 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
-import { sheetLinkRows } from '../../sheet-links/purge.ts';
+import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -170,8 +171,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR id IN (SELECT q.key FROM meta m, json_each(m.value) q WHERE m.key = 'money_asked'
                AND (q.value ->> 'said' IN ${ROWS}
                  OR EXISTS (SELECT 1 FROM json_each(q.value, '$.lines') j WHERE j.value IN ${ROWS})))
-             OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' = 'tracker_filled'
+             OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
+             OR ${TELLS_OF_LINK}
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
@@ -390,6 +392,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...fileJobRows,
   ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).

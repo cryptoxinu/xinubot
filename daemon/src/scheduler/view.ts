@@ -40,7 +40,8 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
   const cost = costOf(versions, shown, s.bot);
   const isOn = a !== null && s.enabled && s.holds.length === 0;
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
-  const again = a !== null && s.approvedVersion !== null ? mayNot(p, r, versions, s) : {};
+  // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
+  const again = a !== null ? mayNot(p, r, versions, s) : {};
   const hooks = hooksOf(r, s);
   return {
     ...{ bot: s.bot, slug: s.slug, name: shown.name, space: s.space, version: s.version },

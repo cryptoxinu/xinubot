@@ -86,6 +86,8 @@ export async function planArranged(book: Book, change: ArrangeRows): Promise<Arr
       : [
           `${plan.gone.length} of ${plural(all.length, 'row')} ${plan.gone.length === 1 ? 'goes' : 'go'}, and ${plan.order.length} ${plan.order.length === 1 ? 'stays' : 'stay'}`,
         ];
+  if (plan.gone.length > MOST_GONE)
+    share.push(`only the first ${MOST_GONE} rows that go are named one by one`);
   return { ...plan, notes: [...share, ...new Set(doubts)] };
 }
 
@@ -194,6 +196,8 @@ export function reordered(
   return { from: at(first).from, to: at(last).to, text: out.join('') };
 }
 
+/** So many rows that go are named with their values. An answer of the parser holds no more. */
+export const MOST_GONE = 5_000;
 /** What the owner reads of it: the rows that go, and then those that stand elsewhere (rule 27). */
 export function* linesOf(plan: ArrangePlan): Generator<DiffLine> {
   const { sheet, table, gone } = plan;

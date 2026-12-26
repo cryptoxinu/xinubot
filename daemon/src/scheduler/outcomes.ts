@@ -15,7 +15,7 @@ import { lostModels } from './models.ts';
 import { foldedIn, move, putOff, saveState, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { findJob, isOnTime, recheck } from './registries.ts';
-import { REFUSED, type Refusal } from './right.ts';
+import { REFUSED, type Refusal, isOurs } from './right.ts';
 import {
   type Occurrence,
   type OccurrenceState,
@@ -323,7 +323,10 @@ export class Outcomes {
     if (why === 'expired') return this.#versions.disable(t, s, why);
     if (['held', 'archived', 'disabled', 'unsigned'].includes(why) || s.toldDigest === digest) return;
     patchStored(t, s, { toldDigest: digest });
-    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    const a = inForce(this.#p, t, s);
+    // Whatever it serves says so itself.
+    if (isOurs(a)) return;
+    const name = a?.name ?? s.slug;
     this.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
   }
 

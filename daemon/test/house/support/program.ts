@@ -81,7 +81,7 @@ export async function runningHouse(
     );
     const base = { clock, log };
     program = new HouseProgram({
-      ...{ ...base, dialer, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
+      ...{ ...base, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
       drivers: [
         new MatterDriver({ ...base, dir, dialer, secrets: store, things: new Things({ dir, ...base }) }),
       ],

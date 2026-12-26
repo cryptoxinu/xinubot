@@ -12,7 +12,7 @@ import XinuVerify
 
 /// The owner's rules on their pages: what is shown, what can be chosen, and what gets signed.
 @MainActor @Suite("phone.rules") struct RulesTests {
-  private struct Open {
+  @MainActor private struct Open {
     let demo: Demo
     let workspace: Workspace
     let stage: Stage
@@ -21,7 +21,7 @@ import XinuVerify
   }
 
   private func opened(_ bot: Slug?) async throws -> Open {
-    let (demo, workspace) = try await open()
+    let (demo, workspace) = try await open(.scene("quiet"))
     let stage = Stage(host: workspace, catalog: Catalog(registrations))
     let model = RulesModel(
       bot, workspace: workspace, access: AccessModel(workspace: workspace), stage: stage)

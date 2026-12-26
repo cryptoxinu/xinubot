@@ -360,7 +360,8 @@ private final class Reads: Sendable {
     // One that has not come yet has no firing, and an answer to another firing is none to it.
     var coming = row
     coming.on?.firingId = nil
-    let done = try #require(TodayAct(try #require(TodayAct.mutation(.done, on: row))))
+    let said = try #require(TodayAct.mutation(.done, on: row))
+    let done = try #require(TodayAct(said))
     #expect(!TodayAct.keys(of: coming).contains(done.key))
   }
 }

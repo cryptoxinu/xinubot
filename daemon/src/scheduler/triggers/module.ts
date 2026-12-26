@@ -7,7 +7,8 @@ import type { DataDir } from '../../store/datadir.ts';
 import { registerTrigger } from '../registries.ts';
 import { botSource } from './bot.ts';
 import { eventSource } from './event.ts';
-import { FileSource, type WatchFolder } from './file.ts';
+import { FileSource } from './file.ts';
+import type { WatchFolder } from './folder-ears.ts';
 import { HookDoor } from './hook-door.ts';
 import { mountHooks } from './hook-routes.ts';
 import { Hooks, hasHooks, hookSource } from './hooks.ts';
@@ -96,9 +97,11 @@ export function triggersModule(o: {
       attempt.signal.addEventListener('abort', () => (undo(), void watcher?.close()), { once: true });
     },
     async stop() {
+      // The one of this start: a test wires the same module again before the door has closed.
+      const mine = watcher;
       files?.close();
       await door?.set(false);
-      await watcher?.close();
+      await mine?.close();
     },
   };
 }

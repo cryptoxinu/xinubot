@@ -112,7 +112,7 @@
   }
 
   extension FakeSettings {
-    func item(_ kind: String, _ key: String) -> Rules.Item? {
+    public func item(_ kind: String, _ key: String) -> Rules.Item? {
       items.first { $0.kind == kind && $0.key == key }
     }
   }

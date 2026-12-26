@@ -1,11 +1,12 @@
 import Foundation
 import Testing
-import XinuCards
 import XinuDemo
 import XinuProtocol
 import XinuSigning
+import XinuStore
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// What waits for a yes, and an answer that can be taken back until it is sent.
@@ -168,6 +169,19 @@ import XinuSync
       edit.kind = kind
       #expect(!SuggestionWords.question(edit, name: name).contains("/"))
     }
+  }
+
+  /// The record has only the files, so what they mean comes from the card of the same suggestion.
+  @Test func aWayOfDoingSomethingIsReadFromItsCard() async throws {
+    let (_, workspace) = try await open(.empty)
+    let roster = RosterModel(workspace: workspace)
+    var content = RosterContent()
+    content.waiting = [Samples().card(Samples.betterWay(becomes: .off))]
+    roster.take(content)
+    var skill = Self.fact("prp_01JZ0000000000000000000002")
+    skill.kind = .skill
+    #expect(roster.task(of: skill)?.becomes == .off)
+    #expect(roster.task(of: Self.fact()) == nil)
   }
 
   @Test func aFactCanBelongToItsBotOrToTheSpace() {

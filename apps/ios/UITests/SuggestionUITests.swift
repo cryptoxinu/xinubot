@@ -18,7 +18,12 @@ final class SuggestionUITests: DemoCase {
 
   /// What ran out stands by itself, and one tap asks it again without any signature.
   func testWhatRanOutIsAskedAgain() {
-    start("scene.quiet", ["XINU_OPEN": "inbox"])
+    // What ran out before this phone was there comes with its talk.
+    start("scene.quiet", ["XINU_OPEN": "scout"])
+    see("composer.text")
+    tap("header.back")
+    tap("roster.you")
+    tap("you.needs")
     see("inbox.expired")
     picture("inbox-expired")
     tap("inbox.ask_again")
