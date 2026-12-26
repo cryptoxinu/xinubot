@@ -254,13 +254,17 @@ function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed': {
       // It was given to a site, and nobody saw what the site made of it.
-      if ((a.receipt?.ref as { outcome?: unknown } | undefined)?.outcome === 'unverified')
+      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
+      if (ref?.outcome === 'unverified')
         return {
           ...said('it was given to the site, and what came of it is not known: look first'),
           isError: false,
         };
       const back = noUndo(a.target);
-      const done = `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`;
+      const done =
+        ref?.part === true
+          ? 'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing'
+          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`;
       return { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false };
     }
     case 'refused':
