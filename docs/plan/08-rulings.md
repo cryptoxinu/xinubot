@@ -3901,8 +3901,8 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 3. **The free relay is open to everybody, and that adds nothing:** a stranger on it can only knock at the host, which it could do
    from anywhere, and is refused by key before the daemon hears of it. 1,506 strangers in 14 seconds cost a paired
    phone 1 ms for each request (ST-232).
-4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, and how
-   much. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
+4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, how
+   much, and the name of the protocol, `xinu/1`. In plain words: `docs/operations/relay.md`. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
    name or a content.
 
 **R-358. No name service.** The library can publish a key's addresses at its maker's name service, so that others find it. Ours

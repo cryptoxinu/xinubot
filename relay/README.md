@@ -7,7 +7,8 @@ Rules: `docs/plan/08-rulings.md`, R-353 to R-356.
 **What it knows.** The public keys of the hosts, from a setting. In memory only: the public keys of their devices and how
 much it sent this month, both given again by each host after a restart. It has no secret, no volume and no data of the
 owner. Anyone may read this folder and the image. **What it can do to you.** Stop passing bytes. It cannot read them and cannot pretend to be a host or a device,
-because the apps and the host check each other's keys through it.
+because the apps and the host check each other's keys through it. All that it can see: `docs/operations/relay.md`. The proof, on a Mac:
+`sh relay/test/sealed.sh`.
 
 **What it writes.** One line at its start. The stock program's own log is off, because it can name keys and addresses.
 The platform in front of it keeps its own request log, with the addresses of callers; that is not ours to switch off.

@@ -128,6 +128,7 @@ relays.
 | a | `link.sandbox`, `link.killed` | integration, macOS | Rule 2: no file of the owner opens; back within 2 seconds |
 | a | `link.files` | integration | Rule 6: 25 MB and 50 MB each way, whole, under 50 MB of memory |
 | a | `link.logs` | integration | Rule 12, against planted addresses and keys |
+| b | `link.nothing_readable`, `link.lying_relay` | integration, macOS | R-357, SEC-349; ST-230 and ST-227 at our own relay with the real library. `sh relay/test/sealed.sh`; in no workflow until part 2 of L88a brings the library into `xinu-link`, which then takes the place of the spike's program |
 | b | `link.relay_fails` | soak | Rules 13 to 16; ST-234, 20 rounds with random moments |
 | b | `link.switch`, `link.late_device` | integration, UI | Rules 17 and 18; ST-235 |
 | b | `relay.door` | integration | Rule 19; ST-236 |
