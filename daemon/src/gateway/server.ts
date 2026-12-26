@@ -76,7 +76,10 @@ const READS = { most: 4, each: 2 };
 /** Who has not taken such an answer by then loses the connection, and others have their turn. */
 const TAKE_MS = 120_000;
 
-/** All that a connection reaches which came with the key of a pairing code. */
+/**
+ * All that a connection reaches which came with the key of a pairing code. After a restore a phone asks for the proof of
+ * the daemon before it says who it is (R-544).
+ */
 const PAIRING: ReadonlySet<string> = new Set([
   ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
 ]);

@@ -14,6 +14,7 @@ import { isHeld, requireTheirs, sayFirst } from '../held.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import { linkKeyIn } from '../pairing.ts';
 import type { Parts } from '../parts.ts';
+import { isPushKey } from '../push/seal.ts';
 import { ASIDE, connectionOf } from '../under-question.ts';
 
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
@@ -113,6 +114,8 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput<PushRequest>, object>('POST /push/register', {
     handle(t, { body }, c) {
       const { kind, token, environment, topic, pushKey, runId = null, buildExpiresAt } = body;
+      if (!isPushKey(pushKey))
+        throw new XinuError('invalid_argument', 'the push key of the app is no P-256 point');
       // The new address of an app takes the place of its old one.
       t.prepare('DELETE FROM push_tokens WHERE device_id = ? AND kind = ? AND topic = ? AND run_id IS ?').run(
         [...[c.deviceId, kind, topic, runId]],
@@ -128,6 +131,7 @@ export function mountDevices(p: Parts): void {
       }
       return { status: 200, response: {} };
     },
+    after: () => h().optional('pushStatus')?.look(),
   });
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
@@ -139,6 +143,9 @@ export function mountDevices(p: Parts): void {
       const carrier = await p.owners.port('secretCarrier');
       if (connections === null && carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
+      // One that waits aside takes the place of none.
+      const isAside = h().store.readTx((r) => isHeld(r, c.deviceId));
+      if (entry === undefined && !isAside) await h().optional('keptSecret')?.tried(name, value);
       // Before the value goes: whoever put it in stands in the log also when nobody hears what became of it (SEC-005).
       const waits = h().store.tx((t) => {
         // Xinu Host lets in by itself what waited aside. A connection has one writer, so nothing of one waits there.
@@ -164,6 +171,7 @@ export function mountDevices(p: Parts): void {
           throw new XinuError(
             'policy_blocked',
             h().store.readTx((r) => sayFirst(r, { id: c.deviceId, kind: c.kind })),
+            { reason: 'not_yours_yet' },
           );
         // Whatever was said could quote the value.
         const code = e instanceof XinuError ? e.code : 'tool_failed';
@@ -171,10 +179,12 @@ export function mountDevices(p: Parts): void {
       }
     },
     handle(t, { params }, c, waits) {
-      if (waits !== true) return { status: 200, response: {} };
-      p.newcomers.did(t, c.deviceId, {
-        ...{ route: 'POST /secrets/{name}', what: `${ASIDE}${params['name'] ?? ''}` },
-      });
+      const name = params['name'] ?? '';
+      if (waits !== true) {
+        h().optional('keptSecret')?.kept(t, name);
+        return { status: 200, response: {} };
+      }
+      p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });
       return { status: 200, response: { waits: true } };
     },
   });
