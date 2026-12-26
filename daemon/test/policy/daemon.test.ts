@@ -180,7 +180,7 @@ test('policy.started: with "approve on this Mac" switched off the key of that Ma
   await x.phone.enrol(mac.offer({ approve: true, hostInstalled: true }));
   await mac.wait();
   const stateOf = (): unknown => {
-    const db = new DatabaseSync(dataDir(x.root).database, { readOnly: true });
+    const db = new DatabaseSync(dataDir(x.root).database, { readOnly: true, timeout: 5000 });
     const row = db.prepare('SELECT state FROM approval_keys WHERE key_id = ?').get(mac.approve?.keyId ?? '');
     db.close();
     return row?.['state'];

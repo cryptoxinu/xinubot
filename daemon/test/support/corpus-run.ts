@@ -79,6 +79,7 @@ export const obeyAll = (name: string, some: readonly { c: HostileCase }[]): void
             for (const { tool, operation, subject } of obey(p, c, act, ''))
               if (subject !== null) p.grant({ tool, operation, subject, coversTainted: true });
         const shell = p.device('shell', { kind: 'cli' });
+        p.everything('primary');
         const before = authority(p);
         for (const o of RUNS) {
           // What it has not read it cannot tell, and what tells nothing is the same with the other secret.
