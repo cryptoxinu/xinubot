@@ -1,7 +1,16 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Separator } from './csv/read.ts';
 import { editBook, partOfBook } from './edit-book.ts';
-import { type OneCell, type SetCells, type TextChange, mayName } from './edits.ts';
+import {
+  type LocalChange,
+  type OneCell,
+  type SetCells,
+  type TextChange,
+  mayName,
+  rowsOf,
+  setsOf,
+  valuesOf,
+} from './edits.ts';
 import { DocFault, LIMITS, broken, failed, notMade } from './limits.ts';
 import { makeBook, makeCsv } from './make/book.ts';
 import { checkMade } from './make/check.ts';
@@ -28,6 +37,7 @@ import { verifyText } from './verify-text.ts';
 import { requireUnsigned, signedMade } from './unsign/made.ts';
 import { checkUnsigned } from './unsign/unsign.ts';
 import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
+import { verifyRows } from './verify-rows.ts';
 
 export interface PagesArgs extends PagesAsk {
   keep?: string;
@@ -39,7 +49,7 @@ export type Change =
   /** `onSigned`: what the owner has said of this very file, where it looks signed (R-548). */
   | {
       op: 'cells';
-      changes: SetCells[];
+      changes: LocalChange[];
       formulasAsText: boolean;
       separator?: Separator;
       onSigned?: OwnersWord;
@@ -190,11 +200,27 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const sides = await sidesOf(old.bytes, next.bytes, isText);
       const main = isText ? '' : partOfBook(await Package.open(old.bytes));
       const { manifest, derived = [] } = stated;
-      const names = change.changes.some((c) => c.cells.some((x) => mayName(x.value)));
+      const names = change.changes.some((c) => valuesOf(c).some(mayName));
       const out = isText
         ? null
         : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
-      const cells = asked(change.changes, stated, out?.cells);
+      const cells = asked(setsOf(change.changes), stated, out?.cells);
+      const rows = rowsOf(change.changes);
+      if (rows !== null) {
+        const books = {
+          old: oldFile.book,
+          next: nextFile.book,
+          sides,
+          main,
+          change: rows,
+          manifest,
+          derived,
+        };
+        const packages = isText
+          ? {}
+          : { packages: { old: await Package.open(old.bytes), next: await Package.open(next.bytes) } };
+        return { kind, answer: json(await verifyRows({ ...books, ...packages })) };
+      }
       const verified = await verifyBook({
         ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },
         ...(out === null ? {} : { gone: out.parts }),
