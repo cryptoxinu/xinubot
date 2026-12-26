@@ -12,7 +12,7 @@ import { type Draw, type DrawnTask, type Outcome, asks, call, says } from './tas
 import { asksToSign, warnsOfStale } from './warnings.ts';
 
 /** Where an attached file lies for the bot. */
-const attached = (name: string, bytes: Buffer): string =>
+export const attached = (name: string, bytes: Buffer): string =>
   name.replace(
     /^(.*)(\.\w+)$/,
     (_, stem: string, end: string) => `in/${stem}-${sha256Hex(bytes).slice(0, 6)}${end}`,
