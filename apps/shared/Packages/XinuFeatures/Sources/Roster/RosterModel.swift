@@ -127,6 +127,7 @@ public final class RosterModel {
   }
   private static let order: [CardKind] = [
     .approval, .challenge, .signIn, .question, .draft, .reminder, .proposal, .mandate,
+    .errand,
     .grantRenewal,
     .notice,
   ]

@@ -19,6 +19,8 @@ final class SigningModel {
     case renewal([GrantRenewal], leftOut: Int = 0)
     /// `leftOut`: so many sheets have a new term for such an address.
     case mandate([VerifiedOffer], leftOut: Int = 0)
+    /// One form, line by line.
+    case errand(VerifiedErrand)
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
@@ -217,6 +219,8 @@ final class SigningModel {
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
+    case .errand:
+      do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
       guard Self.isDraft(now, rev) else {
@@ -231,6 +235,7 @@ final class SigningModel {
     if case .mandate(let sheets, _) = new {
       for sheet in sheets { termsCover.merge(sheet.covered) { first, _ in first } }
     }
+    if case .errand(let errand) = new { termsCover = errand.offer.covered }
     strange = Self.strange(in: new)
     if !strange.isEmpty { choice = .once }
     startAgain()
@@ -241,6 +246,7 @@ final class SigningModel {
     case .decision(let approval, _):
       StrangeAddress.all(in: approval.content, payload: approval.payloadText)
     case .owner(_, let change, _, _): change.map(StrangeAddress.all(in:)) ?? []
+    case .errand(let errand): StrangeAddress.all(in: errand.record)
     // Those of a renewal and of the sheets are left out before they are shown.
     case .loading, .renewal, .mandate, .limits, .refused: []
     }
@@ -273,6 +279,11 @@ final class SigningModel {
 
   /// A new term would last, so a look at its address is not enough. One that was signed before stays as it was.
   private func showMandate(_ sheets: [VerifiedOffer]) {
+    // Its number says nothing to a reader. The lines that it stands for are on the card of the form.
+    guard !sheets.contains(where: { $0.fresh.contains { $0.grant.errand != nil } }) else {
+      return refuse(
+        "This is the permission for a form. Open the card of the form and read its lines.")
+    }
     let plain = sheets.filter { sheet in
       sheet.fresh.allSatisfy { StrangeAddress.all(in: $0.grant.subject).isEmpty }
     }
@@ -297,6 +308,7 @@ final class SigningModel {
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
+    case .errand(let errand): show(.errand(errand))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
@@ -428,8 +440,13 @@ final class SigningModel {
   /// The black pill leads to the page of the task, and the act alone is one of the words beside it.
   var isTaskFirst: Bool { choice == .once && startsWithTask }
 
-  /// Sheets of what a bot does alone. They go on waiting when their page is left.
-  var isMandate: Bool { if case .mandate = content { true } else { false } }
+  /// Sheets of what a bot does alone, and of a form. They go on waiting when their page is left.
+  var isMandate: Bool {
+    switch content {
+    case .mandate, .errand: true
+    default: false
+    }
+  }
 
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
@@ -509,6 +526,7 @@ final class SigningModel {
         && approval.expiresAt > workspace.now()
     case .renewal(let grants, _): return !grants.isEmpty
     case .mandate(let sheets, _): return !sheets.isEmpty
+    case .errand(let errand): return errand.record.limit.until > workspace.now().millis
     case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
@@ -569,6 +587,10 @@ final class SigningModel {
       case .mandate(let sheets, _):
         try await workspace.confirm(
           sheets, covering: termsCover, reason: "Allow this without asking",
+          ifStill: self.isStillAsked)
+      case .errand(let errand):
+        try await workspace.confirm(
+          [errand.offer], covering: termsCover, reason: ErrandWords.prompt(errand),
           ifStill: self.isStillAsked)
       case .loading, .refused: return
       }

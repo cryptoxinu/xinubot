@@ -44,6 +44,7 @@ enum NeedWords {
         return words.prefix(1).uppercased() + words.dropFirst()
       } ?? "A sheet that cannot be signed"
     case .reminder(let reminder): return reminder.text
+    case .errand(let errand): return ErrandWords.question(errand)
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .file(let file): return file.name
@@ -71,6 +72,7 @@ enum NeedWords {
           + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
+    case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }
         ?? SignInModule.words(account.reason)

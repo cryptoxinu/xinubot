@@ -187,6 +187,7 @@ public final class Catalog {
     case .mandate: [.engine]
     case .reminder: [.engine]
     case .house: [.engine]
+    case .errand: [.engine]
     case .view: [.bot, .engine]
     case .unknown: []
     }

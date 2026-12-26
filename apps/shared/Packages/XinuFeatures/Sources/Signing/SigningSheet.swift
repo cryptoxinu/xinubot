@@ -134,6 +134,9 @@ struct SigningPage: View {
     case .mandate(let sheets, let leftOut):
       MandatePage(
         model: model, sheets: sheets, leftOut: leftOut, bots: bots, now: workspace.now())
+    case .errand(let errand):
+      StrangeWarnings(strange: model.strange)
+      ErrandPage(errand: errand, bots: bots, now: workspace.now())
     }
   }
 }
@@ -305,7 +308,9 @@ private struct GrantPage: View {
     }
     if let sheet {
       SheetHeading(MandateWords.place(sheet, bot: name))
-      MandateContent(sheet: sheet, bot: name, now: now, shownAbove: term?.grant.grantId)
+      MandateContent(
+        sheet: sheet, bot: name, now: now,
+        shownAbove: Set([term?.grant.grantId].compactMap(\.self)))
     }
   }
 
@@ -602,6 +607,7 @@ struct SignPill: View {
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
+    case .errand(let errand): return ErrandWords.act(errand)
     case .limits: return "Allow these amounts"
     case .owner(let body, let change, _, _):
       return model.newBot == nil ? OwnerWords.act(body, change) : NewBotWords.button

@@ -1083,7 +1083,11 @@
     }
 
     private func offers(on card: CardRecord) -> [MandateOffer] {
-      if case .mandate(let body) = card.body { body.offers } else { [] }
+      switch card.body {
+      case .mandate(let body): body.offers
+      case .errand(let body): [body.offer].compactMap(\.self)
+      default: []
+      }
     }
 
     /// Another number on a sheet that waits, wherever it is shown, or an edit of one that is in force.
@@ -1135,6 +1139,8 @@
       let done = Set(selections.map(\.pendingId))
       drafts.removeAll { done.contains($0.pendingId) }
       for card in open where offers(on: card).allSatisfy({ done.contains($0.pendingId) }) {
+        // The card of a form goes on until the form is over.
+        if case .errand = card.body { continue }
         resolve(card.id, by: device)
       }
     }

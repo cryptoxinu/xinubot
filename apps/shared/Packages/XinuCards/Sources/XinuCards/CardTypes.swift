@@ -214,6 +214,8 @@ public enum SigningRequest: Sendable {
   case device(OfferCode)
   /// Sheets of what a bot may do alone.
   case mandate([VerifiedOffer])
+  /// One form, with every line that would be typed into it.
+  case errand(VerifiedErrand)
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
