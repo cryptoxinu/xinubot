@@ -90,6 +90,18 @@ import XinuProtocol
     #expect(sum(house).sentence == "Reconnecting to the house")
   }
 
+  /// A lamp that is reached through the account of its maker needs no home that was named.
+  @Test func whatGoesThroughItsMakerIsCountedWithoutAHome() {
+    var house = SampleHouse()
+    house.room("Hall") { $0.part("Cloud lamp", .light, [(.power, .string("on"))]) }
+    house.change { $0.place = .unknown("unknown") }
+    #expect(sum(house).sentence == "1 thing is on.")
+    #expect(sum(house).short == "1 on")
+    house.change("Cloud lamp") { $0.reach = .lost }
+    #expect(sum(house).sentence == "Reconnecting to the house")
+    #expect(sum(house).short == "Reconnecting")
+  }
+
   @Test func anEmptyHouseSaysWhatTheServerSays() {
     var house = SampleHouse()
     house.change { $0.line = "No devices yet. Put one in pairing mode, or tell me what you have." }

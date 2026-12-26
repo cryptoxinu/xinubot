@@ -177,7 +177,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
-| E28 | A provider that only reads, for money | todo | | | | | | n/a | | Needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
+| E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
 | L43a | Money: views | todo | | | | | | | | After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here. A sign-in goes the one way of R-499; "Book this" on a row of a comparison starts here (R-502) |
@@ -189,7 +189,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | todo | | | | | | n/a | | On a real iPhone and a real Mac, after L90a; decides whether L90c is built (R-426) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
-| E26 | The phone as the one that pairs | todo | | | | | | n/a | | On a real iPhone with two Matter test devices and a border router, after L92j; decides whether L92f is built |
+| E26 | The phone as the one that pairs | open | | | | | Read on paper, not measured: `spike-results/E26.md` | n/a | | On paper no reason to drop L92f. The sitting of 45 minutes on a real iPhone, with two Matter test devices and a border router, after L92j, decides whether it is built: `spikes/E26/README.md` |
 
 ## Phase 5: phone polish and extension
 

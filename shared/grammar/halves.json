@@ -1,0 +1,6 @@
+{
+  "en": {
+    "morning": ["wake", "wake up", "alarm", "breakfast", "before work", "sunrise", "get up"],
+    "evening": ["dinner", "supper", "after work", "sunset", "show", "concert", "bedtime", "go to bed"]
+  }
+}
