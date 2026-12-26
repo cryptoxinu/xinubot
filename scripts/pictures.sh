@@ -48,6 +48,18 @@ for look in light dark; do
     xcrun simctl io "$phone" screenshot "$out/$name-$look.png" </dev/null
     # A third of the pixels is enough for a page on the web.
     sips --resampleWidth 402 "$out/$name-$look.png" >/dev/null
+    # What stands beside the picture in the file goes: `check:leaks` takes no picture that carries text.
+    node -e '
+      const { readFileSync, writeFileSync } = require("node:fs");
+      const from = readFileSync(process.argv[1]);
+      const parts = [from.subarray(0, 8)];
+      for (let at = 8; at < from.length; ) {
+        const end = at + 12 + from.readUInt32BE(at);
+        if (!["eXIf", "iTXt", "tEXt", "zTXt"].includes(from.toString("latin1", at + 4, at + 8))) parts.push(from.subarray(at, end));
+        at = end;
+      }
+      writeFileSync(process.argv[1], Buffer.concat(parts));
+    ' "$out/$name-$look.png"
   done <<<"$pages"
 done
 ls -l "$out"
