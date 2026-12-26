@@ -1,0 +1,44 @@
+import Foundation
+import XinuProtocol
+
+/// Where a notice or an address of this app leads. It only opens something: nothing is answered or signed by it.
+public enum AppLink: Hashable, Sendable {
+  case thread(ThreadId)
+  case card(CardId, in: ThreadId)
+  /// The devices that may use Xinu Bot, for the notice that a new one was let in.
+  case device(DeviceId)
+  case mac
+  case phone
+
+  public static let scheme = "xinubot"
+
+  public init?(_ url: URL) {
+    guard url.scheme == Self.scheme, let place = url.host() else { return nil }
+    let parts = url.pathComponents.filter { $0 != "/" }
+    guard parts.allSatisfy(Self.isId) else { return nil }
+    switch (place, parts.count) {
+    case ("thread", 1): self = .thread(parts[0])
+    case ("thread", 3) where parts[1] == "card": self = .card(parts[2], in: parts[0])
+    case ("device", 1): self = .device(parts[0])
+    case ("mac", 0): self = .mac
+    case ("phone", 0): self = .phone
+    default: return nil
+    }
+  }
+
+  public var url: URL {
+    let path =
+      switch self {
+      case .thread(let id): "thread/\(id)"
+      case .card(let id, let thread): "thread/\(thread)/card/\(id)"
+      case .device(let id): "device/\(id)"
+      case .mac: "mac"
+      case .phone: "phone"
+      }
+    return URL(string: "\(Self.scheme)://\(path)")!
+  }
+
+  private static func isId(_ part: String) -> Bool {
+    part.count <= 64 && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+  }
+}

@@ -23,12 +23,13 @@ public struct AppView: View {
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
           Task { await client.endPairing() }
-        } remove: {
-          Task { await client.wipe() }
+        } leave: {
+          await client.leave(about: $0)
         }
         .tint(Tint.ink)
       }
       .task { await client.start() }
+      .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
 
   private struct PairingItem: Identifiable {
@@ -57,7 +58,7 @@ public struct AppView: View {
             "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again.")
         )
       } buttons: {
-        Unpair(id: "broken.wipe") { Task { await client.wipe() } }
+        Unpair(id: "broken.wipe") { await client.leave(about: $0) }
       }
     case .notRemoved:
       Steps {
@@ -110,6 +111,8 @@ struct WorkspaceView: View {
   @State private var roster: RosterModel
   @State private var rooms: RoomsModel
   @State private var opened: Place?
+  @State private var jump: Place?
+  @Environment(Client.self) private var client
 
   init(workspace: Workspace, scanner: CodeScanner) {
     self.workspace = workspace
@@ -124,7 +127,8 @@ struct WorkspaceView: View {
   var body: some View {
     Group {
       if Compat.isPhone {
-        PhoneShell(workspace: workspace, stage: stage, roster: roster, rooms: rooms)
+        PhoneShell(
+          workspace: workspace, stage: stage, roster: roster, rooms: rooms, jump: $jump)
       } else {
         window
       }
@@ -133,9 +137,33 @@ struct WorkspaceView: View {
     .task { await rooms.follow() }
     .task { await stage.listen(to: workspace.notices) }
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
+    .rereads(workspace, stage, on: workspace.news.health) {
+      await roster.setUp.read(from: workspace)
+    }
+    .onChange(of: client.destination, initial: true) { follow(client.destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .environment(rooms)
+  }
+
+  /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
+  /// moment is not answered by it, and goes.
+  private func follow(_ link: AppLink?) {
+    guard let link else { return }
+    client.destination = nil
+    stage.endSigning()
+    stage.surface = nil
+    stage.open(nil)
+    (rooms.opened, rooms.showsConnected, rooms.isAdding) = (nil, false, false)
+    switch link {
+    case .thread(let id): jump = .thread(id)
+    case .card(let id, let thread):
+      jump = .thread(thread)
+      stage.open(id, in: thread)
+    case .device, .phone: jump = .device
+    case .mac: jump = .mac
+    }
+    if !Compat.isPhone { opened = jump }
   }
 
   /// Bots and talk side by side.
@@ -198,7 +226,11 @@ struct StageLayer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: opened) { item in
-        OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
+        OpenedCard(
+          id: item.id, thread: stage.openedThread, stage: stage, workspace: workspace,
+          roster: roster
+        )
+        .sheetLook()
       }
       .sheet(item: surface) { route in
         stage.catalog.screen(route, stage).sheetLook()
@@ -230,7 +262,7 @@ struct StageLayer: ViewModifier {
   private var opened: Binding<OpenedItem?> {
     Binding(
       get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
-      set: { stage.opened = $0?.id })
+      set: { stage.open($0?.id) })
   }
 
   /// It comes back when the owner has signed or put the signature away.
@@ -250,6 +282,8 @@ struct StageLayer: ViewModifier {
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
   let id: CardId
+  /// Where a link says that it is. Its older events are read when the card is not here.
+  var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
@@ -268,7 +302,12 @@ struct OpenedCard: View {
               fullScreen: true),
             title: Words.kind(card.kind))
         } else if isGone {
-          ContentUnavailableView("This item is no longer here", systemImage: "tray")
+          VStack {
+            Hero(
+              .app, state: .idle, title: Text("This item is no longer here"),
+              line: Text("It was answered, or it ran out."))
+          }
+          .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
         } else {
           ProgressView()
         }
@@ -276,20 +315,20 @@ struct OpenedCard: View {
       .inlineTitle()
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { stage.opened = nil }.accessibilityIdentifier("card.done")
+          Button("Done") { stage.open(nil) }.accessibilityIdentifier("card.done")
         }
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        stage.opened = nil
+        stage.open(nil)
         stage.follow(url)
         return .handled
       }
     )
     .task {
-      guard let card = try? await workspace.store.card(id) else {
+      guard let card = await workspace.find(id, in: thread) else {
         isGone = true
         return
       }
