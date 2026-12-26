@@ -28,13 +28,21 @@ public struct BackupParts: Sendable {
     service: HelperService, memory: any PlaceMemory, control: any DaemonControl,
     clock: any HostClock, data: URL, vault: any VaultOpening = NoVaultOpening()
   ) {
+    self.init(
+      service: service, memory: memory, control: control, clock: clock, data: data, vault: vault,
+      disk: DiskLook(clock))
+  }
+  init(
+    service: HelperService, memory: any PlaceMemory, control: any DaemonControl,
+    clock: any HostClock, data: URL, vault: any VaultOpening, disk: DiskLook
+  ) {
     self.service = service
     self.memory = memory
     self.control = control
     self.clock = clock
     self.data = data
     self.vault = vault
-    disk = DiskLook(clock)
+    self.disk = disk
   }
   var files: RestoreFiles { RestoreFiles(data: data) }
   var aside: Aside { Aside(data: data, service: service, memory: memory) }

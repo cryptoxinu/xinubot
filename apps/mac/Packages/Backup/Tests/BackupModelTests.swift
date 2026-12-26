@@ -84,6 +84,94 @@ import XinuProtocol
     #expect(bench.vault.names.isEmpty)
   }
 
+  enum Break: CaseIterable { case lock, time, window, showAgain, lockAndSilence }
+
+  /// The disk answers late, and meanwhile the owner was told that the key was not used, or has left the page.
+  @Test(arguments: Break.allCases)
+  func aKeyThatWasGivenUpWhileTheDiskWasSlowIsNotUsed(_ end: Break) async throws {
+    let slow = DispatchQueue(label: "xinu.test.slow-disk", attributes: .concurrent)
+    let model = BackupModel(bench.parts(diskOn: slow))
+    await model.look()
+    await model.choose(bench.disk)
+    await model.confirmChoice()
+    guard case .write(let key) = model.stage else { return #expect(Bool(false)) }
+    await until { [clock = bench.clock] in clock.waits(BackupModel.shownFor) }
+    let rest = DiskLook.patience / 2
+    bench.clock.advance(BackupModel.shownFor - rest)
+    model.wroteItDown()
+    guard case .typeBack(_, let groups) = model.stage else { return #expect(Bool(false)) }
+    model.answers = groups.map { key.groups[$0] }
+
+    slow.suspend()
+    let saving = Task { await model.check() }
+    await until { [clock = bench.clock] in clock.waits(DiskLook.patience) }
+    switch end {
+    case .lock, .lockAndSilence: model.forget(saying: true)
+    case .time:
+      bench.clock.advance(rest)
+      while model.stage != .start { await Task.yield() }
+    case .window: model.forget()
+    case .showAgain: model.showAgain()
+    }
+    if end == .lockAndSilence {
+      bench.clock.advance(DiskLook.patience)
+      await saving.value
+    }
+    slow.resume()
+    await saving.value
+
+    #expect(bench.vault.names.isEmpty && bench.place.load() == nil)
+    #expect(!bench.service.switches.isOn("backup"))
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+    #expect(model.stage == (end == .showAgain ? .write(key) : .start))
+    let isTold = model.fault?.contains("Throw the paper away") == true
+    #expect(isTold == [.lock, .time, .lockAndSilence].contains(end))
+  }
+
+  @Test func anotherFolderThatWasGivenUpWhileTheDiskWasSlowIsNotUsed() async throws {
+    try isKept()
+    let slow = DispatchQueue(label: "xinu.test.slow-disk", attributes: .concurrent)
+    let model = BackupModel(bench.parts(diskOn: slow))
+    await model.look()
+    let other = try bench.scratch.folder("other")
+    await model.choose(other)
+    slow.suspend()
+    let saving = Task { await model.confirmChoice() }
+    await until { [clock = bench.clock] in clock.waits(DiskLook.patience) }
+    let before = bench.place.load()
+    model.leaveChoice()
+    slow.resume()
+    await saving.value
+    #expect(bench.place.load() == before && before?.folder()?.lastPathComponent == "disk")
+    #expect(model.stage == .kept)
+  }
+
+  /// The key is in the Keychain, and so the page never says any more that the paper is for nothing.
+  @Test func onceTheKeyIsKeptThePaperCounts() async throws {
+    await model.look()
+    await pick(bench.disk)
+    let key = try #require(shown)
+    model.wroteItDown()
+    typeBack(key)
+    // The key, its public half and the place, and then the switch is not written.
+    bench.killer.after(4)
+    await model.check()
+    #expect(bench.killer.hasKilled)
+    bench.killer.after(nil)
+    #expect(try bench.service.secrets.backupKey() == key.derive())
+    #expect(model.stage == .kept && model.fault != nil)
+    model.forget(saying: true)
+    #expect(model.stage == .kept && model.fault?.contains("Throw the paper away") != true)
+  }
+
+  @Test func aQuietWordIsStrongerWithIncreaseContrast() {
+    #expect(
+      Tone.appearances.map { Ink.quiet.colour(in: $0).alphaComponent } == [0.66, 0.64, 0.78, 0.78])
+    #expect(
+      Tone.appearances.map { Ink.quiet.colour(in: $0).redComponent < 0.5 }
+        == [true, false, true, false])
+  }
+
   @Test func anotherFolderKeepsTheKeyOnPaper() async throws {
     let key = RecoveryKey.make()
     let derived = try key.derive()
