@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, realpathSync, statSync } from 'node:fs';
 import { type FileHandle, open, rm } from 'node:fs/promises';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
 import { knownFile } from '../store/file-records.ts';
-import { type FileParts, type Known, knownAt, nameOf } from '../tools/files/parts.ts';
+import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
-import type { Resolved } from '../tools/paths/guard.ts';
+import { type Resolved, isIn } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
+import { isSensitive } from '../tools/paths/sensitive.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { DocFault, LIMITS } from './limits.ts';
 import { type Source, Unread } from './parser-process.ts';
@@ -23,8 +24,15 @@ export interface Reference {
   /** The folder of the owner that it lies in. */
   folder?: string;
 }
+/** A file in a folder that the owner opened, by which code finds it again when no run has asked for it. */
+export interface FolderPlace {
+  folderId: string;
+  relPath: string;
+}
 export interface DocFile extends Source {
   knownOf: (tag: string) => Promise<Known>;
+  /** Only for a file in a folder of the owner. */
+  place?: FolderPlace;
   /** Null for a file that the owner has shown once: nothing of it is kept. */
   reference: (tag: string) => Reference | null;
 }
@@ -119,6 +127,49 @@ export async function docFile(p: FileParts, path: string, ctx: ToolContext): Pro
     copy: (to) => copyReal(at.real, name, to),
     knownOf: (tag) => knownAt(p, at, tag, ctx.runId),
     reference: (tag) => referenceOf(p, at, tag, ctx),
+    ...placeIn(p, at, ctx.space),
+  };
+}
+function placeIn(p: FileParts, { folderId, real }: Resolved, space: string): { place?: FolderPlace } {
+  const folder = folderId === undefined ? undefined : p.folders.list(space).find((f) => f.id === folderId);
+  return folder === undefined ? {} : { place: { folderId: folder.id, relPath: relative(folder.path, real) } };
+}
+
+/** `away`: its folder is open and not there now, as on a disk that was taken out. `closed`: nobody may read it any more. */
+export type Looked = { real: string; size: number; writtenAt: number } | 'away' | 'closed' | 'gone';
+/** The facts of such a file. Nothing of it is read. */
+export function lookIn(p: Pick<FileParts, 'folders'>, space: string, at: FolderPlace): Looked {
+  const folder = p.folders.list(space).find((f) => f.id === at.folderId);
+  if (folder === undefined) return p.folders.isAway(at.folderId) ? 'away' : 'closed';
+  try {
+    const real = realpathSync.native(join(folder.path, at.relPath));
+    // A link may lead out of the folder by now, or into one that is closed.
+    const last = p.folders.layers(space).findLast((l) => isIn(real, l.path));
+    if (!isIn(real, folder.path) || last?.folder == null || isSensitive(real)) return 'closed';
+    const { size, mtimeMs } = statSync(real);
+    return { real, size, writtenAt: Math.floor(mtimeMs) };
+  } catch {
+    return 'gone';
+  }
+}
+/** The same file for a reader. Null when it cannot be read now. */
+export function folderFile(p: FileParts, space: string, at: FolderPlace): DocFile | null {
+  const found = lookIn(p, space, at);
+  if (typeof found === 'string') return null;
+  const { real } = found;
+  return {
+    name: real,
+    copy: (to) => copyReal(real, real, to),
+    async knownOf(tag) {
+      const labels = labelsOutside(at);
+      return {
+        origin: 'untrusted',
+        labels: await ownIn(p, at, { ...labels, spaces: [space] }, { paths: [real], digests: [tag] }),
+      };
+    },
+    // Nothing is kept of it for the search: a bot that reads it itself brings it there.
+    reference: () => null,
+    place: at,
   };
 }
 
