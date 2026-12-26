@@ -4,6 +4,7 @@ import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
+import { writeOrigin } from './origin.ts';
 import { byOwner, endHooks, linkHooks, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
@@ -207,6 +208,7 @@ export function queueNext(e: Engine, t: Tx, threadId: string, rootId?: string): 
        spent_micro, generation, created_at)
      SELECT ?, ?, id, bot, space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, ? FROM threads WHERE id = ?`,
   ).run([id, rootId ?? id, e.clock.now(), threadId]);
+  writeOrigin(t, id, 'owner_message');
   t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
   return id;
 }
@@ -253,5 +255,6 @@ export function tellThread(e: Engine, t: Tx, about: Run, input: StoredInput): vo
     ...[id, now.rootId, now.id, now.threadId, now.bot, now.space, now.mode, now.attended ? 1 : 0],
     ...[JSON.stringify([input]), link, now.requestRef ?? null, e.clock.now()],
   ]);
+  writeOrigin(t, id);
   t.append({ type: 'run.state', threadId: now.threadId, payload: { runId: id, state: 'queued' } });
 }

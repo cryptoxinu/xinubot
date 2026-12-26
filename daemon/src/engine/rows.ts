@@ -35,6 +35,7 @@ export function runOf(r: Row): Run {
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
     ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },
     ...{ bot: String(r['bot']), space: String(r['space']), source: String(r['source']) },
+    origin: r['origin'] as Run['origin'],
     ...{ mode: r['mode'] as Mode, attended: r['attended'] === 1, state: r['state'] as RunState },
     ...{ model: String(r['model']), lane: r['lane'] as Run['lane'] },
     ...{ budgetMicro: Number(r['budget_micro']), spentMicro: Number(r['spent_micro']) },

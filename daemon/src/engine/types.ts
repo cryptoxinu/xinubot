@@ -15,6 +15,7 @@ import type {
 import { XinuError, errorFields } from '../errors.ts';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
+import type { RunOrigin } from './origin.ts';
 
 export type { DispatchGate };
 
@@ -27,6 +28,8 @@ export interface Run {
   bot: string;
   space: string;
   source: string;
+  /** Where it comes from (R-491), fixed when it was made. */
+  origin: RunOrigin;
   automation?: string;
   occurrenceId?: string;
   mode: Mode;

@@ -177,7 +177,7 @@ test('holds.account: a connection that does not work keeps back what names it, a
     wire: () =>
       registerTrigger('message', {
         ...{ check: () => undefined, arm: () => undefined, disarm: () => undefined },
-        ...{ describe: () => 'when a message comes', firedBy: 'message' },
+        ...{ describe: () => 'when a message comes', firedBy: 'others' },
       }),
   });
   const [one, other] = ['acc_01JZZZZZZZZZZZZZZZZZZZZZZ1', 'acc_01JZZZZZZZZZZZZZZZZZZZZZZ2'];

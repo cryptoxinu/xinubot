@@ -3,6 +3,7 @@ import { runLimit } from './budget.ts';
 import { cancelTree } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { endsWith } from './links.ts';
+import { writeOrigin } from './origin.ts';
 import { ACTIVE, isActive, readRun, runsWhere } from './rows.ts';
 import { tellThread } from './run-end.ts';
 import type { LinkedRunsPort, NewLinkedRun } from './types.ts';
@@ -36,6 +37,7 @@ export class LinkedRuns implements LinkedRunsPort {
     t.prepare(`INSERT INTO runs (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(
       Object.values(row),
     );
+    writeOrigin(t, id);
     t.append({ type: 'run.state', threadId: n.threadId, payload: { runId: id, state: 'queued' } });
     return id;
   }

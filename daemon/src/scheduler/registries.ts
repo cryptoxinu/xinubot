@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, Tx } from '../store/index.ts';
@@ -81,8 +82,11 @@ export interface TriggerParts {
   arm(t: Tx, s: Stored, trigger: Trigger): void;
   disarm(t: Tx, s: Stored, trigger: Trigger): void;
   describe(trigger: Trigger): string;
-  /** Who fires it, as `runs.origin` names it. */
-  firedBy: string;
+  /**
+   * Who fires it (R-491): `time`, `owner` for a thing of the owner's own, or `others`, which every other word and none
+   * means too.
+   */
+  firedBy?: string;
   /** It starts right after the commit that fired it, and folds nothing. */
   immediate?: true;
 }
@@ -115,5 +119,16 @@ export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
+const firedByOf = (t: Trigger): FiredBy[] =>
+  t.kind === 'group'
+    ? t.any.flatMap(firedByOf)
+    : // What a lane has registered as a source may be anybody's word.
+      [
+        t.kind === 'event_source' && t.source.type === 'registered'
+          ? 'others'
+          : firedBy(t.kind, triggers.get(t.kind)?.firedBy),
+      ];
+/** What a run of an automation with this trigger names as its cause. */
+export const causeOf = (t: Trigger): RunCause => causeOfJob(firedByOf(t));
 export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');

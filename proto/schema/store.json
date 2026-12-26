@@ -325,6 +325,7 @@
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
         "source": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "values": ["owner", "job_fired", "other"], "mark": "metadata" },
         "automation": { "type": "text", "optional": true, "mark": "metadata" },
         "occurrence_id": { "type": "text", "optional": true, "mark": "metadata" },
         "mode": { "type": "text", "values": ["read_only", "ask", "run_everything"], "mark": "metadata" },

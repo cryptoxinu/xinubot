@@ -25,7 +25,7 @@ test('trigger.immediate: each event begins its own work at once, while a pass wa
       });
       registerTrigger('webhook', {
         ...{ check: () => undefined, arm: () => undefined, disarm: () => undefined },
-        ...{ describe: () => 'when the button is pressed', firedBy: 'webhook', immediate: true },
+        ...{ describe: () => 'when the button is pressed', firedBy: 'others', immediate: true },
       });
       registerJob('lamp', (i) => {
         done.push(i.key);
