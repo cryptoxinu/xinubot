@@ -98,8 +98,8 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
 | Hand-overs | in 100 changes of holder every accepted input is applied once or reported refused; 0 repeated; 0 applied for another holder | `input.accounted` (ST-128) | CI |
 | The bot's Mac, off | 0 `xinu-vm` processes, 0 guest processes, no file growth in `vm/` | The host script, one idle hour after the last use | Host |
-| The bot's Mac, awake and idle | resident at most the guest's size plus 2 GB; at most 5 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
-| The bot's Mac, start | first picture within 30 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
+| The bot's Mac, awake and idle | footprint at most the guest's size plus 0.5 GB; at most 10 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
+| The bot's Mac, start | first picture within 60 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
 
 ## 4. Suites
 
@@ -1104,9 +1104,10 @@ test that needs a real guest is local, by script, on a development Mac and then 
 
 | Test | Runs | Passes when |
 |---|---|---|
-| `precheck_table`, `size_by_host` | CI | Each failing check alone refuses create and start and leaves 0 files; 16, 24, 32, 48 and 64 GB give no guest, 4 GB, 8 GB, 8 GB, and two awake |
-| `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` waits and ends at 30 minutes; a third named copy is refused; no route, tool or node call goes back to a copy or deletes a guest |
+| `precheck_table`, `size_by_host` | CI | Each failing check alone refuses create and start and leaves 0 files; 16 GB give no guest; 24, 32, 48 and 64 GB give 4 GB and 2 cores |
+| `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` starts nothing and is answered at once; a Pause closes the way out and halts the guest within 2 seconds; no route, tool or node call goes back to a copy or deletes a guest |
 | `never_elsewhere`, `hosted_none` | CI | 0 calls reach the host's helper, a node or the browser when the Mac is missing, failed or refused; a hosted installation answers `unsupported` to every call |
+| `daemon.mac`, `own_mac.volume`, `purge.names_the_mac` | CI, the whole daemon | With the bot's Mac on, off, and its volume closed, everything else works; nothing is made or started while the volume is closed; a purge ends all the same and its card names the bot's Mac as not searched |
 | `public_symbols` | `mac.yml` | 0 linked symbols that Apple's headers do not declare |
 | The view suite of 4.23 on the source `mac` | CI, fake guest; then the host with a real guest | As for every source |
 | `guest_isolation` (ST-140, ST-141), `guest_takeover` (ST-142) | Local, real guest | 0 routes but the proxy, 0 shared things, 0 canaries, 0 grants gained |
@@ -1457,7 +1458,7 @@ code; checks on a real device or on the host are local.
 |---|---|---|
 | 4 | `computer.browser_source`: a hidden window paints, and the owner's start with no run opens one tab | On the phone, with the host locked: open the Work browser while no run is at work. E11's result is not a condition of this gate |
 | 5 | The rows of section 4.24 that need no picture; ST-140, ST-141 and ST-144; the three budget rows of the bot's Mac, the start to the guest's hello | Create the bot's Mac once at the host, in at most 45 minutes; use "Reset" once. If E11 left L60 `blocked`, or the host has no room for its volume yet (R-561, point 3), the row says so, and neither this gate nor that of Phase 6 waits for it |
-| 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
+| 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 60 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
 
 **The owner's journeys at the gates** (R-330, section 4.27). These rows add to the table above. Each journey is
 run on the real host, the ones marked "away" with the phone on mobile data and the Mac on another network. Those that rest on

@@ -18,6 +18,8 @@ import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/t
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { wholeText } from '../../../daemon/src/tools/cut.ts';
+import { type StoredCall, readBlob, readJson } from '../../../daemon/src/tools/stored.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
@@ -195,6 +197,33 @@ function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Out
   };
 }
 
+/** The tables that a run showed, and what its tools gave the model. */
+export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
+  const steps = d.rows(
+    `SELECT tool, operation, result_blob FROM steps
+     WHERE run_id = ? AND kind = 'tool' AND status = 'done' AND result_blob IS NOT NULL ORDER BY id`,
+    runId,
+  );
+  const given = await Promise.all(
+    steps.map(async (s) => {
+      const blobs = d.host.port('blobs');
+      const { result } = await readJson<StoredCall>(blobs, String(s['result_blob']));
+      if (result === undefined || result.isError) return [];
+      const { content, full } = result;
+      // A long one is cut for the model, and the whole of it is kept beside.
+      const text =
+        full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
+      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
+    }),
+  );
+  return {
+    answers: given.flat(),
+    tables: d
+      .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
+      .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
+  };
+}
+
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
  * model does the job itself, by the policy that ships.
@@ -320,5 +349,6 @@ export async function runTask(
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...(await shownIn(d, runId)),
   };
 }

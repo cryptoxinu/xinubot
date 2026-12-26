@@ -45,6 +45,14 @@ import XinuProtocol
     #expect(!said.contains("_") && !said.lowercased().contains("everywhere"))
   }
 
+  /// A purge cannot look into the disk of the bot's own Mac, so the sheet says that, and where it is deleted.
+  @Test func theBotsOwnMacIsNamedAsNotSearched() throws {
+    let sample = Samples.purge.replacing(#""provider_logs""#, with: #""provider_logs", "own_mac""#)
+    let list = try JSONDecoder().decode(PurgeList.self, from: Data(sample.utf8))
+    let said = try #require(list.limits.first { $0.contains("own Mac") })
+    #expect(said.contains("was not searched") && said.contains("Xinu Host"))
+  }
+
   @Test func theSheetForTheSignatureShowsNoIds() {
     let purge = OwnerBody.purge(
       OwnerPurge(expiresAt: 0, epoch: 1, deviceId: "", nonce: "", refs: ["drf_1", "home:a:2"]))

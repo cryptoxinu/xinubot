@@ -4,6 +4,7 @@ import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -150,6 +151,9 @@ export const modules = (o: {
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
+          // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
+          // starts nothing.
+          { module: macModule(), whenPaused: true as const },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

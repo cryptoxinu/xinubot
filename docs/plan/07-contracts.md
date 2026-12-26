@@ -1051,6 +1051,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
+| `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `status`: the bot's own Mac. Section 13.15 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
 
 **Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
@@ -1100,7 +1101,9 @@ of the damaged files that nobody has a good copy of; `files` is the count that w
 `conflict`; an attachment or a card `file` then has `lost: true`, which no caller can set), `daemon.restore_status`,
 `daemon.restore_seen(epoch)` (the owner has read the report of that restore at the Mac, R-564) and
 `daemon.shutdown`. `daemon.link_seen` says how it stands with each relay and what ours has sent this month, and
-`daemon.link_choose` is the switch in the menu (section 13.18). A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
+`daemon.link_choose` is the switch in the menu (section 13.18). For the page of the bot's own Mac there are
+`daemon.mac_look(space, op)`, `daemon.mac_make(space)`, `daemon.mac_start(space)`, `daemon.mac_stop(force)` and
+`daemon.mac_changed` (section 13.15). A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
 signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
 new device's own answer, so the daemon cannot add a key the owner did not confirm. A replacement key is active, and the
 old one retired, only when its sign-in is complete. The lane L08 brief lists the exact operations and the health
@@ -1573,29 +1576,33 @@ interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[];
 
 Two sources fill `ComputerSource`: `browser`, registered by L17, with the ids `cmp_browser_<space>`; and `mac`,
 registered by L60b, with the ids `cmp_mac_<space>`. The Linux container of L31 is no computer and is on no list. The
-life of a bot's Mac (its checks, start and stop, copies) is the interface `OwnMac` in the brief of L60; no other lane
+life of a bot's Mac (its checks, start and stop) is the interface `OwnMac` in the brief of L60; no other lane
 calls it.
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
-| L60a | helper namespace | `vm` | `precheck(space, op)`, `start(space, by)`, `stop(space, force?)`, `status`, `copy(space, name)`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
-| L60a | routes | `GET /computers/{id}/copies`; `POST /computers/{id}/copies` | The copies of a bot's Mac, each with name, time and run; `{name}` takes one under a name of the owner's, two at most. Going back has no route |
-| L60a | error | `host_busy` | The host has no room for a bot's Mac now. Retryable; nothing was started |
-| L60a | settings | `mac:<space>:enabled`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`; the second holds the date and the sentence of Apple's terms that was shown |
-| L60a | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
+| L60a | helper namespace | `vm` | `precheck(space)`: what Xinu Host knows for the checks; `start(space, attempt, size, proxy)`; `stop(attempt, force)`; `pause(attempt)`: the way out and the input are closed and the guest stands still when it answers, then it shuts down; `status`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. `start` and `stop` answer at once; how far it is says `status`. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
+| L60a | helper namespace | `vm`, for a guest that is always ready | `rest(attempt)`: relay closed, processors halted, and it stays; `wake(attempt, proxy)`: processors on, the clock set from the host, then the relay with the new credential. `status` gains `resting` and `inside` (`level`, `swapBytes`, `diskFreeBytes`) (R-586) |
+| L60a | settings | `mac:<space>:enabled`; `mac:<space>:always_ready`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`. `always_ready`: `false`, or `{ memoryMb, quietHour }`. The third holds the date and the sentence of Apple's terms that was shown |
+| L60b | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
 | L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/`. Where the data opens in `/Library/Application Support/XinuHome/<account>/data`, `vm/` lies in the folder `mac` beside it, on a volume of its own (R-561, points 3 and 4): no such folder means "not set up yet", and one that is closed starts and makes nothing |
-| L60b | helper namespace | `vm`, more | The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
-| L60b | device role | `vm` | The helper inside a guest: a device of the kind `node`, paired by the host over the guest's link. It offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else |
+| L60b | helper namespace | `vm`, more | `copy`, for `before_run`. The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
+| L60b | machine id | `cmp_mac_<space>` | The guest as a `DesktopMachine` of the role `vm`, and the `nodeId` in a grant for one of its apps. It is no device and has no row there (R-586, point 15). Its helper answers over the link for `desktop`, `guestfiles` and `system` (`health`, `session_state`) and nothing else |
+| L60c | `shell.run`, more | `environment: mac` | The guest's second account (R-586, points 10 to 13). Without a guest that is always ready: `sandbox_unavailable`. It fills L31's `PluginRunner` |
+| L60a | proxy refusal | `kept_place` | For the clients `machine` and `machine_shell`: a name of a bank or a mail service (R-586, point 14). The daemon says the line; the everyday browser takes the task |
+| L60c | proxy client | `machine_shell` | A credential for one job, with the hosts that its action names; none named, none issued |
 
 Defaults that come with them:
 
 | Default | Value | From |
 |---|---|---|
 | The browser on a shared host | picture scale 1; at most 3 tabs and one open Chrome for a person; closed 2 minutes after its last use, never while the owner looks or holds control; known advertising hosts blocked, with a switch for each site | L17. They replace "Tabs per run; tabs in total" and the 10 minutes after the last lease |
-| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 50 GB, so that it fits the volume of 64 GB that a Mac set up by R-561 has for it, with the restore image while it is made | L60a |
-| A bot's Mac: start and stop | starts only when `bigPieces.take('machine', ...)` says yes (R-560: normal memory pressure, its whole limit and 8 GB free beside it, 110 GB of disk free beyond what its own disk may still grow by, given up under 100), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy` or `disk_low`, tried again every 60 seconds; the run goes on with what needs no screen and never fails for it (R-560, point 7); hello within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
-| A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
-| A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |
+| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB also 8 GB and 4 cores, for "always ready" alone (R-586); one guest; a sparse disk of 50 GiB, 53,687,091,200 bytes, so that it fits the volume of 64 GB that a Mac set up by R-561 has for it, with the restore image while it is made | L60a |
+| A bot's Mac: start and stop | starts only when `bigPieces.take('machine', ...)` says yes (R-560: normal memory pressure, its whole limit of 4.5 GB and 8 GB free beside it, 110 GB of disk free beyond what its own disk may still grow by, given up under 100), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy` or `disk_low`. From L60b on a run tries again every 60 seconds, goes on with what needs no screen and never fails for it (R-560, point 7). `ready` within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
+| A bot's Mac that is always ready | off by default, already chosen in the owner's set-up, with the largest size whose limit and 7 GB were free in 95 of 100 looks of the last hour (11.5 GB for 4, 15.5 for 8); 4.5 or 8.5 GB held for as long as it is on, 12.5 or 16.5 GB free for its first start; short inside: level not normal for 5 minutes, or 2 GB of swap; rests 2 minutes after the last use; a wake at most 5 seconds; clock set every 10 minutes; quiet hour 04:00, 20 minutes a day and a restart a week; started again after 10 seconds, 1 and 5 minutes; shut down after 5 minutes of `short` | L60a |
+| A shell job in a bot's Mac | all cores of the guest but one, half of its memory, 256 processes, 10 GB of disk; time and output as in L07 | L60c |
+| A bot's Mac: copies | `setup`; `before_run` from L60b on; together at most 8 GB beyond the disk | L60a |
+| A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 60,000 | L60b |
 
 ### 13.16 L80 to L84, the vault (R-310 to R-329)
 
