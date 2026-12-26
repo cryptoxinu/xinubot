@@ -31,9 +31,20 @@ export function historyOf(
     title: titleOf(findCollection(r, row.space, row.collection), row.data),
     ...{ rev: row.rev, removed: row.deletedAt !== null },
     ...(last === null || holdsGone(last) ? {} : { canUndo: last.rev }),
-    revisions: page.map((x) => revisionFor(r, x, undoes.get(x.id), o.deviceId)),
+    revisions: page.map((x) => ({
+      ...revisionFor(r, x, undoes.get(x.id), o.deviceId),
+      ...(x === last && x.rev === row.rev && !holdsGone(x) ? togetherWith(r, x) : {}),
+    })),
     ...(next !== undefined && from.length > page.length ? { next } : {}),
   };
+}
+
+/** How many rows one change wrote, when it was more than this one. */
+function togetherWith(r: Reader, { changeId }: Revision): { together?: number } {
+  const n = r
+    .prepare('SELECT count(DISTINCT record_id) AS n FROM record_history WHERE change_id = ?')
+    .get([changeId])?.['n'];
+  return Number(n) > 1 ? { together: Number(n) } : {};
 }
 
 function revisionFor(r: Reader, x: Revision, undoes: number | undefined, deviceId: string): RecordRevision {
@@ -70,6 +81,8 @@ function whoOf(r: Reader, x: Revision): string {
     const name = r.prepare('SELECT name FROM devices WHERE id = ?').get([x.deviceId])?.['name'];
     return typeof name === 'string' ? `You, on ${name}` : 'You';
   }
+  // Of all that is the owner's only what a followed sheet brings has neither a device nor a run (L94).
+  if (x.runId === null && x.origin === 'owner') return 'Your sheet';
   const bot =
     x.runId === null ? undefined : r.prepare('SELECT bot FROM runs WHERE id = ?').get([x.runId])?.['bot'];
   return typeof bot === 'string' ? bot : 'Xinu Bot';
