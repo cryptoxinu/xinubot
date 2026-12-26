@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import type { AnsweredBy, ModelSignIn, SetupAnswer } from '@xinu/proto';
+import type { ModelSignIn, SetupAnswer } from '@xinu/proto';
 import {
   type PlanDoor,
   type PlanModel,
@@ -14,6 +14,7 @@ import {
 import { itemsInForce } from '../../src/policy/signed-items.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { contextPolicy } from '../../src/runtime/provider-check.ts';
+import type { AnsweredBy } from '../../src/store/messages.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { GOOD_CODE, askedOf, claudeProgram } from '../support/claude-program.ts';
 import { until } from '../support/engine-start.ts';

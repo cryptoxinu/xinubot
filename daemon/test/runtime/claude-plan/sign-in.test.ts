@@ -40,7 +40,7 @@ interface Lab extends TempStore {
 function lab(t: TestContext): Lab {
   const s = tempStore(t);
   const store = () => s.store;
-  const root = join(s.dir.root, 'claude', 'logins');
+  const root = join(s.dir.root, 'logins');
   mkdirSync(root, { recursive: true });
   const holds = planHolds({
     breakers: new Breakers(store, s.clock),
@@ -49,9 +49,10 @@ function lab(t: TestContext): Lab {
     runtime: 'claude',
   });
   const provider = (): string => 'anthropic';
-  const program = (): Promise<string> => Promise.resolve(claudeProgram(s.dir.root));
+  const file = claudeProgram(s.dir.root);
+  const program = (): Promise<string> => Promise.resolve(file);
   const logins = new PlanLogins({
-    ...{ root, store, clock: s.clock, log: () => s.log, letGo: holds.forget },
+    ...{ root, store, clock: s.clock, log: () => s.log, letGo: (id: string) => holds.forget(id) },
     giveUp: (id) => signIn.cancel(id),
     tell: (id) => signIn.signOut(id),
   });

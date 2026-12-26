@@ -191,7 +191,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
       const holds = planHolds({ breakers, store: () => h.store, clock: h.clock, runtime: 'claude' });
-      const signIns = new PlanLogins({
+      const signIns: PlanLogins = new PlanLogins({
         ...{ root: o.loginRoot ?? join(dataDir, 'claude', 'logins'), store: () => h.store, clock: h.clock },
         ...{ log: () => h.log, letGo: (profile) => holds.forget(profile) },
         giveUp: (profile) => signIn.cancel(profile),
@@ -291,7 +291,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         const r = await installs.checkFast();
         return r.ready ? programEntry(r.dir, o.platform ?? thisPlatform(), pins) : null;
       };
-      const signIn = new ClaudeSignIn({
+      const signIn: ClaudeSignIn = new ClaudeSignIn({
         ...{ logins: signIns, clock: h.clock, log: () => h.log, installed: program },
         // The page is opened by the owner, on the device that they hold, and not by the program on the Mac.
         env: (folder) => ({ ...programEnv(baseEnv, folder), BROWSER: '/usr/bin/true' }),

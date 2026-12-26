@@ -34,6 +34,6 @@ export function mountProgramRoutes(o: { plansKnown: () => Promise<void> }): void
       if (it.program().step !== 'ready') it.install();
       return programOf(it);
     },
-    handle: (_t, _q, _c, prepared) => ok(prepared as Json),
+    handle: (_t, _q, _c, prepared) => ok(prepared as object),
   });
 }
