@@ -55,6 +55,8 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   writeFileSync(join(house, 'matter.json'), 'after');
   writeFileSync(join(house, 'simulated-secrets.json'), 'a key');
   const count = messages(join(root, 'xinu.db'));
+  const whole = readdirSync(blobs).sort();
+  assert.ok(whole.includes(known) && whole.includes(name));
   const files = new RestoreFiles(root);
   mkdirSync(join(root, 'restore'), { recursive: true });
   files.write({
@@ -97,7 +99,7 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
     // The data of before lets go of it one day. What lies aside does not lose it with that.
     rmSync(join(copy, 'blobs', known));
     assert.equal(read(aside, 'blobs', known), shared, where);
-    assert.deepEqual(readdirSync(join(aside, 'blobs')).sort(), [known, name].sort(), where);
+    assert.deepEqual(readdirSync(join(aside, 'blobs')).sort(), whole, where);
     assert.equal(existsSync(join(copy, 'blobs', name)), false, where);
     // The key was at its place all the time, and lies nowhere else.
     assert.equal(read(copy, 'house', 'simulated-secrets.json'), 'a key');

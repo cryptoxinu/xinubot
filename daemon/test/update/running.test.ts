@@ -369,7 +369,7 @@ for (const inTrial of [false, true])
       });
 
     // The disk is full right after the pause, and still when it is written down that nothing came of it.
-    const full = (): Error => diskError(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+    const full = (): Error => diskError(Object.assign(new Error('full'), { code: 'ENOSPC' })) as Error;
     const [engine, audit] = [n.host.port('engine'), n.host.port('audit')];
     const [pause, append] = [engine.pause.bind(engine), audit.append.bind(audit)];
     engine.pause = async (...a) => {
@@ -379,7 +379,7 @@ for (const inTrial of [false, true])
     };
     let failed = false;
     audit.append = (tx, entry) => {
-      if ((entry.body as JsonObject)['what'] !== 'back_refused') return append(tx, entry);
+      if (entry.body['what'] !== 'back_refused') return append(tx, entry);
       audit.append = append;
       failed = true;
       throw full();
@@ -387,7 +387,7 @@ for (const inTrial of [false, true])
     await goesBack();
     await until('the second fault', () => failed);
     assert.match(state(), /"installing"/);
-    n.later(61_000);
+    await n.waited(61_000);
     await until('refused', () => state().includes('"refused"'));
     assert.match(state(), /"disk_low"/);
     assert.equal(metaOf(n, 'paused'), inTrial ? '1' : '0');
