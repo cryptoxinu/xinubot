@@ -718,6 +718,25 @@ public final class Workspace {
     return told != nil
   }
 
+  /// The same from a screen that shows it. A row of the talk and the whole card over it say this both: within a minute
+  /// that is one look, and the Mac is told once. Whoever comes second gets the answer of the first.
+  @discardableResult
+  public func looked(at card: CardRecord) async -> Bool {
+    let now = ContinuousClock.now
+    looks = looks.filter { $0.value.at.duration(to: now) < Self.oneLook }
+    if let look = looks[card.id] { return await look.told.value }
+    let told = Task { await seen(card) }
+    looks[card.id] = (now, told)
+    let isTold = await told.value
+    if !isTold { looks[card.id] = nil }
+    return isTold
+  }
+
+  private static let oneLook: Duration = .seconds(60)
+  /// The cards that the owner has just looked at here, and whether the Mac heard of it.
+  @ObservationIgnored private var looks:
+    [CardId: (at: ContinuousClock.Instant, told: Task<Bool, Never>)] = [:]
+
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
     // The engine knows whether the host has proved itself. The screen can still say so while a new greeting is on its way.
@@ -725,28 +744,43 @@ public final class Workspace {
     return try await engine.older(thread, before: seq)
   }
 
-  /// How long a link waits for the connection before it says that the card is not here.
-  static let findLimit: Duration = .seconds(15)
-  private static let findPages = 20
+  /// What came of looking for a card that a link names.
+  public enum Found: Sendable {
+    case here(CardRecord)
+    /// The whole of its talk was read, and it is nowhere.
+    case gone
+    /// The Mac could not be asked, or there is more to read. Looking again goes on from there.
+    case notYet
+  }
+
+  /// How long a link waits for the connection before it says that the card was not found yet.
+  public static let findLimit: Duration = .seconds(15)
+  public static let findPages = 20
 
   /// A card that a link names. When it is not on this device yet, what was missed is read first, then the older events
-  /// of its talk. Nil when it is nowhere.
-  public func find(_ id: CardId, in thread: ThreadId?) async -> CardRecord? {
-    if let card = try? await store.card(id) { return card }
-    let end = ContinuousClock.now + Self.findLimit
+  /// of its talk.
+  public func find(
+    _ id: CardId, in thread: ThreadId?, within limit: Duration = findLimit, pages: Int = findPages
+  ) async -> Found {
+    if let card = try? await store.card(id) { return .here(card) }
+    let end = ContinuousClock.now + limit
     while !link.isLive {
-      guard ContinuousClock.now < end, !Task.isCancelled else { return nil }
+      guard ContinuousClock.now < end, !Task.isCancelled else { return .notYet }
       try? await Task.sleep(for: .milliseconds(50))
     }
-    if let card = try? await store.card(id) { return card }
-    guard let thread else { return nil }
-    for _ in 0..<Self.findPages {
-      let first = try? await store.firstSeq(of: thread)
-      guard let more = try? await older(thread, before: first) else { return nil }
-      if let card = try? await store.card(id) { return card }
-      if !more { return nil }
+    if let card = try? await store.card(id) { return .here(card) }
+    guard let thread else { return .gone }
+    for _ in 0..<pages {
+      do {
+        let more = try await older(thread, before: store.firstSeq(of: thread))
+        if let card = try await store.card(id) { return .here(card) }
+        if !more { return .gone }
+      } catch DaemonError.refused(let body) where body.code == .notFound {
+        // The talk went, and everything in it.
+        return .gone
+      } catch { return .notYet }
     }
-    return nil
+    return .notYet
   }
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused. They lie on the
