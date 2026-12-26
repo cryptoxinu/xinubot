@@ -11,14 +11,17 @@ public struct Identity: Codable, Sendable, Equatable {
   public var daemonPub: String
   public var deviceId: DeviceId
   public var epoch: Int
-  /// The public half of the key that Xinu Host signs with, from the QR code. Without it this device wraps the key of the
-  /// vault for nobody else (R-314).
-  public var hostSignPub: String?
   /// The keys of this device id. They name the pairing too.
   public let keys: KeyRef
   /// The last audit entry this device saw (lane L09b compares it).
   public var auditN: Int?
   public var auditHash: String?
+  /// The key with which Xinu Host itself signs what it says of the vault. It comes from a scanned code and from nowhere
+  /// else, so no daemon can put another in its place. Nil when the code named none: then this device wraps the key of the
+  /// vault for nobody else (R-314).
+  public var hostSignPub: String?
+  /// The daemon has the secret by which this device will know it again after a restore.
+  public var gaveSecret: Bool?
 
   public init(
     place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef,
@@ -33,7 +36,7 @@ public struct Identity: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case place, daemonPub, deviceId, epoch, hostSignPub, keys, auditN, auditHash
+    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, hostSignPub, gaveSecret
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -49,10 +52,11 @@ public struct Identity: Codable, Sendable, Equatable {
     daemonPub = try values.decode(String.self, forKey: .daemonPub)
     deviceId = try values.decode(DeviceId.self, forKey: .deviceId)
     epoch = try values.decode(Int.self, forKey: .epoch)
-    hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     keys = try values.decode(KeyRef.self, forKey: .keys)
     auditN = try values.decodeIfPresent(Int.self, forKey: .auditN)
     auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)
+    hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
+    gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
   }
 
   public var pairing: PairingId { keys.pairing }
@@ -80,23 +84,26 @@ public enum PairingRecord: Codable, Sendable, Equatable {
   case paired(Identity)
   /// The same pairing gets new keys. Until they are the present ones the old identity counts.
   case refreshing(Identity, to: KeyRef)
+  /// The daemon came back from a backup under another key and proved that it is the same one. The new identity counts
+  /// already; what this device keeps still lies under the old name, and the next opening moves it.
+  case moving(from: Identity, to: Identity)
   /// The pairing has ended and its data is being removed. Nothing opens and nothing is paired before that is done. The
   /// name is missing when the record before this one could not be read.
   case wiping(PairingId?, revoked: Bool)
 
   public var identity: Identity? {
     switch self {
-    case .paired(let identity), .refreshing(let identity, _): identity
+    case .paired(let identity), .refreshing(let identity, _), .moving(_, let identity): identity
     case .unpaired, .wiping: nil
     }
   }
 
   /// The same step with a newer identity.
   public func with(_ identity: Identity) -> PairingRecord {
-    if case .refreshing(_, let keys) = self {
-      .refreshing(identity, to: keys)
-    } else {
-      .paired(identity)
+    switch self {
+    case .refreshing(_, let keys): .refreshing(identity, to: keys)
+    case .moving(let before, _): .moving(from: before, to: identity)
+    case .paired, .unpaired, .wiping: .paired(identity)
     }
   }
 }

@@ -60,7 +60,7 @@ struct LinkWords {
       self = Self(
         title: "This did not prove that it is your Mac",
         words:
-          "Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, pair again.",
+          "Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, scan its code and go on where you were.",
         symbol: "exclamationmark.triangle")
     case .paused:
       self = Self(
@@ -107,12 +107,14 @@ struct LinkHelp: View {
 
   var body: some View {
     switch workspace.link {
-    case .hostSilent, .unreachable, .daemonDown, .clock: retry(.main)
+    case .daemonDown, .clock: retry(.main)
+    case .hostSilent, .unreachable:
+      retry(.main)
+      // A Mac in its place has another address, and only its code leads there.
+      WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
+        .frame(minHeight: Size.touch)
     case .notVerified, .notListed:
-      Pill("Pair again", size: .large, id: "link.pair_again") {
-        done()
-        client?.beginPairing(.newKeys)
-      }
+      Pill("Pair again", size: .large, id: "link.pair_again", action: pairAgain)
       retry(.pale)
     case .tooOld, .updateWaits:
       Pill("Show", size: .large, id: "link.update") {
@@ -121,6 +123,11 @@ struct LinkHelp: View {
       }
     default: EmptyView()
     }
+  }
+
+  private func pairAgain() {
+    done()
+    client?.beginPairing(.newKeys)
   }
 
   private func retry(_ kind: PillKind) -> some View {

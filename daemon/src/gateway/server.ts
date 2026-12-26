@@ -77,7 +77,9 @@ const READS = { most: 4, each: 2 };
 const TAKE_MS = 120_000;
 
 /** All that a connection reaches which came with the key of a pairing code. */
-const PAIRING: ReadonlySet<string> = new Set(['POST /hello', 'POST /pair/complete', 'GET /pair/status']);
+const PAIRING: ReadonlySet<string> = new Set([
+  ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
+]);
 
 /** A request whose signature was checked. */
 export interface Caller {
@@ -214,6 +216,11 @@ export class GatewayServer {
 
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
+    try {
+      this.#p.devices.called(device);
+    } catch (e) {
+      this.#h.log.error('gateway.called', e);
+    }
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);

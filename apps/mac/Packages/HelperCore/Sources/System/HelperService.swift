@@ -30,6 +30,7 @@ public final class HelperService: Sendable {
     /// The link of this Mac: who may call, and what a code says of the way here.
     public var admit: @Sendable (LinkAdmitParams) async -> Void
     public var place: @Sendable () throws -> LinkPlace?
+    public var signer: (any HostSigning)?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -39,7 +40,8 @@ public final class HelperService: Sendable {
       handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
       updates: UpdateDesk? = nil,
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
-      place: @escaping @Sendable () throws -> LinkPlace? = { nil }
+      place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+      signer: (any HostSigning)? = nil
     ) {
       self.state = state
       self.secrets = secrets
@@ -58,6 +60,7 @@ public final class HelperService: Sendable {
       self.files = files
       self.admit = admit
       self.place = place
+      self.signer = signer
     }
   }
 
@@ -86,7 +89,8 @@ public final class HelperService: Sendable {
     policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      wantsEnclave: parts.wantsEnclave, place: parts.place, isLocked: isLocked)
+      wantsEnclave: parts.wantsEnclave, place: parts.place, signer: parts.signer,
+      isLocked: isLocked)
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
       isLocked: isLocked)

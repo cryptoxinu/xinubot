@@ -8,7 +8,8 @@ import XinuSigning
 import XinuVaultBox
 
 /// The keys that sign and the one that opens the vault lie in the Secure Enclave. The Keychain holds only the sealed
-/// blobs that the Enclave gave out, and the key of the link, whose kind the Enclave does not know.
+/// blobs that the Enclave gave out, and the key of the link, whose kind the Enclave does not know, with the secret for
+/// the time after a restore.
 public struct EnclaveVault: KeyVault {
   private let service: String
   private let group: String?
@@ -25,6 +26,7 @@ public struct EnclaveVault: KeyVault {
     case faces = "approval-key-faces"
     case vault = "vault-key"
     case link = "link-key"
+    case continuity = "continuity-secret"
   }
 
   private func item(_ part: Part, _ ref: KeyRef) -> KeychainItem {
@@ -71,6 +73,20 @@ public struct EnclaveVault: KeyVault {
   }
 
   public func linkSecret(_ ref: KeyRef) throws -> Data? { try item(.link, ref).read() }
+
+  public func continuitySecret(_ ref: KeyRef) throws -> Data {
+    let item = item(.continuity, ref)
+    if let secret = try item.read() { return secret }
+    let secret = LinkKeys.newSecret()
+    try item.write(secret)
+    return secret
+  }
+
+  /// The blob of the Enclave opens on this device under any name.
+  public func carry(from: KeyRef, to: KeyRef) throws {
+    guard let sealed = try item(.device, from).read() else { throw KeyVaultError.noKeys }
+    try item(.device, to).write(sealed)
+  }
 
   public func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?

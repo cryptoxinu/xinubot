@@ -35,6 +35,7 @@ let package = Package(
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
+        .product(name: "XinuVerify", package: "XinuSecurity"),
       ], path: "Demo"),
     .testTarget(
       name: "XinuFeaturesTests",

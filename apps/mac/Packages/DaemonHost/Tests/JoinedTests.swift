@@ -215,7 +215,8 @@ private actor JoinedMac: Starting {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: version,
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: false,
-        handlers: ["vault": VaultSealer(host: vault, vault: memory, clock: clock)], updates: desk))
+        handlers: ["vault": VaultSealer(host: vault, vault: memory, state: state, clock: clock)],
+        updates: desk))
     let arguments =
       LaunchPlan.runtimeOptions + [file("daemon/test/support/update-child.ts")]
       + ["--data", data.path, "--port", String(port), "--trial", "1000"] + (faults[version] ?? [])

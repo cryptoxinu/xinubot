@@ -60,6 +60,8 @@ public final class Workspace {
   /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
   @ObservationIgnored let hostSignPub: String?
   @ObservationIgnored private let links: any LinkOpener
+  /// Nil when the daemon has it.
+  @ObservationIgnored private let secret: Secret?
   @ObservationIgnored let clock: any Clock<Duration>
   /// When the last thing at home was asked for.
   @ObservationIgnored var lastTap = ContinuousClock.now
@@ -70,7 +72,8 @@ public final class Workspace {
     platform: Platform, store: Store, identity: Identity, transport: any Transport,
     clock: any Clock<Duration>, now: @escaping @Sendable () -> Date, setsUpVault: Bool,
     onEpoch: @escaping @Sendable (Int) async -> Void,
-    onRevoked: @escaping @Sendable () async -> Void
+    onRevoked: @escaping @Sendable () async -> Void,
+    onSecret: @escaping @Sendable () async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -93,6 +96,9 @@ public final class Workspace {
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
       notifier: platform.notifier, live: live, house: house, clock: clock, onEpoch: onEpoch,
       onRevoked: onRevoked)
+    secret =
+      identity.gaveSecret == true
+      ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
     secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
@@ -108,6 +114,12 @@ public final class Workspace {
     }
     // Also after a hole or a snapshot, for which the link never says that it was away.
     await engine.whenLive { [weak secrets] in await secrets?.refresh() }
+    if let secret {
+      await engine.whenLive { [weak engine] in
+        guard let engine else { return }
+        await secret.give(to: engine)
+      }
+    }
     let states = await engine.state
     watching = [
       Task { [weak self] in
@@ -129,6 +141,29 @@ public final class Workspace {
     secrets.open()
     await engine.start()
     await touched()
+  }
+
+  /// This pairing, for the one that may take its place after a restore.
+  var former: FormerMac {
+    FormerMac(
+      waiting: { [store] in
+        let left = (try? await store.outbox()) ?? []
+        // What the earlier daemon took may be missing from the backup, so it waits too.
+        return left.count {
+          $0.mutation.kind == .message && [.queued, .sending, .accepted, .held].contains($0.state)
+        }
+      },
+      answers: { [engine] in
+        let daemon = await engine.daemon
+        do {
+          try await daemon.hello()
+          return true
+        } catch DaemonError.tooOld { return true } catch { return false }
+      },
+      pause: { [engine] id in
+        let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
+        let _: JSONObject = try await engine.daemon.call("POST", "/pause", order)
+      })
   }
 
   func close() async {
@@ -538,5 +573,28 @@ public final class Workspace {
 
   public func json(_ value: some Encodable) throws -> JSONValue {
     try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+  }
+}
+
+/// The secret by which this device will know its daemon after a restore. The daemon takes one, once.
+private actor Secret {
+  private let vault: any KeyVault
+  private let keys: KeyRef
+  private let given: @Sendable () async -> Void
+  private var isGiven = false
+
+  init(vault: any KeyVault, keys: KeyRef, given: @escaping @Sendable () async -> Void) {
+    self.vault = vault
+    self.keys = keys
+    self.given = given
+  }
+
+  /// A daemon that does not take it yet is asked again at the next connection.
+  func give(to engine: SyncEngine) async {
+    guard !isGiven, let secret = try? vault.continuitySecret(keys),
+      await engine.give(secret: base64url(secret))
+    else { return }
+    isGiven = true
+    await given()
   }
 }

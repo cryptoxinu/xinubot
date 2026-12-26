@@ -156,6 +156,48 @@ private let hour: Millis = 3_600_000
     #expect(try await Store(StoreLocation(folder: folder), of: "one").outbox().count == 1)
   }
 
+  /// The daemon came back from a backup under another key. What it had taken after that backup is known here alone.
+  @Test func aStoreMovesToTheRestoredMacOnce() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Store(StoreLocation(folder: folder), of: "one")
+    try await first.speak(as: "dev_1", at: 0)
+    try await first.replace(with: snapshot())
+    let kinds: [Mutation.Kind] = [.message, .message, .decision]
+    var ids: [String] = []
+    for kind in kinds {
+      let id = UUID()
+      ids.append(id.uuidString.lowercased())
+      try await first.enqueue(
+        Mutation(kind: kind, route: route, threadId: thread), id: id, at: 0)
+    }
+    try await first.settle(ids[0], .accepted)
+    try await first.type(unsent("canary draft"), in: thread)
+    try await first.replaceVault(VaultItemsAnswer(items: [], setUp: true, opens: true))
+    try first.close()
+
+    let move = Store.Move(from: "one", device: "dev_2", epoch: 5)
+    #expect(throws: StoreError.anotherPairing) {
+      try Store(
+        StoreLocation(folder: folder), of: "two",
+        moving: .init(from: "three", device: "dev_2", epoch: 5))
+    }
+    let second = try Store(StoreLocation(folder: folder), of: "two", moving: move)
+    #expect(try await second.outbox().map(\.state) == [.held, .held, .expired])
+    #expect(try await second.thread(thread, limit: 1).thread == nil)
+    #expect(
+      try await second.vault() == VaultContent(), "its key of the vault ended with the old pairing")
+    #expect(try await second.composer(thread).text.text == "canary draft")
+    #expect(try await second.link().epoch == 5)
+    try await second.speak(as: "dev_2", at: 1)
+    #expect(try await second.outbox().count == 3, "the restore ended the old device already")
+    try await second.resend(ids[0], at: 1)
+    try second.close()
+    // The app ended before it wrote down that the move is done.
+    let again = try Store(StoreLocation(folder: folder), of: "two", moving: move)
+    #expect(try await again.outbox().map(\.state) == [.queued, .held, .expired])
+  }
+
   @Test func aNewDeviceIdCountsOnceAndNeedsNoRoom() async throws {
     let store = try Store(.memory, of: "one")
     try await store.speak(as: "dev_1", at: 0)

@@ -19,6 +19,10 @@ public enum LinkState: Sendable, Equatable {
 public final class LinkTransport: Transport {
   /// How long nothing of a request may move, in either direction, before it is given up.
   static let patience: Duration = .seconds(20)
+  /// A message with many large files is some hundred requests, and the host takes only so many streams at once. The
+  /// others wait here, so that a word, a Stop and the open stream never wait behind them.
+  static let uploads = 8
+  private let turns = Slots(LinkTransport.uploads)
 
   private let line: LinkLine
   private let network: any NetworkReport
@@ -88,7 +92,13 @@ public final class LinkTransport: Transport {
   public func close() { line.close() }
 
   public func send(_ request: WireRequest) async throws -> WireAnswer {
-    try await exchange(request, to: nil)
+    guard request.body.count > LinkLimits.piece else {
+      return try await exchange(request, to: nil)
+    }
+    await turns.take()
+    defer { turns.give() }
+    try Task.checkCancellation()
+    return try await exchange(request, to: nil)
   }
 
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {

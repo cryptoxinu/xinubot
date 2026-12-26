@@ -79,11 +79,14 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
+    // One key, so that what the vault says and what the code of a pairing names come from the same.
+    let signer = EnclaveHostSigner(vault: outside.vault)
     let handlers: [String: any NamespaceHandling] = [
       "backup": BackupNamespace(memory: outside.place, data: data),
       "vault": VaultSealer(
-        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock
-      ),
+        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state,
+        clock: clock,
+        signer: signer),
     ]
     let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
     let link = LinkKeeper(
@@ -103,7 +106,8 @@ struct Assembly {
         notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
         appVersion: config.version, posture: { monitor.postureRows() },
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
-        updates: desk, admit: { await link.admit($0) }, place: { try link.place() }))
+        updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
+        signer: signer))
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let plan = { @Sendable rescues in
       LaunchPlan(
