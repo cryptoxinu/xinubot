@@ -108,9 +108,7 @@ export function playedForms(): PlayedForms {
         const p = at(l);
         // As the real one: before the act, and when the pointer is there.
         for (let i = 0; i < 2; i++)
-          await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) } as Parameters<
-            typeof o.check
-          >[0]);
+          await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
         does(p, act);
         return {} as ActResult;
       },

@@ -1160,7 +1160,7 @@ export class Tab {
           const { raw, facts, line } = k;
           if (look.guarded.has(line.frame ?? '')) return [];
           // A choice belongs to its list, which says all of them.
-          if (raw?.tag === 'option') return [];
+          if (line.role === 'option') return [];
           const isField = FIELDS.has(line.role) || TICKED.has(line.role);
           if (raw === null || facts === null) {
             if (isField) unread += 1;
