@@ -33,7 +33,7 @@ export const errands: Part = {
       const id = await fillsForm(w.d, thread);
       if (name !== 'waits') await signsForm(w.d, thread);
       await until(`the form is ${ends}`, () => formState(w.d, id) === ends, 80_000);
-      if (name !== 'waits') await isOver(w, thread, name === 'lost');
+      if (name !== 'waits') await isOver(w, thread, name === 'lost' ? 'outcome_unknown' : 'succeeded');
       found[name] = { id, thread };
     }
     return found;
@@ -67,10 +67,10 @@ export const errands: Part = {
  * The run that sent it has ended. While the engine still looks for the answer to a press, a run waits in the middle of a
  * step, and one that is stopped there never ends in this process.
  */
-async function isOver({ d }: World, thread: string, looks: boolean): Promise<void> {
+async function isOver({ d }: World, thread: string, ends: string): Promise<void> {
   const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1', thread);
-  if (looks) await d.waited(LOOKS_MS);
-  assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'succeeded');
+  if (ends === 'outcome_unknown') await d.waited(LOOKS_MS);
+  assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), ends);
 }
 
 type Found = Record<'done' | 'waits' | 'lost', { id: string; thread: string }>;
