@@ -186,7 +186,9 @@ import Testing
     return renderer.whole
   }
 
+  /// The system would give the red one again.
   @Test func anEmptyPictureIsNone() {
+    #expect(picture(Color.red.frame(width: 40, height: 40)) != nil)
     #expect(picture(Color.clear.frame(width: 40, height: 40)) == nil)
   }
 

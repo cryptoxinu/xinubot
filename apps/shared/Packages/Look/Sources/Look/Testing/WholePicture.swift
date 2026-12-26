@@ -40,20 +40,42 @@
 
     /// A simulator that has just started gives clear pictures while it builds its shaders, so it is asked again.
     @MainActor private var drawn: CGImage? {
+      guard paints else { return nil }
       for _ in 0..<8 {
         if let picture = cgImage.flatMap(Self.filled) { return picture }
       }
       return nil
     }
 
+    /// For a view that paints nothing the system gives the last picture of the same size again. On memory of its own the
+    /// view is what it is.
+    @MainActor private var paints: Bool {
+      let scale = scale
+      var isFilled = false
+      render { size, draw in
+        let (width, height) = (size.width * scale, size.height * scale)
+        guard let context = Self.canvas(Int(width.rounded(.up)), Int(height.rounded(.up))) else {
+          return
+        }
+        context.scaleBy(x: scale, y: scale)
+        draw(context)
+        isFilled = Self.isFilled(context)
+      }
+      return isFilled
+    }
+
     private static func filled(_ image: CGImage) -> CGImage? {
       guard let context = canvas(image.width, image.height) else { return nil }
       context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-      let count = image.width * image.height
-      guard let pixels = context.data?.bindMemory(to: UInt32.self, capacity: count),
-        UnsafeBufferPointer(start: pixels, count: count).contains(where: { $0 != 0 })
-      else { return nil }
-      return context.makeImage()
+      return isFilled(context) ? context.makeImage() : nil
+    }
+
+    private static func isFilled(_ context: CGContext) -> Bool {
+      let count = context.width * context.height
+      guard let pixels = context.data?.bindMemory(to: UInt32.self, capacity: count) else {
+        return false
+      }
+      return UnsafeBufferPointer(start: pixels, count: count).contains { $0 != 0 }
     }
 
     private static func canvas(_ width: Int, _ height: Int) -> CGContext? {
