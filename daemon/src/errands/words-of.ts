@@ -4,7 +4,8 @@ import { sourcesIn } from './flow.ts';
 import type { ErrandParts } from './parts.ts';
 import { fieldsOf, sheetOf } from './sheet.ts';
 import { questionOf } from './sources.ts';
-import { earlierOf, releasesOf, shownRelease } from './store.ts';
+import { earlierOf } from './earlier.ts';
+import { releasesOf, shownRelease } from './store.ts';
 import type { Errand, PageMap } from './types.ts';
 import type { FieldNow } from './verify.ts';
 
@@ -60,7 +61,7 @@ export function shownErrand(p: ErrandParts, r: Reader, e: Errand): JsonObject {
     ...(e.outcome === undefined ? {} : { said: e.outcome.said }),
     ...(e.reference === undefined ? {} : { reference: e.reference }),
     ...(e.resolved === undefined ? {} : { ownerSays: e.resolved }),
-    earlier: earlierOf(r, { appKey: e.appKey, but: e.id, now: p.clock.now() }).map((x) => ({ ...x })),
+    earlier: earlierOf(r, e, p.clock.now()).map((x) => ({ ...x })),
   };
 }
 

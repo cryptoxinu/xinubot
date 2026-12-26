@@ -43,8 +43,10 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
     throw new XinuError('invalid_argument', 'give the address of the form as https://…');
   if (a.for !== undefined) requireRow(t, who.space, a.for);
   const formDigest = formDigestOf(canonical);
-  const appKey = appKeyOf({ space: who.space, formDigest, ...(a.for === undefined ? {} : { forId: a.for }) });
-  const mine = errandsWhere(t, 'run_id = ? AND app_key = ? ORDER BY created_at DESC', [who.runId, appKey]);
+  const appKey = appKeyOf({ space: who.space, formDigest });
+  const mine = errandsWhere(t, 'run_id = ? AND form_digest = ? AND for_id IS ? ORDER BY created_at DESC', [
+    ...[who.runId, formDigest, a.for ?? null],
+  ]);
   const there = mine.find((e) => !OVER.has(e.state) && e.state !== 'interrupted');
   if (there !== undefined) return there;
   const now = p.clock.now();

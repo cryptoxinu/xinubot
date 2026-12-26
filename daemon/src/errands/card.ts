@@ -4,7 +4,8 @@ import { sameJson } from '../policy/case.ts';
 import type { Tx } from '../store/index.ts';
 import type { ErrandParts } from './parts.ts';
 import { sheetOf } from './sheet.ts';
-import { change, earlierOf, releasesOf, shownRelease } from './store.ts';
+import { earlierOf } from './earlier.ts';
+import { change, releasesOf, shownRelease } from './store.ts';
 import type { Errand } from './types.ts';
 
 const MOST_SHOWN = 100;
@@ -61,7 +62,7 @@ export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
     ...(e.outcome === undefined ? {} : { said: e.outcome.said.slice(0, 1000) }),
     ...(e.reference === undefined ? {} : { reference: e.reference.slice(0, 100) }),
     ...(Object.keys(e.proof).length === 0 ? {} : { proof: e.proof }),
-    earlier: earlierOf(r, { appKey: e.appKey, but: e.id, now: p.clock.now() }),
+    earlier: earlierOf(r, e, p.clock.now()),
   };
 }
 const inWords = (e: Errand): string => `${WORDS[e.step]}: ${e.purpose} (${e.origin})`;

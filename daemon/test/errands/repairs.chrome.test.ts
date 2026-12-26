@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { earlierOf } from '../../src/errands/store.ts';
+import { earlierOf } from '../../src/errands/earlier.ts';
+import { readErrand } from '../../src/errands/store.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { ANSWERS, type ErrandDay, errandDay, leftAt, says } from './support/day.ts';
 import { HOST, JOB, SITE, THANKS } from './support/forms.ts';
@@ -91,11 +92,14 @@ test(
     await next.phone.change('POST', `/actions/${actionId}/resolve`, {
       authority: next.phone.own({ kind: 'resolve', actionId, outcome: 'confirmed' }) as unknown as JsonObject,
     });
-    const { id, state, resolved, app_key: appKey } = next.errand();
+    const { id, state, resolved } = next.errand();
     assert.deepEqual([state, resolved], ['interrupted', 'arrived'], next.story());
     // A new form for the same names it.
     const now = next.host.clock.now();
-    const earlier = next.store.readTx((r) => earlierOf(r, { appKey: String(appKey), now }));
+    const earlier = next.store.readTx((r) => {
+      const e = readErrand(r, String(id));
+      return earlierOf(r, { ...e, id: 'another' }, now);
+    });
     assert.deepEqual(
       earlier.map((e) => [e.errandId, e.resolved]),
       [[id, true]],

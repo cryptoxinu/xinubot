@@ -1,6 +1,6 @@
--- Forms on the web that a bot fills in for the owner (L46a). `app_key` is a digest of the space, the form and what it is
--- for: it outlives a purge, so that the same request is known again. `record` is the revision that the owner reads and
--- signs. `press_id`: the action of the last press.
+-- Forms on the web that a bot fills in for the owner (L46a). `app_key` is a digest of the space, where the form goes and
+-- what it asks: it outlives a purge, so that the same request is known again. `record` is the revision that the owner
+-- reads and signs. `press_id`: the action of the last press.
 CREATE TABLE errands (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'ern_*' AND length(id) = 30),
   space TEXT NOT NULL,

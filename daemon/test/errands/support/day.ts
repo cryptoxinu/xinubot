@@ -66,8 +66,11 @@ export class Bot {
   does(op: string, more: (d: ErrandDay) => JsonObject = () => ({})): Turn {
     return this.#late((d) => calls('errand', { op, errandId: String(d.errand()['id']), ...more(d) }));
   }
-  open = (address: string, purpose = 'Apply for the job'): Turn =>
-    calls('errand', { op: 'open', address, purpose });
+  open = (
+    address: string,
+    purpose = 'Apply for the job',
+    more: (d: ErrandDay) => JsonObject = () => ({}),
+  ): Turn => this.#late((d) => calls('errand', { op: 'open', address, purpose, ...more(d) }));
   ask = (): Turn => this.does('ask');
   fill = (): Turn => this.does('fill');
   /** `before`: what happens between the last look and the call. */

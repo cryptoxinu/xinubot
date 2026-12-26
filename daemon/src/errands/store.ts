@@ -3,7 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
-import type { Earlier, Errand, ErrandPatch, Outcome, Plan, Release } from './types.ts';
+import type { Errand, ErrandPatch, Outcome, Plan, Release } from './types.ts';
 
 const text = (v: SqlValue | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: SqlValue | undefined): number | undefined => (typeof v === 'number' ? v : undefined);
@@ -188,26 +188,3 @@ export const stepsGone = (all: readonly Release[]): number =>
 export const shownRelease = (x: Release): ErrandRelease => ({
   ...{ n: x.n, kind: x.kind, page: x.page, fields: Object.keys(x.fields).length, state: x.state, at: x.at },
 });
-
-// -- What was asked for before
-
-/** 180 days, after which the same request is a new one (rule 25). */
-const SAME_FOR_MS = 180 * 24 * 60 * 60_000;
-/**
- * Earlier ones with this very request that may have reached the site: one that runs, was taken, or of which nobody knows,
- * however long ago that was. One that never let anything out and has ended counts for nothing.
- */
-export function earlierOf(r: Reader, o: { appKey: string; but?: string; now: number }): Earlier[] {
-  return errandsWhere(
-    r,
-    `app_key = ? AND id <> ? AND by IS NOT NULL AND (
-       (state = 'unconfirmed' AND resolved IS NULL)
-       OR state IN ('running', 'puzzle', 'pressed')
-       OR (pressed_at > ? AND (state = 'accepted' OR ifnull(resolved, '') = 'arrived')))
-     ORDER BY created_at DESC, id DESC LIMIT 20`,
-    [o.appKey, o.but ?? '', o.now - SAME_FOR_MS],
-  ).map((e) => ({
-    ...{ errandId: e.id, at: e.pressedAt ?? e.createdAt, state: e.state },
-    ...some('resolved', e.resolved === undefined ? undefined : e.resolved === 'arrived'),
-  }));
-}

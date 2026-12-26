@@ -9,10 +9,11 @@ import { appKeyOf, canonicalAddress, formDigestOf } from '../../src/errands/app-
 import { compare } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
 import { mapOf } from '../../src/errands/map.ts';
+import { keyOfPages } from '../../src/errands/earlier.ts';
 import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
 import { outcomeOf } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
-import type { Errand, ErrandRecord, KeptField, PageMap } from '../../src/errands/types.ts';
+import type { Errand, ErrandRecord, KeptField, KeptPage, PageMap } from '../../src/errands/types.ts';
 import { requireAsSigned } from '../../src/errands/verify.ts';
 import { referenceIn, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';
@@ -61,8 +62,31 @@ test('again: one form has one key in every spelling of its address, and another 
   const key = appKeyOf({ space: 'personal', formDigest });
   assert.equal(appKeyOf({ space: 'personal', formDigest }), key);
   assert.notEqual(appKeyOf({ space: 'work', formDigest }), key);
-  assert.notEqual(appKeyOf({ space: 'personal', formDigest, forId: 'rec_1' }), key);
   assert.doesNotMatch(key, /example/);
+});
+
+test('again: a request is where it goes and what it asks, and not what stands behind an address', () => {
+  const key = (url: string, to: string[], asks = ['Full name'], space = 'personal'): string | null => {
+    const fields = asks.map((label) => ({ label, kind: 'text' }));
+    return keyOfPages(space, [{ page: 1, url, to, fields } as unknown as KeptPage]);
+  };
+  const at = 'https://www.example.com/apply';
+  const own = key(at, [`POST ${at}`]);
+  // A form that is sent to its own address, or by a script, carries along whatever was put behind that.
+  assert.equal(key(`${at}?for=another`, [`POST ${at}?for=another`]), own);
+  assert.equal(key(`${at}/?a=1`, []), own);
+  const take = 'POST https://www.example.com/take?job=12';
+  const sent = key(at, [take]);
+  assert.equal(key(`${at}?for=another`, [take]), sent);
+  // Where the site itself sends it elsewhere, or asks something else, it is another one.
+  for (const other of [
+    own,
+    key(at, ['POST https://www.example.com/take?job=13']),
+    key(at, [take], ['Full name', 'Email']),
+    key(at, [take], ['Full name'], 'work'),
+  ])
+    assert.notEqual(other, sent);
+  assert.equal(keyOfPages('personal', []), null);
 });
 
 const PLAIN: PaymentFacts = {

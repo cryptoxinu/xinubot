@@ -22,6 +22,9 @@ export function canonicalAddress(address: string): string | null {
 
 export const formDigestOf = (canonical: string): string => sha256Hex(`form ${canonical}`);
 
+/** Until a page of it is read: the form at this address. */
+export const appKeyOf = (o: { space: string; formDigest: string }): string =>
+  sha256Hex(canonicalJson(['errand', o.space, o.formDigest]));
 /** The same request, whatever words somebody finds for it. It names nothing, so it may stay after a purge. */
-export const appKeyOf = (o: { space: string; formDigest: string; forId?: string }): string =>
-  sha256Hex(canonicalJson(['errand', o.space, o.formDigest, o.forId ?? '']));
+export const requestKeyOf = (o: { space: string; to: string[]; asks: string[] }): string =>
+  sha256Hex(canonicalJson(['errand', o.space, o.to, o.asks]));

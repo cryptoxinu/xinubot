@@ -82,7 +82,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   { letter: 'e', part: 'found', does: 'DELETE FROM find_picks WHERE picked_at IS NULL' },
   { letter: 'e', part: 'errands', does: "UPDATE errands SET state = 'closed' WHERE state = 'unconfirmed'" },
-  { letter: 'e', part: 'errands', does: 'UPDATE errands SET app_key = id' },
+  { letter: 'e', part: 'errands', does: 'UPDATE errands SET app_key = id, form_digest = id' },
   { letter: 'e', part: 'errands', does: "DELETE FROM cards WHERE kind = 'errand'" },
   // One job is done, and one was cut off.
   {

@@ -7,12 +7,12 @@ import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Tx } from '../store/index.ts';
 import { drawCard } from './card.ts';
+import { earlierOf, keyOfPages } from './earlier.ts';
 import type { ErrandParts } from './parts.ts';
 import { type SourceParts, questionOf } from './sources.ts';
 import { changesOf, digestOfRecord, fieldsOf, linesFor, sheetOf } from './sheet.ts';
 import {
   change,
-  earlierOf,
   endRelease,
   errandsWhere,
   findErrand,
@@ -59,33 +59,38 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   const now = p.clock.now();
   endTerms(p, t, was.plan.signed, 'a new sheet');
   // Every page that is known stands on the sheet, also one that had asked for nothing new.
-  const [first] = earlierOf(t, { appKey: was.appKey, but: was.id, now });
-  const again =
-    was.plan.again ?? (first === undefined ? undefined : { errandId: first.errandId, ticked: false });
-  const plan = {
-    ...{ ...was.plan, pages: [...was.plan.pages, ...was.plan.more], more: [] },
-    ...(again === undefined ? {} : { again }),
-  };
+  const { again: ticked, ...before } = was.plan;
+  const plan = { ...before, pages: [...before.pages, ...before.more], more: [] };
+  const appKey = keyOfPages(was.space, plan.pages) ?? was.appKey;
   const rev = was.rev + 1;
   const parts = sourcesIn(p, t, was);
-  const e = { ...was, plan: { ...plan, lines: linesFor(parts, plan) } };
-  const made = sheetOf(parts, e, rev);
-  const changes = plan.signed === undefined ? [] : changesOf(plan.signed, made.record);
-  const record = { ...made.record, ...(changes.length === 0 ? {} : { changes }) };
-  const next = { ...e, rev, record };
-  const byField = new Map(linesFor(parts, plan).map((l) => [l.field, l]));
+  const all = linesFor(parts, plan);
+  const byField = new Map(all.map((l) => [l.field, l]));
   const pageOf = new Map(fieldsOf(plan).map((x) => [x.field.id, x]));
-  change(t, was.id, now, { ...next, signedRev: undefined });
+  const laid = { ...was, appKey, plan: { ...plan, lines: all } };
+  // By what now stands on it: the request is another one when the owner answers otherwise.
+  change(t, was.id, now, { ...laid, rev, signedRev: undefined });
   putLines(
     t,
     was.id,
     rev,
-    [...made.values].map(([field, value]) => ({
+    [...sheetOf(parts, laid, rev).values].map(([field, value]) => ({
       ...{ field, page: pageOf.get(field)?.page ?? 1, label: pageOf.get(field)?.field.label ?? '' },
       ...{ value, source: byField.get(field)?.source ?? { kind: 'blank', field }, state: 'planned' },
     })),
     now,
   );
+  const same = earlierOf(t, readErrand(t, was.id), now);
+  const [first] = same;
+  const again = same.some((x) => x.errandId === ticked?.errandId)
+    ? ticked
+    : first && { errandId: first.errandId, ticked: false };
+  const e = { ...laid, plan: { ...laid.plan, ...(again === undefined ? {} : { again }) } };
+  const made = sheetOf(parts, e, rev);
+  const changes = plan.signed === undefined ? [] : changesOf(plan.signed, made.record);
+  const record = { ...made.record, ...(changes.length === 0 ? {} : { changes }) };
+  const next = { ...e, rev, record };
+  change(t, was.id, now, { ...next, signedRev: undefined });
   // An unanswered question leaves nothing to sign, and a sheet of before is not signed for this one.
   const pendingId = made.isReady ? stageTerms(p, t, next, record) : undefined;
   if (pendingId === undefined) endOffer(p, t, was);
@@ -209,9 +214,7 @@ export function requireSigned(
 /** The same request went out before, and the owner has not said on this sheet that it shall go again (rules 2 and 25). */
 export function requireFirst(p: ErrandParts, r: Reader, e: Errand): void {
   const { again } = e.record ?? {};
-  const before = earlierOf(r, { appKey: e.appKey, but: e.id, now: p.clock.now() }).filter(
-    (x) => x.state !== 'running' && x.state !== 'puzzle',
-  );
+  const before = earlierOf(r, e, p.clock.now()).filter((x) => x.state !== 'running' && x.state !== 'puzzle');
   if (before.length === 0 || (again?.ticked === true && before.some((x) => x.errandId === again.errandId)))
     return;
   throw new XinuError('approval_mismatch', 'the same request went out before: use `ask` again');

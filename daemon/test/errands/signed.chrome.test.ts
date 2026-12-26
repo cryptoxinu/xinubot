@@ -100,6 +100,34 @@ test(
   },
 );
 
+for (const [what, path, more] of [
+  ['another row', '/apply', (d: ErrandDay) => ({ for: String(d.rows('SELECT id FROM records')[0]?.['id']) })],
+  ['another end of its address', '/apply?for=another', () => ({})],
+] as const)
+  test(`again.explicit: ${what} makes no other request of it`, skip, async (t) => {
+    const d = await errandDay(t, (bot) => [
+      ...[bot.open(`${SITE}/apply`), bot.ask(), bot.fill(), bot.press('submit', 'Submit application')],
+      says('It is sent.'),
+      bot.open(`${SITE}${path}`, 'Another matter', more),
+      ...[bot.ask(), says('It waits.')],
+    ]);
+    const thread = await d.thread();
+    await d.ask(thread, `Apply at ${SITE}/apply for me`);
+    await d.fills(ANSWERS, true);
+    const run = d.run();
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    const { id } = d.errand();
+    assert.equal(await d.ask(thread, `Apply at ${SITE}/apply for me`), 'needs_owner', d.story());
+    assert.notEqual(d.errand()['id'], id, d.story());
+    await d.fills(ANSWERS, true);
+    assert.deepEqual(
+      [d.card().earlier.map((e) => e.errandId), d.card().record?.again, d.card().offer],
+      [[id], { errandId: id, ticked: false }, undefined],
+      d.story(),
+    );
+  });
+
 test(
   'booking.free: a visit that is said to cost nothing is reserved on one signature, and one with a deposit is the owner’s',
   skip,
