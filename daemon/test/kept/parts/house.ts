@@ -12,6 +12,8 @@ const ROOM = 'Study';
 const SCENE = 'Reading';
 /** What the owner calls the lamp when they talk. */
 const CALLED = 'the crooked one';
+/** What they change in the later build. */
+const [LATER_NAME, LATER_ROOM, LATER_SCENE] = ['Floor lamp', 'Attic', 'Evening'];
 
 const lampIn = (h: HouseView): { name: string | undefined; room: string | undefined } => {
   const [part] = h.parts;
@@ -66,5 +68,21 @@ export const house: Part = {
       /crooked one[^{}]*Desk lamp/,
       'another word for the lamp is forgotten',
     );
+  },
+  /** `tries` then finds the house as it was before. */
+  async between({ d }) {
+    const { parts, groups } = await view(d);
+    const [part] = parts;
+    const change = { name: LATER_NAME, newRoom: LATER_ROOM };
+    await d.phone.change('PATCH', `/house/parts/${part?.id ?? ''}`, change);
+    // A new scene needs a lamp that answers, and this house is gone.
+    await d.phone.change('PATCH', `/house/groups/${groups[0]?.id ?? ''}`, { name: LATER_SCENE });
+    const its = await view(d);
+    assert.deepEqual(lampIn(its), { name: LATER_NAME, room: LATER_ROOM });
+    assert.deepEqual(
+      its.groups.map((g) => g.name),
+      [LATER_SCENE],
+    );
+    return {};
   },
 };

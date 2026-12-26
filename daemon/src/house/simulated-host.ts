@@ -7,6 +7,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { ownFolder } from './local/folder.ts';
 import { serveSecrets } from './local/secrets.ts';
+import { sayWaysOut } from './local/ways-out.ts';
 import type { Channel, HostSide, Mark, SecretSide } from './ports.ts';
 
 /** `house simulate` writes here where its house is, and takes it away again. */
@@ -45,6 +46,8 @@ export function startProgram(o: { dir: string; hub: number; secrets: SecretSide;
   );
   const [stream, secrets] = [child.stdio[3], child.stdio[4]] as unknown as [Duplex, Duplex];
   serveSecrets(secrets, o.secrets);
+  // No router stands in the simulated house.
+  sayWaysOut(secrets, []);
   stream.on('error', () => undefined);
   const ended = Promise.withResolvers<void>();
   child.once('error', () => ended.resolve());
