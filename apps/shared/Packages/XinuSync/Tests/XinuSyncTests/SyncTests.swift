@@ -864,7 +864,7 @@ import XinuVerify
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
     let id = "vw_01JZ0000000000000000000001"
-    let titled = { KitView(id: id, rev: 1, title: $0, blocks: []) }
+    let titled = { @Sendable (title: String) in KitView(id: id, rev: 1, title: title, blocks: []) }
     await daemon.turn {
       $0.show(titled("before"), card: "crd_1", in: thread)
       $0.holdsAnswer = "/views"
