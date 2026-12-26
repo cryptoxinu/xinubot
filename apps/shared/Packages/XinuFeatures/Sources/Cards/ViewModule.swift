@@ -124,7 +124,7 @@ extension Stage {
   }
 }
 
-private struct StageBell: KitBell {
+@MainActor private struct StageBell: KitBell {
   let host: any StageHost
 
   func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {

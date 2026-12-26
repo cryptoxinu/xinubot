@@ -4,6 +4,7 @@ import Look
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import XinuProtocol
 
 @testable import XinuKit
 

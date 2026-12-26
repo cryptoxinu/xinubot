@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// The views that the owner keeps, for every place that shows one, and what the owner does with them. The device key is
