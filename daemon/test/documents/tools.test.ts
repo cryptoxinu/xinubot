@@ -181,7 +181,7 @@ test('labels: a document that came to the Mac from outside is not the own of the
   assert.deepEqual(
     x.p
       .read((r) => r.prepare('SELECT labels FROM doc_files').all())
-      .map((r) => JSON.parse(String(r['labels']))),
+      .map((r) => JSON.parse(String(r['labels'])) as Labels),
     Array.from({ length: 2 }, () => ({
       ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
     })),
