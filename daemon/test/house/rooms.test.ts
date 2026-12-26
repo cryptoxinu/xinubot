@@ -30,6 +30,14 @@ test('house.rooms: a name that a bridge gave a room is text from outside until t
   assert.deepEqual(h.view().rooms, [{ id, name: 'study', order: 7 }]);
 });
 
+test('house.rooms: the name that a lamp gives itself is text from outside without any room', async (t) => {
+  const h = await chatHouse(t, (d) => d.has(1, LAMP));
+  const isOutside = async (): Promise<unknown> => (await h.calls('read', {})).result.labels?.untrusted;
+  assert.deepEqual([h.view().rooms, await isOutside()], [[], true]);
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { name: 'My lamp' }));
+  assert.equal(await isOutside(), false);
+});
+
 test('house.rooms: an empty room goes with the bridge that named it, and one of the owner stays', async (t) => {
   const h = await chatHouse(t, (d) =>
     d
