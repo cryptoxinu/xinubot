@@ -105,7 +105,10 @@ const OWN_FIRST = 1000;
 const kindsIn = (e: Example): string[] =>
   (e.view['blocks'] as JsonObject[]).flatMap((b) => (typeof b['type'] === 'string' ? [b['type']] : []));
 
-/** The two examples that have most in common with a wish and the blocks named. Of the first `own` any word is enough. */
+/**
+ * The two examples that have most in common with a wish and the blocks named. Of the first `own` one word in common is
+ * enough to stand before the others, and one without any is not shown.
+ */
 export function nearestTwo<E extends Example>(
   words: string,
   blocks: readonly string[],
@@ -121,7 +124,9 @@ export function nearestTwo<E extends Example>(
     return said + blocks.filter((b) => kinds.includes(b)).length;
   };
   return all
-    .map((e, i) => ({ e, n: score(e) + (i < own && score(e) > 0 ? OWN_FIRST : 0) }))
+    .map((e, i) => ({ e, n: score(e), isOwn: i < own }))
+    .filter(({ n, isOwn }) => n > 0 || !isOwn)
+    .map(({ e, n, isOwn }) => ({ e, n: isOwn ? n + OWN_FIRST : n }))
     .sort((a, b) => b.n - a.n)
     .slice(0, 2)
     .map(({ e }) => e);

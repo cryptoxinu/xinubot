@@ -12,6 +12,8 @@ export class BudgetGate implements AttemptGate {
   /** The step that asks now, and why its last request was refused. */
   step = { runId: '', stepId: '' };
   refusal: Refusal | null = null;
+  /** Told of every request of this step that goes out, the second try as well. */
+  leaves: (() => void) | null = null;
 
   constructor(budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>) {
     this.#budget = budget;
@@ -33,6 +35,7 @@ export class BudgetGate implements AttemptGate {
       );
     }
     this.#tickets.set(r.id, { ref, requestBytes });
+    this.leaves?.();
     return Promise.resolve(r.id);
   }
   // Async, so that what the budget throws reaches the client as a settlement that failed.

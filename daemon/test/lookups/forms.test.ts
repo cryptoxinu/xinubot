@@ -234,13 +234,13 @@ test('places.area: the middle is rounded, and the way is that of a crow', () => 
 
 test('leaving: no secret, no person and no house goes to a public service', () => {
   const redactor = new PatternRedactor();
-  assert.equal(asItLeaves(redactor, ' Café  Central ', 80), 'Café Central');
+  assert.equal(asItLeaves(redactor, 'thr_1', ' Café  Central ', 80), 'Café Central');
   assert.deepEqual(
-    ['Lisbon', 'NW1 8AB', '10115', 'Saint-Étienne'].map((x) => townAsItLeaves(redactor, x)),
+    ['Lisbon', 'NW1 8AB', '10115', 'Saint-Étienne'].map((x) => townAsItLeaves(redactor, 'thr_1', x)),
     ['Lisbon', 'NW1 8AB', '10115', 'Saint-Étienne'],
   );
   for (const text of ['12 High Street, London', 'Lisbon 38.7123, -9.1512', 'sam@example.com', '   '])
-    assert.throws(() => townAsItLeaves(redactor, text), codeIs('invalid_argument'), text);
+    assert.throws(() => townAsItLeaves(redactor, 'thr_1', text), codeIs('invalid_argument'), text);
   for (const text of ['café of sam@example.com', '+44 20 7946 0958', 'x'.repeat(90)])
-    assert.throws(() => asItLeaves(redactor, text, 80), codeIs('invalid_argument'), text);
+    assert.throws(() => asItLeaves(redactor, 'thr_1', text, 80), codeIs('invalid_argument'), text);
 });

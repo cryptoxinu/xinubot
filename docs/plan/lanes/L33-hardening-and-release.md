@@ -56,7 +56,7 @@ Only these. Do not load the rest of the plan.
 interface ReleaseManifest { bundleId: string; version: string; build: number;
   commit: string; sha256: string; size: number; schemaVersion?: number; minMacos: string }  // schemaVersion: host only
 // release.json, one file on each release: { host?: ReleaseManifest; clientMac?: ReleaseManifest }
-// a missing app has no entry: clientMac until L35a has shipped, or the app whose job failed
+// a release carries both (CHANGES 1023); a missing app has no entry, as in a release from before that
 ```
 
 ```swift
@@ -95,16 +95,16 @@ aggregates only.
 |---|---|---|
 | `host_app_build`, `mac_client_build` | none | Clean checkout of the tag, locked dependencies, no cache, tests, unsigned app |
 | `host_app_questions` | none | The starts of an update, the rescue too (L86), and the questions of L12's own bars, asked of the app that was just built, signed by a certificate that is thrown away. Nothing is signed for the owner before it passes |
-| `host_app`, `mac_client`, now for signing only | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
-| `publish`, also when only one app succeeded | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
+| `host_app`, for signing only, and for both apps: each job in the environment waits for an approval of its own | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
+| `publish`, only when both apps are signed | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
 | `release_check` | none; it reads the checks of the commit | The lines of rule 19 that stand, on what was signed |
 | `offer` | write access to releases only; environment `offer`, which holds no secret, after the owner's approval | Holds the draft against what this run has signed, publishes it as the latest release and reads it back as a Mac does (R-566) |
 
 The names of the builder (`XINU_TEAM`, `XINU_PREFIX`) are secrets of the environment `release` like the seven others:
 the logs are public and show a variable as it is. The unsigned build knows neither, nor where releases lie
-(`XINU_REPOSITORY`): signing writes all three into the list of the app. A program that needs a name of the builder reads it
+(`XINU_REPOSITORY`): signing writes them into the list of each app. A program that needs a name of the builder reads it
 there, or, as `xinu-place` outside of the app, from its own signature. The job lays `Xinu-Host.dmg`, `release.json` and
-`Xinu-Host.dmg.sigstore.json` at the tag, and an installed Xinu Host fetches just these once the draft is published.
+`Xinu-Host.dmg.sigstore.json` at the tag, `Xinu-Bot.dmg` with its own proof beside them, and an installed Xinu Host fetches just these once the draft is published.
 Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed and notarised like the app.
 
 ## Behaviour

@@ -18,12 +18,12 @@ import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
+import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
 import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
-import type { BlobStore } from '../../store/index.ts';
 import { Contexts } from '../context.ts';
-import { noteReader } from '../pictures.ts';
+import { PictureReader } from '../picture-reader.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
@@ -98,8 +98,6 @@ export interface ClaudePlanOptions {
    * owner. The `threadId` argument is ignored by the default for that reason.
    */
   workDir?: (threadId: string) => string;
-  /** Resolves an image blob to base64 for the SDK; omitted means images are left out of the prompt. */
-  image?: (blob: string) => Promise<{ base64: string; mediaType: string } | null>;
   /** Reports a reached plan limit to a breaker (N9). Default: the L04 `breakers` table, keyed by this sign-in. */
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the breaker's sign-in cause (N17). Default: the L04 `breakers` table. */
@@ -127,25 +125,15 @@ function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<str
   return out;
 }
 
-/** Whether an account of the owner is one at this plan. */
+/** Whether somebody is signed in at this plan. An account whose login has ended, or never began, orders nothing. */
 const hasPlan = (r: Reader): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM accounts WHERE kind = 'provider' AND state <> 'removing'
+      `SELECT id FROM accounts WHERE kind = 'provider' AND state <> 'removing'
          AND json_extract(config, '$.provider.runtime') = 'claude'`,
     )
-    .get([]) !== undefined;
-
-/** Reads a blob's whole contents as base64, or null if it is gone. */
-async function readBlobBase64(blobs: BlobStore, sha256: string): Promise<{ base64: string } | null> {
-  try {
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of blobs.open(sha256)) chunks.push(chunk);
-    return { base64: Buffer.concat(chunks).toString('base64') };
-  } catch {
-    return null;
-  }
-}
+    .all([])
+    .some((x) => lastAccount(r, String(x['id'])) !== null);
 
 export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   let transport: SubscriptionTransport | null = o.transport ?? null;
@@ -173,16 +161,6 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         () => h.port('redactor'),
       );
       const trains = o.trains ?? signedTrains(() => h.store);
-      // Read a picture's bytes from the one blob store, so an attached image reaches the child (N12).
-      const image =
-        o.image ??
-        ((blob: string): Promise<{ base64: string } | null> => readBlobBase64(h.port('blobs'), blob));
-      // The note L48 keeps for a picture, so the handover carries it across children rather than dropping it (LN-19).
-      const noteOf = noteReader({
-        log: () => h.log,
-        redactor: () => h.port('redactor'),
-        pictures: () => h.optional('pictures'),
-      });
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
@@ -201,7 +179,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const heardSignIn = (p: { provider: string; profile: string }): number => holds.heardSignIn(p);
       const reportSignInOk = (p: { provider: string; profile: string }, heard: number): boolean =>
         holds.signInOk(p, heard);
-      const reportBillingLapsed = o.reportBillingLapsed ?? ((p, why) => holds.billingLapsed(p, why));
+      const reportBillingLapsed = o.reportBillingLapsed ?? ((p) => holds.billingLapsed(p));
       const admit: AdmitDeps = {
         subscriptionProvider,
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
@@ -224,6 +202,13 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const make = (first?: ModelRef): AgentRuntime => {
         if (transport === null)
           throw new XinuError('unsupported', 'the Claude Agent SDK is not available on this build');
+        const reader = new PictureReader({
+          ...{ clock: h.clock, log: () => h.log, contexts, labels: h.port('labels') },
+          redactor: () => h.port('redactor'),
+          client: () => h.port('modelClient'),
+          allowed: () => h.port('allowedChain'),
+          pictures: () => h.optional('pictures'),
+        });
         const deps: RuntimeDeps = {
           transport,
           redactor: h.port('redactor'),
@@ -242,13 +227,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           begins: (profile, end) => signIns.begins(profile, end),
           workDir,
           trains,
-          image,
-          noteOf,
+          pictures: () => h.optional('pictures'),
+          look: (pictures, o) => reader.look(pictures, o),
+          sees: (ref) => seesPictures(h.optional('modelControl'), ref),
           reportLimit,
           reportSignInLost,
           reportSignInOk,
           heardSignIn,
           reportBillingLapsed,
+          reportModelRefused: (profile, model) => holds.modelRefused(profile, model),
           // The last signed-in identity each sign-in showed, kept across runs so a login swapped between runs (each a
           // fresh runtime) still lapses the plan-only billing, not only a swap within one run (LN-4).
           rememberAccount: (profile, account) =>

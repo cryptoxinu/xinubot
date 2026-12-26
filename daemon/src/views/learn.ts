@@ -84,5 +84,5 @@ function short(b: Block): JsonObject {
       ? [[key, list.slice(0, ROWS_SHOWN) as JsonObject[]]]
       : [],
   );
-  return { ...omit(all, 'rows', 'events', 'more'), ...Object.fromEntries(rows) } as JsonObject;
+  return { ...omit(all, 'rows', 'events', 'more'), ...Object.fromEntries(rows) };
 }

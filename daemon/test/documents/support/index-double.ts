@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import type { Labels } from '@xinu/proto';
 import type { EntryIndex } from '../../../src/documents/index.ts';
 
@@ -30,6 +31,8 @@ export class IndexDouble implements EntryIndex {
     if (open === undefined) return;
     this.between(open.source);
     this.batches.push(entries.length);
+    // The real one leaves such an entry out.
+    for (const e of entries) assert.ok(e.title.length + e.text.length <= 2_000, `${e.locator} is too long`);
     open.entries.push(...entries);
   }
   commit(version: string, { coverage }: { coverage: 'full' | 'partial' }): void {

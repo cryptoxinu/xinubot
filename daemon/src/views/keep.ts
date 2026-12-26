@@ -7,7 +7,7 @@ import { cardBlocks } from './cut.ts';
 import { shown } from './compose.ts';
 import { learnFrom, unlearn } from './learn.ts';
 import { fold } from './rows.ts';
-import { type StoredView, type ViewRows, askedAsPage, cardOf, readRevision, readView } from './store.ts';
+import { type StoredView, type ViewRows, askedAsPage, cardOf, readRevision } from './store.ts';
 import { cleaned, shortened } from './words.ts';
 
 /** What the owner keeps of the screens of a bot: names, places, versions, and the way back of each (R-417, R-418). */
