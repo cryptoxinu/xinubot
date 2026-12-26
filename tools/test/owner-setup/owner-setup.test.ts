@@ -690,13 +690,10 @@ test('owner-setup: model keys that a stop left behind are never laid over fresh 
     x.person.pastes = { Anthropic: old };
     await models(x.outside);
     // The second of the two deletions fails.
-    const newer: Keep = {
-      has: () => x.newer.has(),
-      keep: (text) => x.newer.keep(text),
-      read: () => x.newer.read(),
-      drop: () => assert.fail('the keychain is locked'),
-    };
-    await assert.rejects(move({ ...x.outside, newer, ask: () => Promise.resolve('delete') }), /is locked/);
+    const drop = x.newer.drop.bind(x.newer);
+    x.newer.drop = () => assert.fail('the keychain is locked');
+    await assert.rejects(move({ ...x.outside, ask: () => Promise.resolve('delete') }), /is locked/);
+    x.newer.drop = drop;
     assert.deepEqual([x.keep.has(), x.newer.has()], [false, true]);
     return x;
   };
