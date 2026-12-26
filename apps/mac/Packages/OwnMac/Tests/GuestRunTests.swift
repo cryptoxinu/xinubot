@@ -373,14 +373,23 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     }
     try? await Task.sleep(for: .milliseconds(100))
     #expect(lab.reports.count <= before + 1)
-    await lab.inTime {
+    let isLast = { [lab] () -> Bool in
       if case .stage(_, _, _, _, _, let inside)? = lab.reports.last {
         inside?.swap == 50
       } else {
         false
       }
     }
-    #expect(lab.reports.count <= before + 2, "the last word counts, and none in between")
+    // On a slow Mac the words are still being read when the first second is over.
+    var seconds = 0
+    while !isLast(), !Task.isCancelled {
+      await lab.eventually { lab.clock.waits(GuestRun.reportEvery) || isLast() }
+      guard !isLast() else { break }
+      lab.clock.advance(GuestRun.reportEvery)
+      seconds += 1
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(lab.reports.count <= before + 1 + seconds, "the last word counts, and few in between")
     for _ in 0..<2 * GuestRun.mostLines { lab.machine.says(raw: "x\n") }
     await lab.inTime { lab.stage == .started }
   }

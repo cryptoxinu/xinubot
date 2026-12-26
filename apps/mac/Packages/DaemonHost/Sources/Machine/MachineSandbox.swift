@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import HelperCore
 
 /// Where `xinu-vm` runs (CHANGES 1082 and 1218). It holds the end of a computer in which foreign programs run, so whoever
 /// breaks out of that finds this one guest and the proxy's socket, and nothing else of the account: no home folder, no
