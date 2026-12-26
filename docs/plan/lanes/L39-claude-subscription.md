@@ -395,7 +395,7 @@ hold), and a real subprocess crash (`asProcess`) would lose the in-process probe
 clean-answer-stored-no-message state cannot be frozen mid-finalize through this harness; the runtime unit drives the
 same resume code against the same step shapes instead.
 
-**EN-19 and EN-20 (the handover's owner framing and quiet-thread trim) are built and tested** (CHANGES entry 836),
+**EN-19 and EN-20 (the handover's owner framing and quiet-thread trim) are built and tested** (CHANGES entry 961),
 each with a test that failed first. EN-19: the handover's `partLines` framed a whole owner message under "the owner
 wrote" and ignored the spans another hand wrote in it (the part's `strange` ranges), so a pasted or quoted instruction
 reached the next child as the owner's own words rather than as somebody else's. It now renders owner text span-aware
