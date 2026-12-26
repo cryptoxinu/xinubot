@@ -75,9 +75,10 @@ test('device_work.unread: a word that no run has read yet counts too, at work or
   await itIsMine(d, mac);
   const run = (await mac.send(threadId, 'MARK-AT-WORK'))['runId'] as string;
   await until('the model answers', () => d.script.seen.length === 1);
+  await mac.send(threadId, 'MARK-WHILE-IT-WORKS');
   assert.deepEqual(
-    d.rows("SELECT run_id FROM messages WHERE role = 'owner'").map((m) => m['run_id']),
-    [null],
+    d.rows("SELECT run_id FROM messages WHERE role = 'owner' ORDER BY id").map((m) => m['run_id']),
+    [run, null],
   );
   const queued = await d.thread();
   await mac.send(queued, 'MARK-IN-THE-QUEUE');
