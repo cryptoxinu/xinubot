@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { constants } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
@@ -11,6 +11,7 @@ import type { Logger } from '../../log.ts';
 import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import type { EgressCredential } from '../../web/egress/proxy.ts';
+import { sizeOf, watchDisk, workOf } from './disk-watch.ts';
 import { KeeperLink, type KeeperParts, type Order } from './keeper-link.ts';
 import { isMark } from './members.ts';
 import { type Reach, profile } from './profile.ts';
@@ -292,6 +293,8 @@ class RunningJob {
   /** Until it is proved that nothing is left. */
   isAlive = false;
   readonly #used: Used = { memoryBytes: 0, cpuMs: 0 };
+  /** What its processes had done at the last look. */
+  #work = '';
 
   constructor(job: Job, p: Parts, up?: (child: ChildProcess) => void) {
     this.#job = job;
@@ -476,6 +479,7 @@ class RunningJob {
       // Nobody can say any more what the job does, so it has had its time.
       if (now == null) return over('time');
       const { members } = now;
+      this.#work = workOf(members);
       if (members.length > limits.processes) over('processes');
       const used = this.#used;
       const memory = members.reduce((sum, p) => sum + p.memory, 0);
@@ -490,17 +494,21 @@ class RunningJob {
     }
   }
 
-  /** Beside the other looks, for many files take long to count. It rests as long as it has worked. */
+  /** Beside the other looks. A job that may write nowhere has nothing to count. */
   async #watchDisk(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<void> {
-    const { clock } = this.#p;
     const { limits, reach } = this.#job;
+    if (reach.writeRoots.length === 0) return;
     // The job is at work already; what it has made since its start was not there before.
     const before = await sizeOf(reach.writeRoots, signal, this.#began);
-    while (!signal.aborted) {
-      const began = clock.now();
-      if ((await sizeOf(reach.writeRoots, signal)) - before > limits.writtenBytes) over('disk');
-      await pause(clock, Math.max(limits.lookMs ?? LOOK_MS, clock.now() - began), signal);
-    }
+    const size = async (): Promise<number> => (await sizeOf(reach.writeRoots, signal)) - before;
+    await watchDisk(
+      {
+        ...{ clock: this.#p.clock, size, work: () => this.#work },
+        ...{ mostBytes: limits.writtenBytes, lookMs: limits.lookMs ?? LOOK_MS },
+      },
+      () => over('disk'),
+      signal,
+    );
   }
 
   /** Rule 24. Whatever is silent, it returns in time; `isAlive` says whether something may be left. */
@@ -554,36 +562,6 @@ async function askNew(mark: string, o: KeeperParts, ...orders: Order[]): Promise
   }
   kept?.keeper.close();
   return seen;
-}
-
-/** How many files are asked for their size at once. */
-const AT_ONCE = 64;
-/**
- * The bytes in these folders, as far as it came until the signal. What cannot be looked at counts nothing.
- * `until`: only files that were there before.
- */
-async function sizeOf(folders: readonly string[], signal: AbortSignal, until = Infinity): Promise<number> {
-  let sum = 0;
-  const left = [...folders];
-  for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
-    const files: string[] = [];
-    for (const e of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-      if (e.isDirectory()) left.push(join(folder, e.name));
-      else if (e.isFile()) files.push(join(folder, e.name));
-    }
-    for (let at = 0; at < files.length; at += AT_ONCE) {
-      if (signal.aborted) return sum;
-      const sizes = files.slice(at, at + AT_ONCE).map((file) =>
-        stat(file).then(
-          (s) => (s.birthtimeMs < until ? s.blocks * 512 : 0),
-          () => 0,
-        ),
-      );
-      for (const bytes of await Promise.all(sizes)) sum += bytes;
-    }
-    if (signal.aborted) return sum;
-  }
-  return sum;
 }
 
 /**

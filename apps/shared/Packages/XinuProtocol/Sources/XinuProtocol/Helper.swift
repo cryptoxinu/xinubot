@@ -789,6 +789,35 @@ public struct PolicyClosed: Codable, Sendable, Equatable {
   }
 }
 
+/// One of the two: a rule with its signature, or what was taken away without one.
+public struct ToldRule: Codable, Sendable, Equatable {
+  public var seen: PolicyRule?
+  public var closed: PolicyClosed?
+
+  public init(seen: PolicyRule? = nil, closed: PolicyClosed? = nil) {
+    self.seen = seen
+    self.closed = closed
+  }
+}
+
+/// Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing.
+public struct PolicyTold: Codable, Sendable, Equatable {
+  public var told: [ToldRule]
+
+  public init(told: [ToldRule]) {
+    self.told = told
+  }
+}
+
+/// One for each that was told, in the same order.
+public struct PolicyVerdicts: Codable, Sendable, Equatable {
+  public var verdicts: [PolicyVerdict]
+
+  public init(verdicts: [PolicyVerdict]) {
+    self.verdicts = verdicts
+  }
+}
+
 /// All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.
 public struct SignedEarlier: Codable, Sendable, Equatable {
   public var epoch: Int
@@ -2535,6 +2564,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
+  case systemPolicyTold = "system.policy_told"
   case vaultSeal = "vault.seal"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"

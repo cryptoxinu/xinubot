@@ -348,6 +348,35 @@ private struct PolicyCase {
     #expect(!String(describing: c.host.state.now).contains("b.example"))
   }
 
+  /// Each is judged after those before it, as if it had come alone, and all of them are one write.
+  @Test func manyAreToldInOneStep() throws {
+    let (c, alone) = (try PolicyCase(), try PolicyCase())
+    let key = "local_only.work"
+    func all(_ c: PolicyCase) throws -> [ToldRule] {
+      [
+        ToldRule(seen: try c.rule(.bool(false), version: 3, key: key)),
+        ToldRule(closed: PolicyClosed(kind: .thingSetting, key: key)),
+        ToldRule(seen: try c.rule(.bool(false), version: 3, key: key)),
+        ToldRule(seen: try c.rule(.bool(true), version: 4, key: key)), ToldRule(),
+        ToldRule(closed: PolicyClosed(kind: .folder, key: "fld_1")),
+      ]
+    }
+    let expected: [PolicyVerdict.Verdict] = [
+      .current, .current, .old, .current, .refused, .current,
+    ]
+    let writes = c.host.storage.writes.withLock { $0 }
+    #expect(try c.rules.told(all(c), now: c.now) == expected)
+    #expect(c.host.storage.writes.withLock { $0 } == writes + 1)
+    for (one, verdict) in zip(try all(alone), expected) where verdict != .refused {
+      if let rule = one.seen { #expect(try alone.seen(rule) == verdict) }
+      if let what = one.closed {
+        #expect(try alone.rules.closed(what, now: alone.now) == verdict)
+      }
+    }
+    #expect(c.rules.known.rules.map(\.revision) == alone.rules.known.rules.map(\.revision))
+    #expect(c.rules.known.closed == alone.rules.known.closed)
+  }
+
   @Test func whatNeedsNoSignatureIsBounded() throws {
     let c = try PolicyCase()
     try c.host.state.change { state in

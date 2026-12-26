@@ -8,6 +8,7 @@ import type {
   PolicyVerdict,
   RefusedForGood,
   SignedEarlier,
+  ToldRule,
 } from '@xinu/proto';
 import {
   actionDigest,
@@ -215,6 +216,14 @@ export class HostMemory {
         this.rules.delete(name);
       else if (x.closed === undefined) this.rules.set(name, { ...x, begun });
     }
+  }
+
+  /** Many at once, in their order. */
+  told(all: readonly ToldRule[]): Verdict[] {
+    return all.map(({ seen, closed }) => {
+      if ((seen === undefined) === (closed === undefined)) return 'refused';
+      return seen === undefined ? this.closed(closed as PolicyClosed) : this.seen(seen);
+    });
   }
 
   seen(rule: PolicyRule, now = this.now()): Verdict {

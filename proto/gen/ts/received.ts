@@ -3480,6 +3480,22 @@ export interface PolicyClosed {
   earlier?: SignedEarlier;
 }
 
+/** One of the two: a rule with its signature, or what was taken away without one. */
+export interface ToldRule {
+  seen?: PolicyRule;
+  closed?: PolicyClosed;
+}
+
+/** Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing. */
+export interface PolicyTold {
+  told: ToldRule[];
+}
+
+/** One for each that was told, in the same order. */
+export interface PolicyVerdicts {
+  verdicts: PolicyVerdict[];
+}
+
 /** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
 export interface SignedEarlier {
   epoch: number;
@@ -4850,6 +4866,9 @@ export interface ReceivedTypes {
   "PolicyRule": PolicyRule;
   "PolicyVerdict": PolicyVerdict;
   "PolicyClosed": PolicyClosed;
+  "ToldRule": ToldRule;
+  "PolicyTold": PolicyTold;
+  "PolicyVerdicts": PolicyVerdicts;
   "SignedEarlier": SignedEarlier;
   "RefusedForGood": RefusedForGood;
   "ClosedThing": ClosedThing;
