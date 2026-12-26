@@ -297,6 +297,19 @@ test('vectors.missing: a row that a question interrupted is taken up again, and 
   await keeper.idle();
   assert.equal(has('Mill'), 384, 'it did not have to wait for the next start of the embedder');
 
+  // A row that comes just after a question may come: beside it, the question would have its vector too late.
+  embedder.asked = [];
+  keeper.asked();
+  add('Rowan');
+  await x.clock.advance(1_000);
+  assert.deepEqual(embedder.asked, []);
+  keeper.asked();
+  await x.clock.advance(1_500);
+  assert.deepEqual(embedder.asked, [], 'and longer when the owner goes on');
+  await x.clock.advance(1_000);
+  await keeper.idle();
+  assert.equal(has('Rowan'), 384);
+
   embedder.answer = (texts, signal) =>
     texts.some((s) => s.includes('Bad')) ? Promise.reject(new Error('too long')) : answer(texts, signal);
   for (const name of ['Alder', 'Bad Harbour', 'Cedar']) add(name);
@@ -311,7 +324,7 @@ test('vectors.missing: a row that a question interrupted is taken up again, and 
   await again;
   await x.clock.advance(5_000);
   await keeper.idle();
-  assert.deepEqual([embedder.asked, vectors.size], [[], 3]);
+  assert.deepEqual([embedder.asked, vectors.size], [[], 4]);
   // An embedder that takes nothing marks nothing.
   embedder.answer = () => Promise.reject(new Error('gone'));
   add('Dune');

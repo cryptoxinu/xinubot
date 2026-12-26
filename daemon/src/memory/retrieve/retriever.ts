@@ -11,6 +11,17 @@ import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { fitting, labelled } from './block.ts';
 import { careWords, caredFor } from './care.ts';
+import {
+  BY_FACTS,
+  FACTS_FIRST,
+  NO_FACTS,
+  type NearFacts,
+  isCrowdOfTexts,
+  isFact,
+  nearFacts,
+  ownFirst,
+  standingOut,
+} from './near.ts';
 import { type Question, Visible, namesIn, numbersIn, ofKinds, questionOf, searches } from './question.ts';
 import { Stems } from './stems.ts';
 import { marked } from './unsettled.ts';
@@ -18,8 +29,11 @@ import { type Hit, type ShortVectors, isVector } from './vectors.ts';
 import { KEPT, type Reach, codeOf, statements, valuesOf } from './where.ts';
 import { SELF, isAskedOfOwner, speaksOfOwner } from './whose.ts';
 
-/** Contracts, section 11. */
-export const LIMITS = { items: 10, kept: 5, tokens: 900, vectorsMs: 120, ms: 150 } as const;
+/**
+ * Contracts, section 11. `toolMs`: a bot that searches by itself waits longer for the vector than a turn does. It looks a
+ * second time because the first look may have missed something, and on a busy Mac that was for want of the vector.
+ */
+export const LIMITS = { items: 10, kept: 5, tokens: 900, vectorsMs: 120, toolMs: 1_000, ms: 150 } as const;
 const BY_WORDS = 60;
 const BY_VECTORS = 100;
 /** How near a row has to be that no word of the question found (`recall.floor`). */
@@ -30,13 +44,10 @@ const FLOOR = 0.4;
  */
 const OWN_FLOOR = 0.3;
 const OWN_MOST = 3;
-/**
- * And for the nearest of any other question, "where is the ship moored?", when it stands out: it has to be this much nearer than
- * the tenth. Among many rows something is always as near as that by chance, and then the ten nearest lie close together.
- */
+/** And for the nearest of any other question, "where is the ship moored?", when it stands out among the others. */
 const ASKED_FLOOR = 0.3;
-const STANDS_OUT = 0.1;
-const PEERS = 10;
+/** Of a crowd of texts that are all about as near, and that no word of the message found, a turn is given so many. */
+const TEXTS_OF_A_CROWD = 3;
 /** Who asks for "the accountant" gets the nearest of what people do, for no vector knows that they "do our books". */
 const MEANT_MOST = 5;
 const OF_A_KIND = 1_000;
@@ -97,7 +108,7 @@ export class HybridRetriever implements Retriever {
 
   /** `beside`: what the asker waits for as well. It is over before the search, and takes no time of its own. */
   async find(q: RecallQuery, rounds?: Reach['rounds'], beside?: Promise<unknown>): Promise<Found> {
-    const [vector] = await Promise.all([this.#vectorOf(q.text), beside]);
+    const [vector] = await Promise.all([this.#vectorOf(q), beside]);
     return this.#p.store().readTx((r) => this.#find(r, q, vector, rounds));
   }
 
@@ -130,13 +141,14 @@ export class HybridRetriever implements Retriever {
   }
 
   /** The vector of a question, or null when it does not come in its time. */
-  async #vectorOf(text: string): Promise<Int8Array | null> {
+  async #vectorOf({ text, purpose }: RecallQuery): Promise<Int8Array | null> {
     const { vectors, clock } = this.#p;
     if (!vectors.ready || text.trim() === '') return null;
     const stop = new AbortController();
+    const from = clock.elapsed();
     let timer: { cancel(): void } | undefined;
     const late = new Promise<null>((done) => {
-      timer = clock.setTimer(LIMITS.vectorsMs, () => done(null));
+      timer = clock.setTimer(purpose === 'auto' ? LIMITS.vectorsMs : LIMITS.toolMs, () => done(null));
     });
     const asked = Promise.resolve()
       .then(() => this.#p.embedder().embed([text], stop.signal))
@@ -144,7 +156,7 @@ export class HybridRetriever implements Retriever {
       .catch(() => null);
     try {
       const vector = await Promise.race([asked, late]);
-      this.#p.timed?.(vector !== null);
+      this.#p.timed?.(vector !== null && clock.elapsed() - from <= LIMITS.vectorsMs);
       return vector;
     } finally {
       timer?.cancel();
@@ -186,17 +198,30 @@ export class HybridRetriever implements Retriever {
         vector === null
           ? null
           : this.#near(r, over === reach ? mine : this.#rows(r, over), vector, keepsPlaces);
-      const lone = question.asks ? standingOut(near?.all ?? []) : null;
+      const facts = near?.facts ?? NO_FACTS;
+      const lone = new Set(question.asks ? [standingOut(near?.all ?? []), ...facts.lone] : []);
+      const kept = { hits: near?.kept ?? [], facts: [], lone };
       return {
-        ranked: this.#ranked(r, question, over, { hits: near?.all ?? [], lone }, vector),
-        kept: keepsPlaces
-          ? this.#ranked(r, question, { ...over, kinds: KEPT }, { hits: near?.kept ?? [], lone }, vector)
-          : [],
+        ranked: this.#ranked(r, question, over, { hits: near?.all ?? [], facts: facts.hits, lone }, vector),
+        kept: keepsPlaces ? this.#ranked(r, question, { ...over, kinds: KEPT }, kept, vector) : [],
       };
     };
     const keepsPlaces = auto && q.kinds === undefined;
     const inside = question.range === null ? null : search(within(reach, question.range, zone));
-    const { ranked, kept: all } = inside !== null && inside.ranked.length > 0 ? inside : search(reach);
+    const isInside = inside !== null && inside.ranked.length > 0;
+    const { ranked: found, kept: all } = isInside ? inside : search(reach);
+    // "Which day in October did we marry?": the month may be in the answer, and what was told in October is something else.
+    const beside =
+      isInside && question.asks && vector !== null
+        ? this.#nearestFacts(r, mine, vector)
+            .hits.slice(0, FACTS_FIRST)
+            .flatMap((h) => (h.score >= FLOOR ? [h.code] : []))
+        : [];
+    const ranked = [
+      ...found.slice(0, FACTS_FIRST),
+      ...inOrder(this.#read(r, reach, beside), beside),
+      ...found.slice(FACTS_FIRST),
+    ];
     const kept = all.slice(0, LIMITS.kept);
     const first = q.asOf === undefined ? this.#asked(r, q, question, reach) : [];
 
@@ -222,13 +247,13 @@ export class HybridRetriever implements Retriever {
     r: Reader,
     question: Question,
     reach: Reach,
-    { hits: near, lone }: { hits: readonly Hit[]; lone: number | null },
+    { hits: near, facts, lone }: Near,
     vector: Int8Array | null,
   ): Candidate[] {
     const { match } = statements(reach);
     const values = valuesOf(reach);
     const words = new Set<number>();
-    const cosines = new Map(near.map((h) => [h.code, h.score]));
+    const cosines = new Map([...near, ...facts].map((h) => [h.code, h.score]));
     for (const { match: search, loose } of searches(question, this.rareWords)) {
       if (words.size >= BY_WORDS) break;
       const found = r
@@ -239,19 +264,24 @@ export class HybridRetriever implements Retriever {
       for (const code of found) if (!far.has(code)) words.add(code);
     }
     const meant = this.#meant(r, question, match, values, vector);
-    const byWords = [...new Set([...[...words].slice(0, BY_WORDS), ...meant])];
+    const byWords = [...words].slice(0, BY_WORDS);
     for (const code of meant) words.add(code);
     const score = new Map<number, number>();
-    for (const list of [byWords, near.map((h) => h.code)])
+    // Of a memory of years most rows are texts. The facts have a list of their own, or the nearest of them were in none.
+    for (const list of [byWords, near.map((h) => h.code), facts.map((h) => h.code), meant])
       for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));
     const now = this.#p.clock.now();
-    const close = new Set(near.slice(0, question.own ? OWN_MOST : 0).map((h) => h.code));
+    const nearest = question.own ? [...near.slice(0, OWN_MOST), ...facts.slice(0, OWN_MOST)] : [];
+    const close = new Set(nearest.map((h) => h.code));
     const floorOf = (code: number): number => {
       if (close.has(code)) return OWN_FLOOR;
-      return code === lone ? ASKED_FLOOR : FLOOR;
+      return lone.has(code) ? ASKED_FLOOR : FLOOR;
     };
     const isNear = (code: number): boolean => (cosines.get(code) ?? 0) >= floorOf(code);
-    return this.#read(r, reach, [...score.keys()])
+    // Not among the rows of a month, which are few, nor for a bot that looks for more by itself.
+    const isCrowd = reach.auto && reach.within === undefined && isCrowdOfTexts(near);
+    let texts = 0;
+    const all = this.#read(r, reach, [...score.keys()])
       .filter((c) => words.has(c.code) || isNear(c.code))
       .map((c) => {
         const { item } = c;
@@ -260,9 +290,13 @@ export class HybridRetriever implements Retriever {
         const s = (score.get(c.code) ?? 0) * (1 + 0.1 * 0.5 ** (age / YEAR)) * trust;
         return { ...c, item: { ...item, score: s } };
       })
-      .sort(better);
+      .sort(better)
+      .filter((c) => !isCrowd || isFact(c.code) || words.has(c.code) || ++texts <= TEXTS_OF_A_CROWD);
+    // The nearest facts and the nearest of the kind that is meant are not pushed out by texts that hold more of the words.
+    const first = [...facts.slice(0, FACTS_FIRST).map((h) => h.code), ...meant.slice(0, 1)];
+    return [...inOrder(all, first), ...all.filter((c) => !first.includes(c.code))];
   }
-  /** Of the kinds of facts that the message means without a word for them, the nearest few. */
+  /** Of the kinds of facts that the message means without a word for them, the nearest few, the owner's own first. */
   #meant(
     r: Reader,
     question: Question,
@@ -275,12 +309,24 @@ export class HybridRetriever implements Retriever {
       .prepare(match)
       .all(values(match, { match: ofKinds(question.meant), limit: OF_A_KIND }))
       .map(codeOf);
-    return vector === null ? all.slice(0, MEANT_MOST) : this.#p.vectors.closest(r, vector, all, MEANT_MOST);
+    const nearest = vector === null ? all : this.#p.vectors.closest(r, vector, all, all.length);
+    return ownFirst(r, nearest, MEANT_MOST);
   }
-  /** The nearest of all that may be read, and of those that have places of their own. */
-  #near(r: Reader, rows: Rows, vector: Int8Array, kept: boolean): { all: Hit[]; kept: Hit[] } {
+  /** The nearest of all that may be read, of the facts, and of those that have places of their own. */
+  #near(
+    r: Reader,
+    rows: Rows,
+    vector: Int8Array,
+    kept: boolean,
+  ): { all: Hit[]; facts: NearFacts; kept: Hit[] } {
     const nearest = (codes: Int32Array): Hit[] => this.#p.vectors.nearest(r, vector, codes, BY_VECTORS);
-    return { all: nearest(rows.codes), kept: kept ? nearest(rows.kept) : [] };
+    return {
+      ...{ all: nearest(rows.codes), facts: this.#nearestFacts(r, rows, vector) },
+      kept: kept ? nearest(rows.kept) : [],
+    };
+  }
+  #nearestFacts(r: Reader, rows: Rows, vector: Int8Array): NearFacts {
+    return nearFacts(r, this.#p.vectors.nearest(r, vector, rows.codes.filter(isFact), BY_FACTS));
   }
   /** All that may be read, by its code. */
   #rows(r: Reader, reach: Reach): Rows {
@@ -442,6 +488,12 @@ interface Rows {
   kept: Int32Array;
   documents: Int32Array;
 }
+/** The nearest rows of a question, the facts among them once more by themselves, and those that no crowd lies about. */
+interface Near {
+  hits: readonly Hit[];
+  facts: readonly Hit[];
+  lone: ReadonlySet<number | null>;
+}
 interface Context {
   r: Reader;
   q: RecallQuery;
@@ -459,9 +511,11 @@ const WANTS =
 const WHERE = /(?<!\p{L})(?:where|d[oó]nde|où|wo|onde|dove|waar)(?!\p{L})/iu;
 export const asksOfOwner = (text: string): boolean => SELF.test(text) && ASKS.test(text);
 
-/** The nearest of all, when no crowd lies about as near. */
-const standingOut = ([first, ...others]: readonly Hit[]): number | null =>
-  first !== undefined && first.score - (others[PEERS - 2]?.score ?? 0) >= STANDS_OUT ? first.code : null;
+/** Those of these rows, in the order of the codes. */
+function inOrder(rows: readonly Candidate[], codes: readonly number[]): Candidate[] {
+  const by = new Map(rows.map((c) => [c.code, c]));
+  return [...new Set(codes)].flatMap((code) => by.get(code) ?? []);
+}
 
 const better = (a: Candidate, b: Candidate): number =>
   b.item.score - a.item.score ||
