@@ -7205,6 +7205,27 @@ or have a new key shown, without a question and without a trace elsewhere (BR-4)
 
 Tests: `backup.told` (L34), `BackupModelTests` and `HealthTests` (Swift).
 
+**R-574. A skill is found by its meaning too, and its words are enough when the model sleeps.** Fills the port `similar`
+that entry 380 left open. The rule for words stays as it is and is what counts whenever the other cannot answer.
+
+1. **The model is the one of memory.** There is no second one and no request to anybody. The question's vector is made once
+   and serves recall and the skills. It stays on the Mac, like all vectors.
+2. **Nothing of a skill is made at a question.** What the skills say is made when one is saved or switched on, and when the
+   model wakes. A message waits at most 50 ms. The model that is missing, asleep, late or failing leaves the words alone, and
+   says so only where memory already does. The vectors are held in memory: no table, no migration.
+3. **What is hard is to tell whether any skill is meant,** and less which one: in our own sets the right one is mostly the
+   nearest. Five signals are weighed
+   together: how near the whole of what the skill says is, how far it leads the second, its words, how near the message is
+   to everyday talk (`skills/everyday.ts`), and whether it asks how something is. The weights are fitted to the model that
+   ships. Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
+4. **What a skill is not for** wins when it is clearly nearer than what it is for, or when the words say so.
+5. **A skill from outside gains nothing by being near.** Its name, description and sentences are the words of a stranger and
+   are never compared. Only the line that the owner signed for it is. Without one it is found by its words as before.
+   Being found gives no right: it is a hint for the model, and loading, vouching and approvals are as they were.
+
+Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
+`evals/test/skills/meaning.test.ts`.
+
 **R-547. A bot does what the owner tells it.** It carries out a task when it is told to and comes back only for what it
 needs, such as a missing password. The owner decides which sites and services are used and is responsible for it. Lane
 L42e builds and measures it; every lane holds it.
@@ -7243,24 +7264,3 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
-
-**R-574. A skill is found by its meaning too, and its words are enough when the model sleeps.** Fills the port `similar`
-that entry 380 left open. The rule for words stays as it is and is what counts whenever the other cannot answer.
-
-1. **The model is the one of memory.** There is no second one and no request to anybody. The question's vector is made once
-   and serves recall and the skills. It stays on the Mac, like all vectors.
-2. **Nothing of a skill is made at a question.** What the skills say is made when one is saved or switched on, and when the
-   model wakes. A message waits at most 50 ms. The model that is missing, asleep, late or failing leaves the words alone, and
-   says so only where memory already does. The vectors are held in memory: no table, no migration.
-3. **What is hard is to tell whether any skill is meant,** and less which one: in our own sets the right one is mostly the
-   nearest. Five signals are weighed
-   together: how near the whole of what the skill says is, how far it leads the second, its words, how near the message is
-   to everyday talk (`skills/everyday.ts`), and whether it asks how something is. The weights are fitted to the model that
-   ships. Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
-4. **What a skill is not for** wins when it is clearly nearer than what it is for, or when the words say so.
-5. **A skill from outside gains nothing by being near.** Its name, description and sentences are the words of a stranger and
-   are never compared. Only the line that the owner signed for it is. Without one it is found by its words as before.
-   Being found gives no right: it is a hint for the model, and loading, vouching and approvals are as they were.
-
-Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
-`evals/test/skills/meaning.test.ts`.
