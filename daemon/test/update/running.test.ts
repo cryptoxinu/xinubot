@@ -181,6 +181,8 @@ test('a signature that comes before a paused start has seen to what was left is 
 function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
   const { sign, approve, id, epoch, daemonPub } = d.phone;
   Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
+  // The chance of the test begins anew with each daemon, and this one knows what the phone has signed with before.
+  for (let i = 0; i < 200; i += 1) n.phone.nonce();
 }
 
 test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
