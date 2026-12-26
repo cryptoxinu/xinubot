@@ -38,8 +38,8 @@ struct HealthWindow: View {
             if paired.isEmpty { Text("None").foregroundStyle(.secondary) }
             ForEach(paired) { device in
               LabeledContent {
-                Button("Revoke…", role: .destructive) { revoking = device }
-                  .accessibilityLabel("Revoke \(device.name)")
+                Button("Remove…", role: .destructive) { revoking = device }
+                  .accessibilityLabel("Remove \(device.name)")
               } label: {
                 Text(device.name)
                 Text(device.canApprove ? "May approve" : "Cannot approve")
@@ -52,7 +52,7 @@ struct HealthWindow: View {
           }
           ForEach(devices.pending) { device in
             LabeledContent {
-              Text("Revocation pending")
+              Text("Removing…")
             } label: {
               Text(device.name)
               Text(
@@ -87,10 +87,10 @@ struct HealthWindow: View {
       Task { devices = await model.core.devices() }
     }
     .confirmationDialog(
-      "Revoke \(revoking?.name ?? "")?",
+      "Remove \(revoking?.name ?? "")?",
       isPresented: .constant(revoking != nil), presenting: revoking
     ) { device in
-      Button("Revoke", role: .destructive) { Task { await revoke(device) } }
+      Button("Remove", role: .destructive) { Task { await revoke(device) } }
       Button("Cancel", role: .cancel) { revoking = nil }
     } message: { _ in
       Text(

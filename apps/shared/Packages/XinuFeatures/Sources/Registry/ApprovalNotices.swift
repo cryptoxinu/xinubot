@@ -2,12 +2,12 @@ import XinuCards
 import XinuProtocol
 import XinuStore
 
-/// "Deny" on the notice of an approval. It is the only thing that a notice can answer: a no needs no face and permits
-/// nothing. A yes is given in the app, on the sheet that shows what is signed.
+/// "Not now" on the notice of an approval, as on its card. It is the only thing that a notice can answer: it needs no
+/// face and permits nothing. A yes is given in the app, on the sheet that shows what is signed.
 enum ApprovalNotices: NoticeKind {
   static let category = NoticeCategory(
     id: CardKind.approval.rawValue,
-    actions: [.init(id: "deny", title: "Deny", needsUnlock: true)])
+    actions: [.init(id: "deny", title: "Not now", needsUnlock: true)])
 
   static func mutation(_ reply: NoticeReply) -> Mutation? {
     guard reply.action == "deny", let action = reply.actionId else { return nil }

@@ -17,12 +17,17 @@ import XinuProtocol
     let card = try shown(Samples.betterWay())
     let actions = ProposalModule.actions(card, status)
     #expect(actions.map(\.id) == ["keep", "drop"])
-    #expect(actions.map { String(localized: $0.title) } == ["Keep", "No"])
+    #expect(
+      actions.map { String(localized: $0.title) } == ["Use the new way", "Leave as it was"])
     // "Keep" would say the opposite of what happens then.
     let off = try shown(Samples.betterWay(becomes: .off))
     #expect(
       ProposalModule.actions(off, status).map { String(localized: $0.title) }
-        == ["Stop using it", "No"])
+        == ["Stop using it", "Keep using it"])
+    let new = try shown(Samples.betterWay(becomes: .new))
+    #expect(
+      ProposalModule.actions(new, status).map { String(localized: $0.title) }
+        == ["Keep", "Decline"])
   }
 
   @Test func everyChangeStandsInTheThreadAndTheRestBehindShowAll() throws {

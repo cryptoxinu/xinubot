@@ -34,7 +34,7 @@ export const googleSuite = (ask: () => AskService): Suite => ({
   registration: 'google',
   redirect: 'loopback',
   removeBy: 'open myaccount.google.com, then Security, then your connections, and choose Xinu Bot.',
-  note: 'Google will warn that it has not checked this app. It is your own. Press “Advanced”, then “Go to Xinu Bot”.',
+  note: 'Google will warn that it has not checked this app. That is expected, because the app is your own. Press “Advanced”, then “Go to Xinu Bot”.',
   oauth: (a) => hinted(googleRequest, a),
   identity(_a, c) {
     const { sub, email, hd } = c.claims() ?? {};

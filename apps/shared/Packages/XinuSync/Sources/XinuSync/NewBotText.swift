@@ -11,11 +11,25 @@ public struct NewBotText: Equatable, Sendable {
   public let tools: [String]
   /// What it is told to be: its whole `SOUL.md`.
   public let job: String
-  public let routines: Int
+  /// What it is, in one line.
+  public private(set) var role: String?
+  /// The names of its routines.
+  public let routines: [String]
   public private(set) var shape: String?
   public private(set) var colour: String?
-  /// The folder holds more than these words tell, such as notes from somebody else.
-  public let hasMore: Bool
+  /// What else its folder holds, such as notes from somebody else. Whoever shows the bot shows all of it.
+  public let brings: [Brought]
+  /// Lines of its own settings that nothing above tells.
+  public private(set) var settings: [String] = []
+
+  public struct Brought: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case memory, note, skill, file }
+
+    public let kind: Kind
+    /// The space of a memory, the name of a note or of a skill, and the place of any other file.
+    public let name: String
+    public let text: String
+  }
 
   /// Cheap, for a list. Only `init` says that the text is whole.
   public static func begins(_ text: String) -> Bool { text.hasPrefix(first) }
@@ -34,20 +48,64 @@ public struct NewBotText: Equatable, Sendable {
     (self.slug, self.name, self.spaces, self.tools) = (slug, name, spaces, tools)
     let root = "bots/\(slug)/"
     var job = ""
-    var routines = 0
-    var hasMore = false
+    var routines: [String] = []
+    var brings: [Brought] = []
     for file in files {
       let path = Self.rest(file.path, after: root) ?? file.path
       let parts = path.split(separator: "/")
       switch String(parts.first ?? "") {
-      case "BOT.yaml" where parts.count == 1: (shape, colour) = Self.look(file.lines)
+      case "BOT.yaml" where parts.count == 1:
+        (shape, colour) = Self.look(file.lines)
+        let known = Self.known(name: name, spaces: spaces, tools: tools)
+        (role, settings) = Self.untold(file.lines, known)
       case "SOUL.md" where parts.count == 1: job = file.lines.joined(separator: "\n")
       case "memory" where file.lines.isEmpty: break
-      case "automations" where parts.count == 3 && parts[2] == "automation.json": routines += 1
-      default: hasMore = true
+      case "automations" where parts.count == 3 && parts[2] == "automation.json":
+        routines.append(String(parts[1]))
+      default: brings.append(Self.brought(parts, file))
       }
     }
-    (self.job, self.routines, self.hasMore) = (job, routines, hasMore)
+    (self.job, self.routines, self.brings) = (job, routines, brings)
+  }
+
+  private static func brought(_ parts: [Substring], _ file: File) -> Brought {
+    let (kind, name): (Brought.Kind, String) =
+      switch (parts.first, parts.count) {
+      case ("memory", 3) where parts[2] == "MEMORY.md": (.memory, String(parts[1]))
+      case ("notes", 2) where parts[1].hasSuffix(".md"): (.note, String(parts[1].dropLast(3)))
+      case ("skills", 3) where parts[2] == "SKILL.md": (.skill, String(parts[1]))
+      default: (.file, parts.joined(separator: "/"))
+      }
+    return Brought(kind: kind, name: name, text: file.lines.joined(separator: "\n"))
+  }
+
+  /// What stands in `BOT.yaml` and is told elsewhere, line by line.
+  private static func known(name: String, spaces: [String], tools: [String]) -> Set<String> {
+    let lists = spaces.map { "spaces|  - \($0)" } + tools.map { "tools|    - \($0)" }
+    return Set(
+      ["name|name: \(name)", "spaces|spaces:", "tools|tools:", "tools|  allow:", "look|look:"]
+        + (tools.isEmpty ? ["tools|  allow: []"] : []) + lists)
+  }
+
+  /// Its role, and each line that no word of ours tells. A line that is not exactly as expected is one of those.
+  private static func untold(_ lines: [String], _ known: Set<String>) -> (String?, [String]) {
+    var (head, role, others) = ("", [String](), [String]())
+    for line in lines where !line.isEmpty {
+      if !line.hasPrefix(" ") { head = String(line.prefix { $0 != ":" }) }
+      if head == "role" {
+        let words = rest(line, after: "role:") ?? line
+        role.append(words.trimmingCharacters(in: .whitespaces))
+      } else if known.contains("\(head)|\(line)")
+        || head == "look" && (line.hasPrefix("  shape: ") || line.hasPrefix("  colour: "))
+      {
+        continue
+      } else {
+        others.append(line)
+      }
+    }
+    // A long line is folded, and begins with a sign for that.
+    if let first = role.first, [">-", ">", ""].contains(first) { role.removeFirst() }
+    return (role.isEmpty ? nil : role.joined(separator: " "), others)
   }
 
   private struct File {

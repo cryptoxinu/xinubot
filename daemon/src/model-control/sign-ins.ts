@@ -139,9 +139,17 @@ export class SignIns {
     const used = countBy(r, 'u.profile', { ...shownTo(deviceId), period: month }).find((u) => u.key === x.id);
     const monthMicro = used?.costMicro ?? 0;
     const door = x.runtime === null ? undefined : planDoors.get(x.runtime);
+    const company = vendor?.name ?? own?.name ?? vendorName(x.slug);
     const how =
       x.runtime === null
-        ? this.#ofKey(r, x, at === null ? (profile as { fault: string } | null) : null, monthMicro, looked)
+        ? this.#ofKey(
+            r,
+            x,
+            address === undefined ? company : x.label,
+            at === null ? (profile as { fault: string } | null) : null,
+            monthMicro,
+            looked,
+          )
         : this.#ofPlan(r, x, door, { sharedWith: own?.planSharedWith, deviceId });
     const models =
       at === null
@@ -158,7 +166,7 @@ export class SignIns {
     return {
       ...{ id: x.id, label: x.label },
       vendor: vendor?.id ?? own?.id ?? x.slug,
-      vendorName: vendor?.name ?? own?.name ?? vendorName(x.slug),
+      vendorName: company,
       paid: x.runtime === null ? 'use' : 'plan',
       ...(x.isPaused ? { state: 'paused', text: 'Paused' } : how),
       ...(models === 0 ? {} : { models }),
@@ -173,16 +181,18 @@ export class SignIns {
     };
   }
 
+  /** `who`: whom the key is for, as the owner knows them. */
   #ofKey(
     r: Reader,
     x: Row,
+    who: string,
     bad: { fault: string } | null,
     monthMicro: number,
     looked: Looked,
   ): Pick<ModelSignIn, 'state' | 'text'> {
     if (bad !== null) return { state: 'failed', text: `Its settings are no good: ${bad.fault}` };
     const refused = { state: 'lost', text: 'The key was refused. Hand over another one' } as const;
-    const silent = { state: 'failed', text: 'Its address does not answer' } as const;
+    const silent = { state: 'failed', text: `${who} does not answer` } as const;
     const code = looked.get(x.id)?.code;
     if (code === 'provider_auth') return refused;
     if (x.waitsForKey) {

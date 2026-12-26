@@ -38,7 +38,7 @@ private struct PurgeLoader: View {
         Text(problem ?? "Looking for every place that has it")
           .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
       } foot: { _ in
-        SheetWord("Not now", id: "purge.close") { stage.surface = nil }
+        SheetWord("Cancel", id: "purge.close") { stage.surface = nil }
       }
       .task { await load() }
     }
@@ -208,8 +208,9 @@ struct PurgeFoot: View {
 
   var body: some View {
     VStack(spacing: Space.tight) {
-      Pill("Delete for good", size: .large, id: "purge.delete", action: purge).disabled(!canPurge)
-      SheetWord("Not now", id: "purge.close", action: close)
+      Pill("Delete for good", .danger, size: .large, id: "purge.delete", action: purge)
+        .disabled(!canPurge)
+      SheetWord("Cancel", id: "purge.close", action: close)
     }
     .padding(.top, Corner.menu)
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)

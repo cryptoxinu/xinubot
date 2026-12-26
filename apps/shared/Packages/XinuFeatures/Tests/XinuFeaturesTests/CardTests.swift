@@ -173,6 +173,8 @@ private let makers: [String: [String]] = {
     let card = samples.card(Samples.longWork(raises: true))
     let actions = catalog.actions(card, CardStatus())
     #expect(actions.map(\.id) == ["raise", "stop_here"])
+    #expect(actions.last.map { String(localized: $0.title) } == "End the job")
+    #expect(actions.last?.style == .destructive && actions.last?.confirm != nil)
     guard case .sign(.owner(.limit(let limit)))? = actions.first?.effect else {
       Issue.record("it asks for no signature")
       return

@@ -71,10 +71,8 @@ enum NeedWords {
     case .challenge(let challenge): return challenge.reason
     case .mandate:
       let all = sheets(card)
-      let ends = all.contains { MandateWords.rests($0.offer, now: .now) != nil }
       return all.first.map {
-        (ends ? MandateWords.endsForGood + " " : "") + $0.sheet.purpose
-          + (all.count == 1 ? "" : ", and \(all.count - 1) more")
+        $0.sheet.purpose + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
     case .files(let files): return files.request

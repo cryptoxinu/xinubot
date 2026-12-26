@@ -29,6 +29,19 @@ final class DeviceRemoval: Identifiable {
   /// Also when nothing was seen of it: until it is out it can begin something.
   var asksOfWork: Bool { why != nil }
 
+  /// What the tick below it does to the work, before the owner removes the device.
+  var fate: String {
+    let isOne = work?.isEmpty != false
+    guard why != nil else { return "Say first why it goes. Then you can also stop this." }
+    if stopsWork {
+      return isOne
+        ? "It stops when you remove the device." : "These stop when you remove the device."
+    }
+    return isOne
+      ? "It goes on, but asks you first. Full access and “run everything” no longer count for it."
+      : "These go on, but ask you first. Full access and “run everything” no longer count for them."
+  }
+
   func load() async {
     // What it leaves is not needed to take its trust: without the answer the page says that it does not know.
     let answer: DeviceWorkAnswer? = try? await workspace.load("/devices/\(device.id)/work")

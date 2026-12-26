@@ -88,6 +88,8 @@ import XinuSync
     defer { task.cancel() }
     try await eventually("it waits") { works(model).first?.state == .waits }
     let run = try #require(model.content.run)
+    // The card has the one button that ends it, so the row has none.
+    #expect(works(model).first?.isAsked == true)
     #expect(WorkingLine.words(run) == "A spending limit is reached. It waits for you")
     await demo.daemon.run(run.id, .needsOwner, needs: .limit, reason: "provider", in: model.id)
     try await eventually("it waits for its model") {

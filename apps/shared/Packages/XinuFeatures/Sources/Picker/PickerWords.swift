@@ -23,7 +23,13 @@ enum PickerWords {
 
   /// What a model is good for and what it costs, or why it cannot be used now.
   static func line(_ model: PickerModel) -> String {
-    let what = model.not?.text ?? joined(good(model.goodFor), price(model))
+    let cost = price(model)
+    let what =
+      model.not.map { not in
+        // What it costs has to be read before it is allowed.
+        guard not.help == .allow, let cost else { return not.text }
+        return "\(capital(cost)). \(not.text)"
+      } ?? joined(good(model.goodFor), cost)
     // The same model stands in the list once for each sign-in that has it.
     return joined(model.signIn, what, model.seesPictures ? nil : "cannot see pictures")
   }
@@ -35,7 +41,7 @@ enum PickerWords {
   static func line(_ family: AutomaticFamily) -> String {
     let what = joined(good(family.goodFor), family.answerMicro.map(price(ofAnswer:)))
     guard family.needsSignature else { return what }
-    return what.isEmpty ? "Off until you say so" : "\(what). Off until you say so"
+    return what.isEmpty ? "Off until you allow it" : "\(what). Off until you allow it"
   }
 
   private static func good(_ words: String?) -> String? {

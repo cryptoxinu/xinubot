@@ -22,7 +22,7 @@ public enum ChallengeModule: CardModule {
         id: "done", title: "Done at the Mac", style: .main,
         effect: .answer(CardAnswerBody(action: "done_at_mac"))),
       CardAction(
-        id: "give_up", title: "Give up", style: .destructive,
+        id: "give_up", title: "Give up",
         effect: .answer(CardAnswerBody(action: "give_up"))),
     ]
   }
@@ -177,11 +177,10 @@ public enum ProposalModule: CardModule {
       ]
     }
     if let task = model.task {
+      let (yes, no) = ProposedTaskWords.answers(task)
       return [
-        CardAction(
-          id: "keep", title: task.becomes == .off ? "Stop using it" : "Keep", style: .main,
-          effect: decide("accept")),
-        CardAction(id: "drop", title: "No", effect: decide("reject")),
+        CardAction(id: "keep", title: yes, style: .main, effect: decide("accept")),
+        CardAction(id: "drop", title: no, effect: decide("reject")),
       ]
     }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
@@ -366,7 +365,7 @@ public enum NoticeModule: CardModule {
         case .open: "Open"
         case .answerNow: "Answer now"
         case .goOn: model.code == connectionBroke ? "Try again" : "Go on"
-        case .stopHere: "Stop here"
+        case .stopHere: "End the job"
         case .runNow: "Run it now"
         case .other: model.other.map { "\($0.label)" }
         case .follow: "Keep in step"
@@ -377,8 +376,11 @@ public enum NoticeModule: CardModule {
       return title.map {
         CardAction(
           id: action.rawValue, title: $0,
-          style: action == main && !ofConnections.contains(model.code) ? .main : .plain,
+          style: action == .stopHere
+            ? .destructive
+            : action == main && !ofConnections.contains(model.code) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
+          confirm: action == .stopHere ? "End this job? What is done stays done." : nil,
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
     }

@@ -423,7 +423,7 @@ row that became wider each ask. The app does the same over real HTTP (`fullAcces
 | "From now on" in a run under a mandate; the same where that mandate is no longer in force | The term is added to the sheet of that work and allows nothing in a chat; it is not offered |
 | A draft for the everyday sheet that names an amount; a shrink that gives it one | Refused; the sheet and the list say "Counts under your limits for all bots" |
 | The clock jumps a year ahead, or years back, and is set right | The chat goes on throughout. Unattended work waits behind one notice, until the owner has decided something on a phone or a Mac; the day that was in doubt counts as used up for unattended work alone |
-| A renewal card that nobody answered, past the end | `suspended` with the reason `time`; one notice names the mandate and its work; a signature a week later brings all of it back; "Not now" ends it |
+| A renewal card that nobody answered, past the end | `suspended` with the reason `time`; one notice names the mandate and its work; a signature a week later brings all of it back; "End it" ends it |
 | Pairing a phone; a node, a command line and a background sync | Resets the 72 hours; does not |
 | A wish that was put away, asked again with another end, in another run, after 7 days, and after a word of the owner | Refused, refused, allowed, allowed |
 | Only the number of the day stops an act | "Change the number" with a higher number, no second term |

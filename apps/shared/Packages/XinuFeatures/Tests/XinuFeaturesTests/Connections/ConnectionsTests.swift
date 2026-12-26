@@ -735,7 +735,9 @@ private final class HeldClock: Clock {
     #expect(
       flow.page
         == .removed(
-          .init(service: "Google", part: "Calendar", accounts: ["acc_1_google-calendar"])))
+          .init(
+            service: "Google", part: "Calendar", label: "sam@example.com",
+            accounts: ["acc_1_google-calendar"])))
     #expect(
       Words.leftBehind("Google", "Calendar").hasPrefix(
         "\(Words.partRemoved("Google", "Calendar")) "))
@@ -743,11 +745,20 @@ private final class HeldClock: Clock {
     await flow.remove(nil)
     #expect(
       flow.page
-        == .removed(.init(service: "Google", part: nil, accounts: ["acc_1", "acc_1_gmail"])))
+        == .removed(
+          .init(
+            service: "Google", part: nil, label: "sam@example.com",
+            accounts: ["acc_1", "acc_1_gmail"])))
     #expect(scene.model.connected.first?.words == .removing)
+    // The page says "Removed" only once the list does not show it any more.
+    guard case .removed(let removed) = flow.page else { return }
+    #expect(flow.isRemoving(removed))
+    scene.demo.connections.turn { $0.rows.removeAll { $0.id == "acc_1" } }
+    await scene.model.load()
+    #expect(!flow.isRemoving(removed))
   }
 
-  /// "Also forget what it read" names the account and each of its parts, and nothing goes without a signature.
+  /// "Also delete what it read" names the account and each of its parts, and nothing goes without a signature.
   @Test func whatWasReadIsForgottenWithASignature() async throws {
     let scene = try await ConnectionsScene([
       DemoConnections.connected("acc_1", "sam@example.com")
@@ -763,15 +774,19 @@ private final class HeldClock: Clock {
     #expect(await scene.asked("/memory/purge").isEmpty)
     flow.closed()
     try await eventually("the sheet") { scene.stage.signing != nil }
-    guard case .owner(let body)? = scene.stage.signing?.request, case .purge(let purge) = body
-    else {
+    guard case .purge(let purge, let account)? = scene.stage.signing?.request else {
       Issue.record("something else is signed")
       return
     }
+    let body = OwnerBody.purge(purge)
     let refs = ["from:acc_1", "from:acc_1_gmail", "from:acc_1_google-calendar"]
     #expect(purge.refs == refs)
     // The sheet says it in words, for an id tells the owner nothing.
-    #expect(OwnerWords.title(body) == "Forget what a connection read")
+    #expect(account == "sam@example.com")
+    #expect(
+      OwnerWords.title(body, of: account) == "Delete everything read from sam@example.com")
+    #expect(OwnerWords.title(body) == "Delete everything read from one connection")
+    #expect(OwnerWords.isForGood(body))
     #expect(!OwnerWords.fields(body).contains { $0.value.contains("acc_") })
     try await scene.workspace.submit(body, reason: OwnerWords.title(body))
     #expect(await scene.asked("/memory/purge").count == 1)

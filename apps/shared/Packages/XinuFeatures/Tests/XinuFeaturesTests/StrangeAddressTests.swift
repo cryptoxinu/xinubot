@@ -76,6 +76,12 @@ import XinuVerify
     #expect(StrangeAddress.all(in: "+ allow \(Self.fake)").map(\.address) == [Self.fake])
   }
 
+  /// Each address stands with the reason why it stopped the sheet, in words that need no knowledge of letters.
+  @Test func eachAddressSaysWhyItIsStrange() throws {
+    let one = try #require(StrangeAddress.all(in: "+ allow \(Self.fake)").first)
+    #expect(!one.why.isEmpty && !one.why.contains("script") && !one.why.contains("Unicode"))
+  }
+
   // MARK: The sheet
 
   private func sheet(to address: String, _ decision: ApprovalDecision = .once) async throws

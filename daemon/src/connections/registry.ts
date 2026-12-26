@@ -184,7 +184,7 @@ export function refuseOrphans(): void {
 
 /**
  * How `Labels.privateSources` names an account, or one conversation or file in it. Whatever a connector hands to a bot
- * carries it, so that "Also forget what it read" finds the text and everything that was made with it.
+ * carries it, so that "Also delete what it read" finds the text and everything that was made with it.
  */
 export const sourceRef = (accountId: string, inside?: string): string =>
   inside === undefined ? accountId : `${accountId}/${inside}`;

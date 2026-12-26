@@ -5,19 +5,27 @@ import SwiftUI
 public struct GuidePage: View {
   let guide: GuideModel
   let isStopped: Bool
+  let start: () -> Void
   let stop: () -> Void
 
-  /// `stop` is the Stop of this app, which needs no daemon.
-  public init(_ guide: GuideModel, isStopped: Bool, stop: @escaping () -> Void) {
+  /// `stop` is the Stop of this app, which needs no daemon, and `start` what the menu does after it.
+  public init(
+    _ guide: GuideModel, isStopped: Bool, start: @escaping () -> Void, stop: @escaping () -> Void
+  ) {
     self.guide = guide
     self.isStopped = isStopped
+    self.start = start
     self.stop = stop
   }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: Space.xl) {
       head
-      if guide.restart != .none { RestartCard(guide: guide, isStopped: isStopped) }
+      if isStopped {
+        StoppedCard(start: start)
+      } else if guide.restart != .none {
+        RestartCard(guide: guide)
+      }
       VStack(spacing: Space.m) {
         ForEach(guide.lines) { GuideRow(guide: guide, line: $0, isNext: $0.id == guide.next) }
       }
@@ -32,8 +40,10 @@ public struct GuidePage: View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text("Permissions").titleLetters().foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader)
-      Text("macOS asks for each of these itself. Allow what you want; the rest works without it.")
-        .font(Letters.second).foregroundStyle(Tint.text2)
+      Text(
+        "macOS asks for each of these itself. Allow what you want; the rest works without it. In the lists of macOS, Xinu Bot is called “Xinu Host”: that is the part of it that runs on this Mac."
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
       if !guide.lines.isEmpty {
         Text("\(guide.allowed) of \(guide.lines.count) allowed").font(Letters.second.semibold)
           .foregroundStyle(Tint.ink).monospacedDigit().padding(.top, Space.xs)
@@ -116,9 +126,25 @@ private struct GuideRow: View {
   }
 }
 
+private struct StoppedCard: View {
+  let start: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.l) {
+      TileRow(
+        "stop.fill", title: Text("You stopped Xinu Bot"), line: Text("Nothing starts by itself."))
+      Acts {
+        EmptyView()
+      } main: {
+        Pill("Start Xinu Bot", id: "guide.start", action: start)
+      }
+    }
+    .padding(Space.l).ground(.card)
+  }
+}
+
 private struct RestartCard: View {
   let guide: GuideModel
-  let isStopped: Bool
 
   var body: some View {
     switch guide.restart {
@@ -130,8 +156,8 @@ private struct RestartCard: View {
       .font(Letters.second).foregroundStyle(Tint.text2).accessibilityIdentifier("guide.took")
     case .offered, .failed, .byHand, .going:
       VStack(alignment: .leading, spacing: Space.l) {
-        TileRow(isStopped ? "stop.fill" : "arrow.clockwise", title: title, line: line)
-        if guide.restart == .offered || guide.restart == .failed, !isStopped {
+        TileRow("arrow.clockwise", title: title, line: line)
+        if guide.restart == .offered || guide.restart == .failed {
           Acts {
             EmptyView()
           } main: {
@@ -146,16 +172,14 @@ private struct RestartCard: View {
   }
 
   private var title: Text {
-    if isStopped { return Text("You stopped Xinu Bot") }
-    return switch guide.restart {
+    switch guide.restart {
     case .going: Text("Xinu Host starts again")
     case .failed: Text("Xinu Host did not start again")
     default: Text("Xinu Host has to start again")
     }
   }
   private var line: Text {
-    if isStopped { return Text("Nothing starts by itself. Start it from the menu.") }
-    return switch guide.restart {
+    switch guide.restart {
     case .going: Text("This window comes back by itself. What bots were doing waits, then goes on.")
     case .failed:
       Text(
@@ -192,7 +216,7 @@ private struct Stops: View {
         }
       }
       if isStopped {
-        Text("Xinu Bot is stopped. Start it from the menu.").font(Letters.second.medium)
+        Text("Xinu Bot is stopped.").font(Letters.second.medium)
           .foregroundStyle(Tint.ink)
       } else {
         Pill("Stop everything", .danger, id: "guide.stop", action: stop)

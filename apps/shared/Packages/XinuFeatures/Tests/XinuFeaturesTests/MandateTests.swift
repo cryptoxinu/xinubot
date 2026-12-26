@@ -224,10 +224,12 @@ import XinuVerify
       try verify(mandates: samples.card(samples.mandates[index]))[0].offer
     }
     let (gone, ended) = (try offer(7), try offer(8))
+    // Both of its buttons answer the question: "Let it go on" and "End it".
     #expect(
-      MandateWords.title(gone, bot: "Poppy", now: now) == "Sign again what Poppy may do alone")
+      MandateWords.title(gone, bot: "Poppy", now: now) == "Let Poppy go on with this alone?")
     #expect(MandateWords.signer(gone, now: now)?.hasPrefix("“Old iPhone” signed this") == true)
-    #expect(MandateWords.title(ended, bot: "Poppy", now: now) == "What Poppy did alone has ended")
+    #expect(
+      MandateWords.title(ended, bot: "Poppy", now: now) == "Let Poppy go on with this alone?")
     let early = now.addingTimeInterval(-60 * 60)
     #expect(
       MandateWords.title(ended, bot: "Poppy", now: early) == "Go on with what Poppy does alone")
@@ -272,11 +274,25 @@ import XinuVerify
     #expect(NeedWords.line(card) == "Answer mails about bookings, and 1 more")
     #expect(
       NeedWords.question(samples.card(samples.mandates[5])) == "A sheet that cannot be signed")
-    // Where "Not now" is more than later, that is said before it is tapped.
     let ended = NeedWords.line(samples.card(samples.mandates[8]))
-    #expect(ended == "“Not now” ends it for good. Answer mails about bookings")
+    #expect(ended == "Answer mails about bookings")
     let reminder = samples.card(Samples.reminder("Call the dentist"))
     #expect(NeedWords.question(reminder) == "Call the dentist")
+  }
+
+  /// A permission that rests already ends with the second button, so that one says so. "Not now" stays for what can be
+  /// asked again.
+  @Test func whatRestsIsEndedByAButtonThatSaysSo() throws {
+    let status = CardStatus(state: .open, outbox: nil, held: nil, now: samples.now)
+    func away(_ index: Int) throws -> CardAction {
+      let model = try MandateModule.model(samples.card(samples.mandates[index]))
+      return try #require(MandateModule.actions(model, status).first(where: \.putsAway))
+    }
+    let new = try away(0)
+    #expect(String(localized: new.title) == "Not now" && !new.ends && new.isNotNow)
+    let rests = try away(8)
+    #expect(String(localized: rests.title) == "End it" && rests.ends && !rests.isNotNow)
+    #expect(rests.style != .main)
   }
 
   /// What waits for a signature or is due counts in "Needs you", on every screen.

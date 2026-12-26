@@ -88,7 +88,7 @@ lost after seven days. Do the step, then press "Sign in" on the connection.
 
 - Connect an account: choose Google or Microsoft 365, choose Personal or Work, sign in on their page.
 - The registration cannot read anything by itself. Taking it away ends every sign-in made with it.
-- When you remove an account, what your bots read there stays. The last page offers "Also forget what it read"; that
+- When you remove an account, what your bots read there stays. The last page offers "Also delete what it read"; that
   deletes it for good, also what bots wrote from it, and needs your Face ID or Touch ID.
 - Removing an account in Connections also ends its access at Google. Microsoft has no way for a program to do that, so
   the app shows you the page where you can end it yourself.

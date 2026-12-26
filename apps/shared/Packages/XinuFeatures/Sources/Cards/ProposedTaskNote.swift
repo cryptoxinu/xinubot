@@ -61,6 +61,17 @@ enum ProposedTaskWords {
     let id: String
   }
 
+  /// Both buttons say what holds after them.
+  static func answers(_ task: ProposedTask) -> (
+    yes: LocalizedStringResource, no: LocalizedStringResource
+  ) {
+    switch task.becomes {
+    case .changed: ("Use the new way", "Leave as it was")
+    case .off: ("Stop using it", "Keep using it")
+    default: ("Keep", "Decline")
+    }
+  }
+
   /// All that is not as it was. Nobody says yes to a change that they did not see, so none of it is ever left out.
   static func news(_ task: ProposedTask) -> [ProposedLine] {
     task.becomes == .changed ? task.text.filter { $0.mark != nil } : task.text

@@ -328,7 +328,7 @@
         state: isPlan ? .signedOut : .needsKey,
         text: isPlan ? "Nobody is signed in" : "Waits for its key", spaces: [])
       if isPlan {
-        made.trainingAsk = "Is training on your content switched off in that account?"
+        made.trainingAsk = "Training on my content is off in that account"
         made.trainingWhere = "In the app of the company: Settings, then Data controls."
         made.extraUseAsk = door.id == "openai-plan" ? creditsAsk : extraUseAsk
       } else {
@@ -419,12 +419,11 @@
     ]
 
     static let extraUseAsk = """
-      Is paid extra use switched off in that account? Then this plan never costs more than its price. Only you can see \
-      that setting.
+      Paid extra use is off in my account, so this plan never costs more than its price
       """
     static let creditsAsk = """
-      Is the automatic reload of credits switched off in that account (Settings, then Usage), and is no balance of \
-      bought credits left in it? Then this plan never costs more than its price. Only you can see that.
+      The automatic reload of credits is off in my account (Settings, then Usage), and no balance of bought credits is \
+      left in it, so this plan never costs more than its price
       """
 
     public static let signIns = [
@@ -438,7 +437,7 @@
         paid: .plan,
         state: .works, text: "Signed in. 62 % left, full again at 18:00, shared with ChatGPT",
         models: 4, usedPct: 38, plan: "Plus", email: "s•••@example.com",
-        trainingAsk: "Is training on your content switched off in that account?",
+        trainingAsk: "Training on my content is off in that account",
         trainingWhere: "In the app of the company: Settings, then Data controls.",
         extraUseAsk: creditsAsk, spaces: ["personal"],
         trainsNot: true, noExtraUse: true),
@@ -470,7 +469,7 @@
           model(
             "Fable 5.2", at: 0, .top, "The hardest work", cost: 90_000,
             not: PickerModelNot(
-              text: "One of the dearest: it needs a yes of its own", help: .allow)),
+              text: "One of the most expensive, so you allow it by itself", help: .allow)),
           model("Opus 5.6", at: 0, .strong, "Hard work", cost: 55_000),
           model("Opus 5.1", at: 0, .strong, "Hard work", cost: 55_000, isNewest: false),
           model("Sonnet 5.6", at: 0, .middle, "Everyday work", cost: 33_000, answers: true),

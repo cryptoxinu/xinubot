@@ -146,7 +146,7 @@ struct DoorRow: View {
 
   var body: some View {
     Button(action: open) {
-      ListRow(door.title.exactly(), line: Text(line)) {
+      ListRow(door.title.exactly(), line: Text(line), isBeside: true) {
         VaultFace(of: door)
       } end: {
         Image(systemName: "plus").font(Letters.tileSymbol).foregroundStyle(Tint.ink)

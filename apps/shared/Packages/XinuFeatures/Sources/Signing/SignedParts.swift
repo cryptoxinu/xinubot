@@ -77,6 +77,24 @@ struct SheetHeading: View {
   }
 }
 
+/// What only somebody who knows the program can read, behind one tap. Whatever stands in it is told above in plain words.
+struct TechnicalDetails<Content: View>: View {
+  let id: String
+  @ViewBuilder let content: Content
+  @State private var isOpen = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      QuietAction(to: Text(isOpen ? "Hide the technical details" : "Technical details"), id: id) {
+        isOpen.toggle()
+      }
+      .frame(minHeight: Size.touch)
+      if isOpen { content }
+    }
+    .padding(.top, Space.s)
+  }
+}
+
 struct SheetWarning: View {
   let words: Text
 

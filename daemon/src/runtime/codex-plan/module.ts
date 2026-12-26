@@ -213,9 +213,9 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
         models: (account) => signs.models(account),
         room: (account) => signs.room(account),
         training: {
-          ask: 'Is "Improve the model for everyone" switched off in your ChatGPT account? Only you can see that setting, so your word counts.',
+          ask: '"Improve the model for everyone" is off in my ChatGPT account',
           where:
-            'It is a switch with that name in the settings of ChatGPT, among the controls for your data. The same place holds for its website and its app.',
+            'It is a switch with that name in the settings of ChatGPT, among the controls for your data. The same place holds for its website and its app. Only you can see it, so your word counts.',
         },
       });
     },

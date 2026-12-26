@@ -16,13 +16,43 @@ enum NewBotWords {
   static func tools(_ all: [String]) -> String {
     var words: [String] = []
     for tool in all {
-      let word = known[tool.split(separator: ".").first.map(String.init) ?? tool] ?? "“\(tool)”"
+      let word =
+        known[tool.split(separator: ".").first.map(String.init) ?? tool]
+        ?? (tool.hasPrefix(connection)
+          ? "the connection “\(tool.dropFirst(connection.count))”" : "“\(tool)”")
       if !words.contains(word) { words.append(word) }
     }
     return words.isEmpty ? "Nothing yet" : list(words.enumerated().map { $0 == 0 ? big($1) : $1 })
   }
 
-  static func routines(_ count: Int) -> String { "\(count), switched off" }
+  /// Each has to be switched on with a signature of its own.
+  static func routines(_ names: [String]) -> String {
+    big(list(names.map { "“\($0)”" })) + ", switched off"
+  }
+
+  /// "This bot also brings 1 memory and 1 note." Nil when it brings nothing.
+  static func also(_ bot: NewBotText) -> String? {
+    let kinds: [(NewBotText.Brought.Kind, String, String)] = [
+      (.memory, "memory", "memories"), (.note, "note", "notes"),
+      (.skill, "way of doing something", "ways of doing something"), (.file, "file", "files"),
+    ]
+    let words = kinds.compactMap { kind, one, many -> String? in
+      let count = bot.brings.count(where: { $0.kind == kind })
+      return count == 0 ? nil : "\(count) \(count == 1 ? one : many)"
+    }
+    return words.isEmpty ? nil : "This bot also brings \(list(words))."
+  }
+
+  static func name(_ brought: NewBotText.Brought) -> String {
+    switch brought.kind {
+    case .memory: "What it knows already, for \(Words.space(brought.name))"
+    case .note: "A note: \(brought.name)"
+    case .skill: "How it does something: \(brought.name)"
+    case .file: "A file: \(brought.name)"
+    }
+  }
+
+  private static let connection = "mcp:"
 
   private static let known = [
     "browser": "a web browser", "calendar": "your calendar", "draft_message": "drafts of messages",
@@ -47,26 +77,37 @@ struct NewBotFacts: View {
       SignedFact(
         "Name", bot.name,
         bot: BotFace(slug: bot.slug, name: bot.name, shape: bot.shape, colour: bot.colour))
+      if let role = bot.role { SignedFact("What it is", role) }
       SignedFact("Works in", NewBotWords.spaces(bot.spaces))
       SignedFact("May ask to use", NewBotWords.tools(bot.tools))
-      if bot.routines > 0 { SignedFact("Routines", NewBotWords.routines(bot.routines)) }
+      if !bot.routines.isEmpty { SignedFact("Routines", NewBotWords.routines(bot.routines)) }
+      if !bot.settings.isEmpty {
+        SignedFact("Its own settings", bot.settings.joined(separator: "\n"))
+      }
     }
   }
 }
 
-/// All that it is told to be, letter by letter.
-private struct NewBotJob: View {
-  let job: String
+/// One text of its folder, letter by letter: all that it is told to be, or what it brings.
+private struct NewBotPassage: View {
+  let title: String
+  let text: String
+  let id: String
+
+  init(job: String) { (title, text, id) = ("What it is told", job, "new_bot.job") }
+  init(_ brought: NewBotText.Brought) {
+    (title, text, id) = (NewBotWords.name(brought), brought.text, "new_bot.brings")
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("What it is told").font(Letters.second).foregroundStyle(Tint.text2)
-        .accessibilityAddTraits(.isHeader)
-      Text(MarkedText.attributed(job)).font(Letters.message).exactly().foregroundStyle(Tint.ink)
+      Text(MarkedText.attributed(title)).exactly().font(Letters.second)
+        .foregroundStyle(Tint.text2).accessibilityAddTraits(.isHeader)
+      Text(MarkedText.attributed(text)).font(Letters.message).exactly().foregroundStyle(Tint.ink)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.l).padding(.vertical, Space.card).ground(.bubble)
-        .accessibilityIdentifier("new_bot.job")
+        .accessibilityIdentifier(id)
     }
     .padding(.top, Space.l)
   }
@@ -81,9 +122,9 @@ struct ProposalText: View {
     if NewBotText.begins(text), let bot = NewBotText(text) {
       VStack(alignment: .leading, spacing: 0) {
         NewBotFacts(bot: bot)
-        NewBotJob(job: bot.job)
-        if bot.hasMore {
-          Text("It brings more files. You see them before you sign.").font(Letters.second)
+        NewBotPassage(job: bot.job)
+        if let also = NewBotWords.also(bot) {
+          Text(verbatim: "\(also) You read it before you sign.").font(Letters.second)
             .foregroundStyle(Tint.text2).padding(.top, Space.m)
         }
       }
@@ -97,14 +138,6 @@ struct ProposalText: View {
 struct NewBotToSign: View {
   let bot: NewBotText
   let change: String
-  @State private var showsText: Bool
-
-  init(bot: NewBotText, change: String) {
-    self.bot = bot
-    self.change = change
-    // What the words above do not tell is never behind a tap.
-    _showsText = State(initialValue: bot.hasMore)
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -112,17 +145,13 @@ struct NewBotToSign: View {
       Text("Your rules hold for it as for every bot. It has no permissions of its own yet.")
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
       NewBotFacts(bot: bot).padding(.top, Space.l)
-      NewBotJob(job: bot.job)
-      if bot.hasMore {
-        SheetWarning("This bot brings more than what stands above. Read all of it below.")
-      } else {
-        QuietAction(
-          to: Text(showsText ? "Hide what is written" : "Show exactly what is written"),
-          id: "signing.exact"
-        ) { showsText.toggle() }
-        .frame(minHeight: Size.touch).padding(.top, Space.s)
+      NewBotPassage(job: bot.job)
+      if let also = NewBotWords.also(bot) {
+        SheetWarning(marked: "\(also) Read all of it below.")
+        // None of it is behind a tap, for nothing else tells it.
+        ForEach(Array(bot.brings.enumerated()), id: \.offset) { _, one in NewBotPassage(one) }
       }
-      if showsText { DiffView(diff: change).padding(.top, Space.s) }
+      TechnicalDetails(id: "signing.exact") { DiffView(diff: change) }
     }
   }
 }

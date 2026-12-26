@@ -7,7 +7,7 @@ import Testing
 @Suite("guide.pictures") @MainActor struct PictureTests {
   private func expectAlike(_ guide: GuideModel, isStopped: Bool = false, _ name: String) {
     let problems = LookPicture.check(
-      GuidePage(guide, isStopped: isStopped) {}, name, width: Size.macSheet)
+      GuidePage(guide, isStopped: isStopped, start: {}, stop: {}), name, width: Size.macSheet)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 

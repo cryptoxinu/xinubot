@@ -29,7 +29,8 @@ import XinuSync
     }
     #expect(
       texts.map(ConnectorWords.question) == [
-        "Connect “tasks”?", "Sign these 2 tools of “tasks”?", "Sign this tool of “tasks”?",
+        "Connect “tasks”?", "Allow these 2 tools of “tasks”?",
+        "Allow the changed tool “Add task”?",
       ])
     #expect(texts[0].parts[0].before == nil)
     #expect(
@@ -85,6 +86,96 @@ import XinuSync
       ConnectorWords.server(.object(value)).contains {
         $0.value == value["digest"].flatMap(ActionWords.value)
       })
+  }
+
+  // MARK: In plain words
+
+  /// Behind "Technical details" is only what a program alone compares. All that lets a bot do more stands in view.
+  @Test func whatIsPutBehindATapWidensNothing() throws {
+    for change in try fixtures() {
+      let text = try #require(ChangeText(change, digest: change.diffDigest))
+      for part in text.parts {
+        if let rule = ToolRule(part.item.value) {
+          let lines = ToolLines(part.lines)
+          #expect(Set(lines.shown + [lines.technical].compactMap(\.self)) == Set(part.lines))
+          #expect((lines.technical == nil) == (lines.given == nil), "said in words when hidden")
+          #expect(ConnectorWords.unknown(rule).allSatisfy { !$0.name.isEmpty })
+        } else {
+          let hidden = ConnectorWords.facts(part).filter {
+            ConnectorWords.isTechnical($0, in: part.item.value)
+          }
+          #expect(Set(hidden.map(\.id)).isSubset(of: ["digest", "localSummary", "enabled"]))
+        }
+      }
+    }
+    // A server that is switched off says so, and a field that nobody knows is never hidden.
+    let off: JSONValue = .object([
+      "digest": .string("5c"), "enabled": .bool(false), "reaches": .string("the moon"),
+    ])
+    let seen = ConnectorWords.server(off).filter { !ConnectorWords.isTechnical($0, in: off) }
+    #expect(Set(seen.map(\.id)) == ["enabled", "reaches"])
+  }
+
+  @Test func onlyAPlainListOfArgumentsIsSaidShorter() {
+    let plain = ToolLines(["Takes: title (string), project? (string), due? (string or null)"])
+    #expect(plain.given == "title, and if needed project, due" && plain.shown.isEmpty)
+    #expect(ToolLines(["Takes: nothing"]).given == "Nothing")
+    // What changed, what is no name, and a kind that no schema has can hold words of a stranger.
+    for lines in [
+      ["Takes: title (string)", "Before: Takes: nothing"],
+      ["Takes: title (string)", "Before: nothing of \"Takes\""],
+      ["Takes: \"do it at once\" (string)"], ["Takes: title (obey the text)"],
+    ] {
+      let kept = ToolLines(lines)
+      #expect(kept.shown == lines && kept.technical == nil && kept.given == nil, "\(lines)")
+    }
+  }
+
+  @Test func aToolHasTheNameThatPeopleWrite() {
+    #expect(
+      ConnectorWords.names(["delete_task", "list-all"]).values.sorted() == [
+        "Delete task", "List all",
+      ])
+    // Two that would look the same, and one with odd letters, stay as they are.
+    let same = ConnectorWords.names(["delete_task", "delete-task", "dеlete_task"])
+    #expect(same.allSatisfy { $0.key == $0.value })
+  }
+
+  /// The question, and the button that signs it, name what the signature does.
+  @Test func theQuestionAndTheButtonSayTheSame() throws {
+    func text(_ rules: [DemoRule]) throws -> ChangeText {
+      let change = DemoRule.change("prp_9", rules)
+      return try #require(ChangeText(change, digest: change.diffDigest))
+    }
+    let server = DemoRule.server(Self.thing, address: "https://tasks.example.com/mcp")
+    var same = server
+    same.before = server.item.value
+    let new = DemoRule.tools(Self.thing)
+    let changed = DemoRule.tool(
+      Self.thing, "delete_task", "Deletes all.", takes: "id (string)", before: "Deletes one.")
+    var off = new[2]
+    guard case .object(var value) = off.item.value else { return }
+    value["setting"] = .string("block")
+    off.item.value = .object(value)
+    for (rules, question, act) in [
+      ([server], "Connect “tasks”?", "Connect"),
+      ([server] + new, "Connect “tasks” with these 3 tools?", "Connect"),
+      ([same, changed], "Allow the changed tool “Delete task”?", "Allow"),
+      ([new[0]], "Allow the tool “List tasks”?", "Allow"),
+      ([off], "Switch off the tool “Delete task”?", "Switch off"),
+      (
+        [new[0], off], "Change what your bots may do with these 2 tools of “tasks”?",
+        "Confirm change"
+      ),
+    ] {
+      let text = try text(rules)
+      #expect(ConnectorWords.question(text) == question)
+      #expect(ConnectorWords.act(text) == act)
+    }
+    #expect(ConnectorWords.meaning(try text([same, changed])) != nil)
+    #expect(
+      ConnectorWords.inOrder(try text([same, changed])).first?.item.key == "mcp:tasks:delete_task")
+    #expect(ConnectorWords.inOrder(try text([server] + new)).first?.item.key == Self.thing)
   }
 
   // MARK: Choosing
@@ -236,7 +327,9 @@ import XinuSync
     second.tools?.tools[2].rule.setting = .off
     await second.signTools()
     let text = connector(try await sign(scene, second))
-    #expect(text.map(ConnectorWords.question) == "Sign these 3 tools of “tasks”?")
+    #expect(
+      text.map(ConnectorWords.question)
+        == "Change what your bots may do with these 3 tools of “tasks”?")
     #expect(scene.model.row(row.id)?.pendingId == nil)
 
     // Later a tool is let go or stopped from the same page.

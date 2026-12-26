@@ -11,6 +11,8 @@ struct LongWork: Equatable {
   /// When the last line was written.
   let toldAt: Millis
   let state: State
+  /// A card asks what shall become of it, and one of its buttons ends it.
+  var isAsked = false
 
   /// The one that is under way, or the last one.
   var part: Int { (parts.last?.leg ?? 0) + (state == .works ? 1 : 0) }
@@ -30,10 +32,18 @@ struct LongWork: Equatable {
     let oldest = content.more ? content.messages.first?.createdAt : nil
     return order.compactMap { run in
       guard let lines = parts[run], let at = toldAt[run] else { return nil }
-      let work = LongWork(run: run, parts: lines, toldAt: at, state: state(of: run, content.run))
+      var work = LongWork(run: run, parts: lines, toldAt: at, state: state(of: run, content.run))
+      work.isAsked = work.state == .waits && content.cards.contains { asks($0, about: run) }
       // What is under way is never out of sight.
       return work.state != .over || oldest.map({ $0 <= work.startedAt }) ?? true ? work : nil
     }
+  }
+
+  private static func asks(_ card: CardRecord, about run: RunId) -> Bool {
+    guard card.runId == run, card.state == .open, case .notice(let notice) = card.body else {
+      return false
+    }
+    return notice.actions.contains(.stopHere)
   }
 
   private static func state(of id: RunId, _ run: RunStatus?) -> State {

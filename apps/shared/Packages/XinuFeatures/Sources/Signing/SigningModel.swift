@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
@@ -216,6 +217,7 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
@@ -297,6 +299,7 @@ final class SigningModel {
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .draft(let draft, let rev, let target, let text):
@@ -380,6 +383,24 @@ final class SigningModel {
   /// The new bot that is asked for, read out of the text that gets signed.
   var newBot: NewBotText? {
     if case .owner(.proposal, let change?, _, _) = content { NewBotText(change) } else { nil }
+  }
+
+  /// Whose things a deletion is about, as the owner saw it on the page before.
+  var account: String? {
+    if case .purge(_, let name) = item.request { name } else { nil }
+  }
+
+  /// The word beside the pill that leaves the sheet, whose question goes on waiting. With nothing that waits it is only
+  /// closed.
+  var leave: LocalizedStringKey {
+    if isMandate { return "Back" }
+    return card == nil && change == nil ? "Cancel" : "Not now"
+  }
+
+  /// What is signed cannot be undone, so its button is red.
+  var isForGood: Bool {
+    guard case .owner(let body, _, _, _) = content else { return false }
+    return OwnerWords.isForGood(body)
   }
 
   // MARK: Reading
@@ -534,7 +555,7 @@ final class SigningModel {
     if !isReached { return "This needs a connection to your Mac." }
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
     if approval != nil, approval?.payloadText == nil {
-      return "This cannot be shown in full, so it can only be denied."
+      return "This cannot be shown in full, so it cannot be allowed here."
     }
     if !wasReadToTheEnd { return "Read to the end to go on." }
     return nil
@@ -565,7 +586,9 @@ final class SigningModel {
           code, reason: OwnerWords.title(.device(new)), ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
-          body, reason: self.newBot == nil ? OwnerWords.title(body, change) : NewBotWords.act,
+          body,
+          reason: self.newBot == nil
+            ? OwnerWords.title(body, change, of: self.account) : NewBotWords.act,
           ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
         if counts { await self.askForKeys(of: body, change) }

@@ -110,6 +110,16 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect([0, 1, 4].map(PickerWords.talks).map { $0?.prefix(7) } == [nil, "1 chat ", "4 chats"])
   }
 
+  /// What a model costs has to be read before it is allowed.
+  @Test func thePriceStandsBeforeAllow() async throws {
+    let picker = await (try await PickerScene()).picker(Self.talk, .bot("no-such-bot"))
+    let dear = try model("Fable 5.2", of: picker)
+    #expect(dear.not?.help == .allow)
+    #expect(PickerWords.line(dear).contains("About 9 cents an answer. One of the most expensive"))
+    // Until the name of a bot is known, its short name is written like one.
+    #expect(picker.title(.bot("no-such-bot")) == "No Such Bot")
+  }
+
   // MARK: One place
 
   @Test func aTapChoosesForThisChatAndCanBeTakenBack() async throws {
@@ -308,7 +318,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     let scene = try await PickerScene()
     let picker = await scene.picker(Self.talk)
     let family = try #require(picker.answer?.automatic.families.first)
-    #expect(family.needsSignature && PickerWords.line(family).hasSuffix("Off until you say so"))
+    #expect(family.needsSignature && PickerWords.line(family).hasSuffix("Off until you allow it"))
     await picker.turn(family)
     #expect(await scene.asked("/models/automatic").isEmpty)
     picker.closed()

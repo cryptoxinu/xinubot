@@ -45,18 +45,22 @@ public struct ListRow<Picture: View, End: View>: View {
   private let title: Text
   private let line: Text?
   private let isWhole: Bool
+  private let isBeside: Bool
   private let picture: Picture
   private let end: End
   @Environment(\.dynamicTypeSize) private var textSize
 
-  /// `isWhole`: an address stands in the title, so it takes as many lines as it needs.
+  /// `isWhole`: an address stands in the title, so it takes as many lines as it needs. `isBeside`: at the end stands a
+  /// sign and no word, which stays beside the name at every size of the letters.
   public init(
-    _ title: Text, line: Text? = nil, isWhole: Bool = false, @ViewBuilder picture: () -> Picture,
+    _ title: Text, line: Text? = nil, isWhole: Bool = false, isBeside: Bool = false,
+    @ViewBuilder picture: () -> Picture,
     @ViewBuilder end: () -> End = { EmptyView() }
   ) {
     self.title = title
     self.line = line
     self.isWhole = isWhole
+    self.isBeside = isBeside
     self.picture = picture()
     self.end = end()
   }
@@ -64,7 +68,13 @@ public struct ListRow<Picture: View, End: View>: View {
   public var body: some View {
     HStack(spacing: Space.card) {
       picture
-      Abreast(alignment: .center, spacing: Space.card) {
+      let layout =
+        !textSize.isAccessibilitySize
+        ? AnyLayout(HStackLayout(alignment: .center, spacing: Space.card))
+        : isBeside
+          ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.card))
+          : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
+      layout {
         VStack(alignment: .leading, spacing: 0) {
           title.font(Letters.message.medium).foregroundStyle(Tint.ink)
             .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : 1)

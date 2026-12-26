@@ -51,7 +51,7 @@ struct SignInParts {
       case .removal:
         VaultFace(of: signIn)
         HeroWords(
-          title: Text(verbatim: "Take \(signIn.label) away?").exactly(),
+          title: Text(verbatim: "Remove \(signIn.label)?").exactly(),
           line: Text(verbatim: PickerWords.removal(signIn)).exactly())
       case .aside:
         head(signIn)
@@ -83,9 +83,12 @@ struct SignInParts {
           await flow.allow()
         }
         .disabled(!flow.canAllow)
-        WordButton("Not now", id: "sign_in.not_now") { flow.close() }
+        if let missing = flow.missing {
+          Say(missing, font: Letters.second).accessibilityIdentifier("sign_in.missing")
+        }
+        WordButton("Cancel", id: "sign_in.not_now") { flow.close() }
       case .removal:
-        BigPill("Take it away", .danger, id: "sign_in.remove_now") { await flow.remove() }
+        BigPill("Remove", .danger, id: "sign_in.remove_now") { await flow.remove() }
           .disabled(!flow.isLive)
         BigPill("Keep", .pale, id: "sign_in.keep") { flow.show(.start) }
       case .aside: BigPill("OK", id: "sign_in.ok") { flow.close() }
@@ -124,12 +127,15 @@ struct SignInParts {
       )
     }
     if door.asks.contains(.name) {
-      TextField("What you call it", text: $flow.name).entryLook()
+      TextField("What you call it", text: $flow.name, prompt: hint("What you call it")).entryLook()
         .accessibilityIdentifier("sign_in.name")
     }
     if door.asks.contains(.address) {
-      TextField("Its address, with https", text: $flow.address).plainEntry().entryLook()
-        .accessibilityIdentifier("sign_in.address")
+      TextField(
+        "Its address, with https", text: $flow.address, prompt: hint("Its address, with https")
+      )
+      .plainEntry().entryLook()
+      .accessibilityIdentifier("sign_in.address")
     }
     if door.asks.contains(.key) {
       if flow.hasKey { OnceField(text: $flow.key, "Paste the key here") { await flow.open() } }
@@ -139,6 +145,10 @@ struct SignInParts {
         }
       }
     }
+  }
+
+  private func hint(_ words: LocalizedStringKey) -> Text {
+    Text(words).foregroundStyle(Tint.text2)
   }
 
   // MARK: One that is there
@@ -204,7 +214,7 @@ struct SignInParts {
         } else if signIn.verificationUrl != nil {
           BigPill("Open the page", id: "sign_in.browse") { await flow.browse() }
         }
-        BigPill("Give up", .pale, id: "sign_in.give_up") { await flow.giveUp() }
+        BigPill("Cancel", .pale, id: "sign_in.give_up") { await flow.giveUp() }
       case .signedOut: BigPill("Sign in", id: "sign_in.start") { await flow.start() }
       case .lost where isPlan:
         BigPill("Sign in again", id: "sign_in.start") { await flow.start() }
@@ -222,7 +232,7 @@ struct SignInParts {
           BigPill("Another key", .pale, id: "sign_in.key") { flow.show(.key) }
         }
       case .failed:
-        BigPill("Look again", id: "sign_in.again") { await flow.again() }
+        BigPill("Try again", id: "sign_in.again") { await flow.again() }
         if signIn.keyName != nil {
           BigPill("Another key", .pale, id: "sign_in.key") { flow.show(.key) }
         }
@@ -230,7 +240,7 @@ struct SignInParts {
       }
     }
     .disabled(!flow.isLive)
-    WordButton("Take this sign-in away", .danger, id: "sign_in.remove") { flow.show(.removal) }
+    WordButton("Remove sign-in", .danger, id: "sign_in.remove") { flow.show(.removal) }
   }
 
   // MARK: What may use it
@@ -270,7 +280,7 @@ struct SignInParts {
       }
     }
     Say(
-      "You sign once for every model of it, those of later too. The dearest ones, and any without a price, ask again.",
+      "This also covers later models. The most expensive ones, and any without a price, ask again.",
       font: Letters.second)
   }
 
@@ -301,7 +311,7 @@ private struct OnceField: View {
   }
 
   var body: some View {
-    SecureField(text: $text, prompt: Text(prompt)) { Text(prompt) }
+    SecureField(text: $text, prompt: Text(prompt).foregroundStyle(Tint.text2)) { Text(prompt) }
       .secretEntry().entryLook()
       .onSubmit { Task { await send() } }
       .accessibilityIdentifier("sign_in.secret")

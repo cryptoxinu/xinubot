@@ -6,7 +6,9 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  static func title(_ body: OwnerBody, _ change: String? = nil) -> String {
+  /// `account`: whose things a deletion is about, where the app knows it.
+  static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
+  {
     switch body {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
     case .policy: "Confirm a change of your rules"
@@ -16,7 +18,8 @@ enum OwnerWords {
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
     case .purge(let purge):
-      isAllOfAccounts(purge) ? "Forget what a connection read" : "Delete for good"
+      isAllOfAccounts(purge)
+        ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
@@ -56,6 +59,14 @@ enum OwnerWords {
     case .release: "Install"
     case .rollback: "Go back"
     case .mandate: "Let it do this"
+    }
+  }
+
+  /// Nothing brings back what it takes.
+  static func isForGood(_ body: OwnerBody) -> Bool {
+    switch body {
+    case .purge, .houseRemove: true
+    default: false
     }
   }
 

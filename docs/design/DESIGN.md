@@ -42,7 +42,7 @@ All sizes are points. "Ink" is the one text colour; "canvas" is the ground behin
 | `fill` | ink 8% | ink 12% | Pale pills, a selected row, a picked cell |
 | `fillSoft` | ink 4.5% | ink 7% | Search field, icon tiles, hover on the Mac |
 | `hairline` | ink 12% | ink 15% | Lines, 0.5 thick |
-| `danger` | `#C8242F` | `#FF6B6B` | A stopped act, "Stop", "Forget" |
+| `danger` | `#C8242F` | `#FF6B6B` | A stopped act, "Stop", "Delete for good" |
 | `dangerSoft` | danger 9% | danger 13% | The ground of a warning |
 | `good` | `#00854A` | `#3DDC97` | Only inside drawings of a page. Not a state colour of the app |
 | `seal` | `#5B3DF5` | `#A99BFF` | The app's mark and its two words beside a signed decision. Nothing else |
@@ -374,7 +374,8 @@ What follows says how those two look.
   things in "Needs you", and the same on every screen.
 - **Needs you:** one block for each thing: avatar 32, name medium, time left in `small`; the question in `lead`
   semibold; one line; its actions at the right. A hairline between blocks. A swipe to the left answers "Not now" and
-  leaves one grey line with "Undo".
+  leaves one grey line with "Undo". Where putting the card away would end something, there is no swipe, only the button
+  that says so.
 - **Cards of a page** (a bot's page, "You"): two across, 10 apart, 16 from the sides; radius 22, `raised`, `card`
   shadow, at least 108 high, padding 14 and 16; an icon of 22 at the top left and a state mark at the top right;
   the title `message` semibold 14 under the icon, at the same height in every card; a line of 14/18 `text2` on two
@@ -420,7 +421,8 @@ What follows says how those two look.
 - From the first accessibility size on: a roster row puts the time under the name and lets the line wrap to two; the
   pinned grid becomes two across, then rows; cards of a page become one across; the buttons of a card stack, the
   main one on top; bubbles take the full width; the header pill and the round buttons are 56 high and the field 64.
-- A sheet scrolls and keeps its main pill in view.
+- A sheet scrolls and keeps its main pill in view. From the first accessibility size on its buttons come after the
+  words and scroll with them, so that they never cover a word.
 - Avatars grow with the text up to 1.5 times and no further.
 
 ## 10. Screens and windows
@@ -469,8 +471,8 @@ What follows says how those two look.
 - **The signed sheet:** 560 wide, radius 28, `raised`, `pop` shadow, 16 above the window's lower edge in the chat's
   column, with the `scrim` over the whole window. It never covers the message it belongs to.
 - Pointer targets at least 24 by 24. Hover puts `fillSoft` under a row. The system's focus ring. Escape puts the
-  signed sheet away without an answer, as a swipe does on the phone: "Not now" is final, and a key pressed by mistake
-  refuses nothing. Return does not sign.
+  signed sheet away without an answer, as a swipe does on the phone: "Not now" answers the question, and a key pressed
+  by mistake answers nothing. Return does not sign.
 - **Text size:** macOS gives apps no text size, so "View" has "Bigger" (Command +), "Smaller" (Command -) and "Usual
   Size" (Command 0), in eight steps from 0.9 to 2, kept on each Mac. Letters, rows, cards, tables and panels grow by
   that one factor, and the window then lays itself out as a smaller one does.
@@ -504,7 +506,7 @@ These rules keep what a bot sends apart from what the app asks. They come before
    offered for a look-alike, for a new recipient or where the rules give no standing permission.
 8. **A look-alike site** gets a warning in place of the sheet, with no way to sign: a warning sign and "Xinu Bot
    stopped this" in `danger`, "This is not <name>", both addresses in `address` one above the other with the differing
-   letter marked, one line of what happened, and the black pill "Not now". Under it one grey line, "It is the right
+   letter marked, one line of what happened, and the black pill "Do not go on". Under it one grey line, "It is the right
    site": it shows the whole address and leads back to the ordinary sheet, for this once. That is logged, and the sheet
    offers no "Always".
 9. **Mail:** every recipient, the subject, the whole text and each attachment are on the sheet before the pill.
@@ -521,6 +523,29 @@ These rules keep what a bot sends apart from what the app asks. They come before
 - A bot speaks in the first person in its bubbles. The app speaks without "I" and without "we".
 - Sums with their currency after the number. Times as the system's region writes them.
 - A state is always also a word, for VoiceOver and for print: "Done", "Looking", "Needs you".
+- One word for one thing, on the phone and on the Mac. A button is named after what it really does:
+
+| Word | Means | Not for |
+|---|---|---|
+| Not now | Later. What was asked is not done, nothing that counts changes, and it can be asked or begun again | Anything that ends something, a page that the owner opened himself |
+| Cancel | Leaves a page that the owner opened. Nothing is done | An answer to a question of a bot |
+| Back | One step back on the same sheet; the question still waits | Leaving |
+| Decline | Refuses a suggestion; it is not made | Something that counts already |
+| Do not go on | Leaves an act that Xinu Bot stopped, such as one at a look-alike address | An ordinary question |
+| End it | A permission that rests is over; only a new one brings it back | Work that is under way |
+| End the job, Stop | Work ends or halts; what is done stays done | Permissions |
+| Take back | A permission of a bot | Accounts, devices |
+| Remove | An account, a sign-in, a connected service, a device | Permissions, what bots know |
+| Delete for good | What was read or remembered; nothing brings it back | What can be connected or signed again |
+| Try again | The same step once more, after it failed | A step that would do something else |
+
+- The title and the buttons speak of the same thing: a title that asks "Let it go on?" has the buttons "Let it go on" and
+  "End it".
+- Red is for what one tap cannot bring back: deleted, stopped, removed. A refusal is not red, and neither is
+  what the owner can simply allow or turn on again.
+- What a device or a service has not confirmed yet is said as under way: "Removing…", then "Removed".
+- Words for programmers (exact names, kinds of values, digests) stand under "Technical details". Never there: a line that says
+  what a bot may do, to what, how often or at what cost.
 
 ## 13. Access
 

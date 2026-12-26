@@ -356,10 +356,34 @@ import XinuProtocol
     form.teamId = tenOf("T")
     #expect(form.isComplete)
     form.kind = .connector
-    form.name = "mail"
-    #expect(!form.isComplete)
-    form.entry = "one"
+    #expect(!form.isComplete, "no connection was chosen")
+    form.name = "acc_2"
     #expect(form.isComplete)
+  }
+
+  /// Nobody can know the inner name of a connection, so it is chosen by the words that the app has for it.
+  @Test func aConnectionIsChosenByItsWords() throws {
+    let names = KeyNames([
+      SecretLabel(name: "provider.gateway.acc_1", label: "My gateway"),
+      SecretLabel(name: "connector.acc_3", label: "Tasks"),
+      SecretLabel(name: "connector.acc_2", label: "Google, sam@acc.example"),
+    ])
+    #expect(names.connections.map(\.title) == ["Google, sam@acc.example", "Tasks"])
+    #expect(SecretForm.missing(names) == nil)
+    let form = SecretForm(clock: clock)
+    form.kind = .connector
+    form.name = try #require(names.connections.last).name
+    try form.save("abc", to: Secrets(vault: vault))
+    #expect(form.saved == "connector.acc_3")
+    let stored = try #require(vault.items.withLock { $0["connector.acc_3"] })
+    let bundle = try JSONDecoder().decode([String: [String: String]].self, from: stored)
+    #expect(bundle["entered"] == ["key": "abc"], "the daemon looks for it under this name")
+  }
+
+  /// An empty list says where a connection comes from, and one that could not be read does not say that there is none.
+  @Test func withoutAConnectionTheWindowSaysWhereItStands() {
+    #expect(SecretForm.missing(KeyNames([]))?.contains("under “Connections”") == true)
+    #expect(SecretForm.missing(KeyNames())?.contains("cannot be read now") == true)
   }
 }
 

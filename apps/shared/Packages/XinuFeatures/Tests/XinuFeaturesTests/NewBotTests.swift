@@ -68,16 +68,25 @@ import XinuSync
     let bot = try #require(NewBotText(Self.text()))
     #expect(bot.slug == "pantry" && bot.name == "Pantry" && bot.spaces == ["personal", "work"])
     #expect(bot.job == "Plan dinners.\n\n--- /dev/null")
-    #expect(bot.shape == "gem" && bot.colour == "teal" && bot.routines == 1 && !bot.hasMore)
+    #expect(bot.shape == "gem" && bot.colour == "teal" && bot.routines == ["weekly"])
+    #expect(bot.brings.isEmpty && bot.settings.isEmpty && NewBotWords.also(bot) == nil)
+    #expect(NewBotWords.routines(bot.routines) == "“weekly”, switched off")
     #expect(NewBotWords.spaces(bot.spaces) == "Personal and Work")
-    #expect(NewBotWords.tools(bot.tools) == "Your mail, making and changing bots, and “mcp:x”")
+    #expect(
+      NewBotWords.tools(bot.tools) == "Your mail, making and changing bots, and the connection “x”")
     #expect(NewBotWords.tools([]) == "Nothing yet")
   }
 
   /// What the plain words do not tell is said to be there. A text that cannot be read whole gets no words of ours.
   @Test func nothingInTheTextIsPassedOver() throws {
     let note = "--- /dev/null\n+++ bots/pantry/notes/old.md\n@@ -0,0 +1,1 @@\n+Hello\n"
-    #expect(try #require(NewBotText(Self.text(more: note))).hasMore)
+    let more = try #require(NewBotText(Self.text(more: note)))
+    #expect(more.brings == [.init(kind: .note, name: "old", text: "Hello")])
+    #expect(NewBotWords.also(more) == "This bot also brings 1 note.")
+    // A setting that no word of ours tells stands there as it was written.
+    let odd = Self.text().replacing("+1,4", with: "+1,5")
+      .replacing("+  colour: teal\n", with: "+  colour: teal\n+mode: auto\n")
+    #expect(try #require(NewBotText(odd)).settings == ["mode: auto"])
     #expect(NewBotText(Self.text(more: "bot_permission pantry.mode: ask -> auto")) == nil)
     #expect(NewBotText(Self.text().replacing("+1,3", with: "+1,2")) == nil)
     #expect(NewBotText(Self.text().replacing("pantry.spaces", with: "poppy.spaces")) == nil)
@@ -120,7 +129,7 @@ import XinuSync
     let body = try #require(await model.ask(for: wish, from: travel))
     let sent = await demo.daemon.newBots.waiting
     #expect(sent?.diff.contains("+# Travel") == true)
-    #expect(await sheet(body, workspace).newBot?.routines == 1)
+    #expect(await sheet(body, workspace).newBot?.routines.count == 1)
   }
 
   @Test func aNameThatIsThereGetsANumber() throws {

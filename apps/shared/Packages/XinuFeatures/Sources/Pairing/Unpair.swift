@@ -73,7 +73,7 @@ private struct WhosePage: View {
           })
       }
       .disabled(isBusy || devices.contains { said[$0.id] == nil })
-      WordButton("Not now", .ink, id: "whose.cancel", action: cancel).frame(minHeight: Size.touch)
+      WordButton("Cancel", .ink, id: "whose.cancel", action: cancel).frame(minHeight: Size.touch)
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("whose")
   }

@@ -57,6 +57,27 @@ import XinuProtocol
     #expect(try model(body).reader == nil)
   }
 
+  /// One line says how the mail leaves, with sending and without it.
+  @Test func theCardSaysHowItLeaves() throws {
+    let open = CardStatus(state: .open, outbox: nil, held: nil, now: .now)
+    let mail = draft()
+    func way(_ ids: String...) -> DraftWay.Way? {
+      DraftWay.way(
+        mail, open,
+        ids.map { CardAction(id: $0, title: "", effect: .answer(CardAnswerBody(action: $0))) })
+    }
+    func words(_ way: DraftWay.Way) -> String? {
+      DraftWay.words(way, mail).map { String(localized: $0) }
+    }
+    #expect(way("send", "edit", "discard") == .send)
+    #expect(way("handoff", "edit") == .messages && way("copy_text", "edit") == .copy)
+    #expect(way("edit", "discard") == .nowhere, "sending is off in this version")
+    for way in [DraftWay.Way.send, .messages, .copy, .nowhere] {
+      #expect(try #require(words(way)).hasPrefix("Not sent. "))
+    }
+    #expect(try #require(words(.nowhere)).contains("cannot send it"))
+  }
+
   @Test func onlyTheOwnerJoinsTwoAddresses() throws {
     var body = draft()
     #expect(try model(body).twin == nil)

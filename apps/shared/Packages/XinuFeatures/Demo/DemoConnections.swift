@@ -613,7 +613,7 @@
         setup: setup, minutes: 15, place: "Google’s developer console",
         available: true,
         note:
-          "Google will warn that it has not checked this app. It is your own. Press “Advanced”, then “Go to Xinu Bot”.",
+          "Google will warn that it has not checked this app. That is expected, because the app is your own. Press “Advanced”, then “Go to Xinu Bot”.",
         signIn: .oauth, redirect: .loopback, can: can(["mail", "calendar"]),
         parts: [
           ServicePart(id: "gmail", name: "Mail", can: can(["mail"])),

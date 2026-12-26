@@ -71,6 +71,7 @@ struct EntryBox: View {
     }
     let name = entry.label.isEmpty ? "Paste or type it here" : entry.label
     let hint = Text(verbatim: isAlone ? "Paste or type it here" : (entry.default ?? ""))
+      .foregroundStyle(Tint.text2)
     Group {
       if entry.secret {
         SecureField(text: text, prompt: hint) { Text(verbatim: name) }

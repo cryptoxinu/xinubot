@@ -99,7 +99,7 @@ test('doors.handed: the key that a device hands over is tried first, and says at
   assert.equal(d.mac.secrets.get(keyName), 'kept-although-untried');
   assert.deepEqual(
     [(await at(d, id)).state, (await at(d, id)).text],
-    ['failed', 'Its address does not answer'],
+    ['failed', `${GATEWAY.label} does not answer`],
   );
 
   d.server.catalogue = 'ok';
@@ -166,7 +166,7 @@ test("doors.stranger: what a device that was never the owner's did to the sign-i
   const { host } = new URL(d.server.baseUrl('openai_compatible'));
   assert.deepEqual(told(d).slice(1), [
     'What Automatic may take is again as you had it.',
-    'It added a sign-in at OpenAI. Take it away if you do not want it.',
+    'It added a sign-in at OpenAI. Remove it if you do not want it.',
     `It took a sign-in at ${host} away. Sign in there again.`,
     'It signed in at Claude again. Sign out there and in again.',
     'It had the program of a plan put in place. It is the one that you would have got too.',
@@ -271,7 +271,7 @@ test('doors.plan: what the program of a plan says is what the page shows, and no
     ['signed_out', 'plan', 'Claude', undefined],
   );
   assert.equal(made.trainingAsk, 'Is training off in Claude?');
-  assert.match(made.extraUseAsk ?? '', /paid extra use/);
+  assert.match(made.extraUseAsk ?? '', /^Paid extra use is off/);
   const does = async (what: 'start' | 'cancel' | 'sign_out'): Promise<ModelSignIn> =>
     (await d.phone.change('POST', `/models/sign-ins/${made.id}`, { act: what }))[
       'signIn'
@@ -843,11 +843,13 @@ test('doors.extra_use: what costs more than a plan is asked in the words of its 
   const d = await threeModels(t, []);
   // A plan that comes later brings its sentence too, or its page could never be finished.
   const own = new Map(SHIPPED.vendors.flatMap((v) => (v.plans ?? []).map((p) => [p, v.extraUseAsk ?? ''])));
-  assert.match(own.get('claude') ?? '', /paid extra use/);
+  assert.match(own.get('claude') ?? '', /^Paid extra use is off/);
+  // The owner ticks it, and a tick beside a question says neither yes nor no.
+  for (const [plan, words] of own) assert.doesNotMatch(words, /\?/, plan);
   const credits = own.get('codex') ?? '';
   for (const word of [/automatic reload of credits/, /Settings, then Usage/, /balance of bought credits/])
     assert.match(credits, word);
-  assert.doesNotMatch(credits, /paid extra use/);
+  assert.doesNotMatch(credits, /paid extra use/i);
   for (const runtime of PLAN_RUNTIMES) {
     const provider = { slug: 'other', kind: 'plan_login', runtime };
     d.store.tx((x) =>

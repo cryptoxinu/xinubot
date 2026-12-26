@@ -156,7 +156,8 @@ public enum GrantRenewalModule: CardModule {
 
   public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
     let dismiss = CardAction(
-      id: "dismiss", title: "Let them end", effect: .answer(CardAnswerBody(action: "dismiss")))
+      id: "dismiss", title: model.grants.count == 1 ? "Let it end" : "Let them end",
+      effect: .answer(CardAnswerBody(action: "dismiss")), ends: true)
     guard !model.grants.isEmpty else { return [dismiss] }
     return [
       CardAction(

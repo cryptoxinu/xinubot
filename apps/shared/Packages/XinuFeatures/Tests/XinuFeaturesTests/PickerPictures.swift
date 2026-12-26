@@ -155,7 +155,7 @@ import XinuSigning
   @Test func whatIsOutOfOrder() async throws {
     let scene = try await PickerScene()
     scene.demo.models.turn {
-      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Its address does not answer")
+      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Claude does not answer")
     }
     expectAlike("sign-in-failed", .large, sheet(await scene.signIn("acc_claude")))
     expectAlike("sign-in-gone", .large, sheet(await scene.signIn("acc_gone")))

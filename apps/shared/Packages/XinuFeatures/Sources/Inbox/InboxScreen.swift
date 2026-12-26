@@ -170,11 +170,12 @@ struct InboxScreen: View {
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
     if passed[card.id] != nil {
-      PassedNeed(card: card, bot: bot) { take(back: card) }
+      PassedNeed(card: card, bot: bot, answer: away(card)?.title) { take(back: card) }
     } else {
       question(card, bot)
         .swipeActions(edge: .trailing) {
-          if later(card) != nil {
+          // Where the card would end something, its own button says so, and no swipe does it.
+          if away(card)?.isNotNow == true {
             Button("Not now", systemImage: "clock") { pass(card) }.tint(Tint.fill)
           }
         }
@@ -230,11 +231,11 @@ struct InboxScreen: View {
     }
   }
 
-  // MARK: Not now
+  // MARK: Put away
 
-  /// What "Not now" does.
-  private func later(_ card: CardRecord) -> CardAction? {
-    stage.catalog.actions(card, status(card)).first(where: \.isNotNow)
+  /// What puts the card away: "Not now", or the button that ends what it is about.
+  private func away(_ card: CardRecord) -> CardAction? {
+    stage.catalog.actions(card, status(card)).first(where: \.putsAway)
   }
 
   private func pass(_ card: CardRecord) {
@@ -253,7 +254,7 @@ struct InboxScreen: View {
 
   private func send(_ card: CardRecord) {
     passed[card.id]?.cancel()
-    guard let action = later(card) else { return }
+    guard let action = away(card) else { return }
     Task {
       await stage.perform(action.effect, card: card)
       passed[card.id] = nil
@@ -311,17 +312,23 @@ struct NeedText: View {
 struct PassedNeed: View {
   let card: CardRecord
   let bot: BotFace
+  /// What the button said.
+  var answer: LocalizedStringResource?
   let undo: () -> Void
 
   var body: some View {
     HStack(spacing: Space.ten) {
       Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
-      Text(address: String(localized: "\(NeedWords.whole(card)) Not now.")).font(Letters.message)
+      Text(address: Self.words(card, answer)).font(Letters.message)
         .foregroundStyle(Tint.text2).lineLimit(NeedWords.namesPlace(card) ? nil : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
       WordButton("Undo", .ink, id: "inbox.undo", action: undo)
     }
     .padding(.horizontal, Space.page).frame(minHeight: Size.row)
+  }
+
+  static func words(_ card: CardRecord, _ answer: LocalizedStringResource?) -> String {
+    "\(NeedWords.whole(card)) \(answer.map { String(localized: $0) } ?? "Not now")."
   }
 }
 

@@ -41,7 +41,7 @@ public struct LookAlikeSheet: View {
 
   var foot: some View {
     VStack(spacing: Space.tight) {
-      Pill("Not now", size: .large, id: "lookalike.close", action: close)
+      Pill("Do not go on", size: .large, id: "lookalike.close", action: close)
       SheetWord(insisting, id: "lookalike.insist", action: insist)
     }
     .padding(.top, Corner.menu)
@@ -66,12 +66,14 @@ public struct LookAlikeSheet: View {
           ? "Look closely at this address" : "Look closely at these addresses")
       addresses {
         ForEach(all) { one in
-          address(one.isPerson ? "It would go to" : "It would lead to", one.marked)
-          if let code = one.code { address("Written in code", AttributedString(code)) }
+          VStack(alignment: .leading, spacing: Space.hair) {
+            address(one.isPerson ? "It would go to" : "It would lead to", one.marked)
+            Text(one.why).font(Letters.second).foregroundStyle(Tint.ink)
+              .fixedSize(horizontal: false, vertical: true)
+            if let code = one.code { address("Written in code", AttributedString(code)) }
+          }
+          if one.id != all.last?.id { Hairline() }
         }
-      }
-      ForEach(Array(Set(all.map(\.mark))).sorted { "\($0)" < "\($1)" }, id: \.self) { mark in
-        if let one = all.first(where: { $0.mark == mark }) { line(Text(one.why)) }
       }
       line(
         Text("Somebody may want it to look like one that you know. Go on only if you are sure."))

@@ -23,6 +23,8 @@ struct PermissionWords: Equatable {
   let title: String
   let lines: [String]
   let step: Step
+  /// The bots can use it now, unlike one that is on hold.
+  private let counts: Bool
 
   init(
     _ grant: StandingGrants.Grant, bots: [BotFace], taken: OutboxState?, isLive: Bool, now: Date
@@ -33,6 +35,7 @@ struct PermissionWords: Equatable {
       case .queued, .sending, .accepted: isLive ? .goes : .waits
       case .held, .refused, .expired, .kept: .notSent
       }
+    counts = grant.counts
     let hold = grant.counts ? nil : "On hold: your bots cannot use it right now."
     guard let signed = grant.signed else {
       symbol = "checkmark.shield"
@@ -107,8 +110,11 @@ struct PermissionWords: Equatable {
     case .stands: nil
     case .goes: "Taking it back"
     case .waits:
-      "You took this back. Your Mac cannot be reached, so it ends there when the two connect again."
-    case .notSent: "Your Mac did not take this. It still counts."
+      "Not taken back yet. It ends once your Mac can be reached."
+        + (counts ? " Until then your bots can still use it." : "")
+    case .notSent:
+      "Taking this back did not work. The permission is still there, "
+        + (counts ? "and your bots can use it. Try again." : "but on hold. Try again.")
     }
   }
 }

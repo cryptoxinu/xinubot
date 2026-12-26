@@ -53,7 +53,7 @@ price goes below what it is good for, buttons below their row; nothing is cut. *
 A page of the picker, from `automatic` of the same answer, changed by `POST /models/automatic`.
 
 - "Automatic may take": a row for each family with its tick; the top ones are off at first and say why: "Fable 5.2. The
-  hardest work, about 9 cents an answer. Off until you say so." Turning a top one on asks for Face ID; all else holds at
+  hardest work, about 9 cents an answer. Off until you allow it." Turning a top one on asks for Face ID; all else holds at
   once.
 - "Ask first": the vendor that is asked before the others; at first "your plans", and without
   one "the oldest sign-in" (R-563, point 5).
@@ -88,12 +88,14 @@ those in use.
   Below, small, what asks again on its own: "Fable, models dearer than 30 dollars for a million tokens, and models without
   a price." Nobody is asked which model does what: that is Automatic.
 - *A plan:* one page for every vendor, drawn from its `PlanDoor`. First the program ("Getting ready", or why it could not be
-  put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and "Give up", and the one-time
+  put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and "Cancel", and the one-time
   code: in large letters with "Copy" where the page asks for one, or a field to paste it into where the page shows one
   (R-579). A code that is pasted goes to the Mac and stays nowhere on the device; then "Signed in", the plan and the masked address; or lost since when, with "Sign in
   again". After it the one question about training, in the words of the door and with the exact place of the setting, and
-  one signature. Until that is given only public things go there, and the row says so. The same page asks whether paid extra
-  use is switched off in that account (`extraUseAsk`), as only the owner can see that; without a yes the plan answers nothing.
+  one signature. Until that is given only public things go there, and the row says so. The same page has a second row for paid
+  extra use (`extraUseAsk`), as only the owner can see that; without it the plan answers nothing. Both are statements that the
+  owner ticks ("Paid extra use is off in my account, …"), never questions: a tick beside a question says neither yes nor no.
+  Under a grey button stands what is still to be ticked.
   Each vendor has its own sentence for it in `daemon/data/vendor-models.json`, as what costs more differs: at ChatGPT it is
   the automatic reload of credits and a balance of bought ones.
 - *Who may use it:* the page comes by itself after a sign-in or a key that works. It begins with what is signed: its
@@ -111,7 +113,7 @@ those in use.
 - *A key that waits:* when the device is not trusted at the Mac yet, the key is kept aside there and the sheet says so.
 - *State:* working, at its limit until, needs a new sign-in, paused, the address does not answer ("Look again", "Another
   key"), not there any more.
-- *Take away:* at the end of a sign-in, in the words "Take this sign-in away". It asks once, says which bots chose one of
+- *Take away:* at the end of a sign-in, in the words "Remove sign-in". It asks once, says which bots chose one of
   its models, and holds at once. Of a plan it says no more than is known: it is not used from then on, and the Mac tries for a
   day when nobody answers at the company.
 

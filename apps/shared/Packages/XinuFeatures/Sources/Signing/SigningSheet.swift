@@ -129,7 +129,7 @@ struct SigningPage: View {
         NewBotToSign(bot: bot, change: change)
       } else {
         OwnerPage(
-          request: body, change: change, words: words, connector: connector,
+          request: body, change: change, words: words, connector: connector, account: model.account,
           warning: OwnerWords.warning(body, now: workspace.now()))
       }
     case .mandate(let sheets, let leftOut):
@@ -415,6 +415,8 @@ struct OwnerPage: View {
   let change: String?
   var words: [String] = []
   var connector: ChangeText?
+  /// Whose things a deletion is about.
+  var account: String?
   /// What it costs.
   let warning: String?
 
@@ -422,7 +424,7 @@ struct OwnerPage: View {
     if let connector {
       ConnectorPage(text: connector)
     } else {
-      SheetQuestion(question: OwnerWords.title(request, change) + "?")
+      SheetQuestion(question: OwnerWords.title(request, change, of: account) + "?")
     }
     if words.isEmpty {
       Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
@@ -467,10 +469,12 @@ struct SigningFoot: View {
   let isLive: Bool
   let turn: (ApprovalDecision) -> Void
   let toEnd: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     VStack(spacing: Space.tight) {
-      SigningNotes(model: model, toEnd: toEnd)
+      // With the largest letters the buttons stand below the end, so nobody needs a way there.
+      SigningNotes(model: model, toEnd: textSize.isAccessibilitySize ? nil : toEnd)
       if let note = model.note {
         Text(verbatim: note).font(Letters.message).foregroundStyle(Tint.ink)
           .multilineTextAlignment(.center).padding(.bottom, Space.s)
@@ -500,7 +504,7 @@ struct SigningFoot: View {
           SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
           if approval.choices.contains(.never) {
             // A rule for the time to come, which is signed like any other.
-            SheetWord("Never allow this", .danger, id: "signing.never") {
+            SheetWord("Never allow this", id: "signing.never") {
               Task { await model.never() }
             }
             .disabled(!isLive || !model.wasReadToTheEnd)
@@ -511,10 +515,10 @@ struct SigningFoot: View {
       }
     } else {
       pair {
-        // Sheets of what a bot does alone go on waiting. Only on their card does "Not now" end them.
-        SheetWord(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
+        // Sheets of what a bot does alone go on waiting. Only the button of their card that says so ends them.
+        SheetWord(model.leave, id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
-          SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
+          SheetWord("Decline", id: "signing.drop") { Task { await model.decline() } }
         }
       }
     }
@@ -584,7 +588,7 @@ struct SignPill: View {
         // The whole act is read here, and what is allowed for the task on the page after it.
         Pill("Allow for this task", size: .large, id: "signing.choice.task") { turn(.task) }
       } else {
-        Pill(size: .large, id: "signing.approve") {
+        Pill(model.isForGood ? .danger : .main, size: .large, id: "signing.approve") {
           Task { await model.sign() }
         } words: {
           PillWords(
@@ -606,7 +610,8 @@ struct SignPill: View {
     case .renewal: return "Renew"
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .limits: return "Allow these amounts"
-    case .owner(let body, let change, _, _):
+    case .owner(let body, let change, _, let connector):
+      if let connector { return ConnectorWords.act(connector) }
       return model.newBot == nil ? OwnerWords.act(body, change) : NewBotWords.button
     case .loading, .keys, .refused: return "One moment"
     }

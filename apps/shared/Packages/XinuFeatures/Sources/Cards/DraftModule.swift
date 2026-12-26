@@ -145,6 +145,7 @@ private struct DraftView: View {
       }
       if DraftNotes.has(model.draft) { DraftNotes(draft: model.draft) }
       DraftPeople(model: model, context: context)
+      DraftWay(model: model, context: context)
     }
   }
 
@@ -346,6 +347,7 @@ private struct DraftEditor: View {
         }
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)
+        DraftWay(model: model, context: context)
         if typing.isBehind {
           NoteLine(
             symbol: "arrow.triangle.2.circlepath", text: Text(DraftTyping.behind), tint: Tint.danger

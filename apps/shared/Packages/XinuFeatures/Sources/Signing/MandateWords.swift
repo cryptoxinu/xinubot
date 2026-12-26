@@ -9,10 +9,9 @@ enum MandateWords {
     switch offer.why {
     case .more: "\(bot) needs more to go on"
     case .renewal:
-      isOver(offer, now: now)
-        ? "What \(bot) did alone has ended" : "Go on with what \(bot) does alone"
+      isOver(offer, now: now) ? again(offer, bot) : "Go on with what \(bot) does alone"
     case .number: "More times a day for \(bot)"
-    case .signer: "Sign again what \(bot) may do alone"
+    case .signer: again(offer, bot)
     case .adoption: "Keep what you allowed \(bot) before"
     // Also after its key or somebody named on it has gone.
     case .restore: "Let \(bot) go on with what it did alone"
@@ -20,6 +19,12 @@ enum MandateWords {
       offer.sheet.everyday
         ? "What \(bot) may do without asking" : "Let \(bot) work on this alone"
     }
+  }
+
+  /// It rests, so the question is whether it begins again. Both buttons answer it.
+  private static func again(_ offer: MandateOffer, _ bot: String) -> String {
+    offer.sheet.everyday
+      ? "Let \(bot) go on without asking?" : "Let \(bot) go on with this alone?"
   }
 
   /// What stands on the button. One gesture may sign several sheets.
@@ -47,7 +52,7 @@ enum MandateWords {
     }
   }
 
-  /// What rests until the owner signs. "Not now" on its card then ends it, and the card says so.
+  /// What rests until the owner signs. To put its card away then ends it, and the button says so.
   static func rests(_ offer: MandateOffer, now: Date) -> String? {
     guard offer.why == .signer || (offer.why == .renewal && isOver(offer, now: now)) else {
       return nil
@@ -55,7 +60,9 @@ enum MandateWords {
     return "Nothing is done under it until you sign."
   }
 
-  static let endsForGood = "“Not now” ends it for good."
+  static func afterEnd(bot: String) -> String {
+    "If you end it, \(bot) does this only when you allow it again."
+  }
 
   /// Who signed it, where that device was removed since.
   static func signer(_ offer: MandateOffer, now: Date) -> String? {

@@ -27,7 +27,7 @@ private struct WaitingPageForGuide: View {
       Avatar(.app, state: .working, size: Size.Avatar.sheet)
       Say("One moment.")
     } buttons: {
-      WordButton("Later", id: "guide.later") { flow.close() }
+      WordButton("Not now", id: "guide.later") { flow.close() }
     }
   }
 }
@@ -53,7 +53,7 @@ private struct GuideStepPage: View {
       if let missing = flow.missing { Say(missing, colour: Tint.danger) }
     } buttons: {
       buttons
-      WordButton("Later", id: "guide.later") { flow.close() }
+      WordButton("Not now", id: "guide.later") { flow.close() }
     }
     .fileImporter(isPresented: $choosesFile, allowedContentTypes: [.json]) { take($0) }
   }

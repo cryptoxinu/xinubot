@@ -47,7 +47,7 @@ export type Vendor = {
   plans?: string[];
   /** Where else the owner uses up the limit of that plan. */
   planSharedWith?: string;
-  /** Of a vendor with a plan: whether what costs more than its price is off in the account. A yes has to mean that it is. */
+  /** Of a vendor with a plan, in the words of the owner, who ticks it: what costs more than its price is off. */
   extraUseAsk?: string;
   /** Its base address, where the wire format does not say it. */
   address?: string;

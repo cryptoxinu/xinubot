@@ -217,7 +217,7 @@ test('legs.wait: what the owner says to work that waits', async (t) => {
       null,
     );
   });
-  await t.test('“Stop here” ends it', async (t) => {
+  await t.test('“End the job” ends it', async (t) => {
     const { x, id } = await refused(t, (x, { ctx }) => repeated(x, ctx));
     x.tap(id, 'stop_here');
     await rest();

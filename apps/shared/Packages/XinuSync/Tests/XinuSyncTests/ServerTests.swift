@@ -304,7 +304,7 @@
       #expect(read.slug == made.slug && read.name == "Trips" && read.spaces == ["personal"])
       #expect(read.job.contains("Find quiet hotels.") && read.tools.contains("mail"))
       #expect(read.shape == travel.look.shape && read.colour == travel.look.colour)
-      #expect(read.routines == 2 && !read.hasMore)
+      #expect(read.routines.count == 2 && read.brings.isEmpty)
       #expect(try await workspace.suggestion(made.proposal.id) == made.proposal)
       let counts = try await workspace.submit(made.proposal.yes, reason: "Make this bot")
       #expect(counts)

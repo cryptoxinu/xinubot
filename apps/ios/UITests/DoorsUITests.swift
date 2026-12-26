@@ -34,7 +34,7 @@ final class DoorsUITests: DemoCase {
     // Nothing on this page says when the Mac fell asleep, which it does a moment after the start.
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 5))
     tap("permission.takeback")
-    seeText("it ends there when the two connect again")
+    seeText("It ends once your Mac can be reached")
     picture("rules-offline-dark")
   }
 

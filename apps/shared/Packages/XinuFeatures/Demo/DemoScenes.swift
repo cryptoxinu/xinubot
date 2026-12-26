@@ -446,7 +446,8 @@
         .notice(
           NoticeCard(
             code: "long_work_waits",
-            text: "“Sort all my photos” waits: it has used 4.62 of its 5 dollars.",
+            text:
+              "“Sort all my photos” waits. It has spent $4.62 of $5.00, and that leaves too little for one more stretch.",
             actions: [.raise, .stopHere],
             raise: NoticeRaise(limit: .run, runId: run, ceilingMicro: 8_000_000))), of: run)
     }

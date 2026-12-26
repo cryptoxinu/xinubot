@@ -209,8 +209,9 @@ private struct AuditCard: View {
           line: Text(
             "Entries that this \(Compat.deviceWord) saw before are gone or say something else. If you did not put a backup back, somebody else may have been at your Mac. Pause everything and look."
           ))
-        Pill("I have seen this", symbol: Compat.isPhone ? "faceid" : nil, .danger, id: "audit.seen")
-        { Task { await workspace.dismissAuditNote() } }
+        Pill("I have seen this", symbol: Compat.isPhone ? "faceid" : nil, id: "audit.seen") {
+          Task { await workspace.dismissAuditNote() }
+        }
       case .restored(let lost):
         CardHead(
           Text("Your Mac was put back from a backup"),

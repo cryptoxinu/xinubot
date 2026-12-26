@@ -10,12 +10,15 @@ struct PermissionsWindow: View {
   @Environment(\.controlActiveState) private var activity
 
   var body: some View {
-    ScrollView { GuidePage(guide, isStopped: model.isStopped, stop: stop) }
-      .frame(minWidth: 520, minHeight: 480)
-      .task { await guide.open() }
-      .onDisappear { guide.close() }
-      .onChange(of: activity) {
-        if activity == .key { Task { await guide.look() } }
-      }
+    ScrollView {
+      GuidePage(
+        guide, isStopped: model.isStopped, start: { Task { await model.startAgain() } }, stop: stop)
+    }
+    .frame(minWidth: 520, minHeight: 480)
+    .task { await guide.open() }
+    .onDisappear { guide.close() }
+    .onChange(of: activity) {
+      if activity == .key { Task { await guide.look() } }
+    }
   }
 }

@@ -50,7 +50,7 @@ struct SharesView: View {
             }
           }
         } end: {
-          WordButton("Take it back", id: "access.folder.\(folder.id).close") {
+          WordButton("Take back", id: "access.folder.\(folder.id).close") {
             act { try await access.close(folder) }
           }
         }
@@ -93,7 +93,7 @@ struct SharesView: View {
           act { try await access.change(body, folder: now) }
         }
       }
-      WordButton(grant.counts ? "Ask first again" : "Remove", id: "access.grant.\(grant.id).end") {
+      WordButton(grant.counts ? "Take back" : "Remove", id: "access.grant.\(grant.id).end") {
         act { try await access.end(grant) }
       }
     }

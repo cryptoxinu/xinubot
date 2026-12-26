@@ -129,7 +129,7 @@ const UNCOVERED: Readonly<Record<NonNullable<Standing['why']>, PickerModelNot>> 
   no_yes: { text: '', help: 'allow' },
   odd_name: { text: 'Its name has characters that no model needs' },
   other_place: { text: 'Its sign-in leads to another place than the one that you allowed', help: 'allow' },
-  top: { text: 'One of the dearest: it needs a yes of its own', help: 'allow' },
+  top: { text: 'One of the most expensive, so you allow it by itself', help: 'allow' },
   price_unknown: { text: 'Its price is not known', help: 'price' },
   dearer: { text: 'It costs more than you allowed for every model', help: 'allow' },
   once_dearer: { text: 'It has cost more than you allowed for every model', help: 'allow' },

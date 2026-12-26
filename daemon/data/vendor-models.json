@@ -7,7 +7,7 @@
       "id": "claude",
       "name": "Claude",
       "plans": ["claude"],
-      "extraUseAsk": "Is paid extra use switched off in that account? Then this plan never costs more than its price. Only you can see that setting.",
+      "extraUseAsk": "Paid extra use is off in my account, so this plan never costs more than its price",
       "families": [
         {"word":"haiku","strength":"small","goodFor":"Quick questions"},
         {"word":"sonnet","strength":"middle","goodFor":"Everyday work"},
@@ -45,7 +45,7 @@
       "name": "OpenAI",
       "plans": ["codex"],
       "planSharedWith": "ChatGPT",
-      "extraUseAsk": "Is the automatic reload of credits switched off in that account (Settings, then Usage), and is no balance of bought credits left in it? Then this plan never costs more than its price. Only you can see that.",
+      "extraUseAsk": "The automatic reload of credits is off in my account (Settings, then Usage), and no balance of bought credits is left in it, so this plan never costs more than its price",
       "families": [
         {"word":"luna","strength":"small","goodFor":"Quick questions"},
         {"word":"terra","strength":"middle","goodFor":"Everyday work"},
