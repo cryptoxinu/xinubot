@@ -78,7 +78,7 @@ struct ShownView: View {
     .animation(Motion.unless(reduceMotion, Motion.settle), value: reader.model.view.rev)
     .animation(Motion.unless(reduceMotion), value: reader.model.changed)
     .environment(\.kitPictures, reader.pictures)
-    .modifier(PictureViewer(shown: $picture, stage: context.stage))
+    .modifier(ShownPicture(shown: $picture, stage: context.stage))
     .onChange(of: model.state) { reader.keep($1) }
     .task(id: Moment(rev: sent.rev, isKept: kept?.view(sent.viewId) != nil)) {
       await reader.follow(sent.rev)
@@ -142,7 +142,7 @@ private struct MissingView: View {
 }
 
 /// A picture of a view in the viewer of the system.
-struct PictureViewer: ViewModifier {
+struct ShownPicture: ViewModifier {
   @Binding var shown: Sha256?
   let stage: Stage
   @State private var file: URL?

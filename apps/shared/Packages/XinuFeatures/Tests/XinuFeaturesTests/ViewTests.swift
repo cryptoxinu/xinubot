@@ -290,7 +290,7 @@ import XinuSync
     let bytes = stride(from: 0, to: hex.count, by: 2).compactMap {
       UInt8(String(hex[$0...($0 + 1)]), radix: 16)
     }
-    #expect(PictureViewer.name(of: Data(bytes)) == name)
+    #expect(ShownPicture.name(of: Data(bytes)) == name)
   }
 
   /// The offer stands longer here, so that a slow machine does not end it. The test after this one has the real time.
