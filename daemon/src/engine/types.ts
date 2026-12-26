@@ -173,7 +173,8 @@ export interface Frozen {
   readonly textDigest?: string;
 }
 
-export type LookedUp = 'applied' | 'not_applied' | 'unknown';
+/** `in_part`: it was done, and not all of it is there. */
+export type LookedUp = 'applied' | 'in_part' | 'not_applied' | 'unknown';
 
 /** What the engine must know of an operation that has an effect outside. */
 export interface EffectSpec {
@@ -257,7 +258,7 @@ export interface ActionStates {
   confirm(t: Tx, id: string, r: Receipt, gen: Gen): void;
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
-  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void;
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', isPart?: boolean): void;
 }
 
 export interface ActionPurge {

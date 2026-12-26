@@ -6,6 +6,7 @@ import { writtenBy } from '../../connections/files/steps.ts';
 import { type CloudAccount, type CloudFiles, type WhoCanOpen, wider } from '../../connections/files/types.ts';
 import type { NamedFile } from '../../connections/files/which.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
+import type { LookedUp } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
 import type { Clock } from '../../ports.ts';
@@ -188,19 +189,18 @@ export class OnlineEditor {
   }
 
   /** What became of an action after a stop: the file itself says it. Null for one that was none of a file online. */
-  async outcome(actionId: string): Promise<'applied' | 'not_applied' | 'unknown' | null> {
+  async outcome(actionId: string): Promise<LookedUp | null> {
     const { journal, stopping } = this.#p;
     const row = journal.ofAction(actionId);
     if (row?.online == null) return null;
-    if (row.state !== 'staged') return 'applied';
     const { online } = row;
+    if (row.state !== 'staged') return partOf(online.notWritten);
     if (online.made !== undefined) return this.#beside.outcome(this.#cloud(), { ...row, online }, stopping);
     if (online.sentAt !== null) {
       const now = await this.#wait(online, online.sentAt, { runId: row.runId, signal: stopping });
       if (now === null) return 'unknown';
       if (now !== 'never') {
-        this.#end(row.id, online, now.what);
-        return 'applied';
+        return partOf(this.#end(row.id, online, now.what));
       }
     }
     journal.drop(row.id);
@@ -484,6 +484,8 @@ export class OnlineEditor {
     };
   }
 }
+const partOf = (notWritten: readonly string[] = []): LookedUp =>
+  notWritten.length === 0 ? 'applied' : 'in_part';
 const NOWHERE: NamedFile = { fileId: '' };
 interface Seen {
   file: OnlineFile;
