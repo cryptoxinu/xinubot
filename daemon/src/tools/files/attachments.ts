@@ -5,7 +5,7 @@ import { XinuError } from '../../errors.ts';
 import { linkedInput } from '../../runtime/linked-input.ts';
 import { TALK } from '../../store/forks.ts';
 import { type KnownFile, knownFile } from '../../store/file-records.ts';
-import { IS_GUEST, isLent } from '../../store/guests.ts';
+import { isAsGuest, isForeign } from '../../store/guests.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
 import { readerOf } from './previews.ts';
@@ -34,42 +34,49 @@ export function whereabouts(b: Attached): string {
 }
 
 /**
- * What a run knows of a file that it names by its digest. What a guest was called with is there for that one run, and
- * only when it was given to it.
+ * What a run knows of a file that it names by its digest. A guest knows what is its own, what it was called with, and what
+ * its own steps have brought up; the last two for that one run (1223).
  */
 export function heldFile(
   r: Pick<Tx, 'prepare'>,
   digest: string,
   { runId, threadId }: { runId?: string; threadId: string },
 ): KnownFile | null {
-  const isKept = isLent(r, digest, threadId) && (runId === undefined || !givenTo(r, runId).has(digest));
+  const isKept = isForeign(r, digest, threadId) && (runId === undefined || !hadBy(r, runId).has(digest));
   return isKept ? null : knownFile(r, digest, threadId);
 }
-const givenTo = (r: Pick<Tx, 'prepare'>, runId: string): Set<string> =>
-  new Set((linkedInput()?.files(r, runId) ?? []).map((f) => f.blob));
+/** The files that this run was given, and those that its steps have brought up. */
+const hadBy = (r: Pick<Tx, 'prepare'>, runId: string): Set<string> =>
+  new Set([
+    ...(linkedInput()?.files(r, runId) ?? []).map((f) => f.blob),
+    ...r
+      .prepare('SELECT k.sha256 FROM steps s JOIN file_records k ON k.holder = s.id WHERE s.run_id = ?')
+      .all([runId])
+      .map((k) => String(k['sha256'])),
+  ]);
 
 /**
- * What bots have read of files that this run may not read, although its space has them (`doc_files`). A search shows and
- * counts nothing of them, or a guest would find there what is in a file that it was not given (1203).
+ * What bots have read of files and seen in pictures that this run may not open, although its space has them (`doc_files`,
+ * `picture_refs`). A search shows and counts nothing of them, or a guest would find there what is in a file that it was
+ * not given (1203).
  */
 export function withheldDocuments(
   r: Pick<Tx, 'prepare'>,
   { runId, threadId, space }: { runId: string; threadId: string; space: string },
 ): string[] {
   // Most conversations have no guest, and then nothing more is asked.
-  if (
-    r.prepare(`SELECT 1 FROM runs g WHERE g.thread_id = ? AND ${IS_GUEST} LIMIT 1`).get([threadId]) ===
-    undefined
-  )
-    return [];
-  const lent = r
-    .prepare("SELECT id, substr(place, 6) AS digest FROM doc_files WHERE space = ? AND place GLOB 'blob:*'")
+  if (!isAsGuest(r, threadId)) return [];
+  const foreign = r
+    .prepare(
+      `SELECT id, substr(place, 6) AS digest FROM doc_files WHERE space = ?1 AND place GLOB 'blob:*'
+       UNION ALL SELECT id, blob FROM picture_refs WHERE space = ?1`,
+    )
     .all([space])
     .map((d) => ({ id: String(d['id']), digest: String(d['digest']) }))
-    .filter((d) => isLent(r, d.digest, threadId));
-  if (lent.length === 0) return [];
-  const given = givenTo(r, runId);
-  return lent.flatMap((d) => (given.has(d.digest) ? [] : [d.id]));
+    .filter((d) => isForeign(r, d.digest, threadId));
+  if (foreign.length === 0) return [];
+  const had = hadBy(r, runId);
+  return foreign.flatMap((d) => (had.has(d.digest) ? [] : [d.id]));
 }
 
 /**

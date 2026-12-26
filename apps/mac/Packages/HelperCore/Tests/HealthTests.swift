@@ -350,18 +350,26 @@ private func findings(
 }
 
 @Suite("commands") struct CommandTests {
+  /// The answer is given just before the tool is asked to end, and the tool writes down when that was. This test may hear
+  /// of it seconds later, when all tests run at once.
   @Test func aToolThatWillNotEndIsUnknownInTimeAndEndedByForce() async throws {
     let mark = URL.forTests.appending(path: UUID().uuidString).path()
-    defer { try? FileManager.default.removeItem(atPath: mark) }
-    let began = ContinuousClock.now
-    let script = "trap '' TERM; echo $$ > '\(mark)'; echo status: enabled; while :; do :; done"
+    let asked = mark + ".asked"
+    defer { for file in [mark, asked] { try? FileManager.default.removeItem(atPath: file) } }
+    let script = #"""
+      trap 'echo $SECONDS > "$2"' TERM; echo $$ > "$1"; echo status: enabled; while :; do :; done
+      """#
     #expect(
-      await SystemCommands(patience: 1, grace: 0.1).run("/bin/sh", ["-c", script]) == nil)
-    #expect(ContinuousClock.now - began < .seconds(4))
-    let text = try String(contentsOfFile: mark, encoding: .utf8)
-    let pid = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+      await SystemCommands(patience: 2, grace: 1).run(
+        "/bin/sh", ["-c", script, "sh", mark, asked]) == nil)
+    func number(in file: String) throws -> Int32 {
+      let text = try String(contentsOfFile: file, encoding: .utf8)
+      return try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+    let pid = try number(in: mark)
     // Ended and collected as well, so the number is nobody's.
     while kill(pid, 0) == 0 { await Task.yield() }
+    #expect(try number(in: asked) < 6)
   }
 
   @Test func aCancelledCheckDoesNotWait() async {

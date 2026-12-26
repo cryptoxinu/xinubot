@@ -5,6 +5,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { type RunningProgram, findStop, runningPrograms } from '../../src/commands/stop-program.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 
 const account = userInfo().uid;
 const host = (more: Partial<RunningProgram> = {}): RunningProgram => ({
@@ -94,7 +95,7 @@ test('stop.elsewhere: nothing runs, or nobody can say what does', async (t) => {
   assert.equal(await blind, f.usual);
 });
 
-const skip = process.platform === 'darwin' ? false : 'needs macOS';
+const skip = process.platform !== 'darwin' && onMac('needs macOS');
 test(
   'stop.elsewhere: the list of this Mac names a program, its account and its start',
   { skip },

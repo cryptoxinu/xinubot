@@ -16,6 +16,7 @@ import { pdfOf } from '../support/hostile-pages.ts';
 import { onEnd } from '../support/on-end.ts';
 import { LONG, open, task } from '../support/pages.ts';
 import { webLab } from '../support/web-lab.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 
 /** A page of a megabyte, which ended the whole daemon when a thread of it read pages. */
 const MANY = `<!doctype html><title>x</title>${'<b>x</b><i>y</i>'.repeat(60_000)}`;
@@ -125,7 +126,7 @@ test('extractor.stray: what was not asked for answers no page, and an answer wit
 
 test(
   'extractor.keeper: a page is read again when its keeper was lost, and is not called too large',
-  { skip: process.platform !== 'darwin' && 'only on a Mac a reader has a keeper' },
+  { skip: process.platform !== 'darwin' && onMac('only there a reader has a keeper') },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
     onEnd(t, () => rmSync(dir, { recursive: true, force: true }));
@@ -182,7 +183,7 @@ test('extractor.turns: two at a time, and the pages of one run do not hold up an
 
 test(
   'extractor.sandbox: whoever takes over the program reads, writes, starts and reaches nothing',
-  { skip: process.platform !== 'darwin' && 'the sandbox is a part of macOS' },
+  { skip: process.platform !== 'darwin' && onMac('the sandbox is a part of macOS') },
   async (t) => {
     const server = createServer((s) => s.destroy()).listen(0, '127.0.0.1');
     await once(server, 'listening');

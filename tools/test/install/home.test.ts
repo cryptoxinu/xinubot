@@ -19,8 +19,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { type FakeMac, OURS, homeLab } from './home-lab.ts';
+import { onMac } from '../../src/skips.ts';
 
-const mac = { skip: process.platform !== 'darwin' && 'needs macOS' };
+const mac = { skip: process.platform !== 'darwin' && onMac('needs macOS') };
 const files = (folder: string): string[] =>
   readdirSync(folder, { recursive: true, encoding: 'utf8' }).toSorted();
 const MADE = 'Library/Application Support/XinuHome/xinubot';

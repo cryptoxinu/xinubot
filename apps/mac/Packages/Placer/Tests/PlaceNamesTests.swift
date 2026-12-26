@@ -39,7 +39,9 @@ struct PlaceNamesTests {
   }
 
   /// A program of a real team, as every one of GitHub's Macs has it.
-  @Test(.enabled(if: FileManager.default.fileExists(atPath: browser)))
+  @Test(
+    .enabled(
+      if: FileManager.default.fileExists(atPath: browser), "no Chrome; runs on GitHub's Mac"))
   func aTeamIsReadFromARealSignature() {
     #expect(
       Signature(at: Self.browser) == Signature(identifier: "com.google.Chrome", team: "EQHXZ8M8AV"))
