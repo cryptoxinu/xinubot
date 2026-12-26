@@ -302,7 +302,7 @@ test('folder.replacement: cleanup leaves a newer record at the same path', async
   const { clock, s, proc, record, folder, system, records } = mac(t);
   record(71);
   s.ps = [proc(71, 1)];
-  const end = system.end;
+  const end = system.end.bind(system);
   system.end = (...args) => {
     record(71, { startedMicros: 43 });
     return end(...args);
@@ -455,7 +455,7 @@ test('folder.moved: a known helper that leaves its group remains ours until its 
   s.ps = [proc(71, process.pid), proc(72, 71, 71)];
   await f.processes();
   s.ps = [{ ...proc(72, 1), command: '' }];
-  const list = system.processesOf;
+  const list = system.processesOf.bind(system);
   Object.assign(system, {
     processesOf: (_path: string, _groups: Set<number>, known: Set<number>) =>
       known?.has(72) ? list() : Promise.resolve([]),
