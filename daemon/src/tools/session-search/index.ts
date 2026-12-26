@@ -24,6 +24,9 @@ const MOST_BESIDE = 10;
 const SNIPPET = 300;
 const MOST_TOKENS = 2_000;
 const RANK = 60;
+/** In SQL, of a message `m`: a bot's answer to words that were forgotten, as it may say them again. */
+const ANSWERS_FORGOTTEN = `(m.role = 'bot' AND EXISTS (SELECT 1 FROM messages said WHERE said.role = 'owner'
+  AND said.run_id IN (m.run_id, ${orderRun('m.run_id')}) AND said.id IN (${HIDDEN})))`;
 const ROLES = ['owner', 'bot'] as const;
 type Role = (typeof ROLES)[number];
 
@@ -58,13 +61,9 @@ function threadsOf(r: Reader, c: SpaceContext): Map<string, Labels> {
   const rows = r.prepare(THREADS).all([c.bot, c.space]);
   return new Map(rows.map((t) => [String(t['id']), JSON.parse(String(t['labels'])) as Labels]));
 }
-/**
- * Nor is there anything that a device wrote which the owner has not called theirs (R-541), and no answer to words that
- * were forgotten: it may say them again.
- */
+/** Nor is there anything that a device wrote which the owner has not called theirs (R-541). */
 const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
-  AND NOT (m.role = 'bot' AND EXISTS (SELECT 1 FROM messages said WHERE said.role = 'owner'
-    AND said.run_id IN (m.run_id, ${orderRun('m.run_id')}) AND said.id IN (${HIDDEN})))
+  AND NOT ${ANSWERS_FORGOTTEN}
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
 /** A bot said it where such a device had a word before, so it can hold that word. */
 const isTheirs = (s: Strangers, m: Row): boolean =>
