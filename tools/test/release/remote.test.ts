@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ROOT } from '../../src/lib.ts';
+import { GitHubRemote, type Wanted, secretsNeeded } from '../../src/release/remote.ts';
+
+const AT = 'repos/someone/thebot';
+
+/** `gh api`, with these answers by path. Any other path is not there. */
+function remote(answers: Record<string, unknown>): { it: GitHubRemote; sent: string[] } {
+  const sent: string[] = [];
+  const it = new GitHubRemote((args, input) => {
+    const path = args.find((a) => a.startsWith(AT)) ?? '';
+    if (input !== undefined) sent.push(`${args[2] ?? ''} ${path.slice(AT.length + 1)} ${input}`);
+    const answer = answers[(input === undefined ? '' : `${args[2] ?? ''} `) + path.slice(AT.length + 1)];
+    if (answer === undefined)
+      throw Object.assign(new Error('failed'), { stderr: 'gh: Not Found (HTTP 404)' });
+    if (answer instanceof Error) throw answer;
+    return JSON.stringify(answer);
+  }, 'someone/thebot');
+  return { it, sent };
+}
+const seen = (status: string, conclusion: string | null, title = 'x') => ({
+  ...{ id: 7, status, conclusion, html_url: 'https://example.com/7', display_title: title },
+  ...{
+    event: 'push',
+    head_branch: 'main',
+    head_sha: 'abc',
+    head_repository: { full_name: 'Someone/thebot' },
+  },
+});
+const PUSHED: Wanted = { by: ['push'], branch: 'main', commit: 'abc' };
+const runs = (workflow: string, query: string): string => `actions/workflows/${workflow}/runs?event=${query}`;
+
+test('release.remote: a run is read as what it means for a release', () => {
+  const by = (run: object, jobs: object[] = []) =>
+    remote({
+      [runs('ci.yml', 'push&branch=main&per_page=100&head_sha=abc')]: { workflow_runs: [run] },
+      'actions/runs/7/jobs?per_page=100': { jobs },
+    }).it.run('ci.yml', PUSHED);
+  assert.equal(by(seen('in_progress', null))?.state, 'running');
+  assert.equal(by(seen('waiting', null))?.state, 'waits');
+  assert.equal(by(seen('completed', 'success'))?.state, 'green');
+  const red = by(seen('completed', 'failure'), [
+    { name: 'static', conclusion: 'success' },
+    { name: 'supply', conclusion: 'failure' },
+    { name: 'relay', conclusion: 'skipped' },
+  ]);
+  assert.deepEqual([red?.state, red?.failed], ['red', ['supply']]);
+  // Nobody has said yes in time, or somebody stopped it. Neither is a build.
+  assert.equal(by(seen('completed', 'cancelled'))?.state, 'red');
+  assert.equal(remote({}).it.run('prove.yml', PUSHED), undefined);
+
+  // The phone is built from main, and only the title says for which version.
+  const { it } = remote({
+    [runs('testflight.yml', 'workflow_dispatch&branch=main&per_page=100')]: {
+      workflow_runs: [seen('queued', null, 'testflight b'), seen('completed', 'success', 'testflight a')].map(
+        (r) => ({ ...r, event: 'workflow_dispatch' }),
+      ),
+    },
+  });
+  const phone = (title: string) =>
+    it.run('testflight.yml', { by: ['workflow_dispatch'], branch: 'main', title })?.state;
+  assert.deepEqual([phone('testflight a'), phone('testflight c')], ['green', undefined]);
+});
+
+test('release.remote: a run that somebody else can make never stands for one of ours', () => {
+  const ours = { ...seen('completed', 'failure'), id: 5, head_branch: 'release/0.2.0' };
+  const of = (workflow: string, wanted: Wanted, ...foreign: object[]) => {
+    // GitHub answers with all that it has, whatever it was asked for.
+    const answer = {
+      workflow_runs: [...foreign.map((f) => ({ ...ours, id: 9, conclusion: 'success', ...f })), ours],
+    };
+    const asked = wanted.by.map((event) =>
+      runs(workflow, `${event}&branch=release%2F0.2.0&per_page=100&head_sha=abc`),
+    );
+    return remote({
+      ...Object.fromEntries(asked.map((a) => [a, answer])),
+      'actions/runs/5/jobs?per_page=100': { jobs: [{ name: 'installations', conclusion: 'failure' }] },
+    }).it.run(workflow, wanted);
+  };
+  const fork = { head_repository: { full_name: 'else/thebot' } };
+  const proof: Wanted = { by: ['push', 'workflow_dispatch'], branch: 'release/0.2.0', commit: 'abc' };
+  const red = of(
+    'prove.yml',
+    proof,
+    // As a fork does it: its own workflow file, with our title, our branch and our commit.
+    ...[{ ...fork, event: 'pull_request' }, fork, { head_repository: null }],
+    ...[{ event: 'pull_request' }, { head_branch: 'other' }, { head_sha: 'def' }],
+  );
+  assert.deepEqual([red?.id, red?.state, red?.failed], [5, 'red', ['installations']]);
+  assert.equal(of('prove.yml', proof, { event: 'workflow_dispatch' })?.id, 9);
+  // A request of the release itself counts, and the one of a fork from a branch of the same name does not.
+  const asked: Wanted = { ...proof, by: ['pull_request'] };
+  assert.equal(of('ci.yml', asked, { ...fork, event: 'pull_request' }), undefined);
+  assert.equal(of('ci.yml', asked, { event: 'pull_request' })?.state, 'green');
+});
+
+test('release.remote: a request says how far it is, and which commit it was made for', () => {
+  const at = 'pulls?head=someone%3Arelease%2F0.2.0&state=all&per_page=1';
+  const pull = {
+    ...{ number: 3, html_url: 'https://example.com/3', state: 'open', draft: true, head: { sha: 'abc' } },
+    ...{ merged_at: null, merge_commit_sha: 'a trial of GitHub' },
+  };
+  const of = (more: object) => remote({ [at]: [{ ...pull, ...more }] }).it.pull('release/0.2.0');
+  const same = { number: 3, url: 'https://example.com/3', head: 'abc' };
+  assert.deepEqual(of({}), { ...same, state: 'open', isDraft: true });
+  assert.deepEqual(of({ state: 'closed', draft: false }), { ...same, state: 'closed', isDraft: false });
+  assert.deepEqual(of({ state: 'closed', draft: false, merged_at: 'x', merge_commit_sha: 'def' }), {
+    ...{ ...same, state: 'merged', isDraft: false, merged: 'def' },
+  });
+});
+
+test('release.remote: an error that is no "not found" is never read as nothing', () => {
+  const { it } = remote({ 'releases/latest': new Error('gh: Bad credentials (HTTP 401)') });
+  assert.throws(() => it.offered(), /401/);
+  assert.equal(remote({}).it.offered(), undefined);
+  const latest = remote({ 'releases/latest': { tag_name: 'mac-v0.3.1' } });
+  assert.equal(latest.it.offered(), '0.3.1');
+});
+
+test('release.remote: a tag that is there is the same one, or an error', () => {
+  const there = { 'git/ref/tags/mac-v0.1.0': { object: { sha: 'abc' } } };
+  remote(there).it.tag('mac-v0.1.0', 'abc');
+  assert.throws(() => remote(there).it.tag('mac-v0.1.0', 'def'), /names another commit/);
+  const { it, sent } = remote({ 'POST git/refs': {} });
+  it.tag('mac-v0.1.0', 'abc');
+  assert.deepEqual(sent, ['POST git/refs {"ref":"refs/tags/mac-v0.1.0","sha":"abc"}']);
+});
+
+test('release.remote: the secrets that a release needs are read from what uses them', () => {
+  const needed = secretsNeeded(
+    ['release-mac.yml', 'testflight.yml'].map((f) =>
+      readFileSync(join(ROOT, '.github/workflows', f), 'utf8'),
+    ),
+  );
+  assert.ok(needed.get('release')?.has('XINU_DEVELOPER_ID'));
+  assert.ok(needed.get('release')?.has('XINU_SENTINEL'));
+  assert.ok(needed.get('testflight')?.has('XINU_STORE_KEY'));
+  assert.deepEqual([...secretsNeeded(['jobs: { a: { steps: [] } }'])], []);
+});

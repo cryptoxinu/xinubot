@@ -11,7 +11,7 @@ import {
 } from '../../support/form-owner.ts';
 import { until } from '../../support/model-lab.ts';
 import { FORMS, LOST } from '../../support/played-forms.ts';
-import type { Part } from '../part.ts';
+import type { Part, World } from '../part.ts';
 
 const [DONE, WAITS] = [`${FORMS}/one`, `${FORMS}/two`];
 
@@ -36,23 +36,9 @@ export const errands: Part = {
     return found;
   },
   async tries(w, found) {
-    const { done, waits, lost } = found as Record<'done' | 'waits' | 'lost', { id: string; thread: string }>;
     const { d } = w;
-    const { errands: all } = (await d.phone.call('GET', '/errands')) as unknown as {
-      errands: { errandId: string; address: string; state: string; pressed: boolean; reference?: string }[];
-    };
-    const listed = (id: string) => all.find((e) => e.errandId === id);
-    assert.deepEqual(
-      [done.id, lost.id].map((id) => {
-        const e = listed(id);
-        return [e?.address, e?.state, e?.pressed, e?.reference];
-      }),
-      [
-        [DONE, 'accepted', true, 'AB-20417'],
-        [LOST, 'unconfirmed', true, undefined],
-      ],
-      'what was sent is not known any more',
-    );
+    const { waits } = found as unknown as Found;
+    await isListed(w, found);
     // What the owner typed stands on the sheet as they left it, and they can put it away.
     const sheet = formCard(d, waits.thread);
     assert.deepEqual(
@@ -61,13 +47,45 @@ export const errands: Part = {
     );
     await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer: { kind: 'close' } });
     assert.equal(formState(d, waits.id), 'closed');
-    // The same request is known again, so it does not go out twice by mistake.
-    const next = await w.thread('primary', 'work');
-    await w.ask(next, asksFor(LOST), 'needs_owner');
-    assert.deepEqual(
-      formCard(d, next).body.earlier.map((e) => e.errandId),
-      [lost.id],
-      'nobody knows any more that this form went out before',
-    );
+    await isKnownAgain(w, found);
+  },
+  /** The page is gone with the run, so the form that waited is over. What went out is known as before. */
+  async returns(w, found) {
+    const { d } = w;
+    const { waits } = found as unknown as Found;
+    await isListed(w, found);
+    assert.equal(formState(d, waits.id), 'interrupted', 'a form waits whose page is gone');
+    assert.equal(formCard(d, waits.thread).body.offer, undefined, 'it can still be signed');
+    await isKnownAgain(w, found);
   },
 };
+
+type Found = Record<'done' | 'waits' | 'lost', { id: string; thread: string }>;
+
+async function isListed({ d }: World, found: JsonObject): Promise<void> {
+  const { done, lost } = found as unknown as Found;
+  const { errands: all } = (await d.phone.call('GET', '/errands')) as unknown as {
+    errands: { errandId: string; address: string; state: string; pressed: boolean; reference?: string }[];
+  };
+  assert.deepEqual(
+    [done.id, lost.id].map((id) => {
+      const e = all.find((x) => x.errandId === id);
+      return [e?.address, e?.state, e?.pressed, e?.reference];
+    }),
+    [
+      [DONE, 'accepted', true, 'AB-20417'],
+      [LOST, 'unconfirmed', true, undefined],
+    ],
+    'what was sent is not known any more',
+  );
+}
+/** The same request is known again, so it does not go out twice by mistake. */
+async function isKnownAgain(w: World, found: JsonObject): Promise<void> {
+  const next = await w.thread('primary', 'work');
+  await w.ask(next, asksFor(LOST), 'needs_owner');
+  assert.deepEqual(
+    formCard(w.d, next).body.earlier.map((e) => e.errandId),
+    [(found as unknown as Found).lost.id],
+    'nobody knows any more that this form went out before',
+  );
+}
