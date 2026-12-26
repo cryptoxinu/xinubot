@@ -231,7 +231,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         told: {
           actionId: key,
           ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }),
-          ...(args.starter === undefined ? {} : { starter: args.starter }),
+          ...(args.starter === undefined ? {} : { starter: { slug: args.starter, version: o.version() } }),
         },
       });
     });
