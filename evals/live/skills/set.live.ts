@@ -3,7 +3,7 @@
  *
  *   node evals/live/skills/set.live.ts --set <file>              what it would send and cost; it sends nothing
  *   node evals/live/skills/set.live.ts --set <file> --ask        asks, with the keys and the cap of `live.yml`
- *   … --room 390                                                 with the index as it was before entry 1036
+ *   … --room 390                                                 with the room that the index had before entry 1036
  *
  * It prints numbers and none of the sentences.
  */
