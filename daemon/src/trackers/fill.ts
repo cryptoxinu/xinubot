@@ -11,7 +11,7 @@ import { folded, fromCell } from './values.ts';
 /** More is no list that somebody keeps by hand (rule 41). */
 export const MOST_ROWS = 2_000;
 
-const squashed = (name: string): string => folded(name).replace(/[\s_-]+/g, '');
+export const squashed = (name: string): string => folded(name).replace(/[\s_-]+/g, '');
 /** Rule 43: which column goes into which field. What the model says counts first, then the names. */
 export function mapped(
   c: Collection,
