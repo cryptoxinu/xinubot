@@ -7833,6 +7833,31 @@ the telephone of a household, and joining by it would give one person the messag
 Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
 `purge.people`, `voice.known`, `voice.retired`.
 
+**R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
+names a group of the owner's own address book. The group changes after the sheet was signed, so this says whom it means.
+
+1. A group is a label of Google, a contact folder or a category of Microsoft, or in a book of CardDAV a list or a word of
+   its cards. The one that counts is in the address book of the same connection as the account that sends, or for a service
+   whose parts are connected one by one, of the same address. The book of another account says nothing.
+2. Nobody is in it when that is not certain: the book was not read whole, the group is not there, has another name or was
+   made anew, two groups have the name, or an address stands on two cards. The bot then asks, as without the permission.
+3. Only a book that the owner alone can change counts. In an organisation nobody can say here who else may, so its books do
+   not count, nor does a shared one. For these the owner names the people.
+4. What was read holds for 60 seconds from the start of the reading, and is read anew after 30. That is long enough for the
+   messages of one answer and for the time between the yes and the act, and short enough that whoever is taken out is out
+   with the next thing the bot does. It is read before the judgement and again before the act, and is held in memory alone.
+5. The sheet names the group and says how many are in it now, and how many of them have no address of their own.
+6. Whoever comes later is reached only after the owner was told by name: the notice and the wider reach are written in one
+   transaction. The books are read before each act and every hour, so that the notice mostly comes first by itself.
+   Somebody who was taken out and comes back is told of again. When a group is gone, the owner hears that once.
+7. A permission for a group covers a message to one person of it. A message to several asks, as with every permission that
+   does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the owner's drafts of mail
+   still go by their own signature.
+8. Beside a term stand only digests of the addresses. They go with the term and with the account, and a restore drops them.
+
+Tests: `group.reach`, `group.closed`, `group.count`, `group.grows`, `group.sheet`, `group.dispatch`, `group.forget`,
+`daemon.contact_group`, `daemon.contact_group_killed`.
+
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 
 1. For each service and space one offer is open. Asked again in the same chat, the open one stands; asked in another
