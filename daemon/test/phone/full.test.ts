@@ -6,7 +6,8 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Validator } from '@xinu/proto/validator';
 import * as fits from '@xinu/proto/validators';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
-import { MAKES_ADA, madeAda, refused, setting } from '../support/two-models.ts';
+import { setting } from '../support/strangers.ts';
+import { MAKES_ADA, madeAda, refused } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 // The pages of the full phone app (L25a), each with the routes that it reads and writes. The people of the owner are not
