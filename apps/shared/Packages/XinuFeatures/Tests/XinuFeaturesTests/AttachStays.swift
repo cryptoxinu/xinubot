@@ -384,6 +384,8 @@ import XinuSync
     func updateStatus() async throws -> UpdateStatus { throw CancellationError() }
     let updates = 0
     let isInSight = true
+    func features() async throws -> [FeatureState] { [] }
+    func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
     func tasks(of bot: Slug) async throws -> TaskList { throw CancellationError() }
     func task(_ name: Slug, of bot: Slug) async throws -> TaskNote { throw CancellationError() }
     func browse(_ url: URL) async -> Bool { false }
