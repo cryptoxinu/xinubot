@@ -235,27 +235,24 @@ test('offer.own_words: what was pasted, or was never said by the owner, makes no
   ])
     assert.equal((await asks(x, said, 'Slack'))['status'], 'ask_the_owner');
 
-  // A device that is not theirs: its run waits for the owner, and its words do not become theirs in a run of their own.
+  // Where a device that is not theirs, or a command line, had a word, the policy asks for a yes first. The yes is no name
+  // of a service, so it makes no card either.
+  const afterYes = async (w: AtWork) => {
+    const waits = await x.call(w, 'connections', { service: 'Slack' }, 'offer');
+    assert.match(words(waits), /^waiting for the owner/);
+    const c = await x.answer(w, waits);
+    await w.end();
+    return c;
+  };
   const strange = x.device('strange');
   x.tx((tx) => tx.prepare("UPDATE devices SET let_in_by = 'dev_other' WHERE id = ?").run([strange.deviceId]));
   const thread = x.thread();
-  const theirs = await talk(x, 'Connect Slack', { thread, by: strange });
-  assert.match(
-    words(await x.call(theirs, 'connections', { service: 'Slack' }, 'offer')),
-    /^waiting for the owner/,
-  );
-  await theirs.end();
-  const after = await talk(x, 'Yes, go ahead', { thread });
-  assert.equal((await offer(x, after, 'Slack'))['status'], 'ask_the_owner');
-  await after.end();
-  // A command line, where any program could have written it. The policy asks for a yes, and that makes no card either.
-  const cli = await talk(x, 'Connect Slack', { by: x.device('cli', { kind: 'cli' }) });
-  const waits = await x.call(cli, 'connections', { service: 'Slack' }, 'offer');
-  assert.match(words(waits), /^waiting for the owner/);
-  const { unsupported } = await x.answer(cli, waits);
-  assert.equal(unsupported?.kind, 'needs_you');
-  assert.match(unsupported.what, /command line/);
-  await cli.end();
+  await (await talk(x, 'Connect Slack', { thread, by: strange })).end();
+  const after = await afterYes(await talk(x, 'Yes, go ahead', { thread }));
+  assert.equal((JSON.parse(words(after)) as JsonObject)['status'], 'ask_the_owner');
+  const cli = await afterYes(await talk(x, 'Connect Slack', { by: x.device('cli', { kind: 'cli' }) }));
+  assert.equal(cli.unsupported?.kind, 'needs_you');
+  assert.match(cli.unsupported.what, /command line/);
   assert.deepEqual(offers(x), []);
 });
 
