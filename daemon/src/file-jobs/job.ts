@@ -295,7 +295,7 @@ export class FileJobs {
     };
     const files: Output[] = [];
     for (const { file, ...told } of made.files) {
-      const blob = await keep(file, mediaType);
+      const blob = await keep(file, told.mediaType);
       files.push({ blob, ...told });
     }
     for (const { file } of made.pictures ?? []) await keep(file, 'image/png');
@@ -358,13 +358,16 @@ export class FileJobs {
       write: async (asked) => {
         this.#says(job, 'Making the new file');
         const change: Change = asked.op === 'take' && isAltered ? { ...asked, isAltered } : asked;
-        const files = change.op === 'words' ? { input: inputs[0] } : sources;
-        const done = await parsed(files, { is: 'write', change });
+        const done = await parsed(sources, { is: 'write', change });
         const { made } = done;
         if (made === undefined) throw new XinuError('tool_failed', 'no file came of it');
         this.#says(job, 'Checking the new file');
         const next: Source = { name: 'made.pdf', copy: (to) => copyOf(made, to) };
-        const [problem, answer] = await parsed({ ...files, next }, { is: 'check', change }, done.stated).then(
+        const [problem, answer] = await parsed(
+          { ...sources, next },
+          { is: 'check', change },
+          done.stated,
+        ).then(
           (checked) => [null, checked.answer] as const,
           (e: unknown) => {
             if (e instanceof Unread && !signal.aborted) return [e.fault.message, {}] as const;

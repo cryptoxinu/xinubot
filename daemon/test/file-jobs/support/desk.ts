@@ -77,13 +77,13 @@ export class Desk {
     return this.calls.filter((c) => c.method === method);
   }
 
-  #noted(method: string, params: Json): unknown {
-    this.calls.push({ method, at: performance.now(), params });
+  #noted(method: string, params: unknown): unknown {
+    this.calls.push({ method, at: performance.now(), params: params as Json });
     switch (method) {
       case 'system.session_state':
         return { loggedIn: true, onConsole: true, locked: this.locked, displayOn: !this.locked };
       case 'docs.start':
-        return this.#start(params as unknown as DocsStartParams);
+        return this.#start(params as DocsStartParams);
       case 'docs.status':
         return this.#status((params as { jobId: string }).jobId);
       case 'docs.cancel':
