@@ -38,6 +38,7 @@ struct XinuHostApp: App {
     .defaultLaunchBehavior(HostConfig.guideMemory.isBack(Date()) ? .presented : .suppressed)
     .restorationBehavior(.disabled)
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
+    window(.mac, "The Bot’s Mac") { OwnMacWindow(model: $0.mac) }
     window(.print, "If Something Is Lost") { PrintWindow(model: $0) }
   }
 

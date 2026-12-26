@@ -1,25 +1,5 @@
 import Foundation
-
-/// What opens the daemon's proxy for one start of the guest. It comes in a message, never as an argument, and never goes
-/// into the guest.
-public struct ProxyCredential: Codable, Equatable, Sendable, CustomStringConvertible {
-  public var port: UInt16
-  public var username: String
-  public var password: String
-
-  public init(port: UInt16, username: String, password: String) {
-    self.port = port
-    self.username = username
-    self.password = password
-  }
-
-  /// So that no log and no error ever holds it.
-  public var description: String { "the credential of this start" }
-
-  var authorization: String {
-    "Basic " + Data("\(username):\(password)".utf8).base64EncodedString()
-  }
-}
+import MacCore
 
 /// The first lines of a request of the guest to the proxy.
 enum ProxyHead {

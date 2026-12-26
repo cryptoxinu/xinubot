@@ -1911,12 +1911,11 @@
       }
     },
     "VmProxy": {
-      "description": "The way to the web, for one start. It stays on the host and never enters the guest.",
+      "description": "What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["port", "username", "password"],
+      "required": ["username", "password"],
       "properties": {
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "username": { "type": "string", "maxLength": 256 },
         "password": { "type": "string", "maxLength": 256 }
       }
@@ -1944,8 +1943,29 @@
       "required": ["attempt"],
       "properties": { "attempt": { "type": "integer", "minimum": 0 } }
     },
+    "VmWakeParams": {
+      "description": "Without proxy the way out stays shut.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "proxy": { "$ref": "#/$defs/VmProxy" }
+      }
+    },
+    "VmInside": {
+      "description": "What the guest's helper read inside. The guest's own word, so it is only ever shown and counted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "swapBytes", "diskFreeBytes"],
+      "properties": {
+        "level": { "type": "string", "enum": ["normal", "warn", "critical"] },
+        "swapBytes": { "type": "integer", "minimum": 0 },
+        "diskFreeBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
     "VmStatus": {
-      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.",
+      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stage"],
@@ -1955,7 +1975,9 @@
           "type": "string",
           "enum": ["making", "started", "hello", "desktop", "ready", "off", "failed"]
         },
-        "volumeFree": { "type": "integer", "minimum": 0 }
+        "volumeFree": { "type": "integer", "minimum": 0 },
+        "resting": { "type": "boolean" },
+        "inside": { "$ref": "#/$defs/VmInside" }
       }
     },
     "MacLookParams": {
@@ -1964,7 +1986,12 @@
       "required": ["space", "op"],
       "properties": {
         "space": { "type": "string", "maxLength": 64 },
-        "op": { "type": "string", "enum": ["create", "start"] }
+        "op": { "type": "string", "enum": ["create", "start"] },
+        "memoryMb": {
+          "description": "For create: the size to keep always ready that is chosen on the page. Absent: it starts when it is needed.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "MacCheckRow": {
@@ -1976,6 +2003,7 @@
         "name": {
           "type": "string",
           "enum": [
+            "version",
             "role",
             "licence",
             "count",
@@ -1986,6 +2014,7 @@
             "disk",
             "os",
             "link",
+            "home",
             "shares"
           ]
         },
@@ -1998,15 +2027,68 @@
     "MacSeen": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["state", "ok", "checks"],
+      "required": ["state", "ok", "checks", "terms", "sizes", "asked"],
       "properties": {
         "state": {
           "type": "string",
-          "enum": ["not_configured", "off", "starting", "awake", "stopping", "failed"]
+          "enum": ["not_configured", "off", "starting", "awake", "resting", "stopping", "failed"]
         },
         "ok": { "type": "boolean" },
-        "checks": { "type": "array", "items": { "$ref": "#/$defs/MacCheckRow" } }
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/MacCheckRow" } },
+        "proposes": {
+          "description": "The size for \"always ready\" that fits this Mac for good, in MB. Absent: none does.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "terms": {
+          "description": "The sentence of Apple's terms that the owner confirms before a guest is made.",
+          "type": "string"
+        },
+        "sizes": {
+          "description": "What the owner can choose for \"always ready\" on this Mac, and what it then holds of its memory. Both in MB.",
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/MacSizeRow" }
+        },
+        "ready": {
+          "description": "The size that is kept ready now, as signed, in MB. Absent: it starts when it is needed.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "asked": {
+          "description": "What was chosen at the Mac waits for the owner's signature on a device.",
+          "type": "boolean"
+        }
       }
+    },
+    "MacSizeRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memoryMb", "holdsMb"],
+      "properties": {
+        "memoryMb": { "type": "integer", "minimum": 1 },
+        "holdsMb": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "MacAskParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 64 },
+        "memoryMb": {
+          "description": "Kept always ready with this much. Absent: it starts when it is needed.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "MacAsked": {
+      "description": "asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": { "state": { "type": "string", "enum": ["asked", "nothing", "declined"] } }
     },
     "MacStopParams": {
       "type": "object",
@@ -2568,6 +2650,18 @@
       "params": { "$ref": "#/$defs/VmAttempt" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "vm.rest": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.wake": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmWakeParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "vm.status": {
       "from": "daemon",
       "changes": false,
@@ -2730,10 +2824,16 @@
       "params": { "$ref": "#/$defs/MacLookParams" },
       "result": { "$ref": "#/$defs/MacSeen" }
     },
+    "daemon.mac_ask": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/MacAskParams" },
+      "result": { "$ref": "#/$defs/MacAsked" }
+    },
     "daemon.mac_make": {
       "from": "helper",
       "changes": true,
-      "params": { "$ref": "#/$defs/VmSpaceParams" },
+      "params": { "$ref": "#/$defs/MacAskParams" },
       "result": { "$ref": "#/$defs/VmAttempt" }
     },
     "daemon.mac_start": {

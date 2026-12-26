@@ -12,6 +12,10 @@ enum HostChild: String, Sendable, CaseIterable {
   case house
   /// Speaks with one device at home, for a connector.
   case near
+  /// Runs the bot's Mac.
+  case machine
+  /// Asks Apple which macOS there is.
+  case image
 
   /// macOS counts what it does as done by this app: the question "Local Network" names Xinu Host, and every other
   /// permission of this app is lent too. So such a one runs inside a profile that takes them away again.

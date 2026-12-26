@@ -15,12 +15,16 @@ const NEW_GUEST = 27 * GB;
 /** The installer unpacks into the account's temp folder on the start disk. */
 const UNPACKED = 9 * GB;
 
+/** `xinu-vm` ends a making itself at `VOLUME_LEAST` and says why. This is for one that does not. */
+export const MAKING_LEAST = 1 * GB;
+
 /**
- * `growth`: what the files may still take, which is reserved with the start. `drop`: this copy goes first, and then it is
+ * `growth`: what the files may still take, which is reserved with the start. `beside`: what goes to the start disk whatever
+ * volume the files have. `drop`: this copy goes first, and then it is
  * measured again. `where`: which place is too small. `copies` means that they hold more than they may.
  */
 export type Room =
-  | { kind: 'fits'; growth: number }
+  | { kind: 'fits'; growth: number; beside: number }
   | { kind: 'drop'; copy: 'before_run' }
   | { kind: 'full'; where: 'volume' | 'start_disk' | 'copies'; have: number; need: number };
 
@@ -47,5 +51,5 @@ function fits(d: MacDisk, growth: number, beside: number): Room {
     return { kind: 'full', where: 'volume', have: d.volume.free, need: growth };
   const need = START_DISK_KEEPS + growth + beside;
   if (!(d.startDiskFree >= need)) return { kind: 'full', where: 'start_disk', have: d.startDiskFree, need };
-  return { kind: 'fits', growth: growth + beside };
+  return { kind: 'fits', growth, beside };
 }

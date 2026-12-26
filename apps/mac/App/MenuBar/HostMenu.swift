@@ -7,7 +7,7 @@ import XinuProtocol
 import XinuWords
 
 enum HostWindow: String {
-  case setup, pairing, health, backup, permissions, secrets, print
+  case setup, pairing, health, backup, permissions, secrets, print, mac
 }
 
 struct HostMenu: View {
@@ -32,6 +32,7 @@ struct HostMenu: View {
     Button("Pair a Device…") { open(.pairing) }.disabled(model.state != .serving)
     Button("Health…") { open(.health) }
     Button("Backup…") { open(.backup) }
+    Button("The Bot’s Mac…") { open(.mac) }
     Button("Permissions…") { open(.permissions) }
     Button("Keys and Passwords…") { open(.secrets) }
     Button("Print the Page for Loss…") { open(.print) }

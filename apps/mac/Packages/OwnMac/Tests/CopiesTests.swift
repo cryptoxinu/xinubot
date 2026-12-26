@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 @Suite("copies.whole_set") struct CopiesTests {
@@ -106,5 +107,89 @@ import Testing
     #expect(throws: CopyFault.notWhole) { try guest.take(.setup) }
     #expect(guest.kept.isEmpty)
     #expect(try leftovers.isEmpty)
+  }
+
+  @Test func aGuestIsNoneUntilItIsWholeAndThenItHasItsCopy() throws {
+    let new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
+    try new.begin()
+    try write("made", to: new.fresh)
+    try Data("Apple's".utf8).write(to: new.image)
+    #expect(!new.isMade && new.kept.isEmpty)
+    let seen = Mutex<[Bool]>([])
+    var watched = new
+    watched.step = { [new] _ in
+      // Whenever it is cut, a guest that stands has its copy.
+      seen.withLock { $0.append(!new.isMade || new.kept == [.setup]) }
+    }
+    try watched.finish()
+    #expect(seen.withLock { !$0.isEmpty && !$0.contains(false) })
+    #expect(
+      new.isMade && Self.read(new.live) == "made" && Self.read(new.folder(of: .setup)) == "made")
+    let left = try FileManager.default.contentsOfDirectory(atPath: new.root.path()).sorted()
+    #expect(left == ["copies", "live"])
+    // The one that stands is never begun anew.
+    #expect(throws: CopyFault.self) { try new.begin() }
+    #expect(Self.read(new.live) == "made")
+  }
+
+  @Test func whatAMakingThatWasCutShortHasLeftIsGoneBeforeTheNext() throws {
+    struct Cut: Error {}
+    var new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
+    try new.begin()
+    try write("made", to: new.fresh)
+    new.step = { if $0 == "copied" { throw Cut() } }
+    #expect(throws: Cut.self) { try new.finish() }
+    #expect(!new.isMade && new.kept == [.setup])
+    try FileManager.default.createDirectory(at: new.live, withIntermediateDirectories: true)
+    try new.begin()
+    #expect(new.kept.isEmpty)
+    let left = try FileManager.default.contentsOfDirectory(atPath: new.root.path())
+    #expect(left == [new.fresh.lastPathComponent])
+    #expect(throws: CopyFault.notWhole) { try new.finish() }
+  }
+
+  /// A making that was cut short leaves up to 54 GB, and no guest that anybody could delete.
+  @Test func aSweepTakesWhatNeverStoodAndNothingElse() throws {
+    let vm = scratch.url.appending(path: "vm")
+    func guest(_ name: String) -> GuestFolder { GuestFolder(root: vm.appending(path: name)) }
+    #expect(try GuestFolder.sweep(vm).isEmpty, "there is no folder yet")
+    try guest("begun").begin()
+    try guest("loaded").reserve()
+    try Data("half of Apple's".utf8).write(to: guest("loaded").image)
+    try guest("reserved").reserve()
+    let (stands, damaged) = (guest("stands"), guest("damaged"))
+    try write("mine", to: stands.live)
+    try stands.take(.setup)
+    try Data("half".utf8).write(to: stands.image)
+    // A part of it is gone. That is for the owner to look at.
+    try write("mine", to: damaged.live)
+    try FileManager.default.removeItem(
+      at: damaged.live.appending(path: GuestFolder.startStorage))
+    #expect(try GuestFolder.sweep(vm).sorted() == ["begun", "loaded", "reserved"])
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: vm.path()).sorted()
+        == ["damaged", "stands"])
+    #expect(stands.kept == [.setup] && Self.read(stands.live) == "mine")
+    #expect(!FileManager.default.fileExists(atPath: stands.image.path()))
+    #expect(
+      FileManager.default.fileExists(atPath: damaged.live.appending(path: GuestFolder.disk).path()))
+  }
+
+  @Test func aDeletedGuestIsNoneFromTheFirstStepOn() throws {
+    struct Cut: Error {}
+    let vm = scratch.url.appending(path: "vm")
+    var made = GuestFolder(root: vm.appending(path: "work"))
+    try write("made", to: made.live)
+    made.step = { if $0 == "renamed" { throw Cut() } }
+    #expect(throws: Cut.self) { try made.delete() }
+    #expect(!made.isMade)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).count == 1)
+    try GuestFolder.sweep(vm)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).isEmpty)
+    made.step = nil
+    try write("made", to: made.live)
+    try made.delete()
+    try made.delete()
+    #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).isEmpty)
   }
 }

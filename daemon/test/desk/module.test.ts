@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { type Socket, connect } from 'node:net';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { macModule } from '../../src/desk/module.ts';
+import { REST_MS } from '../../src/desk/lifecycle.ts';
+import { MOST_HOSTS } from '../../src/desk/pace.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import type { FixtureMap } from '../support/fake-helper.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
+import { onEnd } from '../support/on-end.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -18,7 +26,8 @@ const SENTENCE = 'You run one copy of macOS on a Mac that you own.';
 class VmHost {
   readonly orders: string[] = [];
   starts: HelperParams['vm.start'][] = [];
-  run: { attempt: number; stage: HelperResults['vm.status']['stage'] } | null = null;
+  wakes: HelperParams['vm.wake'][] = [];
+  run: (Pick<HelperResults['vm.status'], 'stage' | 'resting' | 'inside'> & { attempt: number }) | null = null;
   about: Partial<HelperResults['vm.precheck']> = { guestSpace: 'work', guestOs: '27.0' };
 
   readonly fixtures: FixtureMap = {
@@ -30,7 +39,8 @@ class VmHost {
         ...(this.run === null ? {} : { attempt: this.run.attempt }),
         ...this.about,
       }) as unknown as Json,
-    'vm.status': () => (this.run === null ? { stage: 'off' } : { ...this.run, volumeFree: 30e9 }),
+    'vm.status': () =>
+      (this.run === null ? { stage: 'off' } : { ...this.run, volumeFree: 30e9 }) as unknown as Json,
     'vm.start': (p) => {
       const asked = p as unknown as HelperParams['vm.start'];
       this.starts.push(asked);
@@ -40,6 +50,15 @@ class VmHost {
     'vm.stop': () => {
       this.run = null;
       return this.#order('stop');
+    },
+    'vm.rest': () => {
+      if (this.run !== null) this.run.resting = true;
+      return this.#order('rest');
+    },
+    'vm.wake': (p) => {
+      this.wakes.push(p as unknown as HelperParams['vm.wake']);
+      if (this.run !== null) this.run = { attempt: this.run.attempt, stage: 'ready' };
+      return this.#order('wake');
     },
     'vm.pause': () => {
       this.run = null;
@@ -64,14 +83,26 @@ interface Lab {
   vm: VmHost;
   proxy: FakeProxy;
 }
-/** The daemon with every module that ships. `proxy`: a way to the web for the guest, which waits for L17. */
-async function lab(t: TestContext, o: { hasWay: boolean; root?: string } = { hasWay: true }): Promise<Lab> {
+interface LabOptions {
+  /** A way to the web that the test sees into. Without it, the one that ships, to an internet of the test. */
+  hasWay: boolean;
+  /** As the build after the second audit makes one. The module that ships makes none. */
+  makes?: boolean;
+  root?: string;
+}
+/** The daemon with every module that ships. */
+async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<Lab> {
   const vm = new VmHost();
   const proxy = new FakeProxy();
   const d = await wholeDaemon(t, () => says('Here I am.'), {
     fixtures: vm.fixtures,
     ...(o.root === undefined ? {} : { root: o.root }),
-    ...(o.hasWay ? { swap: (m) => (m.name === 'mac' ? macModule({ proxy }) : m) } : {}),
+    ...(o.hasWay
+      ? {
+          swap: (m) =>
+            m.name === 'mac' ? macModule({ proxy, ...(o.makes === true ? { isMakingOpen: true } : {}) }) : m,
+        }
+      : { web: await startFixtureWeb(t) }),
   });
   await d.host.need('mac');
   freeMemory(d, 30 * GIB);
@@ -79,22 +110,47 @@ async function lab(t: TestContext, o: { hasWay: boolean; root?: string } = { has
   return { d, vm, proxy };
 }
 
+const MAKES: LabOptions = { hasWay: true, makes: true };
+
 /** The owner changes a setting on the phone, reads it and signs. */
 async function set(d: WholeDaemon, key: string, value: Json): Promise<string> {
   const asked = await d.phone.change('POST', '/policy/pending', {
     items: [{ kind: 'thing_setting', key, value }],
   });
-  const { pendingId, diffDigest, policyVersion, diff } = asked;
+  await sign(d, asked as unknown as Pending);
+  return asked['diff'] as string;
+}
+interface Pending {
+  pendingId: string;
+  diffDigest: string;
+  policyVersion: number;
+}
+async function sign(d: WholeDaemon, { pendingId, diffDigest, policyVersion }: Pending): Promise<void> {
   const by = d.phone.approve ?? assert.fail('this phone cannot approve');
   const body = canonicalJson({
     ...{ v: 1, kind: 'policy', pendingId, diffDigest, policyVersion },
     ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
     epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
-  } as JsonObject);
+  });
   await d.phone.change('POST', '/policy/confirm', {
     authority: { body, keyId: by.keyId, signature: by.sign(body) },
   });
-  return diff as string;
+}
+/** What was chosen at the Mac and waits on the phone, by its card. */
+function waiting(d: WholeDaemon): (Pending & { diff: string })[] {
+  return d
+    .rows(
+      `SELECT p.id, p.diff, json_extract(p.source, '$.policyVersion') AS version FROM proposals p
+       JOIN cards c ON json_extract(c.body, '$.proposalId') = p.id AND c.kind = 'proposal' AND c.state = 'open'
+       WHERE p.state = 'open' AND json_extract(p.source, '$.about') = 'own_mac'`,
+    )
+    .map((r) => {
+      const diff = String(r['diff']);
+      return {
+        ...{ pendingId: String(r['id']), diff, diffDigest: sha256Hex(diff) },
+        policyVersion: Number(r['version']),
+      };
+    });
 }
 async function allowed(d: WholeDaemon): Promise<void> {
   await set(d, 'mac:licence_confirmed', { at: 1, text: SENTENCE });
@@ -158,6 +214,102 @@ test('daemon.mac: it starts from 12.5 GB free, as its limit is 4.5 GB and 8 stay
   assert.equal(MOST_MEMORY_BYTES + 8 * GIB, 12.5 * GIB);
 });
 
+test('page.one_signature: what is chosen at the Mac is one card, and nothing of it holds before the phone has signed', async (t) => {
+  const { d, vm } = await lab(t, MAKES);
+  await answers(d);
+  vm.about = { ...EMPTY, imageOs: '27.0' };
+  const look = (memoryMb?: number, space = 'work') =>
+    d.mac.call('daemon.mac_look', {
+      ...{ space, op: 'create' },
+      ...(memoryMb === undefined ? {} : { memoryMb }),
+    });
+  const failed = async (...of: Parameters<typeof look>) =>
+    (await look(...of)).checks.filter((c) => !c.ok).map((c) => c.name);
+
+  const before = await look();
+  assert.match(
+    before.terms,
+    /^… to install, use and run up to two \(2\) additional copies .* non-commercial use\.$/,
+  );
+  assert.deepEqual(before.sizes, [
+    { memoryMb: 8192, holdsMb: 8704 },
+    { memoryMb: 4096, holdsMb: 4608 },
+  ]);
+  assert.deepEqual([before.asked, before.ready, await failed()], [false, undefined, ['licence', 'enabled']]);
+
+  await assert.rejects(
+    d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 6144 }),
+    refused('invalid_argument'),
+  );
+  // A size that there is, on a Mac that is too small for it.
+  vm.about = { ...vm.about, memoryMb: 24 * 1024 };
+  await assert.rejects(
+    d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 8192 }),
+    refused('invalid_argument'),
+  );
+  vm.about = { ...vm.about, memoryMb: 48 * 1024 };
+  await assert.rejects(d.mac.call('daemon.mac_ask', { space: 'elsewhere' }), refused('invalid_argument'));
+  assert.deepEqual(waiting(d), []);
+
+  assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 }), { state: 'asked' });
+  const [card, ...more] = waiting(d);
+  assert.ok(card !== undefined && more.length === 0);
+  for (const said of [before.terms.slice(0, 60), 'is switched on', 'always ready with 4 GB. It holds 4.5 GB'])
+    assert.ok(card.diff.includes(said), said);
+  // Pressed again it is the same card. Another choice takes its place.
+  await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 });
+  assert.deepEqual(waiting(d), [card]);
+  await d.mac.call('daemon.mac_ask', { space: 'work' });
+  const [spare] = waiting(d);
+  assert.ok(
+    spare !== undefined && spare.pendingId !== card.pendingId && !spare.diff.includes('always ready'),
+  );
+  await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 });
+  assert.deepEqual([(await look()).asked, await failed(4096)], [true, ['licence', 'enabled']]);
+
+  const [last, ...others] = waiting(d);
+  assert.ok(last !== undefined && others.length === 0);
+  await sign(d, last);
+  const { asked, ready, ok } = await look(4096);
+  assert.deepEqual([asked, ready, ok], [false, 4096, true]);
+  // It is good for this space with this size, and for nothing else.
+  for (const other of [[8192], [undefined], [4096, 'personal']] as const) {
+    const [memoryMb, space = 'work'] = other;
+    assert.deepEqual(await failed(memoryMb, space), ['enabled'], other.join());
+    const choice = { space, ...(memoryMb === undefined ? {} : { memoryMb }) };
+    await assert.rejects(d.mac.call('daemon.mac_make', choice), refused('needs_approval'));
+  }
+  assert.ok((await d.mac.call('daemon.mac_make', { space: 'work', memoryMb: 4096 })).attempt > 0);
+  await d.mac.call('daemon.mac_stop', { force: true });
+  assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 4096 }), {
+    state: 'nothing',
+  });
+  assert.deepEqual(waiting(d), []);
+
+  // Only the size changes, so only that is asked for, and a no is a no.
+  await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 8192 });
+  const [larger] = waiting(d);
+  assert.ok(larger?.diff.includes('always ready with 8 GB') === true && !larger.diff.includes('switched on'));
+  await d.phone.change('POST', `/proposals/${larger.pendingId}/resolve`, { decision: 'reject' });
+  assert.deepEqual(await d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 8192 }), {
+    state: 'declined',
+  });
+  assert.equal((await look()).ready, 4096);
+});
+
+test('page.closed: this version makes no guest, whatever was signed before', async (t) => {
+  const { d, vm } = await lab(t);
+  await allowed(d);
+  vm.about = EMPTY;
+  const { ok, checks } = await d.mac.call('daemon.mac_look', { space: 'work', op: 'create' });
+  assert.deepEqual([ok, checks.filter((c) => !c.ok).map((c) => c.name)], [false, ['version']]);
+  await assert.rejects(d.mac.call('daemon.mac_make', { space: 'work' }), refused('unsupported'));
+  assert.equal(d.host.port('ownMac').state, 'not_configured');
+  // Nothing was taken for it.
+  (await d.host.port('bigPieces').take('reader', { memoryBytes: 1 }))();
+  assert.deepEqual(vm.orders, []);
+});
+
 test('daemon.mac: the owner switches it off on the phone, and it goes', async (t) => {
   const x = await lab(t);
   await allowed(x.d);
@@ -188,14 +340,234 @@ test('daemon.mac: when the daemon ends it ends the guest, and one that a crash h
   await until('the old one was told', () => vm.orders.includes('stop'));
 });
 
-test('daemon.mac: as it ships, no guest gets a way out before the proxy knows it, so none starts and none is made', async (t) => {
-  const { d, vm } = await lab(t, { hasWay: false });
+/** What the guest asks of the proxy, as `xinu-vm` hands it on: the status, and the connection that is left. */
+async function asks(t: TestContext, { d, vm }: Lab, to: string): Promise<{ status: number; s: Socket }> {
+  const { username, password } = vm.starts.at(-1)?.proxy ?? assert.fail('it was given no way out');
+  const s = connect({ path: join(d.root, 'run', 'web.sock') });
+  onEnd(t, () => void s.destroy());
+  s.on('error', () => undefined);
+  const login = Buffer.from(`${username}:${password}`).toString('base64');
+  s.write(`CONNECT ${to}:443 HTTP/1.1\r\nHost: ${to}\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+  // One that is cut gets no answer.
+  const first = await Promise.race([
+    once(s, 'data').then(([b]) => String(b)),
+    once(s, 'close').then(() => ''),
+  ]);
+  return { status: Number(first.split(' ')[1] ?? 0), s };
+}
+
+test('daemon.mac: as it ships, the guest gets out by the socket of the proxy alone, and a Pause ends that', async (t) => {
+  const x = await lab(t, { hasWay: false });
+  await allowed(x.d);
+  await awake(x);
+  const { status, s } = await asks(t, x, 'example.com');
+  assert.equal(status, 200);
+  assert.equal((await asks(t, x, 'localhost')).status, 403);
+  const cut = once(s, 'close');
+  await x.d.phone.change('POST', '/pause', {});
+  await cut;
+  await until('the door is shut', () => !existsSync(join(x.d.root, 'run', 'web.sock')));
+  assert.doesNotMatch(x.d.lines.join(''), new RegExp(x.vm.starts[0]?.proxy.password ?? '-'));
+});
+
+test('machine.kept_places: no bank and no mail for the guest, from each of the four sources, and one line says so', async (t) => {
+  const x = await lab(t, { hasWay: false });
+  const { d } = x;
+  await allowed(d);
+  await d.thread();
+  await awake(x);
+  const own = ['www.example.com', 'shop.example.org', 'news.example.net'];
+  for (const host of own) assert.equal((await asks(t, x, host)).status, 200, host);
+  // The shipped list, with all names below one.
+  assert.equal((await asks(t, x, 'accounts.google.com')).status, 403);
+  const lines = (): number =>
+    d.rows("SELECT 1 FROM cards WHERE json_extract(body, '$.code') = 'mac_kept_place'").length;
+  assert.equal(lines(), 1);
+
+  d.store.tx((tx) => {
+    // A bank item of the vault, in another space than the guest's.
+    tx.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at)
+       VALUES ('itm_bank', 'personal', 'bank', 'Bank', ?, '[]', '{}', '{}', 1, 'ask', 'in_force', 'owner', 1, 1)`,
+    ).run([JSON.stringify([{ kind: 'site', origin: 'https://www.example.com' }])]);
+    // A mail account that is connected.
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, origin_url, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'mail', 'Mail', 'https://shop.example.org/mail', 'ok', 0, 1, 1, 1, '{}', 1)`,
+    ).run([`acc_${'7'.repeat(26)}`]);
+  });
+  // And what the owner adds.
+  assert.match(await set(d, 'mac:kept_places', ['news.example.net']), /never opens “?"?news\.example\.net/);
+  for (const host of own) assert.equal((await asks(t, x, host)).status, 403, host);
+  assert.equal((await asks(t, x, 'example.com')).status, 403, 'www is no other place');
+  assert.equal((await asks(t, x, 'example.org')).status, 200, 'the name above one is another place');
+  assert.equal(lines(), 1, 'it is said once');
+  for (const value of ['news.example.net', ['no name'], ['com'], Array(201).fill('a.example')] as Json[])
+    await assert.rejects(set(d, 'mac:kept_places', value), /invalid_argument/);
+
+  // The browser on this host gets each of them.
+  const chrome = await d.host.port('egressProxy').issue({ client: 'chrome' });
+  const s = connect({ host: chrome.host, port: chrome.port });
+  onEnd(t, () => void s.destroy());
+  const login = Buffer.from(`${chrome.username}:${chrome.password}`).toString('base64');
+  s.write(`CONNECT www.example.com:443 HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+  assert.match(String((await once(s, 'data'))[0]), /^HTTP\/1\.1 200/);
+});
+
+test('pace.held: a guest that does too much loses its way out, and one tap or a start at the Mac opens it again', async (t) => {
+  const x = await lab(t, { hasWay: false });
+  const { d } = x;
+  await allowed(d);
+  await d.thread();
+  await awake(x);
+  const held = (): Record<string, unknown>[] =>
+    d.rows(
+      "SELECT id, state, body FROM cards WHERE json_extract(body, '$.code') = 'own_mac_pace' ORDER BY id",
+    );
+  const tooMuch = async (): Promise<void> => {
+    const open = await asks(t, x, 'www.example.com');
+    assert.equal(open.status, 200);
+    const cut = once(open.s, 'close');
+    // Names that lead nowhere are tries too, and nobody outside is called for them.
+    for (let i = 0; i <= MOST_HOSTS; i += 50)
+      await Promise.all(Array.from({ length: 50 }, (_, n) => asks(t, x, `n${i + n}.nowhere.test`)));
+    await cut;
+  };
+  await tooMuch();
+  assert.equal((await asks(t, x, 'www.example.com')).status, 403);
+  assert.equal(held().length, 1, 'it is said once');
+  const kept = (): unknown => d.rows("SELECT value FROM meta WHERE key = 'own_mac_way_held'")[0]?.['value'];
+  assert.equal(kept(), '1', 'a restart lets nothing go on');
+  assert.match(String(held()[0]?.['body']), /called more than 600 different sites in one minute/);
+  assert.match(JSON.stringify(await row(d)), /"degraded".*its way out is closed until you let it go on/);
+
+  await d.phone.change('POST', `/cards/${String(held()[0]?.['id'])}/answer`, { answer: { action: 'go_on' } });
+  assert.equal((await asks(t, x, 'www.example.com')).status, 200);
+  assert.equal(held()[0]?.['state'], 'resolved');
+  assert.equal(kept(), '0');
+  assert.equal((await row(d))?.['state'], 'ok');
+
+  await tooMuch();
+  assert.deepEqual(
+    held().map((c) => c['state']),
+    ['resolved', 'open'],
+  );
+  await d.mac.call('daemon.mac_start', { space: 'work' });
+  assert.equal((await asks(t, x, 'www.example.com')).status, 200);
+  assert.ok(held().every((c) => c['state'] === 'resolved'));
+});
+
+test('home.unknown: Health says it in one line, and after a day no guest starts', async (t) => {
+  const x = await lab(t);
+  const { d, vm, proxy } = x;
+  await allowed(d);
+  proxy.isHomeKnown = false;
+  await awake(x);
+  assert.match(JSON.stringify(await row(d)), /"degraded".*which address your home has on the internet/);
+  await d.mac.call('daemon.mac_stop', { force: false });
+  await until('it is off', () => d.host.port('ownMac').state === 'off');
+  d.later(25 * 60 * 60_000);
+  freeMemory(d, 30 * GIB);
+  await assert.rejects(d.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
+  const { checks } = await d.mac.call('daemon.mac_look', { space: 'work', op: 'start' });
+  assert.deepEqual(
+    checks.filter((c) => !c.ok).map((c) => c.name),
+    ['home'],
+  );
+  assert.equal(vm.starts.length, 1);
+  proxy.isHomeKnown = true;
+  await d.mac.call('daemon.mac_start', { space: 'work' });
+  assert.equal(vm.starts.length, 2);
+});
+
+test('daemon.mac: while there is no way to the web, no guest starts and none is made', async (t) => {
+  const { d, vm, proxy } = await lab(t, MAKES);
+  proxy.isUp = false;
   await allowed(d);
   await assert.rejects(d.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
   vm.about = EMPTY;
   await assert.rejects(d.mac.call('daemon.mac_make', { space: 'work' }), refused('tool_failed'));
   assert.deepEqual(vm.orders, []);
+});
+
+test('daemon.mac: one signature keeps it ready: it starts, rests, wakes, takes the other size and comes back with the bot', async (t) => {
+  const x = await lab(t);
+  const { d, vm } = x;
+  await allowed(d);
+  await assert.rejects(set(d, 'mac:work:always_ready', { memoryMb: 6144, quietHour: 4 }), /invalid_argument/);
+  await assert.rejects(
+    set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 24 }),
+    /invalid_argument/,
+  );
+  assert.match(
+    await set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 4 }),
+    /always ready with 4 GB\. It holds 4\.5 GB of this Mac's memory all the time/,
+  );
+  const state = (): string => d.host.port('ownMac').state;
+  /** The guest that starts now gets to its desktop. */
+  const comes = async (n: number): Promise<void> => {
+    await until('it starts by itself', () => vm.starts.length === n && vm.run !== null);
+    if (vm.run !== null) vm.run.stage = 'ready';
+    await until('it is awake', () => state() === 'awake');
+  };
+  await comes(1);
+  assert.deepEqual(vm.starts[0]?.size, { memoryMb: 4096, cpus: 2, diskBytes: 50 * GIB });
+  // It is not the one heavy job of this host.
+  (await d.host.port('bigPieces').take('reader', { memoryBytes: 1 }))();
+
+  await d.waited(REST_MS);
+  await until('it rests', () => state() === 'resting');
+  assert.deepEqual([...x.proxy.open], []);
+  assert.match(JSON.stringify((await row(d))?.['detail']), /It rests/);
+  await d.mac.call('daemon.mac_start', { space: 'work' });
+  await until('it is awake again', () => state() === 'awake');
+  assert.equal(vm.wakes[0]?.proxy?.password, 'made for a test');
+
+  await d.phone.change('POST', '/pause', {});
+  await until('it stands still', () => vm.orders.at(-1) === 'rest');
+  assert.deepEqual([...x.proxy.open], []);
+  await d.phone.change('POST', '/resume', {
+    authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
+  });
+
+  await set(d, 'mac:work:always_ready', { memoryMb: 8192, quietHour: 4 });
+  await comes(2);
+  assert.deepEqual(vm.starts[1]?.size, { memoryMb: 8192, cpus: 4, diskBytes: 50 * GIB });
+  assert.deepEqual(vm.orders, ['start', 'rest', 'wake', 'rest', 'stop', 'start']);
+  assert.deepEqual((await row(d))?.['state'], 'ok');
   await answers(d);
+
+  await d.stop();
+  const next = await lab(t, { hasWay: true, root: d.root });
+  await until('it comes back with the bot', () => next.vm.starts.length === 1);
+  assert.equal(next.vm.starts[0]?.size.memoryMb, 8192);
+});
+
+test('ready.short_inside: Health says it, and on the third short day of a week the owner gets one sentence', async (t) => {
+  const { d, vm } = await lab(t);
+  await d.thread();
+  await allowed(d);
+  await set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 4 });
+  const short = { level: 'critical' as const, swapBytes: 3 * GIB, diskFreeBytes: 20e9 };
+  const notices = (): Record<string, unknown>[] =>
+    d.rows("SELECT body FROM cards WHERE json_extract(body, '$.code') = 'own_mac_small'");
+  await until('it starts', () => vm.run !== null);
+  for (let day = 0; day < 3; day++) {
+    assert.equal(notices().length, 0, `day ${day}`);
+    if (vm.run !== null) vm.run = { attempt: vm.run.attempt, stage: 'ready', inside: short };
+    const known = (): number => {
+      const kept = d.rows("SELECT value FROM meta WHERE key = 'own_mac_short_days'")[0]?.['value'];
+      return typeof kept === 'string' ? (JSON.parse(kept) as number[]).length : 0;
+    };
+    await until('it is short', () => known() === day + 1);
+    if (day === 0) assert.match(JSON.stringify(await row(d)), /short of memory/);
+    if (vm.run !== null) vm.run.inside = { ...short, level: 'normal', swapBytes: 0 };
+    await d.waited(11_000);
+    assert.equal((await row(d))?.['state'], 'ok', 'it is over');
+    d.later(24 * 60 * 60_000);
+  }
+  assert.match(String(notices()[0]?.['body']), /needs more memory .*Choose 8 GB for it in Xinu Host/);
 });
 
 test('daemon.mac: without the module, and with a Xinu Host that runs no guest, everything else works', async (t) => {
@@ -210,7 +582,11 @@ test('daemon.mac: without the module, and with a Xinu Host that runs no guest, e
 });
 
 test('own_mac.volume: while its volume is closed nothing is started or made, and everything else works', async (t) => {
-  const { d, vm } = await lab(t);
+  const { d, vm } = await lab(t, MAKES);
+  vm.about = { ...EMPTY, place: 'closed' };
+  await d.mac.call('daemon.mac_changed', {});
+  // The setup made it, and nobody wants a Mac for the bot.
+  assert.deepEqual(await row(d), { component: 'mac', state: 'ready' });
   await allowed(d);
   for (const place of ['closed', 'not_made'] as const) {
     vm.about = { ...EMPTY, place };
@@ -232,6 +608,54 @@ test('own_mac.volume: while its volume is closed nothing is started or made, and
   await d.mac.call('daemon.mac_changed', {});
   assert.deepEqual([(await row(d))?.['state']], ['degraded']);
   await answers(d);
+});
+
+test('health.mac: its size, what it holds, its copies, its macOS, and why it was not there', async (t) => {
+  const x = await lab(t);
+  const { d, vm } = x;
+  vm.about = {
+    ...{ guestSpace: 'work', guestOs: '26.4', copies: ['setup', 'before_run'] },
+    ...{ liveHeld: 31.24e9, volume: { used: 33e9, free: 31e9 } },
+  };
+  await allowed(d);
+  await d.mac.call('daemon.mac_changed', {});
+  await awake(x);
+  const line = async (): Promise<string> => {
+    const seen = await row(d);
+    return `${seen?.['state'] as string}: ${seen?.['detail'] as string}`;
+  };
+  assert.equal(
+    await line(),
+    'ok: It is on. It has 4 GB of memory. It holds 31.2 GB of the disk, with a copy of how it was after the setup and ' +
+      'from before the last run. Its macOS is 26.4, older than the 27.0 of this Mac.',
+  );
+  /** So many days ago it was seen first that the macOS inside is older. */
+  const seen = (days: number): void =>
+    d.store.tx(
+      (tx) =>
+        void tx
+          .prepare("UPDATE meta SET value = json_set(value, '$.since', ?) WHERE key = 'own_mac_os_behind'")
+          .run([d.host.clock.now() - days * 24 * 60 * 60_000 - 1000]),
+    );
+  seen(59);
+  assert.match(await line(), /^ok: .* of this Mac for 59 days\.$/);
+  seen(60);
+  await d.mac.call('daemon.mac_changed', {});
+  assert.match(await line(), /^degraded: Its macOS is 60 days behind .* Nothing updates it, so make it anew/);
+
+  // It crashes.
+  vm.run = null;
+  await d.waited(11_000);
+  await until('it has ended', () => d.host.port('ownMac').state === 'off');
+  vm.about = { ...vm.about, guestOs: '27.0', copies: [] };
+  await d.mac.call('daemon.mac_changed', {});
+  assert.equal(
+    await line(),
+    'degraded: Why it was not there last time: it ended by itself. It holds 31.2 GB of the disk, without a copy to go ' +
+      'back to. Its macOS is 27.0.',
+  );
+  await awake(x);
+  assert.match(await line(), /^ok: It is on\. /);
 });
 
 test('purge.names_the_mac: the card says that the guest was not searched, and the purge ends with its volume closed', async (t) => {

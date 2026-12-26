@@ -473,14 +473,8 @@ public actor LinkKeeper {
     if let ending, ending.pid == process.pid { return await ending.task.value }
     let clock = parts.clock
     // Also when whoever asks for the end was cancelled: the end itself goes on.
-    let task = Task { await Self.end(process, clock) }
+    let task = Task { await process.end(within: Self.orderly, clock) }
     ending = (process.pid, task)
     await task.value
-  }
-
-  /// It ends by itself once its channel is closed.
-  private static func end(_ process: any RunningDaemon, _ clock: any HostClock) async {
-    process.channel.close(.exit)
-    await process.ends([(orderly, SIGTERM), (orderly, SIGKILL), (orderly, nil)], clock)
   }
 }

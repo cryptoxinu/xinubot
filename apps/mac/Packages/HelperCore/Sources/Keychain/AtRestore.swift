@@ -30,6 +30,8 @@ enum AtRestore {
       // The Enclave of this Mac made it and it opens nowhere else, so no earlier host can have it, unlike the key of the
       // link. The phones know this Mac by it, and nothing of a backup writes over it.
       case EnclaveHostSigner.name: self = .stays
+      // The disk of the bot's Mac stays where it is (`Aside.stays`), and nothing else opens it.
+      case _ where name.hasPrefix(Secrets.guest): self = .stays
       // The same Mac stands in the same home.
       case Secrets.network: self = .stays
       // From a device that the owner was still asked about (R-541). No device outlives a restore.

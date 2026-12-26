@@ -1,17 +1,24 @@
-import type { HealthComponent } from '@xinu/proto';
-import { isSpace } from '../bots/names.ts';
+import { SPACES, isSpace } from '../bots/names.ts';
 import { withDeadline } from '../clock.ts';
 import { putNotice } from '../engine/health.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { BigPieces } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
+import { TERMS, ask, isAsked } from './ask.ts';
+import { daysBehind, healthRows, metaOf, putMeta, sawOs, shortInside, wayLines } from './health.ts';
+import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
-import { MacLife, type MacState, type StartAnswer } from './lifecycle.ts';
+import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
-import { macWord, registerMacSettings } from './settings.ts';
+import type { MacFacts } from './precheck.ts';
+import { MacReady } from './ready.ts';
+import { macWord, readyWord, registerMacSettings } from './settings.ts';
+import { mostMemory, sizesOf } from './size.ts';
+import { homeKept, wayOut, wayPace } from './way-out.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -27,23 +34,26 @@ const AGAIN_MS = 60_000;
 /** A purge card waits so long for that answer, and then names the Mac. */
 const CARD_MS = 2000;
 const FAILURES_KEY = 'own_mac_failures';
+/** The sizes, in MB, that stood a whole day on the host (R-586, point 9). None yet. */
+const MEASURED_MB: readonly number[] = [];
+/**
+ * Whether this version makes a guest, whatever was signed. It stays off until the second audit has read how one is made,
+ * stopped and cleaned away (CHANGES 1218).
+ */
+const MAKING_IS_OPEN = false;
 /** How the card of a purge calls it. */
 const LEFT_OUT_AS = 'own_mac';
 const BROKEN =
   "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Reset. It goes back to how it was after the setup.";
 
-/** The filtering proxy knows no guest as a client yet (L17). Until it does, no guest gets a way out, so none starts. */
-const NO_WAY: MacProxy = {
-  isUp: false,
-  issue: () => Promise.reject(new XinuError('unsupported', 'the proxy has no way out for a guest yet')),
-  revoke: () => undefined,
-};
-
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
-export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
+export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}): DaemonModule {
   let life: MacLife;
+  let ready: MacReady;
+  let home: HomeSeen;
   let isStopped = false;
   let unhook = (): void => undefined;
+  let sawFacts: (facts: MacFacts) => void = () => undefined;
   let again: { cancel(): void } | null = null;
   /** Null: nobody has said yet. */
   let isThere: boolean | null = null;
@@ -52,7 +62,12 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
   const look = async (space = ANY_SPACE): Promise<void> => {
     try {
       const facts = await life.look(space);
+      sawFacts(facts);
+      ready.look();
+      const wasThere = isThere;
       isThere = facts.guestSpace !== null || facts.place === 'closed';
+      // Only for a guest it matters by which address the internet sees this home.
+      if (isThere && wasThere !== true) void home.begin();
     } catch (error) {
       if (!(error instanceof XinuError) || error.code !== 'unsupported') throw error;
       isThere = false;
@@ -63,27 +78,44 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
     name: 'mac',
     // Everything else works without it.
     core: false,
-    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger'],
+    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger', 'policyChanges'],
     wire(h) {
       const store = (): Store => h.store;
+      const way = wayPace(h, store);
+      const proxy = o.proxy ?? wayOut(h, store, way.pace);
+      home = new HomeSeen({
+        ...{ clock: h.clock, kept: homeKept(store, h.clock) },
+        ask: () => proxy.knowsHome(),
+      });
+      const isEnabled = (space: string): boolean => store().readTx((r) => macWord(r, space)).isEnabled;
+      sawFacts = (facts) => sawOs(store(), h.clock, facts);
       life = new MacLife({
-        ...{ clock: h.clock, log: h.log, proxy: o.proxy ?? NO_WAY },
+        ...{ clock: h.clock, log: h.log, proxy, mayGoOut: () => home.mayGoOut() },
         machine: new HostMac({
           helper: { call: (m, p) => h.port('helper').call(m, p) },
           word: (space) => store().readTx((r) => macWord(r, space)),
+          isMakingOpen: o.isMakingOpen ?? MAKING_IS_OPEN,
         }),
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
         isPaused: () => store().readTx(isPaused),
+        isEnabled,
+        keeper: () => ready,
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
+      });
+      ready = new MacReady({
+        ...{ clock: h.clock, log: h.log, life: () => life },
+        word: (space) => store().readTx((r) => readyWord(r, space)),
+        isPaused: () => store().readTx(isPaused),
+        memory: () => h.port('bigPieces'),
+        localTime: (at) => localTime(at, store().readTx(ownerZone)),
+        onShortInside: () => store().tx((t) => shortInside(t, h.clock, ready.wish, h.port('bigPieces'))),
       });
       h.provide('ownMac', life);
       const quietly = (what: Promise<void>): void =>
         void what.catch((error: unknown) => h.log.error('desk.failed', error));
-      registerMacSettings(() => quietly(life.stop()));
-      h.extend('bigPieces', (p) =>
-        p.onShort('machine', () => life.leave('other work on this Mac needs the memory or the disk')),
-      );
+      registerMacSettings({ onOff: () => quietly(life.stop()), onChange: () => ready.look() });
+      h.extend('bigPieces', (p) => p.onShort('machine', (level) => ready.shortage(level)));
       h.extend('purger', (p) =>
         p.leavesOut(LEFT_OUT_AS, async () => {
           if (isThere === null)
@@ -94,13 +126,22 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
           return isThere ?? true;
         }),
       );
-      h.extend('healthParts', (health) => health.also(() => healthRows(life)));
-      answer(h, () => life, look);
+      h.extend('healthParts', (health) =>
+        health.also(() =>
+          healthRows(life, ready, {
+            way: wayLines({ isHomeUnknown: home.isUnknown, isHeld: way.pace.isHeld }),
+            isWanted: SPACES.some(isEnabled),
+            daysBehind: store().readTx((r) => daysBehind(r, h.clock)),
+          }),
+        ),
+      );
+      answer(h, () => ({ life, ready, letGoOn: way.letGoOn }), look);
     },
     work(h) {
       unhook();
       unhook = h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'system.paused')) void life.pause();
+        if (events.some((e) => e.type === 'system.resumed')) ready.goOn();
       });
       const find = async (): Promise<void> => {
         try {
@@ -119,6 +160,8 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
       isStopped = true;
       again?.cancel();
       unhook();
+      home.close();
+      ready.close();
       const stopping = life.stop();
       life.close();
       await stopping;
@@ -140,50 +183,34 @@ const roomFrom = (pieces: () => BigPieces): MacAdmission => ({
 
 /** Three attempts in a row that failed are three, also with a restart between them. */
 function keptIn(store: () => Store, clock: Clock): MacKept {
-  const read = (): number =>
-    store().readTx((r) =>
-      Number(r.prepare('SELECT value FROM meta WHERE key = ?').get([FAILURES_KEY])?.['value'] ?? 0),
-    );
+  const read = (): number => store().readTx((r) => Number(metaOf(r, FAILURES_KEY) ?? 0));
   return {
     get failures() {
       return read();
     },
     set failures(n) {
       if (n === read()) return;
-      store().tx((t) =>
-        t
-          .prepare(
-            `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-          )
-          .run([FAILURES_KEY, String(n), clock.now()]),
-      );
+      store().tx((t) => putMeta(t, clock, FAILURES_KEY, String(n)));
     },
   };
 }
-
-const STATES: Readonly<Record<Exclude<MacState, 'not_configured'>, string>> = {
-  off: 'Off. It holds no memory.',
-  starting: 'It is starting.',
-  awake: 'It is on.',
-  stopping: 'It is shutting down.',
-  failed: 'It did not start three times in a row. Choose Reset in Xinu Host, at the Mac.',
-};
-
-/** Its line in Health. Without a guest there is nothing to say. */
-function healthRows(life: MacLife): HealthComponent[] {
-  const { facts, state } = life;
-  const row = (is: 'ok' | 'degraded', detail: string): HealthComponent[] => [
-    { component: 'mac', title: "The bot's own Mac", state: is, detail },
-  ];
-  if (facts?.place === 'closed')
-    return row('degraded', 'Its volume is not open, so it does not start. Everything else works.');
-  if (state === 'not_configured') return [];
-  return row(state === 'failed' ? 'degraded' : 'ok', STATES[state]);
+function localTime(at: number, zone: string): { day: string; hour: number } {
+  const t = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
+  return { day: t.toPlainDate().toString(), hour: t.hour };
 }
 
+/** The largest size that fits this host for good. One that E11 has not measured for a whole day is not offered. */
+const proposed = (life: MacLife, room: BigPieces): number | undefined =>
+  sizesOf(life.facts?.hostMemoryMb ?? 0).find(
+    (s) => MEASURED_MB.includes(s.memoryMb) && room.fitsForGood(mostMemory(s)),
+  )?.memoryMb;
+
 /** What Xinu Host asks for the page at the Mac. */
-function answer(h: Host, life: () => MacLife, look: (space?: string) => Promise<void>): void {
+function answer(
+  h: Host,
+  own: () => { life: MacLife; ready: MacReady; letGoOn: (t: Tx) => void },
+  look: (space?: string) => Promise<void>,
+): void {
   const spaceIn = (space: string): string => {
     if (!isSpace(space)) throw new XinuError('invalid_argument', 'there is no such space');
     return space;
@@ -193,22 +220,53 @@ function answer(h: Host, life: () => MacLife, look: (space?: string) => Promise<
     return { attempt: a.attempt };
   };
   h.extend('hostAnswers', (host) => {
-    host.handle('daemon.mac_look', async ({ space, op }) => {
-      const { ok, checks } = await life().precheck(spaceIn(space), op);
-      return { state: life().state, ok, checks };
+    host.handle('daemon.mac_look', async ({ space, op, memoryMb }) => {
+      const { life } = own();
+      const { ok, checks } = await life.precheck(spaceIn(space), op, memoryMb ?? null);
+      const proposes = proposed(life, h.port('bigPieces'));
+      const hostMemoryMb = life.facts?.hostMemoryMb ?? 0;
+      return {
+        ...{ state: life.state, ok, checks, terms: TERMS },
+        sizes: sizesOf(hostMemoryMb).map((s) => ({
+          memoryMb: s.memoryMb,
+          holdsMb: mostMemory(s) / 1024 ** 2,
+        })),
+        ...h.store.readTx((r) => {
+          const ready = readyWord(r, space)?.memoryMb;
+          return {
+            asked: isAsked(r, h.port('policyChanges')),
+            ...(ready === undefined ? {} : { ready }),
+          };
+        }),
+        ...(proposes === undefined ? {} : { proposes }),
+      };
     });
-    host.handle('daemon.mac_make', async ({ space }) =>
-      attemptOf(await life().reserveForMaking(spaceIn(space))),
+    host.handle('daemon.mac_ask', async ({ space, memoryMb }) => {
+      const { hostMemoryMb } = await own().life.look(spaceIn(space));
+      const choice = { space, memoryMb: memoryMb ?? null };
+      const offers = h.port('policyChanges');
+      const state = h.store.tx((t) => ask(t, { offers, choice, now: h.clock.now(), hostMemoryMb }));
+      return { state };
+    });
+    host.handle('daemon.mac_make', async ({ space, memoryMb }) =>
+      attemptOf(await own().life.reserveForMaking(spaceIn(space), memoryMb ?? null)),
     );
-    host.handle('daemon.mac_start', async ({ space }) => attemptOf(await life().start(spaceIn(space))));
+    host.handle('daemon.mac_start', async ({ space }) => {
+      // Only the owner's tap at the Mac comes this way.
+      h.store.tx((t) => own().letGoOn(t));
+      own().ready.wanted();
+      return attemptOf(await own().life.start(spaceIn(space)));
+    });
     host.handle('daemon.mac_stop', async ({ force }) => {
-      await life().stop({ force });
+      own().ready.stopped();
+      await own().life.stop({ force });
       return { ok: true };
     });
     // The page has made a guest, set it back or deleted it.
     host.handle('daemon.mac_changed', async () => {
-      life().repaired();
+      own().life.repaired();
       await look();
+      own().ready.goOn();
       return { ok: true };
     });
   });

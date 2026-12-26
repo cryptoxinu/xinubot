@@ -177,6 +177,16 @@ public final class Secrets: Sendable {
     }
   }
 
+  static let guest = "vm."
+  /// The password of the one account of a bot's Mac (L60, rule 4). It is no name that anybody can ask for: no operation of
+  /// the daemon reads, lists or deletes it. Nil takes it away.
+  public func keepGuestLogin(of space: String, _ password: String?) throws {
+    let name = "\(Self.guest)\(space).login"
+    try turn.withLock { _ in
+      if let password { try vault.write(name, Data(password.utf8)) } else { try vault.delete(name) }
+    }
+  }
+
   /// The key under which phones find this Mac. It is made here, once, and only `xinu-link` gets it. Another one would
   /// mean that every phone has to be paired again, so one that cannot be read is no reason to make it anew.
   public func linkKey() throws -> Data {

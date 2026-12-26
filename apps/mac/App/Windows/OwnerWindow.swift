@@ -91,6 +91,9 @@ extension OwnerQuestion {
     case .acceptRestore: "note that you have read what the restore changed"
     case .keepBackup(let at): "keep the backup of \(Self.day(at))"
     case .deleteBackup(let at): "delete the backup of \(Self.day(at))"
+    case .makeMac: "make a Mac for the bot"
+    case .resetMac: "set the bot's Mac back to how it was when it was made"
+    case .deleteMac: "delete the bot's Mac with everything in it"
     case .switchOn(let namespace): "turn on \(namespaceTitle(namespace))"
     }
   }

@@ -6,21 +6,28 @@ import type { Clock } from '../ports.ts';
 import type {
   MacAdmission,
   MacCredential,
+  MacKeeper,
   MacKept,
   MacMachine,
   MacProxy,
   MachineStatus,
   Stage,
 } from './ports.ts';
-import { type MacFacts, precheck, standingChecks } from './precheck.ts';
-import { VOLUME_LEAST, roomFor } from './room.ts';
-import { MOST_MEMORY_BYTES, sizeFor } from './size.ts';
+import { type MacFacts, NO_HOME, precheck, standingChecks } from './precheck.ts';
+import { MAKING_LEAST, VOLUME_LEAST, roomFor } from './room.ts';
+import { mostMemory, sizeFor } from './size.ts';
 import type { MacOp, MacPrecheck, MacSize } from './types.ts';
 
 /** An attempt that is not ready by then has failed. */
 export const READY_MS = 180_000;
 /** After the last lease and the last viewer. */
 export const IDLE_MS = 10 * 60_000;
+/** The same for one that is always ready: then it stands still and stays (R-586, point 4). */
+export const REST_MS = 2 * 60_000;
+/** One that wakes and says nothing by then has ended. */
+export const WAKE_MS = 10_000;
+/** One that was ready and is not any more has so long to be ready again: its helper may just have been replaced. */
+export const BACK_MS = 60_000;
 /** How long a guest has to shut down by itself. */
 export const SHUTDOWN_MS = 60_000;
 /** What a Pause has (SEC-127). */
@@ -40,6 +47,12 @@ export interface MacParts {
   machine: MacMachine;
   kept: MacKept;
   isPaused(): boolean;
+  /** The owner's signature still says that this space has a Mac of its own. */
+  isEnabled?: (space: string) => boolean;
+  /** False: for more than a day nobody could say by which address the internet sees this home (R-604). */
+  mayGoOut?: () => Promise<boolean>;
+  /** Null, or a keeper without a size: the guest runs in spare hours. */
+  keeper?: () => MacKeeper;
   /** The third attempt in a row has failed: one card names the page "Reset" at the Mac. */
   onBroken(): void;
 }
@@ -50,18 +63,26 @@ export interface Refusal {
   why: string;
 }
 export type StartAnswer = { ok: true; attempt: number } | Refusal;
-export type MacState = 'not_configured' | 'off' | 'starting' | 'awake' | 'stopping' | 'failed';
+export type MacState = 'not_configured' | 'off' | 'starting' | 'awake' | 'resting' | 'stopping' | 'failed';
 
 interface Attempt {
   id: number;
   space: string;
-  state: 'making' | 'starting' | 'awake' | 'stopping';
+  /** `airing`: awake without a way out, for the housekeeping of macOS. For everybody else that is a rest. */
+  state: 'making' | 'starting' | 'awake' | 'resting' | 'airing' | 'stopping';
+  memoryMb: number;
   /** Its process was there. Before that, "there is none" may only mean "not yet". */
   isSeen: boolean;
   credential: MacCredential | null;
   giveBack: (() => void) | null;
-  /** It goes as soon as no act is in flight. */
-  isLeaving: boolean;
+  /** What happens as soon as no act is in flight. */
+  leaves: 'rest' | 'end' | null;
+  /** It was ready once, so a Pause need not end it. */
+  hasBeenReady: boolean;
+  /** It is ended because it was late or lost, and nobody had asked for that. */
+  isFault: boolean;
+  /** The order to stand still that is under way. */
+  halt: Promise<void>;
   /** Looks without an answer, in a row. */
   silent: number;
   /** What it waits for: ready, idle or the end. */
@@ -70,6 +91,9 @@ interface Attempt {
 }
 
 const refuse = (code: ErrorCode, why: string): Refusal => ({ ok: false, code, why });
+const HOMELESS: Refusal = refuse('tool_failed', `${NO_HOME[0]}; it needs ${NO_HOME[1]}`);
+const SHORT: Refusal = refuse('host_busy', 'the memory of this Mac is short');
+const NOT_SIGNED: Refusal = refuse('policy_blocked', 'switched off; it needs your signature');
 const GOING: Refusal = refuse('host_busy', 'it is shutting down; try again in a minute');
 const firstFault = (table: MacPrecheck): Refusal => {
   const fault = table.checks.find((c) => !c.ok);
@@ -102,6 +126,9 @@ export class MacLife {
   #cutBy: Refusal = GOING;
   #facts: MacFacts | null = null;
   #isClosed = false;
+  /** The place among the large parts that stays taken between two guests that are always ready. */
+  #place: { memoryMb: number; giveBack: () => void } | null = null;
+  #lastFault: string | null = null;
 
   constructor(p: MacParts) {
     this.#p = p;
@@ -109,7 +136,8 @@ export class MacLife {
 
   get state(): MacState {
     const now = this.#now;
-    if (now !== null) return now.state === 'making' ? 'not_configured' : now.state;
+    if (now?.state === 'making') return 'not_configured';
+    if (now !== null) return now.state === 'airing' ? 'resting' : now.state;
     if (this.#facts === null || this.#facts.guestSpace === null) return 'not_configured';
     return this.#p.kept.failures >= MOST_FAILURES ? 'failed' : 'off';
   }
@@ -117,6 +145,21 @@ export class MacLife {
   /** What was seen last. Null: nobody has said yet. */
   get facts(): MacFacts | null {
     return this.#facts;
+  }
+
+  /** Why the last attempt came to nothing. Null: it was ready, or somebody wanted its end. */
+  get lastFault(): string | null {
+    return this.#lastFault;
+  }
+
+  /** The attempt that is there, with its size. */
+  get attempt(): { id: number; memoryMb: number; isIdle: boolean; isGoing: boolean } | null {
+    const now = this.#now;
+    if (now === null) return null;
+    return {
+      ...{ id: now.id, memoryMb: now.memoryMb, isIdle: this.#holds === 0 && this.#acts === 0 },
+      isGoing: now.state === 'stopping' || now.state === 'making',
+    };
   }
 
   /** The daemon ends: nothing is looked at any more. Xinu Host ends the guest when the channel closes. */
@@ -142,28 +185,34 @@ export class MacLife {
     this.#isKnown = true;
     if (isGone(found) || found.attempt === null) return;
     this.#lastId = found.attempt;
-    const left = this.#open(found.attempt, '', 'stopping');
+    const left = this.#open(found.attempt, '', 'stopping', 0);
     left.isSeen = true;
     await this.#shutDown(left, false);
   }
 
-  async precheck(space: string, op: MacOp): Promise<MacPrecheck> {
+  /** `wantedMb`: for making one, the size to keep ready that was chosen with it. */
+  async precheck(space: string, op: MacOp, wantedMb: number | null = null): Promise<MacPrecheck> {
     const facts = await this.look(space);
-    const standing = standingChecks(op, facts);
+    const standing = standingChecks(op, facts, wantedMb);
     if (!standing.ok) return standing;
-    const place = await this.#take(op, facts);
+    // One that is held is not given up for a look.
+    const place =
+      this.#place === null ? await this.#take(op, facts) : { ok: true as const, giveBack: () => undefined };
     if (place.ok) place.giveBack();
-    return precheck(op, facts, {
-      room: place.ok ? { ok: true } : { ok: false, code: place.code, why: place.why },
+    const grants = {
+      room: place.ok ? { ok: true as const } : place,
       link: this.#p.proxy.isUp,
-    });
+      home: op === 'create' || (await this.#mayGoOut()),
+    };
+    return precheck(op, facts, grants, wantedMb);
   }
 
   /** For a lease of a run and for the owner's tap. It answers at once; `state` says how far it is. */
   start(space: string): Promise<StartAnswer> {
     const now = this.#now;
-    if (now !== null) {
-      if (now.isLeaving || (now.state !== 'starting' && now.state !== 'awake')) return Promise.resolve(GOING);
+    if (now !== null && !isStill(now)) {
+      if (now.leaves !== null || (now.state !== 'starting' && now.state !== 'awake'))
+        return Promise.resolve(GOING);
       return Promise.resolve(
         now.space === space
           ? { ok: true, attempt: now.id }
@@ -174,22 +223,28 @@ export class MacLife {
       const { space: other, answer } = this.#asking;
       return other === space ? answer : answer.then(() => this.start(space));
     }
-    const answer = this.#ask(space).finally(() => (this.#asking = null));
+    const answer = (now === null ? this.#ask(space) : this.#wake(now, space)).finally(
+      () => (this.#asking = null),
+    );
     this.#asking = { space, answer };
     return answer;
   }
 
   /**
    * Before the page at the Mac makes a guest: making one runs a machine too, so it takes a place like a start. The place is
-   * given back when that machine has ended.
+   * given back when that machine has ended. `wantedMb`: the size to keep ready that was chosen there. Only what the owner
+   * has signed for exactly this space and size gets a place.
    */
-  reserveForMaking(space: string): Promise<StartAnswer> {
+  reserveForMaking(space: string, wantedMb: number | null): Promise<StartAnswer> {
     if (this.#now !== null || this.#asking !== null) return Promise.resolve(GOING);
-    const answer = this.#prepare(space, 'create', (_size, giveBack) => {
-      const made = this.#open(this.#newId(), space, 'making');
+    const answer = this.#prepare({ space, op: 'create', wantedMb }, (size, giveBack) => {
+      const made = this.#open(this.#newId(), space, 'making', size.memoryMb);
       made.giveBack = giveBack;
       // Until then nobody can tell a machine that has ended from one that has not begun.
-      this.#wait(made, READY_MS, () => !made.isSeen && this.#over(made));
+      // A place that nobody took is called off there too, so that no making begins in it later.
+      this.#wait(made, READY_MS, () => {
+        if (!made.isSeen) void this.#shutDown(made, false);
+      });
       return Promise.resolve({ ok: true as const, attempt: made.id });
     }).finally(() => (this.#asking = null));
     this.#asking = { space, answer };
@@ -203,12 +258,13 @@ export class MacLife {
 
   /**
    * At the commit of the owner's Pause. It waits for no lease and no act: the way out is closed here and now, and the guest
-   * stands still within 2 seconds, or it is ended by force (SEC-127).
+   * stands still within 2 seconds, or it is ended by force (SEC-127). One that is always ready stays like that.
    */
   async pause(): Promise<void> {
     this.#cut(refuse('paused', 'everything is paused'));
     const now = this.#now;
     if (now === null) return;
+    if (this.#keeper !== null && now.hasBeenReady && now.state !== 'stopping') return this.#halt(now);
     this.#revoke(now);
     now.state = 'stopping';
     this.#forceLater(now);
@@ -224,34 +280,84 @@ export class MacLife {
     }
   }
 
-  /** Others need the memory or the disk of this host: it goes at once, or after the act in flight. */
-  async leave(why: string): Promise<void> {
+  /**
+   * Others need the memory or the disk of this host: it goes at once, or after the act in flight. `rest`: it stands still
+   * and stays, so that it takes no more.
+   */
+  async leave(why: string, how: 'rest' | 'end' = 'end'): Promise<void> {
     this.#cut(refuse('host_busy', why));
     const now = this.#now;
-    if (now === null || now.state === 'stopping' || now.isLeaving) return;
-    this.#p.log.info('desk.leaves', { why, isAtWork: this.#acts > 0 });
-    now.isLeaving = true;
-    if (this.#acts === 0) await this.#shutDown(now, false);
+    if (now === null || now.state === 'stopping' || now.leaves === 'end') return;
+    if (how === 'rest' && now.state !== 'awake' && now.state !== 'airing') return;
+    this.#p.log.info('desk.leaves', { why, how, isAtWork: this.#acts > 0 });
+    now.leaves = how;
+    if (this.#acts === 0) await this.#go(now);
+  }
+
+  /** It stands still and stays: no way out and no processor time. Not while somebody needs it. */
+  async rest(): Promise<void> {
+    const now = this.#now;
+    if (
+      now !== null &&
+      this.#holds === 0 &&
+      this.#acts === 0 &&
+      (now.state === 'awake' || now.state === 'airing')
+    )
+      await this.#halt(now);
+  }
+
+  /** It is awake for a while without a way out, so that macOS inside does its housekeeping. */
+  async air(): Promise<boolean> {
+    const now = this.#now;
+    if (now?.state !== 'resting' || this.#asking !== null || this.#p.isPaused()) return false;
+    now.state = 'airing';
+    try {
+      await now.halt;
+      if (this.#now === now && isAiring(now)) await this.#p.machine.wake(now.id, null);
+      return true;
+    } catch (error) {
+      this.#p.log.error('desk.air', error);
+      if (this.#now === now && isAiring(now)) await this.#halt(now);
+      return false;
+    }
+  }
+
+  /** It is shut down in order, and whoever keeps it ready starts it again. */
+  async restart(): Promise<void> {
+    this.#cut(GOING);
+    if (this.#now !== null) await this.#shutDown(this.#now, false);
+  }
+
+  /** The owner has another wish, or memory was short for long: the place that is held is given back. */
+  letGo(): void {
+    this.#place?.giveBack();
+    this.#place = null;
+  }
+
+  /** Whoever keeps it ready gives up until the owner has set it back. */
+  giveUp(): void {
+    this.#p.kept.failures = MOST_FAILURES;
+    this.#p.onBroken();
   }
 
   /** A lease or a viewer. The guest does not rest while there is one. */
   hold(): () => void {
     this.#holds++;
-    if (this.#now?.state === 'awake') this.#rest(this.#now);
+    if (this.#now?.state === 'awake') this.#idle(this.#now);
     return once(() => {
       this.#holds--;
-      if (this.#now?.state === 'awake') this.#rest(this.#now);
+      if (this.#now?.state === 'awake') this.#idle(this.#now);
     });
   }
 
   /** Before one act in the guest. Null: it is not there, or about to go. */
   act(): (() => void) | null {
     const now = this.#now;
-    if (now === null || now.state !== 'awake' || now.isLeaving) return null;
+    if (now === null || now.state !== 'awake' || now.leaves !== null) return null;
     this.#acts++;
     return once(() => {
       this.#acts--;
-      if (this.#acts === 0 && this.#now === now && now.isLeaving) void this.#shutDown(now, false);
+      if (this.#acts === 0 && this.#now === now && now.leaves !== null) void this.#go(now);
     });
   }
 
@@ -260,18 +366,103 @@ export class MacLife {
     this.#p.kept.failures = 0;
   }
 
+  #isEnabled(space: string): boolean {
+    return this.#p.isEnabled?.(space) ?? true;
+  }
+
+  #mayGoOut(): Promise<boolean> {
+    return this.#p.mayGoOut?.() ?? Promise.resolve(true);
+  }
+
+  get #keeper(): MacKeeper | null {
+    const keeper = this.#p.keeper?.() ?? null;
+    return keeper === null || keeper.memoryMb === null ? null : keeper;
+  }
+
+  #go(of: Attempt): Promise<void> {
+    const { leaves } = of;
+    of.leaves = null;
+    return leaves === 'rest' ? this.#halt(of) : this.#shutDown(of, false);
+  }
+
+  /** The way out is closed here and now, and one whose standstill nobody confirms in time is ended by force. */
+  #halt(of: Attempt): Promise<void> {
+    this.#revoke(of);
+    of.leaves = null;
+    of.limit?.cancel();
+    of.limit = null;
+    if (of.state === 'resting') return of.halt;
+    of.state = 'resting';
+    of.halt = (async () => {
+      try {
+        await withDeadline(this.#p.clock, PAUSE_MS, this.#p.machine.rest(of.id), () => {
+          return new XinuError('timeout', "the bot's Mac did not stand still in time");
+        });
+      } catch (error) {
+        this.#p.log.error('desk.rest', error);
+        if (this.#now === of) await this.#fault(of, 'it did not stand still when it should');
+      }
+    })();
+    return of.halt;
+  }
+
+  /** From its rest: processors, clock, and then the way out with a credential of its own (R-586, point 5). */
+  async #wake(of: Attempt, space: string): Promise<StartAnswer> {
+    const { proxy, machine, log } = this.#p;
+    if (space !== of.space) return refuse('policy_blocked', 'this Mac was made for another space');
+    if (this.#p.isPaused()) return refuse('paused', 'everything is paused');
+    if (this.#keeper?.isShort === true) return SHORT;
+    if (!this.#isEnabled(space)) {
+      void this.#shutDown(of, false);
+      return NOT_SIGNED;
+    }
+    const from = this.#cuts;
+    const isCut = (): boolean => this.#cuts !== from || this.#now !== of || !isStill(of);
+    await of.halt;
+    const mayGoOut = await this.#mayGoOut();
+    if (isCut()) return this.#cuts === from ? GOING : this.#cutBy;
+    if (!mayGoOut) return HOMELESS;
+    let credential: MacCredential;
+    try {
+      credential = await proxy.issue(space);
+    } catch (error) {
+      log.error('desk.proxy', error);
+      return refuse('tool_failed', 'the way to the web is not open');
+    }
+    if (isCut()) {
+      proxy.revoke(credential.id);
+      return this.#cuts === from ? GOING : this.#cutBy;
+    }
+    of.credential = credential;
+    of.state = 'starting';
+    this.#wait(of, WAKE_MS, () => void this.#tooLate(of));
+    this.#lookLater(of);
+    try {
+      await machine.wake(of.id, credential);
+    } catch (error) {
+      log.error('desk.wake', error);
+      // Whether it woke all the same is seen at the next looks.
+      if (!isUnknown(error)) {
+        if (this.#now === of) await this.#fault(of, 'it did not wake');
+        return refuse('tool_failed', 'it did not wake');
+      }
+    }
+    return this.#cuts === from ? { ok: true, attempt: of.id } : this.#cutBy;
+  }
+
   #ask(space: string): Promise<StartAnswer> {
     if (this.#p.kept.failures >= MOST_FAILURES)
       return Promise.resolve(
         refuse('tool_failed', 'it did not start three times; set it back in Xinu Host at the Mac'),
       );
-    return this.#prepare(space, 'start', (size, giveBack, cut) => this.#launch(space, size, giveBack, cut));
+    return this.#prepare({ space, op: 'start', wantedMb: null }, (size, giveBack, cut) =>
+      this.#launch(space, size, giveBack, cut),
+    );
   }
 
   /** What making and starting have in common: look, take a place, and see whether anything came in between. */
   async #prepare(
-    space: string,
-    op: MacOp,
+    { space, op, wantedMb }: { space: string; op: MacOp; wantedMb: number | null },
     go: (size: MacSize, giveBack: () => void, cut: () => boolean) => Promise<StartAnswer>,
   ): Promise<StartAnswer> {
     const from = this.#cuts;
@@ -287,11 +478,12 @@ export class MacLife {
       return refuse('tool_failed', 'Xinu Host gave no answer');
     }
     if (this.#now !== null) return GOING;
-    const standing = standingChecks(op, facts);
+    const standing = standingChecks(op, facts, wantedMb);
     if (!standing.ok) return firstFault(standing);
     // A guest that nobody can start is not made either, and nothing is asked for in vain.
     if (!this.#p.proxy.isUp) return refuse('tool_failed', 'there is no way to the web for it');
-    const size = sizeFor(facts.hostMemoryMb);
+    if (op === 'start' && !(await this.#mayGoOut())) return HOMELESS;
+    const size = this.#sizeOn(op, facts);
     if (size === null) return refuse('unsupported', 'this Mac is too small');
     const place = await this.#take(op, facts);
     if (!place.ok) return place;
@@ -322,7 +514,7 @@ export class MacLife {
       giveBack();
       return this.#cutBy;
     }
-    const made = this.#open(this.#newId(), space, 'starting');
+    const made = this.#open(this.#newId(), space, 'starting', size.memoryMb);
     made.credential = credential;
     made.giveBack = giveBack;
     this.#wait(made, READY_MS, () => void this.#tooLate(made));
@@ -334,22 +526,38 @@ export class MacLife {
       // It may have started all the same. It is looked for, and no second one is started beside it.
       if (!isUnknown(error)) {
         if (this.#now === made) this.#over(made);
-        return refuse('tool_failed', 'its program did not start');
+        this.#lastFault = 'its program did not start';
+        return refuse('tool_failed', this.#lastFault);
       }
     }
     return cut() ? this.#cutBy : { ok: true, attempt: made.id };
   }
 
   async #take(op: MacOp, facts: MacFacts): Promise<{ ok: true; giveBack: () => void } | Refusal> {
-    const size = sizeFor(facts.hostMemoryMb);
+    const size = this.#sizeOn(op, facts);
     const room = size === null ? null : roomFor(op, facts.disk, size);
-    if (room?.kind !== 'fits') return refuse('disk_low', 'its copies hold too much of the disk');
+    if (size === null || room?.kind !== 'fits')
+      return refuse('disk_low', 'its copies hold too much of the disk');
+    const held = this.#place;
+    if (op === 'start' && held?.memoryMb === size.memoryMb) {
+      // The place is still its own, and a boot takes much of what is free all the same.
+      if (this.#keeper?.isShort === true) return SHORT;
+      this.#place = null;
+      return { ok: true, giveBack: held.giveBack };
+    }
+    this.letGo();
     const { volume } = facts.disk;
     const place = await this.#p.admission.take({
-      ...{ memoryBytes: MOST_MEMORY_BYTES, diskBytes: room.growth },
+      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth, besideBytes: room.beside },
+      isKept: op === 'start' && this.#keeper !== null,
       ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
     });
     return place.ok ? { ok: true, giveBack: () => place.giveBack() } : refuse(place.code, place.why);
+  }
+
+  /** Making one takes the smallest, whatever the owner chose for later. */
+  #sizeOn(op: MacOp, facts: MacFacts): MacSize | null {
+    return sizeFor(facts.hostMemoryMb, op === 'start' ? (this.#keeper?.memoryMb ?? undefined) : undefined);
   }
 
   /** Never one that was there before, also after the clock was set back. */
@@ -358,10 +566,18 @@ export class MacLife {
     return this.#lastId;
   }
 
-  #open(id: number, space: string, state: Attempt['state']): Attempt {
+  #open(id: number, space: string, state: Attempt['state'], memoryMb: number): Attempt {
     const made: Attempt = {
-      ...{ id, space, state, isSeen: false, credential: null, giveBack: null },
-      ...{ isLeaving: false, silent: 0, limit: null, look: null },
+      ...{ id, space, state, memoryMb, isSeen: false, credential: null, giveBack: null },
+      ...{
+        leaves: null,
+        hasBeenReady: false,
+        isFault: false,
+        halt: Promise.resolve(),
+        silent: 0,
+        limit: null,
+        look: null,
+      },
     };
     this.#now = made;
     this.#lookLater(made);
@@ -369,7 +585,7 @@ export class MacLife {
   }
 
   #lookLater(of: Attempt): void {
-    const ms = of.state === 'awake' ? AWAKE_MS : SOON_MS;
+    const ms = of.state === 'awake' || isStill(of) ? AWAKE_MS : SOON_MS;
     of.look?.cancel();
     if (this.#isClosed) return;
     of.look = this.#p.clock.setTimer(ms, () => void this.#lookAt(of));
@@ -397,29 +613,49 @@ export class MacLife {
       if (of.isSeen) this.#over(of);
       return;
     }
-    if (said.stage === 'ready' && of.state === 'starting') {
+    if (said.stage === 'ready' && said.isResting !== true && of.state === 'starting') {
       of.state = 'awake';
+      of.hasBeenReady = true;
       this.#p.kept.failures = 0;
-      this.#rest(of);
+      this.#lastFault = null;
+      this.#idle(of);
+      // It could not stand still while it was starting.
+      if (this.#keeper?.isShort === true) void this.leave(SHORT.why, 'rest');
+    } else if (said.stage !== 'ready' && said.isResting !== true && of.state === 'awake') {
+      this.#p.log.info('desk.not_ready_any_more', { attempt: of.id, stage: said.stage });
+      of.state = 'starting';
+      this.#wait(of, BACK_MS, () => void this.#fault(of, 'its helper did not come back'));
     }
+    this.#keeper?.heard(said);
+    if (of.state !== 'stopping' && !this.#isEnabled(of.space)) return void this.leave(NOT_SIGNED.why);
     // A write that fails harms the disk of the guest, so it goes while there is still something left.
-    if (said.volumeFree !== undefined && said.volumeFree < VOLUME_LEAST && of.state !== 'making')
+    const least = of.state === 'making' ? MAKING_LEAST : VOLUME_LEAST;
+    if (said.volumeFree !== undefined && said.volumeFree < least)
       void this.leave('the volume of its disk is nearly full');
   }
 
   /** Nobody answers for it, so it gets no way out any more. Its place stays taken until somebody says that it is gone. */
   async #lost(of: Attempt): Promise<void> {
+    await this.#fault(of, 'Xinu Host gave no answer about it');
+  }
+
+  /** It is ended by force, and nobody had asked for that. */
+  async #fault(of: Attempt, why: string): Promise<void> {
+    this.#lastFault = why;
     this.#revoke(of);
+    of.isFault = true;
     await this.#shutDown(of, true);
   }
 
   async #tooLate(of: Attempt): Promise<void> {
     this.#p.log.info('desk.not_ready', { attempt: of.id });
     this.#failed();
-    await this.#shutDown(of, true);
+    await this.#fault(of, 'its desktop did not come up in time');
   }
 
+  /** Who keeps it always ready counts by the hour instead. */
   #failed(): void {
+    if (this.#keeper !== null) return;
     if (++this.#p.kept.failures === MOST_FAILURES) this.#p.onBroken();
   }
 
@@ -449,11 +685,21 @@ export class MacLife {
     }
   }
 
-  /** The guest rests ten minutes after nobody needs it any more. */
-  #rest(of: Attempt): void {
+  /** Nobody needs it any more: in spare hours it shuts down after ten minutes. */
+  #idle(of: Attempt): void {
     of.limit?.cancel();
     of.limit = null;
-    if (this.#holds === 0) this.#wait(of, IDLE_MS, () => void this.#shutDown(of, false));
+    if (this.#holds > 0) return;
+    if (this.#keeper === null) this.#wait(of, IDLE_MS, () => void this.#shutDown(of, false));
+    else this.#wait(of, REST_MS, () => this.#keeper?.idle());
+  }
+  /** The owner has chosen the other way to run it. */
+  modeChanged(): void {
+    const now = this.#now;
+    if (now?.state === 'awake') this.#idle(now);
+    if (this.#keeper !== null) return;
+    this.letGo();
+    if (now !== null && isStill(now)) void this.#shutDown(now, false);
   }
 
   #wait(of: Attempt, ms: number, then: () => void): void {
@@ -476,9 +722,15 @@ export class MacLife {
     of.limit?.cancel();
     of.look?.cancel();
     this.#revoke(of);
-    of.giveBack?.();
-    if (state === 'starting') this.#failed();
+    const keeper = this.#keeper;
+    if (of.giveBack !== null && keeper?.memoryMb === of.memoryMb && state !== 'making' && !this.#isClosed)
+      this.#place = { memoryMb: of.memoryMb, giveBack: of.giveBack };
+    else of.giveBack?.();
+    if (state !== 'stopping' && state !== 'making')
+      this.#lastFault = of.hasBeenReady ? 'it ended by itself' : 'it ended while it was starting';
+    if (state === 'starting' && !of.hasBeenReady) this.#failed();
     this.#p.log.info('desk.ended', { attempt: of.id, state });
+    keeper?.ended(of.isFault || state !== 'stopping');
   }
 
   #cut(why: Refusal): void {
@@ -487,6 +739,9 @@ export class MacLife {
   }
 }
 
+const isAiring = (of: Attempt): boolean => of.state === 'airing';
+/** Only somebody who needs it wakes it. */
+const isStill = (of: Attempt): boolean => of.state === 'resting' || of.state === 'airing';
 const GONE: ReadonlySet<Stage> = new Set<Stage>(['off', 'failed']);
 const isGone = (s: MachineStatus): boolean => s.attempt === null || GONE.has(s.stage);
 

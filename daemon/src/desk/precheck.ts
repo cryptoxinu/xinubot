@@ -13,8 +13,12 @@ export interface MacFacts {
   space: string;
   guestSpace: string | null;
   isAwake: boolean;
+  /** False: this version makes no guest, whatever was signed. */
+  isMakingOpen: boolean;
   /** The owner's signed setting `mac:<space>:enabled`. */
   isEnabled: boolean;
+  /** The size that is kept ready, as signed. Null: it starts when it is needed. */
+  readyMb: number | null;
   hostMemoryMb: number;
   place: MacPlace;
   disk: MacDisk;
@@ -30,6 +34,8 @@ export interface MacFacts {
 export interface MacGrants {
   room: { ok: true } | { ok: false; code: ErrorCode; why: string };
   link: boolean;
+  /** The home's outer address is known, or was within the last day (R-604). */
+  home: boolean;
 }
 
 const pass = (name: CheckName): MacCheck => ({ name, ok: true });
@@ -38,13 +44,17 @@ const fail = (name: CheckName, code: ErrorCode, have: string, need: string): Mac
 });
 const table = (checks: MacCheck[]): MacPrecheck => ({ ok: checks.every((c) => c.ok), checks });
 
+/** `wantedMb`: the size to keep ready that was chosen at the Mac for the guest that is made. Null: none. */
+type Wanted = number | null;
+
 /** All checks that only look. They come first, so that nothing is asked for in vain. */
-export const standingChecks = (op: MacOp, f: MacFacts): MacPrecheck =>
+export const standingChecks = (op: MacOp, f: MacFacts, wantedMb: Wanted = null): MacPrecheck =>
   table([
+    ...(op === 'create' ? [version(f)] : []),
     role(f),
     licence(op, f),
     count(op, f),
-    ...(op === 'start' ? [enabled(f)] : []),
+    op === 'create' ? chosen(f, wantedMb) : enabled(f),
     memory(f),
     volume(f),
     disk(op, f),
@@ -53,12 +63,28 @@ export const standingChecks = (op: MacOp, f: MacFacts): MacPrecheck =>
   ]);
 
 /** The whole table. Each check stands for itself: one that failed hides no other, and there is no override. */
-export const precheck = (op: MacOp, f: MacFacts, g: MacGrants): MacPrecheck =>
+export const precheck = (op: MacOp, f: MacFacts, g: MacGrants, wantedMb: Wanted = null): MacPrecheck =>
   table([
-    ...standingChecks(op, f).checks,
+    ...standingChecks(op, f, wantedMb).checks,
     g.room.ok ? pass('room') : fail('room', g.room.code, g.room.why, 'room for one more large part'),
     g.link ? pass('link') : fail('link', 'tool_failed', 'no way to the web', 'the filtering proxy'),
+    ...(op === 'start' ? [g.home ? pass('home') : fail('home', 'tool_failed', ...NO_HOME)] : []),
   ]);
+/** What is there, and what is needed. */
+export const NO_HOME = [
+  'nobody has known for a day which address your home has on the internet',
+  'that address, to keep it from the bot’s Mac',
+] as const;
+
+const version = (f: MacFacts): MacCheck =>
+  f.isMakingOpen
+    ? pass('version')
+    : fail(
+        'version',
+        'unsupported',
+        'switched off in this version of Xinu Bot',
+        'a later version, once its last tests are done',
+      );
 
 const role = (f: MacFacts): MacCheck =>
   f.role === 'operator'
@@ -87,6 +113,17 @@ function count(op: MacOp, f: MacFacts): MacCheck {
 
 const enabled = (f: MacFacts): MacCheck =>
   f.isEnabled ? pass('enabled') : fail('enabled', 'policy_blocked', 'switched off', 'switched on by you');
+
+/** Another space, and another size to keep ready, are each another signature. */
+const chosen = (f: MacFacts, wantedMb: Wanted): MacCheck =>
+  f.isEnabled && f.readyMb === wantedMb
+    ? pass('enabled')
+    : fail(
+        'enabled',
+        'needs_approval',
+        'not signed for this choice',
+        'your signature for this space and size',
+      );
 
 const memory = (f: MacFacts): MacCheck =>
   sizeFor(f.hostMemoryMb) === null
@@ -140,7 +177,7 @@ function disk(op: MacOp, f: MacFacts): MacCheck {
 }
 
 /** Below 0: `a` is older. NaN when one of them is no version, and then no comparison holds. */
-function compareOs(a: string, b: string): number {
+export function compareOs(a: string, b: string): number {
   const parts = (v: string): number[] => (/^\d+(\.\d+){0,2}$/.test(v) ? v.split('.').map(Number) : [NaN]);
   const [x, y] = [parts(a), parts(b)];
   for (let i = 0; i < 3; i++) {

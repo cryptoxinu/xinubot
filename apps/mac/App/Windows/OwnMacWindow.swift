@@ -1,0 +1,271 @@
+import DaemonHost
+import HelperCore
+import MacCore
+import SwiftUI
+import XinuProtocol
+
+/// "The Bot's Mac": a Mac of its own for the bot, made, set back and deleted at this Mac alone.
+struct OwnMacWindow: View {
+  @Bindable var model: OwnMacModel
+  @State private var asks: Loss?
+
+  private enum Loss: String, Identifiable {
+    case reset, delete
+    var id: String { rawValue }
+  }
+
+  var body: some View {
+    Form {
+      if let trouble = model.trouble {
+        Section { Label(trouble, systemImage: "exclamationmark.circle") }
+      }
+      if let progress = model.progress {
+        making(progress)
+      } else if let seen = model.seen {
+        if let space = model.there { standing(seen, space) } else { offer(seen) }
+      } else if model.trouble == nil {
+        Text("Checking…").foregroundStyle(.secondary)
+      }
+    }
+    .formStyle(.grouped)
+    .frame(minWidth: 500, minHeight: 480)
+    .task { await model.follow() }
+    .onChange(of: model.choice) { Task { await model.look() } }
+    .confirmationDialog(
+      asks == .delete ? "Delete the bot’s Mac?" : "Set the bot’s Mac back?",
+      isPresented: Binding(get: { asks != nil }, set: { if !$0 { asks = nil } }), presenting: asks
+    ) { loss in
+      Button(loss == .delete ? "Delete" : "Set Back", role: .destructive) {
+        Task { if loss == .delete { await model.delete() } else { await model.reset() } }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { loss in
+      Text(
+        loss == .delete
+          ? "Everything in it is lost: its files, its apps and every sign-in. You can make a new one later."
+          : "Everything since it was made is lost: its files, its apps and every sign-in. It is then as it was on the first day."
+      )
+    }
+  }
+
+  // MARK: There is none yet
+
+  @ViewBuilder private func offer(_ seen: MacSeen) -> some View {
+    Section {
+      Text(
+        "The bot gets a macOS of its own that runs on this Mac. What happens in it stays in it: it holds none of your files "
+          + "or passwords, reaches the internet only through Xinu Bot, and never your home network."
+      )
+      if model.isClosed {
+        Label(
+          "This version of Xinu Bot does not make one yet, whatever you have signed. The last tests are still under way. "
+            + "You have nothing to do.", systemImage: "lock")
+      } else {
+        Picker("Works for", selection: $model.space) {
+          Text("Personal").tag("personal")
+          Text("Work").tag("work")
+        }
+      }
+    }
+    if !model.isClosed { making(from: seen) }
+  }
+
+  @ViewBuilder private func making(from seen: MacSeen) -> some View {
+    readiness(seen)
+    Section("Apple’s Terms") {
+      Text("“\(seen.terms)”").font(.callout).textSelection(.enabled)
+      Text("With your signature you confirm that you use it within these terms.")
+        .foregroundStyle(.secondary)
+    }
+    signature(seen)
+    Section {
+      if model.isCurrent {
+        ForEach(seen.checks, id: \.name.rawValue) { CheckLine(check: $0) }
+      } else {
+        Text("Checking…").foregroundStyle(.secondary)
+      }
+      Button("Make the Bot’s Mac…") { Task { await model.make() } }.disabled(!model.mayMake)
+    } header: {
+      Text("Is This Mac Ready?")
+    } footer: {
+      Text(
+        "macOS comes from Apple, about 27 GB, and takes a while. At the end a window opens, and you double-click one "
+          + "file in it.")
+    }
+  }
+
+  // MARK: Settings that the phone signs
+
+  private func readiness(_ seen: MacSeen) -> some View {
+    Section {
+      Picker("Kept ready", selection: $model.memoryMb) {
+        Text("Only when it is needed").tag(Int?.none)
+        ForEach(seen.sizes, id: \.memoryMb) { size in
+          Text("Always, with \(gb(size.memoryMb)) of memory").tag(Int?.some(size.memoryMb))
+        }
+      }
+    } footer: {
+      if let size = seen.sizes.first(where: { $0.memoryMb == model.memoryMb }) {
+        Text("It wakes at once, and holds \(gb(size.holdsMb)) of this Mac’s memory for good.")
+      } else {
+        Text("It takes up to a minute to start, and holds no memory in between.")
+      }
+    }
+  }
+
+  @ViewBuilder private func signature(_ seen: MacSeen) -> some View {
+    Section {
+      if seen.asked {
+        Label("Open Xinu Bot on your phone and sign.", systemImage: "iphone")
+      } else if model.isSigned {
+        Label("You have signed this.", systemImage: "checkmark.circle")
+      }
+      if !model.isSigned {
+        Button(seen.asked ? "Ask Again on My Phone" : "Ask on My Phone") {
+          Task { await model.ask() }
+        }.disabled(model.isBusy || !model.isCurrent)
+      }
+    }
+  }
+
+  // MARK: It is being made
+
+  private func making(_ progress: MakingView) -> some View {
+    Section("Making the Bot’s Mac") {
+      ForEach(MakingStep.allCases, id: \.self) { line(of: $0, progress) }
+      Button("Stop and Delete", role: .destructive) { Task { await model.stopMaking() } }
+    }
+  }
+
+  private func line(of step: MakingStep, _ progress: MakingView) -> some View {
+    let isNow = step == progress.step
+    return LabeledContent(step.words) {
+      if isNow {
+        if let percent = progress.percent {
+          Text("\(percent) %").monospacedDigit()
+        } else {
+          Text("Now")
+        }
+      } else if step.isBefore(progress.step) {
+        Image(systemName: "checkmark").accessibilityLabel("Done")
+      }
+    }
+    .foregroundStyle(isNow ? Color.primary : Color.secondary)
+  }
+
+  // MARK: It stands
+
+  @ViewBuilder private func standing(_ seen: MacSeen, _ space: String) -> some View {
+    Section {
+      LabeledContent("Works for", value: space == "work" ? "Work" : "Personal")
+      LabeledContent("Now", value: seen.state.words)
+      ForEach(model.acts, id: \.self) { act in
+        Button(act.words) { Task { await model.act(act) } }.disabled(!model.may(act))
+      }
+    }
+    if seen.state == .off || seen.state == .failed {
+      let failed = seen.checks.filter { !$0.ok }
+      if !failed.isEmpty {
+        Section("Why It Does Not Start") {
+          ForEach(failed, id: \.name.rawValue) { CheckLine(check: $0) }
+        }
+      }
+    }
+    readiness(seen)
+    signature(seen)
+    Section {
+      Button("Set Back…", role: .destructive) { asks = .reset }
+      Button("Delete…", role: .destructive) { asks = .delete }
+    } footer: {
+      Text("Shut it down first. Both are done at this Mac alone.")
+    }
+    .disabled(model.isBusy || (seen.state != .off && seen.state != .failed))
+  }
+}
+
+private struct CheckLine: View {
+  let check: MacCheckRow
+
+  var body: some View {
+    Label {
+      Text(check.name.words)
+      if !check.ok {
+        Text(
+          [check.have.map { "Now: \($0)." }, check.need.map { "Needed: \($0)." }]
+            .compactMap { $0 }.joined(separator: " ")
+        ).foregroundStyle(.secondary)
+      }
+    } icon: {
+      Image(systemName: check.ok ? "checkmark.circle" : "exclamationmark.circle")
+        .foregroundStyle(check.ok ? Color.green : Color.orange)
+        .accessibilityLabel(check.ok ? "Fine" : "Missing")
+    }
+  }
+}
+
+/// As people say it: "4 GB", "4.5 GB".
+private func gb(_ mb: Int) -> String {
+  "\((Double(mb) / 1024).formatted(.number.precision(.fractionLength(0...1)))) GB"
+}
+
+extension MakingStep {
+  var words: String {
+    switch self {
+    case .image: "Ask Apple for macOS"
+    case .download: "Load macOS from Apple"
+    case .install: "Install it"
+    case .setUp: "Your part, in the window that opens"
+    case .shutDown: "Shut down and keep a copy"
+    }
+  }
+  func isBefore(_ other: MakingStep) -> Bool {
+    let all = Self.allCases
+    return all.firstIndex(of: self)! < all.firstIndex(of: other)!
+  }
+}
+
+extension OwnMacModel.Act {
+  var words: String {
+    switch self {
+    case .start: "Start"
+    case .wake: "Wake"
+    case .shutDown: "Shut Down"
+    }
+  }
+}
+
+extension MacSeen.State {
+  var words: String {
+    switch self {
+    case .notConfigured: "Not made"
+    case .off: "Off"
+    case .starting: "Starting"
+    case .awake: "On"
+    case .resting: "Ready, standing still"
+    case .stopping: "Shutting down"
+    case .failed: "It did not start three times in a row"
+    case .unknown(let other): other
+    }
+  }
+}
+
+extension MacCheckRow.Name {
+  var words: String {
+    switch self {
+    case .version: "This version can make one"
+    case .role: "Xinu Bot is yours on this Mac"
+    case .licence: "Apple’s terms are signed"
+    case .count: "There is no other one"
+    case .enabled: "You have switched it on"
+    case .memory: "This Mac is large enough"
+    case .room: "There is memory for it now"
+    case .volume: "Its disk is open"
+    case .disk: "There is room on the disk"
+    case .os: "The macOS fits this Mac"
+    case .link: "Its only way out is ready"
+    case .home: "It is kept away from your home’s own address"
+    case .shares: "It shares nothing with this Mac"
+    case .unknown(let other): other
+    }
+  }
+}

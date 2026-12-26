@@ -3,7 +3,19 @@ import type { ErrorCode } from '@xinu/proto';
 export type MacOp = 'create' | 'start';
 
 export type CheckName =
-  'role' | 'licence' | 'count' | 'enabled' | 'memory' | 'room' | 'volume' | 'disk' | 'os' | 'link' | 'shares';
+  | 'version'
+  | 'role'
+  | 'licence'
+  | 'count'
+  | 'enabled'
+  | 'memory'
+  | 'room'
+  | 'volume'
+  | 'disk'
+  | 'os'
+  | 'link'
+  | 'home'
+  | 'shares';
 
 /** `have` and `need` are words for the owner. `code` is there when the check failed. */
 export interface MacCheck {

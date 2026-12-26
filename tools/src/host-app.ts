@@ -26,13 +26,15 @@ import {
   sha256,
 } from './host-contents.ts';
 import { ROOT, isMain } from './lib.ts';
+import { publicSymbolProblems } from './public-symbols.ts';
 import { nameOf, safetyOf, toldBefore, wordsOf } from './release/notes.ts';
 
 /**
  * Puts the daemon and the embedder of memory into a built Xinu Host and signs the app from the inside out:
  *
  *   node tools/src/host-app.ts bundle <app>
- *   node tools/src/host-app.ts check <app>                   says what is too few, too many or another in an unsigned app
+ *   node tools/src/host-app.ts check <app>                   says what is too few, too many or another in an unsigned app,
+ *                                                            and what the bot's Mac links that Apple does not declare
  *   node tools/src/host-app.ts sign <app> [--profile <file>]
  *   node tools/src/host-app.ts sign <app> --trial            with a certificate of nobody, to try the app out
  *   node tools/src/host-app.ts entry <app> <disk image>      prints its part of release.json
@@ -163,6 +165,8 @@ export function signApp(
     sign(join(app, 'Contents/MacOS/xinu-media'), `${o.prefix}.media`);
     sign(join(app, 'Contents/MacOS/xinu-place'), `${o.prefix}.place`);
     sign(join(app, 'Contents/MacOS/xinu-link'), `${o.prefix}.link`);
+    sign(join(app, 'Contents/MacOS/xinu-guest'), `${o.prefix}.guest`);
+    sign(join(app, 'Contents/MacOS/xinu-vm'), `${o.prefix}.vm`, 'VM.entitlements');
     sign(app, `${o.prefix}.host`, o.profile === undefined ? undefined : 'XinuHost.entitlements');
     run('/usr/bin/codesign', ['--verify', '--strict', '--deep', app]);
   } finally {
@@ -235,10 +239,15 @@ if (isMain(import.meta.url)) {
     placeDaemon(app, await parts());
     writeManifest(app);
   } else if (action === 'check') {
-    const wrong = contentsProblems(app, await parts());
+    // The program that runs the bot's Mac and the one inside that Mac.
+    const programs = ['xinu-vm', 'xinu-guest'].map((name) => join(app, 'Contents/MacOS', name));
+    const wrong = [...contentsProblems(app, await parts()), ...publicSymbolProblems(programs)];
     for (const line of wrong) console.error(line);
     if (wrong.length > 0) process.exitCode = 1;
-    else console.log('the app holds every file that it needs, and nothing else');
+    else
+      console.log(
+        'the app holds every file that it needs and nothing else, and the bot’s Mac uses public calls alone',
+      );
   } else if (action === 'sign' && values.trial) {
     signApp(app, TRIAL);
   } else if (action === 'sign') {

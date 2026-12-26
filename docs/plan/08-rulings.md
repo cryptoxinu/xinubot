@@ -3012,9 +3012,12 @@ reach of another's.
    back to the state after set-up. Nothing resets by itself.
 4. **Purge** cannot search the disk of a guest. The card says so in one line, and that the guest with all its copies can be
    deleted at the Mac, in Xinu Host. A purge neither waits for that nor claims it.
-5. **Backups** leave the guest out (SEC-122). After a restore of the host the owner creates it again.
+5. **Backups** leave the guest out (SEC-122), and a restore touches neither it nor its password: one that stands on this Mac
+   goes on as it was, with what happened in it since the backup, and one that was taken over stays so until the owner sets it back
+   or deletes it. On a Mac that has none the owner makes it anew.
 6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
-   and the way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
+   counted from the day on which it was first seen to be older than the host's, as nobody tells when Apple brought out a version.
+   The way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
    room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
    inside it has to be proven.
 
@@ -3119,7 +3122,8 @@ browser L60b.
     plain line says it ("Your bank opens in the everyday browser, not in the bot's Mac."). Code decides which places these are: a
     shipped list of mail services, their account pages and banks; each place of a bank item in the vault; each bank or mail account
     that is connected; and what the owner adds. **It is held at the proxy,** which refuses these names to the guest's two clients, so
-    no browser or program inside can sign in there or keep a session, whatever it is told. "Sign in with" such a mail account does
+    no browser or program inside can sign in there or keep a session, whatever it is told. It refuses the guest every address given
+    as a number for the same reason: a bank asked for like that could not be told from any other place. "Sign in with" such a mail account does
     not work in the guest either, so a site that takes nothing else goes to the everyday browser by itself too, with the same line.
     A bank that is on none of the four is not known as one: that is left over.
 15. **Hands without a second Mac.** The guest is no node: one guest hangs on one link that the host made, so it needs no pairing, no
@@ -8410,7 +8414,8 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
 5. Health says it, and a third short day in a week is one notice.
 6. **100 GB of the disk stay for others.** A bot's Mac starts only when 110 GB would stay free after all that its own disk may
    still grow by, and when that growth also fits the volume that it lies on (`volumeFreeBytes` in `take`, where that is not the
-   volume of the data). Under 100 GB one that runs gets the word `tight` and goes as in point 3. What counts is the free room of
+   volume of the data). Under 100 GB one that runs gets the word `disk` and goes as in point 3; one that is always ready is
+   shut down then and does not only rest, for a Mac at rest gives no disk back. What counts is the free room of
    the whole start disk (`freeOutsideBytes`): a volume with a limit (R-561) only knows its own. Sizes of a
    disk are decimal here and in the setup: 1 GB is 1,000,000,000 bytes. Sizes of memory are in units of 1,024 MB.
 7. **A bot's Mac that cannot start is no fault of the task and no question to the owner.** This replaces "the run waits as
@@ -8487,6 +8492,24 @@ work. Health and `docs/operations` say so.
    three that such a network can open to everybody.
 
 Tests: `watch.*`, `alarm.*`, `open.*` (L08).
+
+**R-604. The home's outer address is kept from the bot's Mac.** Behind a router no network card of the host shows the address by
+which the internet sees the home. A guest that calls it reaches what the router opens to everybody, from the inside.
+
+1. **Who says it.** The router, and the private network from what it knows. When neither names a public address, the private
+   network looks with its own check, which asks only the servers that it speaks with all day. No other service is asked.
+2. **When.** Before each start and each wake of the guest, at the first connection after the host is in another network, after
+   ten minutes with a connection, and every six hours without one. All who need it share one look, which ends within ten
+   seconds. Meanwhile the last answer counts, for an hour at most. In another network no answer counts, so whoever comes then
+   waits, no longer than the ten seconds that every connection has (CHANGES 1217).
+3. **What it is good for.** It is refused to the guest and to the browser like the home net. One that nobody names any more
+   stays refused until another one is named.
+4. **While nobody can say it** the guest may run, and Health says so in one line. After a day without it no guest starts and
+   none wakes; one that is awake stays until its next rest. The day goes on over a restart of the bot.
+5. **What this does not cover:** a second line to the internet that the router uses beside the first, and a host that sends all
+   its traffic through a provider of private connections. There the address that is named is the one its own traffic comes from.
+
+Tests: `home.unknown`, `home.looked`, `proxy.home_address`, the check `home` in `precheck_table`.
 
 ## 34. Which model answers: the picker and "Automatic"
 

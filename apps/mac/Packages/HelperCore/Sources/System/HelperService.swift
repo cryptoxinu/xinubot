@@ -215,9 +215,10 @@ final class HelperSession: Sendable {
     // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
     // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
     // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
-    // So has a program for one device at home: the owner signs its connector.
+    // So has a program for one device at home: the owner signs its connector. A bot's Mac is made and deleted at this Mac
+    // alone, and until then `vm` starts nothing.
     guard
-      ["cred", "docs", "house", "media", "near", "vault"].contains(namespace)
+      ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
         || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)

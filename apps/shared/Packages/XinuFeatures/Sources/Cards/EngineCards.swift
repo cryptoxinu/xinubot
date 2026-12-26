@@ -315,6 +315,8 @@ public enum NoticeModule: CardModule {
   static let filesChanged = "files_changed"
   /// Long work that does not go on by itself.
   static let longWork = "long_work_waits"
+  /// The way of the bot's Mac to the internet is closed, for it did more than a person does.
+  static let ownMacPace = "own_mac_pace"
   /// The connection to the model broke before the answer was complete. The tap sends the same order again.
   static let connectionBroke = "connection_broke"
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
@@ -365,7 +367,12 @@ public enum NoticeModule: CardModule {
         case .raise: "Raise"
         case .open: "Open"
         case .answerNow: "Answer now"
-        case .goOn: model.code == connectionBroke ? "Try again" : "Go on"
+        case .goOn:
+          switch model.code {
+          case connectionBroke: "Try again"
+          case ownMacPace: "Let it go on"
+          default: "Go on"
+          }
         case .stopHere: "Stop here"
         case .runNow: "Run it now"
         case .other: model.other.map { "\($0.label)" }

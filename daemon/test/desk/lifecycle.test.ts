@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  BACK_MS,
   IDLE_MS,
   MacLife,
   PAUSE_MS,
@@ -19,12 +20,23 @@ function lab() {
   const room = new FakeRoom();
   const proxy = new FakeProxy();
   const kept = { failures: 0 };
-  const x = { clock, mac, room, proxy, kept, isPaused: false, broken: 0, errors: [] as string[] };
+  const x = {
+    clock,
+    mac,
+    room,
+    proxy,
+    kept,
+    isPaused: false,
+    isEnabled: true,
+    broken: 0,
+    errors: [] as string[],
+  };
   const daemon = (): MacLife =>
     new MacLife({
       ...{ clock, admission: room, proxy, machine: mac, kept },
       log: { info: () => undefined, error: (event) => void x.errors.push(event) },
       isPaused: () => x.isPaused,
+      isEnabled: () => x.isEnabled,
       onBroken: () => void x.broken++,
     });
   return Object.assign(x, { daemon, life: daemon() });
@@ -244,11 +256,13 @@ test('create.reserves: making a guest takes a place too, and gives it back when 
   const x = lab();
   const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
   x.mac.known = readyFacts({ guestSpace: null, disk: empty });
-  const made = await x.life.reserveForMaking('work');
+  const made = await x.life.reserveForMaking('work', null);
   assert.ok(made.ok);
-  assert.deepEqual([x.room.taken, x.room.needs[0]?.diskBytes, x.proxy.issued], [1, 63 * GB, 0]);
+  const [need] = x.room.needs;
+  assert.deepEqual([need?.diskBytes, need?.besideBytes, need?.volumeFreeBytes], [54 * GB, 9 * GB, 64 * GB]);
+  assert.deepEqual([x.room.taken, x.proxy.issued], [1, 0]);
   assert.equal(code(await x.life.start('work')), 'host_busy');
-  assert.equal(code(await x.life.reserveForMaking('work')), 'host_busy');
+  assert.equal(code(await x.life.reserveForMaking('work', null)), 'host_busy');
   await x.clock.advance(5000);
   assert.equal(x.room.taken, 1, 'its machine has not begun');
   x.mac.guest = { attempt: made.attempt, stage: 'making', isStill: false };
@@ -258,9 +272,91 @@ test('create.reserves: making a guest takes a place too, and gives it back when 
   await x.clock.advance(1000);
   assert.deepEqual([x.room.taken, x.kept.failures], [0, 0]);
 
-  assert.ok((await x.life.reserveForMaking('work')).ok);
+  const unused = await x.life.reserveForMaking('work', null);
+  assert.ok(unused.ok);
   await x.clock.advance(READY_MS);
+  assert.deepEqual(x.mac.orders, [`stop ${unused.attempt}`], 'no making begins in it later');
+  await x.clock.advance(1000);
   assert.equal(x.room.taken, 0, 'a page that was closed keeps no place');
+});
+
+test('create.disk: a making is ended here only when the program that makes it let the volume fall under 1 GB', async () => {
+  const x = lab();
+  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
+  x.mac.known = readyFacts({ guestSpace: null, disk: empty });
+  const made = await x.life.reserveForMaking('work', null);
+  assert.ok(made.ok);
+  x.mac.guest = { attempt: made.attempt, stage: 'making', isStill: false };
+  x.mac.volumeFree = 1 * GB;
+  await x.clock.advance(5000);
+  assert.deepEqual(x.mac.orders, []);
+  x.mac.volumeFree = 1 * GB - 1;
+  await x.clock.advance(1000);
+  assert.deepEqual(orders(x), ['stop']);
+  await x.clock.advance(SHUTS_DOWN_MS + 1000);
+  nothingLeft(x);
+});
+
+test('lifecycle: one that is not ready any more takes no act, and is ended after a minute without its helper', async () => {
+  const x = lab();
+  await awake(x);
+  x.mac.reach('started');
+  await x.clock.advance(10_000);
+  assert.deepEqual([x.life.state, x.life.act()], ['starting', null]);
+  // Its helper was replaced, and speaks again.
+  await x.clock.advance(BACK_MS - 2000);
+  x.mac.reach('ready');
+  await x.clock.advance(1000);
+  assert.equal(x.life.state, 'awake');
+  await x.clock.advance(BACK_MS);
+  assert.deepEqual([x.life.state, orders(x), x.life.lastFault], ['awake', ['start'], null]);
+
+  x.mac.reach('hello');
+  await x.clock.advance(10_000);
+  await x.clock.advance(BACK_MS - 1);
+  assert.deepEqual(orders(x), ['start']);
+  await x.clock.advance(1);
+  assert.deepEqual(orders(x), ['start', 'force']);
+  await x.clock.advance(1000);
+  nothingLeft(x);
+  assert.equal(x.kept.failures, 0, 'it had been ready');
+  assert.match(x.life.lastFault ?? '', /helper did not come back/);
+  await awake(x);
+  assert.equal(x.life.lastFault, null);
+});
+
+test('lifecycle: without the signature it goes, however that came about', async () => {
+  for (const isReady of [false, true]) {
+    const x = lab();
+    if (isReady) await awake(x);
+    else await started(x);
+    x.isEnabled = false;
+    await x.clock.advance(isReady ? 10_000 : 1000);
+    assert.deepEqual([x.life.state, orders(x)], ['stopping', ['start', 'stop']]);
+    await x.clock.advance(SHUTS_DOWN_MS + 1000);
+    nothingLeft(x);
+  }
+});
+
+test('create.signed: nothing is asked for a choice that was not signed, or in a version that makes none', async () => {
+  const x = lab();
+  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
+  const none = readyFacts({ guestSpace: null, disk: empty, readyMb: 4096 });
+  x.mac.known = none;
+  assert.equal(code(await x.life.reserveForMaking('work', null)), 'needs_approval');
+  assert.equal(code(await x.life.reserveForMaking('work', 8192)), 'needs_approval');
+  x.mac.known = { ...none, isEnabled: false };
+  assert.equal(code(await x.life.reserveForMaking('work', 4096)), 'needs_approval');
+  x.mac.known = { ...none, isMakingOpen: false };
+  assert.equal(code(await x.life.reserveForMaking('work', 4096)), 'unsupported');
+  assert.equal(x.room.needs.length, 0);
+  x.mac.known = none;
+  assert.ok((await x.life.reserveForMaking('work', 4096)).ok);
+  assert.equal(
+    x.room.needs[0]?.memoryBytes,
+    4.5 * 1024 ** 3,
+    'made with the smallest, whatever is kept ready',
+  );
 });
 
 test('pause.no_lease: a guest that the owner started stands still at once, with no way out, and then shuts down', async () => {
@@ -409,7 +505,7 @@ test('hosted_none: on the Mac of another person every call is refused and there 
     assert.equal(table.checks.find((c) => !c.ok)?.code, 'unsupported');
   }
   assert.equal(code(await x.life.start('work')), 'unsupported');
-  assert.equal(code(await x.life.reserveForMaking('work')), 'unsupported');
+  assert.equal(code(await x.life.reserveForMaking('work', null)), 'unsupported');
   assert.equal(x.life.act(), null);
   assert.equal(x.life.state, 'not_configured');
   assert.deepEqual([x.room.needs.length, x.mac.orders.length], [0, 0]);

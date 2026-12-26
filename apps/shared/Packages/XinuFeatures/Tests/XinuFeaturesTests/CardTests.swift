@@ -268,6 +268,17 @@ private let makers: [String: [String]] = {
     #expect(ids(waits, CardStatus(state: .resolved)) == [])
   }
 
+  @Test func whatWasTooMuchGoesOnWithOneTap() {
+    let held = Samples.notice("Its way is closed.", code: "own_mac_pace", [.goOn])
+    #expect(ids(held) == ["go_on"])
+    let words = { (body: CardRecord.Body) in
+      catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
+    }
+    #expect(words(held) == ["Let it go on"])
+    #expect(words(Samples.longWork(raises: false)) == ["Go on", "Stop here"])
+    #expect(ids(held, CardStatus(state: .resolved)) == [])
+  }
+
   @Test func workThatWasMissedCanBeRunNow() {
     let missed = Samples.notice("It did not run.", code: "automation_missed", [.runNow, .ack])
     let actions = catalog.actions(samples.card(missed), CardStatus())

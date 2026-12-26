@@ -6073,9 +6073,8 @@ export interface VmSize {
   diskBytes: number;
 }
 
-/** The way to the web, for one start. It stays on the host and never enters the guest. */
+/** What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself. */
 export interface VmProxy {
-  port: number;
   username: string;
   password: string;
 }
@@ -6096,21 +6095,37 @@ export interface VmAttempt {
   attempt: number;
 }
 
-/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+/** Without proxy the way out stays shut. */
+export interface VmWakeParams {
+  attempt: number;
+  proxy?: VmProxy;
+}
+
+/** What the guest's helper read inside. The guest's own word, so it is only ever shown and counted. */
+export interface VmInside {
+  level: "normal" | "warn" | "critical" | "unknown";
+  swapBytes: number;
+  diskFreeBytes: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. */
 export interface VmStatus {
   attempt?: number;
   stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed" | "unknown";
   volumeFree?: number;
+  resting?: boolean;
+  inside?: VmInside;
 }
 
 export interface MacLookParams {
   space: string;
   op: "create" | "start" | "unknown";
+  memoryMb?: number;
 }
 
 /** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
 export interface MacCheckRow {
-  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "shares" | "unknown";
+  name: "version" | "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares" | "unknown";
   ok: boolean;
   have?: string;
   need?: string;
@@ -6118,9 +6133,29 @@ export interface MacCheckRow {
 }
 
 export interface MacSeen {
-  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed" | "unknown";
+  state: "not_configured" | "off" | "starting" | "awake" | "resting" | "stopping" | "failed" | "unknown";
   ok: boolean;
   checks: MacCheckRow[];
+  proposes?: number;
+  terms: string;
+  sizes: MacSizeRow[];
+  ready?: number;
+  asked: boolean;
+}
+
+export interface MacSizeRow {
+  memoryMb: number;
+  holdsMb: number;
+}
+
+export interface MacAskParams {
+  space: string;
+  memoryMb?: number;
+}
+
+/** asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day. */
+export interface MacAsked {
+  state: "asked" | "nothing" | "declined" | "unknown";
 }
 
 export interface MacStopParams {
@@ -7223,10 +7258,15 @@ export interface ReceivedTypes {
   "VmStartParams": VmStartParams;
   "VmStopParams": VmStopParams;
   "VmAttempt": VmAttempt;
+  "VmWakeParams": VmWakeParams;
+  "VmInside": VmInside;
   "VmStatus": VmStatus;
   "MacLookParams": MacLookParams;
   "MacCheckRow": MacCheckRow;
   "MacSeen": MacSeen;
+  "MacSizeRow": MacSizeRow;
+  "MacAskParams": MacAskParams;
+  "MacAsked": MacAsked;
   "MacStopParams": MacStopParams;
   "RecipeVoice": RecipeVoice;
   "RecipeLook": RecipeLook;

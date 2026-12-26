@@ -12,18 +12,18 @@ enum HouseSandbox {
   /// `data`: the data folder. Throws when `house/` in it is not what the profile would open.
   static func profile(program: String, script: String, data: URL) throws -> String {
     let given = [
-      "@PROGRAM@": LinkSandbox.real(program), "@SCRIPT@": LinkSandbox.real(script),
+      "@PROGRAM@": SandboxText.real(program), "@SCRIPT@": SandboxText.real(script),
       "@HOUSE@": try folder(in: data),
     ]
     return given.reduce(rules) { text, one in
-      text.replacing(one.key, with: LinkSandbox.quoted(one.value))
+      text.replacing(one.key, with: SandboxText.quoted(one.value))
     }
   }
 
   /// `house/` by its real path, made when it is not there. Only the data folder is followed through a link: one in the place
   /// of `house` itself would open to the program whatever it points to.
   static func folder(in data: URL) throws -> String {
-    let path = LinkSandbox.real(data.path(percentEncoded: false)) + "/house"
+    let path = SandboxText.real(data.path(percentEncoded: false)) + "/house"
     var info = stat()
     guard mkdir(path, 0o700) == 0 || errno == EEXIST, lstat(path, &info) == 0,
       info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid()

@@ -1,20 +1,13 @@
-import Darwin
 import Foundation
 
 /// Where `xinu-link` runs: it reaches the network and the daemon's two sockets, and opens no file of the owner (rule 2).
 /// Whoever takes it over from outside holds the link and nothing else of this Mac.
 enum LinkSandbox {
-  private static let tool = "/usr/bin/sandbox-exec"
-  /// What every program loads, and what looking up a name needs.
-  private static let system = [
-    "/usr/lib", "/System/Library", "/System/Volumes/Preboot/Cryptexes", "/private/var/db/dyld",
-    "/private/var/db/timezone",
-  ]
+  /// What looking up a name needs.
   private static let settings = [
     "/private/etc/hosts", "/private/etc/localtime", "/private/etc/resolv.conf",
     "/private/etc/ssl/cert.pem", "/private/etc/ssl/openssl.cnf", "/private/var/run/resolv.conf",
   ]
-  private static let devices = ["/dev/null", "/dev/random", "/dev/urandom"]
   private static let services = [
     "com.apple.SystemConfiguration.configd", "com.apple.dnssd.service", "com.apple.trustd.agent",
   ]
@@ -23,16 +16,14 @@ enum LinkSandbox {
   static func plan(
     program: String, sockets: [String], data: URL, loopback: UInt16? = nil
   ) -> LaunchPlan {
-    let program = real(program)
-    let text = profile(program: program, sockets: sockets.map(real), loopback: loopback)
-    return LaunchPlan(program: tool, arguments: ["-p", text, program], data: data)
+    let program = SandboxText.real(program)
+    let text = profile(program: program, sockets: sockets.map(SandboxText.real), loopback: loopback)
+    return LaunchPlan(program: SandboxText.tool, arguments: ["-p", text, program], data: data)
   }
 
   /// The last rule that fits wins.
   static func profile(program: String, sockets: [String], loopback: UInt16?) -> String {
-    let each = { (kind: String, all: [String]) in
-      all.map { "(\(kind) \(quoted($0)))" }.joined(separator: " ")
-    }
+    let each = SandboxText.each
     var rules = [
       "(version 1)",
       "(deny default)",
@@ -45,10 +36,10 @@ enum LinkSandbox {
       "(deny process-info*)",
       "(allow process-info* (target self))",
       "(allow signal (target self))",
-      "(allow file-read* \(each("literal", ["/", program] + settings)) \(each("subpath", system)))",
+      "(allow file-read* \(each("literal", ["/", program] + settings)) \(each("subpath", SandboxText.system)))",
       "(allow file-read-metadata \(each("path-ancestors", [program] + settings + sockets))"
         + " (literal \"/etc\") (literal \"/var\"))",
-      "(allow file-read* file-write-data \(each("literal", devices)))",
+      "(allow file-read* file-write-data \(each("literal", SandboxText.devices)))",
       "(allow mach-lookup \(each("global-name", services)))",
       "(allow system-socket)",
       "(allow network-bind (local ip))",
@@ -68,22 +59,5 @@ enum LinkSandbox {
       rules.append("(allow network-outbound (remote ip \"localhost:\(loopback)\"))")
     }
     return rules.joined(separator: "\n")
-  }
-
-  static func quoted(_ path: String) -> String {
-    "\"" + path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
-  }
-
-  /// The sandbox compares real paths. A socket need not be there yet, its folder is.
-  static func real(_ path: String) -> String {
-    let whole = { (path: String) -> String? in
-      guard let real = realpath(path, nil) else { return nil }
-      defer { free(real) }
-      return String(cString: real)
-    }
-    if let path = whole(path) { return path }
-    let url = URL(filePath: path)
-    let folder = url.deletingLastPathComponent().path(percentEncoded: false)
-    return whole(folder).map { "\($0)/\(url.lastPathComponent)" } ?? path
   }
 }

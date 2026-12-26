@@ -176,7 +176,8 @@ export function coreToolsModule(o: {
       onNoticeAction(
         CHANGED,
         (t, card, action) => {
-          if (action === 'raise') throw new XinuError('unsupported', 'this notice has no such button');
+          if (action !== 'undo' && action !== 'undo_all')
+            throw new XinuError('unsupported', 'this notice has no such button');
           return keeper.undo(t, card.id, action === 'undo_all');
         },
         { alsoSettled: true },

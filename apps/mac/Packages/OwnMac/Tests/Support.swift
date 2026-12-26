@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Testing
 
 /// A folder of a test, gone with the test.
 final class Scratch {
@@ -16,6 +17,14 @@ final class Scratch {
     let file = url.appending(path: name)
     try Data(count: 1 << 20).write(to: file)
     return file
+  }
+}
+
+/// Work that blocks, on a thread of its own. All tests share as many threads as the Mac has cores, so a test that blocks
+/// one keeps the side that should answer it from its turn.
+func aside<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+  await withCheckedContinuation { done in
+    Thread.detachNewThread { done.resume(returning: work()) }
   }
 }
 
@@ -45,26 +54,32 @@ func everything(from end: Int32) -> String {
   }
 }
 
-/// A program of this Mac that listens on its loopback.
+/// The proxy of the daemon: a program that listens at a Unix socket.
 final class Listening: Sendable {
-  let port: UInt16
+  let path: String
   private let door: Int32
 
-  init() {
-    let door = socket(AF_INET, SOCK_STREAM, 0)
-    var at = sockaddr_in()
-    at.sin_family = sa_family_t(AF_INET)
-    at.sin_addr.s_addr = UInt32(INADDR_LOOPBACK).bigEndian
-    var size = socklen_t(MemoryLayout<sockaddr_in>.size)
-    let bound = withUnsafeMutablePointer(to: &at) {
-      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { at in
-        bind(door, at, size) == 0 && listen(door, 8) == 0 && getsockname(door, at, &size) == 0
+  init() throws {
+    // Short, because the system takes no path of more than 103 bytes.
+    path = FileManager.default.temporaryDirectory
+      .appending(path: "xm-\(UUID().uuidString.prefix(8)).sock").path(percentEncoded: false)
+    door = socket(AF_UNIX, SOCK_STREAM, 0)
+    var at = sockaddr_un()
+    at.sun_family = sa_family_t(AF_UNIX)
+    let bytes = Array(path.utf8)
+    try #require(bytes.count < MemoryLayout.size(ofValue: at.sun_path))
+    withUnsafeMutableBytes(of: &at.sun_path) { $0.copyBytes(from: bytes) }
+    let isBound = withUnsafePointer(to: &at) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        bind(door, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0 && listen(door, 8) == 0
       }
     }
-    precondition(bound)
-    (self.door, port) = (door, UInt16(bigEndian: at.sin_port))
+    try #require(isBound)
   }
-  deinit { close(door) }
+  deinit {
+    close(door)
+    unlink(path)
+  }
 
   /// The next connection, or nil when none came within so many milliseconds.
   func next(within ms: Int32 = 5000) -> Int32? {

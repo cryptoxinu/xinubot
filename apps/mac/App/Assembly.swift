@@ -106,9 +106,21 @@ struct Assembly {
         network: { network.now() }, log: { log.write($0) }))
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
+    let kit = GuestKit(
+      program: bundle.bundleURL.appending(path: "Contents/MacOS/xinu-guest"),
+      scripts: bundle.resourceURL!.appending(path: "GuestKit"),
+      isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) },
+      temporary: data.appending(path: "tmp"))
+    let machine = MachineKeeper(
+      .init(
+        program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-vm")), data: data,
+        isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
+        table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
+        keepLogin: { try secrets.keepGuestLogin(of: $0, $1) }))
     let handlers: [String: any NamespaceHandling] = [
       "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),
+      "vm": machine,
       "docs": DocsDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
         clock: clock),
@@ -155,7 +167,7 @@ struct Assembly {
         restore: .init(
           isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
           staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
-        link: link, house: house, near: near, network: network))
+        link: link, house: house, near: near, network: network, machine: machine))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
       wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },
@@ -171,7 +183,9 @@ struct Assembly {
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
         data: data))
-    let model = HostModel(core: core, watch: watch, backup: backup)
+    let model = HostModel(
+      core: core, watch: watch, backup: backup,
+      mac: OwnMacModel(.init(core: core, service: service, machine: machine)))
     self.model = model
     var installed = Set(handlers.keys)
     if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }

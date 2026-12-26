@@ -31,6 +31,8 @@ packages:
     path: Packages/Docs
   LinkProgram:
     path: Tools/xinu-link
+  OwnMac:
+    path: Packages/OwnMac
 targets:
   XinuHost:
     type: application
@@ -42,6 +44,10 @@ targets:
       # The page that the window "Print" fills in.
       - path: ../../docs/operations/loss-export-retirement.md
         buildPhase: resources
+      # What the guest of the bot's Mac installs, beside the program xinu-guest.
+      - path: GuestKit
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost
@@ -52,6 +58,9 @@ targets:
       - package: Docs
       - package: XinuProtocol
         products: [XinuProtocol, XinuWords]
+      # The steps of making the bot's Mac, without the virtualization of macOS.
+      - package: OwnMac
+        product: MacCore
       - target: XinuPlace
         embed: true
         codeSign: true
@@ -73,6 +82,17 @@ targets:
         copy:
           destination: executables
       - target: LinkTool
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuVM
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      # Only carried here: it goes onto the disk from which the guest installs it.
+      - target: XinuGuest
         embed: true
         codeSign: true
         copy:
@@ -136,6 +156,37 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).link
         PRODUCT_NAME: xinu-link
         PRODUCT_MODULE_NAME: XinuLinkTool
+        ENABLE_HARDENED_RUNTIME: YES
+  # Runs the bot's own Mac, one process for each guest. The one part that may use the virtualization of macOS.
+  XinuVM:
+    type: tool
+    platform: macOS
+    sources: [XinuVM]
+    dependencies:
+      - package: HelperCore
+      - package: OwnMac
+        products: [OwnMac, MacCore]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).vm
+        PRODUCT_NAME: xinu-vm
+        PRODUCT_MODULE_NAME: XinuVMTool
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Config/VM.entitlements
+  # The helper inside the bot's Mac. It ends at once anywhere else.
+  XinuGuest:
+    type: tool
+    platform: macOS
+    sources: [XinuGuest]
+    dependencies:
+      - package: HelperCore
+      - package: OwnMac
+        products: [GuestCore, MacCore]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).guest
+        PRODUCT_NAME: xinu-guest
+        PRODUCT_MODULE_NAME: XinuGuestTool
         ENABLE_HARDENED_RUNTIME: YES
   # Opens the files of a job for Xinu Host, which never opens one itself.
   XinuDocs:

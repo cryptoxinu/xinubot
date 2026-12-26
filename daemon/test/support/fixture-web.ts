@@ -127,6 +127,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...OPEN_SERVICES,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
+  net.home = () => Promise.resolve([PUBLIC.home]);
   const behaviours = new Map<string, Behaviour>();
   const asked: Asked[] = [];
   const statuses = new WeakMap<Asked, number>();

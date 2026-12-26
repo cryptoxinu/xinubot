@@ -3238,14 +3238,12 @@ public struct VmSize: Codable, Sendable, Equatable {
   }
 }
 
-/// The way to the web, for one start. It stays on the host and never enters the guest.
+/// What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself.
 public struct VmProxy: Codable, Sendable, Equatable {
-  public var port: Int
   public var username: String
   public var password: String
 
-  public init(port: Int, username: String, password: String) {
-    self.port = port
+  public init(username: String, password: String) {
     self.username = username
     self.password = password
   }
@@ -3283,16 +3281,71 @@ public struct VmAttempt: Codable, Sendable, Equatable {
   }
 }
 
-/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.
+/// Without proxy the way out stays shut.
+public struct VmWakeParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var proxy: VmProxy?
+
+  public init(attempt: Int, proxy: VmProxy? = nil) {
+    self.attempt = attempt
+    self.proxy = proxy
+  }
+}
+
+/// What the guest's helper read inside. The guest's own word, so it is only ever shown and counted.
+public struct VmInside: Codable, Sendable, Equatable {
+  public var level: Level
+  public var swapBytes: Int
+  public var diskFreeBytes: Int
+
+  public init(level: Level, swapBytes: Int, diskFreeBytes: Int) {
+    self.level = level
+    self.swapBytes = swapBytes
+    self.diskFreeBytes = diskFreeBytes
+  }
+
+  public enum Level: OpenEnum {
+    case normal
+    case warn
+    case critical
+    case unknown(String)
+
+    public static let known: [Self] = [.normal, .warn, .critical]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "normal": self = .normal
+      case "warn": self = .warn
+      case "critical": self = .critical
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .normal: "normal"
+      case .warn: "warn"
+      case .critical: "critical"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.
 public struct VmStatus: Codable, Sendable, Equatable {
   public var attempt: Int?
   public var stage: Stage
   public var volumeFree: Int?
+  public var resting: Bool?
+  public var inside: VmInside?
 
-  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil) {
+  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil, resting: Bool? = nil, inside: VmInside? = nil) {
     self.attempt = attempt
     self.stage = stage
     self.volumeFree = volumeFree
+    self.resting = resting
+    self.inside = inside
   }
 
   public enum Stage: OpenEnum {
@@ -3338,10 +3391,12 @@ public struct VmStatus: Codable, Sendable, Equatable {
 public struct MacLookParams: Codable, Sendable, Equatable {
   public var space: String
   public var op: Op
+  public var memoryMb: Int?
 
-  public init(space: String, op: Op) {
+  public init(space: String, op: Op, memoryMb: Int? = nil) {
     self.space = space
     self.op = op
+    self.memoryMb = memoryMb
   }
 
   public enum Op: OpenEnum {
@@ -3386,6 +3441,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
   }
 
   public enum Name: OpenEnum {
+    case version
     case role
     case licence
     case count
@@ -3396,13 +3452,15 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
     case disk
     case os
     case link
+    case home
     case shares
     case unknown(String)
 
-    public static let known: [Self] = [.role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .shares]
+    public static let known: [Self] = [.version, .role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .home, .shares]
 
     public init(rawValue: String) {
       switch rawValue {
+      case "version": self = .version
       case "role": self = .role
       case "licence": self = .licence
       case "count": self = .count
@@ -3413,6 +3471,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
       case "disk": self = .disk
       case "os": self = .os
       case "link": self = .link
+      case "home": self = .home
       case "shares": self = .shares
       default: self = .unknown(rawValue)
       }
@@ -3420,6 +3479,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
 
     public var rawValue: String {
       switch self {
+      case .version: "version"
       case .role: "role"
       case .licence: "licence"
       case .count: "count"
@@ -3430,6 +3490,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
       case .disk: "disk"
       case .os: "os"
       case .link: "link"
+      case .home: "home"
       case .shares: "shares"
       case .unknown(let value): value
       }
@@ -3441,11 +3502,21 @@ public struct MacSeen: Codable, Sendable, Equatable {
   public var state: State
   public var ok: Bool
   public var checks: [MacCheckRow]
+  public var proposes: Int?
+  public var terms: String
+  public var sizes: [MacSizeRow]
+  public var ready: Int?
+  public var asked: Bool
 
-  public init(state: State, ok: Bool, checks: [MacCheckRow]) {
+  public init(state: State, ok: Bool, checks: [MacCheckRow], proposes: Int? = nil, terms: String, sizes: [MacSizeRow], ready: Int? = nil, asked: Bool) {
     self.state = state
     self.ok = ok
     self.checks = checks
+    self.proposes = proposes
+    self.terms = terms
+    self.sizes = sizes
+    self.ready = ready
+    self.asked = asked
   }
 
   public enum State: OpenEnum {
@@ -3453,11 +3524,12 @@ public struct MacSeen: Codable, Sendable, Equatable {
     case off
     case starting
     case awake
+    case resting
     case stopping
     case failed
     case unknown(String)
 
-    public static let known: [Self] = [.notConfigured, .off, .starting, .awake, .stopping, .failed]
+    public static let known: [Self] = [.notConfigured, .off, .starting, .awake, .resting, .stopping, .failed]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3465,6 +3537,7 @@ public struct MacSeen: Codable, Sendable, Equatable {
       case "off": self = .off
       case "starting": self = .starting
       case "awake": self = .awake
+      case "resting": self = .resting
       case "stopping": self = .stopping
       case "failed": self = .failed
       default: self = .unknown(rawValue)
@@ -3477,8 +3550,65 @@ public struct MacSeen: Codable, Sendable, Equatable {
       case .off: "off"
       case .starting: "starting"
       case .awake: "awake"
+      case .resting: "resting"
       case .stopping: "stopping"
       case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacSizeRow: Codable, Sendable, Equatable {
+  public var memoryMb: Int
+  public var holdsMb: Int
+
+  public init(memoryMb: Int, holdsMb: Int) {
+    self.memoryMb = memoryMb
+    self.holdsMb = holdsMb
+  }
+}
+
+public struct MacAskParams: Codable, Sendable, Equatable {
+  public var space: String
+  public var memoryMb: Int?
+
+  public init(space: String, memoryMb: Int? = nil) {
+    self.space = space
+    self.memoryMb = memoryMb
+  }
+}
+
+/// asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day.
+public struct MacAsked: Codable, Sendable, Equatable {
+  public var state: State
+
+  public init(state: State) {
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case asked
+    case nothing
+    case declined
+    case unknown(String)
+
+    public static let known: [Self] = [.asked, .nothing, .declined]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "asked": self = .asked
+      case "nothing": self = .nothing
+      case "declined": self = .declined
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .asked: "asked"
+      case .nothing: "nothing"
+      case .declined: "declined"
       case .unknown(let value): value
       }
     }
@@ -3586,6 +3716,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmStart = "vm.start"
   case vmStop = "vm.stop"
   case vmPause = "vm.pause"
+  case vmRest = "vm.rest"
+  case vmWake = "vm.wake"
   case vmStatus = "vm.status"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
@@ -3613,6 +3745,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonRestoreStatus = "daemon.restore_status"
   case daemonRestoreSeen = "daemon.restore_seen"
   case daemonMacLook = "daemon.mac_look"
+  case daemonMacAsk = "daemon.mac_ask"
   case daemonMacMake = "daemon.mac_make"
   case daemonMacStart = "daemon.mac_start"
   case daemonMacStop = "daemon.mac_stop"

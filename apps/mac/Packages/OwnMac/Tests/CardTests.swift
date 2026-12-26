@@ -1,19 +1,23 @@
 import Darwin
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 @Suite("card.answers_nothing") struct CardTests {
   @Test func everyFrameIsCountedAndNoneIsAnswered() throws {
     let card = try SilentCard()
-    let everybody: [UInt8] = [255, 255, 255, 255, 255, 255]
-    let guest: [UInt8] = [2, 0, 0, 0, 0, 1]
+    // From this guest to everybody. Each part has its type, as a long sum of lists takes the compiler too long.
+    let head: [UInt8] = [255, 255, 255, 255, 255, 255, 2, 0, 0, 0, 0, 1]
+    let whoHas: [UInt8] = [
+      8, 6, 0, 1, 8, 0, 6, 4, 0, 1, 2, 0, 0, 0, 0, 1, 192, 0, 2, 2, 0, 0, 0, 0, 0, 0, 192, 0, 2, 1,
+    ]
+    let packet: [UInt8] = [8, 0, 0x45, 0]
     /// Who has this address, a request for an address, a packet to the internet, and no frame at all.
     let frames: [[UInt8]] = [
-      everybody + guest + [8, 6, 0, 1, 8, 0, 6, 4, 0, 1] + guest + [192, 0, 2, 2]
-        + [0, 0, 0, 0, 0, 0, 192, 0, 2, 1],
-      everybody + guest + [8, 0, 0x45, 0] + [UInt8](repeating: 17, count: 300),
-      everybody + guest + [8, 0, 0x45, 0] + [UInt8](repeating: 6, count: 1500),
+      head + whoHas,
+      head + packet + [UInt8](repeating: 17, count: 300),
+      head + packet + [UInt8](repeating: 6, count: 1500),
       [1],
     ]
     for frame in frames { #expect(write(card.guestDescriptor, frame, frame.count) == frame.count) }

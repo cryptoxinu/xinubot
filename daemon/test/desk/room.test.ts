@@ -16,12 +16,12 @@ const with64 = (live: number, held: number, o: Partial<MacDisk> = {}): Partial<M
 
 test('room.first_start: a new guest starts on its volume of 64 GB, though its copy looks as large as its disk', () => {
   // The disk may still grow by 26.7 GB, and the copies may keep 8.
-  assert.deepEqual(start(), { kind: 'fits', growth: size.diskBytes - 27 * GB + COPIES_MOST });
+  assert.deepEqual(start(), { kind: 'fits', growth: size.diskBytes - 27 * GB + COPIES_MOST, beside: 0 });
 });
 
 test('room.full_disk: a full disk and full copies still leave the volume 2 GB', () => {
   const full = start(with64(size.diskBytes, COPIES_MOST));
-  assert.deepEqual(full, { kind: 'fits', growth: 0 });
+  assert.deepEqual(full, { kind: 'fits', growth: 0, beside: 0 });
   assert.ok(64 * GB - size.diskBytes - COPIES_MOST > 2 * GB);
 });
 
@@ -47,7 +47,7 @@ test('room.start_disk: 110 GB stay free for others after all that the guest may 
 
 test('room.data_folder: with no volume of its own nobody knows what the copies hold, so all of it counts as to come', () => {
   const growth = size.diskBytes - 27 * GB + COPIES_MOST;
-  assert.deepEqual(start({ volume: null }), { kind: 'fits', growth });
+  assert.deepEqual(start({ volume: null }), { kind: 'fits', growth, beside: 0 });
   assert.equal(start({ volume: null, startDiskFree: 110 * GB + growth - 1 }).kind, 'full');
 });
 
@@ -60,10 +60,12 @@ test('room.create: the image of Apple and the guest fit the volume, and what is 
   const empty = { liveHeld: 0, copies: [] };
   const create = (startDiskFree: number, free = 64 * GB) =>
     roomFor('create', newGuest({ ...empty, startDiskFree, volume: { used: 0, free } }), size);
-  assert.deepEqual(create(173 * GB), { kind: 'fits', growth: 63 * GB });
+  assert.deepEqual(create(173 * GB), { kind: 'fits', growth: 54 * GB, beside: 9 * GB });
   assert.deepEqual(create(173 * GB - 1), {
     ...{ kind: 'full', where: 'start_disk', have: 173 * GB - 1, need: 173 * GB },
   });
+  // The volume need not hold what is unpacked elsewhere.
+  assert.equal(create(173 * GB, 54 * GB).kind, 'fits');
   assert.deepEqual(create(200 * GB, 54 * GB - 1), {
     ...{ kind: 'full', where: 'volume', have: 54 * GB - 1, need: 54 * GB },
   });

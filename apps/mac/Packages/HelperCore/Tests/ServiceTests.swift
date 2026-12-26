@@ -630,6 +630,20 @@ private func isAnswer(_ line: Data) -> Bool {
     await wire.close()
   }
 
+  @Test("a bot's Mac has no switch here: making it at this Mac is what turns it on")
+  func theMachineNeedsNoSwitch() async throws {
+    let seen = Mutex<[HelperMethod]>([])
+    let host = try TestHost(
+      handlers: ["vm": Spy { method, _ in seen.withLock { $0.append(method) } }])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    _ = try await wire.call("vm.status", .object([:]))
+    #expect(seen.withLock { $0 } == [.vmStatus])
+    let notes = try await wire.call("apple.notes.list", .object([:]))
+    #expect(errorCode(notes) == "permission_missing")
+    await wire.close()
+  }
+
   @Test func theWorkOnFilesNeedsNoSwitch() async throws {
     let reached = Mutex<[String]>([])
     let host = try TestHost(handlers: [
@@ -839,6 +853,24 @@ private func isAnswer(_ line: Data) -> Bool {
     try vault.write("link.host", Data("short".utf8))
     #expect(code { try secrets.linkKey() } == .toolFailed)
     #expect(try vault.read("link.host") == Data("short".utf8))
+  }
+
+  /// What opens the bot's own Mac is no name that anybody asks for.
+  @Test func thePasswordOfAGuestStaysHere() throws {
+    try secrets.keepGuestLogin(of: "work", "x")
+    #expect(try vault.read("vm.work.login") == Data("x".utf8))
+    #expect(code { try secrets.get("vm.work.login") } == .policyBlocked)
+    #expect(code { try secrets.put("vm.work.login", .string("y")) } == .policyBlocked)
+    #expect(code { try secrets.delete("vm.work.login") } == .policyBlocked)
+    #expect(try secrets.list().isEmpty)
+    // Its disk outlives a restore, also one that is given up, so what opens it does too.
+    try secrets.copyAside()
+    try secrets.forgetHost()
+    #expect(try vault.list().map(\.name) == ["vm.work.login"])
+    try secrets.bringBack()
+    #expect(try vault.read("vm.work.login") == Data("x".utf8))
+    try secrets.keepGuestLogin(of: "work", nil)
+    #expect(try vault.read("vm.work.login") == nil)
   }
 
   @Test func beforeTheFirstUnlockThereIsNoBlankKey() {

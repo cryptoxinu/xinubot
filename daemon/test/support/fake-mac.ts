@@ -1,6 +1,7 @@
 import type { ErrorCode } from '@xinu/proto';
 import type {
   MacAdmission,
+  MacInside,
   MacCredential,
   MacMachine,
   MacProxy,
@@ -32,6 +33,8 @@ export class FakeMac implements MacMachine {
   readonly orders: string[] = [];
   /** `lost`: it starts, and the answer is lost. `lost_before`: the order never came. `refused`: it says no. */
   startIs: 'answered' | 'lost' | 'lost_before' | 'refused' = 'answered';
+  /** How far one that starts is at once. */
+  first: Stage = 'started';
   /** Nobody answers a look any more. */
   isSilent = false;
   /** The guest does not shut down when it is asked. */
@@ -39,6 +42,12 @@ export class FakeMac implements MacMachine {
   /** The answer to a Pause never comes. */
   pauseHangs = false;
   volumeFree = 30e9;
+  /** What its helper says of memory and disk inside. */
+  inside: MacInside | null = null;
+  /** The answer to a rest never comes. */
+  restHangs = false;
+  /** It wakes and its helper says nothing. */
+  isDumb = false;
   /** What the next looks answer instead, one each. */
   readonly late: MachineStatus[] = [];
   /** Is awaited before the facts are given, so that a test can come in between. */
@@ -68,7 +77,7 @@ export class FakeMac implements MacMachine {
     if (this.startIs === 'refused') return Promise.reject(new XinuError('tool_failed', 'no'));
     if (this.startIs !== 'lost_before') {
       this.orders.push(`start ${o.attempt}`);
-      this.guest = { attempt: o.attempt, stage: 'started', isStill: false };
+      this.guest = { attempt: o.attempt, stage: this.first, isStill: false };
     }
     return this.startIs === 'answered'
       ? Promise.resolve()
@@ -90,6 +99,24 @@ export class FakeMac implements MacMachine {
     return Promise.resolve();
   }
 
+  rest(attempt: number): Promise<void> {
+    this.orders.push(`rest ${attempt}`);
+    if (this.restHangs) return new Promise(() => undefined);
+    if (this.guest !== null) this.guest.isStill = true;
+    return Promise.resolve();
+  }
+
+  /** `air`: without a way out, so it gets no further than its desktop. */
+  wake(attempt: number, proxy: MacCredential | null): Promise<void> {
+    this.orders.push(`${proxy === null ? 'air' : 'wake'} ${attempt}`);
+    if (this.guest !== null)
+      Object.assign(this.guest, {
+        isStill: false,
+        stage: this.isDumb ? 'started' : proxy === null ? 'desktop' : 'ready',
+      });
+    return Promise.resolve();
+  }
+
   status(): Promise<MachineStatus> {
     if (this.isSilent) return Promise.reject(new XinuError('timeout', 'nobody answered in time'));
     const late = this.late.shift();
@@ -97,7 +124,11 @@ export class FakeMac implements MacMachine {
     return Promise.resolve(
       this.guest === null
         ? { attempt: null, stage: 'off' }
-        : { attempt: this.guest.attempt, stage: this.guest.stage, volumeFree: this.volumeFree },
+        : {
+            ...{ attempt: this.guest.attempt, stage: this.guest.stage, volumeFree: this.volumeFree },
+            isResting: this.guest.isStill,
+            ...(this.inside === null ? {} : { inside: this.inside }),
+          },
     );
   }
 
@@ -114,10 +145,20 @@ export class FakeMac implements MacMachine {
 export class FakeRoom implements MacAdmission {
   taken = 0;
   refuses: ErrorCode | null = null;
-  readonly needs: { memoryBytes: number; diskBytes: number; volumeFreeBytes?: number }[] = [];
+  readonly needs: {
+    memoryBytes: number;
+    diskBytes: number;
+    besideBytes: number;
+    volumeFreeBytes?: number;
+    isKept?: boolean;
+  }[] = [];
+  /** What is free, in bytes. A need that does not fit with 8 GB beside it is refused. */
+  freeBytes = Infinity;
 
   take(need: FakeRoom['needs'][number]): ReturnType<MacAdmission['take']> {
     this.needs.push(need);
+    if (need.memoryBytes + 8 * 1024 ** 3 > this.freeBytes)
+      return Promise.resolve({ ok: false, code: 'host_busy', why: 'other work needs its memory' });
     if (this.refuses !== null)
       return Promise.resolve({ ok: false, code: this.refuses, why: 'other work needs its memory' });
     this.taken++;
@@ -135,9 +176,14 @@ export class FakeProxy implements MacProxy {
     if (!this.isUp) return Promise.reject(new XinuError('tool_failed', 'the proxy is not up'));
     const id = `c${++this.issued}`;
     this.open.add(id);
-    return Promise.resolve({ id, port: 1, username: id, password: 'made for a test' });
+    return Promise.resolve({ id, username: id, password: 'made for a test' });
   }
   revoke(id: string): void {
     this.open.delete(id);
+  }
+  /** Somebody can say by which address the internet sees the home. */
+  isHomeKnown = true;
+  knowsHome(): Promise<boolean> {
+    return Promise.resolve(this.isHomeKnown);
   }
 }

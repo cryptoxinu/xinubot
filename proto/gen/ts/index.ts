@@ -6672,9 +6672,8 @@ export interface VmSize {
   diskBytes: number;
 }
 
-/** The way to the web, for one start. It stays on the host and never enters the guest. */
+/** What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself. */
 export interface VmProxy {
-  port: number;
   username: string;
   password: string;
 }
@@ -6695,21 +6694,37 @@ export interface VmAttempt {
   attempt: number;
 }
 
-/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+/** Without proxy the way out stays shut. */
+export interface VmWakeParams {
+  attempt: number;
+  proxy?: VmProxy;
+}
+
+/** What the guest's helper read inside. The guest's own word, so it is only ever shown and counted. */
+export interface VmInside {
+  level: "normal" | "warn" | "critical";
+  swapBytes: number;
+  diskFreeBytes: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. */
 export interface VmStatus {
   attempt?: number;
   stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed";
   volumeFree?: number;
+  resting?: boolean;
+  inside?: VmInside;
 }
 
 export interface MacLookParams {
   space: string;
   op: "create" | "start";
+  memoryMb?: number;
 }
 
 /** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
 export interface MacCheckRow {
-  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "shares";
+  name: "version" | "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares";
   ok: boolean;
   have?: string;
   need?: string;
@@ -6717,9 +6732,29 @@ export interface MacCheckRow {
 }
 
 export interface MacSeen {
-  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed";
+  state: "not_configured" | "off" | "starting" | "awake" | "resting" | "stopping" | "failed";
   ok: boolean;
   checks: MacCheckRow[];
+  proposes?: number;
+  terms: string;
+  sizes: MacSizeRow[];
+  ready?: number;
+  asked: boolean;
+}
+
+export interface MacSizeRow {
+  memoryMb: number;
+  holdsMb: number;
+}
+
+export interface MacAskParams {
+  space: string;
+  memoryMb?: number;
+}
+
+/** asked: a card on the owner's devices waits for the signature. nothing: all of it is signed. declined: the owner has said no to exactly this within a day. */
+export interface MacAsked {
+  state: "asked" | "nothing" | "declined";
 }
 
 export interface MacStopParams {
@@ -7238,6 +7273,8 @@ export interface HelperParams {
   "vm.start": VmStartParams;
   "vm.stop": VmStopParams;
   "vm.pause": VmAttempt;
+  "vm.rest": VmAttempt;
+  "vm.wake": VmWakeParams;
   "vm.status": Nothing;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
@@ -7265,7 +7302,8 @@ export interface HelperParams {
   "daemon.restore_status": Nothing;
   "daemon.restore_seen": RestoreSeenParams;
   "daemon.mac_look": MacLookParams;
-  "daemon.mac_make": VmSpaceParams;
+  "daemon.mac_ask": MacAskParams;
+  "daemon.mac_make": MacAskParams;
   "daemon.mac_start": VmSpaceParams;
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
@@ -7367,6 +7405,8 @@ export interface HelperResults {
   "vm.start": Done;
   "vm.stop": Done;
   "vm.pause": Done;
+  "vm.rest": Done;
+  "vm.wake": Done;
   "vm.status": VmStatus;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
@@ -7394,6 +7434,7 @@ export interface HelperResults {
   "daemon.restore_status": Json;
   "daemon.restore_seen": Done;
   "daemon.mac_look": MacSeen;
+  "daemon.mac_ask": MacAsked;
   "daemon.mac_make": VmAttempt;
   "daemon.mac_start": VmAttempt;
   "daemon.mac_stop": Done;

@@ -1,11 +1,6 @@
 import Foundation
+import MacCore
 import Virtualization
-
-/// What a guest could share with this Mac. The framework has no camera of its own: one would come over USB, or as a device
-/// that somebody made, which is `other`.
-public enum ShareKind: String, CaseIterable, Codable, Sendable {
-  case folder, clipboard, sound, microphone, usb, other
-}
 
 /// Why a configuration is not started.
 public enum ConfigurationFault: Error, Equatable {
@@ -16,17 +11,6 @@ public enum ConfigurationFault: Error, Equatable {
   case storage
   /// It has no socket device, or more than one, and so no link.
   case link
-}
-
-/// The size of a guest, as the daemon says it.
-public struct GuestSize: Codable, Equatable, Sendable {
-  public var memoryMb: UInt64
-  public var cpus: Int
-
-  public init(memoryMb: UInt64, cpus: Int) {
-    self.memoryMb = memoryMb
-    self.cpus = cpus
-  }
 }
 
 /// The disks of a guest. `helper` is the read-only one from which the owner installs our program.

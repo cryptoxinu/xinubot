@@ -102,6 +102,8 @@ public final class HostCore: Sendable {
     /// The programs that each speak with one device at home, for a connector.
     public var near: NearKeeper?
     public var network: NetworkWatch?
+    /// The program that runs the bot's Mac. Its guest never outlives the daemon that asked for it.
+    public var machine: MachineKeeper?
 
     public init(
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
@@ -109,7 +111,7 @@ public final class HostCore: Sendable {
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
       notices: any Notifying, labels: [String], restore: Restoring = .init(),
       link: LinkKeeper? = nil, house: HouseKeeper? = nil, near: NearKeeper? = nil,
-      network: NetworkWatch? = nil
+      network: NetworkWatch? = nil, machine: MachineKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -127,6 +129,7 @@ public final class HostCore: Sendable {
       self.house = house
       self.near = near
       self.network = network
+      self.machine = machine
     }
   }
 
@@ -159,6 +162,7 @@ public final class HostCore: Sendable {
     self.parts = parts
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
     let (house, near, network) = (parts.house, parts.near, parts.network)
+    let machine = parts.machine
     let (mac, restore) = (service.mac, parts.restore)
     supervisor = Supervisor(
       .init(
@@ -168,6 +172,7 @@ public final class HostCore: Sendable {
           await near?.serves(daemon.pid)
           _ = await service.serve(daemon.channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
+            machine?.met()
             greeted()
             Self.tell(peer, line, service)
             Task { await network?.greeted() }
@@ -175,6 +180,7 @@ public final class HostCore: Sendable {
           line.now.withLock { $0 = nil }
           // They have nobody to speak to any more, whatever became of the daemon. Neither waits for the other.
           async let nears: Void? = near?.stop()
+          await machine?.left()
           await house?.stop()
           _ = await nears
         },
@@ -230,6 +236,7 @@ public final class HostCore: Sendable {
   public func end() async {
     await parts.link?.stop()
     await supervisor.stop()
+    await parts.machine?.stop()
     parts.run.remove(pid: getpid())
   }
 
@@ -244,6 +251,7 @@ public final class HostCore: Sendable {
     // It comes back with the daemon, which says who may call.
     await parts.link?.stop()
     await supervisor.stop()
+    await parts.machine?.stop()
     let isOver = await supervisor.condition == .stopped
     let isHeld = await supervisor.isHeld
     return isOver && !isHeld && mayStartAnew
@@ -263,12 +271,15 @@ public final class HostCore: Sendable {
       line.stopFailed.withLock { $0 = true }
       try? parts.run.markStopped(.incomplete)
       await parts.link?.stop()
-      return await supervisor.stop()
+      await supervisor.stop()
+      await parts.machine?.stop()
+      return
     }
     await tool.noted()
     let ending = Task {
       await parts.link?.stop()
       await supervisor.stop()
+      await parts.machine?.stop()
       tool.goOn()
     }
     let isDone = await tool.verdict()

@@ -15,12 +15,15 @@ public final class LineChannel: Sendable {
   public let lines: AsyncStream<Data>
 
   private let descriptor: Int32
+  private let longest: Int
   private let end = Mutex<End?>(nil)
   private let queued = Mutex(0)
   private let writer = DispatchQueue(label: "xinu.channel.write")
 
-  public init(descriptor: Int32) {
+  /// `longest`: of a line that comes in. Less for a side that is not ours, so that it cannot fill the memory here.
+  public init(descriptor: Int32, longest: Int = maxLine) {
     self.descriptor = descriptor
+    self.longest = longest
     var on: Int32 = 1
     setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     let (lines, sink) = AsyncStream.makeStream(
@@ -79,13 +82,13 @@ public final class LineChannel: Sendable {
       var rest = chunk[..<count]
       while let next = rest.firstIndex(of: 10) {
         line.append(contentsOf: rest[..<next])
-        guard line.count <= Self.maxLine else { return close(.rejected) }
+        guard line.count <= longest else { return close(.rejected) }
         if case .dropped = sink.yield(line) { return close(.rejected) }
         line = Data()
         rest = rest[(next + 1)...]
       }
       line.append(contentsOf: rest)
-      guard line.count <= Self.maxLine else { return close(.rejected) }
+      guard line.count <= longest else { return close(.rejected) }
     }
   }
 }
