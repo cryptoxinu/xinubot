@@ -82,7 +82,8 @@ test(
       came: () => undefined,
       wordsOf: () => ({ work: 'Trip', rule: 'Never open it' }),
     };
-    const x = await browserLab(t, { wire: () => setWorkRules(rules) });
+    // With a list of advertising two runs can have a tab each at the same time.
+    const x = await browserLab(t, { ads: [], wire: () => setWorkRules(rules) });
     const deal = `${BANNED}/deal`;
     const [banned, moved, fine] = [
       x.web.url(BANNED, '/deal'),
