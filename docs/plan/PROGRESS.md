@@ -157,6 +157,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | todo | | | | | | | | Before the gate "Daily" (R-334). L33 runs its tests again |
+| L95a | Keep growing: the act and the proof | todo | | | | | | | | Before the first release that is offered to the owner's Mac (R-566): what a release leaves behind cannot be made later |
+| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Migration 0040 |
+| L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents
 
@@ -207,6 +210,7 @@ Ends with the milestone "Extended".
 | L90c | Screens that bots compose: the free page | todo | | | | | | | | Needs a yes of E23; otherwise `dropped`. Waits for the owner's word on `CHANGES.md`, entry 298 |
 | L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
 | L92f | The house: the phone pairs | todo | | | | | | | | Needs a yes of E26; otherwise `dropped` |
+| L95d | Keep growing: the try-out on the host | todo | | | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L60a | The bot's Mac: the machine | todo | | | | | | | | Needs E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |
 
