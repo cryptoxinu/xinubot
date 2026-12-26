@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { jobs } from '../../src/engine/registry.ts';
+import { noteUpload } from '../../src/gateway/files.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { retentionModule } from '../../src/retention/module.ts';
 import { DAY_MS } from '../../src/retention/night.ts';
@@ -20,7 +21,7 @@ import { rest } from '../support/engine-start.ts';
 import { says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS, tempRoot } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const SAID = 'The boathouse at quokkatown is for rent.';
@@ -152,13 +153,20 @@ test('purge.let_go: what waits for the sweep goes with every purge, and an uploa
     put('an upload of the owner', 'text/plain', 'owner', false),
     put('a picture that a tool has just made', 'image/png', 'agent', false),
   ];
+  // The bytes of an upload can have been here before, from a tool.
+  const again = put('{"an upload": "that a tool had brought before"}', 'application/json', 'agent', true);
+  const upload = { deviceId: DEVICE, sha256: again, mediaType: 'application/json', at: x.clock.now() };
+  x.tx((tx) => {
+    noteUpload(tx, upload);
+  });
+  stays.push(again);
   await purge(x, [message]);
   const there = (all: string[]): boolean[] => all.map((sha256) => existsSync(join(x.dir.blobs, sha256)));
   assert.deepEqual(
     [there(goes), there(stays)],
     [
       [false, false, false],
-      [true, true, true],
+      [true, true, true, true],
     ],
   );
 });

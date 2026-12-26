@@ -1,7 +1,18 @@
 import type { Block, Json, Operand, Part, Scalar, View, Worked } from '@xinu/proto';
 import { type Outcome, failed, unitOf, workOut } from './derive.ts';
 import { type Amount, amountOf, canonical, dayIn, holds, isTooLarge, tidy } from './numbers.ts';
-import { type Row, type State, blockRows, isEmpty, isWorked, omit, textOf } from './rows.ts';
+import {
+  type Row,
+  type State,
+  Lacks,
+  blockRows,
+  countedRows,
+  isEmpty,
+  isWorked,
+  omit,
+  textOf,
+  unfiltered,
+} from './rows.ts';
 
 /**
  * What code works out of two values: `left`, `per` and `until` (R-405). Each side is a number, a date, a block that holds
@@ -29,8 +40,7 @@ export function cellIn(
   if (first < 0) return undefined;
   const block = view.blocks.find((b) => b.id === name.slice(0, first));
   if (block === undefined) return undefined;
-  const whole = block.type === 'list' || block.type === 'table' ? (omit(block, 'where') as Block) : block;
-  const rows = blockRows(view, whole) ?? [];
+  const rows = blockRows(view, unfiltered(block)) ?? [];
   const wanted = name.slice(first + 1, last);
   const only = first === last ? (rows.length === 1 ? rows[0] : undefined) : undefined;
   const row =
@@ -53,7 +63,8 @@ function sideOf(view: View, o: Operand | undefined, state: State): Found {
     if (!cell.rows.some((r) => cell.field in r)) return { fault: 'no_such_field' };
     if (isEmpty(v)) return { ...NOTHING, missing: 1 };
     if (isTooLarge(v)) return { fault: 'too_large' };
-    return read(v, unitOf(cell.block, cell.field));
+    const side = read(v, unitOf(cell.block, cell.field));
+    return new Lacks(cell.block).of(cell.row).isPart(cell.field) ? { ...side, missing: 1 } : side;
   }
   return amountOf(o) === null && dayIn(o) === null ? NO_VALUE : read(o, '');
 }
@@ -83,7 +94,8 @@ function ofRows(view: View, p: Part, state: State): Found {
   if (isOfTwo(p)) return NO_VALUE;
   const block = view.blocks.find((b) => b.id === p.of.block);
   if (block === undefined) return { fault: 'no_such_rows' };
-  const rows = blockRows(view, block, state);
+  // A total row is no row that a rule counts, here as in a figure of its own.
+  const rows = countedRows(view, block, state);
   if (rows === null) return { fault: 'no_such_rows' };
   const got = workOut(p, rows, state, block);
   if (failed(got)) return got;

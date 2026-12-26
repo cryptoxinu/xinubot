@@ -165,6 +165,11 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var views: [ViewId: ViewAnswer] = [:]
+    /// The bot is still at an earlier tap, so the next ones start nothing.
+    public var holdsTaps: ViewHeld?
+    /// The taps on views that were taken.
+    public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
@@ -357,6 +362,23 @@
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
     /// Other bytes than their name says.
     public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
+
+    /// A view that a card in the talk names. A second one with the same id is its next revision.
+    public func show(
+      _ view: KitView, card: CardId, in thread: ThreadId, changed: String? = nil,
+      blocks: [BlockId] = []
+    ) {
+      let isNew = views[view.id] == nil
+      views[view.id] = ViewAnswer(
+        view: view, cardId: card,
+        changed: changed.map { ViewLastChange(at: now().millis, line: $0) })
+      if !isNew {
+        append(
+          .viewChanged(
+            ViewChanged(viewId: view.id, rev: view.rev, blocks: blocks)),
+          in: thread)
+      }
+    }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -611,6 +633,9 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "views", 2):
+        guard let answer = views[words[1]] else { throw refusal(.notFound) }
+        return try json(answer)
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
@@ -697,6 +722,15 @@
           throw refusal(.notFound)
         }
         return try accept(request, in: words[1], device, op)
+      case ("views", "act"):
+        guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }
+        let request = try read(ViewActRequest.self, body)
+        guard request.rev == shown.rev else {
+          throw refusal(.conflict, ["rev": .integer(Int64(shown.rev))])
+        }
+        if let holdsTaps { return try json(ViewActAnswer(held: holdsTaps)) }
+        taps.append(request)
+        return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
       case ("runs", "cancel"):
         guard let thread = runs[words[1]] else { throw refusal(.notFound) }
         if case .integer(let seen)? = fields["knownSeq"],

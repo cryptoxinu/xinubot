@@ -2,26 +2,26 @@
 
 | | |
 |---|---|
-| Phase | 4, first in the phase, built together with L17; in Phase 3 with it if the E5 condition holds |
+| Phase | 4, after L17; in Phase 3 with it if the E5 condition holds |
 | Size | L |
-| Needs | E16, L03, L05, L06, L09b, L35a |
-| Unblocks | L17, L52a, L89g |
+| Needs | E16, L03, L05, L06, L09b, L17, L35a |
+| Unblocks | L18a, L52a, L89g |
 | Branch | `lane/L54-computer-view` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
 ## Added by the vault (R-194, R-319; CHANGES 176)
 
-1. **A password typed by hand is kept.** While a frame says `secureFocus`, the app shows its own masked field in
-   place of sending keys. What is typed there goes to L18's stage (`POST /secrets/stage/{stageId}/{field}`) and is
-   typed into the page by the helper under the owner's `site_fill` signature, as a fill from the sheet is; the login
-   is kept in the vault when the sign-in worked. The user name of that form is read from the page by the fill, not by
-   a model. Where the view cannot tell that the focus is in a password field, keys go to the page as before, nothing
-   is kept, and the sign-in card says so in one line. Test: `typed.kept`, with a canary that is in the vault and in
-   no other store.
-2. **Pictures after a use.** In a run that used any item of the vault, a picture of a tab goes through the helper's
-   `vault.scrub` before it reaches a model or "Last steps"; one in which a value stands is not given and not kept.
-   The cover after a fill stands as it is.
+1. **A password typed by hand is kept.** While a frame says `secureFocus`, the app shows its own masked field in place
+   of sending keys. What is typed there goes to L18's stage (`POST /secrets/stage/{stageId}/{field}`) and is typed into
+   the page by the helper under the owner's `site_fill` signature, as a fill from the sheet is; the login is kept in
+   the vault when the sign-in worked. The user name of that form is read from the page by the fill, not by a model.
+   Where the view cannot tell that the focus is in a password field, keys go to the page as before, nothing is kept,
+   and the sign-in card says so in one line. Test in L18a's gate: `typed.kept`, with a canary that is in the vault and
+   in no other store.
+2. **Pictures after a use,** from L82a on. In a run that used any item of the vault, a picture of a tab goes through
+   the helper's `vault.scrub` before it reaches a model or "Last steps"; one in which a value stands is not given and
+   not kept. The cover after a fill stands as it is.
 
 ## What is there already
 
@@ -316,7 +316,7 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | `no_timer_resume`, `take.once`, `solve.narrow`, `challenge.signed` | Pull request | 0 cases in which the bot gets control, or input reaches a signed-in page, without the owner's act; 0 events outside a challenge's frame in its scope |
 | `record.handed`, `record.nothing_kept`, `daemon.view` | Pull request | 0 acts of a secret field, another origin or another tab handed; 0 kept; the journey green |
 | `pnpm check`, the parity test of L35a | Pull request | Green; `computer` is registered for both platforms |
-| The view suite of `06-verification.md`, section 4.23, on real Chrome on the locked host, with an iPhone and a Mac | With L17's gate | The figures E16 fixed for first picture, delay, input, processor, memory and the phone's battery are met, each as its own row; until E16 has run, this lane is not `done` |
+| The view suite of `06-verification.md`, section 4.23, on real Chrome on the locked host, with an iPhone and a Mac | This lane's gate | The figures E16 fixed for first picture, delay, input, processor, memory and the phone's battery are met, each as its own row; until E16 has run, this lane is not `done` |
 
 ## Security requirements
 
@@ -351,7 +351,7 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | What | When | If it is not there |
 |---|---|---|
 | A go-ahead for spike E16 and for the view suite on the real host, with the owner's iPhone and Mac | Before this lane is `done` | The lane stays in work; every other gate runs on the scripted source |
-| One take from the real phone on mobile data, and one puzzle solved there | At L17's gate | That row of the gate stays open |
+| One take from the real phone on mobile data, and one puzzle solved there | This lane's gate | That row of the gate stays open |
 | Nothing else: no setting, no choice of quality, no form | | |
 
 ## Defaults for open points

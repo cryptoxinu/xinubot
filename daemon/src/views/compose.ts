@@ -216,6 +216,12 @@ export function shown(view: View, drawn: ReadonlySet<string> = DRAWN, report = n
   return { ...now, ...leadOf(now, report) };
 }
 
+/** No system declares a step yet (L41), so a tap on one could only be refused, and no app gets one. */
+export function withoutSteps(view: View): View {
+  const steps = (view.actions ?? []).filter((a) => a.does.step !== undefined);
+  return steps.length === 0 ? view : withoutActions(view, new Set(steps.map((a) => a.id)));
+}
+
 /** Exactly one block leads: the one the bot named where it can, else the first that can. */
 function leadOf(view: View, report: Report): { lead?: string } {
   const state = stateOf(view);

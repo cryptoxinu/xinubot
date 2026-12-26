@@ -499,8 +499,9 @@ export class ScriptedDevice {
     });
   }
 
-  presence(presence: 'active' | 'idle', timeZone = 'Europe/Lisbon'): void {
-    this.ws?.send(JSON.stringify({ presence, timeZone }));
+  /** `kit`: of an app that says with which kit it draws. */
+  presence(presence: 'active' | 'idle', timeZone = 'Europe/Lisbon', kit?: number): void {
+    this.ws?.send(JSON.stringify({ presence, timeZone, kit }));
   }
 
   /** Ends the connection without a word, as a lost network does. */

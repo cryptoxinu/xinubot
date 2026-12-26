@@ -60,6 +60,8 @@ public final class Workspace {
   @ObservationIgnored private let buildEnds: Date?
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
+  @ObservationIgnored private var registering: Task<Void, Never>?
+  @ObservationIgnored private var registersAgain = false
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -242,6 +244,7 @@ public final class Workspace {
     for task in watching { task.cancel() }
     idling?.cancel()
     earlier?.close()
+    registering?.cancel()
     await engine.stop()
     await engine.daemon.transport.close()
     try? store.close()
@@ -291,7 +294,22 @@ public final class Workspace {
 
   /// The daemon learns where the push service finds this device, once for each opening and again when it changed. The
   /// pushes are sealed for a key that only this pairing has.
-  func registerForPush() async {
+  ///
+  /// The push service can take its time or never answer, so nothing waits for it. One attempt at a time; what is asked
+  /// meanwhile, as when the way to the Mac is back, is one more after it.
+  func registerForPush() {
+    registersAgain = true
+    guard registering == nil else { return }
+    registering = Task { [weak self] in
+      while !Task.isCancelled, self?.registersAgain == true {
+        self?.registersAgain = false
+        await self?.register()
+      }
+      self?.registering = nil
+    }
+  }
+
+  private func register() async {
     guard let address = try? await notices.register(), address != registered else { return }
     do {
       let key = try vault.pushKey(keys) ?? vault.makePushKey(keys)
@@ -311,13 +329,13 @@ public final class Workspace {
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
   public func allowNotices() async {
     noticePermission = await notices.askPermission() ? .allowed : .refused
-    if noticePermission == .allowed { await registerForPush() }
+    if noticePermission == .allowed { registerForPush() }
   }
 
   /// Again when the app comes back, as from the settings of the system.
   func lookAtPermission() async {
     noticePermission = await notices.permission()
-    if noticePermission == .allowed { await registerForPush() }
+    if noticePermission == .allowed { registerForPush() }
   }
 
   /// Whether notices on this device say who asks and what for. The extension reads the same record.
@@ -552,6 +570,16 @@ public final class Workspace {
     let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
+  }
+
+  /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
+  /// times without a connection.
+  public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
+    let answer: ViewAnswer = try await engine.daemon.get(
+      "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+    guard answer.view.id == id else { throw DaemonError.unreadable }
+    try? await store.keepView(answer.view, of: thread)
+    return answer
   }
 
   /// Which build runs at the Mac, what is there, and how an update goes.

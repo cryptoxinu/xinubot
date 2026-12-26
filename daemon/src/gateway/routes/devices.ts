@@ -170,6 +170,9 @@ export function mountDevices(p: Parts): void {
     async prepare({ params, body }, c) {
       const { entry, value } = body;
       const name = params['name'] ?? '';
+      // The key of a provider is one text. As a bundle it would take the place of one that works, and work for nobody.
+      if (entry !== undefined && name.startsWith('provider.'))
+        throw new XinuError('invalid_argument', 'the key of a provider has no entries');
       const account = connectionOf(name);
       const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');

@@ -197,7 +197,9 @@ import XinuStore
     let file = try await workspace.attach(bytes, name: "ticket.txt", mediaType: "text/plain")
     let words = UnsentText(text: "for tomorrow", ranges: [], attachments: [file])
     await workspace.ownerState.type(words, in: thread)
-    try await eventually("uploaded") { await daemon.blob(file.blob) != nil }
+    try await eventually("the words are there") {
+      await daemon.state["unsent:\(thread)"] != nil
+    }
     await workspace.close()
     await daemon.forgetFiles()
 

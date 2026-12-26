@@ -46,8 +46,8 @@ import XinuSync
     }
     // The Mac takes the signature only when it names the service as the Mac does.
     #expect(folder.copiedBy == "iCloud")
-    let copied = OwnerWords.fields(.folder(folder)).first { $0.name == "Copied by" }
-    #expect(copied?.value == "iCloud, so your bots ask before each change")
+    let ask = OwnerWords.fields(.folder(folder)).first { $0.name == "Before a change" }
+    #expect(ask?.value == "Your bots ask each time")
     await access.load()
     #expect(access.folders.first?.mayWrite == false, "asked for is not signed")
 

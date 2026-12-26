@@ -51601,7 +51601,7 @@ return errors === 0;
 }
 
 const checkStreamPresence = validate1344;
-const schema396 = {"type":"object","additionalProperties":false,"required":["presence","timeZone"],"properties":{"presence":{"type":"string","enum":["active","idle"]},"timeZone":{"type":"string","maxLength":64}}};
+const schema396 = {"type":"object","additionalProperties":false,"required":["presence","timeZone"],"properties":{"presence":{"type":"string","enum":["active","idle"]},"timeZone":{"type":"string","maxLength":64},"kit":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 
 function validate1344(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -51616,7 +51616,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "presence") || (key0 === "timeZone"))){
+if(!(((key0 === "presence") || (key0 === "timeZone")) || (key0 === "kit"))){
 validate1344.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -51659,6 +51659,34 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.kit !== undefined){
+let data2 = data.kit;
+const _errs6 = errors;
+if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
+validate1344.errors = [{instancePath:instancePath+"/kit",schemaPath:"#/properties/kit/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs6){
+if((typeof data2 == "number") && (isFinite(data2))){
+if(data2 > 9007199254740991 || isNaN(data2)){
+validate1344.errors = [{instancePath:instancePath+"/kit",schemaPath:"#/properties/kit/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data2 < 1 || isNaN(data2)){
+validate1344.errors = [{instancePath:instancePath+"/kit",schemaPath:"#/properties/kit/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

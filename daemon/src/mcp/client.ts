@@ -243,7 +243,10 @@ export class McpClient {
       { ...o, maxBytes: READ_BYTES },
       headers,
     );
-    const kind = result['resultType'];
+    const { resultType: kind, isError, content } = result;
+    // Servers of before leave either out. In another form nobody knows what it says, and it must not pass for a success.
+    if (isError != null && typeof isError !== 'boolean') throw broken();
+    if (content != null && !Array.isArray(content)) throw broken();
     if (kind === undefined || kind === 'complete') return result;
     if (kind === 'input_required')
       throw new XinuError(
