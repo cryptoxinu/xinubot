@@ -1,0 +1,20 @@
+# The lots of what the owner holds, each with its own day and price, from a file they exported (R-507).
+when:
+  - tax lots
+  - my lots
+about: >-
+  What each holding consists of, when the file of the broker says it. Only read it: it comes in with a fill of holdings,
+  which has the sum of the lots. bought is the day of a lot and cost its price for one piece.
+kept_by: money
+fields:
+  - { name: account, type: text }
+  - { name: instrument, type: text }
+  - { name: lot, type: text }
+  - { name: quantity, type: number }
+  - { name: cost, type: money }
+  - { name: bought, type: date }
+  - { name: as_of, type: date }
+  - { name: source, type: select, options: [owner, file, connection] }
+key: [account, instrument, lot]
+writers: [primary]
+private: true
