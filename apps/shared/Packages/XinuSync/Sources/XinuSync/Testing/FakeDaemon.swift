@@ -118,6 +118,14 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// The day as it puts it together, and what it held back. Nil: it is too old to have one.
+    public var today: Today?
+    public var heldBack: [HeldBackRow] = []
+    /// What the owner said about the things that nobody asked for.
+    public internal(set) var attention: [AttentionLessRequest] = []
+    /// What the owner said to a reminder.
+    public internal(set) var reminded: [ReminderStateRequest] = []
+    var todayBefore: Today?
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
@@ -705,7 +713,7 @@
       append(.inboxChanged(inbox), in: nil)
     }
 
-    private var inbox: InboxChanged {
+    var inbox: InboxChanged {
       let open = cards.filter { $0.state == .open }
       return InboxChanged(
         counts: ["cards": .integer(Int64(open.count))], badge: open.count)
@@ -985,6 +993,11 @@
           state: .making, limitMicro: 1_000_000, version: version, model: model)
         if let copyToTry { await tries(on: copyToTry, model: model, version: version) }
         return try json(tryStatus)
+      case ("GET", "today", 1):
+        guard var today else { throw refusal(.notFound) }
+        today.asOf = now().millis
+        return try json(today)
+      case ("GET", "attention", 2): return try json(HeldBackAnswer(rows: heldBack))
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
@@ -1218,12 +1231,20 @@
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
+        if putAway(card, fields["answer"], by: device) { break }
         if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
           let done = try byHand(card, draft, answer, device)
         {
           return done
         }
         try answered(card, fields["answer"], device)
+      case ("attention", "less"):
+        let request = try read(AttentionLessRequest.self, body)
+        attention.append(request)
+        return try json(AttentionLessAnswer(word: request.word))
+      case ("reminders", "dayparts"): return try json(hour(read(DayPartRequest.self, body), device))
+      case ("reminders", "state"):
+        return try json(remind(words, read(ReminderStateRequest.self, body), device))
       case ("cards", "notify"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)

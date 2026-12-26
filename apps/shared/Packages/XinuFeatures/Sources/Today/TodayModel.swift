@@ -89,13 +89,14 @@ final class TodayModel {
     // An answer that comes while this is on its way may not be in it.
     let before = Set(settled.keys)
     do {
+      let asked = try await workspace.store.link()
       let new: Today = try await workspace.load("/today")
       withAnimation(today == nil ? nil : Motion.calm(Motion.settle)) {
         settled = settled.filter { !before.contains($0.key) }
         today = new
       }
       problem = nil
-      try await workspace.store.keepToday(new)
+      try await workspace.store.keepToday(new, asked: asked)
     } catch is CancellationError {} catch {
       problem = Words.problem(error)
       // What was removed on the Mac is gone from what is kept, and so from here.
