@@ -93,7 +93,9 @@ struct HealthWindow: View {
       Button("Revoke", role: .destructive) { Task { await revoke(device) } }
       Button("Cancel", role: .cancel) { revoking = nil }
     } message: { _ in
-      Text("It can no longer read, write or approve. To use it again you pair it anew.")
+      Text(
+        "It can no longer read, write or approve. To use it again you pair it anew. What it began goes on, but asks you first from now on, also where you gave full access. To stop that too, open the talk in Xinu Bot."
+      )
     }
   }
 

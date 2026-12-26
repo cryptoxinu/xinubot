@@ -215,7 +215,13 @@
         }
         if trouble.contains(.whose) {
           daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
-          daemon.set { $0.inQuestion = ["dev_kitchen"] }
+          daemon.set {
+            $0.inQuestion = ["dev_kitchen"]
+            $0.work["dev_kitchen"] = [
+              DeviceWork(
+                bot: "poppy", threadId: "thr_dinner", title: "Dinner for the club on Friday")
+            ]
+          }
         }
         if trouble.contains(.newDevice) {
           Task {
@@ -276,6 +282,7 @@
       all.waiting = [
         .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
       ]
+      (all.folders, all.grants) = (Samples.folders, Samples().grants)
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
       all.dates = [
