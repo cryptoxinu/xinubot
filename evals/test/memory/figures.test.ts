@@ -35,7 +35,7 @@ test('memory.figures: a thing of one space that was put into every space lowers 
   const write = x.ledger.write.bind(x.ledger);
   x.ledger.write = (tx, f) =>
     write(tx, f.value === work.value ? { ...f, scope: 'owner', space: null, knownTo: null } : f);
-  const { say } = x;
+  const say = x.say.bind(x);
   x.say = async (chat, text) => {
     const told = await say(chat, text);
     // Beside one that does hold everywhere, in the same message.

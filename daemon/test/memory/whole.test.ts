@@ -158,25 +158,24 @@ test('memory.correction: the next turn of every conversation has the new value, 
 
 test('recall.round: a talk of long ago does not bring back what was corrected since, however short it is', async (t) => {
   const x = await memoryStart(t);
-  const size = { subject: 'owner', predicate: 'size' };
   x.writer = finds({
-    'is 43': { ...size, value: '43' },
-    'is 44': { ...size, value: '44', updates: row('43') },
+    'is VP': { ...ROLE, value: 'VP' },
+    'is CEO': { ...ROLE, value: 'CEO', updates: row('VP') },
   });
   const old = x.chat();
-  await x.tell(old, 'My size for the cobalt hiking boots is 43.');
-  await x.tell(x.chat(), 'I was wrong, my size is 44.');
+  await x.tell(old, 'Ilse Brandt is VP and looks after the cobalt lighthouse.');
+  await x.tell(x.chat(), 'Ilse Brandt is CEO now.');
   assert.deepEqual(
     x.rows().map((r) => [r.value, r.over]),
     [
-      ['43', true],
-      ['44', false],
+      ['VP', true],
+      ['CEO', false],
     ],
   );
   await x.away(30 * 60 * MINUTE);
-  await x.tell(old, 'Which cobalt hiking boots shall we order?');
-  assert.match(x.recalled(), /"44"/);
-  assert.doesNotMatch(x.recalled(), /43/);
+  await x.tell(old, 'Who looks after the cobalt lighthouse?');
+  assert.match(x.recalled(), /"CEO"/);
+  assert.doesNotMatch(x.recalled(), /VP/);
 });
 
 test('recall.given_up: a turn waits 150 ms, and what is found later changes nothing', async (t) => {
