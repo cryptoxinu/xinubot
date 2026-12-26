@@ -21,14 +21,17 @@ public struct ThreadScreen: View {
   private let openBot: () -> Void
   @State private var isAtEnd = true
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
-  @State private var follows = true
+  @State private var follows: Bool
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
   @State private var end = MacEnd()
   @State private var kept: CGFloat = 0
   /// Which model answers here, as the Mac said it last.
   @State private var models: ModelPickerAnswer?
-  @State private var position = ScrollPosition(edge: .bottom)
+  @State private var position: ScrollPosition
+  /// Where the owner was reading, until the talk stands there again.
+  @State private var wanted: ReadingPlace?
+  @State private var inView = RowsInView()
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
@@ -36,12 +39,20 @@ public struct ThreadScreen: View {
   @State private var dropped: [URL] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  public init(
+  init(
     _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary], stage: Stage,
-    workspace: Workspace, isBlocked: Bool = false, openThread: @escaping (ThreadId) -> Void,
-    go: @escaping (Place) -> Void = { _ in }, openBot: @escaping () -> Void
+    workspace: Workspace, isBlocked: Bool = false, reading: ReadingPlace? = nil,
+    openThread: @escaping (ThreadId) -> Void, go: @escaping (Place) -> Void = { _ in },
+    openBot: @escaping () -> Void
   ) {
-    _model = State(initialValue: ThreadModel(id, workspace: workspace, catalog: stage.catalog))
+    _model = State(
+      initialValue: ThreadModel(
+        id, workspace: workspace, catalog: stage.catalog, reach: reading?.reach ?? 0))
+    _wanted = State(initialValue: reading)
+    _follows = State(initialValue: reading == nil)
+    _position = State(
+      initialValue: reading == nil
+        ? ScrollPosition(edge: .bottom) : ScrollPosition(idType: String.self))
     self.bot = bot
     self.state = state
     self.openBot = openBot
@@ -116,12 +127,22 @@ public struct ThreadScreen: View {
   // MARK: The timeline
 
   private var timeline: some View {
+    ScrollViewReader { scroll in
+      rows.task(id: model.isLoaded) { await bringBack(scroll) }
+    }
+    // It goes there in a step or two, which nobody has to see.
+    .opacity(wanted == nil ? 1 : 0)
+    .onDisappear { inView.end() }
+  }
+
+  private var rows: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
           TimelineRowView(
             item: item, model: model, bot: bot, stage: stage, live: item.own(live), goOn: goOn
           )
+          .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
         }
@@ -182,7 +203,7 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
-      if phase == .idle { follows = isAtEnd }
+      if phase == .idle, wanted == nil { follows = isAtEnd }
       loadOlder(near: context.geometry.contentOffset.y)
     }
     .scrollDismissesKeyboard(.interactively)
@@ -195,6 +216,8 @@ public struct ThreadScreen: View {
     } action: { old, edges in
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
+      inView.offset = edges.y + edges.top
+      guard wanted == nil else { return }
       if isMoved || end.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         follows = edges.isAtEnd
       } else if follows, old.room != edges.room {
@@ -204,6 +227,7 @@ public struct ThreadScreen: View {
         position.scrollTo(edge: .bottom)
       }
       loadOlder(near: edges.y)
+      if desk != nil { inView.settle { remember() } }
     }
     .environment(
       \.openURL,
@@ -240,8 +264,37 @@ public struct ThreadScreen: View {
   private var isHeld: Bool { scroll == .tracking || scroll == .interacting }
 
   private func loadOlder(near y: CGFloat) {
-    guard y < Size.column, !follows, !isHeld, place.owed == 0 else { return }
+    guard y < Size.column, wanted == nil, !follows, !isHeld, place.owed == 0 else { return }
     Task { await model.loadOlder() }
+  }
+
+  private func remember() {
+    desk?.reading[model.id] = follows ? nil : inView.place(in: model.items)
+  }
+
+  /// Puts the row that was read back where it stood. When it is no longer here, or too much was said since, the talk
+  /// shows its end.
+  private func bringBack(_ scroll: ScrollViewProxy) async {
+    guard let wanted, model.isLoaded else { return }
+    defer { self.wanted = nil }
+    guard model.items.contains(where: { $0.id == wanted.row }) else {
+      follows = true
+      return position.scrollTo(edge: .bottom)
+    }
+    scroll.scrollTo(wanted.row, anchor: .top)
+    // Rows that were not drawn yet have a guessed height, so one step seldom gets there.
+    for _ in 0..<6 {
+      try? await Task.sleep(for: .milliseconds(50))
+      guard !Task.isCancelled, !isMoved else { return }
+      guard let span = inView.spans[wanted.row] else {
+        scroll.scrollTo(wanted.row, anchor: .top)
+        continue
+      }
+      let off = span.top - wanted.top
+      if abs(off) < 1 { break }
+      position.scrollTo(y: inView.offset + off)
+    }
+    follows = isAtEnd
   }
 
   private func toEnd() {

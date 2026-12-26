@@ -44,6 +44,8 @@ export const LOOKS: readonly Look[] = [
   { page: 'can-do-item', scene: trip, place: 'can-do.atlas', layer: 'item', sizes: ['largest'] },
   { page: 'comparison', scene: trip, place: 'bot.atlas', layer: 'comparison', sizes },
   { page: 'draft', scene: 'scene.mac.draft', place: 'bot.post' },
+  { page: 'card', scene: 'scene.mac.draft', place: 'bot.post', layer: 'card', sizes },
+  { page: 'card-small', scene: 'scene.mac.draft', place: 'bot.post', layer: 'card', isSmall: true },
   { page: 'choice', scene: 'scene.mac.choice', place: 'bot.poppy', sizes },
   { page: 'views', scene: 'cards.view', place: 'bot.poppy', sizes },
   { page: 'many', scene: 'scene.mac.many', place: 'bot.poppy', sizes },

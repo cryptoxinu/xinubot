@@ -97,8 +97,8 @@ test('bot.no_loops: a circle of three ends where it began, and a chain has three
     lab.all('four').map((o) => [o.state, o.reason]),
     [['skipped', 'chain']],
   );
-  // What the owner asked Bob for is no chain.
+  // What the owner asked Bob for is no chain, and begins one: Bob again, at its end, is the fourth of that.
   lab.b.tx((x) => finished(lab.b.newId, x, { bot: 'bob' }));
   await rest(60);
-  assert.deepEqual(lab.states('four'), ['skipped', 'done']);
+  assert.deepEqual(lab.states('four'), ['skipped', 'done', 'skipped']);
 });
