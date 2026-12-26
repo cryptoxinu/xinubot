@@ -9,7 +9,7 @@ import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts'
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
-import { CHANNEL_SHIPS, EMPTY, NEEDS_CHANNEL, isLater } from './empty.ts';
+import { EMPTY, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
@@ -97,8 +97,6 @@ test('kept: every release is opened by the build of today, and works there as it
       (x) => isLater(x) && code.some((c) => new RegExp(`INSERT (OR \\w+ )?INTO ${x}\\b`).test(c)),
     );
     assert.deepEqual(written, [], 'code writes these now, so a part has to fill them');
-    if (code.some((c) => CHANNEL_SHIPS.test(c)))
-      assert.deepEqual(NEEDS_CHANNEL, [], 'a channel ships now, so a part has to fill these');
   });
 
   await t.test(

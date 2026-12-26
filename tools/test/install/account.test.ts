@@ -6,6 +6,7 @@ import {
   existsSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -128,3 +129,28 @@ test('install-check: one app belongs to one account', mac, (t) => {
   assert.equal(l.run('install-mac.sh', '--remove', '4242').status, 0);
   assert.deepEqual(readdirSync(jobs), [`${ours}.plist`]);
 });
+
+test(
+  'install-check: whoever gives an account a second copy hears that the first gets no later builds',
+  mac,
+  (t) => {
+    const l = lab(t);
+    const image = l.image('host', { placer: 'x' });
+    const says = `serves ${l.at('Applications/Xinu Host.app')} now, and an account has only one`;
+    const first = l.run('install-mac.sh', '--account', me(), image);
+    assert.equal(first.status, 0, first.text);
+    const two = ['--folder', 'Two', '--account', me(), image];
+    assert.ok(l.run('install-mac.sh', '--dry-run', ...two).text.includes(says));
+    // It is said before anybody is asked for a password.
+    l.bad('administrator');
+    const refused = l.run('install-mac.sh', ...two);
+    assert.equal(refused.status, 1);
+    assert.ok(refused.text.includes(says), refused.text);
+    l.bad('');
+    // Where nothing changes, or the first copy is gone, there is nothing to say.
+    for (const text of [first.text, l.run('install-mac.sh', '--dry-run', '--account', me(), image).text])
+      assert.doesNotMatch(text, /has only one/);
+    rmSync(l.at('Applications/Xinu Host.app'), { recursive: true });
+    assert.doesNotMatch(l.run('install-mac.sh', '--dry-run', ...two).text, /has only one/);
+  },
+);
