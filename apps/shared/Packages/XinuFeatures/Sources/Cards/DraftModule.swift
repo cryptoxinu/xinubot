@@ -221,6 +221,7 @@ struct DraftNotes: View {
     case .threadMoved: "New messages came in since this was written"
     case .otherDraft: "There is another draft for this conversation"
     case .rough: "This is a rough draft. Read it before you use it"
+    case .answersElsewhere: "This mail asks for answers at another address than its sender's"
     case .unknown(let name): "Note: \(name)"
     }
   }
