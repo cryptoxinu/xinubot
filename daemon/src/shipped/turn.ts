@@ -60,9 +60,10 @@ function folder(o: TurnParts, thing: string): Turn {
   // Something of theirs has the name of a new one.
   if (given.length === 0 && now.length > 0) return offered(o, ships);
   if (ships.length === 0) {
-    // It goes when nobody has made it theirs, neither by a word nor by a signature.
-    if (!o.signed.has(thing) && now.every((part) => o.now.get(part) === o.given.get(part)))
-      for (const part of now) turn.writes.set(part, null);
+    // It goes when nobody has made it theirs, neither by a word, nor by a file less, nor by a signature.
+    const isAsGiven =
+      now.length === given.length && now.every((part) => o.now.get(part) === o.given.get(part));
+    if (!o.signed.has(thing) && isAsGiven) for (const part of now) turn.writes.set(part, null);
     return turn;
   }
   const isAsked = o.signed.has(thing);

@@ -295,6 +295,27 @@ test('shipped.skipped: a broken starter or bot is left as it is and named, and t
   assert.ok(b.text(`bots/${travel}/SOUL.md`)?.includes(NEW_BULLET));
 });
 
+test('shipped.skipped: what cannot be written down for one bot keeps nothing from the others', async (t) => {
+  const b = await later(t);
+  const [travel, research] = [await b.bot('travel'), await b.bot('research')];
+  const [first, second] = [travel, research].sort();
+  // As on a full disk: neither what is new for it nor that it was left out.
+  b.tx((x) =>
+    x
+      .prepare(
+        `CREATE TRIGGER full BEFORE INSERT ON shipped_updates WHEN NEW.bot = '${first}'
+         BEGIN SELECT RAISE(ABORT, 'full'); END`,
+      )
+      .run([]),
+  );
+  b.build('1.1.0');
+  assert.ok(!b.text(`bots/${first}/SOUL.md`)?.includes(NEW_BULLET));
+  assert.ok(b.text(`bots/${second}/SOUL.md`)?.includes(NEW_BULLET));
+  b.tx((x) => x.prepare('DROP TRIGGER full').run([]));
+  b.build('1.1.0');
+  assert.ok(b.text(`bots/${first}/SOUL.md`)?.includes(NEW_BULLET));
+});
+
 test('shipped.gone: a removed bot stays removed, one put away is brought up to date, and a starter can end', async (t) => {
   const b = await later(t);
   const [travel, research] = [await b.bot('travel'), await b.bot('research')];

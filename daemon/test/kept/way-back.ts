@@ -6,6 +6,7 @@ import type { TestContext } from 'node:test';
 import type { Json, JsonObject, UpdateSeen, UpdateStatus } from '@xinu/proto';
 import { openKeep } from '../../../tools/src/released/xkeep.ts';
 import { FOR_UNDO, TABLES_OUT } from '../../src/backup/set.ts';
+import { EXPECTED_BACK } from '../../src/engine/rows.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { HELD } from '../../src/update/folders.ts';
@@ -56,7 +57,8 @@ const OUT = Object.entries(TABLES_OUT).filter(([name]) => !FOR_UNDO.includes(nam
 /** What the update itself writes behind its copy, while it hands over. All else that differs is a loss. */
 const OF_THE_UPDATE: Readonly<Record<string, string>> = {
   events: "type NOT IN ('update.state', 'health.changed')",
-  meta: "key <> 'update_state'",
+  // The time that the devices are told is written anew while the copy is made, and a slow machine gets that far.
+  meta: `key NOT IN ('update_state', '${EXPECTED_BACK}')`,
 };
 const digestOf = (of: string | Buffer): string => createHash('sha256').update(of).digest('hex');
 const textOf = (row: unknown): string =>
