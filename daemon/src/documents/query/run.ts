@@ -20,7 +20,7 @@ export { SHARE } from './shapes.ts';
 const DEFAULT_LIMIT = 50;
 
 /** Conditions compare the numbers alone, whatever they count. */
-function comparedUnits(q: SheetQuery, fields: Fields): string[] {
+export function comparedUnits(q: Pick<SheetQuery, 'where'>, fields: Fields): string[] {
   const conditions = q.where ?? [];
   return conditions.flatMap((c) => {
     const f = fields.get(c.field);

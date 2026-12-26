@@ -2252,7 +2252,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy";
@@ -2302,6 +2302,7 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  notSent?: string;
   accountName?: string;
   byHand?: ByHand;
   noGrant?: NoGrant;
@@ -2458,6 +2459,39 @@ export interface ProposalCard {
   recordId?: RecordId;
   items?: ProposalItem[];
   fullAccess?: boolean;
+  task?: ProposedTask;
+}
+
+/** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
+export interface ProposedTask {
+  title: string;
+  becomes: "new" | "changed" | "off";
+  sharedBy: "bot" | "all";
+  text: ProposedLine[];
+  isCut?: boolean;
+  pasted?: string[];
+  programs?: ProposedProgram[];
+  wants?: string[];
+  example?: ProposedExample;
+}
+
+/** A line without a mark stays as it was. */
+export interface ProposedLine {
+  text: string;
+  mark?: "added" | "gone";
+}
+
+/** A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode. */
+export interface ProposedProgram {
+  path: string;
+  trial: "ended" | "stopped" | "no_sandbox" | "not_runnable";
+  exitCode?: number;
+  wrote?: string;
+}
+
+export interface ProposedExample {
+  given: string;
+  expected: string;
 }
 
 /** One line that the owner may leave out: its id goes into drop. */

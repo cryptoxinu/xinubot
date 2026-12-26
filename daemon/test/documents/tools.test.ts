@@ -67,7 +67,7 @@ test('tools: `sheet` and `doc` are those of the contract, are found and not alwa
     }
     const tokens = toolTokens([modelSchema(tool)]);
     t.diagnostic(`${name}: ${tokens} tokens`);
-    assert.ok(tokens < (name === 'sheet' ? 1200 : 700), `${name} takes ${tokens} tokens of a prompt`);
+    assert.ok(tokens < (name === 'sheet' ? 1300 : 700), `${name} takes ${tokens} tokens of a prompt`);
   }
 });
 

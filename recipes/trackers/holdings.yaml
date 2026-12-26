@@ -23,4 +23,10 @@ fields:
   - { name: source, type: select, options: [owner, file, connection] }
 key: [account, instrument]
 writers: [primary]
+capture:
+  - words: ['hold|halte', '{quantity}', '{instrument}', 'at|zu', '{cost}']
+    slots:
+      [{ field: quantity, type: number }, { field: instrument, type: text }, { field: cost, type: money }]
+  - words: ['hold|halte', '{quantity}', '{instrument}']
+    slots: [{ field: quantity, type: number }, { field: instrument, type: text }]
 private: true

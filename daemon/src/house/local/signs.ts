@@ -12,13 +12,6 @@ import { MOST } from './finder.ts';
 import type { DatagramSocket, LocalDialer, Sign, SignSource, SignType } from '../ports.ts';
 
 const LOCAL = '.local';
-/** The one search of rule 6, as UPnP writes it. */
-const SEARCH = Buffer.from(
-  [
-    ...['M-SEARCH * HTTP/1.1', 'HOST: 239.255.255.250:1900', 'MAN: "ssdp:discover"', 'MX: 2'],
-    ...['ST: upnp:rootdevice', '', ''],
-  ].join('\r\n'),
-);
 
 interface Service {
   type: SignType;
@@ -31,7 +24,7 @@ interface Service {
 }
 
 /**
- * What the things of the house announce, heard through the dialer: Bonjour and SSDP, read here. On the owner's network
+ * What the things of the house announce, heard through the dialer: Bonjour, read here. On the owner's network
  * the system's browser does this instead (L92j); here there is no system browser that could see the simulated house.
  */
 export function dialedSigns(o: { dialer: LocalDialer; clock: Clock; log: Logger }): SignSource {
@@ -43,7 +36,7 @@ export function dialedSigns(o: { dialer: LocalDialer; clock: Clock; log: Logger 
       void l.open().catch((e: unknown) => o.log.error('house.listen_failed', e));
       return () => void l.close();
     },
-    ask: () => listener?.ask(true),
+    ask: () => listener?.ask(),
   };
 }
 
@@ -52,48 +45,34 @@ class Listener {
   readonly #types: Map<string, SignType>;
   readonly #tell: (s: Sign) => void;
   readonly #services = new Map<string, Service>();
-  #sockets: { mdns: DatagramSocket; ssdp: DatagramSocket } | null = null;
+  #group: DatagramSocket | null = null;
   #isClosed = false;
-  /** The search came before the sockets were there. */
-  #wasAsked = false;
 
   constructor(o: { dialer: LocalDialer; clock: Clock }, types: readonly SignType[], tell: (s: Sign) => void) {
     this.#o = o;
-    this.#types = new Map(types.flatMap((t) => (t.bonjour === undefined ? [] : [[t.bonjour + LOCAL, t]])));
+    this.#types = new Map(types.map((t) => [t.bonjour + LOCAL, t]));
     this.#tell = tell;
   }
 
   async open(): Promise<void> {
-    const joining = [this.#o.dialer.udp('mdns'), this.#o.dialer.udp('ssdp')] as const;
-    try {
-      const [mdns, ssdp] = await Promise.all(joining);
-      this.#sockets = { mdns, ssdp };
-    } catch (e) {
-      // The one that was joined is of no use alone, and left open it would keep the program from ending.
-      for (const j of await Promise.allSettled(joining)) if (j.status === 'fulfilled') await j.value.close();
-      throw e;
-    }
-    const { mdns, ssdp } = this.#sockets;
+    const group = await this.#o.dialer.udp('mdns');
+    this.#group = group;
     if (this.#isClosed) return this.close();
-    mdns.onDatagram((d) => this.#heard(d.data, d.address));
-    ssdp.onDatagram((d) => this.#answered(Buffer.from(d.data).toString('utf8'), d.address));
-    this.ask(this.#wasAsked);
+    group.onDatagram((d) => this.#heard(d.data, d.address));
+    this.ask();
   }
   async close(): Promise<void> {
     this.#isClosed = true;
-    const sockets = this.#sockets;
-    this.#sockets = null;
-    await Promise.all([sockets?.mdns.close(), sockets?.ssdp.close()]);
+    const group = this.#group;
+    this.#group = null;
+    await group?.close();
   }
 
-  ask(isSearch: boolean): void {
-    if (this.#sockets === null) {
-      this.#wasAsked ||= isSearch;
-      return;
-    }
+  /** A search that comes before the socket is there needs nothing: the first question goes out with it. */
+  ask(): void {
+    if (this.#group === null) return;
     this.#dropOld();
     this.#query([...this.#types.keys()], DnsRecordType.PTR);
-    if (isSearch) void this.#sockets.ssdp.send(SEARCH).catch(() => undefined);
   }
   #dropOld(): void {
     const now = this.#o.clock.now();
@@ -109,7 +88,7 @@ class Listener {
       ...{ messageType: DnsMessageType.Query },
       queries: names.map((name) => ({ name, recordType, recordClass: DnsRecordClass.IN })),
     }) as Uint8Array;
-    void this.#sockets?.mdns.send(query).catch(() => undefined);
+    void this.#group?.send(query).catch(() => undefined);
   }
 
   #heard(data: Uint8Array, address: string): void {
@@ -164,23 +143,6 @@ class Listener {
     const { name, address, text } = s;
     this.#tell({
       ...{ type: s.type.name, name, host: '', address, port: s.srv?.port ?? 0, text, gone: true },
-    });
-  }
-
-  /** An answer to the search. Only a description that lies at the device itself is of use: nobody is sent elsewhere. */
-  #answered(text: string, address: string): void {
-    const [first = '', ...lines] = text.split('\r\n');
-    if (!/^HTTP\/1\.1 200/.test(first)) return;
-    const head = new Map(
-      lines.map((l) => [l.split(':', 1)[0]?.toLowerCase(), l.slice(l.indexOf(':') + 1).trim()]),
-    );
-    const uuid = /^uuid:([^:]{1,64})/i.exec(head.get('usn') ?? '')?.[1];
-    const url = URL.parse(head.get('location') ?? '');
-    if (uuid === undefined || url?.protocol !== 'http:') return;
-    if (url.hostname.replace(/^\[|\]$/g, '') !== address) return;
-    this.#tell({
-      ...{ type: 'root_device', name: uuid, host: `uuid:${uuid}`, address, port: Number(url.port || 80) },
-      text: { path: url.pathname + url.search },
     });
   }
 }
