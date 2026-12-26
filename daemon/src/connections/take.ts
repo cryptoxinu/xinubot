@@ -2,6 +2,7 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Attempt, Attempts, Passed } from './attempt.ts';
+import { family } from './cards.ts';
 import type { Health } from './health.ts';
 import { plain } from './identity.ts';
 import { ConnectionError } from './oauth.ts';
@@ -117,9 +118,11 @@ export class Taking {
         ...usedBy(root.id),
       },
     });
-    if (unsure) {
-      this.#p.signals()?.bindingChanged(t, root.id);
-      this.#p.grants()?.suspendAccount(t, root.id);
+    // What was approved and allowed stands under the parts, so each of them is somebody else's now, like the whole.
+    for (const a of unsure ? family(t, root) : []) {
+      if (a.id !== root.id) changeRow(t, clock, a.id, { binding: a.binding + 1 });
+      this.#p.signals()?.bindingChanged(t, a.id);
+      this.#p.grants()?.suspendAccount(t, a.id);
     }
     for (const part of partRows(t, root.id)) {
       const said = x.allowed.get(part.id);

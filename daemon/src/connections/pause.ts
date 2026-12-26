@@ -53,8 +53,10 @@ export class Pauses {
     if (a.paused) return;
     changeRow(t, this.#p.clock, id, { paused: true, ends: true });
     this.stopAfter(t, id);
-    this.#p.holds()?.hold(t, id);
-    for (const x of isRoot(a) ? partRows(t, id) : []) this.#p.holds()?.hold(t, x.id);
+    for (const x of isRoot(a) ? [a, ...partRows(t, id)] : [a]) {
+      this.#p.holds()?.hold(t, x.id);
+      this.#p.signals()?.accountPaused(t, x.id);
+    }
     settleCards(t, this.#p.clock);
     this.#p.audit()?.append(t, { kind: 'pause', body: { account: id } });
   }

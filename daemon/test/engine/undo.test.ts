@@ -128,17 +128,17 @@ test('undo.crash_and_pause', async (t) => {
           await x.clock.advance(2000);
           await paused;
           assert.equal(x.state(a.id), 'approved');
-          assert.throws(() => x.e.signals.sendNow(a.id), codeIs('paused'));
+          assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, a.id)), codeIs('paused'));
           await x.crash();
           await x.e.resume(DEVICE);
         }
         await held(x, a.id);
 
         // "Send now" sends once, and asks for no new signature.
-        x.e.signals.sendNow(a.id);
+        x.tx((tx) => x.e.signals.sendNow(tx, a.id));
         await rest();
         assert.deepEqual([x.state(a.id), x.service.done.length], ['confirmed', 1]);
-        assert.throws(() => x.e.signals.sendNow(a.id), codeIs('conflict'));
+        assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, a.id)), codeIs('conflict'));
       });
   await t.test('after the approval has expired', async (t) => {
     const { x, a } = await waiting(t);
@@ -147,14 +147,14 @@ test('undo.crash_and_pause', async (t) => {
     await x.clock.advance(61 * 60_000);
     await rest();
     assert.equal(x.state(a.id), 'expired');
-    assert.throws(() => x.e.signals.sendNow(a.id), codeIs('approval_expired'));
+    assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, a.id)), codeIs('approval_expired'));
     assert.equal(x.service.done.length, 0);
   });
   await t.test('what is not held is not sent now', async (t) => {
     const { x, w, a } = await waiting(t);
-    assert.throws(() => x.e.signals.sendNow(a.id), codeIs('conflict'));
+    assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, a.id)), codeIs('conflict'));
     const own = await allowed(x, w, { text: 'mine', by: 'owner', intentId: 'msg:mine' });
-    assert.throws(() => x.e.signals.sendNow(own.id), codeIs('conflict'));
+    assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, own.id)), codeIs('conflict'));
     await w.end();
   });
   await t.test('approved while paused', async (t) => {
@@ -173,8 +173,8 @@ test('race.send_now', async (t) => {
     const { x, a } = await waiting(t);
     x.approve(a.id);
     await x.crash();
-    x.e.signals.sendNow(a.id);
-    assert.throws(() => x.e.signals.sendNow(a.id), codeIs('conflict'));
+    x.tx((tx) => x.e.signals.sendNow(tx, a.id));
+    assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, a.id)), codeIs('conflict'));
     await rest();
     assert.equal(x.service.done.length, 1);
   });
@@ -190,7 +190,7 @@ test('race.send_now', async (t) => {
       await race(
         point,
         async () => {
-          x.e.signals.sendNow(a.id);
+          x.tx((tx) => x.e.signals.sendNow(tx, a.id));
           await rest();
         },
         () => x.e.pause(DEVICE),
@@ -212,7 +212,7 @@ test('race.send_now', async (t) => {
     const { x, a } = await waiting(t);
     x.approve(a.id);
     const paused = x.e.pause(DEVICE);
-    assert.throws(() => x.e.signals.sendNow(a.id), codeIs('paused'));
+    assert.throws(() => x.tx((tx) => x.e.signals.sendNow(tx, a.id)), codeIs('paused'));
     await x.clock.advance(2000);
     await paused;
     assert.equal(x.service.done.length, 0);

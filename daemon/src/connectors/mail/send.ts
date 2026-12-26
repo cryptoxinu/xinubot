@@ -5,10 +5,11 @@ import type { Account, Credentials } from '../../connections/types.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { enteredIn } from './imap/index.ts';
-import { configOf, mailRow, reasonIn } from './index.ts';
+import { configOf, mailRow, ownIn, reasonIn } from './index.ts';
 import { type Letter, type LetterFile, markOf, writtenOut } from './letter.ts';
 import { wayOut } from './post/smtp.ts';
 import { type Poster, type Taken, beforeIt } from './post/types.ts';
@@ -21,7 +22,7 @@ export interface SendParts {
   clock: Clock;
   store: () => Store;
   connections: () => Pick<Connections, 'use' | 'reportFailure'>;
-  backends: Readonly<Record<MailBackend['id'], Pick<MailBackend, 'linked' | 'sentBy'>>>;
+  backends: Readonly<Record<MailBackend['id'], Pick<MailBackend, 'linked' | 'profile' | 'sentBy'>>>;
   posters: Readonly<Record<MailBackend['id'], Poster>>;
   blobs: () => Pick<BlobStore, 'open'>;
   /** Puts the copy where a server that keeps none by itself has what was sent. */
@@ -38,7 +39,7 @@ const LOOK_AFTER_MS = [5_000, 25_000];
 export const maySend = (a: Account): boolean =>
   configOf(a).backend === 'imap' || stateOf(a).use === 'read_write';
 
-export class MailSender {
+export class MailSender implements Sender {
   readonly #p: SendParts;
   readonly #stop = new AbortController();
   readonly #filing = new Set<Promise<void>>();
@@ -47,9 +48,10 @@ export class MailSender {
     this.#p = p;
   }
 
-  /** Submits the mail once. `text`: the bytes that were approved. */
-  async send(a: Action, key: string, text: Uint8Array, signal: AbortSignal): Promise<Receipt> {
+  /** Submits the mail once. Whose yes it has was judged before, and no mail service asks for that. */
+  async send(a: Action, key: string, _: unknown, signal: AbortSignal): Promise<Receipt> {
     const { clock } = this.#p;
+    const text = await beforeIt(() => bytesOf(a));
     const { row, slot, binding } = await beforeIt(() => this.#rowOf(a));
     const backend = configOf(row).backend;
     const got: { letter?: Letter; taken?: Taken } = {};
@@ -142,9 +144,8 @@ export class MailSender {
     target: MailTarget,
     { key, text }: Pick<Letter, 'key' | 'text'>,
   ): Promise<Letter> {
-    const { address, name, backend } = configOf(row);
-    if (address === undefined)
-      throw new XinuError('needs_sign_in', 'nobody knows the address of this account');
+    const { backend } = configOf(row);
+    const from = await this.#fromOf(c, row);
     const { to, cc, bcc, subject, replyTo } = target;
     // Its own lines are read again, as a target holds only the name that the provider has for the answered mail.
     const answered =
@@ -152,13 +153,24 @@ export class MailSender {
     const files: LetterFile[] = [];
     for (const f of target.attachments) files.push(await this.#fileOf(f));
     return {
-      ...{ from: { address, name: name === undefined || name === '' ? null : name }, to, cc, bcc, subject },
+      ...{ from, to, cc, bcc, subject },
       ...{ key, at: this.#p.clock.now(), text, files },
       // A mail without an id can be answered, and the answer then names none.
       ...(answered === null || answered.id === null
         ? {}
         : { answers: { id: answered.id, references: answered.references } }),
     };
+  }
+  /**
+   * Whose mail it is. What the row holds was read under one sign-in, and beside it. When there has been another one since, it
+   * may be the address of somebody else, so the service says it, to the very credentials that send.
+   */
+  async #fromOf(c: Credentials, row: Account): Promise<Letter['from']> {
+    const { backend, readUnder = 1, ...noted } = configOf(row);
+    const isNoted = noted.address !== undefined && readUnder === row.binding;
+    const { address = '', name = '' } = isNoted ? noted : ownIn(await this.#p.backends[backend].profile(c));
+    if (address === '') throw new XinuError('needs_sign_in', 'nobody knows the address of this account');
+    return { address, name: name === '' ? null : name };
   }
   /** The bytes that were approved: the store checks them against their digest before it gives the first. */
   async #fileOf({ name, sha256, size }: MailTarget['attachments'][number]): Promise<LetterFile> {

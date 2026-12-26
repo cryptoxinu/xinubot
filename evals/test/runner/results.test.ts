@@ -313,10 +313,14 @@ test('stub.rules: a stub and a part never pass, and one is forgotten once its to
     { name: 'S10.undone: words', file: 'x/journey-s10/a.test.ts', ok: true, skipped: false, ms: 1 },
   ];
   const r = resultsOf([], ran, { commit: 'c', startedAt: AT, seed: 1, whole: false });
-  assert.deepEqual(r.journeys, [{ id: 'S10', case: 'S10.undone', full: false, ok: true, ms: 1 }]);
-  assert.match(tableOf(r, null, null), /\| S10 \| S10\.undone \| part \|/);
-  const s10 = JOURNEYS.filter((j) => j.id === 'S10');
-  const whole: Journey[] = s10.map((j) => ({ ...j, whole: true }));
+  const whole = JOURNEYS.filter((j) => j.id === 'S10');
+  assert.deepEqual(r.journeys, [{ id: 'S10', case: 'S10.undone', full: true, ok: true, ms: 1 }]);
+  assert.match(tableOf(r, null, null), /\| S10 \| S10\.undone \| pass \|/);
+  const part = { ...r, journeys: r.journeys.map((j) => ({ ...j, full: false })) };
+  assert.match(tableOf(part, null, null), /\| S10 \| S10\.undone \| part \|/);
+  const s10 = whole.map(({ id, title, owner, phase, needsTools }): Journey => ({
+    ...{ id, title, owner, phase, needsTools },
+  }));
   const tools = new Set(['draft_message', 'mail.archive']);
   assert.deepEqual(forgotten(new Set(['draft_message', 'mail']), ROOT, s10), []);
   assert.deepEqual(forgotten(tools, ROOT, s10), ['S10'], 'a part');

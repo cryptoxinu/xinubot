@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SignInAnswer } from '../../src/connections/types.ts';
+import { reply, send } from '../fakes/fixture-tools.ts';
 import { connectionsStart, over, refused } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
@@ -190,6 +191,29 @@ test('identity.claim: a renamed account stays the same connection, and one witho
   await x.signIn(notes.id, x.auth.mcpOpen, alex);
   assert.equal(x.row(notes.id)['binding'], 2);
   assert.equal(x.grantRow(grant).state, 'suspended');
+});
+
+test('identity.binding: in a sign-in of several parts, what was allowed for a part ends with the one who allowed it', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const mail = v.parts?.[0]?.id ?? '';
+  const bindings = (): unknown[] => [v.id, mail].map((id) => x.row(id)['binding']);
+  const grant = x.grant({
+    ...{ tool: 'fixture_send', operation: 'send', binding: 1, space: 'personal' },
+    subject: { kind: 'contact', account: mail, handle: 'sam@known.example' },
+  } as unknown as Parameters<typeof x.grant>[0]);
+  const w = await x.atWork();
+  const { action } = await x.propose(w.ctx, send(reply(mail)));
+  const before = x.action(action?.id ?? '');
+  // The same person signs in again, and nothing is over.
+  await x.signIn(v.id, x.auth.google, sam);
+  assert.deepEqual([bindings(), x.grantRow(grant).state], [[1, 1], 'in_force']);
+  assert.equal(x.action(before.id).state, before.state);
+  // Its service had never said whose it is, so nobody can tell whether this one is the same.
+  x.tx((tx) => tx.prepare('UPDATE accounts SET identity_key = NULL WHERE id = ?').run([v.id]));
+  await x.signIn(v.id, x.auth.google, alex);
+  assert.deepEqual([bindings(), x.grantRow(grant).state], [[2, 2], 'suspended']);
+  assert.equal(x.action(before.id).state, 'superseded');
 });
 
 for (const point of ['exchanged', 'proved', 'slot_stored', 'in_force'])
