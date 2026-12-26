@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -75,8 +76,8 @@ function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolea
     programIn: (d) => join(d, 'bin', 'codex'),
     loginDir: (account) => join(root, 'runtimes', 'logins', 'codex', account),
   });
-  const put = (check: { url: string; port: number } | null = null) =>
-    start({ account: 'acc_1', check, signal: new AbortController().signal });
+  const put = (check: { url: string; port: number } | null = null, isFarewell = false) =>
+    start({ account: 'acc_1', check, isFarewell, signal: new AbortController().signal });
   return {
     root: realpathSync(root),
     at,
@@ -159,6 +160,28 @@ test('codex.process: nothing in the folder of a sign-in is taken on trust', asyn
   assert.equal(x.jobs.at(-1)?.reach.writeRoots.at(-1), login);
 });
 
+test('codex.process: a farewell sets extras aside outside writable roots', async (t) => {
+  const x = lab(t);
+  const login = join(x.root, 'runtimes', 'logins', 'codex', 'acc_1');
+  const extra = join(login, 'extra');
+  mkdirSync(extra, { recursive: true });
+  writeFileSync(join(extra, 'note'), 'dummy');
+  const inode = statSync(extra).ino;
+  writeFileSync(join(login, 'auth.json'), '{}');
+  linkSync(join(login, 'auth.json'), join(login, 'auth.leaving'));
+  const up = await x.put(null, true);
+  const job = x.jobs[0];
+  assert.ok(job !== undefined);
+  const aside = readdirSync(job.folder)
+    .map((name) => join(job.folder, name))
+    .find((p) => lstatSync(p).ino === inode);
+  assert.ok(aside !== undefined && !job.reach.writeRoots.includes(aside));
+  assert.equal(readFileSync(join(aside, 'note'), 'utf8'), 'dummy');
+  assert.deepEqual(readdirSync(login).sort(), ['auth.json', 'auth.leaving', 'config.toml']);
+  await up.end();
+  assert.ok(!existsSync(aside));
+});
+
 test('codex.process: nothing is started from the folder of the sign-in', async (t) => {
   const x = lab(t);
   await (await x.put()).end();
@@ -166,6 +189,13 @@ test('codex.process: nothing is started from the folder of the sign-in', async (
   assert.ok(reach !== undefined);
   const rules = profile(reach, { developer: null }).split('\n');
   const login = join(x.root, 'runtimes', 'logins', 'codex', 'acc_1');
+  const write = rules.findLastIndex(
+    (l) => l.startsWith('(allow file-write*') && l.includes(`(subpath "${login}")`),
+  );
+  const lock = rules.indexOf(
+    `(deny file-write-unlink file-write-create (literal "${login}") (literal "${login}/auth.leaving"))`,
+  );
+  assert.ok(write >= 0 && lock > write, 'the program can write inside but cannot replace the folder');
   const [allows, denies] = ['allow', 'deny'].map((word) =>
     rules.findLastIndex((l) => l.startsWith(`(${word} process-exec`) && l.includes(`(subpath "${login}")`)),
   );

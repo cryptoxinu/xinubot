@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -477,6 +486,58 @@ test('codex.sign_out: a start that is under way ends too, once, and makes no fol
   await assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
   stuck.go();
   await again;
+});
+
+test('codex.sign_out: only plain files in the account folder enter the transition', async (t) => {
+  for (const name of ['auth.json', 'auth.leaving', 'folder']) {
+    const x = lab(t);
+    const folder = join(x.logins, ACCOUNT);
+    const other = join(x.dir.root, 'other');
+    mkdirSync(other);
+    writeFileSync(join(other, 'auth.json'), '{}');
+    mkdirSync(x.logins, { recursive: true });
+    if (name === 'folder') symlinkSync(other, folder);
+    else {
+      mkdirSync(folder);
+      symlinkSync(join(other, 'auth.json'), join(folder, name));
+    }
+    await assert.rejects(x.plans.signOut(ACCOUNT), { code: 'provider_error' });
+    assert.equal(x.codex.starts.length, 0);
+    assert.deepEqual(readdirSync(other), ['auth.json']);
+    assert.ok(lstatSync(name === 'folder' ? folder : join(folder, name)).isSymbolicLink());
+  }
+});
+
+test('codex.sign_out: only the two names of an interrupted logout may share a file', async (t) => {
+  const x = lab(t);
+  const folder = join(x.logins, ACCOUNT);
+  mkdirSync(folder, { recursive: true });
+  const login = join(folder, 'auth.json');
+  const other = join(x.dir.root, 'extra');
+  writeFileSync(login, '{}');
+  linkSync(login, other);
+  await assert.rejects(x.plans.signOut(ACCOUNT), { code: 'provider_error' });
+  assert.equal(x.codex.starts.length, 0);
+  rmSync(other);
+  linkSync(login, join(folder, 'auth.leaving'));
+  await x.plans.signOut(ACCOUNT);
+  assert.equal(count(x, 'account/logout'), 1);
+  assert.ok(!existsSync(folder));
+});
+
+test('codex.sign_out: the retry file is in place before the program starts', async (t) => {
+  const x = lab(t);
+  const folder = join(x.logins, ACCOUNT);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'auth.json'), '{}');
+  let ready = false;
+  x.codex.o.before = (method) => {
+    if (method === 'start') ready = existsSync(join(folder, 'auth.leaving'));
+    return undefined;
+  };
+  await x.plans.signOut(ACCOUNT);
+  assert.ok(ready);
+  assert.equal(count(x, 'account/logout'), 1);
 });
 
 test('codex.sign_out: when OpenAI did not hear of it nothing uses the login, and it is told again until it has', async (t) => {

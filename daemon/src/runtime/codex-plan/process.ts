@@ -6,8 +6,8 @@
  * from the folder of the sign-in, which is there for the next start too.
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, writeFileSync } from 'node:fs';
-import { lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { chmodSync, lstatSync, writeFileSync } from 'node:fs';
+import { mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -56,7 +56,6 @@ export function sandboxed(p: ProcessParts): StartProgram {
         'sandbox_unavailable',
         'there is no sandbox on this Mac to run the program of the plan in',
       );
-    const login = await loginAt(p.loginDir(account));
     const made = await folderAt(join(p.jobs, randomBytes(9).toString('hex')));
     let credential: string | null = null;
     const clear = async (): Promise<void> => {
@@ -67,6 +66,7 @@ export function sandboxed(p: ProcessParts): StartProgram {
       else await rm(made, { recursive: true, force: true });
     };
     try {
+      const login = await loginAt(p.loginDir(account), made, isFarewell);
       const [home, cwd, state] = [join(made, 'home'), join(made, 'work'), join(made, 'state')];
       for (const dir of [home, cwd, state]) await mkdir(dir, { mode: 0o700 });
       // Put in its place whole: another start may read it at this moment.
@@ -95,6 +95,7 @@ export function sandboxed(p: ProcessParts): StartProgram {
               writeRoots: [home, cwd, state, login],
             },
             ...{ startRoots: [dirname(program)], noStart: [], noStartRoots: [login], noRead: [] },
+            fixedNames: [login, join(login, 'auth.leaving')],
             owner: { layers: [], data: await realpath(p.data) },
           },
         },
@@ -116,14 +117,23 @@ export function sandboxed(p: ProcessParts): StartProgram {
  * The folder of a sign-in, in which the program may write, so nothing in it is taken on trust. It is a real one in its
  * real place, or it is made anew and nobody is signed in; and what a start before has left there beside the sign-in goes.
  */
-async function loginAt(path: string): Promise<string> {
+async function loginAt(path: string, made: string, isFarewell: boolean): Promise<string> {
   const login = join(await folderAt(dirname(path)), basename(path));
-  const there = await lstat(login).catch(() => null);
-  if (there !== null && !there.isDirectory()) await rm(login);
+  const there = lstatSync(login, { throwIfNoEntry: false });
+  if (there !== undefined && !there.isDirectory()) await unlink(login);
   await mkdir(login, { recursive: true, mode: 0o700 });
-  for (const e of await readdir(login, { withFileTypes: true }))
-    if (!e.isFile() || !STAY.includes(e.name))
-      await rm(join(login, e.name), { recursive: true, force: true });
+  if (!lstatSync(login).isDirectory()) throw notStarted('the sign-in folder is unavailable');
+  // Move each extra as a unit into the private job folder. No walk through a tree another start can change.
+  let next = 0;
+  for (const e of await readdir(login, { withFileTypes: true })) {
+    if (e.isFile() && (STAY.includes(e.name) || (isFarewell && e.name === 'auth.leaving'))) continue;
+    try {
+      await rename(join(login, e.name), join(made, `extra-${next++}`));
+    } catch (e) {
+      // Another start can have put it aside first.
+      if (!(e instanceof Error && 'code' in e && e.code === 'ENOENT')) throw e;
+    }
+  }
   return login;
 }
 /** The rules of the sandbox know a file by its real path alone. */

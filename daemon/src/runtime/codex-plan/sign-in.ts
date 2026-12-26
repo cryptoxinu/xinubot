@@ -5,8 +5,7 @@
  *
  * A later "Sign in with ChatGPT" would take the place of `#byCode` alone.
  */
-import { existsSync } from 'node:fs';
-import { link, rename, rm } from 'node:fs/promises';
+import { linkSync, lstatSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -148,7 +147,8 @@ export class SignIns {
 
   /** That it is there is all that is looked at. */
   #hasLogin(account: string): boolean {
-    return existsSync(join(this.#p.logins.folder(account), LOGIN));
+    const folder = this.#p.logins.folder(account);
+    return entry(folder)?.isDirectory() === true && entry(join(folder, LOGIN))?.isFile() === true;
   }
 
   state(account: string): PlanSignIn {
@@ -312,12 +312,7 @@ export class SignIns {
    */
   async tell(account: string): Promise<void> {
     const folder = this.#p.logins.folder(account);
-    const [login, leaving] = [join(folder, LOGIN), join(folder, LEAVING)];
-    if (existsSync(leaving)) {
-      if (existsSync(login)) await rm(leaving);
-      else await rename(leaving, login);
-    }
-    if (!existsSync(login)) return;
+    if (!prepareFarewell(folder)) return;
     await this.#p.installed();
     let log = '';
     const start: StartProgram = async (o) => {
@@ -330,7 +325,6 @@ export class SignIns {
     const { signal } = new AbortController();
     const program = await Program.start({ ...this.#program, start }, { account, canCheck: false, signal });
     try {
-      await link(login, leaving);
       await program.line.ask('account/logout');
       // It has written its log before it answered that, and by the next answer all of it has come.
       const { kind } = await program.readAccount();
@@ -415,6 +409,31 @@ export class SignIns {
     if (kept.room?.usedPct !== now.usedPct || kept.room.fullAgainAt !== now.fullAgainAt)
       this.#keep(account, { ...kept, room: now });
   }
+}
+
+const entry = (path: string) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
+
+/** PlanLogins has stopped every writer. Finish both names before letting the program back in. */
+function prepareFarewell(folder: string): boolean {
+  const dir = entry(folder);
+  if (dir === undefined) return false;
+  const invalid = () => new XinuError('provider_error', 'the saved sign-in could not be used for sign-out');
+  if (!dir.isDirectory()) throw invalid();
+  const [login, leaving] = [join(folder, LOGIN), join(folder, LEAVING)];
+  const [current, retry] = [entry(login), entry(leaving)];
+  if ((current && !current.isFile()) || (retry && !retry.isFile())) throw invalid();
+  if (current === undefined) {
+    if (retry === undefined) return false;
+    if (retry.nlink !== 1n) throw invalid();
+    linkSync(leaving, login);
+  } else {
+    // A stop between making the second name and logout leaves the pair intact.
+    if (retry && current.dev === retry.dev && current.ino === retry.ino && current.nlink === 2n) return true;
+    if (current.nlink !== 1n || (retry && retry.nlink !== 1n)) throw invalid();
+    if (retry !== undefined) unlinkSync(leaving);
+    linkSync(login, leaving);
+  }
+  return true;
 }
 
 /** Rejects when it is given up. An installation goes on without the one who waited for it. */

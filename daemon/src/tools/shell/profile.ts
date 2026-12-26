@@ -15,6 +15,8 @@ export interface Reach {
   noStart: readonly string[];
   /** Folders from which nothing is started, also where it may write in them. */
   noStartRoots?: readonly string[];
+  /** Names the job may neither remove nor replace, even inside a writable root. */
+  fixedNames?: readonly string[];
   /** Files that it may not even read, nor give another name. */
   noRead: readonly string[];
   /**
@@ -200,6 +202,7 @@ export function profile(
       'deny file-write-unlink',
       [each('path-ancestors', kept), each('literal', rootsWithin(r, kept))].filter(Boolean).join(' '),
     ),
+    rule('deny file-write-unlink file-write-create', each('literal', r.fixedNames ?? [])),
     // What we give a job lies in the data folder. A closed folder of the owner is none of these places.
     rule('allow file-read-metadata', each('path-ancestors', ours)),
     rule(
