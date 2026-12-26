@@ -65,11 +65,14 @@ test('daemon.triggers_killed: killed around the look, the daemon that comes next
       if (point === 'after_watch_move') await app.run('after');
       const end = performance.now() + 60_000;
       while ((await app.one('after')).last?.state !== 'done') {
-        const [due, watched] = [x.rows('SELECT * FROM occurrences'), x.rows('SELECT * FROM watches')];
-        assert.ok(
-          performance.now() < end,
-          JSON.stringify({ due, watched, lines: second.lines().slice(0, 40) }),
-        );
+        if (performance.now() > end) {
+          const lines = second.lines().slice(-40);
+          // Nobody else can read the database while a daemon is at work.
+          await second.helper.call('daemon.shutdown', {});
+          await second.ended;
+          const [due, watched] = [x.rows('SELECT * FROM occurrences'), x.rows('SELECT * FROM watches')];
+          assert.fail(JSON.stringify({ due, watched, lines }));
+        }
         await x.phone.sync();
       }
       await second.helper.call('daemon.shutdown', {});

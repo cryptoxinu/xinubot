@@ -316,6 +316,91 @@ test('rows.told: a typed total below the table is stale', async () => {
   assert.match(x.seen.stale.join(), /Data!B7 \(10\) is a typed total/);
 });
 
+test('rows.between: new rows stand behind the row that was named, and all that holds the rows around them holds them too', async () => {
+  const old = makeBook({
+    sheets: [
+      {
+        name: 'Data',
+        rows: goods([['Total', { v: 6, f: 'SUM(B2:B4)' }, null, { v: 15.5, z: MONEY, f: 'SUM(D2:D4)' }]]),
+        after:
+          '<conditionalFormatting sqref="D2:D4"><cfRule type="expression" dxfId="0" priority="1"><formula>$D2&gt;9</formula></cfRule></conditionalFormatting>',
+      },
+      {
+        name: 'Sums',
+        rows: [
+          [
+            { v: 15.5, f: 'SUM(All)' },
+            { v: 1.5, f: 'Data!D4' },
+            { v: 7.5, f: 'SUM(Data!D3:D4)' },
+            { v: 8, f: 'SUM(Data!D2:D2)' },
+          ],
+        ],
+      },
+    ],
+    names: '<definedName name="All">Data!$D$2:$D$4</definedName>',
+  });
+  const table = { sheet: 'Data', range: 'A1:D4', headerRows: 1 };
+  const x = await added(old, table, [MILK, RICE], { after: 2 });
+  assert.deepEqual(await rowsOf(x, 2, 7), [
+    ...['Tea|2|4.00|=B2*C2', 'Milk|4|1.25|=B3*C3', 'Rice|1|3.00|=B4*C4', 'Bread|3|2.00|=B5*C5'],
+    ...['Salt|1|1.50|=B6*C6', 'Total|=SUM(B2:B6)||=SUM(D2:D6)'],
+  ]);
+  assert.match(await x.part('xl/worksheets/sheet1.xml'), /sqref="D2:D6"/);
+  assert.match(await x.part('xl/workbook.xml'), />Data!\$D\$2:\$D\$6</);
+  const sums = await x.part('xl/worksheets/sheet2.xml');
+  assert.match(sums, /SUM\(All\)<\/f><\/c>/);
+  // These read the same cells as before, wherever they stand now.
+  assert.match(sums, />Data!D6<\/f><v>1\.5<.*>SUM\(Data!D5:D6\)<\/f><v>7\.5<.*>SUM\(Data!D2:D2\)<\/f><v>8</);
+  assert.deepEqual([x.seen.counts, x.told.notes], [{ cells: 8, derived: 3 }, []]);
+
+  const y = await added(csv('a,b\n1,x\n2,y\n'), 'Sheet1!A1:B3', [{ a: n(3), b: 'z' }], {
+    ...{ name: 'list.csv', after: 2 },
+  });
+  assert.equal(y.bytes.toString(), 'a,b\n1,x\n3,z\n2,y\n');
+});
+
+test('rows.between: a balance goes on through the new rows, and what no one can say is refused', async () => {
+  const day = (row: number, name: string, paid: number, out: number, sums: number[]): Content[] => [
+    ...[name, paid, out],
+    { v: sums[0] ?? 0, f: row === 2 ? 'B2-C2' : `D${row - 1}+B${row}-C${row}` },
+    { v: sums[1] ?? 0, f: `SUM(B$2:B${row})` },
+    { v: row - 1, f: 'ROW()-1' },
+  ];
+  const old = oneSheet([
+    ['Day', 'In', 'Out', 'Balance', 'So far', 'No'],
+    ...[day(2, 'Mon', 10, 0, [10, 10]), day(3, 'Tue', 5, 2, [13, 15])],
+    ...[day(4, 'Wed', 0, 3, [10, 15]), day(5, 'Thu', 7, 1, [16, 22])],
+  ]);
+  const table = { sheet: 'Data', range: 'A1:F5', headerRows: 1 };
+  const row = [{ Day: 'Late', In: n(1), Out: n(2) }];
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const x = await added(old, table, row, { after: 4 });
+  assert.deepEqual(await rowsOf(x, 4, 6, 'ADEF'), [
+    'Wed|=D3+B4-C4|=SUM(B$2:B4)|=ROW()-1',
+    'Late|=D4+B5-C5|=SUM(B$2:B5)|=ROW()-1',
+    'Thu|=D5+B6-C6|=SUM(B$2:B6)|=ROW()-1',
+  ]);
+  // Those above are as they were, and those below have to be worked out again.
+  assert.match(await x.part(sheet), /D3\+B4-C4<\/f><v>10</);
+  assert.deepEqual(x.seen.counts, { cells: 6, derived: 3 });
+  // The first balance is worked out in another way than the others.
+  await refuses(
+    added(old, table, row, { after: 2 }),
+    /between Data!D3 and a row that its formula/,
+    'needs_app',
+  );
+  for (const after of [1, 6]) await refuses(added(old, table, row, { after }), /is no row of data of/);
+  const spoiled = added(old, table, row, {
+    after: 4,
+    spoil: async (bytes) => {
+      const text = await partIn(bytes, sheet);
+      assert.ok(text.includes('D5+B6-C6'));
+      return withPart(bytes, sheet, text.replace('D5+B6-C6', 'D4+B6-C6'));
+    },
+  });
+  await refuses(spoiled, /did not pass its check/, 'tool_failed');
+});
+
 test('rows.csv: a line is written as the last one, with its quotes, marks and line ends', async () => {
   const cases: [old: string, row: AppendRows['rows'][number], next: string][] = [
     ['a,b\n1,x\n2,y\n', { a: n(3), b: 'z' }, 'a,b\n1,x\n2,y\n3,z\n'],
@@ -516,6 +601,13 @@ test('rows.tool: a bot adds a row, the owner sees each new cell and what is work
   assert.deepEqual(q['rows'], [[{ n: '12' }]]);
   made(await x.call(w, 'sheet', { op: 'undo', editId: answer['editId'] ?? '' }));
   assert.deepEqual(x.bytes('prices.xlsx'), PRICES);
+  const [change] = append({})['changes'] as JsonObject[];
+  const between = made(await x.edit(w, path, { changes: [{ ...change, after: 2 }] }));
+  assert.deepEqual(
+    (between['diff'] as JsonObject[]).map((l) => l['ref']),
+    ['A3', 'B3', 'B5'],
+  );
+  made(await x.call(w, 'sheet', { op: 'undo', editId: between['editId'] ?? '' }));
 
   const refused = async (more: JsonObject, words: RegExp): Promise<void> =>
     refusedWith(await x.edit(w, path, more), 'invalid_argument', words);
