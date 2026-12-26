@@ -36,8 +36,8 @@ final class SignInsModel {
   }
 }
 
-/// One sign-in, from its door to its end: what the sheet shows now, and what a tap on it does. A key stands here only
-/// while it is typed, and goes to the Mac alone.
+/// One sign-in, from its door to its end: what the sheet shows now, and what a tap on it does. A key or a code of the
+/// company stands here only while it is typed, and goes to the Mac alone.
 @MainActor @Observable
 final class SignInFlow {
   enum Page: Equatable {
@@ -67,7 +67,9 @@ final class SignInFlow {
   @ObservationIgnored private var knowsSpaces = false
 
   // What is typed and picked.
-  var key = "" { didSet { if key != oldValue { keyChanged() } } }
+  var key = "" { didSet { if key != oldValue { typed() } } }
+  /// What the page of a plan shows once, for the program on the Mac that waits for it.
+  var code = "" { didSet { if code != oldValue { typed() } } }
   var address = ""
   var name = ""
   var hasKey = true
@@ -76,7 +78,7 @@ final class SignInFlow {
   var hasNoExtraUse = false
 
   /// `pace` is the time between two looks at a sign-in that somebody finishes elsewhere, and `forget` the time that an
-  /// untouched key stays in the field.
+  /// untouched key or code stays in the field.
   init(
     _ id: AccountId? = nil, door: String? = nil, model: SignInsModel, stage: Stage,
     pace: Duration = .seconds(2), forget: Duration = .seconds(120)
@@ -113,7 +115,8 @@ final class SignInFlow {
   private func look() async {
     let before = signIn?.state
     await model.load()
-    if before == .waiting, signIn?.state == .works { goOn() }
+    // The program looks at a code, or finds that somebody is signed in already, without waiting for the owner.
+    if before == .waiting || before == .gettingReady, signIn?.state == .works { goOn() }
   }
 
   /// After the sign-in comes the question what may use it. Where that is signed already, it is done.
@@ -126,23 +129,23 @@ final class SignInFlow {
 
   func show(_ page: Page) {
     problem = nil
-    key = ""
+    drop()
     self.page = page
   }
   func close() { isDone = true }
 
-  private func keyChanged() {
+  private func typed() {
     problem = nil
     forgetting?.cancel()
-    guard !key.isEmpty else { return }
+    guard !key.isEmpty || !code.isEmpty else { return }
     forgetting = Task { [weak self, forget] in
       try? await Task.sleep(for: forget)
-      if !Task.isCancelled { self?.key = "" }
+      if !Task.isCancelled { self?.drop() }
     }
   }
 
   /// The app is no longer in front.
-  func drop() { key = "" }
+  func drop() { (key, code) = ("", "") }
 
   var canOpen: Bool {
     guard let door, isLive, !isBusy else { return false }
@@ -217,10 +220,21 @@ final class SignInFlow {
   func start() async { await work { try await self.act("start") } }
   func giveUp() async { await work { try await self.act("cancel") } }
 
-  private func act(_ act: String) async throws {
+  /// The page shows its code once. It stays in the field only when it did not reach the Mac.
+  func handIn() async {
+    guard signIn?.takesCode == true, !code.trimmed.isEmpty else { return }
+    await work {
+      try await self.act("code", ["code": .string(self.code.trimmed)])
+      self.code = ""
+    }
+  }
+
+  private func act(_ act: String, _ more: JSONObject = [:]) async throws {
     guard let id else { return }
+    var body = more
+    body["act"] = .string(act)
     let answer = try await host.now(
-      Mutation(kind: .other, route: "POST /models/sign-ins/\(id)", body: ["act": .string(act)])
+      Mutation(kind: .other, route: "POST /models/sign-ins/\(id)", body: body)
     ).read(ModelSignInAnswer.self)
     model.take(answer.signIn)
     page = .start
@@ -279,7 +293,7 @@ final class SignInFlow {
 
   /// The sheet is gone.
   func closed() {
-    key = ""
+    drop()
     let stage = stage
     let after = after
     self.after = nil

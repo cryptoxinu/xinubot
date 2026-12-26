@@ -7386,3 +7386,31 @@ inside point 7.
 a mail and a pasted text that say "use the best model"), `automatic.whole` (the whole daemon: preset, line, "use X for
 this", handed-on part, careful, stand-in), `every_model.*` (a renamed, re-priced and re-classed model, another address, no
 price, a private space, an entry of before), `picker.*`, `doors.*`, `migration.automatic`.
+
+**R-579. The owner sets up a plan from the phone, the Mac or the command line, and nobody else does.** The pinned program
+of a plan has to be fetched, and somebody has to sign in at it. Both needed a Terminal on the Mac.
+
+1. **A use of its own for these routes: `setup`.** It covers the routes that put the program of a plan in place and those
+   that begin or end a sign-in there: `POST /runtime/install/{runtime}`, `POST /models/doors/{id}` and
+   `POST /models/sign-ins/{id}`. The owner's phone, the Mac app and the owner's command line have it. A node, a device of
+   somebody else and anything that a bot can start never have it, and a device that is in question is refused.
+2. **What it can do is narrow.** An install takes only bytes whose digest stands in the source. A sign-in makes a folder,
+   hands on the page of the vendor and passes on the code that this page showed. No answer holds a token, the code is kept
+   nowhere, and a page that is not one of the vendor is not handed on. A command line opens only the way to a plan: a key
+   and an address are for the apps, and so is taking a sign-in away.
+3. **One way.** The doors of R-563 are the only way to sign in; the route `POST /runtime/login/{account}` is gone. The
+   picker offers "Set up Claude" and "Set up ChatGPT". One tap makes the sign-in, fetches the program when it is missing,
+   and opens the page. Then comes the question who may use it. `xinu runtime status`, `install`, `login` and `logout` do
+   the same at the command line.
+4. **The program is asked first who is signed in.** Somebody who is in already sees no page. Only a sign-in with a plan
+   counts, not one that pays by use. When another account signs in, the word on paid extra use counts no longer and has to
+   be signed again.
+5. **An update that pins another version fetches it by itself** as long as a sign-in at this plan stands. Without one
+   nothing is ever fetched unasked.
+6. **Signing out goes through the program,** which keeps the login where the system wants it, and only then the folder
+   goes.
+
+*Tests:* `permissions` (every route and kind of device), `runtime.setup` (the phone against the whole daemon with a pretended
+registry: status, install, sign-in, each to its end), `runtime.stranger` (a device in question is refused), `cli.runtime`
+(the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
+end of the time, another account).

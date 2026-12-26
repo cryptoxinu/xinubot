@@ -5,7 +5,7 @@ import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
-import { mayAnswer, planDoors } from '../models/plan-door.ts';
+import { planDoors } from '../models/plan-door.ts';
 import { type SwitchEnd, switchPolicy } from '../models/switch-policy.ts';
 import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
@@ -246,7 +246,7 @@ export function planOut(control: ModelControl, k: KnownKind): Out | null | 'gone
   if (door?.program().step !== 'ready') return 'gone';
   const now = door.signIn(profile);
   if (now.step === 'lost') return { why: 'auth', detail: 'it needs a new sign-in' };
-  if (!mayAnswer(now)) return 'gone';
+  if (now.step !== 'signed_in') return 'gone';
   const room = door.room(profile);
   if (room === null || room.usedPct < 100) return null;
   const until = room.fullAgainAt === undefined ? {} : { until: room.fullAgainAt };

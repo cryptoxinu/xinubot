@@ -97,6 +97,12 @@ import XinuProtocol
     expectAlike("sign-in-waits", size, sheet(flow))
   }
 
+  @Test(arguments: Self.sizes) func aPlanThatWaitsForACode(size: DynamicTypeSize) async throws {
+    let flow = try await PickerScene("models_none").signIn(through: "claude-plan")
+    await flow.open()
+    expectAlike("sign-in-code", size, sheet(flow))
+  }
+
   @Test(arguments: Self.sizes) func whoMayUseIt(size: DynamicTypeSize) async throws {
     let flow = try await PickerScene().signIn("acc_openai")
     flow.show(.allow)

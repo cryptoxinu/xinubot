@@ -3417,7 +3417,7 @@ export interface ModelSignIn {
   email?: string;
   verificationUrl?: string;
   userCode?: string;
-  command?: string;
+  takesCode?: boolean;
   trainingAsk?: string;
   trainingWhere?: string;
   extraUseAsk?: string;
@@ -3447,10 +3447,11 @@ export interface ModelDoorRequest {
   withoutKey?: boolean;
 }
 
-/** start: begins the sign-in of a plan; cancel: gives up one that waits; sign_out: ends it. */
+/** start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it. */
 export interface ModelSignInRequest {
   clientOpId: ClientOpId;
-  act: "start" | "cancel" | "sign_out";
+  act: "start" | "code" | "cancel" | "sign_out";
+  code?: string;
 }
 
 export interface ModelSignInAnswer {
@@ -4999,8 +5000,7 @@ export const ROUTES = {
   "POST /models/sign-ins/{id}": {"method":"POST","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /models/sign-ins/{id}": {"method":"DELETE","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /runtime/status": {"method":"GET","path":"/runtime/status","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /runtime/install": {"method":"POST","path":"/runtime/install","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /runtime/login/{account}": {"method":"POST","path":"/runtime/login/{account}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /runtime/install/{runtime}": {"method":"POST","path":"/runtime/install/{runtime}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},

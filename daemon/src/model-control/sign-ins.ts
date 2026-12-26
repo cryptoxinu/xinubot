@@ -1,4 +1,4 @@
-import type { ModelDoor, ModelDoorRequest, ModelSignIn } from '@xinu/proto';
+import type { ModelDoor, ModelDoorRequest, ModelSignIn, ModelSignInRequest } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import { changeRow, insertRow } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
@@ -83,8 +83,8 @@ function rowAt(r: Reader, id: string): Row {
   return rowOf(x);
 }
 
-/** A way to a new sign-in, and what stands behind it. */
-type Way = ModelDoor & { vendor?: Vendor; runtime?: PlanRuntime };
+/** A way to a new sign-in, and what stands behind it. `label`: what the sign-in is called, unless the owner says it. */
+type Way = ModelDoor & { label: string; vendor?: Vendor; runtime?: PlanRuntime };
 
 /** The sign-ins at the companies of the models, from the apps: how each stands, the ways to a new one, and its end. */
 export class SignIns {
@@ -219,8 +219,12 @@ export class SignIns {
       case 'lost':
         return { state: 'lost', text: `Signed out ${this.#when(r, s.since)}. Sign in again` };
       case 'waiting': {
-        const what = given(s, 'verificationUrl', 'userCode', 'command');
-        return { state: 'waiting', text: 'Waits for you to sign in', ...what };
+        if (s.verificationUrl === undefined) return { state: 'getting_ready', text: 'Getting ready' };
+        const text =
+          s.isRefused === true
+            ? 'That code did not fit. Copy all of it from the page once more'
+            : 'Waits for you to sign in';
+        return { state: 'waiting', text, ...given(s, 'verificationUrl', 'userCode', 'takesCode') };
       }
       case 'signed_in': {
         const who = given(s, 'plan', 'email');
@@ -288,20 +292,22 @@ export class SignIns {
       const name = vendor.name ?? vendorName(vendor.wire);
       const plans = planDoors.keys().filter((runtime) => vendor.plans?.includes(runtime));
       return [
-        ...plans.map((runtime): Way => ({
-          id: `${runtime}-plan`,
-          name: `${name} plan`,
-          asks: ['plan'],
-          vendor,
-          runtime,
-        })),
+        ...plans.map((runtime): Way => {
+          // The owner knows a plan by the product that they pay for.
+          const product = vendor.planSharedWith ?? name;
+          return {
+            ...{ id: `${runtime}-plan`, name: product, label: `${product} plan`, asks: ['plan'] },
+            ...{ vendor, runtime },
+          };
+        }),
         {
-          ...{ id: `${vendor.id ?? vendor.wire}-key`, name: `${name} key`, vendor },
+          ...{ id: `${vendor.id ?? vendor.wire}-key`, name: `${name} key`, label: `${name} key`, vendor },
           ...(address === undefined ? { asks: ['key'] } : { asks: ['key', 'address'], address }),
         },
       ];
     });
-    return [...ofVendors, { id: ADDRESS_DOOR, name: 'Another address', asks: ['address', 'name', 'key'] }];
+    const name = 'Another address';
+    return [...ofVendors, { id: ADDRESS_DOOR, name, label: name, asks: ['address', 'name', 'key'] }];
   }
 
   /**
@@ -309,10 +315,17 @@ export class SignIns {
    * vendor. A plan that was begun and at which nobody has signed in yet is gone on with: neither a second tap nor an
    * answer that got lost makes another account.
    */
-  open(t: Tx, doorId: string, q: Pick<ModelDoorRequest, 'label' | 'address' | 'withoutKey'>): string {
+  open(
+    t: Tx,
+    doorId: string,
+    q: Pick<ModelDoorRequest, 'label' | 'address' | 'withoutKey'>,
+    { plansOnly }: { plansOnly: boolean },
+  ): string {
     const { clock, newId, audit } = this.#o;
     const way = this.#ways().find((w) => w.id === doorId);
     if (way === undefined) throw new XinuError('not_found', 'there is no such way to a model');
+    if (plansOnly && way.runtime === undefined)
+      throw new XinuError('policy_blocked', 'a key or an address is set up in the app');
     const label = q.label?.trim() ?? '';
     if (way.runtime !== undefined && (q.address !== undefined || q.withoutKey !== undefined))
       throw new XinuError('invalid_argument', 'a plan has a name and nothing else', {
@@ -327,7 +340,7 @@ export class SignIns {
     const id = newId('acc');
     insertRow(t, clock, {
       ...{ id, space: HOME_SPACE, kind: 'provider', connection: null, config: { provider } },
-      label: label === '' ? free(way.name, names, ' ') : label,
+      label: label === '' ? free(way.label, names, ' ') : label,
       ...(needsKey ? {} : { state: 'ok' as const }),
     });
     audit()?.append(t, { kind: 'sign_in', body: { account: id, service: provider.slug, added: true } });
@@ -408,11 +421,12 @@ export class SignIns {
     for (let n = 2; ; n++) if (isFree(`${base}-${n}`)) return `${base}-${n}`;
   }
 
-  /** `start`, `cancel` or `sign_out` at the program of a plan, which alone knows what a sign-in is. */
+  /** At the program of a plan, which alone knows what a sign-in is. A code goes there and is kept nowhere. */
   async act(
     r: <T>(fn: (r: Reader) => T) => T,
     id: string,
-    act: 'start' | 'cancel' | 'sign_out',
+    act: ModelSignInRequest['act'],
+    code?: string,
   ): Promise<void> {
     const { runtime } = r((x) => rowAt(x, id));
     const door = runtime === null ? undefined : planDoors.get(runtime);
@@ -423,7 +437,12 @@ export class SignIns {
       );
     if (act === 'start') await door.start(id);
     else if (act === 'cancel') await door.cancel(id);
-    else await door.signOut(id);
+    else if (act === 'sign_out') await door.signOut(id);
+    else if (code === undefined)
+      throw new XinuError('invalid_argument', 'there is no code', { field: 'code' });
+    else if (door.code === undefined)
+      throw new XinuError('unsupported', 'its page takes a code and shows none');
+    else await door.code(id, code);
   }
 
   /**

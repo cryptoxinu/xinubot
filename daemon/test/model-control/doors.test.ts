@@ -15,6 +15,7 @@ import { itemsInForce } from '../../src/policy/signed-items.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { contextPolicy } from '../../src/runtime/provider-check.ts';
 import { NONE } from '../../src/tools/labels.ts';
+import { GOOD_CODE, askedOf, claudeProgram } from '../support/claude-program.ts';
 import { until } from '../support/engine-start.ts';
 import { PlanProbe, type Step, answers, resultOk } from '../support/plan-daemon.ts';
 import { accountId } from '../support/sign-in.ts';
@@ -236,8 +237,6 @@ class Program {
   models: PlanModel[] = [];
   /** It cannot sign out. */
   isStuck = false;
-  /** What it does beside, when somebody is signed out. */
-  forget: (id: string) => Promise<void> = () => Promise.resolve();
 
   with = { without: ['claude-plan'], rules: () => registerPlanDoor(this.#door()) };
   #door(): PlanDoor {
@@ -250,12 +249,9 @@ class Program {
     return {
       ...{ runtime: 'claude', program: () => ({ step: 'ready' }), install: () => undefined },
       signIn: (id) => this.signIns.get(id) ?? { step: 'signed_out' },
-      start: (id) => act('start', id, { step: 'waiting', userCode: 'ABCD-1234' }),
+      start: (id) => act('start', id, { step: 'waiting', verificationUrl: 'https://vendor.example/device' }),
       cancel: (id) => act('cancel', id, { step: 'signed_out' }),
-      signOut: async (id) => {
-        await act('sign_out', id, { step: 'signed_out' });
-        await this.forget(id);
-      },
+      signOut: (id) => act('sign_out', id, { step: 'signed_out' }),
       ...{ models: () => this.models, room: () => null, training: { ask: '', where: '' } },
     };
   }
@@ -474,9 +470,6 @@ test('doors.unsigned: a plan with somebody signed in answers nothing before the 
       .port('modelControl')
       .choices([after.get('big')?.ref ?? assert.fail()], contextPolicy(NONE, 'personal'))[0]?.skipped?.why;
   assert.equal(why(), undefined);
-  // Its own command shows nobody before the first answer, so that one is let through.
-  program.signIns.set(id, { step: 'waiting', command: 'claude' });
-  assert.equal(why(), undefined);
   for (const step of ['signed_out', 'waiting'] as const) {
     program.signIns.set(id, { step });
     assert.equal(why(), 'auth', step);
@@ -522,21 +515,18 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
     ]);
   const isSilent: Step = () => new Promise(() => undefined);
   const transport = new PlanProbe([answers('From the plan.'), isFull, isSilent]);
-  const program = new Program();
-  program.models = [
-    { id: 'big', efforts: [], takesImages: false, contextTokens: 200_000, maxOutputTokens: 16_000 },
-  ];
-  program.forget = (id) => d.host.port('claudePlan').signOut(id);
   // A sign-in that was made after the copy of an update, and has no account after the way back.
   const lost = loginDir('acc_00000000000000000000000009');
   mkdirSync(lost, { recursive: true });
   const key = ['From the key.', 'Again.', 'Still here.'].map((x) => says('fake', x));
   const d: WholeDaemon = await wholeDaemon(t, key, {
-    rules: program.with.rules,
     signIns: [{ ...SECOND, slug: 'anthropic', wire: 'anthropic', label: 'Claude key' }],
     swap: (m) =>
       m.name === 'claude-plan'
-        ? claudePlanModule({ transport, loginRoot: join(base, 'login'), workDir: () => join(base, 'work') })
+        ? claudePlanModule({
+            ...{ transport, executable: claudeProgram(base) },
+            ...{ loginRoot: join(base, 'login'), workDir: () => join(base, 'work') },
+          })
         : m,
   });
   await d.host.need('bots');
@@ -548,15 +538,23 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   const lanes = (): unknown[] => d.rows('SELECT lane FROM runs ORDER BY id').map((x) => x['lane']);
   const not = async () => {
     const { groups } = await picker(d, 'scope=everyone&space=personal');
-    return groups.flatMap((g) => g.models).find((m) => m.ref.profile === id)?.not;
+    return groups.flatMap((g) => g.models).find((m) => m.ref.profile === id && m.ref.model === model)?.not;
   };
 
-  // Made, and the owner signs in with the program's own command, which shows nobody yet.
+  // Made, and the owner signs in at the page that the program names.
   const { id } = await open(d, 'claude-plan');
   const [row] = d.rows('SELECT config FROM accounts WHERE id = ?', id);
   const slug = (JSON.parse(String(row?.['config'])) as { provider: { slug: string } }).provider.slug;
   assert.notEqual(slug, 'anthropic', 'the key of the company has that bill');
-  program.signIns.set(id, { step: 'waiting', command: 'claude' });
+  const act = (body: Record<string, string>) => d.phone.change('POST', `/models/sign-ins/${id}`, body);
+  await act({ act: 'start' });
+  await act({ act: 'code', code: GOOD_CODE });
+  assert.equal((await at(d, id)).state, 'works');
+  const { model } =
+    d.host
+      .port('modelControl')
+      .models(id)
+      .find((m) => m.model.includes('haiku')) ?? assert.fail('its smallest model');
 
   // Without the word on paid extra use it is allowed and answers nothing, and the picker says so.
   const allow = { profile: id, spaces: ['personal'], every: true, trainsNot: true };
@@ -569,13 +567,11 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   await sign(d);
   assert.equal(await not(), undefined);
 
-  const choice = fixed({ provider: slug, model: 'big', profile: id }, main);
+  const choice = fixed({ provider: slug, model, profile: id }, main);
   await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id: talk, choice });
   assert.equal(await d.ask(talk, 'Hello'), 'succeeded', d.lines.slice(-10).join(''));
   assert.match(last(), /From the plan\./);
   assert.deepEqual(lanes(), ['runtime']);
-  program.signIns.set(id, { step: 'signed_in' });
-  assert.equal((await at(d, id)).state, 'works');
   assert.equal(existsSync(loginDir(id)), true);
 
   // At its limit the next model goes on, in the same message and in the one after it.
@@ -592,12 +588,12 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   await until('the plan is at work', () => transport.sessions.length === 3);
   await d.phone.change('DELETE', `/models/sign-ins/${id}`, {});
   await until('the plan is gone', () => plans(d).length === 0);
-  assert.deepEqual(program.done, [`sign_out ${id}`]);
+  assert.equal(askedOf(join(base, 'login')).at(-1), `auth logout ${id}`);
   assert.equal(existsSync(loginDir(id)), false);
   assert.deepEqual(d.rows('SELECT key FROM meta WHERE instr(key, ?) > 0', id), []);
   assert.deepEqual(d.rows('SELECT provider FROM breakers WHERE instr(provider, ?) > 0', id), []);
   assert.equal(await not(), undefined, 'the picker does not name it any more');
-  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
   assert.match(last(), /Again\./);
   assert.equal(await d.ask(talk, 'Still there?'), 'succeeded', d.lines.slice(-10).join(''));
   assert.match(last(), /Still here\./);

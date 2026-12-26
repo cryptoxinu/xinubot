@@ -21,6 +21,7 @@ import {
   planDaemon,
   resultOk,
   say,
+  makePlanSignIn,
 } from '../../support/plan-daemon.ts';
 
 /** The text the child was handed when a session opened: its first pushed user message. */
@@ -38,25 +39,6 @@ test('harness: a plain turn runs on the forced lane and is answered', async (t) 
   assert.equal(d.rows('SELECT lane FROM runs')[0]?.['lane'], 'runtime');
   assert.equal(d.probe.sessions.length, 1, 'one child session opened for the one turn');
 });
-
-/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
-function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): string {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
-  d.store.tx((tx) =>
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
-      JSON.stringify({
-        provider: {
-          slug: 'fake',
-          kind: 'plan_login',
-          runtime: 'claude',
-          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
-        },
-      }),
-      account,
-    ]),
-  );
-  return account;
-}
 
 // audit N1: the planner selects the subscription lane for a bot whose model is a plan sign-in proven plan-safe to bill
 // (plan on, overage off). Here the lane is NOT forced; the real planner gate chooses it, reading the lane's own billing

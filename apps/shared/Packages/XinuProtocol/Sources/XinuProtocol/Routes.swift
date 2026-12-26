@@ -3746,7 +3746,7 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
   public var email: String?
   public var verificationUrl: String?
   public var userCode: String?
-  public var command: String?
+  public var takesCode: Bool?
   public var trainingAsk: String?
   public var trainingWhere: String?
   public var extraUseAsk: String?
@@ -3754,7 +3754,7 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
   public var usedBy: [String]?
   public var keyName: String?
 
-  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, command: String? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
+  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
     self.id = id
     self.label = label
     self.vendor = vendor
@@ -3770,7 +3770,7 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
     self.email = email
     self.verificationUrl = verificationUrl
     self.userCode = userCode
-    self.command = command
+    self.takesCode = takesCode
     self.trainingAsk = trainingAsk
     self.trainingWhere = trainingWhere
     self.extraUseAsk = extraUseAsk
@@ -3919,27 +3919,31 @@ public struct ModelDoorRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// start: begins the sign-in of a plan; cancel: gives up one that waits; sign_out: ends it.
+/// start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it.
 public struct ModelSignInRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var act: Act
+  public var code: String?
 
-  public init(clientOpId: ClientOpId, act: Act) {
+  public init(clientOpId: ClientOpId, act: Act, code: String? = nil) {
     self.clientOpId = clientOpId
     self.act = act
+    self.code = code
   }
 
   public enum Act: OpenEnum {
     case start
+    case code
     case cancel
     case signOut
     case unknown(String)
 
-    public static let known: [Self] = [.start, .cancel, .signOut]
+    public static let known: [Self] = [.start, .code, .cancel, .signOut]
 
     public init(rawValue: String) {
       switch rawValue {
       case "start": self = .start
+      case "code": self = .code
       case "cancel": self = .cancel
       case "sign_out": self = .signOut
       default: self = .unknown(rawValue)
@@ -3949,6 +3953,7 @@ public struct ModelSignInRequest: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .start: "start"
+      case .code: "code"
       case .cancel: "cancel"
       case .signOut: "sign_out"
       case .unknown(let value): value
@@ -4947,8 +4952,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/models/sign-ins/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/models/sign-ins/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/runtime/status", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/runtime/install", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/runtime/login/{account}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/runtime/install/{runtime}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),

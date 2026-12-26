@@ -6,6 +6,7 @@ import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { ModelFacts } from '../models/facts.ts';
+import { planDoors } from '../models/plan-door.ts';
 import type { ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
@@ -16,6 +17,7 @@ import { registerModelCard } from './for-bots.ts';
 import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
 import { mountPickerRoutes } from './picker-routes.ts';
+import { mountProgramRoutes } from './program-routes.ts';
 import { mountRoutes } from './routes.ts';
 import { signInSource } from './sign-in-source.ts';
 import { SignIns } from './sign-ins.ts';
@@ -84,6 +86,11 @@ export function modelControlModule(): DaemonModule {
 
       mountRoutes({ clock, control, roster, places, resolver, changes });
       const need = (): ModelFacts => h.port('modelFacts');
+      // One that is off or paused says so itself, at its door.
+      const plansKnown = async (): Promise<void> => {
+        const modules = new Set(planDoors.keys().flatMap((runtime) => planDoors.moduleOf(runtime) ?? []));
+        await Promise.allSettled([...modules].map((name) => h.need(name)));
+      };
       const signIns = new SignIns({
         ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
         connections: () => h.port('connections'),
@@ -94,7 +101,9 @@ export function modelControlModule(): DaemonModule {
         checks: { control, roster },
         store: () => h.store,
         log: () => h.log,
+        plansKnown,
       });
+      mountProgramRoutes({ plansKnown });
       registerConnectionSource(
         'provider',
         signInSource({ store: () => h.store, helper: () => h.port('helper') }),

@@ -21,6 +21,8 @@
       public var look = 1
       /// The key that every company takes.
       public var key = "good-key"
+      /// The code that the page of a plan shows, where it shows one.
+      public var code = "good#code"
       /// The Mac keeps a key aside.
       public var keepsAside = false
       /// The company does not answer, so a key cannot be tried.
@@ -128,7 +130,7 @@
         case ("POST", _, 3) where words[1] == "doors":
           return ModelSignInAnswer(signIn: try Self.open(&state, words[2], text))
         case ("POST", _, 3) where words[1] == "sign-ins":
-          return ModelSignInAnswer(signIn: try Self.act(&state, words[2], text("act") ?? ""))
+          return ModelSignInAnswer(signIn: try Self.act(&state, words[2], text))
         case ("DELETE", _, 3) where words[1] == "sign-ins":
           state.signIns.removeAll { $0.id == words[2] }
           return Empty()
@@ -303,9 +305,12 @@
       }
       let id = "acc_model_\(state.next())"
       let isPlan = door.asks.contains(.plan)
-      let company = door.name.split(separator: " ").first.map(String.init) ?? door.name
+      let company =
+        door.id == "openai-plan"
+        ? "OpenAI" : door.name.split(separator: " ").first.map(String.init) ?? door.name
+      let label = isPlan ? "\(door.name) plan" : door.name
       var made = ModelSignIn(
-        id: id, label: text("label") ?? door.name, vendor: company.lowercased(),
+        id: id, label: text("label") ?? label, vendor: company.lowercased(),
         vendorName: text("label") ?? company, paid: isPlan ? .plan : .use,
         state: isPlan ? .signedOut : .needsKey,
         text: isPlan ? "Nobody is signed in" : "Waits for its key", spaces: [])
@@ -331,40 +336,55 @@
           (state.signIns[at].state, state.signIns[at].text) = (.works, "Works")
           state.signIns[at].models = 6
         }
-        guard signIn.state == .waiting else { continue }
+        guard signIn.paid == .plan, signIn.takesCode != true,
+          signIn.state == .waiting || signIn.state == .gettingReady
+        else { continue }
         if state.looksUntilSignedIn > 0 {
           state.looksUntilSignedIn -= 1
         } else {
           (state.signIns[at].state, state.signIns[at].text) = (.works, "Signed in. 100 % left")
           (state.signIns[at].userCode, state.signIns[at].verificationUrl) = (nil, nil)
-          (state.signIns[at].email, state.signIns[at].plan) = ("s•••@example.com", "Plus")
+          state.signIns[at].email = "s•••@example.com"
+          if signIn.vendor == "openai" { state.signIns[at].plan = "Plus" }
           state.signIns[at].models = 4
         }
       }
     }
 
-    private static func act(_ state: inout State, _ id: String, _ act: String) throws -> ModelSignIn
-    {
+    /// The page of one company takes a code, and that of the other shows one.
+    private static func act(
+      _ state: inout State, _ id: String, _ text: (String) -> String?
+    ) throws -> ModelSignIn {
       guard let at = state.signIns.firstIndex(where: { $0.id == id }) else {
         throw Refusal(.notFound)
       }
-      if act == "start" {
-        (state.signIns[at].state, state.signIns[at].text) = (.waiting, "Waits for you to sign in")
-        state.signIns[at].userCode = "WXYZ-1234"
-        state.signIns[at].verificationUrl = "https://signin.example.com/device"
-      } else {
-        (state.signIns[at].state, state.signIns[at].text) = (.signedOut, "Nobody is signed in")
-        (state.signIns[at].userCode, state.signIns[at].verificationUrl) = (nil, nil)
+      var signIn = state.signIns[at]
+      switch text("act") {
+      case "start":
+        (signIn.state, signIn.text) = (.waiting, "Waits for you to sign in")
+        signIn.verificationUrl = "https://signin.example.com/device"
+        if signIn.vendor == "openai" { signIn.userCode = "WXYZ-1234" } else { signIn.takesCode = true }
+      case "code":
+        if text("code") == state.code {
+          (signIn.state, signIn.text) = (.gettingReady, "Looks at the code")
+          (signIn.takesCode, signIn.verificationUrl) = (nil, nil)
+        } else {
+          signIn.text = "That code did not fit. Copy all of it from the page once more"
+        }
+      default:
+        (signIn.state, signIn.text) = (.signedOut, "Nobody is signed in")
+        (signIn.userCode, signIn.takesCode, signIn.verificationUrl) = (nil, nil, nil)
       }
-      return state.signIns[at]
+      state.signIns[at] = signIn
+      return signIn
     }
 
     // MARK: What there is
 
     public static let doors = [
-      ModelDoor(id: "claude-plan", name: "Claude plan", asks: [.plan]),
+      ModelDoor(id: "claude-plan", name: "Claude", asks: [.plan]),
       ModelDoor(id: "claude-key", name: "Claude key", asks: [.key]),
-      ModelDoor(id: "openai-plan", name: "OpenAI plan", asks: [.plan]),
+      ModelDoor(id: "openai-plan", name: "ChatGPT", asks: [.plan]),
       ModelDoor(id: "openai-key", name: "OpenAI key", asks: [.key]),
       ModelDoor(
         id: "ambient-key", name: "Ambient key", asks: [.key, .address],
@@ -378,7 +398,7 @@
         state: .works, text: "Works. $3.10 this month", models: 7, monthMicro: 3_100_000,
         spaces: ["personal"], usedBy: ["Mara"], keyName: "provider.anthropic.acc_claude"),
       ModelSignIn(
-        id: "acc_openai", label: "OpenAI plan", vendor: "openai", vendorName: "OpenAI", paid: .plan,
+        id: "acc_openai", label: "ChatGPT plan", vendor: "openai", vendorName: "OpenAI", paid: .plan,
         state: .works, text: "Signed in. 62 % left, full again at 18:00, shared with ChatGPT",
         models: 4, usedPct: 38, plan: "Plus", email: "s•••@example.com",
         trainingAsk: "Is training on your content switched off in that account?",

@@ -132,6 +132,13 @@ private struct SignInRow: View {
   }
 }
 
+extension ModelDoor {
+  /// The door of a plan does all of it: the program, the sign-in and who may use it.
+  var title: Text {
+    asks.contains(.plan) ? Text("Set up \(name)") : Text(verbatim: name)
+  }
+}
+
 /// A way to a new sign-in.
 struct DoorRow: View {
   let door: ModelDoor
@@ -139,7 +146,7 @@ struct DoorRow: View {
 
   var body: some View {
     Button(action: open) {
-      ListRow(Text(verbatim: door.name).exactly(), line: Text(line)) {
+      ListRow(door.title.exactly(), line: Text(line)) {
         VaultFace(service: door.name)
       } end: {
         Image(systemName: "plus").font(Letters.tileSymbol).foregroundStyle(Tint.ink)

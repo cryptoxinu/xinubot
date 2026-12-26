@@ -46,7 +46,9 @@ function fakeHost(): Host {
     ['labels', new FakeLabels()],
     ['allowedChain', (c: unknown) => c],
   ]);
-  const fakeTx = { prepare: () => ({ run: () => ({}), get: () => undefined, all: () => [] }) };
+  // The account stands, or no turn may begin with its sign-in.
+  const get = (sql: string) => () => (sql.startsWith('SELECT 1 FROM accounts') ? { 1: 1 } : undefined);
+  const fakeTx = { prepare: (sql: string) => ({ run: () => ({}), get: get(sql), all: () => [] }) };
   return {
     clock: new FakeClock(),
     log: silentLog,

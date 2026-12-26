@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { Store } from '../store/index.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { ON_A_SOCKET, socketPath } from './local-socket.ts';
 import {
   type ConfiguredModel,
@@ -168,6 +169,17 @@ export function planSignInOf(
   const runtime = PLAN_RUNTIMES.find((x) => x === c?.runtime);
   if (c?.kind !== 'plan_login' || runtime === undefined || typeof c.slug !== 'string') return null;
   return { runtime, provider: c.slug };
+}
+
+/** A restore ends every sign-in, and marks its row so. */
+export const needsSignIn = (r: Reader, account: string): boolean =>
+  r.prepare("SELECT 1 FROM accounts WHERE id = ? AND state = 'needs_sign_in'").get([account]) !== undefined;
+/** The owner has signed in to a plan anew, so that mark goes. Without this nothing would ever choose it again. */
+export function signedInAgain(t: Tx, account: string): void {
+  t.prepare(
+    `UPDATE accounts SET state = 'ok', rev = rev + 1, binding = binding + 1
+     WHERE id = ? AND kind = 'provider' AND state = 'needs_sign_in'`,
+  ).run([account]);
 }
 
 /** What a request to it reaches: an address, or the program of a plan. */

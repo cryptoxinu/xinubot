@@ -19,6 +19,7 @@ import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Run, RunPlan } from '../../src/engine/types.ts';
 import type { DaemonModule } from '../../src/host.ts';
+import { rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
 import type {
@@ -245,4 +246,19 @@ export async function planDaemon(
     },
   });
   return { ...d, probe };
+}
+
+/**
+ * Turns the one account into a plan sign-in at the `claude` program at which the owner has signed in, so that the planner
+ * can select the subscription lane.
+ */
+export function makePlanSignIn(d: PlanDaemon): string {
+  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
+  const models = [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
+  const provider = { slug: 'fake', kind: 'plan_login', runtime: 'claude', models };
+  d.store.tx((t) => {
+    rememberAccount(t, account, { email: 'owner@example.test', organization: 'Acme' }, 0);
+    t.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), account]);
+  });
+  return account;
 }

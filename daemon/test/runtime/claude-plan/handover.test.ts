@@ -22,6 +22,7 @@ import {
   planDaemon,
   resultOk,
   say,
+  makePlanSignIn,
 } from '../../support/plan-daemon.ts';
 
 /** A reached plan limit, as the SDK reports it, followed by the turn's end. */
@@ -39,24 +40,6 @@ const seenBodies = (d: Awaited<ReturnType<typeof planDaemon>>): string[] =>
 /** The handover text a session was opened with: its first pushed user message. */
 const handoverOf = (s: ProbeSession): string =>
   (s.pushed[0]?.message.content ?? []).flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
-
-/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
-function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): void {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
-  d.store.tx((tx) =>
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
-      JSON.stringify({
-        provider: {
-          slug: 'fake',
-          kind: 'plan_login',
-          runtime: 'claude',
-          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
-        },
-      }),
-      account,
-    ]),
-  );
-}
 
 // Case 5 of the audit (the other→plan guard): the native lane records a tool_call in an assistant entry and its
 // tool_result in the FOLLOWING user entry. When the plan lane takes over, its handover summarises the whole history, so

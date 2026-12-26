@@ -1949,7 +1949,10 @@
         "email": { "description": "Masked.", "type": "string" },
         "verificationUrl": { "type": "string" },
         "userCode": { "type": "string" },
-        "command": { "type": "string" },
+        "takesCode": {
+          "description": "The page shows a code, which comes back with `act` code.",
+          "type": "boolean"
+        },
         "trainingAsk": { "type": "string" },
         "trainingWhere": { "type": "string" },
         "extraUseAsk": {
@@ -2005,13 +2008,14 @@
       }
     },
     "ModelSignInRequest": {
-      "description": "start: begins the sign-in of a plan; cancel: gives up one that waits; sign_out: ends it.",
+      "description": "start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "act"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "act": { "type": "string", "enum": ["start", "cancel", "sign_out"] }
+        "act": { "type": "string", "enum": ["start", "code", "cancel", "sign_out"] },
+        "code": { "type": "string", "maxLength": 4100 }
       }
     },
     "ModelSignInAnswer": {
@@ -3146,8 +3150,7 @@
       "response": { "x-json": true }
     },
     "GET /runtime/status": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "POST /runtime/install": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "POST /runtime/login/{account}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /runtime/install/{runtime}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",

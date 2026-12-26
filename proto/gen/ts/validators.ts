@@ -66885,7 +66885,7 @@ return errors === 0;
 }
 
 const checkModelSignIn = validate1712;
-const schema553 = {"type":"object","additionalProperties":false,"required":["id","label","vendor","vendorName","paid","state","text"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"label":{"type":"string"},"vendor":{"type":"string"},"vendorName":{"type":"string"},"paid":{"type":"string","enum":["plan","use"]},"state":{"type":"string","enum":["works","needs_key","getting_ready","signed_out","waiting","lost","failed","limit","paused"]},"text":{"type":"string"},"models":{"type":"integer","minimum":0,"maximum":9007199254740991},"monthMicro":{"type":"integer","minimum":0,"maximum":9007199254740991},"usedPct":{"type":"integer","minimum":0,"maximum":100},"fullAgainAt":{"$ref":"#/$defs/Millis"},"plan":{"type":"string"},"email":{"type":"string"},"verificationUrl":{"type":"string"},"userCode":{"type":"string"},"command":{"type":"string"},"trainingAsk":{"type":"string"},"trainingWhere":{"type":"string"},"extraUseAsk":{"type":"string"},"spaces":{"type":"array","items":{"type":"string"}},"usedBy":{"type":"array","items":{"type":"string"}},"keyName":{"type":"string"}}};
+const schema553 = {"type":"object","additionalProperties":false,"required":["id","label","vendor","vendorName","paid","state","text"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"label":{"type":"string"},"vendor":{"type":"string"},"vendorName":{"type":"string"},"paid":{"type":"string","enum":["plan","use"]},"state":{"type":"string","enum":["works","needs_key","getting_ready","signed_out","waiting","lost","failed","limit","paused"]},"text":{"type":"string"},"models":{"type":"integer","minimum":0,"maximum":9007199254740991},"monthMicro":{"type":"integer","minimum":0,"maximum":9007199254740991},"usedPct":{"type":"integer","minimum":0,"maximum":100},"fullAgainAt":{"$ref":"#/$defs/Millis"},"plan":{"type":"string"},"email":{"type":"string"},"verificationUrl":{"type":"string"},"userCode":{"type":"string"},"takesCode":{"type":"boolean"},"trainingAsk":{"type":"string"},"trainingWhere":{"type":"string"},"extraUseAsk":{"type":"string"},"spaces":{"type":"array","items":{"type":"string"}},"usedBy":{"type":"array","items":{"type":"string"}},"keyName":{"type":"string"}}};
 
 function validate1712(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -67142,10 +67142,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.command !== undefined){
+if(data.takesCode !== undefined){
 const _errs30 = errors;
-if(typeof data.command !== "string"){
-validate1712.errors = [{instancePath:instancePath+"/command",schemaPath:"#/properties/command/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.takesCode !== "boolean"){
+validate1712.errors = [{instancePath:instancePath+"/takesCode",schemaPath:"#/properties/takesCode/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs30 === errors;
@@ -67601,7 +67601,7 @@ return errors === 0;
 }
 
 const checkModelSignInRequest = validate1721;
-const schema557 = {"type":"object","additionalProperties":false,"required":["clientOpId","act"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"act":{"type":"string","enum":["start","cancel","sign_out"]}}};
+const schema557 = {"type":"object","additionalProperties":false,"required":["clientOpId","act"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"act":{"type":"string","enum":["start","code","cancel","sign_out"]},"code":{"type":"string","maxLength":4100}}};
 
 function validate1721(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -67616,7 +67616,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "clientOpId") || (key0 === "act"))){
+if(!(((key0 === "clientOpId") || (key0 === "act")) || (key0 === "code"))){
 validate1721.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -67642,7 +67642,7 @@ if(typeof data1 !== "string"){
 validate1721.errors = [{instancePath:instancePath+"/act",schemaPath:"#/properties/act/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((data1 === "start") || (data1 === "cancel")) || (data1 === "sign_out"))){
+if(!((((data1 === "start") || (data1 === "code")) || (data1 === "cancel")) || (data1 === "sign_out"))){
 validate1721.errors = [{instancePath:instancePath+"/act",schemaPath:"#/properties/act/enum",keyword:"enum",params:{allowedValues: schema557.properties.act.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -67650,6 +67650,28 @@ var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.code !== undefined){
+let data2 = data.code;
+const _errs5 = errors;
+if(errors === _errs5){
+if(typeof data2 === "string"){
+if(data2.length > 4100){
+validate1721.errors = [{instancePath:instancePath+"/code",schemaPath:"#/properties/code/maxLength",keyword:"maxLength",params:{limit: 4100},message:"must NOT have more than 4100 characters"}];
+return false;
+}
+}
+else {
+validate1721.errors = [{instancePath:instancePath+"/code",schemaPath:"#/properties/code/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

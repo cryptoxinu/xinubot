@@ -3041,7 +3041,7 @@ export interface ModelSignIn {
   email?: string;
   verificationUrl?: string;
   userCode?: string;
-  command?: string;
+  takesCode?: boolean;
   trainingAsk?: string;
   trainingWhere?: string;
   extraUseAsk?: string;
@@ -3071,10 +3071,11 @@ export interface ModelDoorRequest {
   withoutKey?: boolean;
 }
 
-/** start: begins the sign-in of a plan; cancel: gives up one that waits; sign_out: ends it. */
+/** start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it. */
 export interface ModelSignInRequest {
   clientOpId: ClientOpId;
-  act: "start" | "cancel" | "sign_out" | "unknown";
+  act: "start" | "code" | "cancel" | "sign_out" | "unknown";
+  code?: string;
 }
 
 export interface ModelSignInAnswer {

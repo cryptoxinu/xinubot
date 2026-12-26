@@ -6,8 +6,17 @@ export type PlanSignIn =
   | { step: 'signed_out' }
   /** The address is masked. */
   | { step: 'signed_in'; plan?: string; email?: string }
-  /** A page to open on any device, with the code to type there; or a command to run on the Mac itself. */
-  | { step: 'waiting'; verificationUrl?: string; userCode?: string; command?: string }
+  /**
+   * A page to open on any device: `userCode` is typed there, or the page shows a code that comes back through `code`
+   * (`takesCode`). Without a page it is still on its way. `isRefused`: the code that came back last did not fit.
+   */
+  | {
+      step: 'waiting';
+      verificationUrl?: string;
+      userCode?: string;
+      takesCode?: true;
+      isRefused?: true;
+    }
   | { step: 'lost'; since: number }
   | { step: 'failed'; reason: string };
 
@@ -24,12 +33,6 @@ export interface PlanModel {
   /** The vendor has refused it to this plan. It stays in the list with that reason, and nothing takes it. */
   notInPlan?: true;
 }
-/**
- * Whether a model of the plan may be asked. A program that the owner signs in with a command of their own shows who is
- * there with its first answer and not before, so that first question has to be let through.
- */
-export const mayAnswer = (s: PlanSignIn): boolean =>
-  s.step === 'signed_in' || (s.step === 'waiting' && s.command !== undefined);
 /** What a model says that the plan of its sign-in does not hold. */
 export const NOT_IN_PLAN = 'not in your plan';
 /** What a plan needs before it is asked anything, as it could cost more than its price. */
@@ -50,6 +53,8 @@ export interface PlanDoor {
   signIn(profile: string): PlanSignIn;
   /** Begins a sign-in, and installs the program first if need be. The state is read again afterwards. */
   start(profile: string): Promise<void>;
+  /** Hands on the code that the page of the vendor showed. It is kept nowhere. */
+  code?(profile: string, code: string): Promise<void>;
   /** Gives up one that waits. */
   cancel(profile: string): Promise<void>;
   /**
@@ -69,4 +74,10 @@ export const planDoors = new Registry<PlanRuntime, PlanDoor>('plan door');
 /** In `wire` only. Without a door a plan can be set up in the settings alone, and Automatic does not use it. */
 export function registerPlanDoor(door: PlanDoor): void {
   planDoors.add(door.runtime, door);
+}
+
+/** Enough of an address for its owner to know it by. */
+export function maskedAddress(address: string): string {
+  const at = address.lastIndexOf('@');
+  return at < 1 ? '…' : `${address.charAt(0)}…${address.slice(at)}`;
 }

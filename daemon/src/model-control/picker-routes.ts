@@ -9,6 +9,7 @@ import type {
 import { withDeadline } from '../clock.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { isApp } from '../gateway/permissions.ts';
 import type { Logger } from '../log.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import { type RouteInput, mount } from '../routes.ts';
@@ -25,6 +26,8 @@ export interface PickerRouteParts extends PickerParts {
   store: () => Store;
   log: () => Logger;
   policy: () => Pick<PolicyChanges, 'stage'>;
+  /** Comes back when the programs of the plans have been looked at, so that each says how it is and not that it is gone. */
+  plansKnown: () => Promise<void>;
 }
 
 /** So long the program of a plan may take before the page shows how far it is. It goes on behind that. */
@@ -59,7 +62,10 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   });
 
   mount<RouteInput, Json>('GET /models/doors', {
-    prepare: (): Promise<Looked> => signIns.look(read(signIns.waiting)),
+    async prepare(): Promise<Looked> {
+      await p.plansKnown();
+      return signIns.look(read(signIns.waiting));
+    },
     handle: (t, _, c, looked) =>
       ok({ signIns: signIns.list(t, c.deviceId, looked as Looked), doors: signIns.doors() }),
   });
@@ -67,9 +73,11 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   // What is kept with the operation is the id alone: a code for signing in is nothing to keep.
   type Kept = { id: string };
   mount<RouteInput<ModelDoorRequest>, Kept>('POST /models/doors/{id}', {
-    handle: (t, { params, body }) => ({
+    prepare: p.plansKnown,
+    handle: (t, { params, body }, c) => ({
       status: 200,
-      response: { id: signIns.open(t, params['id'] ?? '', body) },
+      // A key and an address are handed over in an app. A command line opens the way to a plan alone (R-579).
+      response: { id: signIns.open(t, params['id'] ?? '', body, { plansOnly: !isApp(c.kind) }) },
     }),
     async after({ id }) {
       if (read((r) => signIns.waitsForKey(r, id))) return;
@@ -79,9 +87,10 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   });
 
   mount<RouteInput<ModelSignInRequest>, Kept>('POST /models/sign-ins/{id}', {
-    async prepare({ params, body: { act } }) {
+    async prepare({ params, body: { act, code } }) {
       const id = params['id'] ?? '';
-      const work = signIns.act(read, id, act);
+      await p.plansKnown();
+      const work = signIns.act(read, id, act, code);
       work.catch((e: unknown) => p.log().error('models.sign_in', e, { account: id, act }));
       try {
         await withDeadline(p.clock, ACT_MS, work, () => new XinuError('timeout', 'it goes on'));

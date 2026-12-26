@@ -46,7 +46,7 @@ struct SignInParts {
       case .start: standing(signIn)
       case .key:
         head(signIn)
-        KeyField(flow: flow) { await flow.handOver() }
+        OnceField(text: $flow.key, "Paste the key here") { await flow.handOver() }
       case .allow: allowing(signIn)
       case .removal:
         VaultFace(service: signIn.vendorName)
@@ -109,7 +109,7 @@ struct SignInParts {
 
   @ViewBuilder private func opening(_ door: ModelDoor) -> some View {
     VaultFace(service: door.name)
-    HeroWords(title: Text(verbatim: door.name).exactly(), line: nil)
+    HeroWords(title: door.title.exactly(), line: nil)
     if door.asks.contains(.plan) {
       Say(
         "You sign in at the company itself, and your Mac never sees your password. The plan answers when you write. Timers and routines use another way."
@@ -124,7 +124,7 @@ struct SignInParts {
         .accessibilityIdentifier("sign_in.address")
     }
     if door.asks.contains(.key) {
-      if flow.hasKey { KeyField(flow: flow) { await flow.open() } }
+      if flow.hasKey { OnceField(text: $flow.key, "Paste the key here") { await flow.open() } }
       if flow.mayHaveNoKey {
         AnswerRow(Text("It asks for no key"), isPicked: !flow.hasKey, id: "sign_in.no_key") {
           flow.hasKey.toggle()
@@ -137,10 +137,11 @@ struct SignInParts {
 
   @ViewBuilder private func standing(_ signIn: ModelSignIn) -> some View {
     head(signIn)
-    if signIn.state == .waiting, let code = signIn.userCode ?? signIn.command {
-      Say(
-        signIn.userCode == nil
-          ? "Type this in the Terminal of your Mac:" : "Type this code on the page that opens:")
+    if signIn.state == .waiting, signIn.takesCode == true {
+      Say("Sign in on the page that opens. It then shows a code, and your Mac waits for it.")
+      OnceField(text: $flow.code, "Paste the code here") { await flow.handIn() }
+    } else if signIn.state == .waiting, let code = signIn.userCode {
+      Say("Type this code on the page that opens:")
       Text(verbatim: code).font(Letters.address).foregroundStyle(Tint.ink)
         .textSelection(.enabled).privacySensitive()
         .accessibilityLabel(Text(verbatim: code.map(String.init).joined(separator: " ")))
@@ -184,7 +185,9 @@ struct SignInParts {
     Group {
       switch signIn.state {
       case .waiting:
-        if signIn.verificationUrl != nil {
+        if signIn.takesCode == true, !flow.code.isEmpty {
+          BigPill("Hand it to my Mac", id: "sign_in.hand_in") { await flow.handIn() }
+        } else if signIn.verificationUrl != nil {
           BigPill("Open the page", id: "sign_in.browse") { await flow.browse() }
         }
         BigPill("Give up", .pale, id: "sign_in.give_up") { await flow.giveUp() }
@@ -228,7 +231,7 @@ struct SignInParts {
     VStack(alignment: .leading, spacing: 0) {
       AnswerRow(
         Text(verbatim: trainingAsk(signIn)).exactly(),
-        line: (signIn.trainingWhere ?? withoutYes(signIn)).map { Text(verbatim: $0).exactly() },
+        line: Text(verbatim: underTraining(signIn)).exactly(),
         isPicked: flow.doesNotTrain, id: "sign_in.trains"
       ) { flow.doesNotTrain.toggle() }
       if let ask = signIn.extraUseAsk {
@@ -244,19 +247,31 @@ struct SignInParts {
   private func trainingAsk(_ signIn: ModelSignIn) -> String {
     signIn.trainingAsk ?? "\(signIn.vendorName) does not train on what I send"
   }
-  /// A plan answers nothing at all without it.
-  private func withoutYes(_ signIn: ModelSignIn) -> String? {
-    signIn.paid == .plan ? nil : "Without this your bots send it only what is public."
+  /// Where to look, and what comes of leaving it open.
+  private func underTraining(_ signIn: ModelSignIn) -> String {
+    let without =
+      signIn.paid == .plan
+      ? "Without a yes your bots do not use this plan."
+      : "Without this your bots send it only what is public."
+    return [signIn.trainingWhere, without].compactMap(\.self).joined(separator: " ")
   }
 }
 
-/// The key goes from here to the Mac and stays nowhere on this device.
-private struct KeyField: View {
-  @Bindable var flow: SignInFlow
+/// A key, or a code of the company. It goes from here to the Mac and stays nowhere on this device.
+private struct OnceField: View {
+  @Binding var text: String
+  let prompt: LocalizedStringResource
   let send: () async -> Void
 
+  init(
+    text: Binding<String>, _ prompt: LocalizedStringResource, send: @escaping () async -> Void
+  ) {
+    _text = text
+    (self.prompt, self.send) = (prompt, send)
+  }
+
   var body: some View {
-    SecureField(text: $flow.key, prompt: Text("Paste the key here")) { Text("Key") }
+    SecureField(text: $text, prompt: Text(prompt)) { Text(prompt) }
       .secretEntry().entryLook()
       .onSubmit { Task { await send() } }
       .accessibilityIdentifier("sign_in.secret")

@@ -105,10 +105,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /accounts/{id}/oauth/finish': 'refused',
   'POST /accounts/{id}/reauth': 'refused',
   'POST /accounts/{id}/pause': 'refused',
-  // The plan runtime: installing the vendor program and signing a plan in are owner-only setup, so a device in
-  // question waits for the owner's word, as the account routes above do (L39). `GET /runtime/status` only reads.
-  'POST /runtime/install': 'refused',
-  'POST /runtime/login/{account}': 'refused',
+  // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
+  'POST /runtime/install/{runtime}': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',

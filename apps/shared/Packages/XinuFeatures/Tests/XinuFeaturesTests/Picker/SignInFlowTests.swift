@@ -173,6 +173,46 @@ import XinuSync
     #expect(flow.signIn?.spaces == ["personal"])
   }
 
+  /// The page of this plan shows a code, which goes to the Mac and stays nowhere here.
+  @Test func aPlanTakesTheCodeOfItsPage() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "claude-plan")
+    await flow.open()
+    #expect(flow.signIn?.takesCode == true && flow.signIn?.userCode == nil)
+    let id = try #require(flow.signIn?.id)
+    await flow.handIn()
+    #expect(await scene.asked("/models/sign-ins/\(id)").count == 1)
+
+    flow.code = "good"
+    await flow.handIn()
+    #expect(flow.code.isEmpty && flow.signIn?.state == .waiting)
+    #expect(flow.signIn?.text == "That code did not fit. Copy all of it from the page once more")
+
+    flow.code = " good#code\n"
+    await flow.handIn()
+    #expect(flow.code.isEmpty && flow.problem == nil && flow.signIn?.takesCode == nil)
+    let sent = try #require(await scene.asked("/models/sign-ins/\(id)").last)
+    let body = try JSONDecoder().decode(JSONObject.self, from: sent.body)
+    #expect(body["act"] == .string("code") && body["code"] == .string("good#code"))
+
+    let follow = Task { await flow.follow() }
+    defer { follow.cancel() }
+    try await eventually("the code was looked at") { flow.page == .allow }
+    #expect(flow.signIn?.state == .works)
+  }
+
+  @Test func aTypedCodeGoesWithItsPage() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "claude-plan")
+    await flow.open()
+    for leave in [{ flow.show(.removal) }, { flow.drop() }, { flow.closed() }] {
+      flow.show(.start)
+      flow.code = "good#code"
+      leave()
+      #expect(flow.code.isEmpty)
+    }
+  }
+
   @Test func aPlanCanBeGivenUp() async throws {
     let scene = try await PickerScene("models_none")
     let flow = await scene.signIn(through: "claude-plan")
