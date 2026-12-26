@@ -100,7 +100,7 @@ test('push.macs: what comes while a Mac sleeps waits for it, and what ended mean
     .slice(before)
     .map((f) => f.frame['type']);
   assert.deepEqual(gone(mac), [seen]);
-  assert.ok(order.indexOf('gone') < order.indexOf('show'), String(order));
+  assert.ok(order.indexOf('gone') < order.indexOf('show'), JSON.stringify(order));
 });
 
 test('push.macs: without the word of the app that it has one, it comes again', async (t) => {

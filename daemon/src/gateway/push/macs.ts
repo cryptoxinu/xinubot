@@ -1,7 +1,7 @@
 import type { HeldGone, NoticeBadge, NoticeGone, NoticeShow, StreamPing } from '@xinu/proto';
 import { validateNoticeGot } from '@xinu/proto/validators';
-import type { Clock } from '../../ports.ts';
-import type { CallContext, NodeSocket, SocketHandler } from '../ports.ts';
+import type { CallContext, Clock } from '../../ports.ts';
+import type { NodeSocket, SocketHandler } from '../ports.ts';
 import { CLOSE, PING_MS } from '../stream.ts';
 
 /** So long has the app to say that it gave a notice to the system. After it nobody is at the other end of the line. */

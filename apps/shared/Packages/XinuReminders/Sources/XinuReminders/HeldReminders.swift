@@ -132,7 +132,8 @@ public enum HeldReminders: WakeWork {
   /// for the Mac's until then.
   @discardableResult
   static func take(
-    _ answered: Answered, as shown: (FiringNotice) -> Notice, on notifier: any Notifier, now: Date,
+    _ answered: Answered, as shown: @Sendable (FiringNotice) -> Notice, on notifier: any Notifier,
+    now: Date,
     calendar: Calendar = .current
   ) async -> String? {
     let parts = answered.route.split(separator: "/").map(String.init)
