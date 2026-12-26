@@ -174,23 +174,40 @@ jobs:
           if [ -e apps/mac-client/project.yml ]; then echo "the app exists, but this job is still empty"; exit 1; fi
           echo "nothing to check yet"
 
+  # The tests alone come near the 35 minutes after which `run-tests.ts` ends a run on a Mac, so two Macs take a half each.
   daemon:
     needs: changes
     if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/2', '2/2']
+    # Each half says so when all of its steps have passed; `mac` counts them.
+    outputs:
+      part_1: ${{ steps.passed.outputs.part_1 }}
+      part_2: ${{ steps.passed.outputs.part_2 }}
+    env:
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm --filter @xinu/daemon test
-      - run: pnpm test:area isolation-long
+      - run: pnpm test --package daemon --part "$PART"
+      - if: matrix.part == '1/2'
+        run: pnpm test:area isolation-long
+      - if: matrix.part == '1/2'
+        run: pnpm test:area composition-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
-      - run: pnpm evals --suite composition
-      - run: pnpm test:area composition-long
+      - if: matrix.part == '2/2'
+        run: pnpm evals --suite composition
       # The tasks that need the owner's shell run here alone.
-      - run: pnpm evals --suite tasks
+      - if: matrix.part == '2/2'
+        run: pnpm evals --suite tasks
+      - id: passed
+        run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
 
   mac:
     if: always()
@@ -204,6 +221,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           PHONE: ${{ needs.phone.outputs.part_1 }} ${{ needs.phone.outputs.part_2 }} ${{ needs.phone.outputs.part_3 }}
           SHARED: ${{ needs.shared.outputs.mac }} ${{ needs.shared.outputs.phone }}
+          DAEMON: ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }}
         run: |
           echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
           # GitHub takes a skipped check for one that passed. This one runs always, and a draft that was not tried is red.
@@ -221,5 +239,9 @@ jobs:
           fi
           if [ "$CHANGED" != false ] && [ "$SHARED" != 'mac phone' ]; then
             echo "::error::the shared packages have not passed on the Mac and on the phone: $SHARED"
+            exit 1
+          fi
+          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/2 2/2' ]; then
+            echo "::error::not every half of the daemon's tests has passed: $DAEMON"
             exit 1
           fi
