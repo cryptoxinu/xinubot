@@ -2658,6 +2658,438 @@ public struct BackupKeepParams: Codable, Sendable, Equatable {
   }
 }
 
+public struct VmSpaceParams: Codable, Sendable, Equatable {
+  public var space: String
+
+  public init(space: String) {
+    self.space = space
+  }
+}
+
+public struct VmVolume: Codable, Sendable, Equatable {
+  public var used: Int
+  public var free: Int
+
+  public init(used: Int, free: Int) {
+    self.used = used
+    self.free = free
+  }
+}
+
+/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say.
+public struct VmHost: Codable, Sendable, Equatable {
+  public var role: Role
+  public var guestSpace: String?
+  public var attempt: Int?
+  public var memoryMb: Int
+  public var place: Place
+  public var startDiskFree: Int
+  public var volume: VmVolume?
+  public var liveHeld: Int
+  public var copies: [Copies]
+  public var hostOs: String
+  public var imageOs: String?
+  public var guestOs: String?
+  public var shares: [Shares]
+
+  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, shares: [Shares]) {
+    self.role = role
+    self.guestSpace = guestSpace
+    self.attempt = attempt
+    self.memoryMb = memoryMb
+    self.place = place
+    self.startDiskFree = startDiskFree
+    self.volume = volume
+    self.liveHeld = liveHeld
+    self.copies = copies
+    self.hostOs = hostOs
+    self.imageOs = imageOs
+    self.guestOs = guestOs
+    self.shares = shares
+  }
+
+  public enum Role: OpenEnum {
+    case `operator`
+    case hosted
+    case unknown(String)
+
+    public static let known: [Self] = [.`operator`, .hosted]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "operator": self = .`operator`
+      case "hosted": self = .hosted
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .`operator`: "operator"
+      case .hosted: "hosted"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Place: OpenEnum {
+    case data
+    case open
+    case closed
+    case notMade
+    case unknown(String)
+
+    public static let known: [Self] = [.data, .open, .closed, .notMade]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "data": self = .data
+      case "open": self = .open
+      case "closed": self = .closed
+      case "not_made": self = .notMade
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .data: "data"
+      case .open: "open"
+      case .closed: "closed"
+      case .notMade: "not_made"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Copies: OpenEnum {
+    case setup
+    case beforeRun
+    case unknown(String)
+
+    public static let known: [Self] = [.setup, .beforeRun]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "setup": self = .setup
+      case "before_run": self = .beforeRun
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .setup: "setup"
+      case .beforeRun: "before_run"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Shares: OpenEnum {
+    case folder
+    case clipboard
+    case sound
+    case microphone
+    case usb
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.folder, .clipboard, .sound, .microphone, .usb, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "folder": self = .folder
+      case "clipboard": self = .clipboard
+      case "sound": self = .sound
+      case "microphone": self = .microphone
+      case "usb": self = .usb
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .folder: "folder"
+      case .clipboard: "clipboard"
+      case .sound: "sound"
+      case .microphone: "microphone"
+      case .usb: "usb"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VmSize: Codable, Sendable, Equatable {
+  public var memoryMb: Int
+  public var cpus: Int
+  public var diskBytes: Int
+
+  public init(memoryMb: Int, cpus: Int, diskBytes: Int) {
+    self.memoryMb = memoryMb
+    self.cpus = cpus
+    self.diskBytes = diskBytes
+  }
+}
+
+/// The way to the web, for one start. It stays on the host and never enters the guest.
+public struct VmProxy: Codable, Sendable, Equatable {
+  public var port: Int
+  public var username: String
+  public var password: String
+
+  public init(port: Int, username: String, password: String) {
+    self.port = port
+    self.username = username
+    self.password = password
+  }
+}
+
+public struct VmStartParams: Codable, Sendable, Equatable {
+  public var space: String
+  public var attempt: Int
+  public var size: VmSize
+  public var proxy: VmProxy
+
+  public init(space: String, attempt: Int, size: VmSize, proxy: VmProxy) {
+    self.space = space
+    self.attempt = attempt
+    self.size = size
+    self.proxy = proxy
+  }
+}
+
+public struct VmStopParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var force: Bool
+
+  public init(attempt: Int, force: Bool) {
+    self.attempt = attempt
+    self.force = force
+  }
+}
+
+public struct VmAttempt: Codable, Sendable, Equatable {
+  public var attempt: Int
+
+  public init(attempt: Int) {
+    self.attempt = attempt
+  }
+}
+
+/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.
+public struct VmStatus: Codable, Sendable, Equatable {
+  public var attempt: Int?
+  public var stage: Stage
+  public var volumeFree: Int?
+
+  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil) {
+    self.attempt = attempt
+    self.stage = stage
+    self.volumeFree = volumeFree
+  }
+
+  public enum Stage: OpenEnum {
+    case making
+    case started
+    case hello
+    case desktop
+    case ready
+    case off
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.making, .started, .hello, .desktop, .ready, .off, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "making": self = .making
+      case "started": self = .started
+      case "hello": self = .hello
+      case "desktop": self = .desktop
+      case "ready": self = .ready
+      case "off": self = .off
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .making: "making"
+      case .started: "started"
+      case .hello: "hello"
+      case .desktop: "desktop"
+      case .ready: "ready"
+      case .off: "off"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacLookParams: Codable, Sendable, Equatable {
+  public var space: String
+  public var op: Op
+
+  public init(space: String, op: Op) {
+    self.space = space
+    self.op = op
+  }
+
+  public enum Op: OpenEnum {
+    case create
+    case start
+    case unknown(String)
+
+    public static let known: [Self] = [.create, .start]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "create": self = .create
+      case "start": self = .start
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .create: "create"
+      case .start: "start"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One check for the page at the Mac. have and need are words for the owner; code is there when it failed.
+public struct MacCheckRow: Codable, Sendable, Equatable {
+  public var name: Name
+  public var ok: Bool
+  public var have: String?
+  public var need: String?
+  public var code: ErrorCode?
+
+  public init(name: Name, ok: Bool, have: String? = nil, need: String? = nil, code: ErrorCode? = nil) {
+    self.name = name
+    self.ok = ok
+    self.have = have
+    self.need = need
+    self.code = code
+  }
+
+  public enum Name: OpenEnum {
+    case role
+    case licence
+    case count
+    case enabled
+    case memory
+    case room
+    case volume
+    case disk
+    case os
+    case link
+    case shares
+    case unknown(String)
+
+    public static let known: [Self] = [.role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .shares]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "role": self = .role
+      case "licence": self = .licence
+      case "count": self = .count
+      case "enabled": self = .enabled
+      case "memory": self = .memory
+      case "room": self = .room
+      case "volume": self = .volume
+      case "disk": self = .disk
+      case "os": self = .os
+      case "link": self = .link
+      case "shares": self = .shares
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .role: "role"
+      case .licence: "licence"
+      case .count: "count"
+      case .enabled: "enabled"
+      case .memory: "memory"
+      case .room: "room"
+      case .volume: "volume"
+      case .disk: "disk"
+      case .os: "os"
+      case .link: "link"
+      case .shares: "shares"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacSeen: Codable, Sendable, Equatable {
+  public var state: State
+  public var ok: Bool
+  public var checks: [MacCheckRow]
+
+  public init(state: State, ok: Bool, checks: [MacCheckRow]) {
+    self.state = state
+    self.ok = ok
+    self.checks = checks
+  }
+
+  public enum State: OpenEnum {
+    case notConfigured
+    case off
+    case starting
+    case awake
+    case stopping
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.notConfigured, .off, .starting, .awake, .stopping, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "not_configured": self = .notConfigured
+      case "off": self = .off
+      case "starting": self = .starting
+      case "awake": self = .awake
+      case "stopping": self = .stopping
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .notConfigured: "not_configured"
+      case .off: "off"
+      case .starting: "starting"
+      case .awake: "awake"
+      case .stopping: "stopping"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct MacStopParams: Codable, Sendable, Equatable {
+  public var force: Bool
+
+  public init(force: Bool) {
+    self.force = force
+  }
+}
+
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
   case systemSessionState = "system.session_state"
@@ -2739,6 +3171,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemLinkAdmit = "system.link_admit"
   case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"
+  case vmPrecheck = "vm.precheck"
+  case vmStart = "vm.start"
+  case vmStop = "vm.stop"
+  case vmPause = "vm.pause"
+  case vmStatus = "vm.status"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"
@@ -2762,5 +3199,10 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonRestoreDrill = "daemon.restore_drill"
   case daemonRestoreStatus = "daemon.restore_status"
   case daemonRestoreSeen = "daemon.restore_seen"
+  case daemonMacLook = "daemon.mac_look"
+  case daemonMacMake = "daemon.mac_make"
+  case daemonMacStart = "daemon.mac_start"
+  case daemonMacStop = "daemon.mac_stop"
+  case daemonMacChanged = "daemon.mac_changed"
   case daemonShutdown = "daemon.shutdown"
 }

@@ -3284,10 +3284,11 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
-/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. */
 export interface RevokeRequest {
   clientOpId: ClientOpId;
   about?: WhoseDevice[];
+  stop?: boolean;
 }
 
 export interface DeviceWorkAnswer {
@@ -4430,6 +4431,92 @@ export interface BackupKeepParams {
   keep: boolean;
 }
 
+export interface VmSpaceParams {
+  space: string;
+}
+
+export interface VmVolume {
+  used: number;
+  free: number;
+}
+
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */
+export interface VmHost {
+  role: "operator" | "hosted" | "unknown";
+  guestSpace?: string;
+  attempt?: number;
+  memoryMb: number;
+  place: "data" | "open" | "closed" | "not_made" | "unknown";
+  startDiskFree: number;
+  volume?: VmVolume;
+  liveHeld: number;
+  copies: ("setup" | "before_run" | "unknown")[];
+  hostOs: string;
+  imageOs?: string;
+  guestOs?: string;
+  shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other" | "unknown")[];
+}
+
+export interface VmSize {
+  memoryMb: number;
+  cpus: number;
+  diskBytes: number;
+}
+
+/** The way to the web, for one start. It stays on the host and never enters the guest. */
+export interface VmProxy {
+  port: number;
+  username: string;
+  password: string;
+}
+
+export interface VmStartParams {
+  space: string;
+  attempt: number;
+  size: VmSize;
+  proxy: VmProxy;
+}
+
+export interface VmStopParams {
+  attempt: number;
+  force: boolean;
+}
+
+export interface VmAttempt {
+  attempt: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+export interface VmStatus {
+  attempt?: number;
+  stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed" | "unknown";
+  volumeFree?: number;
+}
+
+export interface MacLookParams {
+  space: string;
+  op: "create" | "start" | "unknown";
+}
+
+/** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
+export interface MacCheckRow {
+  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "shares" | "unknown";
+  ok: boolean;
+  have?: string;
+  need?: string;
+  code?: ErrorCode;
+}
+
+export interface MacSeen {
+  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed" | "unknown";
+  ok: boolean;
+  checks: MacCheckRow[];
+}
+
+export interface MacStopParams {
+  force: boolean;
+}
+
 /** A voice for messages to an audience; a channel of * is any. */
 export interface RecipeVoice {
   space: string;
@@ -5285,6 +5372,19 @@ export interface ReceivedTypes {
   "BackupLetGoParams": BackupLetGoParams;
   "RestoreDrillParams": RestoreDrillParams;
   "BackupKeepParams": BackupKeepParams;
+  "VmSpaceParams": VmSpaceParams;
+  "VmVolume": VmVolume;
+  "VmHost": VmHost;
+  "VmSize": VmSize;
+  "VmProxy": VmProxy;
+  "VmStartParams": VmStartParams;
+  "VmStopParams": VmStopParams;
+  "VmAttempt": VmAttempt;
+  "VmStatus": VmStatus;
+  "MacLookParams": MacLookParams;
+  "MacCheckRow": MacCheckRow;
+  "MacSeen": MacSeen;
+  "MacStopParams": MacStopParams;
   "RecipeVoice": RecipeVoice;
   "RecipeLook": RecipeLook;
   "RecipeProfile": RecipeProfile;

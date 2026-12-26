@@ -15,6 +15,11 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 Put two open desktop-control engines behind the same Swift protocol, run the same ten tasks, score both, and pick one or
 neither. Lane L29's gate uses the same tasks and the same mark.
 
+**R-586, point 15, came later and wins:** the spike runs in a macOS guest that is thrown away afterwards, not on a second Mac, and has a
+third candidate: a small reader of our own for the elements of a window (Accessibility), with the input given by the host. In a guest
+nobody sits, so a window behind another, `yield` and disturbances are recorded and decide nothing. The two permissions are clicked
+in the guest through its picture, and nothing of the list below is needed.
+
 ## What needs the owner
 
 Arrange these before the run.
