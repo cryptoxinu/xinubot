@@ -46,7 +46,7 @@ export interface Question {
    * Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the whole of what
    * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
    */
-  keep(t: Tx): { step: StoredStep; entries: Entry[] };
+  keep(t: Tx, stepId: string): { step: StoredStep; entries: Entry[] };
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
   /** How an answer may turn the order down. Then it is held, until the caller has said what it is. */
   holds?: (output: Entry | null, reason: EndReason) => DeclinedBy | null;
@@ -134,7 +134,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   let blob = '';
   FAULT: fault('before_ask_commit');
   ctx.commit((t) => {
-    const { step, entries } = q.keep(t);
+    const { step, entries } = q.keep(t, stepId);
     // Whatever goes out has marked the thread and this step before it goes, and what the model says can come from all.
     p.labels.add(t, run.threadId, labelsOf(entries), stepId);
     const { labels } = p.labels.read(run.threadId);

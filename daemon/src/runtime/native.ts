@@ -537,7 +537,7 @@ export class NativeRuntime implements AgentRuntime {
         return turnsDown(output, reason, { order: wishIn(this.#history), done });
       },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
-      keep: (t) => {
+      keep: (t, stepId) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
         input.take(t);
         const now = { at: this.#p.clock.now(), run: ctx.run.id };
@@ -546,7 +546,7 @@ export class NativeRuntime implements AgentRuntime {
         for (const told of turn.told.splice(0)) told(t);
         const labels = unionLabels(this.#p.labels.read(spec.threadId).labels, labelsOf(added));
         const wholes = turn.wholes.splice(0);
-        keepWhole(t, this.#p.blobs(), wholes, labels);
+        keepWhole(t, this.#p.blobs(), wholes, { holder: stepId, threadId: spec.threadId, labels });
         const alone = turn.volatile.length > 0 && !this.#history.some((e) => has(e, 'volatile'));
         this.#history = [...this.#history, ...added];
         const notes = this.#notes;

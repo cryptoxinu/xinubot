@@ -169,6 +169,8 @@ extension HouseSetting {
   func asTold(before: JSONValue?) -> JSONValue {
     var fields = before?.fields ?? [:]
     switch ability {
+    // What a card holds of a door is told already.
+    case .cover where !value.fields.isEmpty: return value
     case .cover:
       if let position = value.whole { fields["position"] = .integer(Int64(position)) }
       fields["moving"] = .bool(false)

@@ -22,20 +22,35 @@ const rest = (b: Breaker, now: number): number => {
   return a.ok ? 0 : a.until - now;
 };
 
-test('breaker.cooling: each kind of failure has its time, also after a restart', (t) => {
+test('breaker.cooling: each kind of failure has its time, also after a restart', async (t) => {
   const { s, make, b } = breaker(t);
   b.report(NAME, 'payment');
   assert.equal(rest(b, s.clock.now()), 12 * HOUR);
   assert.equal(rest(make(), s.clock.now()), 12 * HOUR);
 
-  const after = (ms: number): number => {
+  const after = async (ms: number): Promise<number> => {
+    await s.clock.advance(24 * HOUR);
+    assert.equal(b.allow(NAME).ok, true);
     b.report(NAME, 'ok');
     b.report(NAME, 'rate_limit', { retryAfterMs: ms });
     return rest(b, s.clock.now());
   };
-  assert.equal(after(10 * MIN), 10 * MIN);
-  assert.equal(after(1), MIN);
-  assert.equal(after(90 * HOUR), 24 * HOUR);
+  assert.equal(await after(10 * MIN), 10 * MIN);
+  assert.equal(await after(1), MIN);
+  assert.equal(await after(90 * HOUR), 24 * HOUR);
+});
+
+test('breaker.cooling: a good answer to an older request ends no rest', (t) => {
+  const { s, b } = breaker(t);
+  assert.equal(b.allow(NAME).ok && b.allow(NAME).ok, true);
+  b.report(NAME, 'rate_limit', { retryAfterMs: 10 * MIN });
+  b.report(NAME, 'ok');
+  assert.equal(rest(b, s.clock.now()), 10 * MIN);
+  // Another key is let through, and its own good answer does end the rest.
+  b.report(NAME, 'auth', { key: 'one' });
+  assert.equal(b.allow(NAME, 'two').ok, true);
+  b.report(NAME, 'ok');
+  assert.equal(b.allow(NAME, 'one').ok, true);
 });
 
 test('breaker.cooling: without a time of theirs it rests 15 minutes, and twice as long each time up to 6 hours', async (t) => {
@@ -113,6 +128,23 @@ test('cache.repeat: kept for its time and its space alone, with its labels', asy
   assert.equal(await cache.get(key), null);
   cache.put(key, { value: 1, labels, ttl: 0 });
   assert.equal(await cache.get(key), null);
+});
+
+test('cache.repeat: an answer that may not be kept takes the older one away, with its file', async (t) => {
+  const { s, cache } = cacheOf(t);
+  const refs = () => s.store.readTx((r) => r.prepare('SELECT sum(refs) AS n FROM blobs').get()?.['n']);
+  const newer = [
+    () => cache.put(key, { value: 'new', labels, ttl: 0 }),
+    () => cache.putBytes(key, Buffer.from('new'), { mediaType: 'image/png', labels, ttl: 0 }),
+  ];
+  for (const put of newer) {
+    cache.put(key, { value: 'old', labels, ttl: HOUR });
+    cache.put({ ...key, space: 'personal' }, { value: 'theirs', labels, ttl: HOUR });
+    put();
+    assert.equal(await cache.get(key), null);
+    assert.equal((await cache.get({ ...key, space: 'personal' }))?.value, 'theirs');
+    assert.equal(refs(), 1);
+  }
 });
 
 test('cache.repeat: what is too old and the oldest of too much is dropped, with its file', async (t) => {

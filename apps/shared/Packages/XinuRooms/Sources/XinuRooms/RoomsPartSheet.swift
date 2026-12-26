@@ -65,8 +65,10 @@ struct PartView: View {
   }
 
   /// "Bedroom · 21.5° now"
-  private var under: String? {
-    let now = part.target == nil ? nil : part.temperature.map { "\(HouseWords.degrees($0)) now" }
+  var under: String? {
+    let now =
+      part.target == nil || !part.answers
+      ? nil : part.temperature.map { "\(HouseWords.degrees($0)) now" }
     let words = [model.roomName(of: part), now].compactMap(\.self)
     return words.isEmpty ? nil : words.joined(separator: " · ")
   }
@@ -90,11 +92,17 @@ struct PartView: View {
         if let volume, part.isPlaying {
           bar(volume, "Volume") { set(.media, .object(["volume": .integer(Int64($0))])) }
         }
-        if let flip = part.flip, let words = HouseWords.act(flip) {
-          Pill(LocalizedStringKey(words), size: .large, id: "part.flip") { model.tap(part.id) }
+        if let flip {
+          Pill(LocalizedStringKey(flip.words), size: .large, id: "part.flip", action: flip.act)
         }
       }
     }
+  }
+
+  /// The button does what stands on it, also when it is touched twice.
+  var flip: (words: String, act: () -> Void)? {
+    guard let flip = part.flip, let words = HouseWords.act(flip) else { return nil }
+    return (words, { model.act(part.id, flip) })
   }
 
   /// A bar at its end says "Closed", and that is said of nothing whose position is not known.

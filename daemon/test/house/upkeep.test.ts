@@ -58,3 +58,25 @@ test('house.upkeep: what still ends when the data folder is taken away does not 
   new Things({ dir, clock }).link('fabric');
   assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
+
+test('house.upkeep: a meter that did not know for a while does not keep the old log of the house', async (t) => {
+  const h = await fakeHouse(t, {
+    has: (d) =>
+      d
+        .has(1, { name: 'Kettle', kind: 'plug', told: { power: 'off', energy: { watts: 0 } } })
+        .has(2, { name: 'Desk lamp', kind: 'light', told: { power: 'off' } }),
+  });
+  for (const value of [{ watts: 2_000 }, null, { watts: 5 }]) {
+    await h.clock.advance(16 * 60_000);
+    h.driver.tells(1, 'energy', value);
+  }
+  h.driver.tells(2, 'power', 'on');
+  await h.clock.advance(1);
+  const told = h.log_().filter((l) => l['ability'] === 'energy');
+  assert.deepEqual(told.map((l) => l['value_to']).slice(-3), ['{"watts":2000}', 'null', '{"watts":5}']);
+  await h.clock.advance(40 * DAY);
+  h.store.tx((x) => keepHouseSmall(x, h.clock.now()));
+  assert.deepEqual(h.log_(), []);
+  const days = h.store.readTx((r) => r.prepare('SELECT DISTINCT part_id FROM house_days').all([]));
+  assert.deepEqual(days.map((d) => d['part_id']).sort(), [prt(1), prt(2)]);
+});
