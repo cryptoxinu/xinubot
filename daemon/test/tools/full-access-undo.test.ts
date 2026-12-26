@@ -337,16 +337,20 @@ test('access.undo_again_there: a folder that is made again at once does not end 
   assert.deepEqual(names(x), ['site', 'site (new)']);
   assert.deepEqual([text(x.path('site/index.txt')), text(x.path('site (new)/index.txt'))], ['old', 'new']);
 
-  await t.test('and one that could not go there has no Undo, though it was changed meanwhile', async () => {
-    const before = x.rows().length;
-    x.beforeTrash = () => {
-      x.put('papers/site/index.txt', 'changed');
-      return Promise.reject(new Error('no'));
-    };
-    const c = await alone(x, (w) => x.trashAll(w, 'site'));
-    assert.equal(c.isError, true, words(c));
-    assert.equal(x.rows().length, before);
-  });
+  await t.test(
+    'and one that could not go there has no Undo, though another one stands there now',
+    async () => {
+      const before = x.rows().length;
+      x.beforeTrash = () => {
+        renameSync(x.path('site'), x.path('elsewhere'));
+        x.put('papers/site/index.txt', 'changed');
+        return Promise.reject(new Error('no'));
+      };
+      const c = await alone(x, (w) => x.trashAll(w, 'site'));
+      assert.equal(c.isError, true, words(c));
+      assert.equal(x.rows().length, before);
+    },
+  );
 });
 
 test('access.undo_whole: a copy that is not whole any more is not said to be what was there', async (t) => {
