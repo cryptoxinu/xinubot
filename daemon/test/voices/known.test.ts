@@ -136,6 +136,7 @@ test('voice.retired: an address that somebody else has now is one like any other
 
 test('voice.retired: the old address is chosen by a tap of the owner, for that one recipient, and on no command line', async (t) => {
   const x = await voicesStart(t);
+  const LINE = `dev_${'0'.repeat(26)}`;
   const isOld = { label: `Nora Lind (${OLD}, no longer in your address book)`, handle: OLD };
   const asked: { to: unknown; tapped: readonly string[] | undefined }[] = [];
   const pipeline = {
@@ -170,11 +171,11 @@ test('voice.retired: the old address is chosen by a tap of the owner, for that o
       .prepare(
         `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
            last_seen_at, time_zone, created_at)
-         VALUES ('dev_of_a_line', 'A line', 'cli', 0, 'enrolled', 'q', 'key-of-the-line', '[]', '[]', 1, 'UTC', 1)`,
+         VALUES ('${LINE}', 'A line', 'cli', 0, 'enrolled', 'q', 'key-of-the-line', '[]', '[]', 1, 'UTC', 1)`,
       )
       .run([]),
   );
-  await assert.rejects(goesOn('run_1', 'dev_of_a_line'), codeIs('policy_blocked'));
+  await assert.rejects(goesOn('run_1', LINE), codeIs('policy_blocked'));
   assert.deepEqual(asked.splice(0), [{ to: args.recipients, tapped: [] }]);
   await assert.rejects(goesOn('run_2', DEVICE), /it would be drafted now/);
   assert.deepEqual(asked.at(-1), { to: [{ handle: OLD }, { entity: 'ent_of_ivo' }], tapped: [OLD] });

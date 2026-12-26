@@ -450,7 +450,8 @@ both(
     const w = await x.atWork({ mode: 'run_everything' });
     const change = async (changes: JsonObject): Promise<Said> =>
       x.tool(w, 'update', { ...(await named(x, w, 'Swim')), changes });
-    for (const c of [await make(x, w, 'Run', { recurrence }), await change({ recurrence })]) {
+    for (const call of [() => make(x, w, 'Run', { recurrence }), () => change({ recurrence })]) {
+      const c = await call();
       assert.ok(asks(c), textOf(c));
       assert.deepEqual(floorsOf(x, c), ['floor.whole_series']);
       await deny(x, w, c);

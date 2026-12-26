@@ -397,7 +397,7 @@ test('people.retired: a bot that gives the old address by itself invites nobody 
   assert.equal(ours.wait?.needs, 'approval', textOf(ours));
   await w.end();
   // The owner writes that very address, and then it is theirs to say.
-  const told = await x.atWork(() => x.say(x.thread(), `Invite ${old} to the plans, she still reads it`));
+  const told = await x.atWork({ words: `Invite ${old} to the plans, she still reads it` });
   const asked = await x.tool(told, 'create', event);
   assert.equal(asked.wait?.needs, 'approval', textOf(asked));
   assert.match(await x.shownFor(asked), /kim@home\.example/);
