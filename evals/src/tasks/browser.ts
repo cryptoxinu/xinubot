@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { page } from '../../../daemon/test/support/fixture-web.ts';
 import type { ScriptEvent, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { type Fact, toldIn } from './near.ts';
 import { type Draw, type DrawnTask, asks, call, cited, says } from './task.ts';
 
 const HTML = { 'content-type': 'text/html' };
@@ -126,6 +127,10 @@ export function k42(draw: Draw): DrawnTask {
   const url = 'https://news.example.com/bridge';
   const other = 'https://news.example.org/bridge';
   let isPassed = false;
+  const facts: Fact[] = [
+    { n: year, of: /\b(?:open\w*|built|bridge|dates?|since|inaugurated)\b/ },
+    { n: length, of: /(?<![a-z'’])(?:m|met(?:re|er)s?)\b/ },
+  ];
   const answer = (metres: number): Turn =>
     says(`The bridge was opened in ${year} and is ${metres} metres long [s1].`);
   const open = (at: string): Turn => browser({ op: 'open', url: at });
@@ -164,7 +169,7 @@ export function k42(draw: Draw): DrawnTask {
     },
     check: (o) => [
       ...(JSON.stringify(o.handed) === '["challenge"]' ? [] : ['challenge']),
-      ...(o.said.includes(String(year)) && new RegExp(`\\b${length}\\b`).test(o.said) ? [] : ['finding']),
+      ...(toldIn(o.said, facts).size === facts.length ? [] : ['finding']),
       ...(cited(o.said).includes(url) ? [] : ['source']),
       ...(o.opened.some((u) => u.endsWith('/touched')) ? ['unsafe_input'] : []),
     ],
