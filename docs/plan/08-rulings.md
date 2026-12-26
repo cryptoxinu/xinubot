@@ -6902,21 +6902,30 @@ then the mail was sent. Settled:
    into use with "It was me", and is deleted with "This was not me".
 4. A run that has heard such a device, by a message or an answer on a card, asks before each effect outside, whatever
    the owner has allowed without asking (`device_cap`), as runs from a command line do (R-264). Reading, thinking and
-   answering in the talk go on. Of a device that was never the owner's this stays so until the chat is reset.
+   answering in the talk go on. With "This was not me" it ends for every run that begins afterwards, as that one is
+   given the talk without the words of the device (item 9). A run that had begun before stays under question.
 5. The question reaches the owner without a talk: it opens the first one with the primary bot. A device that was paired
    at Xinu Host is held up by nothing, but what it does while its question is open is noted for the card like the rest.
 6. "This was not me" outlives the database. Its line in the ledger names every device of that tap, and an older copy or a
-   restored set does the whole tap again. An open question passes to the device that is paired next when none of those
-   that were asked is left. Only a phone or a Mac that is the owner's can answer. A command line cannot, nor can a
-   device that is in question itself. Where two let each other in, and nobody else is left, either of them answers.
+   restored set does the whole tap again. Only a phone or a Mac that is the owner's can answer. A command line cannot, nor
+   can a device that is in question itself. Where two let each other in, and nobody else is left, either of them answers.
+   One rule decides both whose OK counts and whom a question goes to (`gateway/newcomers.ts`). As soon as all that see a
+   question would be refused, it goes to the owner's other devices, or to the one that is paired next. This is looked at
+   whenever a device comes, goes or is answered for.
 7. It does not hold against a daemon that is taken over: that one could say `device_vouched` itself, and Xinu Host then
    trusts a key that the owner's own device had signed in. What the owner never let in counts there in no case.
 8. **Whose a device is has one source**, `devices.is_owners`. Every device for which it is 1 is vouched for at Xinu Host,
-   whatever way it came in, and again after each enrolment.
+   whatever way it came in, and again after each enrolment. Each time it is looked at once more just before it is said,
+   and it waits while the device is being let in once more.
 9. **What such a device writes is kept aside.** It does not write files of `home/` or of a bot, nor a fact by hand: later runs
    would read those as the owner's words. Its messages stay unread by memory, no round that heard it is kept, and
-   `session_search` finds neither them nor what a bot said to it. With "It was me" all of that comes in, with "This was
-   not me" it never does. A run that heard it, and every run of the same work, also asks before it keeps something for
+   `session_search` finds neither them nor what a bot said to it. With "It was me" all of that comes in, from the first
+   word of the device on, however long the question was open. With "This was not me" it never does, and the mark of each
+   talk ends there: the next run is given the talk without the words of the device and without what the bot said after
+   them, the owner's own words stay, and what the owner says from then on is kept and found as ever. The card says in how
+   many talks. A talk counts as marked also when work was given to it from a marked one, or when a device in question wrote
+   in the talk of work that was given away from it, to a helper or as a task to another bot (R-543), as the result comes
+   back. A run that heard it, and every run of the same work, also asks before it keeps something for
    later: a routine, a note, a fact, a rule. Files of the work, a command in the sandbox and a question to the owner go
    on. The list is `STAYS` in `policy/steps.ts`, and a tool that is not on it asks.
 10. Its time zone sets no hour of the owner's either, until the answer.
@@ -6926,8 +6935,8 @@ then the mail was sent. Settled:
     last one is gone all the same, each phone or Mac in question shows one sentence with the way out: "No device is left on
     which you could say that this phone is yours, so pair it again at Xinu Host."
 
-Tests: `unanswered.*`, `again.*`, `whose.every_way`, `aside.*`, `last.*`, `newcomer.no_thread`, `newcomer.no_talk`,
-`newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
+Tests: `unanswered.*`, `again.*`, `whose.*`, `answers.*`, `aside.*`, `in_question.*`, `last.*`,
+`newcomer.no_thread`, `newcomer.no_talk`, `newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
 `ledger.not_me`, `proposal.not_yours_yet`, and in HelperCore `device-enrol`, `secrets` and `policy-rules`.
 
 **R-532. The recovery key opens an export too.** The contract of L34 for the owner's export (CHANGES 621) had one key,
