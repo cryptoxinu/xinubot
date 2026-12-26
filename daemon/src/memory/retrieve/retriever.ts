@@ -30,9 +30,13 @@ const FLOOR = 0.4;
  */
 const OWN_FLOOR = 0.3;
 const OWN_MOST = 3;
-/** And for the very nearest of any other question: "where is the ship moored?" is the owner's too. Who only talks gets none. */
+/**
+ * And for the nearest of any other question, "where is the ship moored?", when it stands out: it has to be this much nearer than
+ * the tenth. Among many rows something is always as near as that by chance, and then the ten nearest lie close together.
+ */
 const ASKED_FLOOR = 0.3;
-const ASKED_MOST = 1;
+const STANDS_OUT = 0.1;
+const PEERS = 10;
 /** Who asks for "the accountant" gets the nearest of what people do, for no vector knows that they "do our books". */
 const MEANT_MOST = 5;
 const OF_A_KIND = 1_000;
@@ -182,10 +186,11 @@ export class HybridRetriever implements Retriever {
         vector === null
           ? null
           : this.#near(r, over === reach ? mine : this.#rows(r, over), vector, keepsPlaces);
+      const lone = question.asks ? standingOut(near?.all ?? []) : null;
       return {
-        ranked: this.#ranked(r, question, over, near?.all ?? [], vector),
+        ranked: this.#ranked(r, question, over, { hits: near?.all ?? [], lone }, vector),
         kept: keepsPlaces
-          ? this.#ranked(r, question, { ...over, kinds: KEPT }, near?.kept ?? [], vector)
+          ? this.#ranked(r, question, { ...over, kinds: KEPT }, { hits: near?.kept ?? [], lone }, vector)
           : [],
       };
     };
@@ -217,7 +222,7 @@ export class HybridRetriever implements Retriever {
     r: Reader,
     question: Question,
     reach: Reach,
-    near: readonly Hit[],
+    { hits: near, lone }: { hits: readonly Hit[]; lone: number | null },
     vector: Int8Array | null,
   ): Candidate[] {
     const { match } = statements(reach);
@@ -240,11 +245,10 @@ export class HybridRetriever implements Retriever {
     for (const list of [byWords, near.map((h) => h.code)])
       for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));
     const now = this.#p.clock.now();
-    const places = new Map(near.map((h, i) => [h.code, i]));
+    const close = new Set(near.slice(0, question.own ? OWN_MOST : 0).map((h) => h.code));
     const floorOf = (code: number): number => {
-      const place = places.get(code) ?? Infinity;
-      if (question.own && place < OWN_MOST) return OWN_FLOOR;
-      return question.asks && place < ASKED_MOST ? ASKED_FLOOR : FLOOR;
+      if (close.has(code)) return OWN_FLOOR;
+      return code === lone ? ASKED_FLOOR : FLOOR;
     };
     const isNear = (code: number): boolean => (cosines.get(code) ?? 0) >= floorOf(code);
     return this.#read(r, reach, [...score.keys()])
@@ -454,6 +458,10 @@ const WANTS =
 /** Too common a word for the index, and yet it asks for a place. */
 const WHERE = /(?<!\p{L})(?:where|d[oó]nde|où|wo|onde|dove|waar)(?!\p{L})/iu;
 export const asksOfOwner = (text: string): boolean => SELF.test(text) && ASKS.test(text);
+
+/** The nearest of all, when no crowd lies about as near. */
+const standingOut = ([first, ...others]: readonly Hit[]): number | null =>
+  first !== undefined && first.score - (others[PEERS - 2]?.score ?? 0) >= STANDS_OUT ? first.code : null;
 
 const better = (a: Candidate, b: Candidate): number =>
   b.item.score - a.item.score ||
