@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { systemClock } from '../../src/clock.ts';
-import { GOOGLE_CLIENT } from './connections-start.ts';
+import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
 import { PROFILES, sam, startAuth } from './fake-auth/profiles.ts';
 import type { FakeAuth } from './fake-auth/server.ts';
-import { FakeGoogleDrive } from './fake-cloud.ts';
+import { FakeGoogleDrive, FakeOneDrive } from './fake-cloud.ts';
 import { FakeGoogleSheets } from './fake-sheets.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { GOOGLE_SECRET, connectPart, signIn } from './mail-daemon.ts';
@@ -22,10 +22,30 @@ export function sheetsWorld(web: FixtureWeb): SheetsWorld {
   return { auth, drive, sheets: new FakeGoogleSheets(web, auth, sam, drive) };
 }
 /** What the owner does on the phone to connect their files and to let bots edit them. Gives the id of the account. */
-export async function connectSheets(d: WholeDaemon, { auth }: SheetsWorld): Promise<string> {
+export const connectSheets = (d: WholeDaemon, { auth }: SheetsWorld): Promise<string> =>
+  connectFiles(d, auth, 'google_files');
+
+/** The sign-in of Microsoft with the OneDrive of Sam behind it. */
+export interface OneDriveWorld {
+  auth: FakeAuth;
+  one: FakeOneDrive;
+}
+export function oneDriveWorld(web: FixtureWeb): OneDriveWorld {
+  const auth = startAuth(web, systemClock, PROFILES.microsoft);
+  auth.clients.set(MICROSOFT_CLIENT, null);
+  return { auth, one: new FakeOneDrive(web, auth, sam) };
+}
+export const connectOneDrive = (d: WholeDaemon, { auth }: OneDriveWorld): Promise<string> =>
+  connectFiles(d, auth, 'microsoft_files');
+
+async function connectFiles(
+  d: WholeDaemon,
+  auth: FakeAuth,
+  service: 'google_files' | 'microsoft_files',
+): Promise<string> {
   for (const name of ['connections', 'cloud-files', 'documents'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
-  const { part } = await connectPart(d, auth, 'google_files', sam, 'personal');
+  const { part } = await connectPart(d, auth, service, sam, 'personal');
   await signIn(d, auth, sam, part, { use: 'read_write' });
   return part;
 }
