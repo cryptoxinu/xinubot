@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import type { JsonObject, ModelSignIn, SetupAnswer } from '@xinu/proto';
+import type { ModelSignIn, SetupAnswer } from '@xinu/proto';
 import {
   type PlanDoor,
   type PlanModel,
@@ -558,7 +558,7 @@ test('doors.newer_top: a later version of the dearest class is off until it is s
       profile: id,
       spaces: ['personal'],
       ...more,
-    } as JsonObject);
+    });
     await sign(d);
   };
   await allow({ every: true, trainsNot: true, noExtraUse: true });

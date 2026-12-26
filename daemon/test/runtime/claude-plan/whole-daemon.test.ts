@@ -328,7 +328,7 @@ test('BR8-1: a held first model does not stop the plan that the resolver selecte
   d.store.tx((tx) =>
     tx
       .prepare('INSERT INTO breakers (provider, state, until, reason, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run([`other/${accountId('B')}`, 'cooling', until, 'held for the test', d.host.clock.now()]),
+      .run([`other/${accountId('B')}`, 'cooling', back, 'held for the test', d.host.clock.now()]),
   );
   const runId = (await d.phone.send(thread, 'Hello'))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));

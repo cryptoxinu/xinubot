@@ -147,10 +147,8 @@ test('automatic.table: each kind of work, each word of the owner, and what holds
 });
 
 test('automatic.ceiling: nothing stronger than a part may have answers or stands in while something smaller can', () => {
-  const above = {
-    ...{ mayHave: 'middle', strength: 'middle', vendor: 'a' },
-    price: model('a', 'middle').price,
-  } as const;
+  const { price } = model('a', 'middle');
+  const above: Facts['above'] = { mayHave: 'middle', strength: 'middle', vendor: 'a', price };
   const part = facts({ kind: 'part', above, wish: 'strong' });
   const chain = (all: Candidate[], f = part): string[] => (decide(f, all, null)?.chain ?? []).map(nameOf);
   const [small, middle, strong] = threeOf('a') as [Candidate, Candidate, Candidate];
