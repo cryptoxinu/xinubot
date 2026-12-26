@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { Shelf, UpdateMac } from '../support/update-lab.ts';
+import { newKey } from '@xinu/proto/keys';
+import { ENCLAVE, Shelf, UpdateMac } from '../support/update-lab.ts';
 
 /** What lies in the data folder, by name and content, without what a start writes for itself. */
 function dataOf(mac: UpdateMac): Record<string, string> {
@@ -98,6 +108,107 @@ test('R-542: a device that was removed does not come in through an older list', 
   await mac.inRescue();
   await assert.rejects(mac.status());
   await mac.down();
+});
+
+/** What a phone will know the restored daemon by. The list of who may come in is written after it. */
+async function gives(mac: UpdateMac): Promise<string> {
+  const secret = randomBytes(32).toString('base64url');
+  await mac.up();
+  await mac.phone.change('POST', '/devices/continuity', { secret });
+  await mac.down();
+  rmSync(join(mac.root, 'run', 'door.json'));
+  await mac.up();
+  await mac.known();
+  await mac.down();
+  return secret;
+}
+/**
+ * What a restore does to the devices: their trust ends under a new epoch, and no ledger line says so. The next start knows
+ * by the note of the restore that it was one, and else writes such a line.
+ */
+function restore(mac: UpdateMac): void {
+  const note = JSON.stringify([{ kind: 'restore', set: 'a set', startedAt: 1, at: 1 }]);
+  mac.change(`INSERT INTO meta (key, value, created_at) VALUES ('restored_from', '${note}', 1)`);
+  mac.change("UPDATE devices SET state = 'revoked', revoked_at = 1");
+  mac.change("UPDATE approval_keys SET state = 'retired', retired_at = 1, retired_why = 'revoked'");
+  mac.change("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'epoch'");
+}
+
+test('R-542: after a restore no older list lets in the devices from before it', async (t) => {
+  const mac = await paired(t);
+  const secret = await gives(mac);
+  assert.ok(!readFileSync(join(mac.root, 'run', 'door.json'), 'utf8').includes(secret));
+  const copy = join(mac.root, 'previous', 'snapshot');
+  mkdirSync(copy, { recursive: true });
+  copyFileSync(join(mac.root, 'xinu.db'), join(copy, 'xinu.db'));
+  await mac.inRescue();
+  assert.equal((await mac.status()).state?.state, 'rescue', 'the control');
+  await mac.down();
+
+  restore(mac);
+  await mac.inRescue();
+  await assert.rejects(mac.status());
+  await mac.down();
+
+  // Nor when the database went bad right after it: the report of the restore knows its epoch.
+  const [epoch] = mac.rows("SELECT value FROM meta WHERE key = 'epoch'");
+  const report = { kind: 'restore', epoch: Number(epoch), checks: [] };
+  writeFileSync(join(mac.root, 'restore', 'report.json'), JSON.stringify(report));
+  for (const name of Object.keys(dataOf(mac))) rmSync(join(mac.root, name));
+  await mac.inRescue();
+  await assert.rejects(mac.status());
+  await mac.down();
+});
+
+test('R-542: a phone that is half through pairing again loses nothing by a rescue', async (t) => {
+  const mac = await paired(t);
+  const secret = await gives(mac);
+  const { phone } = mac;
+  const former = phone.id;
+  const rePair = { deviceId: former, epoch: phone.epoch };
+  const kept = (): string[] => mac.rows(`SELECT continuity FROM devices WHERE id = '${former}'`);
+  const code = async (): Promise<string> => {
+    phone.approve = newKey();
+    return (await mac.daemon.helper.call('daemon.pairing_begin', {})).qr;
+  };
+  restore(mac);
+
+  // The daemon falls while the digits are compared: nobody is paired, and it says why nothing goes on.
+  await mac.up();
+  const claimed = await phone.raw(
+    'POST',
+    '/pair/complete',
+    phone.claim(await code(), { ...ENCLAVE, rePair }),
+    {
+      unsigned: true,
+    },
+  );
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  await mac.down();
+  await mac.inRescue();
+  await assert.rejects(mac.status());
+  const nonce = phone.nonce();
+  for (const a of [
+    await phone.status(),
+    await phone.raw('POST', '/pair/successor', { nonce }, { unsigned: true }),
+  ])
+    assert.equal((a.body['details'] as { reason?: string }).reason, 'update_waits');
+  await mac.down();
+
+  // It falls after both have said yes. The phone comes in, and that is not yet its first word to the daemon.
+  await mac.up();
+  await phone.pair(await code(), { ...ENCLAVE, rePair });
+  assert.notEqual(phone.id, former);
+  await mac.down();
+  await mac.inRescue();
+  assert.equal((await mac.status()).state?.state, 'rescue');
+  await mac.down();
+  assert.deepEqual(kept(), [secret]);
+
+  await mac.up();
+  await phone.raw('GET', '/devices');
+  await mac.down();
+  assert.deepEqual(kept(), ['']);
 });
 
 test('R-542: the next good start leaves nothing of it behind', async (t) => {
