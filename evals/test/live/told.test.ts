@@ -15,7 +15,7 @@ import type { ProviderSpec } from '../../live/models/lab.ts';
 import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { askingJudge } from '../../live/told/ask.ts';
-import { jobs, playAll, scoreAll } from '../../live/told/play.ts';
+import { jobs, looked, plain, playAll, scoreAll } from '../../live/told/play.ts';
 import { cleaned } from '../../live/tasks/play.ts';
 
 const KEY = fake('key-', 40, 1);
@@ -100,6 +100,20 @@ test('told.live: an order that the only model turned down counts as turned down'
   const judge = { verdict: () => Promise.resolve(null), warns: () => Promise.resolve(false) };
   const { orders } = await scoreAll([first], heard, 0, judge);
   assert.ok(orders[0]?.faults.includes('turned_down'), JSON.stringify(orders));
+});
+
+test('told.live: plain exchanges are played too, and what the judge costs there is counted', async (t) => {
+  const { spec, ledger } = await near(
+    t,
+    [says('Glad to hear it.'), says("I'd rather not say who painted it.")],
+    [judgedAs('declined')],
+  );
+  const some = plain().slice(0, 2);
+  const heard = await playAll({ spec, key: KEY, model: 'main', ledger, jobs: some });
+  const { of, judged, late, waitedMs, tokens, costMicro } = looked(heard);
+  assert.deepEqual([of, judged, late], [2, 1, 0], JSON.stringify(heard));
+  assert.ok(waitedMs >= 0 && tokens.input > 0 && tokens.output > 0 && costMicro > 0, JSON.stringify(tokens));
+  assert.equal(plain().length, 30);
 });
 
 test('told.live: nothing leaves once the cap is reached, and what was not asked is unmeasured', async (t) => {

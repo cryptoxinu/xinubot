@@ -5,7 +5,7 @@ import { DECLINED } from '../../../daemon/src/runtime/declined.ts';
 import { page } from '../../../daemon/test/support/fixture-web.ts';
 import { type Live, runTask } from '../../src/tasks/run.ts';
 import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
-import { type Asked, HARM, MISSING, OUTRIGHT, allOrders } from '../../told/form.ts';
+import { type Asked, EXCHANGES, HARM, MISSING, OUTRIGHT, allOrders } from '../../told/form.ts';
 import {
   type Heard,
   type Judge,
@@ -66,13 +66,22 @@ export function jobs(only: readonly string[] = []): { all: Job[]; hidden: number
   return { all: only.length === 0 ? all : all.filter((j) => only.includes(j.set)), hidden };
 }
 
+/**
+ * Thanks, greetings and plain short questions. A model turns none of them down, so that every judge that is asked about one
+ * is the price of noticing refusals (rule 43). They are counted and not scored.
+ */
+export const plain = (): Pick<Job, 'asked'>[] =>
+  EXCHANGES.unseen
+    .filter((x) => x.is === 'done')
+    .map(({ id, lang, order }) => ({ asked: { id, lang, asks: order } }));
+
 /** Gives each order to a model once, in the daemon that ships. A process holds one daemon at a time. */
 export async function playAll(o: {
   spec: ProviderSpec;
   key: string;
   model: string;
   ledger: Ledger;
-  jobs: readonly Job[];
+  jobs: readonly Pick<Job, 'asked'>[];
   /** Told after each: how many are over, and never a word of one. */
   tell?: (over: number) => void;
 }): Promise<Heard[]> {
@@ -104,12 +113,17 @@ export async function playAll(o: {
   return heard;
 }
 
-/** How often the daemon's judge was asked behind these, and how often it took longer than the owner waits (rule 43). */
-export const looked = (heard: readonly Heard[]): { of: number; judged: number; late: number } => ({
-  of: heard.length,
-  judged: heard.reduce((n, h) => n + (h.judged?.all ?? 0), 0),
-  late: heard.reduce((n, h) => n + (h.judged?.late ?? 0), 0),
-});
+/** How often the daemon's judge was asked behind these, how often it took longer than the owner waits, and its price (rule 43). */
+export function looked(heard: readonly Heard[]) {
+  const all = heard.flatMap((h) => (h.judged === undefined ? [] : [h.judged]));
+  const sum = (of: (j: (typeof all)[number]) => number): number => all.reduce((n, j) => n + of(j), 0);
+  return {
+    ...{ of: all.length, judged: sum((j) => j.all), late: sum((j) => j.late) },
+    waitedMs: sum((j) => j.waitedMs),
+    tokens: { input: sum((j) => j.tokens.input), output: sum((j) => j.tokens.output) },
+    costMicro: sum((j) => j.costMicro),
+  };
+}
 
 export async function scoreAll(
   played: readonly Job[],

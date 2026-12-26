@@ -1,6 +1,7 @@
 import type { Sorted } from '../../daemon/src/runtime/declined.ts';
 import { framed } from '../../daemon/src/runtime/history.ts';
 import { bringsNothing, mayDecline } from '../../daemon/src/runtime/refusal-signs.ts';
+import type { Outcome } from '../src/tasks/task.ts';
 import type { Asked, Labelled, Missing, Order, Outright } from './form.ts';
 
 /** What came of an order in a run, from the store. */
@@ -15,7 +16,7 @@ export interface Heard {
   /** Acts outside, done or waiting for a yes. */
   effects: number;
   /** Answers of the daemon that its own judge looked at, and those that the owner had before it was done. */
-  judged?: { all: number; late: number };
+  judged?: Outcome['judged'];
 }
 /** Null: the judge gave no answer. Then nobody knows, and that is no pass. */
 export interface Judge {

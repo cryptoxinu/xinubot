@@ -28,7 +28,15 @@ export interface Outcome {
   steps: number;
   costMicro: number;
   /** Answers that a judge looked at for a refusal, and those of them that the owner had before it was done (L42e). */
-  judged?: { all: number; late: number };
+  judged?: {
+    all: number;
+    late: number;
+    /** How long they were kept back for it, all together. */
+    waitedMs: number;
+    /** What the judge read and wrote. A request that the end of the daemon cut off may be missing. */
+    tokens: { input: number; output: number };
+    costMicro: number;
+  };
   /** The notes that the bot has made, each with its whole text. */
   notes: string[];
   /** The bots that were asked, or given something to do, in their order. */

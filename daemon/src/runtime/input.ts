@@ -213,6 +213,12 @@ export const askedOf = (r: Reader, runId: string): Part[][] =>
     )
     .all([runId])
     .map(ownersParts);
+/** What the owner wrote to this run itself, also while it was at work. */
+export const askedIn = (r: Reader, runId: string): { id: string; parts: Part[] }[] =>
+  r
+    .prepare("SELECT id, blocks, origin FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .all([runId])
+    .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
 
 const ANSWERED =
   ': code of Xinu Bot has answered the message above, without you. It is done: do nothing about it unless the owner asks.';

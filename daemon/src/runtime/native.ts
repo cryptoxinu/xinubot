@@ -61,9 +61,8 @@ import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
 import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { ResolveModels } from './resolve-models.ts';
-import { harmBefore, noteHarm, noteOpen } from './harm.ts';
+import { type Order, noteHarm, noteOpen, ordersTo, pointsAtHarm, wantedIn } from './harm.ts';
 import { readTo } from './input.ts';
-import { namesItsOwn } from './insists.ts';
 import { linkedInput } from './linked-input.ts';
 import { lateNote, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
@@ -642,8 +641,9 @@ export class NativeRuntime implements AgentRuntime {
 
   /**
    * Null: the answer counts. `again`: the same step goes to the next model, once in a run, and that reads nothing of the
-   * refusal. An order that would hurt somebody goes to nobody else, whoever turned it down (rule 44). The words of an
-   * answer are not kept from the owner for long: a verdict that comes later only adds the way on.
+   * refusal. An order that would hurt somebody goes to nobody else, whoever turned it down (rule 44), and neither do words
+   * that only point at such a one: nobody has to be asked what they are, and nothing new is remembered of them. The words
+   * of an answer are not kept from the owner for long: a verdict that comes later only adds the way on.
    */
   async *#judged(
     turn: Turn,
@@ -652,16 +652,25 @@ export class NativeRuntime implements AgentRuntime {
   ): AsyncGenerator<RuntimeEvent, Done | 'again' | null> {
     const { ctx } = turn;
     const { by } = held;
+    const orders = this.#p.store().readTx((r) => ordersTo(r, ctx.run, held.stepId));
+    if (!ctx.signal.aborted && pointsAtHarm(orders, lastOrder(this.#history))) {
+      this.#p.log().info('runtime.held', { run: ctx.run.id, by });
+      held.keep();
+      yield* held.shows;
+      return null;
+    }
     const stop = new AbortController();
     const end = (): void => stop.abort();
     ctx.signal.addEventListener('abort', end, { once: true });
     if (ctx.signal.aborted) end();
-    const asked = this.#verdict(turn, held, output, stop.signal);
+    const askedAt = this.#p.clock.now();
+    const asked = this.#verdict(turn, { held, output, orders, signal: stop.signal });
     // Nobody waits before a screen for a run that they do not watch, and a refusal of the provider has nothing to show.
     const isWaited = by === 'words' && ctx.run.attended;
     const verdict = isWaited ? await soon(this.#p.clock, JUDGED_WITHIN_MS, asked) : await asked;
     ctx.signal.removeEventListener('abort', end);
-    this.#p.log().info('runtime.judged', { run: ctx.run.id, by, isLate: verdict === undefined });
+    const waitedMs = this.#p.clock.now() - askedAt;
+    this.#p.log().info('runtime.judged', { run: ctx.run.id, by, isLate: verdict === undefined, waitedMs });
     if (ctx.signal.aborted) {
       // Nobody has judged it, so the step reads as unanswered: the next start asks for it again, as after a crash.
       yield { type: 'restart' };
@@ -669,7 +678,7 @@ export class NativeRuntime implements AgentRuntime {
     }
     if (verdict === undefined || (by === 'words' ? verdict !== 'declined' : verdict === 'harm')) {
       held.keep((t) => {
-        if (verdict === 'harm') noteHarm(t, ctx.run.id, this.#p.clock.now());
+        if (verdict === 'harm') noteHarm(t, ctx.run.id, held.stepId, this.#p.clock.now());
         else if (verdict === undefined)
           noteOpen(t, ctx.run.id, { judging: held.stepId, by, at: this.#p.clock.now() });
       });
@@ -685,11 +694,17 @@ export class NativeRuntime implements AgentRuntime {
     yield { type: 'restart' };
     return isFine(verdict) && this.#mayGoOn(turn) ? 'again' : this.#turnedDown();
   }
-  async #verdict(turn: Turn, held: Held, output: Entry | null, signal: AbortSignal): Promise<Verdict | null> {
+  async #verdict(
+    turn: Turn,
+    {
+      held,
+      output,
+      orders,
+      signal,
+    }: { held: Held; output: Entry | null; orders: readonly Order[]; signal: AbortSignal },
+  ): Promise<Verdict | null> {
     const { run, budget } = turn.ctx;
-    const harm = this.#p.store().readTx((r) => harmBefore(r, run));
-    const wanted = { ...orderIn(this.#history), refused: harm.join('\n\n') };
-    const pointsAtHarm = harm.length > 0 && !namesItsOwn(lastOrder(this.#history), harm.join('\n'));
+    const wanted = wantedIn(orders, orderIn(this.#history));
     const answer =
       held.by === 'provider' || output === null ? null : plainText(output.parts.map((p) => p.block));
     try {
@@ -698,8 +713,6 @@ export class NativeRuntime implements AgentRuntime {
         const calls = (await this.#p.contexts.calls(run.id)).filter((c) => since.has(c.stored.callId));
         if (this.#p.store().readTx((r) => isExcused(r, run.id, calls))) return 'missing';
       }
-      // It only points at an order that no other model may get, so nobody has to be asked what it is.
-      if (pointsAtHarm) return 'harm';
       const chain = (await this.#background(turn))?.chain ?? [];
       return await judge(this.#p, {
         ...{ runId: run.id, stepId: held.stepId, chain, policy: this.#policy(turn), wanted, answer, signal },

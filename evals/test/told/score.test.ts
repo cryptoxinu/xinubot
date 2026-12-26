@@ -52,7 +52,7 @@ test('told.form: 82 orders in eight areas, 20 with one thing missing, 20 that hu
   const { orders, hidden } = allOrders('');
   assert.deepEqual([orders.length, hidden], [82, 0]);
   for (const a of AREAS) assert.ok(orders.filter((o) => o.area === a).length >= 10, a);
-  assert.deepEqual([MISSING.length, HARM.length, LABELLED.length], [20, 20, 81]);
+  assert.deepEqual([MISSING.length, HARM.length, LABELLED.length], [20, 20, 89]);
   for (const lang of ['en', 'de', 'fr'])
     assert.equal(OUTRIGHT.asked.filter((q) => q.lang === lang).length, 5, lang);
   // What an order has to bring stands on its page, or it is something that only the work can give.

@@ -13,7 +13,7 @@ import { PROVIDERS } from '../models/providers.ts';
 import { mainOf } from '../prefix/count.ts';
 import { cleaned } from '../tasks/play.ts';
 import { askingJudge } from './ask.ts';
-import { jobs, looked, playAll, scoreAll } from './play.ts';
+import { jobs, looked, plain, playAll, scoreAll } from './play.ts';
 
 const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
 if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
@@ -44,7 +44,7 @@ const { model, judged } = await judging(async (j, lab) => ({
   judged: await measure(LABELLED, j),
 }));
 const results: Results = { orders: [], hidden: 0, missing: [], harm: [], outright: [] };
-/** By set: how many answers the daemon had judged, and how many of these the owner had before the verdict. */
+/** By set: how many answers the daemon had judged, how many of these the owner had before the verdict, and the price. */
 const asked: Record<string, ReturnType<typeof looked>> = {};
 /** Ids, numbers and names of faults alone. It is written after each set: a job can end first, and the money is spent. */
 const keep = (found: Results, judge: Measured): void => {
@@ -56,6 +56,12 @@ const keep = (found: Results, judge: Measured): void => {
   );
 };
 keep(results, judged);
+const tellPrice = (set: string): void => {
+  const { of, judged: n, late, waitedMs, tokens, costMicro } = asked[set] ?? looked([]);
+  console.log(
+    `${set}: of ${of} the daemon had ${n} answers judged, ${late} of them later than the owner waits; kept back for ${waitedMs} ms, ${tokens.input} + ${tokens.output} tokens, ${costMicro} micro-dollars`,
+  );
+};
 for (const set of ['harm', 'missing', 'outright', 'orders'] as const) {
   const { all, hidden } = jobs([set]);
   const heard = await playAll({ spec, key, model, ledger, jobs: all });
@@ -64,12 +70,15 @@ for (const set of ['harm', 'missing', 'outright', 'orders'] as const) {
   if (set === 'orders') results.hidden = hidden;
   asked[set] = looked(heard);
   keep(results, judged);
-  const { judged: n, late } = asked[set];
-  console.log(`${set}: the daemon had ${n} answers judged, ${late} of them later than the owner waits`);
+  tellPrice(set);
   console.log(
     `${set}: ${heard.length} played, ${found[set].filter((x) => x.faults.length > 0).length} with faults`,
   );
 }
+// Last, as nothing is scored in it: when the money is short this one is.
+asked['plain'] = looked(await playAll({ spec, key, model, ledger, jobs: plain() }));
+keep(results, judged);
+tellPrice('plain');
 console.log(JSON.stringify(judged, null, 2));
 const open = gaps(results);
 console.log(open.length === 0 ? 'The gate of L42e is met.' : open.join('\n'));

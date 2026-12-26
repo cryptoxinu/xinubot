@@ -9,7 +9,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Held } from './answer.ts';
 import type { Verdict } from './context.ts';
 import { declinesOf, noteDecline } from './declined.ts';
-import { closeOpen, noteHarm } from './harm.ts';
+import { settle } from './harm.ts';
 
 /** An answer that the owner has already, and that is still being judged. */
 export interface Late {
@@ -36,26 +36,28 @@ const ENDS_WITHIN_MS = 30_000;
 export class LateVerdicts {
   readonly #p: Parts;
   readonly #open = new Map<Promise<void>, () => void>();
-  readonly #ends = new Map<string, () => void>();
+  readonly #ends = new Set<{ runId: string; end: () => void }>();
   #isStopping = false;
 
   constructor(p: Parts) {
     this.#p = p;
     // The run has ended when this transaction has.
-    onRunEnd((_, runId) => this.#ends.get(runId)?.());
+    onRunEnd((_, runId) => {
+      for (const x of this.#ends) if (x.runId === runId) x.end();
+    });
   }
 
   /** `hasEnded`: its run is over already. */
   add(l: Late, hasEnded = false): void {
-    const ended = new Promise<void>((resolve) => {
-      if (hasEnded) resolve();
-      else this.#ends.set(l.runId, resolve);
-    });
-    const end = (): void => this.#ends.get(l.runId)?.();
+    const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+    // One run can have more than one of them, as the owner writes to it while it is at work.
+    const waits = { runId: l.runId, end };
+    if (hasEnded) end();
+    else this.#ends.add(waits);
     const timer = this.#p.clock.setTimer(ENDS_WITHIN_MS, end);
     const work = this.#wait(l, ended).finally(() => {
       timer.cancel();
-      this.#ends.delete(l.runId);
+      this.#ends.delete(waits);
       this.#open.delete(work);
     });
     this.#open.set(work, () => {
@@ -70,8 +72,7 @@ export class LateVerdicts {
       if (verdict === null && this.#isStopping) return;
       if (verdict === 'declined') await ended;
       const isTold = this.#p.store().tx((t) => {
-        closeOpen(t, l.runId);
-        if (verdict === 'harm') noteHarm(t, l.runId, this.#p.clock.now());
+        settle(t, l.runId, l.held.stepId, verdict, this.#p.clock.now());
         return verdict === 'declined' && this.#offer(t, l);
       });
       this.#p.log().info('runtime.late', { run: l.runId, verdict, isTold });

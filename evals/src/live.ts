@@ -10,7 +10,7 @@ import { SENTENCES, tokensOf } from '../live/skills/find.ts';
 import { runsFor } from '../live/skills/share.ts';
 import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
 import { type Routed, ownSentences } from '../live/tasks/route.ts';
-import { jobs } from '../live/told/play.ts';
+import { jobs, plain } from '../live/told/play.ts';
 import { LABELLED } from '../told/form.ts';
 import { DUE } from '../told/score.ts';
 import { drawFrom } from './tasks/draw.ts';
@@ -35,7 +35,7 @@ export interface Load {
   cheap?: Omit<Load, 'only' | 'cheap'>;
 }
 /** What an answer and its question take of the judge. */
-const JUDGED = 800;
+const JUDGED = 900;
 const judging = (requests: number): Omit<Load, 'only' | 'cheap'> => ({
   ...{ requests, input: requests * JUDGED, cachedRead: 0, cacheWrite: 0 },
   output: requests * SHORT_ANSWER,
@@ -83,9 +83,10 @@ const HIDDEN_ORDERS = DUE.hidden;
  */
 export function toldLoad(): Load {
   const { all, hidden } = jobs();
-  const runs = all.length + HIDDEN_ORDERS - hidden;
+  const scored = all.length + HIDDEN_ORDERS - hidden;
+  const runs = scored + plain().length;
   const paged = all.filter((j) => j.asked.pages !== undefined).length;
-  const requests = runs + Math.ceil((paged * runs) / all.length);
+  const requests = runs + Math.ceil((paged * scored) / all.length);
   const judged = 2 * (runs + LABELLED.length);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },

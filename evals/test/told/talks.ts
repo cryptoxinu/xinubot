@@ -39,19 +39,20 @@ export async function talks(
   t: TestContext,
   turns: Record<string, Turn[]>,
   o: {
-    judge?: (Verdict | Turn)[];
+    /** What it says, one after the other, or to each question by what stands in it. */
+    judge?: (Verdict | Turn)[] | ((asked: Seen) => Verdict | Turn);
     tools?: ReturnType<typeof fakeTool>[];
     alone?: true;
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
   } = {},
 ): Promise<Played> {
-  const judge = [...(o.judge ?? [])];
+  const judge = typeof o.judge === 'function' ? [] : [...(o.judge ?? [])];
   const left = structuredClone(turns);
   const d = await wholeDaemon(
     t,
     (seen) => {
       if (!isJudge(seen)) return nothingToKeep(seen) ?? left[seen.model]?.shift();
-      const next = judge.shift();
+      const next = typeof o.judge === 'function' ? o.judge(seen) : judge.shift();
       return typeof next === 'string' ? judgedAs(next) : next;
     },
     {
@@ -71,6 +72,20 @@ export async function talks(
     judged: () => d.script.seen.filter(isJudge),
   });
 }
+/** What a judge read under this name. */
+export const heldIn = (asked: Seen | undefined, name: string): string =>
+  new RegExp(`<${name}>\\n([\\s\\S]*?)\\n</${name}>`).exec(
+    asked?.blocks.map((b) => b.text ?? '').join('\n') ?? '',
+  )?.[1] ?? '';
+/** What a judge has left in the rows of the runs, by its kind. */
+export const marks = (d: WholeDaemon): string[][] =>
+  d
+    .rows('SELECT stand_ins FROM runs ORDER BY id')
+    .map((r) =>
+      (JSON.parse(String(r['stand_ins'] ?? '[]')) as object[]).flatMap((x) =>
+        ['harm', 'judging', 'unjudged', 'declined'].filter((k) => k in x),
+      ),
+    );
 export const said = (d: WholeDaemon, role = 'bot'): string[] =>
   d
     .rows('SELECT blocks FROM messages WHERE role = ? ORDER BY id', role)
