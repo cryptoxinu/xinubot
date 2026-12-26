@@ -204,7 +204,7 @@ final class Run: ObservableObject {
       ("scripts-off", .all, "scripts-off.html"), ("worker", .all, "worker.html"),
       ("still-open", [], "still.html"),
     ]
-    for (name, layer) in without where !short || name == "lockdown" || name == "policy" {
+    for (name, layer) in without where !short {
       cases.append(("without-\(name)", Layers.all.subtracting(layer), "escape.html"))
     }
     cases += [
@@ -254,13 +254,13 @@ final class Run: ObservableObject {
 
   private func navigation(short: Bool, only: String? = nil) async {
     // The owner's phone must not start other apps for a control: there `open` tries what stays inside, and our own scheme.
-    let leaving = ["tel", "sms", "mail", "store", "universal"]
+    let control = ["location", "link-new", "window-open", "download", "scheme-own"]
     let cases: [(String, Layers)] = [
       ("closed", .all), ("open", []),
     ]
     for (name, layers) in cases where only == nil || only == name {
       for way in Self.ways {
-        if short && name != "closed" && leaving.contains(way) { continue }
+        if short && name != "closed" && !control.contains(way) { continue }
         _ = listener.take()
         let eyes = Eyes.shared
         let (lost, back) = (eyes.lostActive, eyes.cameBackByScheme)
@@ -392,7 +392,10 @@ final class Run: ObservableObject {
 
   private func deviceParts(short: Bool) async {
     for way in Self.asks { await one(way, "closed", .all, wait: 2.2) }
-    for way in Self.asks where !Self.staying.contains(way) { await one(way, "open", [], wait: 2.2) }
+    for way in Self.asks
+    where short ? ["copy", "awake"].contains(way) : !Self.staying.contains(way) {
+      await one(way, "open", [], wait: 2.2)
+    }
   }
 
   private func prompt() async {
@@ -481,7 +484,7 @@ final class Run: ObservableObject {
       ("closed-sound", .all, .suspend, true, 6),
       ("open-sound", [], .suspend, true, 6),
     ]
-    for (name, layers, policy, sound, away) in unseen {
+    for (name, layers, policy, sound, away) in unseen where !(short && sound) {
       let one = await frame("hidden-\(name)", layers, "leash.html", whenIdle: policy)
       _ = await one.ready()
       if sound { note("sound", ["case": name, "said": await one.ask("play()") ?? "no answer"]) }
@@ -501,7 +504,7 @@ final class Run: ObservableObject {
       await held()
     #endif
     // An endless loop: the app asks twice a second and ends the page when 5 seconds go by without an answer.
-    for start in 1...(short ? 2 : 1) {
+    for start in 1...1 {
       let one = await frame("loop", .all, "leash.html")
       _ = await one.ready()
       let process = one.process
@@ -521,7 +524,7 @@ final class Run: ObservableObject {
       let closed = Date()
       note("loop-closed", ["page": Int(process ?? 0)])
       var gone = -1.0
-      while Date().timeIntervalSince(closed) < 25 {
+      while Date().timeIntervalSince(closed) < (short ? 16 : 25) {
         if alive(process) == "no" {
           gone = Date().timeIntervalSince(closed)
           break

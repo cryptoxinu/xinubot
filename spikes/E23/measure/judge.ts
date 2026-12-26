@@ -221,11 +221,11 @@ function leash(events: Note[], processes: string): Point {
     const seen = processes.split('\n').filter((l) => l.split(' ')[1] === String(page));
     return seen.length === 0 ? 'not seen' : `${Number(seen.at(-1)!.split(' ')[0]) - Number(seen[0]!.split(' ')[0])} s from first to last`;
   };
-  // The processor time that the page's process still used from 12 seconds after it was closed on.
+  // The processor time that the page's process still used from 10 seconds after it was closed on.
   const seconds = (t: string): number => t.split(':').reduce((n, x) => n * 60 + Number(x), 0);
   const spins = (l: Note): string => {
     const at = events.find((e) => e.kind === 'loop-closed' && e['page'] === l['page'])?.at ?? 0;
-    return used(l['page'], at + 12, at + 26);
+    return used(l['page'], at + 10, at + 26);
   };
   const used = (page: unknown, from: number, to: number): string => {
     const seen = processes.split('\n').map((p) => p.split(' ')).filter((p) => p[1] === String(page) && Number(p[0]) >= from && Number(p[0]) <= to);
@@ -241,7 +241,7 @@ function leash(events: Note[], processes: string): Point {
     verdict: stops && quiet && ends && weighs ? 'yes' : 'no',
     why: [
       `off the screen for 6 s, longest silence of the page in ms: ${hidden('closed')}, with sound ${hidden('closed-sound')}, away for 30 s ${hidden('closed-long')}, control that lets it go on ${hidden('control')}`,
-      ...loops.map((l) => `an endless loop: page taken away after ${Number(l['removedAfter']).toFixed(1)} s, its process gone ${String(l['processGoneAfter'])} s later (alive: ${String(l['process'])}; seen from outside ${lives(l['page'])}; processor used from 12 s after: ${spins(l)}), starts again: ${String(l['startsAgain'])}`),
+      ...loops.map((l) => `an endless loop: page taken away after ${Number(l['removedAfter']).toFixed(1)} s, its process gone ${String(l['processGoneAfter'])} s later (alive: ${String(l['process'])}; seen from outside ${lives(l['page'])}; processor used from 10 s after: ${spins(l)}), starts again: ${String(l['startsAgain'])}`),
       `memory: ${weighs ? `the app could see ${over[1]} MB when the page had taken ${over[0]}` : 'the app cannot see how much the page takes'}; ended by the system: ${String(eaten?.['endedBySystem'])} at ${steps.at(-1)?.[0] ?? 0} MB`,
       ...events.filter((e) => e.kind === 'worker-loop').map((e) => `a loop in the worker: ${told(said(e).filter((s) => s.way === 'watch-ended').map((s) => `ended after ${s.said} ms`))}, page meanwhile: ${String(e['whileItSpun'])}, processor used afterwards: ${used(e['page'], e.at, e.at + 12)}`),
       ...events.filter((e) => e.kind === 'worker-away').map((e) => {
