@@ -25,6 +25,7 @@ import { idMaker } from '../../src/ids.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
   type Decision,
@@ -330,9 +331,11 @@ export async function policyStart(
         engine().notify(thread);
         return runId;
       });
-      // The planner sets the mode when the run starts.
+      // The planner sets the mode when the run starts. The widest one counts as long as the owner's signature on it does.
       if (mode !== undefined)
         tx((t) => t.prepare('UPDATE runs SET mode = ? WHERE id = ?').run([mode, w.run.id]));
+      if (mode === 'run_everything' && read((r) => modeOf(r, w.run.bot)) !== mode)
+        p.item('bot_permission', `${w.run.bot}.mode`, mode);
       return w;
     },
     device(name, more = {}) {

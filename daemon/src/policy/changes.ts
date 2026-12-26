@@ -532,6 +532,7 @@ export class PolicyChanges {
     applier.fn(t, { ...waiting.item, authority: { ...signed } });
     this.#bump(t, policyVersion(t) + 1);
     this.#settle(t, String(row?.['id']), 'accepted', body.deviceId);
+    this.#lapseShown(t);
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {

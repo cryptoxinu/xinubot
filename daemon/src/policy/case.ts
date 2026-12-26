@@ -1,11 +1,13 @@
-import type { JsonObject, Labels, SendTarget, Subject } from '@xinu/proto';
+import type { JsonObject, Labels, Mode, SendTarget, Subject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { strictest } from '../engine/planner.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { audienceNow } from './audience.ts';
 import { type Where, subjectRule } from './registries.ts';
+import { modeOf } from './settings.ts';
 import type { AccountKind, ProposedAction } from './types.ts';
 
 export interface AccountRow {
@@ -114,12 +116,28 @@ export const sameJson = (a: unknown, b: unknown): boolean =>
   canonicalJson(a as JsonObject) === canonicalJson(b as JsonObject);
 
 /**
+ * What this run may now: the strictest of what it and each run above it was given at its start, and of what their bots
+ * have at this moment. A signature is checked at every use (R-265), so a mode ends with it, also for a run at work.
+ */
+function modeNow(r: Reader, run: Run): Mode {
+  let mode = strictest(run.mode, modeOf(r, run.bot));
+  for (let up = run.parentId; up !== undefined;) {
+    const above = findRun(r, up);
+    if (above === null) break;
+    mode = strictest(mode, strictest(above.mode, modeOf(r, above.bot)));
+    up = above.parentId;
+  }
+  return mode;
+}
+
+/**
  * Reads what is needed to judge `p`. Throws for an action that contradicts itself; the caller makes that a block.
  * `keys` come from `sendKeys` at evaluation and from the stored row at dispatch.
  */
 export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, keys: SendKeys | null): Case {
-  const run = findRun(t, p.runId);
-  if (run === null) throw new XinuError('not_found', 'no such run');
+  const given = findRun(t, p.runId);
+  if (given === null) throw new XinuError('not_found', 'no such run');
+  const run = { ...given, mode: modeNow(t, given) };
   if (!isRecord(p.target)) throw new XinuError('invalid_argument', 'an action says what it acts on');
   const stated = typeof p.target['account'] === 'string' ? p.target['account'] : null;
   // The signature covers the target, so an account that is not in it would not be signed.
