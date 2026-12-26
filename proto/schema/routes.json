@@ -2044,6 +2044,10 @@
           "description": "The change in GET /policy that the owner signs before this connection goes on, or before all of it can be used.",
           "$ref": "common.json#/$defs/ProposalId"
         },
+        "checkedLongAgo": {
+          "description": "Of a service of our own list that nobody of ours has looked at for 180 days: the owner looks at each tool.",
+          "type": "boolean"
+        },
         "own": {
           "description": "What this row is, when no service in the list describes it, as a server that the owner added by its address.",
           "$ref": "#/$defs/ServiceView"

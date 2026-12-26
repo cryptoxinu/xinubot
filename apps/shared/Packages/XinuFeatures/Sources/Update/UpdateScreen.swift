@@ -10,6 +10,8 @@ import XinuSync
 /// The page about the version at the Mac: what is there, how it goes, and the way back.
 enum UpdateSurface: Surface {
   static let id = "update"
+  /// `Desk` shows it as the page that it is there.
+  static let place = SurfacePlace.middle
   static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
     UpdateScreen(stage: context.stage, isSheet: true)
   }
@@ -118,7 +120,7 @@ struct UpdateScreen: View {
         }
       }
       .multilineTextAlignment(.center)
-      .padding(.horizontal, Space.page).padding(.top, Space.xl)
+      .padding(.horizontal, Space.page).padding(.top, Compat.isPhone ? Space.xl : 0)
       .frame(maxWidth: Size.column).frame(maxWidth: .infinity)
     } buttons: {
       if let step = look.step {

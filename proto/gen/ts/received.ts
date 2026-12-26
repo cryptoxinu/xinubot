@@ -3235,6 +3235,7 @@ export interface ConnectionView {
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume" | "unknown";
   pendingId?: ProposalId;
+  checkedLongAgo?: boolean;
   own?: ServiceView;
   settings?: string;
   deadlines: ConnectionDeadline[];
@@ -4757,6 +4758,11 @@ export interface PairingConfirmParams {
   hostTag?: string;
 }
 
+/** What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer. */
+export interface PairingAnswerParams {
+  answer: SignedPairing;
+}
+
 export interface PairingConfirmed {
   state: "active" | "declined" | "unknown";
 }
@@ -5833,6 +5839,7 @@ export interface ReceivedTypes {
   "PauseParams": PauseParams;
   "PairingCancelParams": PairingCancelParams;
   "PairingConfirmParams": PairingConfirmParams;
+  "PairingAnswerParams": PairingAnswerParams;
   "PairingConfirmed": PairingConfirmed;
   "PairingOfferParams": PairingOfferParams;
   "PairingOpened": PairingOpened;

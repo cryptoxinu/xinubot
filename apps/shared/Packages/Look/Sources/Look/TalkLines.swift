@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// Stands where the answer will appear and says the step.
 public struct ProgressLine: View {
@@ -16,7 +17,7 @@ public struct ProgressLine: View {
     HStack(spacing: Space.ten) {
       Avatar(bot, state: state, size: Size.Avatar.header)
       if let words {
-        Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)
+        Text(verbatim: words).font(Letters.act).foregroundStyle(Tint.text2)
           .contentTransition(.opacity)
       }
     }
@@ -117,6 +118,6 @@ public struct ReactionBadge: View {
       .accessibilityLabel("Reaction \(emoji)")
   }
 
-  static let hang: CGFloat = 18
-  private static let size = CGSize(width: 34, height: 26)
+  static var hang: CGFloat { Compat.grown(18) }
+  private static var size: CGSize { CGSize(width: Compat.grown(34), height: Compat.grown(26)) }
 }

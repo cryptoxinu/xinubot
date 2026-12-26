@@ -21,9 +21,11 @@ interface Texts {
   thread: string;
   join?: string;
 }
+/** For what can still be written anew. */
+const LATEST = String(Number.MAX_SAFE_INTEGER);
 /** What a run made of a task that the owner taught can be put right until it ends. */
 const OF_RUN = {
-  ...{ at: `ifnull(r.ended_at, ${Number.MAX_SAFE_INTEGER})`, thread: 'r.thread_id' },
+  ...{ at: `ifnull(r.ended_at, ${LATEST})`, thread: 'r.thread_id' },
   join: 'JOIN runs r ON r.id = x.run_id',
 };
 const OF_VIEW = { thread: 'v.thread_id', join: 'JOIN views v ON v.id = x.view_id' };
@@ -37,6 +39,9 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_revs', columns: ['x.body', 'x.change'], at: 'x.created_at', ...OF_VIEW },
   { table: 'view_state', columns: ['x.state'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
+  { table: 'doc_edits', columns: ['x.path', 'x.diff'], at: 'x.created_at', thread: 'x.thread_id' },
+  // Its name is written again whenever the file is read.
+  { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
 ];
 const PAGE = 500;
 /** So many files are read at once, which is ten times as fast as one after another. */

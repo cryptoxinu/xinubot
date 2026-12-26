@@ -240,11 +240,13 @@ test('mandate.renewal: what the owner takes away stays away, whichever of two de
     p.read((r) => r.prepare("SELECT count(*) AS n FROM grants WHERE state = 'in_force'").get())?.['n'];
   /** Runs `fn` in a daemon that dies each time before it draws the sheets again. */
   const undrawn = async (fn: () => Promise<unknown>): Promise<void> => {
-    const m = lab.m as unknown as { upkeep?: () => void };
-    m.upkeep = () => {
+    // They are drawn after the commit, and once more after the answer.
+    const m = lab.m as unknown as { refresh?: () => void; upkeep?: () => void };
+    m.refresh = m.upkeep = () => {
       throw new Error('it died before this');
     };
     await fn();
+    delete m.refresh;
     delete m.upkeep;
   };
 

@@ -3800,6 +3800,7 @@ export interface ConnectionView {
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume";
   pendingId?: ProposalId;
+  checkedLongAgo?: boolean;
   own?: ServiceView;
   settings?: string;
   deadlines: ConnectionDeadline[];
@@ -5322,6 +5323,11 @@ export interface PairingConfirmParams {
   hostTag?: string;
 }
 
+/** What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer. */
+export interface PairingAnswerParams {
+  answer: SignedPairing;
+}
+
 export interface PairingConfirmed {
   state: "active" | "declined";
 }
@@ -5964,6 +5970,7 @@ export interface HelperParams {
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
   "daemon.pairing_confirm": PairingConfirmParams;
+  "daemon.pairing_answer": PairingAnswerParams;
   "daemon.pairing_offer": PairingOfferParams;
   "daemon.oauth_start": HostOAuthStartParams;
   "daemon.oauth_finish": HostOAuthFinishParams;
@@ -6081,6 +6088,7 @@ export interface HelperResults {
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;
   "daemon.pairing_confirm": PairingConfirmed;
+  "daemon.pairing_answer": Done;
   "daemon.pairing_offer": PairingOpened;
   "daemon.oauth_start": OAuthStart;
   "daemon.oauth_finish": SignInAnswer;

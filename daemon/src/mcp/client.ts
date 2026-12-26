@@ -34,7 +34,7 @@ export const CODES = {
   unsupportedVersion: -32022,
 } as const;
 /** Statuses that say something about this moment or about who asks, and not about what kind of server it is. */
-export const NO_ERA: ReadonlySet<number> = new Set([401, 403, 407, 408, 429]);
+const NO_ERA: ReadonlySet<number> = new Set([401, 403, 407, 408, 429]);
 const MODERN_CODES = new Set<number>([
   ...[CODES.headerMismatch, CODES.missingCapability, CODES.unsupportedVersion],
 ]);
@@ -161,7 +161,7 @@ export class McpClient {
   async #meet(o: Asking): Promise<void> {
     let found: JsonObject;
     try {
-      found = await this.#line.ask({ method: 'server/discover', params: meta({}, MODERN) }, MODERN, o);
+      found = await this.#line.ask(OPENINGS.now, MODERN, o);
     } catch (e) {
       if (!isOldServer(e)) throw e;
       return this.#handshake(o);
@@ -175,20 +175,11 @@ export class McpClient {
   }
 
   async #handshake(o: Asking): Promise<void> {
-    const found = await this.#line
-      .ask(
-        {
-          method: 'initialize',
-          params: { protocolVersion: LEGACY, capabilities: {}, clientInfo: CLIENT },
-        },
-        LEGACY,
-        o,
-      )
-      .catch((e: unknown) => {
-        // It speaks JSON-RPC and knows neither of the two first questions.
-        if (e instanceof RpcError && e.code === CODES.methodNotFound) throw broken();
-        throw e;
-      });
+    const found = await this.#line.ask(OPENINGS.before, LEGACY, o).catch((e: unknown) => {
+      // It speaks JSON-RPC and knows neither of the two first questions.
+      if (e instanceof RpcError && e.code === CODES.methodNotFound) throw broken();
+      throw e;
+    });
     const version = found['protocolVersion'];
     if (typeof version !== 'string' || !KNOWN_LEGACY.has(version))
       throw new XinuError('unsupported', 'the server speaks no version of the protocol that Xinu Bot knows');
@@ -324,11 +315,22 @@ const meta = (params: JsonObject, version: string): JsonObject => ({
   },
 });
 
+/** How a conversation begins: as the present revision does, and as those of before did. */
+export const OPENINGS: { readonly now: Request; readonly before: Request } = {
+  now: { method: 'server/discover', params: meta({}, MODERN) },
+  before: {
+    method: 'initialize',
+    params: { protocolVersion: LEGACY, capabilities: {}, clientInfo: CLIENT },
+  },
+};
+/** Whether this status to the first question means a server of before, which does not know the question. */
+export const isOfBefore = (status: number): boolean => status >= 400 && status < 500 && !NO_ERA.has(status);
+
 /** Whether this answer to the first question comes from a page, or from something else that is no such server. */
 function isNoServer(e: unknown): e is XinuError {
   if (!(e instanceof XinuError) || e instanceof NotSent) return false;
   const status = Number(e.details?.['status'] ?? 0);
-  return e.details?.['reason'] === 'bad_answer' || (status >= 400 && status < 500 && !NO_ERA.has(status));
+  return e.details?.['reason'] === 'bad_answer' || isOfBefore(status);
 }
 
 /** Whether this answer to the first question means a server of before, and not one that is down or says no. */

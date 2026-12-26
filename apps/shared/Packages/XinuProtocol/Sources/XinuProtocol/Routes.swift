@@ -3327,6 +3327,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var step: ConnectionStep?
   public var next: Next?
   public var pendingId: ProposalId?
+  public var checkedLongAgo: Bool?
   public var own: ServiceView?
   public var settings: String?
   public var deadlines: [ConnectionDeadline]
@@ -3340,7 +3341,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -3354,6 +3355,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.step = step
     self.next = next
     self.pendingId = pendingId
+    self.checkedLongAgo = checkedLongAgo
     self.own = own
     self.settings = settings
     self.deadlines = deadlines
