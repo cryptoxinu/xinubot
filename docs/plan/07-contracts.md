@@ -953,6 +953,9 @@ function registerLinkedInput(l: LinkedInput): void;      // also what the bot of
 // A guest is a `consult` that a message of the owner has begun with @name: `store/guests.ts` knows it by `link_step`. Its
 // parent is the run that read that message and has ended. `MessageRecord.guest` is read from the run, for `peer` (its
 // words) and `system` (code: called, or why no answer comes), both in the talk and with the `runId` of the guest.
+// `LinkedInput.files(r, runId)`: the files of that message which the guest gets, for this run alone (1182). `heldFile` in
+// tools/files/attachments.ts asks it for whoever reads a file by its digest. `registerTurnHandler(…, { files: true })`: that
+// handler is also asked about a message with files (`hasFile`); all others hear nothing of one.
 // bots/delegation/  For a part that is no tool. Each call belongs to a step and gives the ToolResult of that step.
 interface Delegation {                                   // port `delegation`
   consult: { facts; begin; end; answer };  handoff: { facts; run };

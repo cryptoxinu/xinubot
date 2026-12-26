@@ -11,6 +11,7 @@ import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
+import { IS_GUEST } from '../../store/guests.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
@@ -140,7 +141,7 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
 
 /**
  * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
- * when it left after that.
+ * when it left after that, and with a guest who was called into it after that and shown what was said.
  */
 export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
   return r
@@ -158,7 +159,9 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
            WHERE s.id IN ${REFS})
        GROUP BY thread_id
        UNION SELECT t.id, t.created_at FROM had JOIN threads t ON t.forked_from = had.thread_id
-         JOIN events e ON e.seq = t.forked_seq WHERE e.at >= had.since)
+         JOIN events e ON e.seq = t.forked_seq WHERE e.at >= had.since
+       UNION SELECT g.thread_id, g.created_at FROM had JOIN runs h ON h.thread_id = had.thread_id
+         JOIN runs g ON g.parent_id = h.id WHERE ${IS_GUEST} AND g.created_at >= had.since)
        SELECT thread_id, min(since) AS since FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])

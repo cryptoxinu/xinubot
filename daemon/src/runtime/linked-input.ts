@@ -1,4 +1,4 @@
-import type { Labels, MessageBlock } from '@xinu/proto';
+import type { AttachmentBlock, Labels, MessageBlock } from '@xinu/proto';
 import type { StoredInput } from '../engine/run-states.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
@@ -17,6 +17,8 @@ export interface LinkedInput {
   called(r: Reader, runId: string): Part | null;
   /** The words that such a guest has left in the talk, for the bot of the talk. */
   guest(r: Reader, runId: string, blocks: readonly MessageBlock[]): Part[];
+  /** The files that a guest was called with and gets. They stand in the message of the other talk, and are its own for this run alone. */
+  files(r: Reader, runId: string): AttachmentBlock[];
   /** One line for a run that has just used its tools `latest` times, or null. */
   aside(r: Reader, run: Run, latest: number): Part | null;
 }

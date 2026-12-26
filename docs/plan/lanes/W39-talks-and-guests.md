@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Holds | The daemon and the protocol. The screens are L25a's, on the commits of this lane |
-| Changes | 1046 (W39), 1047 (W44), 1048 (W35); migration 0053 |
+| Changes | 1046 (W39), 1047 and 1182 (W44), 1048 (W35); migration 0053 |
 | Order | W39, W44, and W35 once the attachments of runs have joined, as both change what a run reads |
 
 ## W39. Put away, asleep, pinned, saved
@@ -35,6 +35,9 @@ bots were told; the turn handlers, which answer before a model.
 4. The bot of the talk reads those words as they come in the order of events, and once: those that came while it worked
    it reads with the next message.
 5. No table changes. `guest` in a message is read from the run.
+6. A file that comes with the message is lent for that run (1182). `filesLent` decides it anew each time from the rows, for
+   the words of the prompt, for the tools and for the line in the talk alike, so they cannot differ. The owner's own file
+   goes as their words do; one that a bot has made or shown goes by the rules of point 2.
 
 Open: during a job the message with `@name` still goes to the bot at work. That is a question beside a job, so W35 takes it.
 
@@ -47,7 +50,7 @@ A message during a job steers the job. A side question has a run of its own besi
 | Piece | Tests |
 |---|---|
 | W39 | `gateway/shelf.test.ts` (`shelf.*`), `gateway/talk-file.test.ts` (`file.*`), both through the whole daemon |
-| W44 | `delegation/guests.test.ts` (`guest.*`) through the whole daemon; `delegation/mentions.test.ts`, `push/guests.test.ts` |
+| W44 | `delegation/guests.test.ts` (`guest.*`) and `delegation/guest-files.test.ts` (`guest.file_*`) through the whole daemon; `delegation/mentions.test.ts`, `push/guests.test.ts` |
 
 Without the change each of them is red, as the routes are not there; the rule that a card brings a talk back and the
 quotation of the file are tried once more with only that line taken out.

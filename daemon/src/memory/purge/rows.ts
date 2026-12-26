@@ -1,4 +1,5 @@
 import type { PlaceItem } from '../../ports.ts';
+import { IS_GUEST } from '../../store/guests.ts';
 import { letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
@@ -54,10 +55,11 @@ export interface Others {
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
-/** The runs that worked on a message: the one that read it, and those that took its order up again. */
+/** The runs that worked on a message: the one that read it, those that took its order up again, and guests called with it. */
 const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
 const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
-  UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
+  UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY}
+  UNION SELECT g.id FROM runs g WHERE g.parent_id IN ${READ_BY} AND ${IS_GUEST})`;
 /** The rows of trackers of which something goes. */
 const ROWS = `(SELECT value FROM json_each(?1) UNION
   SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})`;

@@ -113,7 +113,7 @@ function build(h: Host, dir: DataDir) {
   registerLinkedInput(new Words(p, () => h.ready(NAME)));
   // Before all others: what is for another bot is not for the code of this talk either.
   const guests = new Guests(p, () => h.ready(NAME));
-  registerTurnHandler('guests', 2, (m, ctx) => guests.first(m, ctx), { ms: GUEST_MS });
+  registerTurnHandler('guests', 2, (m, ctx) => guests.first(m, ctx), { ms: GUEST_MS, files: true });
   // What it says of its labels counts beside those of the other parts.
   const loops = (runId: string) => p.store().readTx((r) => openLoops(r, runId));
   promptPart('volatile', ({ runId }) => Promise.try(() => loops(runId)), ['openLoops']);

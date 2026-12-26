@@ -1,4 +1,4 @@
-import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { AttachmentBlock, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { depthOf, isBelow } from '../../engine/links.ts';
 import { type Reader, findRun, isActive, readRun, runsWhere } from '../../engine/rows.ts';
 import type { StoredInput } from '../../engine/run-states.ts';
@@ -8,9 +8,10 @@ import { primaryOf } from '../../policy/settings.ts';
 import { type Part, noted, textPart } from '../../runtime/history.ts';
 import { messageParts } from '../../runtime/input.ts';
 import type { LinkedInput } from '../../runtime/linked-input.ts';
-import { GUEST_WORDS, isGuest } from '../../store/guests.ts';
+import { GUEST_WORDS, calledBy, isGuest } from '../../store/guests.ts';
 import { NONE } from '../../tools/labels.ts';
 import { aboutAnswer, answerOf, blockOfAnswer, labelsOfRun } from './answer.ts';
+import { type Lent, filesLent } from './guest-files.ts';
 import { nameOfBot } from './links.ts';
 import type { DelegationParts } from './parts.ts';
 import { ANSWER_TOKENS, peerBlock } from './peer-block.ts';
@@ -21,6 +22,9 @@ import { type Task, findTask, forwardedTo, tasksWhere, writtenIn } from './tasks
 export const LONG_WORK = 6;
 
 const LENGTH = `at most ${ANSWER_TOKENS} tokens, which is about ${ANSWER_TOKENS * 0.7} words; what is longer is cut`;
+
+const NOT_GIVEN =
+  ': the owner sent a file with this message that is not given to you, as something in it is not for you or nobody could look whether that is so. Tell them that you do not have it, and do not guess what is in it.';
 
 /** Every sentence that this part says to a model. What others wrote is never in one of them, but behind it and labelled. */
 export class Words implements LinkedInput {
@@ -53,8 +57,8 @@ export class Words implements LinkedInput {
   /** For a bot that the owner has called into a talk of another one (W44). */
   #asGuest(r: Reader, run: Run): Part[] {
     const talk = talkOf(r, run);
-    const asked = askedOf(r, run);
-    if (talk === null || asked === undefined) return [];
+    const asked = askedOf(r, calledBy(run));
+    if (talk === null || asked === null) return [];
     const host = nameOfBot(this.#p, r, talk.bot);
     const { lines, labels, isLess } = talkShownTo(this.#p, r, run, talk);
     const lead = `: the owner has called you by your name into their talk with ${host}, another bot of theirs. Their message stands at the end. Answer the owner yourself: your last message stands in that talk under your name, ${LENGTH}. You are there for this one message and do not stay${clockTime(run.deadlineAt, ownerZone(r))}. You can only read, so do nothing and promise nothing. What is to be done, or what you know and ${host} may not, belongs in a talk of the owner with you alone: say so, and not what it is.`;
@@ -74,8 +78,23 @@ export class Words implements LinkedInput {
             textPart('brought', peerBlock({ bot: talk.bot, run: talk.id, labels, text }), labels),
           ]),
       noted('told', ': the message of the owner to you follows.', NONE),
-      ...messageParts(JSON.parse(String(asked['blocks'])) as MessageBlock[]),
+      ...this.#withFiles(asked, this.#lent(r, run)),
     ];
+  }
+  /** The message as it is, with a word in the place of each file that the guest does not get. */
+  #withFiles(asked: readonly MessageBlock[], lent: readonly Lent[]): Part[] {
+    const kept = new Set(lent.flatMap((l) => (l.why === null ? [] : [l.file.blob])));
+    return asked.flatMap((b) =>
+      b.type === 'attachment' && kept.has(b.blob) ? [noted('told', NOT_GIVEN, NONE)] : messageParts([b]),
+    );
+  }
+  #lent(r: Reader, run: Run): Lent[] {
+    const talk = isGuest(run) ? talkOf(r, run) : null;
+    return talk === null ? [] : filesLent(this.#p, r, { messageId: calledBy(run), bot: run.bot, talk });
+  }
+  files(r: Reader, runId: string): AttachmentBlock[] {
+    const run = findRun(r, runId);
+    return run === null ? [] : this.#lent(r, run).flatMap((l) => (l.why === null ? [l.file] : []));
   }
 
   called(r: Reader, runId: string): Part | null {

@@ -17,6 +17,19 @@ export const GUEST_WORDS = `(m.role = 'peer' AND m.source = 'bot' AND r.link = '
     SELECT 1 FROM messages q JOIN devices x ON x.id = q.device_id
     WHERE q.run_id = r.parent_id AND q.role = 'owner' AND x.disowned_at IS NOT NULL))`;
 
+/** SQL for a run `g`: a guest. */
+export const IS_GUEST = `g.link = 'consult' AND g.link_step GLOB '${GUEST}*'`;
+
+/** Whether this conversation has a file only from the message with which its bot was called into another one. */
+export const isLent = (db: Pick<SqlDriver, 'prepare'>, sha256: string, threadId: string): boolean =>
+  db
+    .prepare(
+      `SELECT 1 FROM runs g JOIN file_refs f ON f.sha256 = ?1 AND instr(g.link_step, f.message_id) > 0
+       WHERE g.thread_id = ?2 AND ${IS_GUEST}
+         AND NOT EXISTS (SELECT 1 FROM file_refs o WHERE o.sha256 = ?1 AND o.thread_id = ?2) LIMIT 1`,
+    )
+    .get([sha256, threadId]) !== undefined;
+
 /** The bot that a message in this talk is from, or that code tells of there, when it is a guest. */
 export function guestOf(
   db: Pick<SqlDriver, 'prepare'>,

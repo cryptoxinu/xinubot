@@ -4,7 +4,8 @@ import { type FileHandle, open, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
-import { knownFile } from '../store/file-records.ts';
+import { isLent } from '../store/guests.ts';
+import { heldFile } from '../tools/files/attachments.ts';
 import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
@@ -177,16 +178,20 @@ export function folderFile(p: FileParts, space: string, at: FolderPlace): DocFil
 export function keptFile(
   p: Pick<FileParts, 'store'>,
   digest: string,
-  ctx: Pick<ToolContext, 'blobs' | 'threadId'>,
+  ctx: Pick<ToolContext, 'blobs' | 'threadId'> & { runId?: string },
   name = digest,
 ): DocFile {
-  const known = p.store().readTx((r) => knownFile(r, digest, ctx.threadId));
+  const { known, lent } = p.store().readTx((r) => ({
+    known: heldFile(r, digest, ctx),
+    lent: isLent(r, digest, ctx.threadId),
+  }));
   if (known === null) throw new XinuError('not_found', 'there is no such file in this conversation');
   return {
     name,
     copy: (to) => copied(ctx.blobs.open(digest), to, LIMITS.sentBytes),
     knownOf: () => Promise.resolve(known),
-    reference: () => ({ place: `blob:${digest}`, ...privately(p, ctx.threadId) }),
+    // What a guest reads for one call is not kept for the search.
+    reference: () => (lent ? null : { place: `blob:${digest}`, ...privately(p, ctx.threadId) }),
   };
 }
 
@@ -194,9 +199,11 @@ function referenceOf(p: FileParts, at: Resolved, tag: string, ctx: ToolContext):
   const { inWorkspace, folderId, real } = at;
   if (inWorkspace !== undefined) {
     // An attachment is the same file in every run and conversation of its space that has it.
-    const isAttached =
-      inWorkspace.startsWith('files/in/') &&
-      p.store().readTx((r) => knownFile(r, tag, ctx.threadId)) !== null;
+    const { isAttached, lent } = p.store().readTx((r) => ({
+      isAttached: inWorkspace.startsWith('files/in/') && heldFile(r, tag, ctx) !== null,
+      lent: isLent(r, tag, ctx.threadId),
+    }));
+    if (lent) return null;
     return isAttached
       ? { place: `blob:${tag}`, ...privately(p, ctx.threadId) }
       : { place: inWorkspace, thread: ctx.threadId };

@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { Labels, MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { textTokens } from '../../prompt/estimate.ts';
@@ -25,7 +25,7 @@ export interface Shown {
  * What a guest may see of the talk that it was called into, read when it begins, so nothing of it is copied and what was
  * forgotten by then is not there. All of the talk or none of it when it holds things of a space that the bot does not
  * work in; nothing from before the owner last said that something stays from this bot; and no sentence that tells what
- * only others were told (R-526, R-543). No file and no card: what they hold is not told here.
+ * only others were told (R-526, R-543). No file and no card of before: what they hold is not told here.
  */
 export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: Run): Shown {
   const labels = labelsOfRun(r, parent);
@@ -73,7 +73,7 @@ const lineOf =
       if (by === 'code' || by === 'described') return [];
       if (by === 'owner') return [`Owner: ${text}`];
       if (by === 'bot') return [`${host}: ${text}`];
-      return [by === 'attached' ? '(The owner attached a file.)' : framed(by, text)];
+      return [by === 'attached' ? '(The owner attached a file here. You do not have it.)' : framed(by, text)];
     });
     return words.length === 0 ? [] : [words.join('\n')];
   };
@@ -85,14 +85,15 @@ function newest(lines: readonly string[]): string[] {
   return lines.slice(first + 1);
 }
 
-/** The words with which the owner has called it, as they wrote them. Empty when they are not there any more. */
-export function askedOf(r: Reader, guest: Run): Record<string, unknown> | undefined {
-  return r
+/** The words with which the owner has called it, as they wrote them. Null when they are not there any more. */
+export function askedOf(r: Reader, messageId: string): MessageBlock[] | null {
+  const row = r
     .prepare(
-      `SELECT m.blocks, m.origin FROM messages m WHERE m.id = ? AND NOT EXISTS (
+      `SELECT m.blocks FROM messages m WHERE m.id = ? AND NOT EXISTS (
          SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`,
     )
-    .get([calledBy(guest)]);
+    .get([messageId]);
+  return row === undefined ? null : (JSON.parse(String(row['blocks'])) as MessageBlock[]);
 }
 export const talkOf = (r: Reader, guest: Run): Run | null =>
   guest.parentId === undefined ? null : readRun(r, guest.parentId);

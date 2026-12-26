@@ -35,7 +35,8 @@ type Reader = Pick<Tx, 'prepare'>;
 const FROM_OWNER = `NOT EXISTS (SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`;
 /** Words that were written to tell a run what it is asked. */
 const TASK = `m.role IN ('system', 'peer') AND m.source IN ('automation', 'bot')`;
-const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
+/** What a file brings along that came with a message. */
+export const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
 
 /**
  * A stored message as parts, word for word. What the owner typed or spoke has no labels. What was pasted or quoted has
@@ -265,13 +266,13 @@ export const answeredWords = (e: Entry): string[] =>
 
 /**
  * The message that waits first for this run, when it is the owner's own word and nothing else: typed or spoken, on a
- * phone or a Mac, with no word of another hand and no file in it. A program can write as a `cli` device (R-264), so
- * that is not enough. Null too for a run that has begun to work.
+ * phone or a Mac, with no word of another hand in it. `hasFile`: files came with it, whose words these are not. A program
+ * can write as a `cli` device (R-264), so that is not enough. Null too for a run that has begun to work.
  */
 export function ownMessage(
   r: Reader,
   run: Pick<Run, 'id' | 'threadId' | 'link'>,
-): { id: string; seq: number; words: string } | null {
+): { id: string; seq: number; words: string; hasFile: boolean } | null {
   if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
@@ -293,14 +294,21 @@ export function ownMessage(
   const row = r
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
-  const words = row === undefined ? null : ownWordsIn({ blocks: row['blocks'], kind: row['kind'] });
-  return words === null ? null : { id, seq: Number(first['seq']), words };
+  if (row === undefined) return null;
+  const blocks = blocksOf(row);
+  const written = blocks.filter((b) => b.type !== 'attachment');
+  const words = ownWords(written, row['kind']);
+  return words === null
+    ? null
+    : { id, seq: Number(first['seq']), words, hasFile: written.length < blocks.length };
 }
 const FULL_VOICE = new Set(['phone', 'mac']);
 /** What a message says when all of it is the owner's own word: `kind` is that of the device that it came from. */
-export function ownWordsIn(message: { blocks: unknown; kind: unknown }): string | null {
-  if (!FULL_VOICE.has(String(message.kind))) return null;
-  const parts = messageParts(JSON.parse(String(message.blocks)) as MessageBlock[]);
+export const ownWordsIn = (message: { blocks: unknown; kind: unknown }): string | null =>
+  ownWords(JSON.parse(String(message.blocks)) as MessageBlock[], message.kind);
+function ownWords(blocks: readonly MessageBlock[], kind: unknown): string | null {
+  if (!FULL_VOICE.has(String(kind))) return null;
+  const parts = messageParts(blocks);
   const said = saidIn(parts);
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;

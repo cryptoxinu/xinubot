@@ -4,10 +4,13 @@ import { lastWords, answerOf, labelsOfRun } from './answer.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
+import { FILE } from '../../runtime/input.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { guestStep } from '../../store/guests.ts';
 import type { Tx } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
 import type { Bot } from '../roster.ts';
+import { type Lent, filesLent, notGiven } from './guest-files.ts';
 import { MOST, modeBelow, requireRoom } from './limits.ts';
 import { labelsOfCaller, nameOfBot, openThread, originOf, requireModel, say } from './links.ts';
 import { calledIn } from './mentions.ts';
@@ -17,8 +20,8 @@ const SECONDS = 300;
 /** The models that a bot may use are looked up in this time. */
 export const GUEST_MS = 2_000;
 
-/** Whom the owner calls, or why that one does not come. */
-type Called = { bot: Bot } | { why: string };
+/** Whom the owner calls, or why that one does not come. `getsFile`: a file comes along. */
+type Called = { bot: Bot; getsFile: boolean } | { why: string };
 
 /**
  * The owner calls another bot into a talk with @name (W44). Code sees it, so the bot of the talk is not asked and cannot
@@ -60,7 +63,8 @@ export class Guests {
       if (same.some(({ slug }) => slug === m.bot)) return [];
       const here = same.filter(({ bot }) => bot.state === 'active' && bot.rights.spaces.includes(m.space));
       const [one, ...more] = here;
-      if (one !== undefined && more.length === 0) return [{ bot: one.bot }];
+      if (one !== undefined && more.length === 0)
+        return [{ bot: one.bot, getsFile: this.#files(r, m, one.bot.slug).some((f) => f.why === null) }];
       if (one !== undefined)
         return [
           {
@@ -76,16 +80,22 @@ export class Guests {
       : [{ why: `At most ${MOST.atOnce} bots can come into a talk at once. Call the others afterwards.` }];
   }
 
+  #files = (r: Reader, m: FirstMessage, bot: string): Lent[] =>
+    m.hasFile === true ? filesLent(this.#p, r, { messageId: m.id, bot, talk: readRun(r, m.runId) }) : [];
+
   /** No model of that bot may read what the talk holds: better said now than by a run that fails. */
   async #checked(c: Called, space: string, labels: Labels): Promise<Called> {
     if ('why' in c) return c;
     try {
-      await requireModel(this.#p, { role: 'talk', bot: c.bot.slug, space, labels });
+      const all = c.getsFile ? unionLabels(labels, FILE) : labels;
+      await requireModel(this.#p, { role: 'talk', bot: c.bot.slug, space, labels: all });
       return c;
     } catch (e) {
       if (!(e instanceof XinuError) || e.code !== 'provider_not_allowed') throw e;
       const name = c.bot.file?.name ?? c.bot.slug;
-      return { why: `${name} has no model that may read this talk, so it cannot come into it.` };
+      return {
+        why: `${name} has no model that may read this talk${c.getsFile ? ' with the file' : ''}, so it cannot come into it.`,
+      };
     }
   }
 
@@ -125,7 +135,8 @@ export class Guests {
     // Nothing of what the owner wrote is copied there, or it would stay when they have it forgotten here.
     const there = 'You called it into another talk by its name. What you wrote stands there.';
     say(p, t, { threadId, runId, text: there, origin: 'agent' });
-    tell(t, run.threadId, runId, `${name} was called into this talk.`);
+    const kept = this.#files(t, m, bot).flatMap((f) => (f.why === null ? [] : [notGiven(f, name)]));
+    tell(t, run.threadId, runId, [`${name} was called into this talk.`, ...kept].join(' '));
     return null;
   }
 }
