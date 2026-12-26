@@ -16,7 +16,18 @@ import { k25, k26, k27 } from '../../src/tasks/web.ts';
 
 const ended = (task: DrawnTask, over: Partial<TaughtOutcome> = {}): TaughtOutcome => ({
   ...{ state: 'succeeded', tools: task.needs, said: '', waiting: [], effects: 0, opened: [], read: [] },
-  ...{ changed: [], now: {}, versions: 0, placed: [], left: '', steps: 1, used: [], costMicro: 1 },
+  ...{
+    changed: [],
+    now: {},
+    versions: 0,
+    placed: [],
+    files: {},
+    handed: [],
+    left: '',
+    steps: 1,
+    used: [],
+    costMicro: 1,
+  },
   ...{ answers: [], tables: [], notes: [], peers: [], prompts: '' },
   ...{ before: [], after: [], receipt: '', loaded: [], known: true, changes: 0 },
   ...over,
