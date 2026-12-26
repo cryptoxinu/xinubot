@@ -18,6 +18,8 @@ const refused = (e: unknown): boolean => e instanceof XinuError && e.code === 'h
 
 /** A device of the Thread network behind a border router, and what that router announces in the home. */
 const THREAD = 'fd42:1:2:3::5';
+/** One of the same network that no device gave. */
+const BESIDE = 'fd42:1:2:3::6';
 const ROUTE: Route = { prefix: 'fd42:1:2:3::/64', router: 'fe80::1%en7', until: Number.POSITIVE_INFINITY };
 const home = (routes: readonly Route[]): Home => ({ prefixes: ['127.0.0.0/8'], interface: 'en7', routes });
 
@@ -104,7 +106,14 @@ async function threadHouse(
 ): Promise<{ r: Running; seen: Watched }> {
   const seen: Watched = { sent: [] };
   const r = await runningHouse(t, {
-    plays: { home: () => home(o.routes()), behind: new Map([[o.at, '::1']]) },
+    // The one beside it lies here as well: only the question whether a device gave it can hold a datagram back.
+    plays: {
+      home: () => home(o.routes()),
+      behind: new Map([
+        [o.at, '::1'],
+        [BESIDE, '::1'],
+      ]),
+    },
     dialer: (d) => {
       seen.plain = d;
       return {
@@ -146,11 +155,11 @@ test('house.thread: a device behind a border router is added and acts, for the M
   // It is ours now, so its address counts without an adding, and no other of that network does.
   const port = lamp.node.state.network.operationalPort;
   assert.equal(seen.given?.(THREAD, port), true);
-  assert.equal(seen.given?.('fd42:1:2:3::6', port), false);
+  assert.equal(seen.given?.(BESIDE, port), false);
 
   // The dialer asks that itself: an address of the same network that nobody gave is refused at the open socket.
   await assert.rejects(
-    async () => seen.socket?.send(new Uint8Array([1]), { address: 'fd42:1:2:3::6', port }),
+    async () => seen.socket?.send(new Uint8Array([1]), { address: BESIDE, port }),
     refused,
   );
 
@@ -197,5 +206,7 @@ test('house.thread: what has the number of the code and not its secret gets the 
   assert.equal(seen.given?.(THREAD, liar.node.state.network.operationalPort), false);
   // No thing, and no key of ours either: the house has no device.
   assert.deepEqual((await r.ask('describe', {})).paired, []);
+  // What is left is written when the program ends, so it is looked at behind that.
+  await r.restart();
   assert.equal(r.secrets.held.get(FABRIC_SECRET)?.byteLength ?? 0, 0);
 });
