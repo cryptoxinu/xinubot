@@ -8,6 +8,7 @@ import { type Library, library, loaded } from './library.ts';
 import { type Doubt } from './by-hand.ts';
 import { isSigned, signaturesIn } from './signatures.ts';
 import { OF_DIGITAL, type PagesAsk, signaturesOff } from './signed-pages.ts';
+import { nameOf } from './take-out.ts';
 
 /** `1-3, 7, 9-` as numbers from 0, in the order in which they are given. */
 export function pagesIn(text: string, count: number): number[] {
@@ -129,8 +130,11 @@ function onlyLinks(
 /** What a place of a field has from the field above it, which may stand on other pages too. */
 const FROM_FIELD = ['FT', 'Ff', 'V', 'DA', 'Q', 'MaxLen', 'Opt', 'TU'];
 function alone(l: Library, d: PDFDict): void {
-  const PARENT = l.PDFName.of('Parent');
+  const [PARENT, T] = [l.PDFName.of('Parent'), l.PDFName.of('T')];
   let field = d.lookup(PARENT);
+  // Without its name a box would no longer say which one it is, and two places on a page would be told for one.
+  const whole = field instanceof l.PDFDict ? nameOf(l, d) : '';
+  if (whole !== '') d.set(T, l.PDFHexString.fromText(whole));
   for (let n = 0; field instanceof l.PDFDict && n < 32; n++) {
     for (const name of FROM_FIELD.map((x) => l.PDFName.of(x))) {
       const value = field.get(name);

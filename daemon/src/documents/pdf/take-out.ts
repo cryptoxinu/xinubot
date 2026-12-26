@@ -158,7 +158,8 @@ function digitalIn(
 /** A certification that closes the form, or that a page shows, is somebody's word for what stands there. */
 export const isOfPerson = ({ allows, isSeen }: Certified): boolean => allows < 2 || isSeen;
 
-function nameOf(l: Library, field: PDFDict): string {
+/** The whole name of a field, or of a place of one, by those above it. */
+export function nameOf(l: Library, field: PDFDict): string {
   const names: string[] = [];
   let d: PDFObject | undefined = field;
   for (let n = 0; d instanceof l.PDFDict && n < 32; n++) {

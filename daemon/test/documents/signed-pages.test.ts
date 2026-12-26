@@ -34,7 +34,8 @@ describe('pdf.signed_pages', () => {
         /The signatures on page 1 of the old file are still there, as nothing on them was changed\./,
       );
       assert.deepEqual(outOf(answer), []);
-      const { drawn, fixed, looks } = await ownersPart(next);
+      const { drawn, fixed, looks, owners } = await ownersPart(next);
+      assert.deepEqual([...owners.keys()].sort(), ['q1', 'q2'], 'each field is still known by its own name');
       assert.ok(drawn.length + fixed.length + looks.size > 0, 'somebody has signed the new file too');
     }
     // A page without any is given without a word about it.
