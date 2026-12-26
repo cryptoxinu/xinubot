@@ -33,8 +33,11 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@matter/protocol` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the fabric and the reports of a subscription | yes | L92a | 2026-12-24 |
 | `@matter/types` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the clusters and the pairing codes | yes | L92a | 2026-12-24 |
 | `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
-| `@pdf-lib/fontkit` | 1.1.1 | MIT | `daemon/src/documents/make/pdf.ts`, in the parser process: puts the used letters of a font into a PDF. `@cantoo/pdf-lib` takes no other; it is old and does one thing. A patch in `patches/` lets it unpack its tables with the zlib of Node: its own `pako` is partly under the Zlib licence, and an override takes it out. The font is the Mac's own Arial, so none is shipped | yes | L45b | 2026-12-24 |
+| `@pdf-lib/fontkit` | 1.1.1 | MIT | `daemon/src/documents/make/pdf.ts`, in the parser process: puts the used letters of a font into a PDF. `@cantoo/pdf-lib` takes no other; it is old and does one thing. A patch in `patches/` lets it unpack its tables with the zlib of Node: its own `pako` is partly under the Zlib licence, and an override takes it out. The package has no licence text, so the patch adds that of its source, with the names of what is packed into it. The font is the Mac's own Arial, so none is shipped | yes | L45b | 2026-12-24 |
 | `@scure/base` | 2.5.1 | MIT | `daemon/src/backup/recovery-key.ts`: bech32 for the text of an age key and Crockford base32 for the recovery key | yes | L34 | 2026-12-24 |
+| `@sigstore/bundle` | 5.0.1 | Apache-2.0 | `daemon/src/update/provenance.ts`: reads the proof of where a release was built | yes | L86 | 2026-12-24 |
+| `@sigstore/protobuf-specs` | 0.5.2 | Apache-2.0 | `daemon/src/update/provenance.ts`: the shape of the trusted root, which lies in the repository as `trusted-root.json` and is read from no network | yes | L86 | 2026-12-24 |
+| `@sigstore/verify` | 4.1.5 | Apache-2.0 | `daemon/src/update/provenance.ts`: checks certificate, log entry and signature of that proof, offline | yes | L86 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
 | `age-encryption` | 0.3.1 | BSD-3-Clause | `daemon/src/backup/seal.ts` and `recovery-key.ts`: every file of a backup is sealed to one X25519 recipient, as a stream. It brings `@noble/ciphers`, `curves`, `hashes` and `post-quantum` (MIT) | yes | L34 | 2026-12-24 |
@@ -64,7 +67,9 @@ with the manifests. A version must be at least seven days old; an exception name
 ## Native programs and model files
 
 The program and the model of memory (R-299) are pinned with their full digests in `tools/pinned-tools.json`, for the
-platform `host-app`, which no install fetches; L33 fetches them there and puts them into the signed app. The rows of E22
+platform `host-app`, which no install fetches; `tools/src/host-app.ts` fetches them there and puts them into the app, and
+`tools/src/host-contents.ts` names every file that has to be in it and refuses any other. The licences of all that
+the app carries lie in it, in `daemon/licences/`. The rows of E22
 say where they are pinned.
 
 | File | Version or source | Licence | Size | What it is behind | Shipped | Lane |

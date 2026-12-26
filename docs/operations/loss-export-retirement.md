@@ -1,22 +1,29 @@
 # If something is lost, and how to leave: the page to print
 
-For the owner. Print this page from Xinu Host ("Print"), which fills in the names of your accounts, devices, keys and
-sessions and never a value. Keep the paper away from the Mac, and **not** together with the recovery key. Each list
-works from another device alone. The rules behind it are SEC-125 and R-276 in `docs/plan/`.
+For the owner. Print this page from the menu of Xinu Host ("Print the Page for Loss"). It adds a last part, "The printed
+list", with the names of your accounts, devices, keys and sessions and never a value. Keep the paper away from the Mac,
+and **not** together with the recovery key. Each list works from another device alone. The rules behind it are SEC-125
+and R-276 in `docs/plan/`.
+
+## For now: trial data only
+
+Until you have chosen a place for the backup and restored from it once (list 4), **what is on the Mac is there once**: when
+the Mac is lost, so is everything in Xinu Bot. The backup is new and there is no export yet, so put nothing into Xinu Bot
+that you could not do without. Where this page says "not yet", it describes how the thing will work.
 
 ## Before anything happens
 
+- This page was printed after the last account or device was added. Xinu Host shows when that was.
 - A backup runs every night to a place that is not the Mac. The recovery key is on paper, somewhere else.
 - Two volumes of one external disk are lost together, and a cloud folder on this Mac counts as this Mac's own disk.
 - You have restored once on a clean account with trial data, and you repeat that every 90 days.
-- This page was printed after the last account or device was added.
 
 ## What the vault holds, and who can open it
 
 - What you gave the bot to keep (logins, cards, papers, codes) is sealed. A phone or a Mac you use keeps the names
   and no value, unless you switched "Keep on this device" on for an item.
-- An item on "Ask me" or "Never" opens only with your face or finger on one of your devices, or with the recovery
-  key from paper. Nothing on the Mac that runs Xinu Bot opens it.
+- An item on "Ask me" or "Never" opens only with your face or finger on one of your devices, or with the
+  recovery key from paper. Nothing on the Mac that runs Xinu Bot opens it.
 - An item on "Always" can be opened by that Mac. If that Mac is lost or taken over, treat those items as seen:
   change their passwords and block those cards first. The printed list names them.
 
@@ -32,8 +39,8 @@ itself.
 
 ## 2. The Mac that runs Xinu Bot is lost or stolen
 
-The printed list has these steps in the same order, with the names. Xinu Host shows it under "Backup", "If This Mac Is
-Lost".
+The printed list at the end has these steps in the same order, with the names. Xinu Host also shows it on the screen,
+under "Backup", "If This Mac Is Lost".
 
 1. **The Mac.** If you can still reach it: **Stop** first, from the phone. Cutting it off the network alone does not
    stop work that is already running on it.
@@ -78,10 +85,10 @@ Then:
 6. If the list of deletions is missing, Xinu Bot stays paused and uses no outside service until your other devices
    have connected. It tells you which deletions it cannot be sure of.
 
-## 5. Export
+## 5. Export (not yet)
 
 **This is not there yet.** It is being built, and this note goes when it works. Until then Xinu Bot cannot make such a
-copy, so wait with list 6 if there is anything that you want to keep.
+copy.
 
 1. Choose what to export, one space at a time, and where to. The export is encrypted and comes with a list of what is
    in it.
@@ -91,13 +98,15 @@ copy, so wait with list 6 if there is anything that you want to keep.
 
 ## 6. Retire Xinu Bot for good
 
-1. Export what you want to keep (list 5, which is not there yet) and check that it opens.
+1. Export what you want to keep (list 5) and check that it opens. Until there is an export, copy out by hand what you
+   want to keep.
 2. Stop all scheduled work.
 3. End every session and key on the printed list (list 2, steps 3 to 8).
 4. Unpair and wipe the apps on your phone and Macs, and every Mac that worked for it.
-5. On the host: remove the browser profiles, the data volume, the kept previous version and Xinu Bot's user.
-6. Delete the backup sets at their destination, older versions that the destination keeps included.
-7. Destroy the recovery key last, and only when you are sure that nothing should ever be restored.
+5. On the host: remove Xinu Host from the folder Applications, and Xinu Bot's user with its home folder. All that it
+   stored is in there.
+6. Where you have backups: delete the sets at their destination, older versions that the destination keeps included.
+   Destroy the recovery key last, and only when you are sure that nothing should ever be restored.
 
 ## What Xinu Bot cannot delete
 

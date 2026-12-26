@@ -25,9 +25,13 @@ export function profileFor(p: { program: string; file: string; socket: string })
   ].join('\n');
 }
 
-const FLAGS = [
+/**
+ * Two threads (R-300). A thread too many waits at every step for a processor: with four on a Mac of three, a batch took
+ * 40 seconds in place of one and a half, and no question had its vector in time. Beside a build machine every Mac is so.
+ */
+export const FLAGS = [
   ...['--embedding', '--device', 'none', '-ngl', '0', '-c', '2048', '-np', '1'],
-  ...['-b', '2048', '-ub', '2048', '-t', '4', '--offline', '--no-webui', '--log-disable'],
+  ...['-b', '2048', '-ub', '2048', '-t', '2', '--offline', '--no-webui', '--log-disable'],
 ];
 
 /** The program in its sandbox, with an empty environment. */

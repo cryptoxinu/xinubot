@@ -57,7 +57,7 @@ final class OfferService: Sendable {
         return asking.withLock { for one in $0.values { one.cancel() } }
       }
       let message = Message(event)
-      guard Self.path(of: event) == client, let (offer, secret) = Self.read(event) else {
+      guard programPath(of: event) == client, let (offer, secret) = Self.read(event) else {
         return message.answer(.refused)
       }
       let id = UUID()
@@ -86,18 +86,6 @@ final class OfferService: Sendable {
     return Data(bytes: bytes, count: length)
   }
 
-  /// Where the program lies that sent this very message.
-  static func path(of message: xpc_object_t) -> String? {
-    var code: SecCode?
-    var still: SecStaticCode?
-    var url: CFURL?
-    guard SecCodeCreateWithXPCMessage(message, [], &code) == errSecSuccess, let code,
-      SecCodeCopyStaticCode(code, [], &still) == errSecSuccess, let still,
-      SecCodeCopyPath(still, [], &url) == errSecSuccess
-    else { return nil }
-    return (url as URL?)?.path(percentEncoded: false).trimmingSuffix("/")
-  }
-
   /// A message that is answered once, from whatever task has the answer.
   private struct Message: @unchecked Sendable {
     private let reply: xpc_object_t?
@@ -114,11 +102,5 @@ final class OfferService: Sendable {
       }
       xpc_connection_send_message(peer, reply)
     }
-  }
-}
-
-extension String {
-  fileprivate func trimmingSuffix(_ suffix: String) -> String {
-    hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
   }
 }

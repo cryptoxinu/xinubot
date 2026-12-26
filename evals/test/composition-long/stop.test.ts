@@ -54,7 +54,7 @@ test(
 );
 
 test(
-  'composition.restart_limit: after five failed starts the daemon stays down, and the owner is told',
+  'composition.restart_limit: after five failed starts the daemon only says what is wrong, and the owner is told',
   ON_MAC,
   async (t) => {
     const outDir = mkdtempSync(join(tmpdir(), 'xinu-limit-'));

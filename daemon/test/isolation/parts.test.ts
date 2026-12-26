@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { Worker } from 'node:worker_threads';
 import { ROUTES } from '@xinu/proto';
 import { copyDatabase } from '../support/database-copy.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -11,7 +13,7 @@ import { markedRows } from './support/database.ts';
 import { digestOf } from './support/fixed-query.ts';
 import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
-import { fill } from './support/seed.ts';
+import { fill, heldIn } from './support/seed.ts';
 import { OPEN } from './support/sweep.ts';
 
 const A = newMark('A');
@@ -38,6 +40,38 @@ test('isolation.marks: every form of a mark is found, in every coat it may wear,
       assert.equal(count(wear(make(A)), B), 0, `${form}, ${coat}: taken for the other`);
     }
   assert.ok(count(halves(A)[0], A) > 0, 'one half alone counts');
+});
+
+/** Gives one file another name, and its old one back, as fast as it can. */
+const RENAMES = `
+const { renameSync } = require('node:fs');
+const [one, two] = require('node:worker_threads').workerData;
+for (let i = 0; i < 20_000; i++) {
+  renameSync(one, two);
+  renameSync(two, one);
+}`;
+test('isolation.marks: a file that gets another name between the list and the look is still read', async (t) => {
+  const root = tempRoot(t);
+  mkdirSync(root);
+  const names = [join(root, 'one'), join(root, 'two')];
+  writeFileSync(names[0] ?? '', FORMS.whole(A));
+  const renames = new Worker(RENAMES, { eval: true, workerData: names });
+  t.after(() => renames.terminate());
+  let isOver = false;
+  const over = new Promise((resolve, reject) => renames.once('exit', resolve).once('error', reject)).finally(
+    () => (isOver = true),
+  );
+  let looks = 0;
+  for (; !isOver; looks++) {
+    const held = [...heldIn(root).values()];
+    assert.ok(
+      held.some((bytes) => count(bytes, A) > 0),
+      `look ${looks}`,
+    );
+    await setImmediate();
+  }
+  await over;
+  assert.ok(looks > 100, `${looks} looks`);
 });
 
 test('isolation.fixed_query: one row changed, added or taken away changes the digest, and nothing else does', () => {

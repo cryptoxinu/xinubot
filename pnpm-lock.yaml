@@ -9,7 +9,7 @@ overrides:
   '@pdf-lib/fontkit>pako': '-'
 
 patchedDependencies:
-  '@pdf-lib/fontkit@1.1.1': de762dc0b6a0cc704c608e3fcce7678a8e926323b929dd7e1ca6194917204502
+  '@pdf-lib/fontkit@1.1.1': bf8cb0d4f8f0740e4fa5956154e47b5e4879a4254c9e75023fe551ddc79ea193
 
 importers:
 
@@ -87,10 +87,19 @@ importers:
         version: 0.6.0
       '@pdf-lib/fontkit':
         specifier: 1.1.1
-        version: 1.1.1(patch_hash=de762dc0b6a0cc704c608e3fcce7678a8e926323b929dd7e1ca6194917204502)
+        version: 1.1.1(patch_hash=bf8cb0d4f8f0740e4fa5956154e47b5e4879a4254c9e75023fe551ddc79ea193)
       '@scure/base':
         specifier: 2.5.1
         version: 2.5.1
+      '@sigstore/bundle':
+        specifier: 5.0.1
+        version: 5.0.1
+      '@sigstore/protobuf-specs':
+        specifier: 0.5.2
+        version: 0.5.2
+      '@sigstore/verify':
+        specifier: 4.1.5
+        version: 4.1.5
       '@xinu/proto':
         specifier: workspace:*
         version: link:../proto
@@ -507,6 +516,22 @@ packages:
 
   '@scure/base@2.5.1':
     resolution: {integrity: sha512-pi38Cjk4fPUzffos11L3gf7w5WQMcY1PUG96T7FNb7OOdUxpvJaKg/SCSU/O8xaDqoJdcfDj1w3bz75wYW6fqQ==}
+
+  '@sigstore/bundle@5.0.1':
+    resolution: {integrity: sha512-7q8DOObFzN+/eQrvL2O0cylDp95ssgBCAomQxSYfGAMO9+q4xceRbg0L3L0G2/8NyideoYCs7HuVxWKCdn/maQ==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/core@4.0.2':
+    resolution: {integrity: sha512-wf6WUZeztW4jUqCqFoofr9kcIKbDjhgIU1nddbb8H7Iwug36vOJkcvS5/6inmjjlLqgsHiHkfYh0ty0WQNBVTA==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/protobuf-specs@0.5.2':
+    resolution: {integrity: sha512-SQqvFMt4V78fdjcDdYX6HbiVSOR4QK3ZgwCa2KOsopAgPIHy1rU5UDUmzLl02r5oyyaYcYHR1hpwDRk/yUe+Mw==}
+    engines: {node: ^18.17.0 || >=20.5.0}
+
+  '@sigstore/verify@4.1.5':
+    resolution: {integrity: sha512-GssxV7495zrTbCud6fGqrhODBndKNpN/pgDzzvJYkPmoBQSpHGID1G3kcqNnXkstV8jlvrU9aPIZ/Ht/6YSM9A==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -1296,9 +1321,23 @@ snapshots:
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0
 
-  '@pdf-lib/fontkit@1.1.1(patch_hash=de762dc0b6a0cc704c608e3fcce7678a8e926323b929dd7e1ca6194917204502)': {}
+  '@pdf-lib/fontkit@1.1.1(patch_hash=bf8cb0d4f8f0740e4fa5956154e47b5e4879a4254c9e75023fe551ddc79ea193)': {}
 
   '@scure/base@2.5.1': {}
+
+  '@sigstore/bundle@5.0.1':
+    dependencies:
+      '@sigstore/protobuf-specs': 0.5.2
+
+  '@sigstore/core@4.0.2': {}
+
+  '@sigstore/protobuf-specs@0.5.2': {}
+
+  '@sigstore/verify@4.1.5':
+    dependencies:
+      '@sigstore/bundle': 5.0.1
+      '@sigstore/core': 4.0.2
+      '@sigstore/protobuf-specs': 0.5.2
 
   '@standard-schema/spec@1.1.0': {}
 
