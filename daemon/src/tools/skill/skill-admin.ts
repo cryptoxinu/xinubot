@@ -83,6 +83,7 @@ export const skillAdminTool = (o: {
     tools: {
       kind: 'needs_you',
       what: 'This bot may not propose changes. You can give it that tool in Settings.',
+      nearest: 'It can say in the chat what it would do differently.',
     },
   },
   async run(op, args, ctx) {
