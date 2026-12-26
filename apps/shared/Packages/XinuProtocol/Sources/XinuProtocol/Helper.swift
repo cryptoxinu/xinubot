@@ -2351,6 +2351,29 @@ public struct HouseStartParams: Codable, Sendable, Equatable {
   }
 }
 
+/// One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends.
+public struct NearStartParams: Codable, Sendable, Equatable {
+  public var slot: Int
+  public var port: Int
+  public var word: Base64Url32
+  public var mark: Base64Url32
+
+  public init(slot: Int, port: Int, word: Base64Url32, mark: Base64Url32) {
+    self.slot = slot
+    self.port = port
+    self.word = word
+    self.mark = mark
+  }
+}
+
+public struct NearStopParams: Codable, Sendable, Equatable {
+  public var slot: Int
+
+  public init(slot: Int) {
+    self.slot = slot
+  }
+}
+
 /// The whole list of the phones that Xinu Host itself tells when the daemon stays down.
 public struct AlarmDevicesParams: Codable, Sendable, Equatable {
   public var devices: [AlarmDevice]
@@ -2983,6 +3006,25 @@ public struct LossList: Codable, Sendable, Equatable {
   }
 }
 
+/// name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value.
+public struct SecretLabel: Codable, Sendable, Equatable {
+  public var name: String
+  public var label: String
+
+  public init(name: String, label: String) {
+    self.name = name
+    self.label = label
+  }
+}
+
+public struct SecretLabels: Codable, Sendable, Equatable {
+  public var items: [SecretLabel]
+
+  public init(items: [SecretLabel]) {
+    self.items = items
+  }
+}
+
 public struct BackupConfigureParams: Codable, Sendable, Equatable {
   public var label: String
   public var fingerprint: String
@@ -3482,6 +3524,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemUpdateInstall = "system.update.install"
   case systemUpdateBack = "system.update.back"
   case systemUpdateAgain = "system.update.again"
+  case systemUpdateForget = "system.update.forget"
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
@@ -3535,6 +3578,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemNetworkMark = "system.network_mark"
   case houseStart = "house.start"
   case houseStop = "house.stop"
+  case nearStart = "near.start"
+  case nearStop = "near.stop"
   case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"
   case vmPrecheck = "vm.precheck"
@@ -3573,5 +3618,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacStop = "daemon.mac_stop"
   case daemonMacChanged = "daemon.mac_changed"
   case daemonSecretTyped = "daemon.secret_typed"
+  case daemonSecretLabels = "daemon.secret_labels"
   case daemonShutdown = "daemon.shutdown"
 }

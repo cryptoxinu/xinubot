@@ -58,6 +58,7 @@ export interface Entry {
 }
 /** A file that names more zones than this is none that is read here. */
 const MOST_ZONES = 60;
+const MINUTE_MS = 60_000;
 
 const unreadable = (): XinuError => new XinuError('provider_error', 'this event cannot be read');
 
@@ -91,25 +92,44 @@ const timeIn = (c: Component, name: string, e: Pick<Entry, 'file' | 'owners'>): 
 const timesIn = (c: Component, name: string, e: Pick<Entry, 'file' | 'owners'>): EventTime[] =>
   linesOf(c, name).flatMap((l) => l.value.split(',').map((v) => timeOf(v, l, e.file, e.owners)));
 
-const LONG = /^([+-])?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,5})H)?(?:(\d{1,6})M)?(?:\d{1,6}S)?)?$/;
+const LONG = /^([+-])?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,5})H)?(?:(\d{1,6})M)?(?:(\d{1,8})S)?)?$/;
+/** How long an event says it lasts: days, which are as long as the clocks make them, and seconds. Null: it does not. */
+function lastingOf(c: Component): { days: number; seconds: number } | null {
+  const said = lineOf(c, 'DURATION')?.value.trim() ?? '';
+  if (said === '') return null;
+  const [all, sign, weeks, days, hours, minutes, seconds] = LONG.exec(said) ?? [];
+  if (all === undefined) throw unreadable();
+  if (sign === '-') return { days: 0, seconds: 0 };
+  const n = (text: string | undefined): number => Number(text ?? 0);
+  return { days: n(weeks) * 7 + n(days), seconds: n(hours) * 3600 + n(minutes) * 60 + n(seconds) };
+}
+/** Those of a time that no clock here shows. */
+const secondsIn = (c: Component, name: string): number =>
+  Number(/T\d{4}(\d{2})/.exec(lineOf(c, name)?.value ?? '')?.[1] ?? 0);
+const DAY_SECONDS = 86_400;
+/** When it is over. Within a minute it lasts to the end of that one, for else its time would be free while it goes on. */
 function endOf(c: Component, start: EventTime, e: Pick<Entry, 'file' | 'owners'>): EventTime {
   const said = timeIn(c, 'DTEND', e);
   if (start.kind === 'all_day') {
-    const [, , weeks = 0, days = 0] = LONG.exec(lineOf(c, 'DURATION')?.value.trim() ?? '') ?? [];
-    const long = Number(weeks) * 7 + Number(days);
-    const day = said?.kind === 'all_day' ? said.date : dayAfter(start.date, Math.max(1, long));
+    const long = said === null ? lastingOf(c) : null;
+    const days = (long?.days ?? 0) + Math.ceil((long?.seconds ?? 0) / DAY_SECONDS);
+    const day = said?.kind === 'all_day' ? said.date : dayAfter(start.date, Math.max(1, days));
     // Some programs write the last day of an event in the place of the one after it.
     return { kind: 'all_day', date: day > start.date ? day : dayAfter(start.date) };
   }
-  if (said?.kind === 'timed') return utcOf(said, e.owners) < utcOf(start, e.owners) ? start : said;
-  const long = lineOf(c, 'DURATION')?.value.trim() ?? '';
-  const [, sign, weeks = 0, days = 0, hours = 0, minutes = 0] = LONG.exec(long) ?? [];
-  if (long === '' || sign === '-') return start;
+  if (said?.kind === 'timed') {
+    const [from, to] = [utcOf(start, e.owners), utcOf(said, e.owners)];
+    if (to < from) return start;
+    const more = to === from && secondsIn(c, 'DTEND') <= secondsIn(c, 'DTSTART') ? 0 : secondsIn(c, 'DTEND');
+    return more === 0 ? said : timedAt(to + MINUTE_MS, said.timeZone);
+  }
+  const long = lastingOf(c);
+  if (long === null || long.days + long.seconds === 0) return start;
   const at = Temporal.Instant.fromEpochMilliseconds(utcOf(start, e.owners))
     .toZonedDateTimeISO(start.timeZone)
-    .add({ days: Number(weeks) * 7 + Number(days) })
-    .add({ hours: Number(hours), minutes: Number(minutes) });
-  return timedAt(at.epochMilliseconds, start.timeZone);
+    .add({ days: long.days });
+  const minutes = Math.ceil((secondsIn(c, 'DTSTART') + long.seconds) / 60);
+  return timedAt(at.epochMilliseconds + minutes * MINUTE_MS, start.timeZone);
 }
 
 // -- Reading
@@ -254,7 +274,8 @@ const isPlain = (v: Component, more: readonly string[] = []): boolean =>
       (!/^DT(?:START|END)$/.test(l.name) ||
         !/^\d{8}T\d{6}$/.test(l.value.trim()) ||
         paramOf(l, 'TZID') !== undefined),
-  );
+  ) &&
+  (lastingOf(v)?.seconds ?? 0) % 60 === 0;
 /** Other programs write the same place and the same text once more in ways of their own, and a change takes those away. */
 const TWICE = {
   location: ['LOCATION', 'GEO', 'X-APPLE-STRUCTURED-LOCATION'],

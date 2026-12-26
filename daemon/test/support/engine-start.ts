@@ -24,6 +24,7 @@ import type { FakeClock } from './fake-clock.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { quiet } from './outside.ts';
+import { quickStore } from './quick-store.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newSigner, putItem, signItem, signLimit } from './signer.ts';
 import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
@@ -146,7 +147,7 @@ export interface EngineOptions {
 
 /** A daemon with the real store and engine, and with fakes for the policy, the agent loop and the outside. */
 export async function engineStart(t: TestContext, o: EngineOptions = {}): Promise<EngineTest> {
-  const f = fakeStart(t);
+  const f = fakeStart(t, { open: quickStore });
   const x = {
     ...{ f, dir: f.dir, clock: f.clock, audit: new DevAuditSink(), worker: new ScriptedWorker() },
     ...{

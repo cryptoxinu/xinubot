@@ -129,6 +129,7 @@ export interface Action {
   idempotencyKey?: string;
   receipt?: Receipt;
   receiptLevel?: Receipt['level'];
+  dispatchedAt?: number;
   expiresAt: number;
   createdAt: number;
 }
@@ -174,8 +175,21 @@ export interface Frozen {
   readonly textDigest?: string;
 }
 
+/** What a look at the outside knows of an effect that was done. */
+export interface Applied {
+  state: 'applied';
+  /** For the receipt, as the tool itself would have written it. */
+  ref?: JsonObject;
+  /** In the transaction that settles the action, and only when nobody has settled it before. */
+  keep?: (t: Tx) => void;
+}
+/** Nothing of it is there, and what was asked for may still come. Until then nobody knows, and then it is asked again. */
+export interface NotYet {
+  state: 'not_yet';
+  until: number;
+}
 /** `in_part`: it was done, and not all of it is there. */
-export type LookedUp = 'applied' | 'in_part' | 'not_applied' | 'unknown';
+export type LookedUp = 'applied' | 'in_part' | 'not_applied' | 'unknown' | Applied | NotYet;
 
 /** What the engine must know of an operation that has an effect outside. */
 export interface EffectSpec {
@@ -198,6 +212,8 @@ export interface EffectSpec {
   run?(a: Action, key: string, signal: AbortSignal, payload: Uint8Array): Promise<Receipt>;
   /** Reads only. */
   lookup?(a: Action): Promise<LookedUp>;
+  /** Its look-up may say `not_yet`. Then one whose card is out is looked at again after a start and after a pause too. */
+  comesLate?: true;
   costMicro?(a: Action): number;
 }
 
@@ -264,7 +280,7 @@ export interface ActionStates {
   confirm(t: Tx, id: string, r: Receipt, gen: Gen): void;
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
-  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', isPart?: boolean): void;
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
 }
 
 export interface ActionPurge {

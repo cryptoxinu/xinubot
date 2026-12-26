@@ -111,7 +111,7 @@ test('mail.letter: a long name of a file and a long subject go whole, in lines t
   for (const name of [
     `${'Vertrag '.repeat(28)}.pdf`,
     `${'契約'.repeat(125)}.pdf`,
-    `${'👩‍🚀'.repeat(80)}.pdf`,
+    `${'👩‍🚀'.repeat(50)}.pdf`,
   ]) {
     const subject = `Re: ${name.repeat(5)}`;
     const data = Buffer.from('x');

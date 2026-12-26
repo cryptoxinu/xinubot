@@ -209,6 +209,38 @@ cloudTest(
   },
 );
 
+cloudTest('imap.holds: a mail that is moved while its work waits is the same one still', async (c, id) => {
+  const { x, imap, box } = c;
+  const w = new MailWatch(x, id);
+  await w.look();
+  // Two more with the same Message-ID, which a sender chooses, and with other times.
+  const headers: [string, string][] = [['Message-ID', '<same@sender.example>']];
+  const now = x.clock.now();
+  const [, mail] = [now, now + 3000, now + 6000].map((at) => box.put({ subject: 'The key', at, headers }));
+  await w.look();
+  const [, firing] = w.got;
+  assert.ok(mail !== undefined && firing !== undefined && w.got.length === 3);
+  const confirm = () =>
+    inTime(x, w.source.confirm?.(w.watch, [firing.key], new AbortController().signal) ?? assert.fail());
+  assert.deepEqual(await confirm(), { keys: [firing.key], as: {} }, 'it lies where it was');
+  // The owner puts it away and back, and the server gives it a new number each time.
+  box.move(mail, 'archive');
+  box.move(mail, 'inbox');
+  await x.restart();
+  const { keys, as = {} } = await confirm();
+  assert.deepEqual(keys, [firing.key]);
+  const event = as[firing.key] as { itemId?: string } | undefined;
+  assert.match(
+    event?.itemId ?? '',
+    new RegExp(`\\.${imap.uidOf(box, mail)}$`),
+    'the work reads this very one',
+  );
+  await w.look();
+  assert.equal(w.got.length, 3, 'and it is no new mail');
+  box.move(mail, 'bin');
+  assert.deepEqual((await confirm()).keys, [], 'whoever throws it away wants nothing done about it');
+});
+
 cloudTest('imap.drafting: to whom and how the owner writes', async ({ x, box }, id) => {
   const now = x.clock.now();
   const account = { id, kind: 'mail', label: ADDRESS };

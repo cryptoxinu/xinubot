@@ -40,16 +40,22 @@ export interface Via {
   maker: string;
   /** `silent`: it has not answered for long. That is no matter of its key, and it is asked again. */
   state: 'ok' | 'paused' | 'silent' | 'needs_sign_in';
+  /** One thing at home that a connector of a bot speaks to (R-631): it is reached only from there. */
+  isNear?: true;
 }
 
+/** The connector of a bot stands behind `described.` in the driver, and what it is for in its `origin`. */
+const IS_NEAR = `EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, 11)
+    AND m.value ->> '$.origin' GLOB 'near:*')`;
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since, d.account_id, d.ref, d.maker,
     a.state AS account_state, a.paused AS account_paused,
-    a.config ->> '$.connection.reason' AS account_reason
+    a.config ->> '$.connection.reason' AS account_reason, ${IS_NEAR} AS is_near
   FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id`;
 function viaOf(row: Row): Via | undefined {
   if (row['account_id'] === null) return undefined;
   const [account, ref] = [text(row['account_id']), text(row['ref'] ?? '')];
-  return { account, ref, maker: text(row['maker'] ?? 'its maker'), state: stateOfVia(row) };
+  const isNear = row['is_near'] === 1 ? { isNear: true as const } : {};
+  return { account, ref, maker: text(row['maker'] ?? 'its maker'), state: stateOfVia(row), ...isNear };
 }
 function stateOfVia(row: Row): Via['state'] {
   if (row['account_paused'] === 1) return 'paused';
@@ -180,6 +186,11 @@ export const hasDevices = (r: Reader, but = ''): boolean =>
        UNION ALL SELECT 1 FROM house_links WHERE kind <> 'fabric' AND id <> ?1 LIMIT 1`,
     )
     .get([but]) !== undefined;
+/** Where one of these is now, only the program of the house can hear. */
+export const hasNearDevices = (r: Reader): boolean =>
+  r
+    .prepare(`SELECT 1 AS n FROM house_devices d WHERE d.account_id IS NOT NULL AND ${IS_NEAR} LIMIT 1`)
+    .get([]) !== undefined;
 
 /**
  * Devices that were added and have not said yet what they are. Without a part they stand on no page, so this is the way

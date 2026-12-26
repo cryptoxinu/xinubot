@@ -58,6 +58,8 @@ export interface Others {
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
+/** Whose copy an entry of `earlier` is. A draft can be several, and all but the first have a number behind its id. */
+export const COPY_OF = (id: string): string => `substr(${id}, 1, instr(${id} || ':', ':') - 1)`;
 /**
  * The runs that worked on a message: the one that read it, those that took its order up again, and guests called with it. A
  * checkpoint goes with what it was made of, and takes nothing of its run along.
@@ -257,7 +259,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                OR (e.type = 'message.block' AND j.key = 'messageId' AND j.atom IN ${REFS})
                OR (e.type = 'run.leg' AND j.key = 'runId' AND j.atom IN ${TOLD_BY})
                OR (j.key = 'card' AND EXISTS (SELECT 1 FROM json_each(j.value, '$.body.earlier') b
-                 WHERE json_extract(b.value, '$.id') IN ${REFS})))`,
+                 WHERE ${COPY_OF("json_extract(b.value, '$.id')")} IN ${REFS})))`,
     remove: own('events'),
   },
   {
@@ -384,9 +386,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.at', remove: (t, keys, id) => o.audit(t, keys.map(Number), id) },
   },
   {
-    ...{ name: 'entities.name entities.handles', table: 'entities', kind: 'person', ids: 'ent_' },
+    ...{ name: 'entities.name entities.handles entities.card_names' },
+    ...{ table: 'entities', kind: 'person', ids: 'ent_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE entities SET name = '', handles = '[]' WHERE id = :key",
+    remove: "UPDATE entities SET name = '', handles = '[]', card_names = '{}' WHERE id = :key",
   },
   {
     ...{ name: 'contacts_sent.handle', table: 'contacts_sent', kind: 'person', ids: 'sent:' },

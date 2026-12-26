@@ -7,8 +7,7 @@ const isMail = (h: string): boolean => h.includes('@');
 /** As it is compared: a mail address as the connectors keep it, a number as its digits, an id as it is. */
 function formOf(handle: string): string {
   const given = handle.trim();
-  if (isMail(given)) return parseHandle('email', given)?.value ?? handleOf(given);
-  return /^[+\d][\d\s()./-]+$/.test(given) ? given.replace(/[^\d+]/g, '') : handleOf(given);
+  return !isMail(given) && /^[+\d][\d\s()./-]+$/.test(given) ? given.replace(/[^\d+]/g, '') : handleOf(given);
 }
 /** Capitals make no other address, nor does the way in which a number or a domain is written (R-024). */
 export const sameHandle = (a: string, b: string): boolean => formOf(a) === formOf(b);

@@ -78,6 +78,8 @@ public final class Workspace {
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
+  /// It never opens again. What was on its way to it may still arrive.
+  @ObservationIgnored private var isClosed = false
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -309,6 +311,7 @@ public final class Workspace {
   }
 
   func close() async {
+    isClosed = true
     for task in watching { task.cancel() }
     connection.close()
     idling?.cancel()
@@ -493,6 +496,8 @@ public final class Workspace {
   /// The push service can take its time or never answer, so nothing waits for it. One attempt at a time; what is asked
   /// meanwhile, as when the way to the Mac is back, is one more after it.
   func registerForPush() {
+    // The way to the Mac can come back just as the app is locked, and nobody would end this one.
+    guard !isClosed else { return }
     registersAgain = true
     guard registering == nil else { return }
     registering = Task { [weak self] in

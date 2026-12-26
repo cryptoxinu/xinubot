@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { entryIn, eventsIn, newFile } from '../../src/connectors/dav/events.ts';
+import { entryIn, eventsIn, newFile, wholeOf } from '../../src/connectors/dav/events.ts';
 import {
   componentsIn,
   lineOf,
@@ -78,6 +78,60 @@ test('dav.zones: a zone by its own name, by that of Outlook, behind an address, 
   assert.deepEqual(at('Eastern Standard Time'), ['2027-01-21T15:00']);
   assert.deepEqual(at('/example.org/20070129_1/America/New_York'), ['2027-01-21T15:00']);
   assert.deepEqual(at('Our office', ...made), ['2027-01-21T15:00']);
+});
+
+test('dav.zones: a zone that only borrows the name of a place is what its own clocks do', () => {
+  /** Vienna, and the week in October in which the clocks go back there. */
+  const zone = (id: string, week: string, ...more: string[]): string[] => [
+    ...['BEGIN:VTIMEZONE', `TZID:${id}`, ...more, 'BEGIN:STANDARD', 'DTSTART:19701025T030000'],
+    `RRULE:FREQ=YEARLY;BYDAY=${week}SU;BYMONTH=10`,
+    ...[
+      'TZOFFSETFROM:+0200',
+      'TZOFFSETTO:+0100',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19700329T020000',
+    ],
+    ...['RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200'],
+    ...['END:DAYLIGHT', 'END:VTIMEZONE'],
+  ];
+  const at = (id: string, ...made: string[]): string[] =>
+    startsOf(file(...made, ...event(`DTSTART;TZID=${id}:20270121T100000`)));
+  const [behind, beside] = ['/example.org/7/Europe/Vienna', 'Our office'];
+  const place = 'X-LIC-LOCATION:Europe/Vienna';
+  assert.deepEqual(at(behind, ...zone(behind, '-1')), ['2027-01-21T09:00']);
+  assert.deepEqual(at(beside, ...zone(beside, '-1', place)), ['2027-01-21T09:00']);
+  // A week earlier than in Vienna, and than anywhere: the service is asked to say when it is.
+  assert.throws(() => at(behind, ...zone(behind, '-2')), /cannot be read/);
+  assert.throws(() => at(beside, ...zone(beside, '-2', place)), /cannot be read/);
+  // What everybody knows by its name is that, whatever old rules a file has copied.
+  assert.deepEqual(at('Europe/Vienna', ...zone('Europe/Vienna', '-2')), ['2027-01-21T09:00']);
+});
+
+test('dav.times: how long an event lasts is told to the second, and never as less', () => {
+  const START = 'DTSTART;TZID=Europe/Vienna:20270121T090000';
+  const one = (...lines: string[]) => {
+    const e = entryIn(file(...event(...lines, 'SUMMARY:Talk')), 'Europe/Vienna');
+    const found = e === null ? null : wholeOf(e, NAMED);
+    assert.ok(found !== null);
+    return found;
+  };
+  for (const [length, minutes, comesBack] of [
+    ['DURATION:PT3600S', 60, true],
+    ['DURATION:PT1H30M', 90, true],
+    ['DURATION:P1DT30S', 24 * 60 + 1, undefined],
+    ['DURATION:PT45S', 1, undefined],
+    ['DTEND;TZID=Europe/Vienna:20270121T095959', 60, undefined],
+    ['DTEND;TZID=Europe/Vienna:20270121T090000', 0, true],
+    ['DURATION:-PT15M', 0, true],
+  ] as const) {
+    const e = one(START, length);
+    assert.equal((e.endUtc - e.startUtc) / 60_000, minutes, length);
+    assert.equal(e.comesBack, comesBack, length);
+  }
+  assert.throws(() => one(START, 'DURATION:an hour'), /cannot be read/);
+  const day = one('DTSTART;VALUE=DATE:20270121', 'DURATION:PT48H');
+  assert.deepEqual(day.end, { kind: 'all_day', date: '2027-01-23' });
 });
 
 test('dav.zones: a zone is written with the days on which its clocks change', () => {

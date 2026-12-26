@@ -20,7 +20,8 @@ export const ANY: JsonObject[] = [{ field: 'authenticated', op: 'equals', value:
  * are written together or not at all. That this is so is proved where the watcher is (`test/triggers`).
  */
 export class MailWatch {
-  state: Json | null = null;
+  /** From the moment on in which it is made, as when the owner switches an automation on. */
+  state: Json | null;
   readonly got: FoundFiring[] = [];
   readonly watch: Watch;
   readonly #x: MailTest;
@@ -35,6 +36,7 @@ export class MailWatch {
       ...{ bot: 'primary', slug, member: 0, trigger, space: 'work' },
       a: { slug, trigger } as unknown as Automation,
     };
+    this.state = x.read((r) => this.source.begin?.(r, this.watch) ?? null);
   }
   get source(): TriggerSource {
     const source = findSource('message:mail');

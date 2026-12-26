@@ -68,6 +68,7 @@ async function main(): Promise<void> {
   const things = new Things({ dir, clock });
   program = new HouseProgram({
     ...{ stream, clock, log, signs: dialedSigns({ dialer, clock, log }) },
+    interface: () => dialer.interface(),
     drivers: [new MatterDriver({ dir, dialer, secrets, clock, log, things })],
   });
   void program.start();

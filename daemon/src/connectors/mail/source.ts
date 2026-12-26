@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
-import { rootOf } from '../../connections/rows.ts';
+import { mustBeSignIn, rootOf, signInOf } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -12,7 +12,7 @@ import type { Store } from '../../store/index.ts';
 import { partBehind } from '../shared/account-work.ts';
 import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
-import { noteGap } from './gaps.ts';
+import { noteGap, noteInDoubt } from './gaps.ts';
 import { type MailConnector, notedFrom, ownOf, reasonIn } from './index.ts';
 import { activationOf } from './switches.ts';
 import type { Changes, MailBackend, Whole } from './types.ts';
@@ -24,6 +24,8 @@ const HOUR = 60 * MINUTE;
 export const MOST_BACK_MS = 7 * 24 * HOUR;
 /** Providers write the time of a mail a little before it can be found. */
 const SLACK_MS = 10 * MINUTE;
+/** So near to the moment from which mail counts, two clocks and a time in whole seconds do not say on which side it lies. */
+const NEAR_MS = 5000;
 /** What was found so lately may be in the next list as well, when the position is lost. */
 const SEEN_MS = HOUR;
 const MOST_FOUND = 2000;
@@ -33,13 +35,23 @@ const AT_ONCE = 20;
 const SHARED_MS = 30_000;
 
 type ByMessage = Trigger & { kind: 'message' };
-/** Where one watch has come to. It goes back and forth as JSON, and holds no word of a mail. */
-interface State {
-  /** In the words of the provider. */
-  position: string;
+/** What a watch knows before its first look. It goes back and forth as JSON, and holds no word of a mail. */
+interface Armed {
+  /** When it was switched on. */
+  armed: number;
+  /** New mail may start no work here, so nobody waits for a look. */
+  isOff?: true;
+}
+/** Where one watch has come to. */
+interface State extends Armed {
+  /** In the words of the provider. Null until the first look has come to its end. */
+  position: string | null;
   /** When the last look that came to its end began. */
   at: number;
-  /** When the first one began. What is older was there already or came while it was off, and never is news. */
+  /**
+   * From when on a mail is news: since then it waits, and since then the owner lets new mail start work. What is older was
+   * there already or came while it was off, and never is news.
+   */
   began: number;
   /** Whose sign-in it was. The place in the mailbox of somebody else says nothing of this one. */
   binding: number;
@@ -69,11 +81,29 @@ export interface MailSourceParts {
 
 /** The row of mail behind the account that a trigger names, which may be the whole connection that it is a part of. */
 export const mailBehind = (r: Reader, id: string): Account | null => partBehind(r, id, 'mail');
-/** Under which switching on by the owner new mail starts work here now, as a short name. Null: it starts none. */
-function activationIn(r: Reader, { trigger }: Watch<ByMessage>): string | null {
+/** Under which switching on by the owner new mail starts work here now, by a short name, and since when. Null: it starts none. */
+function activationIn(r: Reader, { trigger }: Watch<ByMessage>): { name: string; since: number } | null {
   const a = mailBehind(r, trigger.account);
-  const id = a === null ? null : activationOf(r, a.id, 'starts_work');
-  return id === null ? null : short(id);
+  const now = a === null ? null : activationOf(r, a.id, 'starts_work');
+  return now === null ? null : { name: short(now.id), since: now.at };
+}
+/** Whose mail is read, under which sign-in, and by which switching on. */
+interface Under {
+  a: Account;
+  binding: number;
+  signIn: string;
+  activation: string;
+  /** When that was. */
+  since: number;
+}
+/** What the time of a mail, and the way in which it was found, say of it. */
+type Standing = 'news' | 'old' | 'in_doubt';
+function standingOf(date: number, { began, position }: State): Standing {
+  // Nothing but its time speaks for one that the first look finds: it can have been there before.
+  if (position === null)
+    return date >= began + NEAR_MS ? 'news' : date <= began - NEAR_MS ? 'old' : 'in_doubt';
+  // It came after the place that was noted then. With an earlier time it is late or was moved here.
+  return date >= began ? 'news' : date < began - SLACK_MS ? 'old' : 'in_doubt';
 }
 const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 
@@ -90,6 +120,15 @@ export class MailSource implements TriggerSource<ByMessage> {
 
   everyMinutes(): number {
     return 1;
+  }
+  /** From this moment on nothing is lost, however long the first look has to wait. */
+  begin(): Json {
+    return armedOf(this.#p.clock.now());
+  }
+  /** The first look is wanted at once. */
+  nextAt(_: Watch<ByMessage>, state: Json): number | null {
+    const known = state as unknown as Armed | State | null;
+    return known === null || 'position' in known || known.isOff === true ? null : 0;
   }
   check(r: Reader, { trigger, space }: Watch<ByMessage>): void {
     const a = mailBehind(r, trigger.account);
@@ -113,34 +152,41 @@ export class MailSource implements TriggerSource<ByMessage> {
   }
 
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
+    const at = this.#p.clock.now();
+    const known = given as unknown as Armed | State | null;
+    const armed = known?.armed ?? at;
     // While it is off nothing is asked, and the place is forgotten: what comes meanwhile is no news once it is on again.
     // The place belongs to one switching on, as it can go off and on again between two looks.
-    if (!this.#isOn(w)) return { firings: [], state: null };
-    await this.#knowsWhose(w);
-    const activation = this.#p.store().readTx((r) => activationIn(r, w));
-    if (activation === null) return { firings: [], state: null };
-    const { a, binding } = this.#p.store().readTx((r) => {
-      const found = mailBehind(r, w.trigger.account);
-      if (found === null) throw new XinuError('not_found', 'there is no such mail account');
-      // The connection works and mail alone does not: its card tells the owner, and that is no failure of the source.
-      if (!works(found)) throw unreachable();
-      return { a: found, binding: rootOf(r, found).binding };
-    });
-    const known = given as State | null;
-    const at = this.#p.clock.now();
+    const off: Look = { firings: [], state: { ...armedOf(armed), isOff: true } };
+    if (this.#p.store().readTx((r) => activationIn(r, w)) === null) return off;
     try {
-      // The first look tells of nothing: what is there is no news (rule 10).
-      if (known?.binding !== binding || known.activation !== activation) {
-        const position = await this.#p.mail.at(a, (b, c) => b.position(c), { binding });
-        return { firings: [], state: stateOf({ position, at, began: at, binding, activation, seen: [] }) };
-      }
-      return await this.#look(w, a, known, at);
+      const now = await this.#whoseNow(w);
+      return now === null ? off : await this.#look(w, now, placeIn(known, now, { armed, at }), at);
     } catch (e) {
-      throw reasonIn(e) === 'server_unreachable' ? unreachable() : e;
+      throw orUnreachable(e);
     }
   }
-  #isOn(w: Watch<ByMessage>): boolean {
-    return this.#p.store().readTx((r) => activationIn(r, w)) !== null;
+  /**
+   * Whose mail it is and under which switching on, once the service has said so to the sign-in in force. Null: new mail
+   * starts no work, as after another address. Throws while nobody can say it.
+   */
+  async #whoseNow(w: Watch<ByMessage>): Promise<Under | null> {
+    await this.#knowsWhose(w);
+    return this.#p.store().readTx((r) => {
+      const activation = activationIn(r, w);
+      if (activation === null) return null;
+      const a = mailBehind(r, w.trigger.account);
+      if (a === null) throw new XinuError('not_found', 'there is no such mail account');
+      // The connection works and mail alone does not: its card tells the owner, and that is no failure of the source.
+      if (!works(a) || notedFrom(r, a) === null) throw unreachable();
+      return {
+        a,
+        binding: rootOf(r, a).binding,
+        signIn: signInOf(r, a),
+        activation: activation.name,
+        since: activation.since,
+      };
+    });
   }
   /**
    * After another sign-in the service has to say first whose mailbox it is, as the owner has switched it on for one address.
@@ -153,34 +199,27 @@ export class MailSource implements TriggerSource<ByMessage> {
         return a === null || !works(a) || notedFrom(r, a) !== null ? null : a;
       });
     const a = unread();
-    if (a === null) return;
-    try {
-      await readAddress(this.#p, a);
-    } catch (e) {
-      throw reasonIn(e) === 'server_unreachable' ? unreachable() : e;
-    }
-    // Its place stays, and it is looked at a little later.
-    if (unread() !== null) throw unreachable();
+    // Its place stays, and where it is not read by then it is looked at a little later.
+    if (a !== null) await readAddress(this.#p, a);
   }
-  async #look(w: Watch<ByMessage>, a: Account, known: State, at: number): Promise<Look> {
-    const { binding, activation } = known;
-    const news = await this.#newsOf(a, known, at);
+  async #look(w: Watch<ByMessage>, { a, signIn }: Under, known: State, at: number): Promise<Look> {
+    const { activation } = known;
+    const news = await this.#newsOf(a, signIn, known, at);
     const seen = new Set(known.seen.map(([name]) => name));
     const fresh = [...new Set(news.ids)].filter((id) => !seen.has(short(id)));
     const ids = fresh.slice(0, AT_ONCE);
     const wholes: Whole[] = [];
     for (const id of ids) {
-      const whole = await this.#wholeOf(a, binding, id);
+      const whole = await this.#wholeOf(a, signIn, id);
       if (whole !== null) wholes.push(whole);
     }
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
-    // What came before it was switched on is no news, also when it is moved now: a server then gives it a new number, and its
-    // old time. Some keep whole seconds alone, so the second in which it began counts whole.
-    const began = Math.floor(known.began / 1000) * 1000;
-    const from = Math.max(known.at - SEEN_MS, news.since ?? 0, began);
-    const firings = this.#p.store().readTx((r) => {
+    const from = Math.max(known.at - SEEN_MS, news.since ?? 0);
+    const found = this.#p.store().readTx((r) => {
+      // Whose mail it is has to be asked anew after a sign-in in between.
+      mustBeSignIn(r, a, signIn);
       // It was switched off while the service was asked, and maybe on again.
-      if (activationIn(r, w) !== activation) return null;
+      if (activationIn(r, w)?.name !== activation) return null;
       return (
         wholes
           // What the account sent itself is no news for its owner, nor is what lies in the bin by now.
@@ -188,13 +227,22 @@ export class MailSource implements TriggerSource<ByMessage> {
           // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
           // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
           .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
-          .filter((m) => m.date >= from)
-          .map((m) => ({ item: this.#itemOf(r, a, activation, m), isOwn: isFromSelf(a, m) }))
-          .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
-          .map(({ item }) => firingOf(a, item))
+          // What came before it was switched on is no news, also when it is moved now: a server then gives it a new number,
+          // and its old time.
+          .filter((m) => m.date >= from && standingOf(m.date, known) !== 'old')
+          .map((m) => ({ m, item: this.#itemOf(r, a, activation, m) }))
+          .filter(({ m, item }) => matches(filter, item.facts, isFromSelf(a, m)))
       );
     });
-    if (firings === null) return { firings: [], state: null };
+    if (found === null) return { firings: [], state: armedOf(known.armed) };
+    const { news: firing = [], in_doubt: doubtful = [] } = Object.groupBy(found, ({ m }) =>
+      standingOf(m.date, known) === 'news' ? 'news' : 'in_doubt',
+    );
+    const firings = firing.map(({ item }) => firingOf(a, item));
+    noteInDoubt(
+      ...([this.#p, a] as const),
+      doubtful.map(({ m }) => ({ name: short(m.sameAs ?? m.id), at: m.date })),
+    );
     const looked = [...ids, ...wholes.flatMap((m) => m.sameAs ?? [])].map((id): [string, number] => [
       short(id),
       at,
@@ -207,26 +255,29 @@ export class MailSource implements TriggerSource<ByMessage> {
     return { firings, state: stateOf({ ...known, position: news.position, at, seen: lately }) };
   }
 
-  async #newsOf(a: Account, known: State, now: number): Promise<News> {
-    const { binding, position, at, began } = known;
-    const of = [a.id, binding, position];
-    const changes = await this.#shared(this.#changes, of, () =>
-      this.#p.mail.at(a, (b, c) => b.changes(c, position), { binding }),
-    );
-    if (!changes.lost) return { ids: changes.ids, position: changes.position, since: null, gap: null };
-    // How far back it goes hangs on when this very watch has looked last, and on when it began.
+  async #newsOf(a: Account, signIn: string, known: State, now: number): Promise<News> {
+    const { position, at, began } = known;
+    const of = [a.id, signIn, position];
+    if (position !== null) {
+      const changes = await this.#shared(this.#changes, of, () =>
+        this.#p.mail.at(a, (b, c) => b.changes(c, position), { signIn }),
+      );
+      if (!changes.lost) return { ids: changes.ids, position: changes.position, since: null, gap: null };
+    }
+    // How far back it goes hangs on when this very watch has looked last, and on when it began. The first look is one like
+    // that: whatever has come between the switching on and now is news, however long that was.
     return this.#shared(this.#news, [...of, at, began], () =>
-      this.#p.mail.at(a, (b, c) => anew(b, c, known, now), { binding }),
+      this.#p.mail.at(a, (b, c) => anew(b, c, known, now), { signIn }),
     );
   }
   /** Null for one that was deleted since it was found. */
-  #wholeOf(a: Account, binding: number, id: string): Promise<Whole | null> {
-    return this.#shared(this.#wholes, [a.id, binding, id], () =>
-      this.#p.mail.at(a, (b, c) => orGone(b.message(c, id)), { binding }),
+  #wholeOf(a: Account, signIn: string, id: string): Promise<Whole | null> {
+    return this.#shared(this.#wholes, [a.id, signIn, id], () =>
+      this.#p.mail.at(a, (b, c) => orGone(b.message(c, id)), { signIn }),
     );
   }
-  /** For a moment, in memory alone. What failed is asked again. */
-  #shared<T>(all: Shared<T>, of: readonly (string | number)[], ask: () => Promise<T>): Promise<T> {
+  /** For a moment, in memory alone, and for one sign-in. What failed is asked again. */
+  #shared<T>(all: Shared<T>, of: readonly (string | number | null)[], ask: () => Promise<T>): Promise<T> {
     const [key, now] = [JSON.stringify(of), this.#p.clock.elapsed()];
     for (const [k, x] of all) if (x.until <= now) all.delete(k);
     const there = all.get(key);
@@ -247,19 +298,29 @@ export class MailSource implements TriggerSource<ByMessage> {
     if (when === 'delivery') return { keys: [...keys] };
     const [a, activation] = [mailBehind(r, w.trigger.account), activationIn(r, w)];
     if (a === null || activation === null) return { keys: [] };
-    return { keys: keys.filter((k) => k.startsWith(keyOf(a.id, activation, ''))) };
+    // Somebody has signed in since the service was asked: whether it is still the address that was switched on, nobody knows.
+    if (notedFrom(r, a) === null) return { keys: [], unknown: true };
+    return { keys: keys.filter((k) => isOf(k, a.id, activation.name)) };
   }
   /** Right before the work: whoever has deleted a mail, or put it in the bin, wants nothing done about it (rule 39). */
   async confirm(w: Watch<ByMessage>, keys: readonly string[]): Promise<StillTrue> {
-    const a = this.#p.store().readTx((r) => mailBehind(r, w.trigger.account));
-    if (a === null) return { keys: [] };
+    const now = await this.#whoseNow(w);
+    if (now === null) return { keys: [] };
+    const { a, signIn, activation } = now;
     const still: string[] = [];
+    const as: Record<string, JsonObject> = {};
     for (const key of keys) {
-      const id = idIn(a.id, key);
-      const m = id === null ? null : await this.#p.mail.at(a, (b, c) => orGone(b.message(c, id)));
-      if (m !== null && !m.away) still.push(key);
+      const named = namedIn(key);
+      if (named === null || !isOf(key, a.id, activation)) continue;
+      const m = await this.#p.mail.at(a, (b, c) => whereNow(b, c, named), { signIn });
+      if (m === null || m.away) continue;
+      still.push(key);
+      if (m.id !== named.id)
+        as[key] = this.#p
+          .store()
+          .readTx((r) => eventOf('mail', this.#itemOf(r, a, activation, m)) as unknown as JsonObject);
     }
-    return { keys: still };
+    return { keys: still, as };
   }
 
   #itemOf(r: Reader, a: Account, activation: string, w: Whole): NewItem {
@@ -277,7 +338,7 @@ export class MailSource implements TriggerSource<ByMessage> {
       ...(audience === null ? {} : { audience }),
     };
     return {
-      ...{ accountId: a.id, itemId: w.id, dedupeKey: keyOf(a.id, activation, w.id) },
+      ...{ accountId: a.id, itemId: w.id, dedupeKey: keyOf(a.id, activation, w) },
       ...{ at: w.date, conversation: w.threadId, facts },
     };
   }
@@ -287,7 +348,7 @@ export class MailSource implements TriggerSource<ByMessage> {
 async function anew(b: MailBackend, c: Credentials, known: State, now: number): Promise<News> {
   // The new position first: what comes while the list is read is in both, and is dropped as known the second time.
   const position = await b.position(c);
-  const wanted = Math.max(known.at - SLACK_MS, known.began);
+  const wanted = Math.max(known.at - SLACK_MS, known.began - NEAR_MS);
   const since = Math.max(wanted, now - MOST_BACK_MS);
   const { ids, all } = await b.inboxSince(c, since, MOST_FOUND);
   const gap = wanted < since ? { from: known.at, to: since } : all ? null : { from: known.at, to: now };
@@ -302,23 +363,58 @@ async function orGone(work: Promise<Whole>): Promise<Whole | null> {
   }
 }
 
+/** Where a watch goes on. Under another switching on, or in the mailbox of somebody else, it begins. */
+function placeIn(
+  known: Armed | State | null,
+  { binding, activation, since }: Under,
+  { armed, at }: { armed: number; at: number },
+): State {
+  const place = known !== null && 'position' in known && known.activation === activation ? known : null;
+  if (place?.binding === binding) return place;
+  // What lies in the mailbox of somebody else was never waited for, whenever it came.
+  const began = place === null ? Math.max(armed, since) : at;
+  return { ...{ armed, position: null, at: began, began }, ...{ binding, activation, seen: [] } };
+}
+/** The mail that a firing is about, wherever it lies now: one that was moved can have another id, and is the same (rule 39). */
+async function whereNow(b: MailBackend, c: Credentials, { id, mark }: Named): Promise<Whole | null> {
+  const there = await orGone(b.message(c, id));
+  if (there !== null || mark === null || b.moved === undefined) return there;
+  return b.moved(c, mark.date, (h) => h.sameAs !== undefined && short(h.sameAs) === mark.name);
+}
+
+/** What a key says of its mail. `mark`: what tells the same one where its id does not last. */
+interface Named {
+  id: string;
+  mark: { name: string; date: number } | null;
+}
 /**
  * Made of the id of the provider, as a sender chooses the `Message-ID` (rule 10), and of the switching on under which it was
  * found.
  */
-const keyOf = (account: string, activation: string, id: string): string =>
-  `mail:${account}:${activation}:${id}`;
-/** The id of the provider in such a key. */
-const idIn = (account: string, key: string): string | null => {
-  const [kind, of, , ...id] = key.split(':');
-  return kind === 'mail' && of === account && id.length > 0 ? id.join(':') : null;
-};
+function keyOf(account: string, activation: string, { id, sameAs, date }: Whole): string {
+  const mark = sameAs === undefined ? '' : `~${short(sameAs)}.${date}:`;
+  return `${prefixOf(account, activation)}${mark}${id}`;
+}
+const prefixOf = (account: string, activation: string): string => `mail:${account}:${activation}:`;
+const isOf = (key: string, account: string, activation: string): boolean =>
+  key.startsWith(prefixOf(account, activation));
+function namedIn(key: string): Named | null {
+  const [, name, date, id] = /^mail:[^:]+:[^:]+:(?:~([\w-]{16})\.(\d{1,16}):)?(.+)$/s.exec(key) ?? [];
+  if (id === undefined) return null;
+  return { id, mark: name === undefined ? null : { name, date: Number(date) } };
+}
 /** A short name for an id that can be long. It names nothing outside of one account. */
 const short = (id: string): string => createHash('sha256').update(id).digest('base64url').slice(0, 16);
 const stateOf = (s: State): Json => ({ ...s });
+const armedOf = (armed: number): JsonObject => ({ armed });
 /** The Watcher counts no failure for it and asks again a little later. */
 const unreachable = (): XinuError =>
   new XinuError('tool_failed', 'the mail cannot be reached now', { reason: 'offline' });
+/** Nor for a sign-in in between: the next look is one of the new sign-in. */
+const orUnreachable = (e: unknown): unknown =>
+  reasonIn(e) === 'server_unreachable' || (e instanceof XinuError && e.code === 'superseded')
+    ? unreachable()
+    : e;
 /** Also one that only says so: nobody is told of a mail as news that has their own address on it. */
 const isFromSelf = (a: Account, m: Whole): boolean =>
   m.from !== null && ownOf(a).includes(m.from.handle.value);

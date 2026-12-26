@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonObject, UpdateAdded } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
@@ -171,9 +171,15 @@ export class UpdateFiles {
     if (!this.owesPurge()) this.#put('purge-owed', { v: 1 });
   }
 
-  emptyStaging(): void {
-    rmSync(this.staging, { recursive: true, force: true });
+  /** `but`: the image that stays when it is there. Whoever uses it looks at its digest first. */
+  emptyStaging(but: string): void {
+    if (!existsSync(this.image(but))) this.dropStaging();
     mkdirSync(this.staging, { recursive: true, mode: 0o700 });
+    for (const name of readdirSync(this.staging))
+      if (name !== but) rmSync(join(this.staging, name), { recursive: true, force: true });
+  }
+  dropStaging(): void {
+    rmSync(this.staging, { recursive: true, force: true });
   }
   /** The build that waited runs no more. */
   dropListener(): void {
@@ -181,11 +187,11 @@ export class UpdateFiles {
   }
   /**
    * An update that has ended leaves nothing here, and its journal goes last. A way back that was not taken leaves the
-   * listener where it is, as that one goes on and asks again.
+   * listener where it is, as that one goes on and asks again. One that is tried again tonight keeps its image.
    */
-  done(which: 'journal' | 'back'): void {
-    if (which === 'journal')
-      for (const path of [this.staging, this.listener]) rmSync(path, { recursive: true, force: true });
+  done(which: 'journal' | 'back', how?: 'and goes on'): void {
+    if (which === 'journal') this.dropListener();
+    if (which === 'journal' && how === undefined) this.dropStaging();
     if (which === 'journal') this.#drop('purge-owed.json');
     this.#drop(`${which}.json`);
   }

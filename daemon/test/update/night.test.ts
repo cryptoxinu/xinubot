@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { morningItems, morningTold } from '../../src/attention/morning.ts';
@@ -9,6 +11,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type Updating, isGood, updating } from '../support/updating.ts';
+import { says } from '../support/used-daemon.ts';
 import { inTwoHalves } from '../support/whole-daemon.ts';
 
 const [MINUTE, DAY] = [60_000, 24 * 60 * 60_000];
@@ -127,6 +130,7 @@ test('tonight: the owner takes it back, or signs for now instead', async (t) => 
   await signsForTonight(u);
   await drop();
   assert.equal((await u.status()).state, undefined);
+  await until('Xinu Host has it no more', () => u.seen.ordered === undefined);
   await goesTo(u, 3);
   await looks(u);
   assert.deepEqual(u.asked, ['order, 0 fetched']);
@@ -157,6 +161,75 @@ test('tonight: a line that is down is tried again while the night lasts', async 
   while (u.state() === 'tonight') await looks(u);
   await u.asksToInstall();
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
+});
+
+/** Looks until so many images were asked for, and that try has ended too. */
+async function tries(u: Updating, images: number): Promise<void> {
+  for (let n = 0; n < 500 && u.shelf.images() < images; n += 1) {
+    await looks(u);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await until('it waits again', () => u.state() === 'tonight');
+  assert.equal(u.shelf.images(), images);
+}
+
+test('tonight: what has come whole is not fetched again for the proof beside it, unless somebody touched it', async (t) => {
+  const u = await atNoon(t);
+  t.after(() => watchFaults(null));
+  await signsForTonight(u);
+  let isDown = true;
+  watchFaults((at) => {
+    if (at === 'after_update_fetched' && isDown) throw because('not_reached');
+  });
+  const image = join(u.d.root, 'update', 'staging', u.entry.sha256);
+  await goesTo(u, 2, 1);
+  await tries(u, 1);
+  assert.equal(readFileSync(image).length, u.entry.size);
+  writeFileSync(image, Buffer.alloc(u.entry.size));
+  await tries(u, 2);
+  isDown = false;
+  while (u.state() === 'tonight') await looks(u);
+  await u.asksToInstall();
+  assert.equal(u.shelf.images(), 2);
+});
+
+test('tonight: an image that waits goes with the word of the owner', async (t) => {
+  const u = await atNoon(t);
+  t.after(() => watchFaults(null));
+  await signsForTonight(u);
+  watchFaults((at) => {
+    if (at === 'after_update_fetched') throw because('not_reached');
+  });
+  const staging = join(u.d.root, 'update', 'staging');
+  await goesTo(u, 2, 1);
+  await tries(u, 1);
+  assert.ok(existsSync(join(staging, u.entry.sha256)));
+  await u.d.phone.change('DELETE', '/update/tonight', {});
+  await until('all is gone', () => u.seen.ordered === undefined && !existsSync(staging));
+});
+
+test('tonight: nobody is cut off who sits at the computer of a bot', async (t) => {
+  const u = await atNoon(t, [says('Done.')]);
+  const { d } = u;
+  const { runId } = await d.phone.send(await d.thread(), 'Do it.');
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  await signsForTonight(u);
+  await goesTo(u, 2, 1);
+  const stands = (state: string, needs: string | null): void =>
+    d.store.tx(
+      (tx) =>
+        void tx
+          .prepare('UPDATE runs SET state = ?, needs = ? WHERE id = ?')
+          .run([state, needs, runId as string]),
+    );
+  stands('needs_owner', 'owner_takeover');
+  // The first look may come while the order is still on its way.
+  for (let n = 0; n < 20; n += 1) await looks(u);
+  assert.equal(u.state(), 'tonight');
+  assert.deepEqual(u.asked, ['order, 0 fetched']);
+  stands('succeeded', null);
+  while (u.state() === 'tonight') await looks(u);
+  await u.asksToInstall();
 });
 
 test('quiet_line: a release that waits is told once in a morning card, and only a fault in safety speaks', async (t) => {
@@ -217,6 +290,11 @@ test('quiet_line: a repair of a fault in safety is told on the day it is out, an
   await d.host.port('updates').lookForSafety();
   assert.equal(notices(u, 'update_safety').length, 1, 'once');
   assert.deepEqual(line(u), []);
+  // One push, and it needs no other: the release stands on its page from now on.
+  const pushed = (): unknown[] =>
+    d.rows("SELECT channel FROM attention_log WHERE kind LIKE 'update%'").map((r) => r['channel']);
+  await until('it is told', () => pushed().length > 0);
+  assert.deepEqual(pushed(), ['notify']);
 });
 
 test('a release with a field of a later version is still a release', () => {

@@ -5381,6 +5381,18 @@ export interface HouseStartParams {
   mark: Base64Url32;
 }
 
+/** One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends. */
+export interface NearStartParams {
+  slot: number;
+  port: number;
+  word: Base64Url32;
+  mark: Base64Url32;
+}
+
+export interface NearStopParams {
+  slot: number;
+}
+
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
 export interface AlarmDevicesParams {
   devices: AlarmDevice[];
@@ -5657,6 +5669,16 @@ export interface LossItem {
 
 export interface LossList {
   items: LossItem[];
+}
+
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
 }
 
 export interface BackupConfigureParams {
@@ -6753,6 +6775,8 @@ export interface ReceivedTypes {
   "NetworkMark": NetworkMark;
   "NetworkSeen": NetworkSeen;
   "HouseStartParams": HouseStartParams;
+  "NearStartParams": NearStartParams;
+  "NearStopParams": NearStopParams;
   "AlarmDevicesParams": AlarmDevicesParams;
   "LinkAdmitParams": LinkAdmitParams;
   "LinkOwn": LinkOwn;
@@ -6795,6 +6819,8 @@ export interface ReceivedTypes {
   "RestoreSeenParams": RestoreSeenParams;
   "LossItem": LossItem;
   "LossList": LossList;
+  "SecretLabel": SecretLabel;
+  "SecretLabels": SecretLabels;
   "BackupConfigureParams": BackupConfigureParams;
   "BackupLetGoParams": BackupLetGoParams;
   "RestoreDrillParams": RestoreDrillParams;

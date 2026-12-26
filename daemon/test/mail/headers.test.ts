@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validateSendTarget } from '@xinu/proto/validators';
+import { fileNameAsSent } from '../../src/connectors/mail/as-sent.ts';
 import {
   type HeaderLine,
   decodedAs,
@@ -99,8 +101,36 @@ test('headers.file_name: what a file is stands at the end of its name, and nothi
   // Blanks of an ordinary name stay as they are.
   assert.equal(fileNameOf('The plan   of May.pdf'), 'The plan   of May.pdf');
   const long = fileNameOf(`${'plan '.repeat(100)}.pdf.exe`);
-  assert.ok([...long].length <= 255 && long.endsWith('.exe'), long);
+  assert.ok(long.length <= 255 && long.endsWith('.exe'), long);
   assert.deepEqual([fileNameOf(''), fileNameOf('  ')], ['', '']);
+});
+
+test('headers.file_name: one rule for what comes in and what goes out, within what the contract lets through', () => {
+  const withFile = (name: string): unknown => ({
+    ...{ channel: 'mail', account: 'acc_1', to: ['dana@firm.example'], cc: [], bcc: [], subject: 'The key' },
+    attachments: [{ name, sha256: 'a'.repeat(64), size: 1 }],
+  });
+  for (const given of [
+    'The plan   of May.pdf',
+    `invoice.pdf${' '.repeat(200)}.exe`,
+    `${'\u{20000}'.repeat(130)}.pdf`,
+    `a${'\u{20000}'.repeat(130)}`,
+    `${'👩‍🚀'.repeat(80)}.pdf`,
+    `${'plan '.repeat(60)}.${'e'.repeat(60)}`,
+    `${'plan '.repeat(60)}.${'\u{20000}'.repeat(140)}`,
+    `one/two\\three.txt`,
+    `${'a'.repeat(300)}`,
+  ]) {
+    const [incoming, outgoing] = [fileNameOf(given), fileNameAsSent(given)];
+    assert.equal(incoming, outgoing, given);
+    // What was approved is never changed after that, so the rule changes nothing of what it gave.
+    assert.equal(fileNameAsSent(outgoing), outgoing, given);
+    assert.ok(outgoing.length <= 255 && outgoing.isWellFormed(), `${outgoing.length}`);
+    assert.ok(validateSendTarget(withFile(outgoing)), given);
+  }
+  assert.equal(fileNameAsSent(`invoice.pdf${' '.repeat(200)}.exe`), 'invoice.pdf .exe');
+  assert.match(fileNameAsSent(`${'plan '.repeat(60)}.${'e'.repeat(60)}`), /\.e{60}$/);
+  assert.equal(fileNameOf('one/two\\three.txt'), 'one_two_three.txt');
 });
 
 test('headers.proof: only what the receiving server found itself, and of the very domain in From', () => {

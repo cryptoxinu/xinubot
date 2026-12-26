@@ -103,6 +103,10 @@ test('upkeep.issue: only names, versions and days get through, and each of them 
   for (const kind of kinds.filter((k) => k !== 'roots')) assert.ok(words.includes(`\`its-${kind}\``), kind);
   assert.ok(words.indexOf('Needed now') < words.indexOf('Can wait'));
   assert.doesNotMatch(words.replaceAll(/`[^`\n]*`/g, ''), /its-|@|1\.\d|https?:/);
+  // Nobody says since when GitHub has a machine, so it is not told as one that has been out for a week.
+  const system: Thing = { kind: 'system', name: 'xcode', have: '27', newest: '28' };
+  assert.doesNotMatch(wordsOf(listOf({ things: [system] })) ?? '', /for a week at least|since \d|since \./);
+  assert.match(wordsOf(listOf({ things: [system] })) ?? '', /^- `xcode` `27`: `28` is there\.$/m);
 });
 
 const have: Have = {
@@ -193,8 +197,8 @@ test('upkeep.look: it finds what is newer for a week, what has a fault, what end
     `program model-server 200 ${on(8)}`,
     `read data/a.json  ${on(32)}`,
     `swift two/db 7.10.0 ${on(60)}`,
-    `system Xcode 27.3 ${on(0)}`,
-    `system ubuntu 26.04 ${on(0)}`,
+    'system Xcode 27.3',
+    'system ubuntu 26.04',
   ]);
   // What it says is what the job that writes takes.
   assert.doesNotThrow(() => readList(JSON.stringify({ day, things, unread })));

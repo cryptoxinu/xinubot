@@ -9,7 +9,8 @@ private let route = "POST /threads/\(thread)/messages"
 private let hour: Millis = 3_600_000
 private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", blocks: [])
 
-@Suite struct OutboxTests {
+/// They wait for the next word of the store, and one that never comes may not hold up all other tests.
+@Suite(.timeLimit(.minutes(2))) struct OutboxTests {
   let store: Store
 
   init() async throws {

@@ -68,6 +68,8 @@ export interface Cal {
   role: 'owner' | 'writer' | 'reader';
   /** Whose it is, when it is not this person's own. */
   owner?: string;
+  /** The service says nothing of whose it is. */
+  hidesOwner?: true;
   usual: boolean;
   /** Who can see it beside its owner. */
   seenBy: { address: string; role: string }[];

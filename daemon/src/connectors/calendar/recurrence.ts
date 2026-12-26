@@ -5,6 +5,7 @@ import {
   type EventTime,
   type TimeRange,
   dayAfter,
+  dayIn,
   instantOf,
   isThere,
   midnightOf,
@@ -237,7 +238,10 @@ export interface Instance {
 const dateOf = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
 export const keyOf = (t: EventTime): string => (t.kind === 'timed' ? String(utcOf(t, 'UTC')) : t.date);
 
-/** An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. */
+/**
+ * An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. Its end stays
+ * in a zone of its own, as that of a flight, and else goes along into the zone of the start.
+ */
 export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): EventTime {
   if (start.kind === 'all_day') {
     const { days } = Temporal.PlainDate.from(dateOf(like.start)).until(dateOf(like.end), {
@@ -249,7 +253,12 @@ export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): 
     like.start.kind === 'timed' && like.end.kind === 'timed'
       ? utcOf(like.end, 'UTC') - utcOf(like.start, 'UTC')
       : 0;
-  return timedAt(utcOf(start, 'UTC') + long, like.end.kind === 'timed' ? like.end.timeZone : start.timeZone);
+  const isApart =
+    like.start.kind === 'timed' && like.end.kind === 'timed' && like.start.timeZone !== like.end.timeZone;
+  return timedAt(
+    utcOf(start, 'UTC') + long,
+    isApart && like.end.kind === 'timed' ? like.end.timeZone : start.timeZone,
+  );
 }
 
 /** Whether a start still lies within `UNTIL`, which counts itself in. */
@@ -471,13 +480,14 @@ export function graphRule(r: Rule, start: EventTime): JsonObject {
 function lastDay(until: string, start: EventTime): string {
   const day = `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
   if (until.length === 8 || start.kind === 'all_day') return day;
-  const local = Temporal.PlainDateTime.from(`${day}T${until.slice(9, 11)}:${until.slice(11, 13)}`);
-  const on = until.endsWith('Z')
-    ? local.toZonedDateTime('UTC').withTimeZone(start.timeZone).toPlainDateTime()
-    : local;
+  const wall = `${until.slice(9, 11)}:${until.slice(11, 13)}`;
+  const time = start.at.slice(11);
   // The last one begins at the time of the event: an end before that time on its day leaves that day out.
-  const isIn = on.toPlainTime().toString({ smallestUnit: 'minute' }) >= start.at.slice(11);
-  return (isIn ? on.toPlainDate() : on.toPlainDate().subtract({ days: 1 })).toString();
+  if (!until.endsWith('Z')) return wall >= time ? day : dayAfter(day, -1);
+  // The clocks may show that time twice on that day, so the moments are compared and not what a clock shows.
+  const end = Date.parse(`${day}T${wall}:${until.slice(13, 15) || '00'}Z`);
+  const last = dayIn(end, start.timeZone);
+  return instantOf(`${last}T${time}`, start.timeZone) <= end ? last : dayAfter(last, -1);
 }
 
 /** What Microsoft wrote, as a rule. Null: words that nobody here knows. */

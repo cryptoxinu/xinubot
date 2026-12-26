@@ -124,7 +124,7 @@ private struct LineOfBot: View {
   var lines = 1
 
   var body: some View {
-    Text(verbatim: line.words).exactly()
+    Text(address: line.words)
       .font(line.rank == .needs ? font.semibold : font)
       .foregroundStyle(line.rank == .plain ? Tint.text2 : Tint.ink)
       // What needs the owner gets a second line, and what an address stands in as many as it takes.

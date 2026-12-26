@@ -97,8 +97,15 @@ export interface Tool {
   forgets?: readonly string[];
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
+  /**
+   * Just before an allowed action goes out: throws `superseded` when what would be done now is not what was signed. It is
+   * then never sent, and what it throws is told to the bot. A place that cannot be reached is no reason to throw.
+   */
+  precheck?(op: string, action: Action): Promise<void>;
   /** A read-only check of the outcome. */
   lookup?(op: string, action: Action): Promise<LookedUp>;
+  /** `lookup` may say `not_yet`, see `EffectSpec`. */
+  comesLate?: true;
   /** The operations that `lookup` can say something of. Without it: each of them. */
   looksUp?: readonly string[];
   /** The progress line, written by code. */

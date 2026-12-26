@@ -66,6 +66,8 @@ public struct NetworkNow: Sendable, Equatable {
   public var home: HomeFacts?
   /// There is a network, and the key of the marks cannot be read, as while the Keychain is locked.
   public var isUnsure = false
+  /// The routers by which one leaves it. Nil when they are not known.
+  public var waysOut: [String]?
 }
 
 /// How this Mac is connected, as the system knows it.
@@ -122,7 +124,8 @@ public actor NetworkWatch {
   public nonisolated func now() -> NetworkNow {
     guard let facts = network.facts() else { return NetworkNow() }
     guard let key = try? key() else { return NetworkNow(isUnsure: true) }
-    return NetworkNow(mark: Self.mark(of: facts, key: key), home: facts.home)
+    return NetworkNow(
+      mark: Self.mark(of: facts, key: key), home: facts.home, waysOut: facts.waysOut)
   }
 
   /// What the daemon hears: the mark, none, or that nobody can say yet which network this is.

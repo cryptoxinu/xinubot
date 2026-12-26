@@ -237,8 +237,9 @@ export class Acts {
     const stopped = whyStopped(part);
     if (stopped !== null) return { result: 'refused', words: stopped };
     if (part.untried === true && !isHis(o.cause)) return { result: 'refused', words: tryFirst(part.name) };
-    // The account of a maker is reached from anywhere.
-    if (o.reach !== 'here' && part.via === undefined) return { result: 'away', words: AWAY[o.reach] };
+    // The account of a maker is reached from anywhere, and one thing at home by a program that starts when it is asked for.
+    const isCut = part.via === undefined || (part.via.isNear === true && o.reach !== 'lost');
+    if (o.reach !== 'here' && isCut) return { result: 'away', words: AWAY[o.reach] };
     return this.#mayDo(o.cause, part.id) ? null : { result: 'refused', words: TOO_MANY };
   }
 
@@ -265,6 +266,8 @@ export class Acts {
     const isOlder = (p: Pending): boolean => p.heardAt === undefined || since < p.heardAt;
     const own = this.#pending.get(key(part, ability));
     if (own !== undefined) return isOlder(own);
+    const late = this.#late.get(key(part, ability));
+    if (late?.heardAt !== undefined && since < late.heardAt) return true;
     const others = [...this.#pending.values()].filter((p) => p.part === part);
     if (others.length > 0) return others.some(isOlder);
     return (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
@@ -396,9 +399,14 @@ export class Acts {
       return;
     for (const id of noteTried(t, part.via.account, this.#o.clock.now())) this.#changed(t, id);
   }
-  /** What a thing says by itself shows that an act was done only when it was seen to be something else before. */
+  /**
+   * What is read of a thing shows that an act was done only when its maker had taken it, and when the thing was seen to be
+   * something else before. After an act that failed or that nobody answered it was another hand.
+   */
   #isDoneBy(p: Pending): boolean {
-    return p.before !== undefined && !isWhatWasAsked(p.ability, p.value, p.before.value);
+    return (
+      p.heardAt !== undefined && p.before !== undefined && !isWhatWasAsked(p.ability, p.value, p.before.value)
+    );
   }
   #endIn(t: Tx, p: Pending, result: End): void {
     p.timer.cancel();
@@ -559,9 +567,15 @@ export class Acts {
     this.#turns.flushAll(t);
     this.#late.clear();
   }
-  /** The program alone is gone: what goes through the account of a maker goes on. */
-  dropHome(t: Tx): void {
-    const isHome = ({ part }: Pending): boolean => readPart(t, part)?.via === undefined;
+  /**
+   * The program alone is gone: what goes through the account of a maker goes on. `isAway`: the server is in no home now,
+   * so what a connector reaches there goes with it.
+   */
+  dropHome(t: Tx, isAway: boolean): void {
+    const isHome = ({ part }: Pending): boolean => {
+      const via = readPart(t, part)?.via;
+      return via === undefined || (via.isNear === true && isAway);
+    };
     for (const p of [...this.#pending.values()]) if (isHome(p)) this.#settleIn(t, p, 'no_answer');
     this.#turns.flushAll(t);
     for (const p of [...this.#late.values()]) if (isHome(p)) this.#late.delete(key(p.part, p.ability));

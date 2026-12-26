@@ -59,6 +59,10 @@ export async function updating(
         delete seen.ordered;
         return { ok: true };
       },
+      'system.update.forget'() {
+        delete seen.ordered;
+        return { ok: true };
+      },
       'system.update.back'() {
         asked.push('back');
         return { ok: true };
