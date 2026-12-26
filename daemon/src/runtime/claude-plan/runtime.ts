@@ -452,8 +452,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
 
-    // A restart may re-drive this run with no approved action pending. Then look at this run's OWN last step (EN-18,
-    // parity with native.ts tail/#follow):
+    // This may not be the run's first turn: it goes on after a restart, or as a call that waited has news. A new child
+    // knows nothing of either, so look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
     //   - it ENDED cleanly (`reason === 'end'`): the answer is already stored, and `screen.repair` re-delivers it on a
     //     crash, so with nothing new finish without opening a child or asking again — the owner must not be answered twice.
     //   - it did not end: what the owner asked sits in that step, and in those before it that did not end either. The
@@ -461,26 +461,21 @@ export class ClaudePlanRuntime implements AgentRuntime {
     //     into this turn's prompt ONCE, after the record and before what is new (the tool calls that ran stay in the
     //     record). It is never re-stored (the continuation step holds only what is new), so a crash before the answer
     //     promotes the SAME steps again, never a second copy — the owner's words live only in the step that first held
-    //     them. Something new does not stand in its place: that lost the question before it (CHANGES 1032).
+    //     them. Neither something new nor the end of an approved call stands in its place: that lost the question, or
+    //     what was left of it (CHANGES 1032).
     // The test is whether the step ended, not whether its `output` holds anything: `#persistProgress` writes the tool
     // calls of an unfinished turn into `output` with `ref: null` and no reason, so a crash after the first tool call
     // leaves a non-null `output` on a step that never answered — ending on `output !== null` would wrongly finish the
     // run and leave the owner with no answer (OWN-1). This mirrors the native lane, which resumes a turn whose last
     // step has no `ref` set (native.ts #follow).
     let promotion: { record: Entry[]; live: Entry[] } | null = null;
-    if (resumed.length === 0) {
-      const tail = await this.#deps.contexts.tail(this.#here().spec.threadId);
-      if (tail !== null && tail.runId === ctx.run.id) {
-        if (tail.step.reason !== 'end')
-          promotion = splitAsked(
-            this.#here().spec.history,
-            ctx.run.id,
-            await this.#deps.contexts.open(ctx.run.id),
-          );
-        else if (input.input.length === 0 && this.#steered.length === 0) {
-          yield { type: 'done', reason: 'end' };
-          return;
-        }
+    const tail = await this.#deps.contexts.tail(spec.threadId);
+    if (tail !== null && tail.runId === ctx.run.id) {
+      if (tail.step.reason !== 'end')
+        promotion = splitAsked(spec.history, ctx.run.id, await this.#deps.contexts.open(ctx.run.id));
+      else if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
+        yield { type: 'done', reason: 'end' };
+        return;
       }
     }
 
@@ -523,8 +518,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       // The real program emits nothing until this first message, so push, then read and check the init frame it then
       // sends, holding all text and tool calls back until the full check passes (LN-2). A reused session is verified.
-      const asked = [...(promotion?.live ?? []), ...turn.step.input];
-      const seen = await this.#picturesOf(turn, asked, signal);
+      const open = promotion?.live ?? [];
+      const seen = await this.#picturesOf(turn, [...open, ...turn.step.input], signal);
+      const isSeen = (blob: string): boolean => seen.has(blob);
       const message = await buildUserMessage(
         {
           ...{ redactor: this.#deps.redactor, log: this.#deps.log },
@@ -532,7 +528,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         },
         {
           ...{ handover, resumed, runId: ctx.run.id, thread: ctx.run.threadId },
-          input: this.#noted(asked, (blob) => seen.has(blob)),
+          ...{ open: this.#noted(open, isSeen), input: this.#noted(turn.step.input, isSeen) },
         },
       );
       const held = this.#heldBack(ctx, signal);
@@ -1556,7 +1552,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       if (!(e instanceof LeaseLost)) throw e;
       return;
     }
-    if (output !== null)
+    // One that waits has not answered, and who goes on is a new child, which has to see them itself.
+    if (output !== null && reason !== 'tool_calls')
       for (const shown of turn.shown)
         this.#deps.pictures()?.described(shown, placeOf(ctx), { state: 'shown', text: said, by: turn.ref });
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };

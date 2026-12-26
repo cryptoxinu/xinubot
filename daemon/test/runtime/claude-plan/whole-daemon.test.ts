@@ -8,6 +8,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { ApprovalCard, Json } from '@xinu/proto';
 import { dataDir } from '../../../src/store/datadir.ts';
+import { STILL_OPEN } from '../../../src/runtime/claude-plan/message.ts';
 import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
 import type { Tool } from '../../../src/tools/types.ts';
 import type { TestContext } from 'node:test';
@@ -104,14 +105,25 @@ test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane,
   );
 });
 
-// audit N2: an action the owner approves must run once, after the yes, and hand its result to the child.
-test('audit N2: an approved action runs after the owner says yes', async (t) => {
-  const payload = new TextEncoder().encode('See you at noon');
-  const post = fakeTool(
+/** A tool whose one act waits for the owner. */
+const postTool = (): ReturnType<typeof fakeTool> =>
+  fakeTool(
     'post',
     { send: { effect: 'external_effect' } },
-    { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload })) },
+    {
+      facts: () =>
+        Promise.resolve(
+          factsOf({
+            target: { to: 'the board' },
+            payload: new TextEncoder().encode('See you at noon'),
+          }),
+        ),
+    },
   );
+
+// audit N2: an action the owner approves must run once, after the yes, and hand its result to the child.
+test('audit N2: an approved action runs after the owner says yes', async (t) => {
+  const post = postTool();
   const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('It is sent.')], {
     tools: [post],
   });
@@ -359,9 +371,9 @@ async function sendsPicture(
   const blocks = [...typed('Look at this'), ...files] as unknown as Json;
   return (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))['runId'] as string;
 }
-/** The pictures of the first thing that a child was told. */
-const shownTo = (d: Awaited<ReturnType<typeof planDaemon>>): string[] =>
-  (d.probe.sessions[0]?.pushed[0]?.message.content ?? []).flatMap((c) =>
+/** The pictures of the first thing that the child of a session was told. */
+const shownTo = (d: Awaited<ReturnType<typeof planDaemon>>, session = 0): string[] =>
+  (d.probe.sessions[session]?.pushed[0]?.message.content ?? []).flatMap((c) =>
     c.type === 'image' ? [c.source.data] : [],
   );
 
@@ -732,6 +744,49 @@ test('restart.unanswered: a question of the same run that has its answer is not 
   assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
   assert.match(askedNow(d2), /And water the plants\./);
   assert.doesNotMatch(askedNow(d2), /Finish the report/, 'it stands in the record alone');
+});
+
+// The same holds for a run that goes on after a wait. Its child is a new one, for which the record is over and done with:
+// without the question itself it was told what became of the call, and not what is left to answer.
+test('waits.unanswered: after an approved call the rest of the question is still answered', async (t) => {
+  const question = 'Tell them that I come, and then say how long the walk is.';
+  const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('Ten minutes.')], {
+    tools: [postTool()],
+  });
+  assert.equal(await d.ask(await d.thread(), question), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  const told = askedNow(d, 1);
+  const at = [STILL_OPEN, question, 'news of a call of yours'].map((s) => told.indexOf(s));
+  assert.ok(at[0] !== -1, 'it is told that this is open');
+  assert.deepEqual(
+    at,
+    at.toSorted((a, b) => a - b),
+    'the question, and then what became of the call',
+  );
+  const all = handoverOf(d.probe.sessions[1] as ProbeSession);
+  assert.equal(all.split(question).length, 2, 'it stands no more in the record that is over');
+  assert.match(all, /used a tool:\]\s*post/, 'where the call stays');
+});
+
+test('waits.unanswered: words that come during the wait do not take the place of the question', async (t) => {
+  const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('It is Friday.')], {
+    tools: [postTool()],
+  });
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Tell them that I come.'), 'needs_owner', d.lines.slice(-10).join(''));
+  await d.phone.send(thread, 'Which day is it?');
+  await inFlight(d, 1);
+  assert.match(askedNow(d, 1), /Tell them that I come\.[\s\S]*news of a call[\s\S]*Which day is it\?/);
+});
+
+test('waits.unanswered: the picture of the question is there again after the wait', async (t) => {
+  const eyes = new Eyes();
+  const picture = eyes.picture();
+  const steps = [callsTool('post', 'send', { text: 'hi' }), answers('Roses.')];
+  const d = await planDaemon(t, steps, { eyes, tools: [postTool()] });
+  assert.equal(await d.settled(await sendsPicture(d, picture)), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual([shownTo(d), shownTo(d, 1)], [[copied(picture.blob)], [copied(picture.blob)]]);
 });
 
 // EN-18 (b): the daemon dies after a tool ran but before the turn answered. `#persistProgress` had written the tool call

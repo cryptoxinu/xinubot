@@ -396,7 +396,8 @@ clean-answer-stored-no-message state cannot be frozen mid-finalize through this 
 same resume code against the same step shapes instead.
 
 **Everything without an answer is asked again** (CHANGES entry 1032). A run may have taken in more than one message since
-its last answer. After a restart all of them go out behind the record, in their order, and what is new behind them.
+its last answer. After a restart, an approval or another wait all of them go out behind the record, in their order, with
+a line that they are still open. The news of the call and what is new come behind them.
 
 ## Security requirements
 
