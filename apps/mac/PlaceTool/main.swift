@@ -47,9 +47,9 @@ let placer = Placer(
       account: account, label: names.agent, app: app,
       commands: SystemCommands(patience: 10, grace: 1)),
     clock: SystemClock(), version: version))
-// What cannot be finished now is told to whoever asks, and the next start tries it again.
+// What cannot be read now is told to whoever asks, and is tried again.
 let begun = Task {
-  do { try await placer.begin() } catch {
+  await placer.begins { error in
     try? FileHandle.standardError.write(contentsOf: Data("xinu-place: \(error)\n".utf8))
   }
 }

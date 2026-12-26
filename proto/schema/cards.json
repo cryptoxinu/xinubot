@@ -408,7 +408,11 @@
         "contradicts": { "type": "string" },
         "oneLine": { "type": "string" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
-        "items": { "type": "array", "items": { "$ref": "#/$defs/ProposalItem" }, "maxItems": 100 }
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ProposalItem" }, "maxItems": 100 },
+        "fullAccess": {
+          "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
+          "type": "boolean"
+        }
       }
     },
     "ProposalItem": {

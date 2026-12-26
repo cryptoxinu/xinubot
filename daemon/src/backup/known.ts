@@ -59,6 +59,11 @@ export const RUNS_AFTER_REBUILD = 2;
 export const removesNothing = (r: Reader): number => numberOf(r, 'ledger_rebuilt') ?? 0;
 export const noteRemovesNothing = (t: Tx, runs: number, now: number): void =>
   putMeta(t, 'ledger_rebuilt', runs === 0 ? null : runs, now);
+/** The purges with `keepOldSets` whose sets have their marks. From then on the owner's word on each set counts. */
+export const keepsDone = (r: Reader): string[] => read<string[]>(r, KEEPS) ?? [];
+export const noteKeepsDone = (t: Tx, purges: readonly string[], now: number): void =>
+  putMeta(t, KEEPS, purges.length === 0 ? null : JSON.stringify(purges), now);
+const KEEPS = 'backup_keeps_done';
 /** The damaged files that the owner has heard of, each with what was said: that it is lost, or that the backup has it. */
 export type Told = Readonly<Record<string, 'lost' | 'here'>>;
 export const toldFiles = (r: Reader): Told => read<Told>(r, 'backup_files_told') ?? {};
@@ -111,6 +116,8 @@ export function choosePlace(t: Tx, p: Omit<Place, 'at'>, now: number): void {
   }
   // The owner means this Mac, whatever a second copy of it has written there meanwhile (rule 34).
   putMeta(t, 'backup_wrote', null, now);
+  // Other sets may lie there, without the marks.
+  noteKeepsDone(t, [], now);
   putMeta(t, 'backup_destination', JSON.stringify({ ...p, at: now } satisfies Place), now);
 }
 

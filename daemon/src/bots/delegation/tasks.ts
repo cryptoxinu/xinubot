@@ -1,7 +1,8 @@
-import type { JsonObject, Labels, Mode, Origin, TaskRecord } from '@xinu/proto';
+import type { JsonObject, Labels, MessageBlock, Mode, Origin, TaskRecord } from '@xinu/proto';
 import { type Reader, runsWhere } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import type { Row, Tx } from '../../store/index.ts';
+import { REMOVED } from '../../store/purge.ts';
 import { unionLabels } from '../../store/tx.ts';
 
 /** `tasks.body`. Code alone writes it. */
@@ -104,6 +105,43 @@ export function writeTask(t: Tx, k: Task): void {
 }
 const spacesOf = (k: Task): string[] => [...new Set([k.space, ...k.labels.spaces])].sort();
 export const markedWith = (k: Task, l: Labels): Task => ({ ...k, labels: unionLabels(k.labels, l) });
+
+/** The title of a task that is a message of the owner and nothing more. */
+export const FORWARDED = 'Forwarded message';
+const NAMED = 60;
+/** The title of one that got none. */
+export const firstLine = (text: string): string => {
+  const line = text.trim().split('\n')[0] ?? '';
+  return line.length > NAMED ? `${line.slice(0, NAMED - 1)}…` : line;
+};
+export const notesOf = (notes: TaskBody['notes']): string =>
+  `Notes:\n${notes.map((n) => `- ${n.text}`).join('\n')}`;
+/** What was written for the bot that has it: the title, unless code made it from the rest, the text and the notes. */
+export function writtenIn({ title, body: { text, notes, forwardedMessageId } }: Task): string {
+  const isMade = title === firstLine(text) || (title === FORWARDED && forwardedMessageId !== undefined);
+  return [...(isMade ? [] : [title]), text, ...(notes.length === 0 ? [] : [notesOf(notes)])]
+    .filter((s) => s !== '')
+    .join('\n\n');
+}
+/**
+ * The message of the owner that was passed on. Null when there is none, when it was purged, and when the owner has said
+ * since that the device it came from was never theirs.
+ */
+export function forwardedTo(r: Reader, { body }: Task): { id: string; blocks: MessageBlock[] } | null {
+  const id = body.forwardedMessageId;
+  if (id === undefined) return null;
+  const row = r
+    .prepare(
+      `SELECT blocks FROM messages m WHERE id = ?
+         AND NOT EXISTS (SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`,
+    )
+    .get([id]);
+  const blocks = row === undefined ? [] : (JSON.parse(String(row['blocks'])) as MessageBlock[]);
+  const isGone = blocks.every((b) => b.type === 'text' && b.text === REMOVED);
+  return isGone ? null : { id, blocks };
+}
+/** Whether anything is left of what it is about. */
+export const hasWords = (r: Reader, k: Task): boolean => writtenIn(k) !== '' || forwardedTo(r, k) !== null;
 
 export const isHandedOn = (k: Task): boolean => k.rootRunId !== undefined;
 /** So often a task may end without a result. After that it wakes nobody any more. */

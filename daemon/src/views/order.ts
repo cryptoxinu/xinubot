@@ -130,7 +130,7 @@ const readings = (form: string): Reading[] => {
     case 'YQ':
       return [{ turn: 0, at: (n) => of(n, 0) * 4 + of(n, 1) }];
     case 'WNY':
-      return [{ turn: 0, at: (n) => of(n, 2) * 53 + of(n, 1) }];
+      return [{ turn: 0, at: (n) => (of(n, 1) >= 1 && of(n, 1) <= 53 ? of(n, 2) * 53 + of(n, 1) : null) }];
     default:
       return [];
   }
@@ -182,5 +182,6 @@ export function placesIn(labels: readonly string[]): number[] | null {
 /** 0 for the first, 1 for the next: two readings that give the same order are one. */
 function ranks(places: readonly number[]): number[] {
   const sorted = [...new Set(places)].sort((a, b) => a - b);
-  return places.map((p) => sorted.indexOf(p));
+  const rank = new Map(sorted.map((p, i) => [p, i]));
+  return places.map((p) => rank.get(p) ?? 0);
 }

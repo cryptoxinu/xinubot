@@ -5,7 +5,7 @@ final class TrackerUITests: DemoCase {
   private func changes() {
     start("tracker")
     open("poppy")
-    tap("table.changes")
+    tap("kit.act.changes")
     tap("record.rec_01JZ0000000000000000000001")
     see("revision.2")
   }

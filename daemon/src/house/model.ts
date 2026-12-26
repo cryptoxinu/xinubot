@@ -20,7 +20,6 @@ export const ABILITIES: readonly Ability[] = [
 ];
 /** All that is seen of a lamp. A colour and a white are never both there: it is in one of the two. */
 export const LIGHT: readonly Ability[] = ['power', 'level', 'colour', 'white'];
-export const isAbility = (v: unknown): v is Ability => (ABILITIES as readonly unknown[]).includes(v);
 
 /** What a thermostat may be put to without a signature, in tenths of a degree, until the owner says otherwise. */
 export const TARGET_LIMITS = { min: 160, max: 250 } as const;

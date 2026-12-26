@@ -85,3 +85,27 @@ test('a stand-in is never cut, and where the vault doubts the end of a password 
   assert.equal(notSure[0]?.what, 'whether your password for point.me ends where I took it to');
   assert.equal(notSure[0]?.isVault, true);
 });
+
+test('a login of another sentence goes to a task only when it is of nothing else', async (t) => {
+  const WINE = proposal({
+    ...{ title: 'Wine', when: 'Whenever I ask for a wine' },
+    sources: [{ label: 'Vinolog', name: null, site: null }],
+  });
+  const d = await teachDay(t, {
+    writes: (said) => (said.includes('wine') ? WINE : { ...FARES, steps: [] }),
+    chat: decidesBy((words) => (words.startsWith('Whenever') ? { as: 'task' } : null)),
+  });
+  const thread = await d.thread();
+  await d.ask(thread, 'Whenever I ask for a wine, check Vinolog. The password for Books is marmaladejar7.');
+  assert.deepEqual(
+    d.task('wine')?.sources.map((s) => [s.label, s.items]),
+    [['Vinolog', undefined]],
+  );
+  // Nor is the owner asked where in this task it belongs.
+  assert.doesNotMatch(JSON.stringify(d.said(thread)), /Not sure/);
+
+  const next = await d.thread();
+  await d.ask(next, 'Whenever I ask for award fares, look at point.me. The password is plumcustard9.');
+  const [item] = d.rows("SELECT id FROM vault_items WHERE state <> 'removed' ORDER BY id DESC LIMIT 1");
+  assert.deepEqual(d.task('award-fares')?.sources[0]?.items, [item?.['id']]);
+});

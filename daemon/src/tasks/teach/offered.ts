@@ -20,17 +20,33 @@ export interface Offer {
   after: string;
 }
 
+/**
+ * What the bot has said between this message and the owner's last one before it, in its order. It goes by the numbers of
+ * the messages, from this one back to that one. The `+` keeps SQLite from an index of the thread, by which it would go
+ * through all of a talk that may be years old, and nothing else of the daemon runs meanwhile.
+ */
+export function answersBefore(r: Reader, threadId: string, messageId: string): MessageBlock[][] {
+  const numberOf = (row: Record<string, unknown> | undefined): number => Number(row?.['n'] ?? 0);
+  const n = numberOf(r.prepare('SELECT n FROM messages WHERE id = ?').get([messageId]));
+  if (n === 0) return [];
+  const since = numberOf(
+    r
+      .prepare(
+        "SELECT n FROM messages WHERE +thread_id = ? AND role = 'owner' AND n < ? ORDER BY n DESC LIMIT 1",
+      )
+      .get([threadId, n]),
+  );
+  return r
+    .prepare(
+      "SELECT blocks FROM messages WHERE +thread_id = ? AND role = 'bot' AND n > ? AND n < ? ORDER BY n",
+    )
+    .all([threadId, since, n])
+    .map((x) => JSON.parse(String(x['blocks'])) as MessageBlock[]);
+}
+
 /** The offers of the last answer that still wait, for the message of the owner that comes right after it. */
 function offersBefore(r: Reader, threadId: string, messageId: string): Offer[] {
-  const rows = r
-    .prepare(
-      `SELECT m.blocks FROM messages m, (SELECT n FROM messages WHERE id = ?1) this
-       WHERE m.thread_id = ?2 AND m.role = 'bot' AND m.n < this.n
-         AND m.n > ifnull((SELECT max(n) FROM messages WHERE thread_id = ?2 AND role = 'owner' AND n < this.n), 0)
-       ORDER BY m.n`,
-    )
-    .all([messageId, threadId])
-    .map((x) => JSON.parse(String(x['blocks'])) as MessageBlock[]);
+  const rows = answersBefore(r, threadId, messageId);
   const textOf = (blocks: readonly MessageBlock[]): string =>
     blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
   return rows.flatMap((blocks, i) =>

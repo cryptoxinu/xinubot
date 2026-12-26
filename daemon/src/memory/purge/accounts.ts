@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
+import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
@@ -62,8 +63,17 @@ const CAME: Readonly<Record<string, string>> = {
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
-export const WITHOUT_WORDS = ['threads', 'sessions', 'steps', 'handoffs', 'blobs'];
+export const WITHOUT_WORDS = ['threads', 'sessions', 'steps', 'handoffs', 'blobs', 'file_records'];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
+
+/**
+ * The files that somebody has from elsewhere: the owner sent it, or another conversation read it there. The row of a file
+ * says only who brought its bytes first. What the account itself brought goes with the step or the card that has it.
+ */
+const FROM_ELSEWHERE = `SELECT sha256 FROM file_refs UNION ${UPLOADED}
+  UNION SELECT x.sha256 FROM file_records x WHERE NOT ${NAMES}
+  UNION SELECT json_extract(x.body, '$.blob') FROM cards x
+    WHERE x.kind = 'file' AND json_extract(x.body, '$.blob') IS NOT NULL AND NOT ${NAMES}`;
 
 const PURGED =
   "SELECT r.value AS ref FROM tombstones t, json_each(t.match, '$.refs') r WHERE t.mode = 'purge'";
@@ -88,7 +98,7 @@ export function cameFrom(
       return where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
     }),
     ...r
-      .prepare(`SELECT x.sha256 FROM blobs x WHERE ${NOT_THEIRS}`)
+      .prepare(`SELECT x.sha256 FROM blobs x WHERE ${NOT_THEIRS} AND x.sha256 NOT IN (${FROM_ELSEWHERE})`)
       .all([ids])
       .map((x) => blobRef(o.digest, String(x['sha256']))),
   ].filter((ref) => !gone.has(ref));

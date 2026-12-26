@@ -3,7 +3,7 @@ import { ownerZone } from '../../engine/zone.ts';
 import type { Clock } from '../../ports.ts';
 import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
-import { type Range, dayIn, startOf } from '../dates.ts';
+import { type Range, dayIn, endOf, startOf } from '../dates.ts';
 import { CURRENT, NONE_VALUE, factOf } from '../ledger.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
@@ -15,9 +15,10 @@ import { Stems } from './stems.ts';
 import { marked } from './unsettled.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
 import { KEPT, type Reach, codeOf, statements, valuesOf } from './where.ts';
+import { SELF, isAskedOfOwner, speaksOfOwner } from './whose.ts';
 
 /** Contracts, section 11. */
-export const LIMITS = { items: 10, kept: 5, tokens: 900, vectorsMs: 120 } as const;
+export const LIMITS = { items: 10, kept: 5, tokens: 900, vectorsMs: 120, ms: 150 } as const;
 const BY_WORDS = 60;
 const BY_VECTORS = 100;
 /** How near a row has to be that no word of the question found (`recall.floor`). */
@@ -83,8 +84,9 @@ export class HybridRetriever implements Retriever {
     return (await this.find(q)).items;
   }
 
-  async find(q: RecallQuery, rounds?: Reach['rounds']): Promise<Found> {
-    const vector = await this.#vectorOf(q.text);
+  /** `beside`: what the asker waits for as well. It is over before the search, and takes no time of its own. */
+  async find(q: RecallQuery, rounds?: Reach['rounds'], beside?: Promise<unknown>): Promise<Found> {
+    const [vector] = await Promise.all([this.#vectorOf(q.text), beside]);
     return this.#p.store().readTx((r) => this.#find(r, q, vector, rounds));
   }
 
@@ -187,7 +189,7 @@ export class HybridRetriever implements Retriever {
 
     const care = auto && q.kinds === undefined ? this.#care(r, q, reach, sensitive) : [];
 
-    const context = { r, q, reach, question };
+    const context = { r, q, reach, named };
     const chosen = this.#settled(context, [...care, ...kept, ...first, ...ranked], care.length + kept.length);
     const asked = chosen.filter((c) => !c.knows);
     const untrusted = q.ownWords?.untrusted === true;
@@ -287,13 +289,22 @@ export class HybridRetriever implements Retriever {
 
   /** The fact in force for the subject and predicate that the message asks about. */
   #asked(r: Reader, q: RecallQuery, question: Question, reach: Reach): Candidate[] {
-    const subjects = [...question.subjects, ...(asksOfOwner(q.text) ? ['owner'] : [])];
-    if (subjects.length === 0 || question.predicates.length === 0) return [];
+    if (question.predicates.length === 0) return [];
+    // Of somebody whom the message itself names; the one before it may have named others.
+    const text = plain(q.text);
+    const others = question.names.flatMap((n) => n.all).filter((name) => holds(text, plain(name)));
+    const { predicates } = question;
+    const more = predicates.filter((p) => predicateOf(p) === undefined);
+    const names = (part: string): boolean =>
+      this.stems.predicates(part, more).some((p) => predicates.includes(p));
+    const isOwners = asksOfOwner(q.text) && (others.length === 0 || speaksOfOwner(q.text, others, names));
+    const subjects = [...question.subjects, ...(isOwners ? ['owner'] : [])];
+    if (subjects.length === 0) return [];
     const { asked } = statements(reach);
     const rows = r.prepare(asked).all(
       valuesOf(reach)(asked, {
         ...{ subjects: JSON.stringify(subjects), limit: q.limit },
-        predicates: JSON.stringify(question.predicates.map((p) => p.split('/')[0])),
+        predicates: JSON.stringify(predicates.map((p) => p.split('/')[0])),
       }),
     );
     const codes = rows.map(codeOf);
@@ -326,30 +337,53 @@ export class HybridRetriever implements Retriever {
     let documents = 0;
     for (const [n, one] of all.entries()) {
       if (!one.knows && !this.#isMeant(c, one.item)) continue;
-      const now = this.#current(c, one);
-      if (now === null || out.has(now.item.ref)) continue;
-      const { item } = now;
-      if (item.subject === undefined && [...out.values()].some((o) => repeats(item, o.item))) continue;
-      if (item.kind === 'document' && c.q.kinds === undefined && ++documents > MOST_DOCUMENTS) continue;
-      // Of the kept places, none is for what is not a decision, a promise or a preference.
-      if (n < first && item.subject === undefined) continue;
-      out.set(item.ref, now);
+      for (const now of this.#current(c, one)) {
+        const { item } = now;
+        if (out.has(item.ref)) continue;
+        if (item.subject === undefined && [...out.values()].some((o) => repeats(item, o.item))) continue;
+        if (item.kind === 'document' && c.q.kinds === undefined && ++documents > MOST_DOCUMENTS) continue;
+        // Of the kept places, none is for what is not a decision, a promise or a preference.
+        if (n < first && item.subject === undefined) continue;
+        out.set(item.ref, now);
+      }
       if (out.size >= c.q.limit * 2) break;
     }
     return [...out.values()];
   }
-  #isMeant({ r, q, reach }: Context, i: RecallItem): boolean {
-    if (i.subject === undefined || i.predicate === undefined || q.ownWords === undefined) return false;
-    if (!reach.need.includes(i.predicate)) return false;
+  #isMeant({ r, q, reach, named }: Context, i: RecallItem): boolean {
+    const { subject, predicate } = i;
+    if (subject === undefined || predicate === undefined || q.ownWords === undefined) return false;
+    if (!reach.need.includes(predicate)) return false;
     const own = q.ownWords.text;
-    if (i.subject === 'owner') return SELF.test(own);
-    return namesIn(r, own, q.ctx.space).subjects.some((s) => plain(s) === plain(i.subject ?? ''));
+    const { names, subjects } = namesIn(r, own, q.ctx.space);
+    if (subject !== 'owner') return subjects.some((s) => plain(s) === plain(subject));
+    const others = names.flatMap((n) => n.all);
+    return isAskedOfOwner(own, others, (text) => named(text).includes(predicate));
   }
 
-  #current({ r, q, reach }: Context, one: Candidate): Candidate | null {
+  /** What stands in the place of a text that states what is no longer so: the facts in force, or nothing. */
+  #current({ r, q, reach }: Context, one: Candidate): Candidate[] {
     const { item } = one;
-    if (item.subject !== undefined || q.asOf !== undefined) return one;
+    if (item.subject !== undefined || q.asOf !== undefined) return [one];
     const text = plain(item.value);
+    const inPlaceOf = (closed: Row): Row[] =>
+      r
+        .prepare(`SELECT n * 2 AS code, value FROM facts WHERE id = (${CURRENT})`)
+        .all([String(closed['id'])])
+        .filter(({ value }) => {
+          const now = plain(String(value));
+          // A text that has the new value too tells of the change itself, so it is right as it stands.
+          return now !== plain(String(closed['value'])) && !holds(text, now);
+        });
+    const given = (rows: readonly Row[]): Candidate[] =>
+      this.#read(r, { ...reach, need: [] }, [...new Set(rows.map(codeOf))]).map((c) => ({
+        ...c,
+        item: { ...c.item, score: item.score },
+      }));
+    // What was learnt from a round is known by its messages, however short its value is and however long ago it ended.
+    const learnt =
+      item.kind === 'round' ? r.prepare(ENDED_OF_ROUND).all([item.sourceId]).flatMap(inPlaceOf) : [];
+    if (learnt.length > 0) return given(learnt);
     const { subjects } = namesIn(r, item.value, q.ctx.space);
     const closed = r
       .prepare(
@@ -359,16 +393,14 @@ export class HybridRetriever implements Retriever {
       )
       .all({ subjects: JSON.stringify([...subjects, 'owner']), space: q.ctx.space })
       .find((f) => plain(String(f['value'])).length >= 3 && holds(text, plain(String(f['value']))));
-    if (closed === undefined) return one;
-    const next = r
-      .prepare(`SELECT n * 2 AS code, value FROM facts WHERE id = (${CURRENT})`)
-      .get([String(closed['id'])]);
-    // It tells of the change itself, so it is right as it stands.
-    if (next === undefined || holds(text, plain(String(next['value'])))) return one;
-    const [there] = this.#read(r, { ...reach, need: [] }, [codeOf(next)]);
-    return there === undefined ? null : { ...there, item: { ...there.item, score: item.score } };
+    const next = closed === undefined ? [] : inPlaceOf(closed);
+    return next.length === 0 ? [one] : given(next);
   }
 }
+/** The facts that came from the messages of a round, given by its first one, and that another has replaced since. */
+const ENDED_OF_ROUND = `SELECT f.id, f.value FROM messages first JOIN messages m ON m.run_id = first.run_id
+  JOIN facts f ON f.source_msg = m.id
+  WHERE first.id = ? AND f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL ORDER BY f.n DESC`;
 /** Codes of rows: all but documents, those of them that are kept in places of their own, and documents. */
 interface Rows {
   codes: Int32Array;
@@ -379,10 +411,10 @@ interface Context {
   r: Reader;
   q: RecallQuery;
   reach: Reach;
-  question: Question;
+  /** The sensitive predicates that a text names. */
+  named: (text: string) => string[];
 }
 
-const SELF = /(?<!\p{L})(?:my|mine|i|me|i['’](?:m|ve|ll|d)|our|we|us)(?!\p{L})/iu;
 const ASKS =
   /\?|^\W*(?:what|when|where|who|whom|whose|which|why|how|do|does|did|is|are|am|was|were|can|could|will|would|should|remind|tell|give|show|find|look up)(?!\p{L})/iu;
 /** "Book me a table", "I need a new one". */
@@ -442,12 +474,11 @@ const sessionStart = (r: Reader, threadId: string): number =>
   );
 
 function within(reach: Reach, range: Range, zone: string): Reach {
-  const end = startOf(range.to, zone) + 86_400_000 - 1;
   const sameMonth = range.from.slice(0, 7) === range.to.slice(0, 7);
   return {
     ...reach,
     within: {
-      ...{ from: startOf(range.from, zone), to: end },
+      ...{ from: startOf(range.from, zone), to: endOf(range.to, zone) },
       month: sameMonth ? `*[0-9]-${range.from.slice(5, 7)}-[0-9]*` : null,
     },
   };

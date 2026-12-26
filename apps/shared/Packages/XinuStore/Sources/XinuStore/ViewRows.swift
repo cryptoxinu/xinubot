@@ -1,0 +1,61 @@
+import Foundation
+import GRDB
+import XinuProtocol
+
+/// A view as this device read it last, and what the owner chose in its controls.
+public struct KeptView: Sendable, Equatable {
+  public let view: KitView
+  /// Which day, tab or weight stands. It never leaves the device by itself.
+  public let state: JSONObject
+
+  public init(view: KitView, state: JSONObject = [:]) {
+    self.view = view
+    self.state = state
+  }
+}
+
+extension Store {
+  public func view(_ id: ViewId) async throws -> KeptView? {
+    try await db.read { db in
+      guard
+        let row = try Row.fetchOne(
+          db, sql: "SELECT json, state FROM views WHERE id = ? AND json IS NOT NULL",
+          arguments: [id])
+      else { return nil }
+      return KeptView(
+        view: try decoded(KitView.self, row["json"]),
+        state: try decoded(JSONObject.self, row["state"]))
+    }
+  }
+
+  /// Keeps what was read. An answer that comes late never replaces a newer one.
+  public func keepView(_ view: KitView, of thread: ThreadId) async throws {
+    let json = try encoded(view)
+    try await db.write { db in
+      try db.execute(
+        sql: """
+          INSERT INTO views (id, thread_id, rev, latest, json) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, json = excluded.json,
+            latest = max(views.latest, excluded.latest) WHERE excluded.rev >= views.rev
+          """, arguments: [view.id, thread, view.rev, view.rev, json])
+    }
+  }
+
+  public func keepState(_ state: JSONObject, of view: ViewId) async throws {
+    let json = try encoded(state)
+    try await db.write { db in
+      try db.execute(sql: "UPDATE views SET state = ? WHERE id = ?", arguments: [json, view])
+    }
+  }
+
+  /// The newest revision that this device has heard of, now and at every change.
+  public func observeRevision(of view: ViewId) -> AsyncStream<Int?> {
+    stream { try Int.fetchOne($0, sql: "SELECT latest FROM views WHERE id = ?", arguments: [view]) }
+  }
+
+  /// The daemon says that there is a newer one. It is read when somebody looks at it.
+  func heard(of view: ViewId, rev: Int, _ db: Database) throws {
+    try db.execute(
+      sql: "UPDATE views SET latest = max(latest, ?) WHERE id = ?", arguments: [rev, view])
+  }
+}

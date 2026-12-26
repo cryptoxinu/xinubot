@@ -118,7 +118,7 @@
         "role": "quiet",
         "does": { "ask": "Show me where these numbers are from." }
       },
-      { "id": "open", "label": "Weigh it", "role": "soft", "does": { "local": { "op": "open" } } },
+      { "id": "open", "label": "Change what matters", "role": "soft", "does": { "local": { "op": "open" } } },
       {
         "id": "date",
         "label": "Ask Nordwind for a date",

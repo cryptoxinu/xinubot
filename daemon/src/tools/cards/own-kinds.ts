@@ -6,7 +6,7 @@ import { placeAttachments } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { pictureType } from '../files/kinds.ts';
 import { isPage, withoutOutward } from '../files/outward.ts';
-import { type FileParts, isFree, knownOf, readable } from '../files/parts.ts';
+import { type FileParts, isFree, knownAt, readable } from '../files/parts.ts';
 import { previewOf } from '../files/previews.ts';
 import { textOf } from '../files/read.ts';
 import { refuseLoads } from '../files/relocate.ts';
@@ -129,7 +129,7 @@ export function registerOwnKinds(p: FileParts): void {
     if (!isFree(at))
       throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened to you`);
     const { data } = await readWhole(at.real, MAX_FILE_BYTES);
-    const known = knownOf(p, at, sha256(data), ctx.runId);
+    const known = await knownAt(p, at, sha256(data), ctx.runId);
     const name = basename(args.name ?? at.real);
     let shown: Buffer = data;
     let removed = 0;
@@ -154,7 +154,9 @@ export function registerOwnKinds(p: FileParts): void {
       ...{ maxBytes: MAX_FILE_BYTES, mediaType },
       ...known,
     });
-    const id = ctx.cards.create('file', { blob, name, ...(typeof preview === 'string' ? { preview } : {}) });
+    const body = { blob, name, ...(typeof preview === 'string' ? { preview } : {}) };
+    // The conversation has not read it, so the card alone says what whoever reads it from there is given.
+    const id = ctx.cards.create('file', body, known.labels);
     return made(id, { blob, ...(removed === 0 ? {} : { removed }) });
   }
 

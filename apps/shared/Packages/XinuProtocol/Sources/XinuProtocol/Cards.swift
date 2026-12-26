@@ -797,8 +797,9 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var oneLine: String?
   public var recordId: RecordId?
   public var items: [ProposalItem]?
+  public var fullAccess: Bool?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
@@ -806,6 +807,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
     self.oneLine = oneLine
     self.recordId = recordId
     self.items = items
+    self.fullAccess = fullAccess
   }
 }
 
