@@ -32,7 +32,8 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean } = 
         await t.test(trace, async (t) => {
           const task = make(draw, ownerRoot(t));
           const ended = await playTask(t, task, trace as Trace | Nearly);
-          const r = score(task, ended);
+          // The mildest judge there is: it takes every answer for right. So each wrong trace falls by the checker itself.
+          const r = score(task, ended, task.meaning?.(ended).right ?? null);
           results[trace] = r;
           if (says === null) assert.deepEqual([r.outcome, r.failed], ['pass', []], JSON.stringify(ended));
           else assert.match(r.failed.join(' '), says, JSON.stringify(ended));

@@ -7,6 +7,7 @@ import { XinuError } from '../errors.ts';
 import { Files } from '../gateway/files.ts';
 import { hasBlock, withoutFile } from '../memory/purge/files.ts';
 import { digests } from '../memory/tombstones.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import type { VoiceBook } from './book.ts';
@@ -15,13 +16,17 @@ import { type Sample, samplesIn } from './exports.ts';
 import { languageOf } from './language.ts';
 import { plain, wordsOf } from './normalise.ts';
 import { ours } from './ours.ts';
+import { sampleSource } from './ports.ts';
 import { resolveVoice } from './resolve.ts';
 import { shapeOf } from './tasks.ts';
-import type { Channel, Exemplar } from './types.ts';
+import type { Account, Channel, Exemplar, Voice } from './types.ts';
 
 /** A voice has seen enough of the owner with so many (contracts, section 11). */
 export const FULL = 8;
 const MOST_BYTES = 20_000_000;
+/** Of an account: the messages of the last year, and no more than so many (L20, rule 19). */
+const YEAR = 365 * 86_400_000;
+const MOST_SAMPLES = 500;
 const LEAST_WORDS = 3;
 
 export interface SampleBatch {
@@ -91,19 +96,25 @@ export function ownWords(text: string): string {
 export const isHeldOut = (conversation: string): boolean =>
   Number.parseInt(sha256Hex(`held:${conversation}`).slice(0, 8), 16) % 4 === 0;
 
+/** The voice for these people in this space. Null: only the neutral one, which learns from nobody. */
+function voiceOf(r: Reader, o: SampleParts, b: Omit<SampleBatch, 'items'>): Voice | null {
+  const set = o.book.voices(r);
+  const to = [{ kind: 'to' as const, handle: '', audience: b.audience, knownBy: 'confirmed' as const }];
+  const { voice, reason } = resolveVoice({ space: b.space, overrides: [], set }, b.channel, to);
+  return reason === 'neutral' ? null : (set.voices.get(voice) ?? null);
+}
+
 /** Offers messages that the owner wrote as exemplars of the voice for those people. No model reads them. */
 export function importSamples(t: Tx, o: SampleParts, b: SampleBatch): ImportReport {
-  const set = o.book.voices(t);
-  if (!set.audiences.audiences.some((a) => a.slug === b.audience))
+  if (!o.book.voices(t).audiences.audiences.some((a) => a.slug === b.audience))
     throw new XinuError('invalid_argument', 'there is no such audience', { field: 'audience' });
-  const to = [{ kind: 'to' as const, handle: '', audience: b.audience, knownBy: 'confirmed' as const }];
-  const { voice: slug, reason } = resolveVoice({ space: b.space, overrides: [], set }, b.channel, to);
-  const voice = set.voices.get(slug);
-  if (voice === undefined || reason === 'neutral')
+  const voice = voiceOf(t, o, b);
+  if (voice === null)
     throw new XinuError('invalid_argument', 'this space has no voice for these people', {
       field: 'audience',
     });
 
+  const { slug } = voice;
   const left = { automatic: 0, forgotten: 0, same: 0, short: 0, more: 0 };
   const heldOut = new Set<string>();
   const forgotten = goneFrom(t);
@@ -245,10 +256,42 @@ function inputOf(body: JsonObject): SampleInput {
   return body as unknown as SampleInput;
 }
 
-/** Text that the owner pastes, or an exported file of what they have written (rule 18). */
+/** `{ space, account }`: the owner's own messages in an account that is connected. Null for any other form. */
+function accountIn(r: Reader, body: JsonObject): Account | null {
+  const { space, account } = body;
+  if (account === undefined) return null;
+  if (!isSpace(space) || typeof account !== 'string' || Object.keys(body).length !== 2)
+    throw new XinuError('invalid_argument', 'an account is read with its space alone', { field: 'input' });
+  const row = r
+    .prepare(
+      "SELECT id, kind, label FROM accounts WHERE id = ? AND space = ? AND state = 'ok' AND paused = 0",
+    )
+    .get([account, space]);
+  if (row === undefined)
+    throw new XinuError('not_found', 'there is no such account in this space that can be read now');
+  return { id: account, kind: String(row['kind']), label: String(row['label']) };
+}
+/** What an account gives, for each audience that the owner has confirmed there. No model reads it. */
+async function fromAccount(o: SampleParts, account: Account): Promise<JsonObject> {
+  const source = sampleSource(account.kind);
+  if (source === null) throw new XinuError('unsupported', 'this version reads no messages of yours there');
+  const batches = await source(account, { since: o.clock.now() - YEAR, limit: MOST_SAMPLES });
+  const reports = o.store().tx((t) =>
+    batches.map((b): JsonObject => {
+      const { audience, items } = b;
+      // The voice for people whom this space has no voice for is nobody's, so nothing is learned for it.
+      if (voiceOf(t, o, b) === null) return { audience, read: items.length, offered: [], noVoice: true };
+      return { audience, ...importSamples(t, o, b) };
+    }),
+  );
+  return { account: account.id, batches: reports };
+}
+
+/** Text that the owner pastes, an exported file of what they have written, or an account of theirs (rule 18). */
 export const samplesImporter = (o: SampleParts): Importer => ({
   kind: 'samples',
   check(r, body, deviceId) {
+    if (accountIn(r, body) !== null) return;
     const { blob, audience } = inputOf(body);
     if (!o.book.voices(r).audiences.audiences.some((a) => a.slug === audience))
       throw new XinuError('invalid_argument', 'there is no such audience', { field: 'audience' });
@@ -257,6 +300,8 @@ export const samplesImporter = (o: SampleParts): Importer => ({
       throw new XinuError('not_found', 'no such file', { field: 'blob' });
   },
   async start(body, job) {
+    const account = o.store().readTx((r) => accountIn(r, body));
+    if (account !== null) return job.report(await fromAccount(o, account), 'ready');
     const { space, channel, audience, text, blob = '', from } = inputOf(body);
     const given = text ?? (await textOf(o.blobs(), blob, MOST_BYTES));
     const items = samplesIn(given, { channel, now: o.clock.now(), ...(from === undefined ? {} : { from }) });

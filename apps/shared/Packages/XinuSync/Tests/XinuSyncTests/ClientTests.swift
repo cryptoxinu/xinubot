@@ -301,6 +301,62 @@ private func newClient(
     try await eventually("closed") { (try? await second.store.link()) == nil }
   }
 
+  /// Words that the owner has begun on a card are no less theirs, also where the store is in memory only.
+  @Test(arguments: [true, false]) func theLockKeepsWhatIsBegunOnACard(isOnDisk: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.add(
+      card: CardRecord(
+        id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+        body: .question(QuestionCard(prompt: "When?", allowFreeText: true))))
+    let mirror: any MirrorVault =
+      isOnDisk ? FolderVault(folder: folder, key: Data(repeating: 7, count: 32)) : MemoryVault()
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: mirror,
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    try await eventually("the card is there") { try await first.store.card("crd_1") != nil }
+    try await first.store.keep(halfWritten: ["text": .string("At ni")], on: "crd_1")
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+    await device.client.take(.unlocked)
+    await device.client.take(.input)
+    let second = try opened(device.client)
+    #expect((second === first) == !isOnDisk)
+    #expect(try await second.store.halfWritten(on: "crd_1") == ["text": .string("At ni")])
+    try await eventually("live") { second.link.isLive }
+    try await second.now(
+      Mutation(
+        kind: .other, route: "POST /cards/crd_1/answer",
+        body: ["answer": .object(["text": .string("At nine")])]))
+    try await eventually("answered") { await !second.hasUnsent }
+    await device.client.take(.locked)
+    try await eventually("closed") { (try? await second.store.link()) == nil }
+  }
+
+  /// What goes on behind the lock of a Mac is there once. Work for a moment is done in it, and in none beside it.
+  @Test func aWakeBehindTheLockUsesWhatIsThere() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: MemoryVault(),
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    try await eventually("the talk is there") { try await first.store.thread(thread).thread != nil }
+    var woken: [Workspace] = []
+    #expect(await device.client.wake { woken.append($0) } == false, "in front it needs none")
+    await daemon.turn { $0.unreachable = .hostSilent }
+    try await first.say("Hi")
+    await device.client.take(.locked)
+    await daemon.turn { $0.unreachable = nil }
+    await first.retry()
+    #expect(await device.client.wake { woken.append($0) })
+    #expect(woken.count == 1 && woken.first === first)
+    #expect(device.client.isLocked)
+  }
+
   /// A large file that is on its way when the time is over gets as much time again, and no more than that.
   /// The message itself does not leave before the file is there.
   @Test(arguments: ["/blobs", "/threads"]) func theTimeWaitsOnceForWhatIsOnItsWay(

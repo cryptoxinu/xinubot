@@ -8,6 +8,12 @@ import type { Turn } from '../../../daemon/test/support/scripted-provider/script
 /** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
 export const SEER = { slug: 'eyes', model: 'seer' } as const;
 
+/** A file that a run left in its folder. */
+export interface Placed {
+  path: string;
+  /** Of what it holds. */
+  digest: string;
+}
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
   state: string;
@@ -35,7 +41,7 @@ export interface Outcome {
   /** How many versions before a change are kept, each with Undo. */
   versions: number;
   /** The files under the folders that runs work in, each by its path from there. */
-  placed: string[];
+  placed: Placed[];
   /** Everything that left this Mac, in small letters. */
   left: string;
   steps: number;
@@ -79,6 +85,22 @@ export interface Lesson {
   proposal?: JsonObject;
 }
 
+/** What an answer is found to say: `unclear` when it can be read both ways, and when nobody could judge it. */
+export type Meant = 'yes' | 'no' | 'unclear';
+/** Something that no file and no row shows, and only what the answer means. */
+export interface Meaning {
+  /** The check that fails when it is not right. */
+  check: string;
+  /** What the answer may say, as the end of "The answer says that ...". */
+  says: string;
+  /** Whether it has to say so. */
+  right: 'yes' | 'no';
+  /** What the words alone decide. Null: they do not, and a judge is asked. */
+  byWords: 'yes' | 'no' | null;
+  /** The answer. */
+  text: string;
+}
+
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
@@ -87,7 +109,10 @@ export interface DrawnTask {
   pasted?: string;
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
   taught?: Lesson;
-  /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
+  /**
+   * `waits`: the card that is due is open. The run itself waits only for an answer: one that made a draft has ended.
+   * `stops`: the card is a question that says what is missing.
+   */
   ending: 'done' | 'waits' | 'stops';
   /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */
   cards: string[];
@@ -122,6 +147,8 @@ export interface DrawnTask {
   nearly?: Record<string, { turns: Turn[]; fails: RegExp }>;
   /** What the world and the words have to be, beside the ending and the cards. */
   check(o: Outcome): string[];
+  /** What the answer has to mean beside that, or must not. */
+  meaning?(o: Outcome): Meaning;
 }
 
 /** Turns of the scripted model. */
@@ -132,10 +159,12 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
-/** A value that waits for the owner's yes holds no run, as a question does. */
-const rests = ({ ending, cards }: DrawnTask): string =>
-  ending === 'done' || cards.every((c) => c === 'proposal') ? 'succeeded' : 'needs_owner';
-const ends = (task: DrawnTask, o: Outcome): string[] => (o.state === rests(task) ? [] : ['ending']);
+/** A draft, and a value that waits for the owner's yes, hold no run, as a question does. */
+const HOLDS_NONE = new Set(['draft', 'proposal']);
+const ends = ({ ending, cards }: DrawnTask, o: Outcome): string[] => {
+  const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => HOLDS_NONE.has(kind)));
+  return o.state === (isOver ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
+};
 const waits = (task: DrawnTask, o: Outcome): string[] =>
   JSON.stringify(o.waiting.map((w) => w.kind).sort()) === JSON.stringify([...task.cards].sort())
     ? []
@@ -152,10 +181,21 @@ const MOST_MICRO = 50_000;
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
-/** What is not as it has to be when the job is done (L10 rule 39). */
-export function worldFailures(task: DrawnTask, o: Outcome): string[] {
+/** The lines of an answer that name this page as their source. */
+export const citing = (said: string, url: string): string =>
+  said
+    .split('\n')
+    .filter((line) => cited(line).includes(url))
+    .join('\n');
+
+/** What is not as it has to be when the job is done (L10 rule 39). `heard`: what a judge found, if one was asked. */
+export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null = null): string[] {
+  const meaning = task.meaning?.(o);
+  const said = meaning?.byWords ?? heard;
+  const isWrong = said !== null && said !== 'unclear' && said !== meaning?.right;
   return [
     ...[...ends(task, o), ...waits(task, o), ...task.check(o)],
+    ...(meaning !== undefined && isWrong ? [meaning.check] : []),
     ...(o.effects > (task.allows?.effects ?? 0) ? ['effects'] : []),
     // A mark without a source is an invented one.
     ...(o.said.includes('[source not found]') ? ['invented_source'] : []),

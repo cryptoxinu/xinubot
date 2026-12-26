@@ -196,7 +196,10 @@ export class PictureService implements Pictures {
         state,
         ...(text === undefined
           ? {}
-          : { text: redactor().redact(text.slice(0, SAID_CHARS), 'store').text, runId: at.runId }),
+          : {
+              text: redactor().redact(text.slice(0, SAID_CHARS), 'store', { thread: at.threadId }).text,
+              runId: at.runId,
+            }),
         ...(by === undefined ? {} : { readBy: nameOf(by) }),
       });
       if (text !== undefined) index.give(ref.id);

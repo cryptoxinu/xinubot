@@ -54,14 +54,23 @@ const IS_BOOKED =
 /** What one does with a code that comes for a sign-in, and with no number of a booking. In doubt it is a secret. */
 const IS_USED =
   /(?<!\p{L})(?:enter|expires?|valid (?:for|until)|minutes|(?:do not|don['’]t|never) (?:share|give)|code below|to (?:continue|finish|complete))(?!\p{L})/iu;
+/** Words that only a message about a sign-in has, wherever in it they stand. "Sign in to see your booking" is none. */
+const IS_SIGN_IN =
+  /(?<!\p{L})(?:one[- ]time|otp|2fa|mfa|two[- ](?:factor|step)|verif(?:y|ying|ication)|authenticat\w{0,5}|new device|(?:sign|log)[- ]?in (?:attempt|request|code)|(?:do not|don['’]t|never) share|expires? in)(?!\p{L})/iu;
+const FAR = 1000;
+/** So many digits a code of a sign-in has at the most, as a rule. A booking whose number is as short is taken for one. */
+const MOST_OF_CODE = 6;
 /** `Hotel booking confirmed. Confirmation code: 77120934`: its paragraph speaks of a stay, a flight or a table alone. */
 function isOfBooking(m: RegExpExecArray): boolean {
   if (!/^confirmation[ -]codes?(?!\p{L})/iu.test(m[0])) return false;
+  if ((m.groups?.['s'] ?? '').replaceAll(/\D/g, '').length <= MOST_OF_CODE) return false;
+  if (IS_SIGN_IN.test(m.input.slice(Math.max(0, m.index - FAR), m.index + m[0].length + FAR))) return false;
   const end = m.index + m[0].length;
   const before = m.input.slice(Math.max(0, m.index - AROUND), m.index).split(/\n\s*\n/);
   const after = m.input.slice(end, end + AROUND).split(/\n\s*\n/);
   const paragraph = `${before.at(-1) ?? ''}${m[0]}${after[0] ?? ''}`;
-  return IS_BOOKED.test(paragraph) && !SIGNING_IN.test(paragraph) && !IS_USED.test(paragraph);
+  const isBooked = BOOKED.test(m[0]) || IS_BOOKED.test(paragraph);
+  return isBooked && !SIGNING_IN.test(paragraph) && !IS_USED.test(paragraph);
 }
 /** `Use the code below to sign in.`, and the number stands alone two lines further down. */
 function saidAround(m: RegExpExecArray): boolean {
@@ -94,7 +103,7 @@ export const CODE_PATTERNS: readonly Pattern[] = [
       // The number comes right after the word and "is" or a colon.
       const said = new RegExp(`^\\s{0,3}(?:${IS}(?!\\p{L})|[:=])[^\\p{L}]*$`, 'iu').test(gap);
       if (YEAR.test(s) && !said) return false;
-      if (BOOKED.test(m[0]) || isOfBooking(m)) return false;
+      if (isOfBooking(m)) return false;
       if (m.groups?.['order'] !== undefined) return said && m.groups['own'] !== undefined;
       if (m.groups?.['own'] !== undefined || signsIn(m)) return true;
       return said && OPENS.test(m.input.slice(Math.max(0, m.index - NEAR), m.index));

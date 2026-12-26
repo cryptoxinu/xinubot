@@ -207,6 +207,13 @@ public final class Store: Sendable {
           UPDATE messages SET run_id = opened(json) ->> '$.runId';
           """)
     }
+    migrator.registerMigration("half_written") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE half_written (
+            card_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, json TEXT NOT NULL);
+          """)
+    }
     return migrator
   }
 }

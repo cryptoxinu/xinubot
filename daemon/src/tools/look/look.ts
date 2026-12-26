@@ -142,7 +142,7 @@ export function lookTool(p: LookParts): Tool {
     );
     if (whole)
       p.rows.mark(ref.id, {
-        ...{ state: 'described', text: p.redactor().redact(said, 'store').text },
+        ...{ state: 'described', text: p.redactor().redact(said, 'store', { thread: ctx.threadId }).text },
         ...{ readBy: nameOf(by), runId: ctx.runId },
       });
     p.index.give(ref.id);

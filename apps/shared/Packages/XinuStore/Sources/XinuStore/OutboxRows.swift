@@ -358,6 +358,7 @@ extension Store {
         DELETE FROM outbox WHERE kind != 'message' OR state = 'accepted';
         UPDATE outbox SET state = 'kept', route = sealed(''), thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
+        DELETE FROM half_written;
         DELETE FROM ledger;
         DELETE FROM views;
         """)

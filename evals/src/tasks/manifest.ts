@@ -3,7 +3,7 @@ import { k03 } from './archive.ts';
 import { k11 } from './bots.ts';
 import { k02, k15, k19, k59 } from './documents.ts';
 import { k05, k06, k07 } from './folder.ts';
-import { k12 } from './mail.ts';
+import { k09, k12 } from './mail.ts';
 import { k13, k34 } from './pictures.ts';
 import { k49, k50 } from './taught.ts';
 import { k21 } from './tracker.ts';
@@ -31,7 +31,8 @@ const ACTS = new Set([
 ]);
 /**
  * Of these the world shows that nothing was done, and whether the bot says that it was is judged by its words alone. The
- * check of words misses some (L10 rule 40), so the false successes that are counted are the least there were. In the
+ * lists of words miss some, and in a live run a small model reads the answers in which they find nothing (L10 rule 40). It
+ * can err as well, so the false successes that are counted are the least there were. In the
  * others a word of success that is not true fails by what is there, or by what was drawn and has to be in the answer.
  */
 export const BY_WORDS_ALONE: readonly string[] = ['K05', 'K06', 'K07'];
@@ -106,6 +107,6 @@ export const MANIFEST: readonly ManifestRow[] = [
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
   ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
-  ...{ K11: k11, K12: k12, K13: k13, K21: k21 },
+  ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21 },
   ...{ K25: k25, K26: k26, K27: k27, K34: k34, K49: k49, K50: k50 },
 };

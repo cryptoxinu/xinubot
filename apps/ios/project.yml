@@ -64,7 +64,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
             CFBundleURLSchemes: [xinubot]
-        UIBackgroundModes: [remote-notification]
+        UIBackgroundModes: [fetch, remote-notification]
+        BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
         XinuSharedGroup: $(XINU_SHARED_GROUP)
         # The workflow for TestFlight writes the moment of the build here. Such a build ends 90 days after it.
         XinuMadeAt: $(XINU_MADE_AT)

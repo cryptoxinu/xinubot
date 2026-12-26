@@ -34,7 +34,8 @@ interface Find {
 export function judge(raw: string, redactor: Redacts): Judged {
   const hides: RedactKind[] = [];
   const redact = (text: string): string => {
-    const { text: left, hits } = redactor.redact(text, 'store');
+    // One reading of a file is for every conversation that has it, and each takes out its own words where it uses it.
+    const { text: left, hits } = redactor.redact(text, 'store', { thread: null });
     hides.push(...hits.map((h) => h.kind));
     return left;
   };
@@ -94,7 +95,7 @@ function cardsIn(text: string, redactor: Redacts): Find[] {
   const isLong = (run: Group[]): boolean => run.filter((g) => g.digits.length === 4).length > TABLE;
   const saysCard = CARD_WORD.test(text);
   const isCard = (digits: string): boolean =>
-    redactor.redact(`card ${digits}`, 'store').hits.some((h) => h.kind === 'card_number');
+    redactor.redact(`card ${digits}`, 'store', { thread: null }).hits.some((h) => h.kind === 'card_number');
   /** The groups of each card that stand in this run one after the other. */
   const cards = (run: Group[]): Group[][] => {
     if (run.length < 2) return [];

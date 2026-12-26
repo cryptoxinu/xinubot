@@ -16,6 +16,7 @@ import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
 import type { Pictures } from '../../../src/pictures/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
+import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
@@ -86,7 +87,7 @@ interface Made {
   rt: ClaudePlanRuntime;
   transport: FakeTransport;
   executor: FakeExecutor;
-  redactor: MarkingRedactor;
+  redactor: Redactor & Pick<MarkingRedactor, 'places'>;
   contexts: FakeStepStore;
   labels: FakeLabels;
   clock: FakeClock;
@@ -98,7 +99,7 @@ function makeRuntime(o: {
   preInit?: SdkMessage[];
   executor?: FakeExecutor;
   admit?: AdmitDeps;
-  redactor?: MarkingRedactor;
+  redactor?: Redactor & Pick<MarkingRedactor, 'places'>;
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
   pictures?: Pictures;
@@ -1540,6 +1541,34 @@ test('BR8-3: the plan lane stores the answer and tool arguments with a secret re
   }
 });
 
+test('requests.of_a_talk: the plan lane stores the answer and the words of a call as the vault left the conversation', async () => {
+  const { threadId } = fakeRun();
+  for (const [from, stands] of [
+    [threadId, '[vault: Know]'],
+    ['another', 'summer'],
+  ] as const) {
+    const redactor = Object.assign(new PatternRedactor(), { places: [] as RedactPlace[] });
+    redactor.withhold({
+      threads: [from],
+      swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+    });
+    const m = makeRuntime({
+      redactor,
+      onTurn: async () => {
+        // A tool names its fields as it likes: `pattern` is no field that a record of ours has.
+        await toolHandler(m, 'files')({ operation: 'read', args: { path: 'a summer', pattern: 'summer' } });
+        return [say('They know you as sum'), say('mer.'), resultOk()];
+      },
+    });
+    await turn(m);
+    const said = (m.contexts.last()?.output?.parts ?? []).map((p) => p.block);
+    const call = said.find((b) => b.type === 'tool_call');
+    assert.deepEqual(call?.args, { op: 'read', path: `a ${stands}`, pattern: stands }, from);
+    const text = said.find((b) => b.type === 'text');
+    assert.equal(text?.text, `They know you as ${stands}.`, from);
+  }
+});
+
 test('LN-8: a finished tool call is written into the open step before the turn ends', async () => {
   const executor = new FakeExecutor((_, stepId) => okCalled(stepId, 'done'));
   const m = makeRuntime({
@@ -1714,6 +1743,24 @@ test('§5.3: the system prompt is passed through the provider-outbound filter be
     'the system prompt is redacted at the provider boundary, as native does',
   );
   assert.ok(m.redactor.places.includes('provider'));
+});
+
+test('requests.of_a_talk: the system prompt and the tools go to the program as the vault left the conversation', async () => {
+  const redactor = Object.assign(new PatternRedactor(), { places: [] as RedactPlace[] });
+  redactor.withhold({
+    threads: [fakeRun().threadId],
+    swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+  });
+  const m = makeRuntime({ redactor, onTurn: () => [say('ok'), resultOk()] });
+  const prefix = fakePrefix(TOOLS, {
+    system: [{ text: 'They know me as summer.' }, { text: '' }, { text: '' }, { text: '' }],
+    tools: TOOLS.map((name) => ({ name, description: 'Ask for summer.', parameters: { type: 'object' } })),
+  });
+  await turn(m, {}, fakeSpec({ tools: m.executor, toolNames: TOOLS, prefix }));
+  const { systemPrompt, mcpServers } = m.transport.lastOptions ?? {};
+  assert.match(systemPrompt ?? '', /They know me as \[vault: Know\]\./);
+  const tools = JSON.stringify(mcpServers);
+  assert.ok(tools.includes('Ask for [vault: Know].') && !tools.includes('summer'), tools);
 });
 
 test('§5.6: a later frame that changes the tool list breaks the session', async () => {

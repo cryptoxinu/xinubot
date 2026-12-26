@@ -21,7 +21,7 @@ export function noteReader(p: {
     try {
       const note = p.pictures()?.attachmentNote(blob, threadId).trim() ?? '';
       // It goes to the disk with the step.
-      return note === '' ? undefined : p.redactor().redact(note, 'store').text;
+      return note === '' ? undefined : p.redactor().redact(note, 'store', { thread: threadId }).text;
     } catch (e) {
       p.log().error('runtime.picture', e, { blob });
       return undefined;
