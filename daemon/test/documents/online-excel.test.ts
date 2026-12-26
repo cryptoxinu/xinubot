@@ -214,12 +214,14 @@ test('online.excel: an undo that put the rows in and not what they held goes on 
   assert.equal(gone['state'], 'done', JSON.stringify(gone));
   assert.deepEqual([x.book.at('C5'), x.book.at('C6')], ['=SUM(C2:C2)', '=SUM(C3:C3)']);
   x.excel.refuses = (n) => (n === 2 ? 400 : null);
-  const first = await x.undo(x.w, gone);
-  assert.doesNotMatch(words(first), /"state":"done"/);
+  const first = await x.unsure(x.undo(x.w, gone));
+  assert.ok(first === null || first.isError, first === null ? '' : words(first));
   assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', null, 'A-3']);
   x.excel.refuses = () => null;
-  const c = await x.undo(x.w, gone);
-  const again = c.wait === undefined ? done(c) : await allowed(x, c);
+  // Nobody could say what came of it, so that run is over, and the owner asks again in the same conversation.
+  await x.w.end();
+  x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.threadId });
+  const again = done(await x.undo(x.w, gone));
   assert.equal(again['state'], 'done', JSON.stringify(again));
   assert.deepEqual(column(x, 'A', 5), ['Order', 'A-1', 'A-2', 'A-3', null]);
   assert.deepEqual(
