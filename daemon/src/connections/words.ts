@@ -1,5 +1,5 @@
 import { descriptorNamed, descriptorNow, suiteOf } from './registry.ts';
-import type { Account, ConnectionDescriptor } from './types.ts';
+import { type Account, type ConnectionDescriptor, type ConnectionReason, mayPass } from './types.ts';
 import { stateOf } from './rows.ts';
 
 // The few sentences that the daemon itself writes. The apps have those of the page and of the sign-in card.
@@ -21,6 +21,26 @@ export function calledOf(a: Account): string {
   // Part of it is what the service said, and the card has one line for each thing.
   return (line === name ? name : `${name}, ${line}`).replace(/\s+/g, ' ');
 }
+/** Only a refusal asks for a sign-in. Without a reason nobody knows whether the old one counts, as after a restore. */
+const REFUSED: readonly (ConnectionReason | null)[] = [
+  null,
+  'expired',
+  'revoked',
+  'key_missing',
+  'key_rejected',
+];
+/** What is wrong with a connection, for the owner. */
+export function troubleOf(name: string, reason: ConnectionReason | null): string {
+  if (reason === 'server_unreachable') return `${name} does not answer. Xinu Bot tries again by itself.`;
+  if (reason === 'turned_away') return `${name} lets nobody in for now. Xinu Bot tries again by itself.`;
+  if (REFUSED.includes(reason)) return `${name} needs you to sign in again. Open Connections.`;
+  return `${name} needs a look. Open Connections.`;
+}
+/** The same for a model whose work waits for this account. */
+export const waitsWith = (name: string, reason: ConnectionReason | null): string =>
+  mayPass(reason)
+    ? `${name} does not answer. Xinu Bot asks it again by itself, and the owner has nothing to sign in to.`
+    : `${name} wants the owner to sign in again. The owner has been asked.`;
 export const manyNeedYou = (n: number): string =>
   n === 1 ? 'One connection needs you.' : `${n} connections need you.`;
 export const forgotten = (name: string, removeBy: string | undefined): string =>

@@ -172,10 +172,17 @@ test('renew.retry: a service that does not answer is asked for an hour and a hal
     [(await x.view(v.id)).words, (await x.view(v.id)).reason],
     ['needs_you', 'server_unreachable'],
   );
+  const says = (): (string | undefined)[] => x.tx((tx) => connectionFaults(tx)).map((f) => f.detail);
+  assert.deepEqual(says(), ['Lists does not answer. Xinu Bot tries again by itself.']);
   x.keys.down = false;
   await x.clock.advance(15 * 60_000);
   await until('it is back by itself', () => openCards(x).length === 0);
   assert.equal((await x.view(v.id)).words, 'working');
+  // Only when it refuses the key there is something to sign in to.
+  x.keys.keys.clear();
+  await x.check(v.id).catch(() => undefined);
+  await until('the card', () => openCards(x).length === 1);
+  assert.deepEqual(says(), ['Lists needs you to sign in again. Open Connections.']);
 });
 
 test('renew.retry: a thing at home that is without power for hours needs nobody, and is asked again all the same', async (t) => {
