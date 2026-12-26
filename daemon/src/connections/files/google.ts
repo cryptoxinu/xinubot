@@ -92,6 +92,29 @@ export function whoOpens(o: JsonObject): WhoCanOpen {
   return o['ownedByMe'] === true && o['shared'] === false && all.length === 1 ? 'only_owner' : 'unknown';
 }
 
+/** So many pages of its versions are looked through, a thousand to a page. */
+const MOST_PAGES = 5;
+/**
+ * "Publish to the web" shows a sheet to everybody who has its address, and the list of permissions says nothing of it:
+ * its versions do.
+ */
+async function whoReads(line: Line, fileId: string): Promise<WhoCanOpen> {
+  let page = '';
+  for (let n = 0; n < MOST_PAGES; n++) {
+    const url = address(`/${fileId}/revisions`, {
+      ...{ pageSize: '1000', fields: 'nextPageToken,revisions(published,publishAuto)' },
+      ...(page === '' ? {} : { pageToken: page }),
+    });
+    const body = await line.json(url, 'file');
+    if (!Array.isArray(body['revisions'])) return 'unknown';
+    if (listOf(body['revisions']).some((r) => r['published'] === true || r['publishAuto'] === true))
+      return 'shared';
+    page = textOf(body['nextPageToken']);
+    if (page === '') return 'only_owner';
+  }
+  return 'unknown';
+}
+
 /** The id that a new file will have, so that a lost answer leaves no doubt which one it is. */
 async function newId(line: Line): Promise<string> {
   const url = new URL(`${FILES}/generateIds`);
@@ -179,8 +202,13 @@ export const googleDrive: Drive = {
   },
 
   async access(line, fileId) {
-    const fields = 'ownedByMe,shared,driveId,permissions(type,role)';
-    return whoOpens(await line.json(address(`/${fileId}`, { fields }), 'file'));
+    const fields = 'mimeType,ownedByMe,shared,driveId,permissions(type,role,view)';
+    const url = address(`/${fileId}`, { fields, includePermissionsForView: 'published' });
+    const body = await line.json(url, 'file');
+    const who = whoOpens(body);
+    const type = textOf(body['mimeType']);
+    const canBePublished = type.startsWith(OWN) && type !== `${OWN}folder`;
+    return who === 'only_owner' && canBePublished ? whoReads(line, fileId) : who;
   },
 
   bytes: (line, fileId, o) => line.bytes(address(`/${fileId}`, { alt: 'media' }), o),
