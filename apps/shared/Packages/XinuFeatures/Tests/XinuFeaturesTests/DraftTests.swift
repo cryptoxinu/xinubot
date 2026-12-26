@@ -198,4 +198,43 @@ import XinuProtocol
       #expect(byHand(Samples.textMessage(), CardStatus(draft: state)).isEmpty, "\(state)")
     }
   }
+
+  /// Two accounts of one service look the same by their name, and a number says nothing.
+  @Test func aMailShowsTheAddressItGoesFrom() throws {
+    var body = draft()
+    body.accountName = "Gmail"
+    #expect(try model(body).from == "me@example.com")
+    var mail = Samples.mail
+    mail.from = MailFrom(address: "sam@acorn.example", name: "Sam Acorn")
+    body.target = .mail(mail)
+    #expect(try model(body).from == "Sam Acorn\nsam@acorn.example")
+    // One from before the Mac wrote it down.
+    mail.from = nil
+    body.target = .mail(mail)
+    #expect(try model(body).from == "Gmail")
+    body.accountName = nil
+    #expect(try model(body).from == nil)
+  }
+
+  @Test func whatIsSignedNamesTheAddressToo() {
+    var target = Samples.object(Samples.mail)
+    #expect(ActionWords.account(target) == "me@example.com")
+    #expect(ActionWords.fields(target).map(\.id).contains("from") == false)
+    target["from"] = .object(["address": .string("a@acorn.example"), "more": .bool(true)])
+    #expect(ActionWords.account(target) == Samples.mail.account)
+    #expect(ActionWords.fields(target).map(\.id).contains("from"), "nothing of it is left out")
+  }
+
+  @Test func aDraftThatDidNotGoSaysWhy() {
+    let said = { (body: CardRecord.Body) -> [String] in
+      guard case .draft(let draft) = body else { return [] }
+      #expect(DraftNotes.has(draft))
+      return DraftNotes.saidByMac(draft)
+    }
+    let why = "It was not sent. The Mac was locked."
+    let sign = "It holds characters that nobody can see (U+200B)."
+    #expect(said(Samples.draft(flags: [], notSent: why, warnings: [sign])) == [why, sign])
+    #expect(said(Samples.draft()).isEmpty)
+    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(.unknown("from_outside")))
+  }
 }

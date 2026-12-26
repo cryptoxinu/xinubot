@@ -7,6 +7,7 @@ import { registerSubjectRule } from '../../src/policy/registries.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { documentsModule } from '../../src/documents/module.ts';
+import { fileJobsModule } from '../../src/file-jobs/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
@@ -19,6 +20,7 @@ import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
 import { withTexts, writes } from './parts/drafts.ts';
+import { desk } from './parts/file-jobs.ts';
 import { BOARD, LETTER } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
 import { eyes } from './parts/pictures.ts';
@@ -78,7 +80,7 @@ export async function world(t: TestContext, version: string, o: Options): Promis
     // The made-up services have files of their own. The mail and the calendars are those that ship.
     without: ['cloud-files'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
-    ...{ fixtures: eyes.fixtures, sees: true },
+    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -93,6 +95,10 @@ export async function world(t: TestContext, version: string, o: Options): Promis
           return withTexts(m);
         case 'documents':
           return documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) });
+        case 'file-jobs':
+          desk.root = folder;
+          // Its routes are for the macOS of the host, and this also runs where there is none.
+          return fileJobsModule({ folder, version: '27.3.0' });
         case 'core-tools':
           return coreToolsModule({
             ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
@@ -115,6 +121,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'bots',
     'core-tools',
     'documents',
+    'file-jobs',
     'trackers',
     'find',
     'pictures',

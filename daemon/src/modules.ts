@@ -10,6 +10,7 @@ import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
+import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { findModule } from './find/module.ts';
 import { type Address, PORT } from './gateway/loopback.ts';
@@ -137,6 +138,8 @@ export const modules = (o: {
     { module: skillsModule({ folder: o.dir.root }) },
     // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
+    ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
     ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
