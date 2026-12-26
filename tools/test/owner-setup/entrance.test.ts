@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -9,7 +10,12 @@ import { cleanEnv, scratchDir, scratchRepo } from '../helpers.ts';
 const SCRIPT = join(ROOT, 'scripts', 'owner-setup.sh');
 
 /** A home with a Node of the login shell that is too old, and one more at the place of `version`. */
-function home(t: TestContext, version: string, node: string | null) {
+function home(
+  t: TestContext,
+  version: string,
+  node: string | null,
+  runs = 'echo "started $*"; head -n 1 "$1"',
+) {
   const dir = scratchDir(t);
   const program = (path: string, says: string): void => {
     mkdirSync(dirname(path), { recursive: true });
@@ -18,8 +24,7 @@ function home(t: TestContext, version: string, node: string | null) {
   };
   program(join(dir, 'bin', 'node'), 'echo v20.0.0; echo "the wrong one" >&2');
   const place = join(dir, '.nvm', 'versions', 'node', `v${version}`, 'bin', 'node');
-  if (node === null)
-    program(place, `[ "$1" = --version ] && echo v${version} && exit; echo "started $*"; head -n 1 "$1"`);
+  if (node === null) program(place, `[ "$1" = --version ] && echo v${version} && exit; ${runs}`);
   else {
     mkdirSync(dirname(place), { recursive: true });
     symlinkSync(node, place);
@@ -63,6 +68,39 @@ test('owner-setup.entrance: it finds the Node of the repository, and never takes
     /not the folder of Xinu Bot/,
   );
 });
+
+test(
+  'owner-setup.entrance: a second window is told of the first, and a crash leaves no lock',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const repo = scratchRepo(t);
+    repo.write('.node-version', '99.4.0\n');
+    repo.write('tools/package.json', '{}');
+    repo.write('tools/src/owner-setup/main.ts', '// it waits\n');
+    const audited = repo.commit('one');
+    const env = home(t, '99.4.0', null, 'echo started; [ "$2" != wait/here ] || exec sleep 600');
+    mkdirSync(join(env['HOME'] ?? '', 'Library'));
+    // A group of its own, so that all of it can be ended at once, as a closed window does.
+    const first = spawn('/bin/bash', [SCRIPT, audited, 'wait/here'], {
+      ...{ cwd: repo.dir, env, detached: true },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const end = (): void => {
+      if (first.exitCode === null && first.signalCode === null) process.kill(-(first.pid ?? 0), 'SIGKILL');
+    };
+    t.after(end);
+    await once(first.stdout, 'data');
+    const second = start(repo.dir, env, audited, 'a/b');
+    assert.deepEqual(
+      [second.status, second.stdout, second.stderr],
+      [1, '', 'It did not start: it runs in another window already. Go on there.\n'],
+    );
+    const gone = once(first, 'close');
+    end();
+    await gone;
+    assert.equal(start(repo.dir, env, audited, 'a/b').stdout, 'started\n');
+  },
+);
 
 test('owner-setup.entrance: the program of this commit starts without a package, and only in a terminal', (t) => {
   const version = readFileSync(join(ROOT, '.node-version'), 'utf8').trim();

@@ -67,6 +67,18 @@ test(
   },
 );
 
+test('owner-setup.keychain: half a copy is never taken for a whole one', mac, (t) => {
+  const chain = chainOf(t);
+  const kept = new Keychain(chain, { asks: false });
+  // A part that cannot be written: one of its name is there, left behind by something else.
+  security('add-generic-password', '-s', KEPT_AS, '-a', 'part 02', '-w', 'old', chain);
+  const text = randomBytes(9_000).toString('base64');
+  assert.throws(() => kept.keep(text), /did not take everything.*start the same line again/);
+  assert.equal(kept.has(), false, 'the next start makes it again');
+  kept.keep(text);
+  assert.equal(kept.read(), text);
+});
+
 test('owner-setup.keychain: no program may read the key before macOS has asked', mac, (t) => {
   /** Who may decrypt each item, as macOS lists it. */
   const mayRead = (asks: boolean): string => {

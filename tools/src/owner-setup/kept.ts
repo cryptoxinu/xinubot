@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-/** What the sitting made, until the repository that stays has it: one text, in a place that asks before it tells. */
+/** What the sitting made, for GitHub gives none of it back: one text, in a place that asks before it tells. */
 export interface Keep {
   has(): boolean;
   keep(text: string): void;
@@ -15,7 +15,7 @@ export const KEPT_AS = 'Xinu Bot setup';
 const SECURITY = '/usr/bin/security';
 /** `security` takes a line of 4096 characters from its input, the command around the value included. */
 const PART = 3000;
-const COMMENT = 'Made by the setup of Xinu Bot. Delete it only after the setup has moved it.';
+const COMMENT = 'Made by the setup of Xinu Bot. Keep it: GitHub gives none of it back.';
 /** What `security` ends with when there is no such item. */
 const NOT_FOUND = 44;
 const IV = 12;
@@ -54,8 +54,20 @@ export class Keychain implements Keep {
     // One process, and every value goes in through its input: arguments can be read by other programs.
     const lines = parts.map((part, i) => this.#line(partName(i), part, ''));
     lines.push(this.#line('key', key.toString('hex'), this.#asks ? '-T "" ' : ''));
-    execFileSync(SECURITY, ['-i'], { input: `${lines.join('\n')}\n`, stdio: ['pipe', 'pipe', 'pipe'] });
-    if (this.#parts() !== sealed || !this.has()) throw new Error('The keychain did not take everything');
+    let cause: unknown;
+    try {
+      execFileSync(SECURITY, ['-i'], { input: `${lines.join('\n')}\n`, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      // What lies there now decides, and not this word.
+      cause = e;
+    }
+    if (this.#parts() !== sealed || !this.has()) {
+      // Half of it would pass for the whole at the next start, which then makes nothing and cannot read this either.
+      this.drop();
+      throw new Error('The keychain did not take everything. Nothing is lost: start the same line again', {
+        cause,
+      });
+    }
   }
 
   read(): string {

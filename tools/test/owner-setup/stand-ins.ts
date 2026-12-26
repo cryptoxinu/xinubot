@@ -8,6 +8,8 @@ import type { Keep } from '../../src/owner-setup/kept.ts';
 
 export const TEAM = 'TEAM000001';
 export const ISSUER = '11111111-2222-3333-4444-555555555555';
+/** Of another team that the same person belongs to. */
+export const OTHER_ISSUER = '99999999-2222-3333-4444-555555555555';
 
 // -- A certificate, as Apple's would be: the key of the request, and the team in its name
 
@@ -66,7 +68,7 @@ type Refusal = [status: number, code: string, detail: string];
 export class AppleStandIn {
   readonly requests: string[] = [];
   /** Which of the keys may do what, by the number of the key. */
-  readonly keys = new Map<string, { publicKey: string; isAdmin: boolean }>();
+  readonly keys = new Map<string, { publicKey: string; isAdmin: boolean; issuer: string }>();
   readonly kept: Kept[] = [
     {
       ...{ id: 'usr1', type: 'users' },
@@ -87,11 +89,21 @@ export class AppleStandIn {
   /** Apple does not call the profiles of a name invalid when it gets another ability. */
   isForgetful = false;
   isUnsigned = false;
+  /** For so many looks its list does not show a certificate that it has made. */
+  isSlow = 0;
+  /** Its answer to a new certificate does not hold the certificate. */
+  isTerse = false;
+  /** Somebody else answers in its place, and calls that a success. */
+  proxies: (request: string) => boolean = () => false;
   url = '';
 
   static async start(t: TestContext): Promise<AppleStandIn> {
     const x = new AppleStandIn();
     const server = createServer((q, a) => {
+      if (x.proxies(`${q.method ?? ''} ${q.url ?? ''}`))
+        return void a
+          .writeHead(200, { 'content-type': 'text/html' })
+          .end('<html>Welcome to this network</html>');
       void x.#answer(q).then(([status, body]) => {
         a.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
       });
@@ -102,10 +114,10 @@ export class AppleStandIn {
     return x;
   }
 
-  key(id: string, isAdmin: boolean): string {
+  key(id: string, isAdmin: boolean, issuer = ISSUER): string {
     const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     this.keys.set(id, {
-      isAdmin,
+      ...{ isAdmin, issuer },
       publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
     });
     return pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -138,7 +150,7 @@ export class AppleStandIn {
     const read = (s: string): Record<string, unknown> =>
       JSON.parse(Buffer.from(s, 'base64url').toString()) as Record<string, unknown>;
     const key = this.keys.get(String(read(head)['kid']));
-    if (key === undefined || read(body)['iss'] !== ISSUER) return null;
+    if (key === undefined || read(body)['iss'] !== key.issuer) return null;
     const signed = Buffer.from(signature, 'base64url');
     const ok = verify(
       'sha256',
@@ -147,6 +159,12 @@ export class AppleStandIn {
       signed,
     );
     return ok ? key.isAdmin : null;
+  }
+
+  #told(made: Kept): Kept {
+    if (!this.isTerse) return made;
+    const { certificateType, serialNumber } = made.attributes;
+    return { ...made, attributes: { certificateType, serialNumber } };
   }
 
   async #answer(q: IncomingMessage): Promise<[number, object]> {
@@ -170,6 +188,8 @@ export class AppleStandIn {
     if (q.method === 'GET') {
       const inside = /^(\w+)\/([^/]+)\/(\w+)$/.exec(path);
       const type = inside?.[3] ?? path;
+      const isHidden = type === 'certificates' && this.of(type).length > 0 && this.isSlow-- > 0;
+      if (isHidden) return [200, { data: [] }];
       const points = (k: Kept, id: string): boolean =>
         Object.values(k.relationships ?? {}).some((r) => [r.data].flat().some((d) => d.id === id));
       const data = this.of(type).filter(
@@ -194,9 +214,11 @@ export class AppleStandIn {
       return [
         201,
         {
-          data: this.sign(
-            String(data.attributes['csrContent']),
-            data.attributes['certificateType'] === 'DISTRIBUTION' ? DISTRIBUTION : DEVELOPER_ID,
+          data: this.#told(
+            this.sign(
+              String(data.attributes['csrContent']),
+              data.attributes['certificateType'] === 'DISTRIBUTION' ? DISTRIBUTION : DEVELOPER_ID,
+            ),
           ),
         },
       ];

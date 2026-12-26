@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { RULESETS } from '../../src/owner-setup/github.ts';
@@ -9,7 +9,7 @@ import { models } from '../../src/owner-setup/models.ts';
 import { move, prefixOf, sitting } from '../../src/owner-setup/sitting.ts';
 import { scratchDir } from '../helpers.ts';
 import { MODEL_KEYS, PREFIX, REQUEST, lab, strict } from './lab.ts';
-import { DEVELOPER_ID, GitHubStandIn, TEAM } from './stand-ins.ts';
+import { DEVELOPER_ID, GitHubStandIn, ISSUER, OTHER_ISSUER, TEAM } from './stand-ins.ts';
 
 test('owner-setup: one sitting makes all that the workflows ask for, and leaves no file behind', async (t) => {
   const x = await lab(t);
@@ -67,12 +67,14 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
   assert.deepEqual(new Map(flat), secrets);
   assert.equal(x.keep.asked, 1);
   assert.match(x.said.join('\n'), /"xinu-setup" does not work any more/);
+  assert.equal(x.said.at(-1), 'Done.');
 
   // Another start makes nothing, for a second certificate would take a place.
   const before = x.apple.requests.length;
   await sitting(x.outside);
   assert.equal(x.apple.requests.length, before);
-  assert.match(x.said.at(-1) ?? '', /made already/);
+  assert.match(x.said.at(-2) ?? '', /made already/);
+  assert.match(x.said.at(-1) ?? '', /"xinu-setup" still stands on the page .*revoke it/);
 });
 
 test('owner-setup: where Apple allows more, there is less to do by hand', async (t) => {
@@ -218,7 +220,7 @@ test('owner-setup: a key with the wrong access leads back to that key, for Apple
     ['setup', 'upload', 'setup'],
     'the other key stays',
   );
-  assert.match(words, /made by mistake: SETUP00001\./);
+  assert.match(words, /made by mistake, if they still stand there: SETUP00001\./);
   assert.equal(existsSync(x.fileOf('SETUP00001')), false);
   // Nobody can see that the key for GitHub may do too much, so the owner is told where to look.
   assert.match(words, /"xinu-ci" stays, and "Developer" has to stand beside it/);
@@ -292,12 +294,154 @@ test('owner-setup: a certificate of the wrong kind is named, and the next try ha
   );
 });
 
-test('owner-setup: a key that still works at the end is said to be open', async (t) => {
+test('owner-setup: it never says "Done." while the key that may do all is not seen to be over', async (t) => {
+  const left = /^ONE THING IS LEFT: revoke the key "xinu-setup" \(SETUP00001\) on the page https:/;
+  const ends = async (o: { knows: RegExp; when?: (x: Awaited<ReturnType<typeof lab>>) => void }) => {
+    const x = await lab(t);
+    x.person.revokes = false;
+    const open = x.outside.open.bind(x.outside);
+    x.outside.open = (what) => {
+      open(what);
+      if (x.keep.has()) o.when?.(x);
+    };
+    await sitting(x.outside);
+    assert.match(x.said.at(-1) ?? '', left);
+    assert.match(x.said.join('\n'), o.knows);
+    assert.ok(!x.said.some((line) => /Done|does not work any more/.test(line)), x.said.join('\n'));
+    assert.equal(existsSync(x.fileOf('SETUP00001')), false);
+    // Whoever starts it again reads of it too.
+    await sitting(x.outside);
+    assert.match(x.said.at(-1) ?? '', /"xinu-setup" still stands .*revoke it/);
+  };
+  await ends({ knows: /Apple still takes it/ });
+  await ends({ knows: /Apple does not answer now/, when: (x) => (x.apple.away = 1e6) });
+  await ends({ knows: /Its file is gone from Downloads/, when: (x) => rmSync(x.fileOf('SETUP00001')) });
+});
+
+test('owner-setup: what is left for the first phone build stands at the end, after another start too', async (t) => {
   const x = await lab(t);
-  x.person.revokes = false;
+  x.apple.refuses = (type) => (type === 'betaTesters' ? [409, 'ENTITY_ERROR', 'not yet'] : undefined);
+  x.github.loses = 'XINU_TEAM';
+  await assert.rejects(sitting(x.outside), /does not have XINU_TEAM/);
+  x.github.loses = undefined;
   await sitting(x.outside);
-  assert.match(x.said.join('\n'), /STILL OPEN: Apple still takes "xinu-setup"/);
-  assert.equal(existsSync(x.fileOf('SETUP00001')), false);
+  assert.match(x.said.at(-2) ?? '', /^Left for the day of the first phone build: TestFlight, "Owner"/);
+  assert.equal(x.said.at(-1), 'Done.');
+});
+
+test('owner-setup: two keys of two teams are never used together', async (t) => {
+  const x = await lab(t);
+  x.person.teams.upload = [OTHER_ISSUER];
+  // They would copy the other Issuer ID as well, if they were asked for it.
+  x.person.issuers = [ISSUER, OTHER_ISSUER];
+  x.person.revokes = false;
+  await assert.rejects(sitting(x.outside), /closed/);
+  assert.match(x.said.join('\n'), /of another team than the first key/);
+  assert.ok(x.apple.requests.every((r) => r.startsWith('GET ')));
+  assert.deepEqual([x.github.secrets.size, x.keep.has()], [0, false]);
+
+  x.person.unknown = ['', 'n'];
+  await sitting(x.outside);
+  assert.equal(x.asked.filter((q) => q.includes('Issuer ID (')).length, 1, 'the one that is proven stays');
+  assert.deepEqual(
+    x.person.made.map((k) => k.which),
+    ['setup', 'upload', 'upload'],
+  );
+  assert.equal(x.github.secrets.get('release/XINU_NOTARY_ISSUER'), ISSUER);
+  assert.equal(x.github.secrets.get('release/XINU_NOTARY_KEY_ID'), 'UPLOAD0003');
+  // The key that may do all is alive, and a wrong Issuer ID must not make it look dead.
+  assert.ok(!x.said.some((line) => line.includes('does not work any more')));
+  assert.match(x.said.at(-1) ?? '', /ONE THING IS LEFT/);
+  assert.match(x.said.join('\n'), /made by mistake, if they still stand there: UPLOAD0002\./);
+});
+
+test('owner-setup: a key that Apple does not know gives way to another, and a wrong Issuer ID is typed again', async (t) => {
+  const x = await lab(t);
+  x.person.makesApp = false;
+  const sleep = x.outside.sleep.bind(x.outside);
+  x.outside.sleep = async (ms) => {
+    await sleep(ms);
+    if (x.opened.some((p) => p.endsWith('/apps'))) throw new Error('closed');
+  };
+  await assert.rejects(sitting(x.outside), /closed/);
+  // Half way they revoke the first key, as they were told to do at the end.
+  x.apple.keys.delete('SETUP00001');
+  x.person.makesApp = true;
+  x.outside.sleep = sleep;
+  x.person.unknown = ['n'];
+  await sitting(x.outside);
+  assert.deepEqual(
+    x.person.made.map((k) => k.which),
+    ['setup', 'upload', 'setup'],
+    'the other key is not asked for again',
+  );
+  assert.equal(x.said.at(-1), 'Done.');
+
+  const y = await lab(t);
+  y.person.issuers = [OTHER_ISSUER, ISSUER];
+  y.person.unknown = [''];
+  await sitting(y.outside);
+  assert.equal(y.person.made.length, 2);
+  assert.equal(y.said.at(-1), 'Done.');
+});
+
+test('owner-setup: a certificate that the list of Apple does not show yet is not asked for again', async (t) => {
+  for (const isTerse of [false, true]) {
+    const x = await lab(t);
+    x.apple.refuses = (type, a) => (a['certificateType'] === 'DISTRIBUTION' ? undefined : strict(type, a));
+    x.apple.ticked = ['USERNOTIFICATIONS_TIMESENSITIVE'];
+    x.apple.isTerse = isTerse;
+    x.apple.isSlow = 6;
+    await sitting(x.outside);
+    assert.equal(x.apple.of('certificates').length, 2);
+    assert.deepEqual(
+      x.opened.filter((f) => f.endsWith('.certSigningRequest')).map((f) => basename(f)),
+      ['developer-id.certSigningRequest'],
+      'only the one that Apple gives to nobody but its holder is handed in by hand',
+    );
+  }
+});
+
+test('owner-setup: an answer that is not of Apple is not taken for an empty list', async (t) => {
+  const x = await lab(t);
+  x.apple.proxies = (request) => request.startsWith('GET /v1/bundleIds?');
+  await assert.rejects(sitting(x.outside), /connection to Apple was lost/);
+  assert.ok(
+    x.apple.requests.every((r) => r.startsWith('GET ')),
+    'nothing is made',
+  );
+});
+
+test('owner-setup: what the person drags to Apple lies alone in its folder', async (t) => {
+  const x = await lab(t);
+  x.apple.refuses = strict;
+  x.apple.ticked = ['USERNOTIFICATIONS_TIMESENSITIVE'];
+  x.person.choices = [{ ...DEVELOPER_ID, kind: 'Developer ID Installer' }];
+  const beside: string[][] = [];
+  const open = x.outside.open.bind(x.outside);
+  x.outside.open = (what) => {
+    if ('file' in what) beside.push(readdirSync(dirname(what.file)));
+    open(what);
+  };
+  await sitting(x.outside);
+  assert.deepEqual(beside, [['developer-id.certSigningRequest'], ['developer-id-2.certSigningRequest']]);
+});
+
+test('owner-setup: whoever stops between the two model keys was told what that costs', async (t) => {
+  const x = await lab(t);
+  const hidden = x.outside.hidden.bind(x.outside);
+  let isTold: boolean | undefined;
+  x.outside.hidden = (q) => {
+    isTold ??= x.said.some((line) => line.includes('if you stop between them, the first one is asked for'));
+    return q.includes('OpenAI') ? Promise.reject(new Error('closed')) : hidden(q);
+  };
+  await assert.rejects(sitting(x.outside), /closed/);
+  assert.equal(isTold, true, 'before the first of them');
+  const made = x.apple.requests.filter((r) => r.startsWith('POST ')).length;
+  x.outside.hidden = hidden;
+  await sitting(x.outside);
+  assert.equal(x.apple.requests.filter((r) => r.startsWith('POST ')).length, made);
+  assert.equal(x.said.at(-1), 'Done.');
 });
 
 test('owner-setup: moving puts the same into another repository, and deletes the copy on the word of the owner', async (t) => {

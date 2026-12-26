@@ -1,9 +1,10 @@
 import { X509Certificate, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Apple, AppleAway, AppleRefused, type Item } from './apple.ts';
 import { GitHub, type Rooms } from './github.ts';
 import { KEPT_AS } from './kept.ts';
-import { KEYS, Keys } from './keys.ts';
+import { KEYS, Keys, PAGE } from './keys.ts';
 import { modelKey, MODELS, readKept } from './models.ts';
 import { type Outside, appears, wait } from './outside.ts';
 import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
@@ -90,11 +91,12 @@ interface Certificate {
 interface Signer extends Certificate {
   request: Request;
 }
+const certificateIn = (item: Item): Certificate[] => {
+  const content = text(item.attributes['certificateContent']);
+  return content === '' ? [] : [{ item, certificate: new X509Certificate(Buffer.from(content, 'base64')) }];
+};
 const certificatesOf = async (apple: Apple): Promise<Certificate[]> =>
-  (await apple.list('certificates')).flatMap((item) => {
-    const content = text(item.attributes['certificateContent']);
-    return content === '' ? [] : [{ item, certificate: new X509Certificate(Buffer.from(content, 'base64')) }];
-  });
+  (await apple.list('certificates')).flatMap(certificateIn);
 
 /** Apple gives a team this many of the certificates that only its holder can make. */
 const HOLDER_PLACES = 5;
@@ -123,8 +125,7 @@ async function certificate(o: Outside, apple: Apple, c: Kind): Promise<() => Pro
     );
   let n = 1;
   const request = (): Request => requestIn(o.folder, n === 1 ? c.file : `${c.file}-${n}`);
-  const look = async (): Promise<Signer | undefined> => {
-    const all = await certificatesOf(apple);
+  const pick = (all: readonly Certificate[]): Signer | undefined => {
     for (; ; n++) {
       const mine = all.filter(({ certificate: x }) => belongsTo(x, request()));
       const good = mine.find(({ certificate: x }) => faultOf(x, c) === undefined);
@@ -136,6 +137,7 @@ async function certificate(o: Outside, apple: Apple, c: Kind): Promise<() => Pro
       );
     }
   };
+  const look = async (): Promise<Signer | undefined> => pick(await certificatesOf(apple));
   const byHand = async (): Promise<void> => {
     const taken = (await certificatesOf(apple)).filter(
       ({ certificate: x }) => x.subject.includes(`CN=${c.kind}: `) && Date.parse(x.validTo) > Date.now(),
@@ -154,8 +156,10 @@ async function certificate(o: Outside, apple: Apple, c: Kind): Promise<() => Pro
   if (there === undefined)
     try {
       const csrContent = readFileSync(request().requestFile, 'utf8');
-      await apple.create('certificates', { csrContent, certificateType: c.type });
-      there = await look();
+      const made = await apple.create('certificates', { csrContent, certificateType: c.type });
+      // Apple has it now, even where its list does not show it yet. To ask a person for it too would make a second one.
+      shown = n;
+      there = pick(certificateIn(made));
     } catch (e) {
       if (!(e instanceof AppleRefused)) throw e;
       if (e.status === 409 && !c.byHolder) throw tooMany(e.message);
@@ -290,6 +294,9 @@ async function testers(apple: Apple, app: Item): Promise<string | undefined> {
   }
 }
 
+/** The file with what a person has to do on the day of the first phone build. */
+const LEFT = 'left-for-later';
+
 /** Everything at Apple, and the keys of the models: what the rooms of GitHub get. */
 async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   o.say('2 of 6  Two keys of App Store Connect, one after the other');
@@ -322,9 +329,14 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   if (team === '' || team !== other) throw new Error('The two certificates do not name one team');
   const [ios, mac] = [phone, host].map((s) => packed(o.folder, s.certificate, s.request));
   if (ios === undefined || mac === undefined) throw new Error('no certificate');
-  if (left !== undefined) o.say(`  Left for the day of the first phone build: ${left}.`);
+  // Read at the end, which another start may come to.
+  if (left !== undefined) writeFileSync(join(o.folder, LEFT), left);
 
   o.say('5 of 6  The keys of the two model companies');
+  o.say(
+    '  Have both pages open. These two belong together: if you stop between them, the first one is asked for',
+  );
+  o.say('  again, and you have to make a new key there, for a company shows a key only once.');
   const models: Record<string, string> = {};
   for (const m of MODELS) models[m.name] = (await modelKey(o, m, { mayStay: false })) ?? '';
   const { pem, id, issuer } = upload;
@@ -348,15 +360,16 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
 
 /**
  * One sitting: what no program may do is asked for in between, the rest is done here. It can be started again. What was
- * made stays in the login keychain, because the repository will be replaced and GitHub gives no secret back.
+ * made stays in the login keychain, because GitHub gives no secret back.
  */
 export async function sitting(o: Outside): Promise<void> {
   const github = new GitHub(o.gh, o.repository);
   const prefix = prefixOf(github.repository);
   if (o.keep.has() && !existsSync(o.folder)) {
     o.say(
-      `Everything was made already. It is in the login keychain as "${KEPT_AS}". There is nothing to do.`,
+      `Everything was made already. It is in the login keychain as "${KEPT_AS}". Nothing else is to be made.`,
     );
+    o.say(`If the key "${KEYS.setup.name}" still stands on the page ${PAGE}, revoke it.`);
     return;
   }
   mkdirSync(o.folder, { recursive: true, mode: 0o700 });
@@ -382,12 +395,17 @@ export async function sitting(o: Outside): Promise<void> {
   o.say('6 of 6  Into the login keychain and the locked rooms of GitHub');
   const count = github.fill(readKept(o));
   o.say(`  ${count} secrets are in place`);
-  await keys.end();
+  const open = await keys.end();
   // They are in the keychain and at GitHub now, and both have been looked at.
   keys.deleteFiles();
+  const later = join(o.folder, LEFT);
+  const left = existsSync(later) ? readFileSync(later, 'utf8') : undefined;
   rmSync(o.folder, { recursive: true, force: true });
-  o.say(`Done. The key files are deleted. One copy of everything is in your login keychain as "${KEPT_AS}".`);
+  o.say(`The key files are deleted. One copy of everything is in your login keychain as "${KEPT_AS}".`);
   o.say('Copy any word now, so that the last key leaves the clipboard.');
+  if (left !== undefined) o.say(`Left for the day of the first phone build: ${left}.`);
+  // The last line is what a person reads, so it never says that all is done while something is open.
+  o.say(open === undefined ? 'Done.' : `ONE THING IS LEFT: ${open}`);
 }
 
 /** Puts what is kept into the repository that stays, and then lets the owner delete the copy. */

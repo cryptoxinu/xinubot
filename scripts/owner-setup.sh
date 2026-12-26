@@ -36,6 +36,16 @@ for one in "$HOME/.nvm/versions/node/v$wanted/bin/node" "/opt/homebrew/opt/node@
 done
 [ -n "$node" ] || stop "Node $wanted is not on this Mac. Nothing was done; tell us, and we put it there."
 
+# Two windows would work in one folder, and the first to end takes it away from the other. The lock ends with the last
+# program that holds it, so a crash leaves none.
+if [ -x /usr/bin/lockf ] && [ -d "$HOME/Library" ]; then
+  exec 9<"$HOME/Library"
+  held=0
+  /usr/bin/lockf -s -t 0 9 || held=$?
+  # EX_TEMPFAIL: another one holds it.
+  [ "$held" -ne 75 ] || stop 'it runs in another window already. Go on there.'
+fi
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git -C "$repo" archive "$commit" tools/package.json tools/src/owner-setup | tar -x -C "$work"

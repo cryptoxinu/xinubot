@@ -72,7 +72,7 @@ export class Apple {
   }
 
   /** Only a question is put again: what was to be made may have been made, and the next start finds it. */
-  async #get(path: string): Promise<{ data?: Item | Item[] }> {
+  async #get(path: string): Promise<Item | Item[]> {
     for (let n = 1; ; n++)
       try {
         return await this.#ask('GET', path);
@@ -82,7 +82,7 @@ export class Apple {
       }
   }
 
-  async #ask(method: 'GET' | 'POST', path: string, body?: object): Promise<{ data?: Item | Item[] }> {
+  async #ask(method: 'GET' | 'POST', path: string, body?: object): Promise<Item | Item[]> {
     const headers = { authorization: `Bearer ${tokenOf(this.#key)}`, 'content-type': 'application/json' };
     const [answer, text] = await (async () => {
       const got = await fetch(`${this.#at}/v1/${path}`, {
@@ -100,7 +100,11 @@ export class Apple {
     } catch {
       // A page of a proxy and no answer of Apple's: the number says enough.
     }
-    if (answer.ok) return said;
+    if (answer.ok) {
+      // Somebody between here and Apple has answered. Taken for "there is none", it would have something made twice.
+      if (said.data === undefined) throw new AppleAway();
+      return said.data;
+    }
     const [first] = said.errors ?? [];
     if (first?.code === UNSIGNED)
       throw new Error(
@@ -117,8 +121,8 @@ export class Apple {
   async list(path: string, filter: Record<string, string> = {}): Promise<Item[]> {
     const query = new URLSearchParams({ limit: '200' });
     for (const [name, value] of Object.entries(filter)) query.set(`filter[${name}]`, value);
-    const { data } = await this.#get(`${path}?${query.toString()}`);
-    return Array.isArray(data) ? data : data === undefined ? [] : [data];
+    const data = await this.#get(`${path}?${query.toString()}`);
+    return Array.isArray(data) ? data : [data];
   }
 
   async create(
@@ -130,10 +134,10 @@ export class Apple {
     const relationships = Object.fromEntries(
       Object.entries(to).map(([k, v]) => [k, { data: Array.isArray(v) ? v.map(point) : point(v) }]),
     );
-    const { data } = await this.#ask('POST', type, {
+    const data = await this.#ask('POST', type, {
       data: { type, attributes, ...(Object.keys(to).length === 0 ? {} : { relationships }) },
     });
-    if (data === undefined || Array.isArray(data)) throw new Error(`Apple made no answer about ${type}`);
+    if (Array.isArray(data)) throw new Error(`Apple made no answer about ${type}`);
     return data;
   }
 }

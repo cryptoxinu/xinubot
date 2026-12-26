@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { Apple, AppleRefused, type StoreKey } from './apple.ts';
 import { type Outside, appears, wait } from './outside.ts';
 
-const PAGE = 'https://appstoreconnect.apple.com/access/integrations/api';
+export const PAGE = 'https://appstoreconnect.apple.com/access/integrations/api';
 const LOOK_MS = 2_000;
+/** A new key can take a minute until Apple knows it, so the first question is not put at once. */
+const NEW_MS = 10_000;
 const LAST_LOOK = { every: 5_000, most: 15 * 60_000 };
 
 /** The two keys, by the name that the person gives them. No program can read which access a key has. */
@@ -16,10 +18,12 @@ export type Which = keyof typeof KEYS;
 
 interface Notes {
   issuer?: string;
+  /** Apple has taken a key with this Issuer ID, so it is the one of the team that all is made in. */
+  isProven?: boolean;
   /** The number of each key that this program has asked for and been given. */
   setup?: string;
   upload?: string;
-  /** Keys that were made with the wrong access and are still valid at Apple. */
+  /** Keys that were made by mistake, and may still be valid at Apple. */
   wrong: string[];
   /** The key files that were there before a question. They belong to something else. */
   before?: string[];
@@ -107,19 +111,20 @@ export class Keys {
   async get(which: Which): Promise<StoreKey> {
     for (;;) {
       const old = this.#notes[which];
-      const id = old !== undefined && existsSync(this.#path(old)) ? old : await this.#fresh(which);
+      const isThere = old !== undefined && existsSync(this.#path(old));
+      const id = isThere ? old : await this.#fresh(which);
+      if (!isThere) await this.#o.sleep(NEW_MS);
       const key = { id, issuer: await this.#issuer(), pem: readFileSync(this.#path(id), 'utf8') };
       try {
         // Every key of this kind may read the list of apps, whatever its access.
         await this.#apple(key).list('apps');
+        this.#note({ isProven: true });
         this.#o.say(`  "${KEYS[which].name}": Apple knows it`);
         return key;
       } catch (e) {
         if (!(e instanceof AppleRefused)) throw e;
         if (e.status === 401) {
-          this.#o.say(`  Apple does not know the key ${id} with this Issuer ID: ${e.message}`);
-          this.#o.say('  A new key can take a minute. Copy the Issuer ID once more.');
-          delete this.#notes.issuer;
+          await this.#unknown(which, id, e.message);
         } else {
           this.#o.say(`  Apple refuses the key ${id}: ${e.message}`);
           this.forget(which);
@@ -128,7 +133,26 @@ export class Keys {
     }
   }
 
-  /** This key was made with the wrong access. The next one is asked for, and this one is named at the end. */
+  /**
+   * Apple takes this key not at all: it is new, or revoked, or of another team. An Issuer ID that is proven stays: with
+   * one of each team both keys would work, and nobody would see that the certificates and the builds belong to two.
+   */
+  async #unknown(which: Which, id: string, why: string): Promise<void> {
+    const { isProven = false } = this.#notes;
+    this.#o.say(`  Apple does not know the key ${id} with this Issuer ID: ${why}`);
+    this.#o.say(
+      isProven
+        ? '  It is of another team than the first key, or it was revoked, or it is a minute too new.'
+        : '  A new key can take a minute. Else the Issuer ID is not of this team, or the key was revoked.',
+    );
+    if (isProven)
+      this.#o.say('  Both keys have to come from one team. Its name is at the top right of the page.');
+    const again = isProven ? 'tries the same key again' : 'tries again with a new copy of the Issuer ID';
+    if (/^\s*n/i.test(await this.#o.ask(`  Return ${again}, n waits for another key: `))) this.forget(which);
+    else if (!isProven) delete this.#notes.issuer;
+  }
+
+  /** This key is not used. The next one is asked for, and this one is named at the end. */
   forget(which: Which): void {
     const id = this.#notes[which];
     if (id === undefined) return;
@@ -136,30 +160,47 @@ export class Keys {
     this.#note({ wrong: [...this.#notes.wrong, id] });
   }
 
-  /** Has the person end the key that may do all, and looks whether Apple still takes it. */
-  async end(): Promise<void> {
+  /**
+   * Has the person end the key that may do all, and looks whether Apple still takes it. Undefined when it is seen to be
+   * over; else what is left to do, for only this makes the sitting whole.
+   */
+  async end(): Promise<string | undefined> {
     const { setup, issuer, wrong } = this.#notes;
-    if (setup === undefined || issuer === undefined || !existsSync(this.#path(setup))) return;
+    const name = `"${KEYS.setup.name}"${setup === undefined ? '' : ` (${setup})`}`;
+    const left = `revoke the key ${name} on the page ${PAGE}`;
+    this.#o.open({ page: PAGE });
+    this.#o.say(`  Now end the key that may do all: ${name}, Revoke. Only this one`);
+    if (wrong.length > 0)
+      this.#o.say(`  and those that were made by mistake, if they still stand there: ${wrong.join(', ')}.`);
+    this.#o.say(`  "${KEYS.upload.name}" stays, and "${KEYS.upload.access}" has to stand beside it.`);
+    if (setup === undefined || issuer === undefined || !existsSync(this.#path(setup))) {
+      this.#o.say('  Its file is gone from Downloads, so nobody can look here whether Apple still takes it.');
+      return left;
+    }
     const apple = this.#apple({ id: setup, issuer, pem: readFileSync(this.#path(setup), 'utf8') });
+    let isTaken = false;
     const isOver = async (): Promise<true | undefined> => {
+      isTaken = false;
       try {
         await apple.list('apps');
+        isTaken = true;
         return undefined;
       } catch (e) {
+        // The Issuer ID is proven, so this is about the key and nothing else.
         if (e instanceof AppleRefused && e.status === 401) return true;
         throw e;
       }
     };
-    this.#o.open({ page: PAGE });
-    this.#o.say(`  Now end the key that may do all: "${KEYS.setup.name}" (${setup}), Revoke. Only this one`);
-    if (wrong.length > 0) this.#o.say(`  and those that were made by mistake: ${wrong.join(', ')}.`);
-    this.#o.say(`  "${KEYS.upload.name}" stays, and "${KEYS.upload.access}" has to stand beside it.`);
-    if ((await wait(this.#o, isOver, LAST_LOOK)) === true)
+    if ((await wait(this.#o, isOver, LAST_LOOK)) === true) {
       this.#o.say(`  "${KEYS.setup.name}" does not work any more`);
-    else
-      this.#o.say(
-        `  STILL OPEN: Apple still takes "${KEYS.setup.name}". Revoke it on that page; nothing waits for it.`,
-      );
+      return undefined;
+    }
+    this.#o.say(
+      isTaken
+        ? '  Apple still takes it.'
+        : '  Apple does not answer now, so nobody knows whether it is over.',
+    );
+    return left;
   }
 
   /** The files of the keys that this program asked for, and no other. */

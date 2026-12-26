@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { X509Certificate, createPrivateKey, createPublicKey, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The one of macOS: what it packs, the `security` of macOS can read. */
@@ -14,11 +14,16 @@ export interface Request {
   requestFile: string;
 }
 
-/** Makes both, or takes those that an earlier try has left. */
+/**
+ * Makes both, or takes those that an earlier try has left. The request has a folder of its own, for a person drags it out of
+ * the window that shows it, and a private key must not lie beside it.
+ */
 export function requestIn(folder: string, name: string): Request {
   const keyFile = join(folder, `${name}.key`);
-  const requestFile = join(folder, `${name}.certSigningRequest`);
+  const forApple = join(folder, `for Apple, ${name}`);
+  const requestFile = join(forApple, `${name}.certSigningRequest`);
   if (!existsSync(keyFile) || !existsSync(requestFile)) {
+    mkdirSync(forApple, { recursive: true, mode: 0o700 });
     const args = ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-subj', `/CN=Xinu Bot ${name}`];
     run([...args, '-keyout', `${keyFile}.new`, '-out', requestFile]);
     // The key comes last under its name, so that half a pair is never taken for one.

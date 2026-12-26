@@ -35,12 +35,19 @@ export async function lab(t: TestContext) {
   const fileOf = (id: string): string => join(downloads, `AuthKey_${id}.p8`);
   const said: string[] = [];
   const opened: string[] = [];
+  const asked: string[] = [];
   const leftOut: string[] = [];
 
   /** What this person does, and what they get wrong. */
   const person = {
     /** The access that each key gets, one after the other. When a list is empty it is the right one. */
     access: { setup: [] as string[], upload: [] as string[] },
+    /** The team that they make each key in, by its Issuer ID, one after the other. */
+    teams: { setup: [] as string[], upload: [] as string[] },
+    /** The Issuer IDs that they copy, one after the other. */
+    issuers: [] as string[],
+    /** The answers when Apple does not know a key. After these they have had enough, and close the program. */
+    unknown: [] as string[],
     /** What they choose for the certificate of the Mac app, one after the other. */
     choices: [] as Choice[],
     /** The answers to "does it stand beside it on the page?" */
@@ -56,7 +63,7 @@ export async function lab(t: TestContext) {
   };
   const makeKey = (which: Which, id: string): void => {
     const access = person.access[which].shift() ?? KEYS[which].access;
-    writeFileSync(fileOf(id), apple.key(id, access === 'Admin'));
+    writeFileSync(fileOf(id), apple.key(id, access === 'Admin', person.teams[which].shift()));
     person.made.push({ id, which });
   };
   // A key of another app of the same team, which Apple knows, and one for notices, which it does not know there.
@@ -65,10 +72,10 @@ export async function lab(t: TestContext) {
 
   const answered = { keys: 0, requests: 0 };
   const act = (): void => {
-    const asked = said.flatMap((line) =>
+    const wanted = said.flatMap((line) =>
       (['setup', 'upload'] as const).filter((w) => line.includes(`name "${KEYS[w].name}"`)),
     );
-    for (const which of asked.slice(answered.keys)) {
+    for (const which of wanted.slice(answered.keys)) {
       answered.keys++;
       makeKey(which, `${which.toUpperCase()}${String(answered.keys).padStart(10 - which.length, '0')}`);
     }
@@ -86,7 +93,12 @@ export async function lab(t: TestContext) {
     ...{ gh: github.gh, repository: 'someone/thebot', keep, newer, downloads, folder: join(dir, 'setup') },
     say: (line) => void said.push(line),
     ask: (q) => {
-      if (q.includes('Issuer ID')) return Promise.resolve(` ${ISSUER}\n`);
+      asked.push(q);
+      if (q.includes('n waits for another key')) {
+        const answer = person.unknown.shift();
+        return answer === undefined ? Promise.reject(new Error('closed')) : Promise.resolve(answer);
+      }
+      if (q.includes('Issuer ID')) return Promise.resolve(` ${person.issuers.shift() ?? ISSUER}\n`);
       if (q.includes('when it is saved') && person.ticks.shift() === true)
         apple.tick('USERNOTIFICATIONS_TIMESENSITIVE');
       return Promise.resolve(q.includes('on the page?') ? (person.looks.shift() ?? '') : '');
@@ -100,7 +112,7 @@ export async function lab(t: TestContext) {
     leaveOut: (path) => void leftOut.push(path),
     at: { apple: apple.url, anthropic: at, openai: at },
   };
-  return { apple, github, keep, newer, known, outside, person, said, opened, leftOut, fileOf };
+  return { apple, github, keep, newer, known, outside, person, said, asked, opened, leftOut, fileOf };
 }
 
 /** As it is expected of Apple today. */
