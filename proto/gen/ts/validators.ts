@@ -62551,7 +62551,7 @@ return errors === 0;
 }
 
 const checkViewsQuery = validate1589;
-const schema487 = {"type":"object","additionalProperties":false,"required":[],"properties":{"bot":{"$ref":"#/$defs/Slug"},"removed":{"type":"boolean"}}};
+const schema487 = {"type":"object","additionalProperties":false,"required":[],"properties":{"bot":{"$ref":"#/$defs/Slug"},"removed":{"type":"string","enum":["true"]}}};
 
 function validate1589(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -62580,9 +62580,14 @@ var valid0 = true;
 }
 if(valid0){
 if(data.removed !== undefined){
+let data1 = data.removed;
 const _errs3 = errors;
-if(typeof data.removed !== "boolean"){
-validate1589.errors = [{instancePath:instancePath+"/removed",schemaPath:"#/properties/removed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data1 !== "string"){
+validate1589.errors = [{instancePath:instancePath+"/removed",schemaPath:"#/properties/removed/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!(data1 === "true")){
+validate1589.errors = [{instancePath:instancePath+"/removed",schemaPath:"#/properties/removed/enum",keyword:"enum",params:{allowedValues: schema487.properties.removed.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 var valid0 = _errs3 === errors;

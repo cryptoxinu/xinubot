@@ -891,11 +891,32 @@ public struct ViewLastChange: Codable, Sendable, Equatable {
 
 public struct ViewsQuery: Codable, Sendable, Equatable {
   public var bot: Slug?
-  public var removed: Bool?
+  public var removed: Removed?
 
-  public init(bot: Slug? = nil, removed: Bool? = nil) {
+  public init(bot: Slug? = nil, removed: Removed? = nil) {
     self.bot = bot
     self.removed = removed
+  }
+
+  public enum Removed: OpenEnum {
+    case `true`
+    case unknown(String)
+
+    public static let known: [Self] = [.`true`]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "true": self = .`true`
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .`true`: "true"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

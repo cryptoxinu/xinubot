@@ -580,8 +580,9 @@
       "properties": {
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "removed": {
-          "description": "Those that can still be brought back, in the place of those that are kept.",
-          "type": "boolean"
+          "description": "Those that can still be brought back, in the place of those that are kept. A query holds words and whole numbers, so yes is a word.",
+          "type": "string",
+          "enum": ["true"]
         }
       }
     },

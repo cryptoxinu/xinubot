@@ -25,7 +25,10 @@ export function mountKept(kept: () => KeptViews): void {
       const sees = new Visibility(t, c.deviceId);
       return ok({
         views: kept()
-          .list(t, query)
+          .list(t, {
+            ...(query.bot === undefined ? {} : { bot: query.bot }),
+            removed: query.removed === 'true',
+          })
           .filter((v) => sees.thread(v.threadId)),
       });
     },
