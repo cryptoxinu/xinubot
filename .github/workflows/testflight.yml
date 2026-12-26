@@ -2,9 +2,14 @@
 # `testflight` asks for. Nothing here prints a name, a team or an id: they are secrets, and Xcode's own words are not
 # shown.
 name: testflight
+run-name: testflight ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to build, such as mac-v0.2.0. Without one, main as it is
+        default: ''
 
 permissions:
   contents: read
@@ -23,10 +28,33 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SIM_OS: '27.2'
       SIM_DEVICE: iPhone 17
+    outputs:
+      commit: ${{ steps.which.outputs.commit }}
+      version: ${{ steps.which.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # A release is on `main`. A repair of one starts at the tag before it, and gets there afterwards.
+      - id: which
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version=''
+          if [ -n "$TAG" ]; then
+            [[ $TAG =~ ^mac-v([0-9]+\.[0-9]+)\.([0-9]+)$ ]] || { echo '::error::this is no release'; exit 1; }
+            line="${BASH_REMATCH[1]}" last="${BASH_REMATCH[2]}" version="${TAG#mac-v}" from=''
+            for ((n = last - 1; n >= 0 && last > 0; n--)); do
+              if git merge-base --is-ancestor "refs/tags/mac-v$line.$n" "refs/tags/$TAG" 2>/dev/null; then from="$n"; break; fi
+            done
+            git merge-base --is-ancestor "refs/tags/$TAG" HEAD || [ -n "$from" ] \
+              || { echo '::error::the release is not on main, and it repairs none'; exit 1; }
+            git checkout --quiet --detach "refs/tags/$TAG"
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       - run: tar -cf "$RUNNER_TEMP/project.tar" apps/ios/XinuPhone.xcodeproj apps/ios/Config
@@ -62,6 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.project.outputs.commit }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: project
@@ -107,8 +136,12 @@ jobs:
             printf 'XINU_NOTICES_PROFILE = %s\n' "$(named notices "$NOTICES_PROFILE")"
           } > apps/ios/Config/Identity.local.xcconfig
       - name: Archive and sign
+        env:
+          VERSION: ${{ needs.project.outputs.version }}
         run: |
           set -euo pipefail
+          # Empty for a build of main, which has no version of its own.
+          export XINU_VERSION="$VERSION"
           XINU_BUILD="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             apps/ios/Tools/archive.sh app-store-connect "$RUNNER_TEMP/out" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload
