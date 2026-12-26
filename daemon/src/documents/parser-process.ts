@@ -209,7 +209,7 @@ export class ParserProcess {
     );
     const scratch = join(folder, 'tmp');
     const input = join(folder, INPUT);
-    return sandbox.run(
+    const run = sandbox.run(
       {
         ...{ folder, commandFile, cwd: folder, env: { ...ENV, HOME: scratch, TMPDIR: `${scratch}/` } },
         reach: {
@@ -230,6 +230,10 @@ export class ParserProcess {
       },
       signal,
     );
+    // It only reads, so it does not matter that it had begun.
+    return run.catch((e: unknown) => {
+      throw e instanceof XinuError && e.code === 'outcome_unknown' ? unavailable() : e;
+    });
   }
 }
 

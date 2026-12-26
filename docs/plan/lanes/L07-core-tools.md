@@ -153,7 +153,11 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 10. Changing an existing file needs `expectedSha256` from a read. A mismatch or a missing value answers `conflict` and
     changes nothing. `edit` needs each `find` to match exactly once unless `all` is set, and applies all edits or none.
 11. A write goes to a temporary file in the same folder, is flushed, then renamed. It keeps the file's mode, refuses a
-    link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one.
+    link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one. A write or an
+    edit goes to what a link leads to; a move and `trash` refuse a link that is named itself. A move takes the first
+    name away only from the file that it moved: what was saved under it meanwhile stays, and the answer is
+    `outcome_unknown`, as it is for a write that fails once the file has changed. Before the step of a write the stop and
+    the time of the call are looked at again. An edit whose result is over the limit of a read is refused.
 12. A write in a folder is an action. The card shows the real path and a diff; `target` holds the folder id, the
     relative path and the old hash. If the file changed since, the action becomes `superseded` and nothing is written.
     `lookup` compares hashes, so a crash ends `confirmed` or `failed`; what cannot be proved, as with the Trash, is told

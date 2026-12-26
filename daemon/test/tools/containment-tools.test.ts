@@ -283,7 +283,10 @@ test('containment.nothing_kept_when_it_breaks', ON_MAC, async (t) => {
   const x = await coreTools(t, { keeper: [BAD_KEEPER, beside], canary: () => Promise.resolve([]) });
   const w = await x.p.atWork();
   writeFileSync(join(beside, 'bad'), 'look once');
-  refusedWith(await run(x, w, 'echo raw words; sleep 20'), 'sandbox_unavailable', /./);
+  // It was at work already, so nobody may say that nothing was run.
+  const c = await run(x, w, 'echo raw words | tee begun; sleep 20');
+  refusedWith(c, 'outcome_unknown', /had begun and was ended/);
+  assert.equal(readFileSync(x.ws(w, 'begun'), 'utf8'), 'raw words\n');
   assert.deepEqual(readdirSync(join(x.ws(w), '../jobs')), []);
 });
 

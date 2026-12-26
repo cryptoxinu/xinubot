@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, readdirSync, renameSync } from 'node:fs';
 import { link, lstat, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded, isSensitive } from '../paths/sensitive.ts';
 import { copyTree, removeTree } from './copy-tree.ts';
-import { syncFolder } from './safe-write.ts';
+import { nameBeside, syncFolder } from './safe-write.ts';
 import { digestOf } from './tree.ts';
+
+FAULT: defineFaultPoints('move', ['move_after_name']);
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
@@ -79,6 +82,39 @@ async function nameFile(from: string, to: string): Promise<boolean> {
 }
 
 /**
+ * Takes the first name away, now that the file has its new one at `to`. The owner can have saved another file under it
+ * since, so whatever has it gets a name that nobody knows first, and it goes only when `isMoved` says that it is what was
+ * moved. Anything else goes back.
+ */
+async function letGo(from: string, to: string, isMoved: (path: string) => Promise<boolean>): Promise<void> {
+  FAULT: await faultAt('move_after_name');
+  const aside = join(dirname(from), `.${basename(from).slice(0, 60)}.${randomUUID()}.old`);
+  try {
+    renameSync(from, aside);
+  } catch (e) {
+    if (codeOf(e) === 'ENOENT') return;
+    throw e;
+  }
+  if (await isMoved(aside).catch(() => false)) return unlink(aside);
+  let now = from;
+  try {
+    if (await nameFile(aside, from)) await unlink(aside);
+  } catch {
+    now = nameBeside(from, 'saved');
+    renameSync(aside, now);
+  }
+  throw new XinuError(
+    'outcome_unknown',
+    `${to} holds what was moved, and ${now} is another file, which was saved meanwhile. Look at both`,
+  );
+}
+/** Whether two paths are names of one file. */
+async function isOneFile(a: string, b: string): Promise<boolean> {
+  const [one, other] = [await lstat(a, { bigint: true }), await lstat(b, { bigint: true })];
+  return one.ino === other.ino && one.dev === other.dev;
+}
+
+/**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
  * ends the copy to another disk; what is done in one step is done.
  */
@@ -98,7 +134,7 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
     }
     if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
     if (what.isDirectory()) await rename(from, to);
-    else if (await nameFile(from, to)) await unlink(from);
+    else if (await nameFile(from, to)) await letGo(from, to, (path) => isOneFile(path, to));
     await syncFolder(dirname(to));
   } catch (e) {
     if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
@@ -116,6 +152,7 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     );
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
   let hasBoth: boolean;
+  let digest: string;
   try {
     await copyTree(from, temporary, stop);
     const file = await openReal(temporary, constants.O_RDONLY);
@@ -124,7 +161,8 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     } finally {
       await file.close();
     }
-    if ((await digestOf(temporary)) !== (await digestOf(from)))
+    digest = await digestOf(temporary);
+    if (digest !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
     hasBoth = await nameFile(temporary, to);
   } catch (e) {
@@ -134,5 +172,5 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
   // From here on it is another name of the file that was moved.
   if (hasBoth) await unlink(temporary);
   await syncFolder(dirname(to));
-  await unlink(from);
+  await letGo(from, to, async (path) => (await digestOf(path)) === digest);
 }

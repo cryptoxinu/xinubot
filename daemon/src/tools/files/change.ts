@@ -166,7 +166,8 @@ export async function makeChange(
   if (c.at.inWorkspace !== undefined)
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
   const { real: path, folderId } = c.at;
-  const own = { runId: ctx.runId, path, old: c.before, next: c.next };
+  const mayGo = (): void => requireGoing(ctx);
+  const own = { runId: ctx.runId, path, old: c.before, next: c.next, mayGo };
   if (folderId !== undefined && isFromOutside(c.record.labels))
     p.outside.note([{ path, folderId, sha256: c.sha256 }]);
   // What the owner said yes to is kept as well, for a yes can be a mistake. It is the one change that goes on without room.

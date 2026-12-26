@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import type { EgressCredential } from '../../web/egress/proxy.ts';
 import { KeeperLink, type KeeperParts, type Order } from './keeper-link.ts';
@@ -72,7 +73,10 @@ export interface Used {
 export interface SandboxRunner {
   /** False until the canary has shown that the sandbox holds on this Mac (rule 20). */
   available(): Promise<boolean>;
-  /** Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. */
+  /**
+   * Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. `outcome_unknown`: the command
+   * had begun and was ended, because it could not be watched.
+   */
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
   /**
    * Starts a program that stays, in the same sandbox and under the same limits, and hands over its three pipes (L28a).
@@ -246,6 +250,13 @@ export const unavailable = (): XinuError =>
     'commands are switched off, because the sandbox does not hold on this Mac. Nothing was run; the file tools work',
   );
 
+/** The word of the sandbox had come, so the command was at work, and what it did until its end nobody knows. */
+const unwatched = (): XinuError =>
+  new XinuError(
+    'outcome_unknown',
+    'the command had begun and was ended, because nobody could watch it. Look at the files before you run it again',
+  );
+
 interface Parts extends KeeperParts {
   log: Logger;
   developer: string | null;
@@ -299,7 +310,10 @@ class RunningJob {
     const timers: ReturnType<Clock['setTimer']>[] = [];
     const looking = new AbortController();
     try {
-      await this.#launch(over.resolve);
+      if (!(await this.#launch(over.resolve, signal))) {
+        await this.#clear(false);
+        return this.#result('cancelled');
+      }
       // The time is that of the command. What the sandbox needs to come up has a limit of its own.
       const begins = (): void => {
         if (Number.isFinite(timeoutMs)) timers.push(clock.setTimer(timeoutMs, () => over.resolve('time')));
@@ -340,7 +354,8 @@ class RunningJob {
     };
   }
 
-  async #launch(over: (why: StoppedBy) => void): Promise<void> {
+  /** False when it was stopped before the command began. */
+  async #launch(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<boolean> {
     const { folder, reach, commandFile, cwd, limits, proxy } = this.#job;
     const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy)) };
     const [rules, start] = [join(folder, 'profile.sb'), join(folder, 'start.sh')];
@@ -361,6 +376,8 @@ class RunningJob {
     const kept = await KeeperLink.start(this.#mark, this.#p);
     if (kept === null) throw unavailable();
     this.#keeper = kept.keeper;
+    // The keeper can take seconds to come up.
+    if (signal.aborted) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
     const isPeakBound = limits.isPeakBound === true && this.#up === null;
@@ -398,6 +415,7 @@ class RunningJob {
     if (this.#up === null) this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
     // Whoever writes to one that has just gone would else end the daemon.
     else for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on('error', () => undefined);
+    return true;
   }
 
   #keepOutput(from: Readable, tooMuch: () => void): Promise<void> {
@@ -435,7 +453,8 @@ class RunningJob {
         this.#ended.promise.then(() => true),
       )) === null
     )
-      throw unavailable();
+      // Of a program that stays nobody has had an answer yet.
+      throw this.#up === null ? unwatched() : unavailable();
   }
 
   #gone(exit: number | null): void {
@@ -467,7 +486,7 @@ class RunningJob {
       );
       if (memory > limits.memoryBytes) over('memory');
       if (used.cpuMs > (limits.cpuMs ?? Infinity)) over('cpu');
-      await this.#wait(limits.peekMs ?? lookMs, signal);
+      await pause(clock, limits.peekMs ?? lookMs, signal);
     }
   }
 
@@ -480,20 +499,8 @@ class RunningJob {
     while (!signal.aborted) {
       const began = clock.now();
       if ((await sizeOf(reach.writeRoots, signal)) - before > limits.writtenBytes) over('disk');
-      await this.#wait(Math.max(limits.lookMs ?? LOOK_MS, clock.now() - began), signal);
+      await pause(clock, Math.max(limits.lookMs ?? LOOK_MS, clock.now() - began), signal);
     }
-  }
-
-  #wait(ms: number, signal?: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      const timer = this.#p.clock.setTimer(ms, resolve);
-      const cut = (): void => {
-        timer.cancel();
-        resolve();
-      };
-      if (signal?.aborted === true) cut();
-      else signal?.addEventListener('abort', cut, { once: true });
-    });
   }
 
   /** Rule 24. Whatever is silent, it returns in time; `isAlive` says whether something may be left. */
@@ -520,7 +527,7 @@ class RunningJob {
     if (stopped) {
       let left = await this.#keeper?.ask('term');
       for (const until = clock.now() + GRACE_MS; left?.members.length && clock.now() < until;) {
-        await this.#wait(100);
+        await pause(clock, 100);
         left = await this.#keeper?.ask('look');
       }
     }

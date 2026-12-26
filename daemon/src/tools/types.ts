@@ -111,7 +111,7 @@ export interface ToolContext {
   signal: AbortSignal;
   /**
    * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
-   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`, which looks at `signal` too).
    */
   stopping: AbortSignal;
   clock: Clock;

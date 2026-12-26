@@ -53,6 +53,9 @@ function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
       'policy_blocked',
       `${input} holds a folder that the owner has opened by itself, which stays where it is; take the other parts one by one`,
     );
+  // Else the file would go that it leads to, and the link would stay and lead nowhere.
+  if (p.guard.isLink(input, ctx.runId))
+    throw new XinuError('invalid_argument', `${input} is a link; move what it leads to`);
   return at;
 }
 /** Something is there, and nothing in it is closed to the run. */
@@ -239,7 +242,11 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   if (m.isCopy) return takeCopy(p, m, ctx);
   await noteOrigins(p, m, ctx);
   const stop = AbortSignal.any([ctx.signal, ctx.stopping]);
-  const act = (): Promise<void> => moveTo(m.from.real, m.to.real, stop);
+  const act = async (): Promise<void> => {
+    // To say where the files come from can take a while.
+    requireGoing(ctx);
+    await moveTo(m.from.real, m.to.real, stop);
+  };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
     if (m.to.inWorkspace !== undefined || folderId === undefined) await act();
@@ -247,7 +254,8 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   } catch (e) {
     const isHere = lstatSync(m.from.real, { throwIfNoEntry: false }) !== undefined;
     const isThere = lstatSync(m.to.real, { throwIfNoEntry: false }) !== undefined;
-    if (isHere && isThere && !(e instanceof XinuError && e.code === 'conflict'))
+    const isClear = e instanceof XinuError && (e.code === 'conflict' || e.code === 'outcome_unknown');
+    if (isHere && isThere && !isClear)
       throw new XinuError('outcome_unknown', `${args.from} may stand at both places now; look at them`);
     throw e;
   }

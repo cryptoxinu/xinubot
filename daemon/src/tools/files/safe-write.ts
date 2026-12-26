@@ -105,6 +105,8 @@ export interface OwnWrite {
   publish: Publish;
   /** The file stands in its place now; `false` when it was taken back out. */
   isOut: (now: boolean) => void;
+  /** Throws when it is over by now. It is asked right before the step, and then nothing has changed. */
+  mayGo?: () => void;
 }
 
 /**
@@ -140,6 +142,7 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
     FAULT: await faultAt('file_after_temp');
     if (((await present(real))?.sha256 ?? null) !== old) throw changed();
     FAULT: await faultAt('file_before_rename');
+    o.mayGo?.();
     await exchange(real, ours, o);
   } catch (e) {
     await rm(partOf(temporary), { force: true });
@@ -148,14 +151,26 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
     throw e instanceof XinuError ? e : diskError(e);
   }
   o.isOut(true);
-  FAULT: await faultAt('file_after_rename');
-  const { kept } = await settle(real, { ...o, ours });
+  const { kept } = await afterwards(real, async () => {
+    FAULT: await faultAt('file_after_rename');
+    return settle(real, { ...o, ours });
+  });
   if (kept !== 'nothing') {
     o.isOut(false);
     throw kept === 'in its place' ? changed() : changed(kept);
   }
   await syncFolder(dirname(real));
 }
+
+/** What fails once the file has changed says so, for else the caller would hear that nothing was done. */
+const afterwards = <T>(real: string, work: () => Promise<T>): Promise<T> =>
+  work().catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : String(e);
+    throw new XinuError(
+      'outcome_unknown',
+      `${real} was written, and then something failed: ${why}. Read it again`,
+    );
+  });
 
 /** Throws when the new file is not in its place, whatever the answer was: a late one may have been carried out. */
 async function exchange(real: string, ours: string, o: OwnWrite): Promise<void> {
@@ -192,12 +207,15 @@ async function renameOver(real: string, { temporary, old }: OwnWrite): Promise<v
     const now = lstatSync(real, { bigint: true });
     if (now.ino !== seen.ino || now.mtimeNs !== seen.mtimeNs || now.size !== seen.size) throw conflict();
     renameSync(temporary, real);
-    // A program that had it open can have written to what is gone now. That goes back.
-    const later = await read();
-    if (sha256(later) === old) return;
-    await writeFile(temporary, later, { flag: 'wx', mode: Number(seen.mode) & 0o777 });
-    renameSync(temporary, real);
-    throw conflict();
+    const isBack = await afterwards(real, async () => {
+      // A program that had it open can have written to what is gone now. That goes back.
+      const later = await read();
+      if (sha256(later) === old) return false;
+      await writeFile(temporary, later, { flag: 'wx', mode: Number(seen.mode) & 0o777 });
+      renameSync(temporary, real);
+      return true;
+    });
+    if (isBack) throw conflict();
   } finally {
     await file.close();
   }
