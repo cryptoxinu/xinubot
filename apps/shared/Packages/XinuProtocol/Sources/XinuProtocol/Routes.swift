@@ -2214,16 +2214,16 @@ public struct TrackersAnswer: Codable, Sendable, Equatable {
 
 public struct TrackerField: Codable, Sendable, Equatable {
   public var name: String
-  public var type: Type
+  public var type: TypeName
   public var options: [String]?
 
-  public init(name: String, type: Type, options: [String]? = nil) {
+  public init(name: String, type: TypeName, options: [String]? = nil) {
     self.name = name
     self.type = type
     self.options = options
   }
 
-  public enum Type: OpenEnum {
+  public enum TypeName: OpenEnum {
     case text
     case number
     case date

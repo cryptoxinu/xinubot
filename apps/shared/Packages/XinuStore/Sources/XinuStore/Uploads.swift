@@ -48,9 +48,11 @@ extension Store {
     switch ownFile(sha) {
     case .disk(let url):
       guard let all = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
-      (size, part) = (all.count, { (all[$0], .slice(url, $0)) })
+      size = all.count
+      part = { (all[$0], .slice(url, $0)) }
     case .sealed(let file, _):
-      (size, part) = (file.size, { (try file.bytes($0), .sealed(file, $0)) })
+      size = file.size
+      part = { (try file.bytes($0), .sealed(file, $0)) }
     case .memory(let all):
       size = all.count
       part = {
