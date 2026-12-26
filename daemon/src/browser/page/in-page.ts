@@ -449,7 +449,7 @@ export function readSignIn(codeWords: string): 'form' | 'link' | null {
   const isCode = (e: Dom): boolean => {
     const named = ['name', 'id', 'aria-label', 'placeholder'].map((n) => e.getAttribute(n) ?? '');
     const labels = (Array.prototype.slice.call(e.labels ?? []) as Dom[]).map((l) => l.innerText);
-    const words = [...named, ...labels].map((s) =>
+    const words = [...named, ...labels].map((s = '') =>
       s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^\p{L}\p{N}]+/gu, ' '),
     );
     return new RegExp(codeWords).test(words.join(' | ').toLowerCase());

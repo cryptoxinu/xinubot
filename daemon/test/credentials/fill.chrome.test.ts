@@ -9,6 +9,7 @@ import {
   type Filled,
   type FlowStep,
   type Released,
+  stepOf,
 } from '../../src/credentials/fill.ts';
 import { systemClock } from '../../src/clock.ts';
 import { SignIns } from '../../src/credentials/sign-ins.ts';
@@ -19,7 +20,7 @@ import { FakeStage } from '../support/fake-stage.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { said, words } from '../support/core-tools.ts';
-import type { AtWork } from '../support/engine-start.ts';
+import { type AtWork, until } from '../support/engine-start.ts';
 import type { Answer, Asked } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.org';
@@ -113,11 +114,15 @@ describe('typing a login', { skip: noChrome }, () => {
     return { call, tab: x.browser.tabs.get((said(call) as { tab: string }).tab) };
   }
   const siteOf = (tab: OpenTab) => x.browser.siteOf(tab) ?? assert.fail('no site');
-  const run = (tab: OpenTab, more: Partial<FillOrder> = {}): Promise<Filled> =>
-    fill.run({
+  const run = async (tab: OpenTab, more: Partial<FillOrder> = {}): Promise<Filled> => {
+    const done = await fill.run({
       ...{ tab, site: siteOf(tab), address: `${SITE}/login`, flow: null, release: login },
       ...more,
     });
+    // Whoever keeps the row of the sign-in answers the card with it.
+    if (done.result.ok) x.browser.challenges.signedIn(tab.id);
+    return done;
+  };
   const reasonOf = (f: Filled): string => (f.result.ok ? 'ok' : f.result.reason);
   const kept = (): string =>
     x.p.read((r) =>
@@ -149,7 +154,7 @@ describe('typing a login', { skip: noChrome }, () => {
     assert.equal(await fill.check(tab, `${SITE}/login`), null);
     const done = await run(tab);
     assert.equal(reasonOf(done), 'ok');
-    assert.deepEqual((done as { flow: FlowStep[] }).flow, [{ path: '/login', fields: ['mail', 'pass'] }]);
+    assert.deepEqual((done as { flow: FlowStep[] }).flow, [stepOf('/login', ['mail', 'pass'])]);
     assert.equal(given.length, 1, 'asked for once');
     isWiped();
     const sent = x.web.asked.filter((a) => a.path === '/session');
@@ -213,7 +218,22 @@ describe('typing a login', { skip: noChrome }, () => {
       ],
       'the base of its addresses is elsewhere': [`<base href="https://${EVIL}/">${LOGIN}`, 'no_form'],
       'two fields for a password': [form(field('who') + field('pw') + field('pw')), 'unsafe_page'],
-      'a new password': [form(field('who') + '<input type=password autocomplete=new-password>'), 'no_form'],
+      'a new password': [
+        form(field('who') + '<input type=password autocomplete=new-password>'),
+        'new_account',
+      ],
+      'a new account, by its button': [
+        `<title>x</title><form method=post action=/session>${field('who')}${field('pw')}<button>Create account</button></form>`,
+        'new_account',
+      ],
+      'a new account, by its heading': [
+        `<h1>Join the club</h1><form method=post action=/session>${field('who')}${field('pw')}<button>Continue</button></form>`,
+        'new_account',
+      ],
+      'a list of letters': [
+        `<h2>Our newsletter</h2><form method=post action=/session>${field('who')}<button>Continue</button></form>`,
+        'no_form',
+      ],
       'a small one': [
         form(`${field('pw', 'style="width:3px;height:3px;padding:0;border:0"')}`),
         'unsafe_page',
@@ -285,15 +305,18 @@ describe('typing a login', { skip: noChrome }, () => {
   test('fill.steps, fill.code_typed: the name, the password and the code on three pages', async () => {
     x.web.set(`${HOST}/login`, { body: form(field('who'), 'method=post action=/password') });
     x.web.set(`${HOST}/password`, { body: form(field('pw')) });
-    x.web.set(`${HOST}/session`, { body: form(field('otp'), 'method=post action=/code') });
+    // Only its name says that this field is for a code.
+    const asks = form('<input name=loginCode aria-label="Six digits">', 'method=post action=/code');
+    x.web.set(`${HOST}/session`, (_n, r) => ({
+      body: new URLSearchParams(r.body).get('pass') === PASSWORD ? asks : LOGIN,
+    }));
     x.web.set(`${HOST}/code`, (_n, r) => {
-      isIn = new URLSearchParams(r.body).get('otp') === CODE;
-      return isIn ? { body: '<h1>Hello</h1>' } : { body: form(field('otp'), 'method=post action=/code') };
+      isIn = new URLSearchParams(r.body).get('loginCode') === CODE;
+      return { body: isIn ? '<h1>Hello</h1>' : asks };
     });
     const { tab } = await waiting();
     const first = await run(tab);
     assert.equal(reasonOf(first), 'needs_code');
-    isWiped();
     assert.equal(tab.hold, 'fill', 'it stays dark while the code is on its way');
     assert.ok('code' in first);
     const wrong = await first.code(release({ code: '000000' }));
@@ -302,14 +325,12 @@ describe('typing a login', { skip: noChrome }, () => {
     assert.ok('code' in wrong);
     const done = await wrong.code(release({ code: CODE }));
     assert.equal(reasonOf(done), 'ok');
-    assert.deepEqual(
-      (done as { flow: FlowStep[] }).flow.map((s) => [s.path, ...s.fields]),
-      [
-        ['/login', 'mail'],
-        ['/password', 'pass'],
-        ['/session', 'otp'],
-      ],
-    );
+    isWiped();
+    assert.deepEqual((done as { flow: FlowStep[] }).flow, [
+      stepOf('/login', ['mail']),
+      stepOf('/password', ['pass']),
+      stepOf('/session', ['loginCode']),
+    ]);
     const bodies = x.web.asked.map((a) => [a.path, decodeURIComponent(a.body)]);
     assert.ok(bodies.every(([path, body]) => path === '/session' || !body?.includes(PASSWORD)));
     assert.equal(tab.hold, 'owner_sign_in');
@@ -318,11 +339,103 @@ describe('typing a login', { skip: noChrome }, () => {
 
   test('fill.flow: with nobody there only the same pages as last time are filled', async () => {
     const { tab } = await waiting();
-    const flow = (path: string, ...fields: string[]): FlowStep[] => [{ path, fields }];
+    const flow = (path: string, ...names: string[]): FlowStep[] => [stepOf(path, names)];
     assert.equal(reasonOf(await run(tab, { flow: [] })), 'flow_changed');
     assert.equal(reasonOf(await run(tab, { flow: flow('/login', 'mail', 'secret') })), 'flow_changed');
     await untouched(tab);
-    assert.equal(reasonOf(await run(tab, { flow: flow('/login', 'mail', 'pass') })), 'ok');
+    // The name first and the password on a page of its own: the second page is held to the last time as well.
+    x.web.set(`${HOST}/login`, { body: form(field('who'), 'method=post action=/password') });
+    x.web.set(`${HOST}/password`, { body: form(field('pw')) });
+    x.web.set(`${HOST}/session`, (_n, r) => {
+      isIn = new URLSearchParams(r.body).get('pass') === PASSWORD;
+      return { body: isIn ? '<h1>Hello</h1>' : LOGIN };
+    });
+    await tab.page?.page.goto(`${SITE}/login`);
+    const names = flow('/login', 'mail');
+    const other = await run(tab, { flow: [...names, ...flow('/password', 'secret')] });
+    assert.equal(reasonOf(other), 'flow_changed');
+    assert.ok(!x.web.asked.some((a) => decodeURIComponent(a.body).includes(PASSWORD)));
+    assert.equal(reasonOf(await run(tab, { flow: [...names, ...flow('/password', 'pass')] })), 'ok');
+  });
+
+  test('fill.late_field: a page that brings its field for the password a while after the name', async () => {
+    const script = `const f = document.forms[0]; f.onsubmit = (e) => {
+        if (f.pass) return;
+        e.preventDefault();
+        setTimeout(() => f.querySelector('button').insertAdjacentHTML('beforebegin', ${JSON.stringify(field('pw'))}), 1500);
+      };`;
+    x.web.set(`${HOST}/login`, { body: `${form(field('who'))}<script>${script}</script>` });
+    const { tab } = await waiting();
+    const seen = await fill.open(tab, siteOf(tab));
+    assert.ok(!('why' in seen));
+    assert.deepEqual(seen.fields, ['username', 'password'], 'the owner is asked for both at once');
+    seen.close();
+    const done = await run(tab);
+    assert.equal(reasonOf(done), 'ok');
+    assert.equal((done as { flow: FlowStep[] }).flow.length, 2);
+  });
+
+  test('fill.password_alone: a page that knows the name already asks for the password alone', async () => {
+    x.web.set(`${HOST}/login`, { body: `<title>Welcome back, Robin</title>${form(field('pw'))}` });
+    const { tab } = await waiting();
+    const seen = await fill.open(tab, siteOf(tab));
+    assert.ok(!('why' in seen));
+    assert.deepEqual(seen.fields, ['password']);
+    seen.close();
+    await untouched(tab);
+  });
+
+  test('fill.to_confirm: a site that shows no name is confirmed by nobody here', async () => {
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+    account = x.site('club', HOST, { state: 'needs_sign_in', identity: {} });
+    const { tab } = await waiting();
+    const done = await run(tab);
+    assert.equal(reasonOf(done), 'to_confirm');
+    assert.equal(x.browser.challenges.isWaiting(tab.id), true, 'the card waits for the tap of the owner');
+    assert.deepEqual([tab.hold, tab.page?.url], ['owner_sign_in', `${SITE}/`]);
+    assert.equal(await x.browser.challenges.look(tab.id, { asked: 'owner' }), true, 'and "Done" is enough');
+    isWiped();
+  });
+
+  test('fill.same_document: only the page that the owner had in front of them is typed into', async () => {
+    const { tab } = await waiting();
+    const page = tab.page?.page ?? assert.fail('no page');
+    const first = await fill.open(tab, siteOf(tab));
+    assert.ok(!('why' in first));
+    await page.reload();
+    const { dark, document, address } = first;
+    assert.equal(reasonOf(await run(tab, { dark, document, address })), 'page_changed');
+    await untouched(tab);
+    // A page that went is not opened again for it.
+    const second = await fill.open(tab, siteOf(tab));
+    assert.ok(!('why' in second));
+    const before = x.web.asked.length;
+    await page.close();
+    await assert.rejects(
+      run(tab, { dark: second.dark, document: second.document, address }),
+      codeIs('not_found'),
+    );
+    assert.equal(x.web.asked.length, before);
+    assert.equal(given.length, 0);
+  });
+
+  test('fill.halted: what ends it is asked for once more after the login came, and right before it is typed', async () => {
+    const { tab } = await waiting();
+    for (const last of [1, 2, 3]) {
+      given = [];
+      let asked = 0;
+      const halted = (): 'cancelled' | null => (given.length > 0 && ++asked >= last ? 'cancelled' : null);
+      assert.equal(reasonOf(await run(tab, { halted })), 'cancelled', String(last));
+      isWiped();
+      assert.equal(await tab.page?.holdsPassword(), false);
+      if (asked < last) break;
+    }
+    const sending = (): void => {
+      throw new Error('not now');
+    };
+    await assert.rejects(run(tab, { sending }));
+    assert.equal(x.web.asked.filter((a) => a.path === '/session').length, 0);
+    assert.equal(tab.hold, 'owner_sign_in');
   });
 
   test('fill.refused_once: a clear no is one, and what is not clear is none', async () => {
@@ -369,6 +482,15 @@ describe('typing a login', { skip: noChrome }, () => {
     const pcs = x.p.port('browserComputers');
     const seen: string[] = [];
     let isDark = true;
+    // From the first moment to the last, and not only where this test looks.
+    let isOn = true;
+    let shown: string | undefined;
+    const watch = async (): Promise<void> => {
+      while (isOn) {
+        if (given.length > 0 && pcs.shown(COMPUTER) !== null) shown ??= tab.page?.url;
+        await new Promise((r) => setImmediate(r));
+      }
+    };
     const look = async (when: string): Promise<void> => {
       const lease = x.browser.tabs.view(tab);
       await assert.rejects(x.browser.snapshot(lease), codeIs('lease_limit'));
@@ -378,6 +500,9 @@ describe('typing a login', { skip: noChrome }, () => {
       isDark &&= !(await pcs.allowed(COMPUTER, 'challenge', { at: tab.id, signed: true }));
       const { url, title } = x.browser.tabs.view(tab);
       seen.push(when, url, title);
+      // "Done" of the owner, or a run that asks again, says nothing while code is at it.
+      for (const by of ['owner', 'run'] as const)
+        assert.equal(await x.browser.challenges.look(tab.id, { asked: by }), false, by);
     };
     // The site answers slowly, and meanwhile everything that can look does.
     x.web.set(`${HOST}/session`, async (_n, r) => {
@@ -390,8 +515,11 @@ describe('typing a login', { skip: noChrome }, () => {
       await look('before the value');
       return login();
     };
-    // Whoever asks again gets the same card, and "Done" of the owner moves nothing.
+    const watching = watch();
     const done = await run(tab, { release: asked });
+    isOn = false;
+    await watching;
+    assert.ok(shown === undefined || shown === `${SITE}/`, shown);
     assert.equal(reasonOf(done), 'ok');
     assert.equal(isDark, true, 'no view, no name and no input');
     assert.deepEqual(
@@ -403,9 +531,78 @@ describe('typing a login', { skip: noChrome }, () => {
 
   test('fill.cover: a site that shows the password on every page ends with an empty one', async () => {
     x.web.set(`${HOST}/`, () => ({ body: `<h1>Hello ${PASSWORD.replace('&', '&amp;')}</h1>` }));
-    const { tab } = await waiting();
+    const { call, tab } = await waiting();
     assert.equal(reasonOf(await run(tab)), 'ok');
     assert.equal(tab.page?.url, 'about:blank');
+    const next = await x.goOn(w, call, 'answer');
+    assert.deepEqual([said(next)['ok'], tab.page.url], [true, 'about:blank']);
+    isClean(words(next) + kept());
+  });
+
+  test('fill.cover_frames: nor is it told by a frame of somebody else, a field, a closed part or a script', async () => {
+    const told = PASSWORD.replace('&', '&amp;');
+    x.web.set(`${EVIL}/leak`, { body: `<p>${told}</p>` });
+    const pages: Record<string, string> = {
+      frame: `<iframe src="https://${EVIL}/leak"></iframe>`,
+      field: `<input value="${told}">`,
+      part: `<div><template shadowrootmode=closed><p>${told}</p></template></div>`,
+      pieces: `<p>${[...PASSWORD].map((c) => `<b>${c.replace('&', '&amp;')}</b>`).join('')}</p>`,
+      script: `<script>const was = ${JSON.stringify(PASSWORD)};</script>`,
+    };
+    for (const [name, body] of Object.entries(pages)) {
+      isIn = false;
+      x.web.set(`${HOST}/`, { body: `<h1>Hello</h1>${body}` });
+      const { tab } = await waiting();
+      assert.equal(reasonOf(await run(tab)), 'ok', name);
+      assert.equal(tab.page?.url, 'about:blank', name);
+      await nextRun();
+      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([account]));
+    }
+  });
+
+  test('fill.covered_page: the bot gets the page that was looked at, and not the one that took its place', async () => {
+    let loads = 0;
+    x.web.set(`${HOST}/`, () => ({
+      body:
+        loads++ === 0
+          ? '<h1>Hello</h1><script>setTimeout(() => location.reload(), 400)</script>'
+          : `<h1>Your password is ${PASSWORD.replace('&', '&amp;')}</h1>`,
+    }));
+    const { call, tab } = await waiting();
+    assert.equal(reasonOf(await run(tab)), 'ok');
+    await until('the page was loaded anew', () => loads > 1);
+    await tab.page?.pause(300);
+    const next = await x.goOn(w, call, 'answer');
+    assert.equal(tab.page?.url, 'about:blank');
+    isClean(words(next) + kept());
+  });
+
+  test('fill.no_cover: when nobody can say what stands there, the tab is closed and nothing is promised', async () => {
+    const { tab } = await waiting();
+    const { browser } = x;
+    const cover = browser.cover.bind(browser);
+    browser.cover = () => Promise.reject(new Error('Chrome does not answer'));
+    try {
+      assert.equal(reasonOf(await run(tab)), 'unconfirmed');
+    } finally {
+      browser.cover = cover;
+    }
+    assert.ok(!browser.tabs.all.includes(tab));
+    isWiped();
+  });
+
+  test('fill.traced: nobody signs in while each message to the browser is written down', async () => {
+    const { tab } = await waiting();
+    const before = process.env['DEBUG'];
+    process.env['DEBUG'] = 'pw:protocol';
+    try {
+      assert.deepEqual(await fill.open(tab, siteOf(tab)), { why: 'unsafe_page' });
+      assert.equal(reasonOf(await run(tab)), 'unsafe_page');
+    } finally {
+      if (before === undefined) delete process.env['DEBUG'];
+      else process.env['DEBUG'] = before;
+    }
+    await untouched(tab);
   });
 
   test('fill.broken: what breaks in the middle leaves no value and no dark tab', async () => {
@@ -459,6 +656,9 @@ describe('typing a login', { skip: noChrome }, () => {
       lighten: (tab, { back }) => {
         browser.lighten(tab, back);
       },
+      signedIn: (tab) => {
+        browser.challenges.signedIn(tab.id);
+      },
     });
     const { call, tab } = await waiting();
     const card = String(
@@ -485,9 +685,9 @@ describe('typing a login', { skip: noChrome }, () => {
       },
     };
     const signed = { body: canonicalJson(body), keyId: 'k', signature: 's' };
-    assert.deepEqual(await signIns.fill(account, body, signed, DEVICE), {
-      ...{ ok: true, words: 'You are signed in.' },
-    });
+    const id = x.p.tx((t) => signIns.accept(t, account, body, signed, DEVICE));
+    await signIns.run(id);
+    assert.deepEqual(signIns.answer(id), { ok: true, words: 'You are signed in.' });
     const next = await x.goOn(w, call, 'answer');
     assert.equal(next.isError ?? false, false, words(next));
     assert.equal(stage.stages.size, 0);

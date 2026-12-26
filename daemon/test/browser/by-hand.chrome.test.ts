@@ -20,16 +20,17 @@ describe('signing in by hand', { skip: noChrome }, () => {
   let isIn = false;
   let w: AtWork;
   let account = '';
+  const home = () => ({
+    body: isIn
+      ? '<title>Club</title><h1>Your orders</h1>'
+      : '<title>Club</title><a href="/login">Sign in</a>',
+  });
   const ends = new Ends();
   after(() => ends.run());
   before(async () => {
     x = await browserLab(ends, { ads: [] });
     x.web.net.names.set(DOOR, [PUBLIC.a]);
-    x.web.set(`${HOST}/`, () => ({
-      body: isIn
-        ? '<title>Club</title><h1>Your orders</h1>'
-        : '<title>Club</title><a href="/login">Sign in</a>',
-    }));
+    x.web.set(`${HOST}/`, home);
     x.web.set(`${HOST}/login`, {
       body: `<title>Login</title><form><input type=password aria-label=Password></form>
         <a id=door href="https://${DOOR}/door?state=s3cret-state">Go on with ID</a>
@@ -133,6 +134,36 @@ describe('signing in by hand', { skip: noChrome }, () => {
     assert.doesNotMatch(words(done) + words(seen), /popups|Door/);
   });
 
+  test('byhand.last_window: one that opens while the bot gets the tab back goes too', async () => {
+    const { call, o } = await begun();
+    const context = pageOf(o).context();
+    isIn = true;
+    await pageOf(o).goto(`https://${HOST}/`);
+    assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
+    let opened = 0;
+    context.on('page', () => (opened += 1));
+    // The last page of the hand-back is loaded, and the one before opens a window.
+    x.web.set(`${HOST}/`, async () => {
+      if (opened === 0) await pageOf(o).evaluate(`open('https://${DOOR}/door', 'w')`);
+      return { body: '<title>Club</title><h1>Your orders</h1>' };
+    });
+    try {
+      await x.goOn(w, call, 'answer');
+      assert.equal(opened, 1);
+      await until('only the tab is left', () => context.pages().length === 1);
+      assert.deepEqual([o.above.length, x.browser.tabs.all.length, o.hold], [0, 1, null]);
+    } finally {
+      x.web.set(`${HOST}/`, home);
+    }
+  });
+
+  test('byhand.nobodys_window: a window that nobody says who opened is closed, beside a tab of the owner', async () => {
+    const { o } = await begun();
+    const page = await pageOf(o).context().newPage();
+    await until('it is closed', () => page.isClosed());
+    assert.deepEqual([o.above.length, x.browser.tabs.all.length], [0, 1]);
+  });
+
   test('byhand.still: a run that asks again moves nothing under the hands of the owner', async () => {
     const { call, o } = await begun();
     await pageOf(o).fill('input[type=password]', CANARY);
@@ -145,10 +176,17 @@ describe('signing in by hand', { skip: noChrome }, () => {
       CANARY,
       'what they typed still stands there',
     );
+    // They are at the other address, between two of its pages, and nothing there looks like a form.
+    x.web.set(`${DOOR}/wait`, { body: '<title>Door</title><h1>Look at your other device</h1>' });
+    await pageOf(o).goto(`https://${DOOR}/wait`);
+    assert.equal(said(await x.goOn(w, again, 'owner_message'))['reason'], 'needs_owner');
+    const between = await signIn();
+    assert.equal(between.wait?.needs, 'sign_in', words(between));
+    assert.equal(pageOf(o).url(), `https://${DOOR}/wait`, 'the page was not led away');
     // They said in the talk that it is done, and it is: the same question is enough then.
     isIn = true;
     await pageOf(o).goto(`https://${HOST}/`);
-    assert.equal(said(await x.goOn(w, again, 'owner_message'))['reason'], 'needs_owner');
+    assert.equal(said(await x.goOn(w, between, 'owner_message'))['reason'], 'needs_owner');
     const third = await signIn();
     assert.deepEqual(said(third), { ok: true, how: 'owner', tab: o.id });
     assert.doesNotMatch(kept(), /canary/i);

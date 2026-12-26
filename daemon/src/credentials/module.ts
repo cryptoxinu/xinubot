@@ -1,9 +1,8 @@
 import type {
-  FillAnswer,
   Json,
+  JsonObject,
   Operation,
   SignedOperation,
-  StageAnswer,
   StageFieldRequest,
   StageRequest,
 } from '@xinu/proto';
@@ -58,9 +57,7 @@ export function credentialsModule(): DaemonModule {
       // new stage takes the place of that one.
       mountTransient<RouteInput<StageRequest>>('POST /accounts/{id}/stage', {
         run: async ({ params, body }, c) =>
-          ok<Json>(
-            (await all().begin(params['id'] ?? '', body.card, body.from, c.deviceId)) as unknown as Json,
-          ),
+          ok<Json>(await all().begin(params['id'] ?? '', body.card, body.from, c.deviceId)),
         present: () => {
           throw new XinuError('conflict', 'this sign-in was begun already', { reason: 'told_once' });
         },
@@ -109,9 +106,11 @@ export function credentialsModule(): DaemonModule {
       SignIns.sweep(h.store, h.clock);
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'system.paused')) void signIns?.endAll();
-        for (const e of events)
-          if (e.type === 'device.changed' && e.payload.change === 'revoked')
-            signIns?.deviceEnded(e.payload.device.id);
+        for (const e of events) {
+          if (e.type !== 'device.changed') continue;
+          const { change, device } = e.payload as { change: string; device: JsonObject };
+          if (change === 'revoked') signIns?.deviceEnded(String(device['id']));
+        }
       });
       return Promise.resolve();
     },
