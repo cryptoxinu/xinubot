@@ -185,9 +185,20 @@ test('billing.lapse_sticky: a lapse stands until a newer plan-only statement is 
   store = open();
   assert.equal(read().planOnly, false, 'the pause survives a restart');
 
-  // The owner signs a plan-only statement anew, after the lapse: only now is the login plan-safe again.
+  // The owner signs a plan-only statement anew, after the lapse: only now is the login plan-safe again. A real new
+  // answer stamps its own billing time (`billing.at`), and only that time, not the entry signing time, is read as a
+  // fresh answer now (LN-41, point a), so the re-signed value carries it as the writer does.
   store.tx((tx) =>
-    signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value: PLAN_ONLY, at: 2_000 }),
+    signed(tx, {
+      kind: 'provider_entry',
+      key: 'personal/anthropic',
+      value: {
+        slug: 'anthropic',
+        kind: 'model',
+        billing: { plan: true, overage: false, account: ACCOUNT, at: 2_000 },
+      },
+      at: 2_000,
+    }),
   );
   assert.deepEqual(
     read(),

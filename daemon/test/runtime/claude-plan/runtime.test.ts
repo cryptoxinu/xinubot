@@ -1603,9 +1603,10 @@ test('LN-33: a session that never becomes ready holds the sign-in briefly and ha
     'the plan-specific sentence is shown, not the native one',
   );
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
-  assert.ok(
-    (limits[0]?.resetsAt ?? 0) > 0,
-    'with a brief hold so the plan is tried again, not asked each start',
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'a plain hung start reports no fixed reset, so the breaker hold backs off on a repeat instead of staying a fixed minute that costs 60 silent seconds again and again (fifth look, point 7)',
   );
 });
 
