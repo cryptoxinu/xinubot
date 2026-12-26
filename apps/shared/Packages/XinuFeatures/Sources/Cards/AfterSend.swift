@@ -94,7 +94,8 @@ enum AfterSend: Equatable {
     }
   }
 
-  private static func settle(
+  /// What only the owner can say of an act that nobody saw end. It is signed.
+  static func settle(
     _ action: ActionId, _ outcome: OwnerResolve.Outcome, _ title: LocalizedStringResource
   ) -> CardAction {
     CardAction(

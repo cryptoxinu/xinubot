@@ -130,9 +130,10 @@ extension StrangeAddress {
     }
   }
 
-  /// Where a form is and where it is typed.
+  /// Where a form is, where it is typed, whose programs run there and where the terms are read.
   static func all(in record: ErrandRecord) -> [StrangeAddress] {
-    unique(([record.instruction.site] + record.receives).flatMap(all(in:)))
+    let sites = [record.instruction.site] + record.receives + record.scripts.origins
+    return unique((sites + record.consents.compactMap(\.link)).flatMap(all(in:)))
   }
 
   /// In free text a word with a dot can be a file or the end of a sentence. So there only what is a web address or that

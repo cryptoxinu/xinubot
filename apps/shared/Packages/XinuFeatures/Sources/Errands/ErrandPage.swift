@@ -33,6 +33,11 @@ struct ErrandPage: View {
       SignedFact("For", record.instruction.purpose)
       SignedFact("Address", record.instruction.address)
       SignedFact("Typed into", record.receives.joined(separator: "\n"))
+      if let carries = record.carries {
+        SignedFact("Sent to", carries.to.joined(separator: "\n"))
+        if let words = ErrandWords.along(carries) { SignedFact("Sent along", words) }
+      }
+      if let money = record.money { SignedFact("About money", ErrandWords.money(money)) }
       if let words = ErrandWords.scripts(record.scripts) { SignedFact("Also there", words) }
       SignedFact("Who", "\(name), and no other bot", bot: bot)
     }

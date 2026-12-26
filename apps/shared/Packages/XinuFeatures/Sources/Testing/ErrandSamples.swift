@@ -32,6 +32,10 @@
             digest: sha256Hex(words)),
         ], consents: [], later: ErrandLater(known: true, files: [], pages: 0),
         releases: ErrandReleaseCount(steps: 0, submit: true), obligation: .none, puzzle: false,
+        carries: ErrandCarries(to: ["POST https://apply.example/founders"], names: ["campaign"]),
+        money: ErrandMoney(
+          said: ["Applying is free of charge."], count: 1,
+          digest: sha256Hex("Applying is free of charge.")),
         limit: ErrandLimit(microUsd: 500_000, until: at(minutes: 60 * 24)))
       change(&record)
       return record
@@ -123,6 +127,12 @@
           ]
         },
         errand(.unconfirmed) {
+          $0.actionId = "act_01JZ0000000000000000000001"
+          $0.releases = [
+            ErrandRelease(
+              n: 1, kind: .final, page: 1, fields: 2, state: .unknown("unknown"),
+              at: at(minutes: -1))
+          ]
           $0.earlier = [
             ErrandEarlier(errandId: "ern_2", at: at(minutes: -900), state: .unconfirmed)
           ]

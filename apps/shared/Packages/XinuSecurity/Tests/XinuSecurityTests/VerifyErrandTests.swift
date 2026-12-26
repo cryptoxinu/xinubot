@@ -82,6 +82,8 @@ private func card(
       { $0.instruction.address = "https://apply.example/b" }, { $0.rev = 2 },
       { $0.limit.microUsd = 1 }, { $0.puzzle = true },
       { $0.consents = [ErrandConsent(field: "f2", label: "Terms")] },
+      { $0.carries = ErrandCarries(to: ["POST https://apply.example/b"], names: []) },
+      { $0.money = ErrandMoney(said: ["A fee of 5 EUR"], count: 1, digest: sha256Hex("m")) },
     ]
     for (index, change) in changes.enumerated() {
       #expect(throws: VerifyError.sheetMismatch, "\(index)") {

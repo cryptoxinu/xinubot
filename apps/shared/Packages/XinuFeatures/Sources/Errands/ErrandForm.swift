@@ -220,8 +220,8 @@ extension ErrandLine {
   /// A file and a box to tick have no words of their own.
   fileprivate var canBeTyped: Bool {
     switch source {
-    case .answer, .figure, .owner, .known, .default, .option, .blank: true
-    case .file, .unknown: false
+    case .answer, .figure, .owner, .draft, .known, .default, .option, .blank: true
+    case .file, .terms, .unknown: false
     }
   }
 }
@@ -325,7 +325,8 @@ struct ErrandGapField: View {
     Binding(get: { typing.text(field) ?? "" }, set: { typing.set(field, text: $0) })
   }
 
-  /// A draft of the bot and the answer of last time go in only with a tap, and are read in the field then.
+  /// A draft of the bot stands on the sheet under its name. With a tap it is the owner's own, as the answer of last time
+  /// is, and both can be changed in the field.
   @ViewBuilder private var offers: some View {
     if typing.values[field] == nil {
       if let draft = gap.draft { offer("Your bot suggests", draft, id: "errand.draft.\(field)") }

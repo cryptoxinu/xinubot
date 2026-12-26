@@ -64,8 +64,14 @@ public enum ErrandModule: CardModule {
         CardAction(id: "address", title: "Copy the address", effect: .copy(body.address)), close,
       ]
     case .working, .preview, .refused, .interrupted: return [close]
-    // Whether it was sent is answered where the press stands, and a form that is over takes no answer.
-    case .unconfirmed, .accepted, .closed, .unknown: return []
+    // Only the owner can look at the site or in their mail, and what they say is signed.
+    case .unconfirmed:
+      guard let action = body.actionId else { return [] }
+      return [
+        AfterSend.settle(action, .confirmed, "It arrived"),
+        AfterSend.settle(action, .failed, "It did not arrive"),
+      ]
+    case .accepted, .closed, .unknown: return []
     }
   }
 
@@ -140,6 +146,9 @@ private struct ErrandNotes: View {
     }
     if let done = ErrandWords.done(errand.releases) {
       NoteLine(symbol: "arrow.up.right", text: Text(verbatim: done))
+    }
+    if let unsure = ErrandWords.unsure(errand.releases) {
+      NoteLine(symbol: "exclamationmark.triangle", text: Text(verbatim: unsure))
     }
     if let said = errand.said, !said.isEmpty { FieldLine("The site said", said) }
     if let reference = errand.reference { FieldLine("Reference", reference) }

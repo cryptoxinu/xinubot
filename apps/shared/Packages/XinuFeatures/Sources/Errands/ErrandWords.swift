@@ -54,7 +54,10 @@ enum ErrandWords {
     case .file(let file):
       "The file “\(file.name)”, \(Int64(file.bytes).formatted(.byteCount(style: .file)))"
     case .owner: "Your own words"
-    case .option: "One of the choices of the page"
+    case .draft: "Written by your bot. Your signature makes these words yours"
+    case .terms: "You agree to this with your signature"
+    case .option(let option):
+      option.bot == true ? "Your bot chose this one of the page" : "One of the choices of the page"
     case .default: "It stood there already"
     case .blank: "Stays empty"
     case .known: "From answers you approved"
@@ -74,7 +77,11 @@ enum ErrandWords {
 
   static func scripts(_ scripts: ErrandScripts) -> String? {
     guard !scripts.origins.isEmpty else { return nil }
-    return "Programs of \(scripts.origins.joined(separator: ", ")) run on this page too"
+    let named = scripts.origins.joined(separator: ", ")
+    let more = scripts.count - scripts.origins.count
+    return more > 0
+      ? "Programs of \(named) and \(more) more run on this page too"
+      : "Programs of \(named) run on this page too"
   }
 
   static func later(_ later: ErrandLater) -> [String] {
@@ -105,6 +112,20 @@ enum ErrandWords {
         "You are asked once more before it is sent, for the page does not say what sending costs."
     }
     return "It is not sent. You are asked once more before that."
+  }
+
+  /// What the page says of money, as it stands there. Not all of it fits, and that is said.
+  static func money(_ money: ErrandMoney) -> String {
+    let more = money.count - money.said.count
+    let lines = money.said.map { "“\($0)”" }
+    return (more > 0 ? lines + ["and \(more) more lines about money"] : lines)
+      .joined(separator: "\n")
+  }
+
+  /// What leaves with the form though nobody sees it on the page.
+  static func along(_ carries: ErrandCarries) -> String? {
+    carries.names.isEmpty
+      ? nil : "The page adds these by itself: \(carries.names.joined(separator: ", "))"
   }
 
   static func obligation(_ obligation: ErrandObligation) -> String? {
@@ -143,8 +164,7 @@ enum ErrandWords {
   }
 
   static func done(_ releases: [ErrandRelease]) -> String? {
-    let sent = releases.filter { $0.state != .planned }
-    guard !sent.isEmpty else { return nil }
+    let sent = releases.filter { $0.state == .done }
     let count = { (kind: ErrandRelease.Kind) in sent.count { $0.kind == kind } }
     let parts = [
       count(.file) == 0
@@ -153,8 +173,23 @@ enum ErrandWords {
         ? nil : count(.step) == 1 ? "1 page sent on" : "\(count(.step)) pages sent on",
       count(.final) == 0 ? nil : "the last button pressed",
     ].compactMap(\.self)
-    return parts.isEmpty ? "Some lines were typed" : parts.joined(separator: ", ").firstUp
+    if !parts.isEmpty { return parts.joined(separator: ", ").firstUp }
+    return sent.isEmpty ? nil : "Some lines were typed"
   }
+
+  /// What was on its way when nobody could look any more. It is never counted as done.
+  static func unsure(_ releases: [ErrandRelease]) -> String? {
+    let kinds = Set(releases.filter { $0.state.isUnknown }.map(\.kind))
+    if kinds.contains(.final) { return "Nobody knows whether the last button sent the form" }
+    if kinds.contains(.step) { return "Nobody knows whether a page was sent on" }
+    if kinds.contains(.file) { return "Nobody knows whether a file reached the site" }
+    return nil
+  }
+}
+
+extension ErrandRelease.State {
+  /// The Mac says so by this very word, and one that this app does not know proves no more.
+  fileprivate var isUnknown: Bool { if case .unknown = self { true } else { false } }
 }
 
 extension String {

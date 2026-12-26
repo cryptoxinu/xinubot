@@ -102,7 +102,8 @@ import XinuVerify
     #expect(ids(samples.errands[4]) == ["goes_on", "sends", "close"])
     #expect(ids(samples.errand(.working)) == ["close"])
     #expect(ids(samples.errand(.handedOver)) == ["address", "close"])
-    #expect(ids(samples.errand(.unconfirmed)).isEmpty)
+    let unsure = samples.errand(.unconfirmed) { $0.actionId = "act_1" }
+    #expect(ids(unsure) == ["confirmed", "failed"], "the owner says whether it arrived")
     #expect(ids(samples.errandToSign(), by: .bot).isEmpty)
   }
 
@@ -129,5 +130,42 @@ import XinuVerify
         samples.errand(record: record, offer: samples.errandOffer(record, sends: false))))
     #expect(!fills.sends && ErrandWords.act(fills) == "Fill in")
     #expect(ErrandWords.obligation(.unknown("new")) != nil)
+  }
+
+  /// Whose words a line has is said, for the owner answers for all of them.
+  @Test func aLineSaysWhoWroteIt() {
+    let sources: [ErrandSource] = [
+      .owner(ErrandFromOwner(field: "f1", digest: "")),
+      .draft(ErrandFromDraft(field: "f1", digest: "")), .terms(ErrandFromTerms(field: "f1")),
+      .option(ErrandFromOption(field: "f1", value: "a")),
+      .option(ErrandFromOption(field: "f1", value: "a", bot: true)),
+    ]
+    #expect(Set(sources.map(ErrandWords.source)).count == sources.count)
+  }
+
+  @Test func whatNobodySawEndIsNotCountedAsDone() {
+    let one = { (kind: ErrandRelease.Kind, state: ErrandRelease.State) in
+      ErrandRelease(n: 1, kind: kind, page: 1, fields: 1, state: state, at: 0)
+    }
+    #expect(ErrandWords.done([one(.final, .unknown("unknown"))]) == nil)
+    #expect(ErrandWords.unsure([one(.fill, .done), one(.final, .unknown("unknown"))]) != nil)
+    #expect(ErrandWords.done([one(.final, .done)]) == "The last button pressed")
+    #expect(ErrandWords.unsure([one(.final, .done)]) == nil)
+  }
+
+  @Test func whatDoesNotFitIsCounted() {
+    let scripts = ErrandScripts(count: 12, origins: ["https://count.example"])
+    #expect(ErrandWords.scripts(scripts)?.contains("11 more") == true)
+    let money = ErrandMoney(said: ["A fee of 5 EUR"], count: 3, digest: "")
+    #expect(ErrandWords.money(money).contains("2 more"))
+  }
+
+  @Test func aStrangeAddressOfTheTermsOrOfAProgramIsFound() {
+    let strange = "https://xn--pple-43d.example"
+    #expect(StrangeAddress.all(in: samples.errandRecord()).isEmpty)
+    #expect(
+      !StrangeAddress.all(in: samples.errandRecord { $0.scripts.origins = [strange] }).isEmpty)
+    let terms = ErrandConsent(field: "f9", label: "Terms", link: "\(strange)/terms")
+    #expect(!StrangeAddress.all(in: samples.errandRecord { $0.consents = [terms] }).isEmpty)
   }
 }
