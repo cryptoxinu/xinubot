@@ -123,6 +123,13 @@ export async function saidIn(bytes: Buffer): Promise<Said> {
     });
     said.set(`chart ${chart}`, read.join(' ; '));
   }
+  const cache = 'xl/pivotCache/pivotCacheDefinition1.xml';
+  if (p.names.includes(cache))
+    await p.xml(cache, {
+      open: (name, a) => {
+        if (name === 'worksheetSource') said.set('source of the pivot table', `${a['sheet']}!${a['ref']}`);
+      },
+    });
   return said;
 }
 

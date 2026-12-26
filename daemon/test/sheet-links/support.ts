@@ -171,6 +171,17 @@ const quiet = (): { close(): void } => ({ close: () => undefined });
 export const HEAD = ['Company', 'Contact', 'Stage', 'Next step'];
 const MINUTE = 60_000;
 
+/** Something has changed in the automations, as the scheduler tells it. */
+export async function told(x: SheetLab): Promise<void> {
+  x.tx((t) =>
+    t.append({
+      type: 'bot.changed',
+      payload: { bot: 'primary', path: 'bots/primary/bot.yaml', commit: '0'.repeat(40) },
+    }),
+  );
+  await x.wait(1);
+}
+
 /** `text`: the tracker, when it is another one. In the usual one `stage` is protected. */
 export async function sheetLab(t: TestContext, text?: string): Promise<SheetLab> {
   let sheet: FakeSheet | null = null;

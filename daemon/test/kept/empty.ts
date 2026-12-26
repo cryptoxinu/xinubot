@@ -15,7 +15,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_days: 'made of the log of the house once it is old',
   device_deeds: 'only until the owner has said whose a new device is',
   commit_map: 'only after a purge has rewritten `home/`',
-  ...{ contacts_sent: OWED, outward_text: OWED, told_facts: OWED },
+  ...{ outward_text: OWED, told_facts: OWED },
   attention_rates: OWED,
   learn_findings: PASSING,
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',

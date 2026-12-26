@@ -1,4 +1,7 @@
 import type { DraftCard, Json, SendTarget } from '@xinu/proto';
+import { byOwner } from '../engine/registry.ts';
+import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
+import { offerOf } from '../policy/approvals.ts';
 import { grantMaySend } from './grant-may-send.ts';
 import type { Draft, DraftContext } from './types.ts';
 
@@ -12,6 +15,21 @@ export const flagsOf = ({ context: c, lint }: Draft): Pick<DraftContext, 'flags'
     ? { flags: ['rough', ...c.flags], notes: [ROUGH, ...c.notes] }
     : { flags: c.flags, notes: c.notes };
 
+type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'settles' | 'earlier'>;
+/** What the linked action says of a draft: until when it can be taken back, that it waits, or that nobody knows. */
+export function sendingOf(r: Reader, d: Draft): Sending {
+  const a = d.actionId === null ? null : readAction(r, d.actionId);
+  if (a === null || isBlanked(a)) return { earlier: [] };
+  const { id: actionId, state, undoUntil } = a;
+  const isGoing = state === 'approved' && byOwner(a);
+  return {
+    ...(isGoing && undoUntil !== undefined ? { undoUntil } : {}),
+    ...(isGoing && undoUntil === undefined ? { held: true } : {}),
+    ...(state === 'unconfirmed' ? { settles: { actionId } } : {}),
+    earlier: state === 'proposed' ? (offerOf(r, a)?.earlier ?? []) : [],
+  };
+}
+
 /** A text looks the same on every service, and only the one of Messages can be opened there (R-108). */
 export function byHandOf(accountKind: string, channel: string): Pick<DraftContext, 'byHand'> {
   if (accountKind === 'apple_messages') return { byHand: 'messages' };
@@ -19,7 +37,7 @@ export function byHandOf(accountKind: string, channel: string): Pick<DraftContex
 }
 
 /** What the owner sees of a draft. The words of a voice's rules stay here; only what was found in this text goes along. */
-export function cardBody(d: Draft, text: string, choices: string[]): DraftCard {
+export function cardBody(d: Draft, text: string, choices: string[], sending: Sending): DraftCard {
   const { context: c, lint } = d;
   const noGrant = grantMaySend(d);
   // Who it is matters for as long as the owner has not said it and nothing else picks the voice.
@@ -60,6 +78,8 @@ export function cardBody(d: Draft, text: string, choices: string[]): DraftCard {
           },
         }),
     ...(c.samePerson === undefined ? {} : { samePerson: c.samePerson }),
-    earlier: [],
+    ...(c.canSend === undefined ? {} : { canSend: c.canSend }),
+    ...(c.notSent === undefined ? {} : { notSent: c.notSent }),
+    ...sending,
   };
 }

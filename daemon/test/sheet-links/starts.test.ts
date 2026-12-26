@@ -9,7 +9,7 @@ import { SheetSource } from '../../src/sheet-links/source.ts';
 import { SOURCE, automationOf } from '../../src/sheet-links/starts.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { type Cell, HEAD, PLACE, type SheetLab, sheetLab } from './support.ts';
+import { type Cell, HEAD, PLACE, type SheetLab, sheetLab, told } from './support.ts';
 
 const FIRMS = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir'];
 const list = (stage: string, firms = FIRMS): Cell[][] => [
@@ -17,16 +17,6 @@ const list = (stage: string, firms = FIRMS): Cell[][] => [
   ...firms.map((f) => [f, `Someone at ${f}`, stage, 'Call']),
 ];
 const OWN = automationOf({ space: 'work', collection: 'pipeline' });
-/** Something has changed in the automations, as the scheduler tells it. */
-async function told(x: SheetLab): Promise<void> {
-  x.tx((t) =>
-    t.append({
-      type: 'bot.changed',
-      payload: { bot: 'primary', path: 'bots/primary/bot.yaml', commit: '0'.repeat(40) },
-    }),
-  );
-  await x.wait(1);
-}
 const cards = (x: SheetLab) => x.notices('sheet_stands');
 const stagesOf = (x: SheetLab): unknown[] => [...new Set(Object.values(x.now()).map((r) => r['stage']))];
 

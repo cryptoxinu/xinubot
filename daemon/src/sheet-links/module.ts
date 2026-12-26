@@ -15,12 +15,15 @@ declare module '../host.ts' {
 }
 
 const noButton = (): XinuError => new XinuError('unsupported', 'this notice has no such button');
-/** What may have stopped the automation of a link, or let it go on. */
-const MOVES_IT: ReadonlySet<string> = new Set(['automation.changed', 'bot.changed']);
+/** What may have stopped the automation of a link, or let it go on, or have ended the link itself. */
+const MOVES_IT: ReadonlySet<string> = new Set([
+  ...['automation.changed', 'bot.changed'],
+  ...['vault.saved', 'vault.changed'],
+]);
 
 /** Trackers that stay in step with a sheet that the owner keeps themselves (L94). */
 export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonModule {
-  let starts: Starts | null = null;
+  let settleNow = (): void => undefined;
   let source: SheetSource | null = null;
   let isOpen = false;
   let isDue = false;
@@ -30,7 +33,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
     isDue = true;
     queueMicrotask(() => {
       isDue = false;
-      if (isOpen) starts?.settle();
+      if (isOpen) settleNow();
     });
   };
   return {
@@ -42,7 +45,6 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
         ...{ clock: h.clock, store: () => h.store, jobs: () => h.port('ownJobs') },
         log: (error) => h.log.error('sheet_links.starts', error),
       });
-      starts = own;
       const follower = new Follower({
         ...{ clock: h.clock, store: () => h.store, starts: () => own },
         async workbooks() {
@@ -51,6 +53,15 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
         },
         writer: () => h.port('trackers').sheet,
       });
+      settleNow = () => {
+        try {
+          follower.tellNow();
+        } catch (e) {
+          h.log.error('sheet_links.ended', e);
+        }
+        // Whatever has ended has no automation any more.
+        own.settle();
+      };
       const tellSource = (): void => h.optional('sourceChanged')?.(`registered:${SOURCE}`);
       source = new SheetSource({
         ...{ clock: h.clock, store: () => h.store, tell: tellSource },
@@ -89,8 +100,8 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
         h.port('trackers').undoChange(t, card.id, c.deviceId);
         return 'final';
       });
-      onNoticeAction(HELD, (t, card, action) => {
-        follower.answered(t, card.id, action);
+      onNoticeAction(HELD, (t, card, action, c) => {
+        follower.answered(t, card.id, action, c.deviceId);
         // The file is the one that it has looked at already.
         tellSource();
         return 'final';
@@ -108,7 +119,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
       await Promise.all([h.need('bots'), h.need('scheduler'), h.need('triggers')]);
       if (attempt.signal.aborted) return;
       isOpen = true;
-      starts?.settle();
+      settleNow();
       const undo = h.store.onCommit((events) => {
         if (events.some((e) => MOVES_IT.has(e.type))) settle();
       });
