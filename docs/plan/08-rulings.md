@@ -2180,7 +2180,8 @@ arrives as an attachment, code writes entries for memory search: the file first,
 200 KB of text for a file, with `coverage: partial` where that was not all. An entry carries the labels, the space
 and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
 spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
-while idle.
+while idle. A run that may not open a file of its space, such as a guest who was not given it (1182), finds nothing of
+its entries either, and they are not counted for it (1203).
 
 **R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
 owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
@@ -6796,7 +6797,7 @@ keeps it in step, with no model request.
 1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
    the file and the columns of that `fill`.
 2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
-   a source of its own among L19b's triggers (R-594, point 9); an online sheet of L45c the same way, by its own change source.
+   a source of its own among L19b's triggers (R-594, point 9); an online sheet the same way, asked every five minutes (R-629).
 3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
    Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
    keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
@@ -7786,6 +7787,99 @@ or the answer of a tool can say "connect your mail to go on", and a model may re
 
 Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
 
+**R-608. The owner's own calendar changes without a question, a little at a time.** Adds to R-269 and to L21 rules 7
+to 10.
+
+1. The owner's own calendar is one of which the service says that nobody else sees it. A change there goes without a
+   question when nobody else is in the event, it is of one event and not of a whole series, and it can be taken back. A
+   new event is such a change, as long as it does not repeat.
+2. How many go so depends on the mode, and new events, changes and deletions count together:
+
+   | Mode | Without a question |
+   |---|---|
+   | "Ask" | Five for one request, with all the helpers that work on it, and twenty in a day of the owner. In a run that nobody attends it asks |
+   | "Full access" that the owner signed | A hundred in a day, attended or not. When the run has read a text from outside, the five and the twenty hold here too |
+
+   They are counted in the transaction that dispatches, so two runs at the same time do not get past them together.
+3. Each of them leaves a notice with "Undo". Undo writes only over what the bot wrote: when the event was changed since,
+   it leaves it and says so. An event with other people has no such button, because they have heard of it. It is offered
+   only where the state before comes back whole; where it does not, the change asks first (`no_way_back`) or has no
+   button. What Undo needs is kept for seven days.
+4. Whatever others hear of or see asks in every mode: an invitation, a change or a deletion with people in it, a calendar
+   that others see, and one of which the service cannot say. "Full access" alone never covers it. A standing permission
+   does: for exactly these people, or for one named calendar. That one names who sees the calendar, and holds only as
+   long as nobody more does. With it an automation may put things into a calendar.
+5. In every mode, and whatever stands, a signature is needed for a whole series, also for making one or for turning an
+   event into one, for more than 20 events in one act, for what cannot be brought back, for a room that is booked with it,
+   and when somebody is added to an event that has a text which is hidden from bots.
+6. An answer to an invitation is never covered. It takes a fresh signature each time, and is refused while the owner is
+   away. Where a service takes no condition with the answer, the event is read once more right before it, and the
+   receipt says for which time it was given.
+7. What the owner agrees to is one thing: the event, its calendar, who sees that, its version, its scope and whether it
+   can be undone. All of it is read when the card is made and again right before the act; a difference makes a new card.
+8. Whoever is added to an event gets all of it, so the card shows the whole event as they get it.
+9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them. An
+   invitation is an event that anybody can put there.
+
+Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
+`calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
+
+**R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
+the telephone of a household, and joining by it would give one person the messages of another.
+
+1. The same address is the same person.
+2. A card with two addresses joins their rows only when it has a real name, and when the names of all these rows agree
+   with it and with one another. An address, a number or signs without a letter are no name. Else the address stays with
+   whoever has it, and the bot is told who shares it.
+3. Two rows that the owner has called two people are not joined by code, whatever a card says. "Same person?" is about the
+   two as the card shows them, with their names and addresses. When one of them has changed before the answer, or was
+   joined to a third, a Yes joins nobody and the question is asked anew.
+4. Somebody of whom the owner has said who they are, or for whom they chose a voice, gains no address by code. The bot is
+   told that they may be one (`maybeOne`), and one tap of the owner settles it.
+5. Two answers that do not agree, of who somebody is or of their voice, leave neither, and the owner is asked once. Until
+   they answer, nobody goes by either: of two rows that were joined only the one that stands is asked, for mail, for
+   voices and for whom the owner knows. The other is kept for a split alone.
+6. An address that the card has no more is kept as retired: whoever writes from it is known, and no message and no
+   invitation goes there unless the owner says that address. This holds wherever the address came from, so also for one
+   that a bot has read in an earlier mail and gives by itself: the last place that settles recipients asks for it. To say
+   it is to write it in the request at hand, or to choose it on a card of that request, on a device of the owner that is
+   no command line. A book that was not read whole retires nothing but what a card that was read no longer has.
+7. Of several addresses of one person, an invitation goes to the only one that was written to within 90 days; else the
+   owner says which.
+8. Only people from an address book of the owner, from their own words, or whom they have written to count as known. A row
+   that a text from outside has made gives nobody an easier way to the owner's mail.
+9. When an address book is forgotten, the addresses that only it had go with it, and the names and addresses in the notes
+   of each join. Whom the owner knew without it stays.
+
+Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+`purge.people`, `voice.known`, `voice.retired`.
+
+**R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
+names a group of the owner's own address book. The group changes after the sheet was signed, so this says whom it means.
+
+1. A group is a label of Google, a contact folder or a category of Microsoft, or in a book of CardDAV a list or a word of
+   its cards. The one that counts is in the address book of the same connection as the account that sends, or for a service
+   whose parts are connected one by one, of the same address. The book of another account says nothing.
+2. Nobody is in it when that is not certain: the book was not read whole, the group is not there, has another name or was
+   made anew, two groups have the name, or an address stands on two cards. The bot then asks, as without the permission.
+3. Only a book that the owner alone can change counts. In an organisation nobody can say here who else may, so its books do
+   not count, nor does a shared one. For these the owner names the people.
+4. What was read holds for 60 seconds from the start of the reading, and is read anew after 30. That is long enough for the
+   messages of one answer and for the time between the yes and the act, and short enough that whoever is taken out is out
+   with the next thing the bot does. It is read before the judgement and again before the act, and is held in memory alone.
+5. The sheet names the group and says how many are in it now, and how many of them have no address of their own.
+6. Whoever comes later is reached only after the owner was told by name: the notice and the wider reach are written in one
+   transaction. The books are read before each act and every hour, so that the notice mostly comes first by itself.
+   A book that did not answer is asked again ten minutes later.
+   Somebody who was taken out and comes back is told of again. When a group is gone, the owner hears that once.
+7. Everybody whom a message goes to has to be in the group. A new mail to several people asks all the same, as with every
+   permission that does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the
+   owner's drafts of mail still go by their own signature.
+8. Beside a term stand only digests of the addresses. They go with the term and with the account, and a restore drops them.
+
+Tests: `group.reach`, `group.closed`, `group.count`, `group.grows`, `group.sheet`, `group.dispatch`, `group.forget`,
+`daemon.contact_group`, `daemon.contact_group_killed`.
+
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 
 1. For each service and space one offer is open. Asked again in the same chat, the open one stands; asked in another
@@ -8561,7 +8655,9 @@ it is meant.
    or not there is named with that word. None is passed over, and the model cannot leave one out.
 2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
    asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
-   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either. For a
+   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none that it
+   was not given (1203).
 3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
    without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
    finds nothing would leave the owner with nothing.
@@ -8572,7 +8668,9 @@ it is meant.
    each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
    does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
    "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
-   the inside of packages, keys and the files of password programs are never offered.
+   the inside of packages, keys and the files of password programs are never offered. The answer comes within `timeoutMs`
+   whatever Spotlight does: with what was found until then and `truncated`, or as `timeout` when that is nothing. At most
+   four searches are with Spotlight at once, and one that hangs keeps its place (1203).
 6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
    no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
    A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
@@ -8962,6 +9060,41 @@ under another one. Adds to R-105 and R-601.
 *Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
+
+**R-629. A sheet online is followed only while nobody else can open it, and what others may have written waits for a yes.**
+Adds to R-517 and R-594, whose points hold for a sheet online too unless one of these says otherwise. No service tells us of a
+change, and in a sheet that somebody else can open nobody can say whose a value is.
+
+1. **One question every five minutes.** The facts of a followed sheet are asked for once in five minutes, however many trackers
+   follow it, and it is read only when its version is another one. After a start of the daemon the first questions are spread
+   over five minutes. After an error, or an answer that there were too many requests, the wait doubles each time, up to an hour,
+   and nobody is told. Nothing is asked while the link is held, its account is paused or signed out, or the bots are off. A link
+   that only waits until something is out of the sheet that went into the vault is asked for as one that is followed.
+2. **"Nobody else" leaves nobody out.** The list of the service has to name the owner alone: no other person, also one who only
+   reads, no group or company, nobody by a link, and it is not published on the web. A sheet that the owner shares on purpose is
+   so not followed at first.
+3. **It is asked twice for each reading,** before it, and again after it right before the step is written. An answer to the second
+   question that does not come counts as "somebody else can open it"; where the first one does not come, nothing is read. If
+   somebody can open it, nothing is written, the link is held and one card says so.
+4. **The end of the sharing does not make it the owner's.** What came while others could open the sheet stays theirs. "Go on" then
+   has the sheet read and the step worked out and taken back again, and a card shows what it would change: twenty rows at most,
+   what changes or goes before what is new, and how many more there are. "Use the sheet as it is now" is a yes to this version
+   with just these changes. If either is another one by then, a new card asks. Where nothing would change, nobody is asked.
+   A word to a bot is no such yes, and neither is ending the link and beginning it anew, or a new list out of the same sheet.
+5. **A held link goes on by the owner's hand,** since nobody looks for another version meanwhile: "Go on" on its card, or their
+   words. One whose account was signed out goes on by itself after the sign-in. After an Undo a card says that it is held.
+   Whatever the owner says to a link, also to one with a file in a folder, is followed by a look right away: the growing wait
+   between two looks at the same version is for looks that nobody asked for.
+6. **A list out of a sheet that others can open is a list like others,** and does not offer to be kept in step. The tracker
+   forgets which sheet an older list came from, so that nobody's "keep it in step" means that one.
+7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Nothing is written into a
+   sheet.
+
+Not covered: a sheet that was shared and shut again between two looks, with no look in between, is taken as the owner's; the
+service tells who can open it now, and nothing of who could.
+
+*Tests:* `step.online` (`daemon/test/sheet-links/online.test.ts`), `daemon.sheet_online`, `migrate.sheets_online`, and the part
+`followed-online` of the kept installation.
 
 ## 37. Signing in without the bot seeing it
 

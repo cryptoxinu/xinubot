@@ -66,7 +66,8 @@ export function captureModule(o: CaptureOptions = {}): DaemonModule {
         ['capture'],
       );
       registerBriefSection('The week', (space, now) =>
-        Promise.try(() => h.store.readTx((r) => weeklyLines(r, space, now))),
+        // Counted from the owner's own trackers, which belong to no account.
+        Promise.try(() => ({ items: h.store.readTx((r) => weeklyLines(r, space, now)), accounts: [] })),
       );
       const ends = new TrackerEnds(h.clock);
       // Before the morning card, which stands beside what waits for the owner.

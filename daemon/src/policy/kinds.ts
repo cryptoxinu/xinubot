@@ -8,8 +8,11 @@ import { changesFiles, claimsOwn } from './free-list.ts';
 import { accessManifest } from './registries.ts';
 import type { Audience, RecipientKind } from './types.ts';
 
-/** What a signed "send" for a kind meets at step 4, for people of that kind. Nothing else of step 4 is touched (R-163). */
-const MET: readonly Condition[] = ['first_contact', 'several_people', 'invitation', 'text', 'group'];
+/**
+ * What a signed "send" for a kind meets at step 4, for people of that kind. Nothing else of step 4 is touched (R-163). An
+ * event with other people is not among them: only a permission that names those people answers that (R-608).
+ */
+const MET: readonly Condition[] = ['first_contact', 'several_people', 'text', 'group'];
 const MET_RULES: ReadonlySet<string> = new Set(MET.map((c) => `floor.${c}`));
 
 /**

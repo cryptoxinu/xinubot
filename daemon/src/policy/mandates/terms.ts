@@ -33,18 +33,19 @@ const COVERED_BY: Readonly<Record<Condition, readonly Kind[]>> = {
   errand: ['errand'],
   // Its first sheet is its creation.
   new_bot: [],
+  shared_calendar: ['calendar'],
 };
 export const canCover = (s: Subject, conditions: readonly Condition[]): boolean =>
   conditions.every((c) => COVERED_BY[c].includes(s.kind));
 
-/** What a term has that names no number: uses in one day where it sends to people, and people whom one text may reach. */
+/** What a term has that names no number: uses in one day where others see or hear of it, and people whom one text may reach. */
 const PER_DAY = 20;
 const SAME_TEXT = 20;
 export const numbersFor = (
   s: Subject,
   covers: readonly Condition[],
 ): Pick<TermDraft, 'perDay' | 'sameText'> => ({
-  ...(PEOPLE.includes(s.kind) ? { perDay: PER_DAY } : {}),
+  ...(PEOPLE.includes(s.kind) || s.kind === 'calendar' ? { perDay: PER_DAY } : {}),
   ...(covers.includes('same_text') ? { sameText: SAME_TEXT } : {}),
 });
 const MAX_ERRAND_SUBMITS = 1;

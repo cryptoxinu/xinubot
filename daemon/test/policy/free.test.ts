@@ -208,6 +208,9 @@ test('free.ask_me', async (t) => {
     assert.equal((await act(x, w, 'mail', 'label')).wait, undefined);
     assert.equal(x.s.writes.length, 1);
     x.s.writes.length = 0;
+    // A calendar is not filled while nobody looks (R-608).
+    const event = await act(x, w, 'calendar', 'create');
+    assert.deepEqual([event.wait?.needs, rulesOf(x, event)], ['approval', ['mode.ask']]);
     await w.end();
     x.silent.mayAct = false;
     await forEach(x, 'block', /silence_limit/, { attended: 0, source: 'automation' });
@@ -237,7 +240,7 @@ test('free.claims', async (t) => {
   });
   await t.test('an operation of a listed tool that is not on the list', async (t) => {
     const x = await stores(t);
-    const c = await act(x, await x.p.atWork(), 'calendar', 'update');
+    const c = await act(x, await x.p.atWork(), 'calendar', 'respond');
     assert.equal(c.wait?.needs, 'approval');
     assert.deepEqual([rulesOf(x, c), x.s.reads], [['mode.ask'], 0]);
     assert.equal(x.actionOf(c).facts.store, undefined);

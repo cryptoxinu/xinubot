@@ -145,6 +145,9 @@ private struct TermCard: View {
           SignedFact(field)
         }
       }
+      if case .contactsGroup = grant.subject {
+        SignedFact("In it now", GrantWords.inGroup(term.group))
+      }
       if term.helperChecks == true {
         SignedFact("Checked", "Your Mac checks each one itself before it goes")
       }

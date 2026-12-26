@@ -85,6 +85,8 @@ export function sandboxed(p: ProcessParts): StartProgram {
           ...{ folder: made, commandFile, cwd, proxy },
           env: environmentOf({ home, login, isFarewell }),
           ports: check === null ? [] : [check.port],
+          // As it starts it asks for what an administrator of the Mac has set for it, and ends when nobody answers.
+          asksPreferences: true,
           limits: { ...JOB_LIMITS, memoryBytes: MEMORY_BYTES, processes: PROCESSES, timeoutMs: Infinity },
           reach: {
             ...{
