@@ -94,8 +94,15 @@ aggregates only.
 | Job | Secrets | Does |
 |---|---|---|
 | `host_app_build`, `mac_client_build` | none | Clean checkout of the tag, locked dependencies, no cache, tests, unsigned app |
+| `host_app_questions` | none | The questions of L12's own bars, asked of the app that was just built, signed by a certificate that is thrown away. Nothing is signed for the owner before it passes |
 | `host_app`, `mac_client`, now for signing only | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
 | `publish`, also when only one app succeeded | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
+
+The names of the builder (`XINU_TEAM`, `XINU_PREFIX`) are secrets of the environment `release` like the seven others:
+the logs are public and show a variable as it is. The unsigned build knows neither, nor where releases lie
+(`XINU_REPOSITORY`): signing writes all three into the list of the app. A program that needs a name of the builder reads it
+there, or, as `xinu-place` outside of the app, from its own signature. The job lays `Xinu-Host.dmg`, `release.json` and
+`Xinu-Host.dmg.sigstore.json` at the tag, and an installed Xinu Host fetches just these once the draft is published.
 
 ## Behaviour
 1. **Restore drill.** The drill restores a real backup of a seeded system on a clean macOS account with L34's restore,

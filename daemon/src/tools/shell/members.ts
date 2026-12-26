@@ -6,6 +6,8 @@ export interface Proc {
   started: string;
   /** Resident memory, in bytes. */
   memory: number;
+  /** Processor time so far, in milliseconds. */
+  cpu: number;
 }
 
 /** What the keeper tells the daemon: how many processes the account has, and which are the job's. */
@@ -49,6 +51,13 @@ export function isMember(ask: (name: 'own' | 'other') => number): boolean {
 
 export const membersOf = (s: System): Proc[] =>
   s.ids().flatMap((pid) => (s.belongs(pid) ? (s.now(pid) ?? []) : []));
+
+/** What these use now. One whose id belongs to another process by now is left out. */
+export const membersAgain = (s: Pick<System, 'now'>, seen: readonly Proc[]): Proc[] =>
+  seen.flatMap((p) => {
+    const now = s.now(p.pid);
+    return now?.started === p.started ? [now] : [];
+  });
 
 /**
  * The one place that signals anything. The id must still belong to the process that was seen, by its start, and that

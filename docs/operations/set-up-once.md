@@ -4,11 +4,22 @@ For the owner. These are the steps you take one time at the Mac that will run Xi
 need the administrator password of that Mac, your phone and your password manager. The rule behind this page is R-260
 in `docs/plan/08-rulings.md`.
 
+## For now: trial data only
+
+This page says what there is today. Two things are missing that real data needs:
+
+- **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
+  `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
+- **No locked volume.** The data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of
+  that folder.
+
+So put nothing into Xinu Bot yet that you could not do without, and nothing that must not be read by an administrator of
+this Mac.
+
 ## Why these steps
 
-Xinu Bot gets a user account of its own on the Mac, and a locked volume of its own for everything it stores. Other
-programs on the Mac then cannot read its files, its keys or its browser, and Xinu Bot cannot read theirs. You set this
-up once. After that it asks you nothing about it.
+Xinu Bot gets a user account of its own on the Mac. Other users and their programs then cannot read its files, its keys
+or its browser, and Xinu Bot cannot read theirs. You set this up once. After that it asks you nothing about it.
 
 ## The steps
 
@@ -16,17 +27,21 @@ up once. After that it asks you nothing about it.
    firewall is on.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
-3. **Install as administrator.** From your administrator account, install Xinu Host and a copy of Chrome for it. The
-   installer asks for the administrator password. That is on purpose: Xinu Bot's own user cannot replace the app.
-   Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
-   lays a new one in its place.
-4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through three things:
-   - the locked volume for its data, which may ask for the administrator password one time;
+3. **Install as administrator.** From your administrator account, install Xinu Host with
+   `scripts/install-mac.sh --account <Xinu Bot's user> <disk image>`, and Google Chrome from its maker into the folder
+   Applications. The installer asks for the administrator password. That is on purpose: Xinu Bot's own user cannot replace
+   the app.
+   - Take `Xinu-Host.dmg` and `release.json` from the same release and keep them side by side. The installer checks both
+     before it replaces anything. For that it needs a checkout of this repository with the names of the builder in
+     `apps/mac/Config/Identity.local.xcconfig`, and `gh` from Homebrew, signed in to GitHub.
+   - With `--account` it also installs the small program that puts later versions in place when you allow them in an app.
+   - Never copy a newer version over the app in its folder, with `ditto` or `cp -R`. The installer lays a new one in its
+     place.
+4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through two things:
    - starting by itself when this user signs in;
    - the permissions it lists, one "Grant" click each.
-5. **Look at "This Mac".** Xinu Host shows what it checked: this user is no administrator, its home folder is private,
-   the volume is locked to it, and who the administrators of this Mac are. Read that list. Everything must be green
-   before it shows a pairing code.
+5. **Look at "Setup" and "Health".** Xinu Host shows what it checked: this user is no administrator, its home folder is
+   private, and who the administrators of this Mac are. Read that list and confirm it.
 6. **Lock the screen. Do not sign out.** Xinu Bot keeps working behind the lock.
 7. **Nothing to open.** Your phone and your Mac find this Mac by themselves: no VPN app, no router setting, no account.
    Allow "Local Network" when it is asked; it makes the way at home faster.
@@ -36,19 +51,18 @@ up once. After that it asks you nothing about it.
    left off. Until that has been tested on your Mac, a text opens on your phone for you to send.
 10. **Optional: a relay of your own.** Until then a free public one passes the sealed bytes when no direct way exists. Your
     own costs about a dollar or two a month in use: `relay/README.md` has the steps, and Settings, Connection the switch.
-11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, the backup, your accounts.
+11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, your accounts.
     Google and Microsoft each need one registration of your own first: `connect-accounts.md`.
+12. **Choose a place for the backup.** In Xinu Host open "Backup" and pick a folder on a disk that is not in this Mac.
+    Write the recovery key on paper, and keep it away from this Mac.
+13. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac and from the recovery key. Print it
+    again when you have added an account or a device.
 
 ## After a restart
 
 Nothing runs until you have signed in twice: once to unlock the disk, once as Xinu Bot's user. Then lock the screen
 again. Your phone tells you when the Mac has been quiet and is waiting for this. You can do both sign-ins from another
 Mac through screen sharing.
-
-## If the locked volume cannot be set up
-
-Xinu Host says so in one sentence and keeps the data in the home folder of Xinu Bot's user, protected by FileVault.
-Everything else on this page stays the same.
 
 ## What this does not do
 
@@ -59,6 +73,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version is offered | Confirm it on the phone with Face ID, then type the administrator password at the Mac |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. Installed without `--account`: quit Xinu Host, then install the new one as in step 3 |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
-| You replace the Mac | Follow "Restore" on the page `loss-export-retirement.md` |
+| You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

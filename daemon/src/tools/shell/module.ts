@@ -54,12 +54,9 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   /** Ends what is left of earlier jobs, and lets commands run when nothing is left and the sandbox holds. */
   async function look(h: Host, mac: MacSandbox, signal: AbortSignal): Promise<void> {
     const before = finds;
-    const alive = await endLeftovers(workspaces, {
-      clock: h.clock,
-      log: h.log,
-      ...kept,
-      atWork: new Set([...atWork, ...mac.serving]),
-    });
+    // Also the files that are read just now, and the programs that stay.
+    const busy = new Set([...atWork, ...mac.atWork()]);
+    const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept, atWork: busy });
     if (signal.aborted || finds !== before) return;
     const files = h.port('workspace');
     for (const runId of alive) files.hold(runId);
@@ -100,7 +97,10 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     core: false,
     requires: ['toolRegistry', 'fileParts'],
     wire(h) {
-      const mac = new MacSandbox({ clock: h.clock, log: h.log, developer, runtime: ownRuntime(), ...kept });
+      const mac: MacSandbox = new MacSandbox({
+        ...{ clock: h.clock, log: h.log, developer, runtime: ownRuntime(), ...kept },
+        onLeft: () => later(h, mac, stopping.signal),
+      });
       sandbox = mac;
       h.provide('sandbox', mac);
       let parts: FileParts | null = null;

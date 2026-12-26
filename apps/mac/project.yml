@@ -31,8 +31,13 @@ targets:
   XinuHost:
     type: application
     platform: macOS
-    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
-    sources: [App, ../shared/Icon/Mac.xcassets]
+    sources:
+      - App
+      # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+      - ../shared/Icon/Mac.xcassets
+      # The page that the window "Print" fills in.
+      - path: ../../docs/operations/loss-export-retirement.md
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost
@@ -83,7 +88,8 @@ targets:
         PRODUCT_NAME: xinu-stop
         PRODUCT_MODULE_NAME: XinuStop
         ENABLE_HARDENED_RUNTIME: YES
-  # The one part that belongs to root. An administrator installs a copy of it once (scripts/install-mac.sh --account).
+  # The one part that belongs to root. An administrator installs a copy of it once (scripts/install-mac.sh --account). It
+  # reads the names of the builder from its own signature, as this build has none.
   XinuPlace:
     type: tool
     platform: macOS

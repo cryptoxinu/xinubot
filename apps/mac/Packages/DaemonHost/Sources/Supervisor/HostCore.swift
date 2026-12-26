@@ -436,6 +436,12 @@ public final class HostCore: Sendable {
     try? service.enrolment.revocationArrived(id)
   }
 
+  /// What the owner has to end when this Mac is lost, by name and in this order.
+  public func losses() async throws -> [LossItem] {
+    let list: LossList = try await daemon().call(.daemonLossList, Nothing())
+    return list.items
+  }
+
   public func devices() async -> HostDevices {
     let enrolment = service.enrolment
     let list: DevicesAnswer? = try? await daemon().call(.daemonDeviceList, Nothing())

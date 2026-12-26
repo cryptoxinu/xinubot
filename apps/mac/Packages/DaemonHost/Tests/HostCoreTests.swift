@@ -421,6 +421,17 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     b.kill()
   }
 
+  @Test func whatToEndIsKnownOnlyWhileTheDaemonSaysIt() async throws {
+    let item = #"{"step":4,"kind":"suite","name":"Mail","where":"its security page"}"#
+    let b = try Bench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
+    await #expect(throws: (any Error).self) { try await b.core.losses() }
+    await b.core.begin()
+    await b.running()
+    let losses = try await b.core.losses()
+    #expect(losses.map(\.name) == ["Mail"] && losses.map(\.where) == ["its security page"])
+    b.kill()
+  }
+
   @Test func aResumeWithoutAnAnswerIsLookedUpFirst() async throws {
     for paused in [false, true] {
       let log = Lines()

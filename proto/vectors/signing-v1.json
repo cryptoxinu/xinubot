@@ -1572,5 +1572,52 @@
     "publicKey": "BBn079bkgfaGodr3Jj9X99XT8Pk6dTmU7qcW2l3Z_McNTmDWG4FLlB8XPcbAdWSJNsbftX0wThzkmPBv_IseI5Q",
     "signature": "LZVMK5UqXMTJNH54OCY65N2FsSYPpxngU6BrCgPhxHf2B2xHYcOqFS8nU-Bxe8WCOAq0a90NlsBF8uWoyaYnYg",
     "valid": true
+  },
+  {
+    "name": "owner, folder that a service copies and nobody searches",
+    "type": "OwnerBody",
+    "input": {
+      "v": 1,
+      "kind": "folder",
+      "expiresAt": 1800000600,
+      "epoch": 1800000000,
+      "deviceId": "dev_01JZ0000000000000000000000",
+      "nonce": "nonce-for-tests-only",
+      "folderId": "folder-2",
+      "path": "/work/plans",
+      "access": "write",
+      "space": "work",
+      "copiedBy": "iCloud",
+      "editsCopied": true,
+      "index": false
+    },
+    "canonical": "{\"access\":\"write\",\"copiedBy\":\"iCloud\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"editsCopied\":true,\"epoch\":1800000000,\"expiresAt\":1800000600,\"folderId\":\"folder-2\",\"index\":false,\"kind\":\"folder\",\"nonce\":\"nonce-for-tests-only\",\"path\":\"/work/plans\",\"space\":\"work\",\"v\":1}",
+    "sha256": "060b51ca3ac105b496e216e6d63359b854999540e3eefe7f3bb634cdfb1820b5",
+    "publicKey": "BNKtWQZmeI01R7FGcmK_llMydopINZI6RGXG8abSex32bpuUyTtA6DKjI9-RSYxdFLlDCAMJkiAOnOeX2VAGy40",
+    "signature": "MktQ33M5MkphbSQul5m2TvltSqSOgVbYJWLrhPlsYMm4iroSGYGbstM8O_jiX_2n-jeH7QV3OCVw05VPw8EB1Q",
+    "valid": true
+  },
+  {
+    "name": "refused, a folder whose choice about the search is no yes or no",
+    "type": "OwnerBody",
+    "input": {
+      "v": 1,
+      "kind": "folder",
+      "expiresAt": 1800000600,
+      "epoch": 1800000000,
+      "deviceId": "dev_01JZ0000000000000000000000",
+      "nonce": "nonce-for-tests-only",
+      "folderId": "folder-1",
+      "path": "/work",
+      "access": "read",
+      "space": "work",
+      "index": "no"
+    },
+    "canonical": "{\"access\":\"read\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":1800000000,\"expiresAt\":1800000600,\"folderId\":\"folder-1\",\"index\":\"no\",\"kind\":\"folder\",\"nonce\":\"nonce-for-tests-only\",\"path\":\"/work\",\"space\":\"work\",\"v\":1}",
+    "sha256": "7f477216af9df73e00541fa8dddd3bd3f05098d5422309e18965a21abad9f4de",
+    "publicKey": "BNKtWQZmeI01R7FGcmK_llMydopINZI6RGXG8abSex32bpuUyTtA6DKjI9-RSYxdFLlDCAMJkiAOnOeX2VAGy40",
+    "signature": "EqSQBOqcIKp-GehuUUPhGjkmtdsYmv-7o6D5zkNjtFgPLjXaE0RecrkKdEFQcK81xLuKwPw1ZVF0pL_jAyJq5g",
+    "valid": false,
+    "why": "index is not true or false"
   }
 ]
