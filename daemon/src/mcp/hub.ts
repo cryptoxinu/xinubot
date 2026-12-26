@@ -56,7 +56,7 @@ export interface HubParts extends Omit<Beginning, 'settle' | 'keep'> {
   clock: Clock;
   log: () => Logger;
   audit: () => AuditSink;
-  grants: () => Pick<Grants, 'revoke'> | null;
+  grants: () => Pick<Grants, 'revoke' | 'endTool'> | null;
   states: () => Pick<ActionStates, 'supersede'>;
   connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause'>;
   http: Http;

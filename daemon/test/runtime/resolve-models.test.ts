@@ -95,6 +95,7 @@ test('plan.unattended: what nobody waits for is never asked of the plan of the o
     choices: (chain: ModelRef[]) => chain.map((r) => ({ ref: r })),
   } as unknown as ModelControl;
   const found = { chain: [plan, key], chosen: [plan] };
+  const row = { id: 'run_1', root_id: 'run_1', needs: null, link_tools: null };
   /** What a run of this kind is given for its talk. */
   const forRun = (run: { attended: 0 | 1; parent_id?: string; automation?: string }) =>
     modelPicker({
@@ -104,7 +105,7 @@ test('plan.unattended: what nobody waits for is never asked of the plan of the o
       store: () =>
         ({
           readTx: (fn: (r: unknown) => unknown) =>
-            fn({ prepare: () => ({ get: () => ({ id: 'run_1', root_id: 'run_1', ...run }) }) }),
+            fn({ prepare: () => ({ get: () => ({ ...row, ...run }) }) }),
         }) as unknown as Store,
     })('talk', { ...scope, id: 'run_1' });
   assert.deepEqual((await forRun({ attended: 1 })).chain, [plan, key]);

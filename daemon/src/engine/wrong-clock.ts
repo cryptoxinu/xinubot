@@ -14,7 +14,8 @@ const written = new Registry<string, Latest>('times that a part has written down
  * planned from there comes at a wrong time until the owner has said that the clock is right.
  */
 export const registerWritten = (part: string, latest: Latest): void => written.add(part, latest);
-const latestWritten = (r: Reader): number => Math.max(0, ...[...written.values()].map((fn) => fn(r)));
+const latestWritten = (r: Reader): number =>
+  Math.max(0, ...written.keys().map((part) => written.get(part)?.(r) ?? 0));
 
 /** A Mac without power for long starts in a year before this was installed. Nobody can make that the right time. */
 export const isPossible = (r: Reader, now: number): boolean =>
