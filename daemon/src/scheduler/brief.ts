@@ -1,4 +1,4 @@
-import type { DigestCard, DigestItem, Json, Labels } from '@xinu/proto';
+import type { CardRecord, DigestCard, DigestItem, Json, Labels } from '@xinu/proto';
 import { SPACES } from '../bots/names.ts';
 import { withDeadline } from '../clock.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -9,6 +9,7 @@ import type { CardAnswer } from '../gateway/ports.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { threadBehind } from '../tools/cards/digest.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { awayItem } from './away.ts';
@@ -160,14 +161,47 @@ function itemsOf(r: Reader, { a, card }: Gathered, section: string): DigestItem[
     },
   ];
 }
-/** An item of a digest: seen, or put away. A reply is written by the bot that has the account of it (L20b). */
-export const answerDigest: CardAnswer = (_t, _card, answer) => {
-  const { action } = answer as { action?: Json };
-  if (action === 'open') return 'stays';
-  if (action === 'dismiss') return 'final';
-  if (action !== 'draft_reply') throw new XinuError('invalid_argument', 'no item is answered like that');
-  throw new XinuError('unsupported', 'no bot can write a reply yet', { kind: 'not_built', lane: 'L20b' });
-};
+/** L13b: begins a chat in which the bot drafts the answer to one conversation and has read nothing else. */
+export type StartReply = (
+  t: Tx,
+  i: {
+    bot: string;
+    space: string;
+    item: { channel: string; account: string } & Record<string, string>;
+    deviceId: string;
+  },
+) => { threadId: string; runId: string };
+/** What an answer hands back when a chat has begun. */
+export const REPLY = 'reply';
+
+/** An item of a digest: seen, put away, or answered by the bot that has gathered it (rules 35 and 36 of L20). */
+export const digestAnswer =
+  (o: { start: () => StartReply | null }): CardAnswer =>
+  (t, card, answer, { deviceId }) => {
+    const { action, item: id } = answer as { action?: Json; item?: Json };
+    if (action === 'open') return 'stays';
+    if (action === 'dismiss') return 'final';
+    if (action !== 'draft_reply') throw new XinuError('invalid_argument', 'no item is answered like that');
+    const items = card.kind === 'digest' ? card.body.items : [];
+    const item = items.find((i) => i.id === id);
+    const thread = item?.actions.includes('draft_reply') === true ? threadBehind(item.source) : null;
+    if (thread === null)
+      throw new XinuError('invalid_argument', 'this item cannot be answered', { field: 'item' });
+    const start = o.start();
+    if (start === null)
+      throw new XinuError('unsupported', 'no bot can write a reply yet', { kind: 'not_built', lane: 'L13b' });
+    const { threadId } = start(t, { ...gatheredBy(t, card, String(id)), item: thread, deviceId });
+    return { stays: { ref: REPLY, id: threadId }, settles: true };
+  };
+/** Of the morning card, whose items are named by the card that they came on, the bot of that card. */
+function gatheredBy(r: Reader, card: CardRecord, item: string): { bot: string; space: string } {
+  const [from = '', ...rest] = item.split('/');
+  const row = r
+    .prepare('SELECT h.bot, h.space FROM cards c JOIN threads h ON h.id = c.thread_id WHERE c.id = ?')
+    .get([rest.length === 0 ? card.id : from]);
+  if (row === undefined) throw new XinuError('not_found', 'the card that this came on is gone');
+  return { bot: String(row['bot']), space: String(row['space']) };
+}
 
 /** Whether something that began a short while ago for the card is still at work. */
 export function isGathering(p: Parts, r: Reader, dueAt: number): boolean {

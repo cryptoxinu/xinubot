@@ -191,7 +191,11 @@ export function mountCards(p: Parts): void {
       }
       p.devices.ownerActed(t, c.deviceId);
       const outcome = fn(t, card, answer, c);
-      const isFinal = outcome === 'final' || (typeof outcome === 'object' && 'final' in outcome);
+      const settles = typeof outcome === 'object' && 'settles' in outcome;
+      const isFinal =
+        outcome === 'final' ||
+        (typeof outcome === 'object' && 'final' in outcome) ||
+        (settles && item !== undefined);
       const ranges = said?.type === 'text' && said.ranges !== undefined ? { answerRanges: said.ranges } : {};
       const patch =
         typeof outcome === 'object' && 'final' in outcome ? { body: { ...outcome.final, ...ranges } } : {};

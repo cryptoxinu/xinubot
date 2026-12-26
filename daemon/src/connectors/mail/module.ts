@@ -12,7 +12,7 @@ import {
   registerTargetBuilder,
   registerThreadSource,
 } from '../../voices/ports.ts';
-import { registerDigestCheck, registerDigestGaps } from '../../tools/cards/digest.ts';
+import { registerDigestCheck, registerDigestGaps, registerDigestThread } from '../../tools/cards/digest.ts';
 import { MAIL_TOOL, mailTool } from '../../tools/mail/index.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -29,7 +29,7 @@ import { linksIn } from './links.ts';
 import { mailGaps } from './gaps.ts';
 import { MailSource } from './source.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
-import { WAITING_GATE, WaitingMail } from './waiting.ts';
+import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 
 /** What this part gives to others. There is no way to send, here or anywhere below. */
 export interface MailPort {
@@ -105,6 +105,7 @@ export function mailModule(o: {
       const waiting = new WaitingMail({ clock, store, mail: connector, log: () => h.log });
       registerGate(WAITING_GATE, waiting.gate);
       registerDigestCheck('mail', waiting.checked);
+      registerDigestThread('mail', threadOfRef);
       registerDigestGaps(mailGaps({ clock, store }));
 
       const parts = { mail: connector, store, clock, mask };

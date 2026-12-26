@@ -381,7 +381,12 @@ export type CardAnswer = (
   card: CardRecord,
   answer: Json,
   c: CallContext,
-) => 'final' | { final: CardContent['body'] } | 'stays' | { stays: AnswerRef };
+) =>
+  | 'final'
+  | { final: CardContent['body'] }
+  | 'stays'
+  /** `settles`: the item that was answered is done all the same. */
+  | { stays: AnswerRef; settles?: true };
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 /** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the act saw to the card itself. */
 export type NoticeAct = (

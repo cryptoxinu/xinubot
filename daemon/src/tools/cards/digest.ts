@@ -23,6 +23,14 @@ const checks = new Registry<string, DigestCheck>('check of a digest');
 /** In `wire`. `kind`: that of the sources of its items. */
 export const registerDigestCheck = (kind: string, fn: DigestCheck): void => checks.add(kind, fn);
 
+/** The conversation that an item stands for, as a draft that answers it names it. Null for a reference that is none. */
+type ThreadBehind = (ref: string) => ({ channel: string; account: string } & Record<string, string>) | null;
+const threads = new Registry<string, ThreadBehind>('thread behind an item');
+/** In `wire`, for the kinds of items that can be answered. */
+export const registerDigestThread = (kind: string, fn: ThreadBehind): void => threads.add(kind, fn);
+export const threadBehind = ({ kind, ref }: DigestItem['source']): ReturnType<ThreadBehind> =>
+  threads.get(kind)?.(ref) ?? null;
+
 export interface DigestArgs {
   title: string;
   range: { from: number; to: number };

@@ -14,7 +14,7 @@ import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { type MailConnector, ownOf } from './index.ts';
 import { cutText } from './message.ts';
 import { mailBehind } from './source.ts';
-import type { Head, MailRef } from './types.ts';
+import type { Head, MailRef, MailThreadRef } from './types.ts';
 
 // What waits for the owner in their mail, found by code (rule 33). With nothing there no model is asked.
 
@@ -260,6 +260,16 @@ export class WaitingMail {
   }
 }
 const refOnly = ({ account, threadId, messageId }: MailRef): MailRef => ({ account, threadId, messageId });
+/** An id of a provider may hold the sign that stands between two of them. */
+const plain = (id: string): string => id.replaceAll(/[%/]/g, encodeURIComponent);
 /** As a card names a mail: `<account id>/<conversation>/<item id>`. */
-const refText = ({ account, threadId, messageId }: MailRef): string =>
-  `${sourceRef(account, threadId)}/${messageId}`;
+export const refText = ({ account, threadId, messageId }: MailRef): string =>
+  `${sourceRef(account, plain(threadId))}/${plain(messageId)}`;
+/** The same mail again, as the `thread` of a draft takes it. */
+export function threadOfRef(ref: string): MailThreadRef | null {
+  const [account = '', threadId = '', messageId = '', ...more] = ref.split('/');
+  if (!/^acc_[0-9A-Z]{26}$/.test(account) || threadId === '' || messageId === '' || more.length > 0)
+    return null;
+  const own = (part: string): string => part.replaceAll(/%(25|2F)/g, decodeURIComponent);
+  return { channel: 'mail', account, threadId: own(threadId), messageId: own(messageId) };
+}
