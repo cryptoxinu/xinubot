@@ -6,9 +6,12 @@ import { acknowledged } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import { promptPart } from '../prompt/parts.ts';
+import { saidIn } from '../runtime/history.ts';
 import { registerTurnHandler } from '../runtime/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
@@ -138,8 +141,17 @@ function build(h: Host, host: HostSide): House {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.
     await h.need('house');
     const answer = talk.handle(m, ctx);
-    return answer === 'pass' ? helped.handle(m) : answer;
+    return answer === 'pass' ? helped.handle(m, ctx) : answer;
   });
+  // Only what he wrote himself in this message counts, and the text is made by code.
+  promptPart(
+    'volatile',
+    ({ input }) => {
+      const own = input.flatMap((e) => saidIn(e.parts).flatMap((s) => (s.by === 'owner' ? [s.text] : [])));
+      return Promise.try(() => ({ house: store().readTx((r) => helped.note(r, own)), labels: NONE }));
+    },
+    ['house'],
+  );
   acknowledged.add(HOUSE_STEP, (t, card) => helped.next(t, card));
   onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
   mountHouse({ house: () => house, store, clock, log });
