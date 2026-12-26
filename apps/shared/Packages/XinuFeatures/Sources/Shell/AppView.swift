@@ -220,7 +220,7 @@ struct StageLayer: ViewModifier {
         }
         .sheetLook()
       }
-      .sheet(item: $stage.surface) { route in
+      .sheet(item: surface) { route in
         stage.catalog.screen(route, stage).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
@@ -251,6 +251,11 @@ struct StageLayer: ViewModifier {
     Binding(
       get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
       set: { stage.opened = $0?.id })
+  }
+
+  /// It comes back when the owner has signed or put the signature away.
+  private var surface: Binding<SurfaceRoute?> {
+    Binding(get: { stage.signing == nil ? stage.surface : nil }, set: { stage.surface = $0 })
   }
 
   private var signing: Binding<SigningItem?> {

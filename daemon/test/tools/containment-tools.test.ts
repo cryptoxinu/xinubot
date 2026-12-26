@@ -16,7 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Called } from '../../src/tools/types.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
-import { canary } from '../../src/tools/shell/canary.ts';
+import { UNFINISHED, canary } from '../../src/tools/shell/canary.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
 import type { Job, MacSandbox } from '../../src/tools/shell/runner.ts';
 import { isSensitive } from '../../src/tools/paths/sensitive.ts';
@@ -145,6 +145,69 @@ test('containment.canary_that_gets_out', ON_MAC, async (t) => {
   refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
   assert.equal(existsSync(x.ws(w, 'ran')), false);
   assert.match(JSON.stringify(x.p.cards('notice')), /sandbox_off/);
+});
+
+/** A busy Mac is no hole in the sandbox: nothing runs, and it is tried again until there is an answer. */
+test('containment.canary_without_an_answer', ON_MAC, async (t) => {
+  const answers = [[UNFINISHED], [UNFINISHED], [UNFINISHED], []];
+  const goOn = Promise.withResolvers<void>();
+  const tries: number[] = [];
+  const x = await coreTools(t, {
+    againMs: 200,
+    canary: async () => {
+      tries.push(performance.now());
+      if (answers.length === 1) await goOn.promise;
+      return answers.shift() ?? [];
+    },
+  });
+  const w = await x.p.atWork();
+  const notices = (): Json[] =>
+    x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code'] ?? null] : []));
+  // The module begins with the first call.
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  for (let n = 0; n < 100 && notices().length === 0; n++) await wait(50);
+  assert.deepEqual(notices(), ['sandbox_not_tried'], 'and not that it does not hold');
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  goOn.resolve();
+  for (let n = 0; n < 100 && !(await x.p.port('sandbox').available()); n++) await wait(50);
+  assert.deepEqual(notices(), []);
+  assert.match(words(await run(x, w, 'touch ran; echo done')), /done/);
+  // A busy Mac is not kept busy by the tries. A timer may be a hair early.
+  const between = tries.slice(1).map((at, n) => at - (tries[n] ?? 0));
+  assert.equal(between.length, 3);
+  for (const [n, minutes] of [1, 2, 5].entries())
+    assert.ok((between[n] ?? 0) > minutes * 200 - 5, `${n}: ${between[n]} ms`);
+});
+
+/** Only what did not come to its end is tried again. A hole stays one until the next start. */
+test('containment.canary_found_a_hole_the_second_time', ON_MAC, async (t) => {
+  const answers = [[UNFINISHED], ['network', UNFINISHED]];
+  const x = await coreTools(t, { againMs: 50, canary: () => Promise.resolve(answers.shift() ?? []) });
+  const w = await x.p.atWork();
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  for (let n = 0; n < 100 && answers.length > 0; n++) await wait(50);
+  assert.equal(answers.length, 0, 'it was not tried again');
+  // Long enough for each of the later tries, had there been any.
+  await wait(1000);
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
+  const open = x.p.cards('notice').filter((c) => c.state === 'open');
+  assert.deepEqual(
+    open.map((c) => c.body['code']),
+    ['sandbox_off'],
+  );
+});
+
+test('containment.canary_that_is_cut_off', async (t) => {
+  const root = ownerRoot(t);
+  const answer = (status: 'exited' | 'timed_out', said: string): Promise<string[]> => {
+    const output = join(root, 'said');
+    writeFileSync(output, said);
+    const start = (): Promise<unknown> => Promise.resolve({ status, output });
+    return canary({ start } as unknown as MacSandbox, join(root, 'canary'), new AbortController().signal);
+  };
+  assert.deepEqual(await answer('timed_out', ''), [UNFINISHED]);
+  assert.deepEqual(await answer('exited', 'net'), [UNFINISHED]);
+  assert.deepEqual(await answer('timed_out', 'network\nbli'), ['network', UNFINISHED], 'a hole is a hole');
 });
 
 /** What is closed is refused at both doors, for reading and for writing. */

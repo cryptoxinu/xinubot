@@ -70,6 +70,8 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var revokedGrants: Set<String> = []
   /// The end of the developer membership, typed by the owner.
   public var membershipEnds: Int?
+  /// When the page for loss and leaving was last printed. The page itself is kept nowhere.
+  public var lossPagePrinted: Int?
   /// Who may administer this Mac, as the owner confirmed it.
   public var administrators: Set<String>?
   /// The version of the app under which each permission was last seen to be there.
@@ -84,6 +86,8 @@ public struct HelperState: Codable, Sendable, Equatable {
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
+  /// Until when a higher epoch of the daemon counts, as the owner has signed a way back to earlier data.
+  public var returnsUntil: Int?
   /// The epoch of the last restore whose report the owner has read.
   public var acceptedRestore: Int?
   /// What a restore that is under way took the place of, so that it can be given up.
@@ -93,6 +97,7 @@ public struct HelperState: Codable, Sendable, Equatable {
     var keys: [String: ApprovalKey]
     var switches: Set<String>
     var pendingRevocations: Set<String>?
+    var returnsUntil: Int?
   }
 
   /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).

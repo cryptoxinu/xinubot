@@ -352,6 +352,21 @@ export class Newcomers {
       });
   }
 
+  /** What was taken back, told in other words: on each card, also one that has its answer, and on what is still owed. */
+  retell(t: Tx, line: (was: string) => string): string[] {
+    const again = (n: Notice): Notice => ({ ...n, text: n.text.split('\n').map(line).join('\n') });
+    const isOther = (n: Notice): boolean => n.code === ENDED && again(n).text !== n.text;
+    const owed = this.#owed(t);
+    if (owed.some(isOther))
+      this.#owe(
+        t,
+        owed.map((n) => (n.code === ENDED ? again(n) : n)),
+      );
+    const cards = notices(t, [ENDED]).filter((c) => isOther(c.notice));
+    for (const { id, notice } of cards) t.updateCard(id, { body: again(notice) });
+    return cards.map((c) => c.id);
+  }
+
   /** While the daemon serves: what could not be shown before there was a thread is shown in the first one. */
   open(): () => void {
     const { store, log } = this.#h();
@@ -408,14 +423,19 @@ function put(t: Tx, body: Notice): boolean {
   return true;
 }
 
-const openNotices = (r: Reader, codes = [ENROLLED]): { id: string; notice: Notice }[] =>
+const notices = (r: Reader, codes: readonly string[]): { id: string; state: string; notice: Notice }[] =>
   r
     .prepare(
-      `SELECT id, body FROM cards WHERE state = 'open' AND kind = 'notice'
+      `SELECT id, state, body FROM cards WHERE kind = 'notice'
          AND json_extract(body, '$.code') IN (SELECT value FROM json_each(?)) ORDER BY id`,
     )
     .all([JSON.stringify(codes)])
-    .map((row) => ({ id: String(row['id']), notice: JSON.parse(String(row['body'])) as Notice }));
+    .map((row) => ({
+      ...{ id: String(row['id']), state: String(row['state']) },
+      notice: JSON.parse(String(row['body'])) as Notice,
+    }));
+const openNotices = (r: Reader, codes = [ENROLLED]): { id: string; notice: Notice }[] =>
+  notices(r, codes).filter((c) => c.state === 'open');
 
 /** Whose yes counts, oldest first. Which of them says it about another device: `#whyNot`. */
 const able = (r: Reader): { id: string; kind: DeviceKind; signPub: string }[] =>
