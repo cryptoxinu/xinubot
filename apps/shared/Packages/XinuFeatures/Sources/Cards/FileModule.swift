@@ -135,7 +135,7 @@ struct ShownFile: Sendable, Equatable {
 
   /// Its first page says more than its name.
   var hasPages: Bool {
-    guard let type, canBeViewed else { return false }
+    guard let type, canBeViewed, !isLost else { return false }
     return [UTType.pdf, .presentation, .rtf, .image].contains { type.conforms(to: $0) }
       || ["doc", "docx", "pages"].contains(type.preferredFilenameExtension)
   }

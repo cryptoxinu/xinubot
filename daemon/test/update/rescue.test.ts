@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
-import { Shelf, UpdateMac } from '../support/update-lab.ts';
+import { ENCLAVE, Shelf, UpdateMac } from '../support/update-lab.ts';
 
 /** What lies in the data folder, by name and content, without what a start writes for itself. */
 function dataOf(mac: UpdateMac): Record<string, string> {
@@ -177,9 +177,14 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
 
   // The daemon falls while the digits are compared: nobody is paired, and it says why nothing goes on.
   await mac.up();
-  const claimed = await phone.raw('POST', '/pair/complete', phone.claim(await code(), { rePair }), {
-    unsigned: true,
-  });
+  const claimed = await phone.raw(
+    'POST',
+    '/pair/complete',
+    phone.claim(await code(), { ...ENCLAVE, rePair }),
+    {
+      unsigned: true,
+    },
+  );
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   await mac.down();
   await mac.inRescue();
@@ -194,7 +199,7 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
 
   // It falls after both have said yes. The phone comes in, and that is not yet its first word to the daemon.
   await mac.up();
-  await phone.pair(await code(), { rePair });
+  await phone.pair(await code(), { ...ENCLAVE, rePair });
   assert.notEqual(phone.id, former);
   await mac.down();
   await mac.inRescue();

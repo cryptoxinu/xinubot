@@ -1,13 +1,14 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   static func title(_ body: OwnerBody) -> String {
     switch body {
     case .policy: "Confirm a change of your rules"
-    case .limit(let limit): "Raise a limit to \(money(limit.ceilingMicro))"
+    case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal):
       proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
     case .automation(let automation):
@@ -17,7 +18,9 @@ enum OwnerWords {
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
-    case .folder: "Give access to a folder"
+    case .folder(let folder):
+      folder.access == .write
+        ? "Let your bots read and change this folder" : "Let your bots read this folder"
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device: "Add a device"
@@ -30,7 +33,7 @@ enum OwnerWords {
   static func act(_ body: OwnerBody) -> String {
     switch body {
     case .policy: "Confirm change"
-    case .limit(let limit): "Raise to \(money(limit.ceilingMicro))"
+    case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on" : "Bring back"
@@ -49,9 +52,9 @@ enum OwnerWords {
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
     let pairs: [(String, String?)] =
       switch body {
-      case .policy(let policy):
-        [("Change", policy.pendingId), ("Its digest", policy.diffDigest)]
-      case .limit(let limit): [("Limit", limit.limit), ("Only for the run", limit.runId)]
+      case .policy: []
+      case .limit(let limit):
+        [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
       case .proposal: []
       case .automation: []
       case .purge(let purge):
@@ -68,6 +71,7 @@ enum OwnerWords {
         [
           ("Folder", folder.path),
           ("Access", folder.access == .write ? "Read and change" : "Read only"),
+          ("Used for", Words.space(folder.space)),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -127,7 +131,13 @@ enum OwnerWords {
     }
   }
 
-  private static func money(_ micro: Int) -> String {
-    (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.
+  static func lines(_ change: WaitingChanges.Change) -> [String] {
+    if let folder = change.folder {
+      let may = folder.access == "write" ? "read and change" : "read"
+      return ["Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"]
+    }
+    if let words = change.words, !words.isEmpty { return words }
+    return change.diff.split(separator: "\n").map(String.init)
   }
 }

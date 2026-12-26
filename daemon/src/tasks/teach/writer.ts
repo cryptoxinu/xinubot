@@ -65,7 +65,7 @@ const OUTPUT = record({
     fields: list(text),
   }),
 });
-const SYSTEM = readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').trim();
+const SYSTEM = readFileSync(join(import.meta.dirname, 'teach-prompt.md'), 'utf8').trim();
 
 const marked = (name: string, body: string): string =>
   `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|task|names))/gi, '(')}\n</${name}>`;

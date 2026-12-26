@@ -425,7 +425,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 
   @Test func whatToEndIsKnownOnlyWhileTheDaemonSaysIt() async throws {
     let item = #"{"step":4,"kind":"suite","name":"Mail","where":"its security page"}"#
-    let b = try Bench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
+    let b = try HostBench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
     await #expect(throws: (any Error).self) { try await b.core.losses() }
     await b.core.begin()
     await b.running()
