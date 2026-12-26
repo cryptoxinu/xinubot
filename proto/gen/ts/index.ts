@@ -2197,6 +2197,9 @@ export interface Settles {
 /** Why nothing but the owner's own Send may send it (R-119). */
 export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
 
+/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
+export type ByHand = "messages" | "copy";
+
 /** One line for the owner about a flag, with the time, the bot or the figure it is about. */
 export interface DraftNote {
   flag: DraftFlag;
@@ -2243,6 +2246,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   accountName?: string;
+  byHand?: ByHand;
   noGrant?: NoGrant;
   notes?: DraftNote[];
   audience?: DraftAudience;
@@ -2979,6 +2983,13 @@ export interface DeviceTime {
 
 export interface CardNotifyAnswer {
   sent: DeviceTime[];
+}
+
+/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name. */
+export interface HandoffAnswer {
+  id: string;
+  participants: string[];
+  text: string;
 }
 
 export interface PrepareRequest {
