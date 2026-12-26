@@ -21,6 +21,7 @@ async function start(t: Parameters<typeof paired>[0]): Promise<Paired & { told: 
       told.push(list);
       return Promise.resolve();
     },
+    dial: () => Promise.reject(new Error('nobody is dialled here')),
   };
   const p = await paired(t, {
     wire(h) {
