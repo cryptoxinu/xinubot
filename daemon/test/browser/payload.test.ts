@@ -54,7 +54,7 @@ test('card.own_lines: what a page or a text says cannot look like a line of the 
     new TextDecoder()
       .decode(shownAct({ act, now, url: 'https://shop.example.com/a', files: [], downloads: false }))
       .split(/[\n\r\u2028]/);
-  const lines = [...shown(click), ...shown({ ...type, text: `dry coats${told}` } as BrowserAct)];
+  const lines = [...shown(click), ...shown({ ...type, text: `dry coats${told}` })];
   assert.deepEqual(
     lines.filter((l) => /^(?:Leads to|File|Page):/.test(l)),
     ['Page: https://shop.example.com/a', 'Page: https://shop.example.com/a'],
