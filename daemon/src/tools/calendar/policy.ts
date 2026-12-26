@@ -14,7 +14,7 @@ import type { Store } from '../../store/index.ts';
 import { type Aim, subjectsOf } from './change.ts';
 
 const CHANGES = ['create', 'update', 'delete'] as const;
-const aimOf = (target: JsonObject): Partial<Aim> => target as unknown as Partial<Aim>;
+const aimOf = (target: JsonObject): Partial<Aim> => target as Partial<Aim>;
 
 /** What the policy is told of the calendar, each from the target that the owner signs (rules 7 to 9 and S1). */
 export function registerCalendarPolicy(

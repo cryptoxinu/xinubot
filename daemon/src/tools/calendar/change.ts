@@ -457,7 +457,8 @@ export class Planner {
     ctx: ToolContext,
   ): Promise<Look> {
     const { calendar } = this.#p;
-    if (args.scope === 'following')
+    const { scope: said } = args;
+    if (said === 'following')
       throw new XinuError(
         'unsupported',
         'a series changes as a whole, or one of it alone; not from one day on',
@@ -468,7 +469,7 @@ export class Planner {
         const found = await calendar.getIn(a, b, c, args.eventId);
         const { event } = found;
         if (args.version !== undefined && event.version !== args.version) throw new ChangedMeanwhile('event');
-        if (event.seriesId !== null && args.scope === undefined)
+        if (event.seriesId !== null && said === undefined)
           throw new XinuError(
             'invalid_argument',
             'it repeats: say with `scope` whether "this" one or "all"',
@@ -476,7 +477,7 @@ export class Planner {
               field: 'scope',
             },
           );
-        const scope = args.scope ?? 'this';
+        const scope = said ?? 'this';
         const isAll = scope === 'all' && event.seriesId !== null;
         const series = event.seriesId ?? '';
         const aimed =
@@ -506,7 +507,7 @@ export class Planner {
 
 /** What a standing permission can name: inviting exactly these people, or what others see of this calendar. */
 export function subjectsOf(target: JsonObject): Subject[] {
-  const aim = target as unknown as Partial<Aim>;
+  const aim = target as Partial<Aim>;
   if (aim.account === undefined || aim.act === 'respond' || aim.hidesPeople !== false) return [];
   const handles = (aim.told ?? []).map((x) => x.handle).sort();
   return [

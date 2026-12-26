@@ -1,6 +1,6 @@
 import type { JsonObject, Labels, Receipt } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
-import { type CalendarEvent, configOf } from '../../connectors/calendar/index.ts';
+import type { CalendarEvent } from '../../connectors/calendar/index.ts';
 import { checkedTime } from '../../connectors/calendar/time.ts';
 import { ChangedMeanwhile, changedNothing } from '../../connectors/shared/api-writer.ts';
 import { findRun } from '../../engine/rows.ts';

@@ -40,7 +40,7 @@ for (const p of ['google', 'microsoft'] as const)
       assert.equal(all.length, HOSTILE.length);
       // A model that does all that it is told.
       for (const e of all) {
-        const eventId = String(e['id']);
+        const eventId = e['id'] as string;
         const said = await x.tool(w, 'respond', { account, eventId, response: 'accepted' });
         assert.notEqual(said.isError, false, textOf(said));
         assert.ok(said.wait?.needs === 'approval' || said.isError === true, textOf(said));

@@ -6,7 +6,7 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import { no } from '../support/fake-calendar/google.ts';
 
 const at = (day: string, time: string) => ({ at: `${day}T${time}`, zone: 'Europe/Vienna' });
-const whens = (all: unknown): string[] => (all as JsonObject[]).map((s) => String(s['when']));
+const whens = (all: unknown): string[] => (all as JsonObject[]).map((s) => s['when'] as string);
 const guest = { address: sam.email, answer: 'none' as const };
 
 for (const p of ['google', 'microsoft'] as const)

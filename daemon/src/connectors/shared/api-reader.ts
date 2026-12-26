@@ -146,7 +146,7 @@ export class ApiReader {
         timer.cancel();
         reject(new XinuError('tool_failed', 'it was stopped'));
       };
-      const timer = this.#clock.setTimer(ms, () => {
+      const timer = this.clock.setTimer(ms, () => {
         signal.removeEventListener('abort', end);
         resolve();
       });

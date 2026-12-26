@@ -101,15 +101,15 @@ both('calendar.contract, make, change and delete an event of the owner alone', a
 
   const listed = eventsOf(factsOf(await x.tool(w, 'list', { from: '2027-01-19', to: '2027-01-19' })))[0];
   assert.equal(listed?.['version'], event['version']);
-  const name = { account: id, eventId: String(event['id']) };
+  const name = { account: id, eventId: event['id'] as string };
   const moved = await x.tool(w, 'update', {
-    ...{ ...name, version: String(event['version']), changes: { start: { at: '2027-01-19T15:00' } } },
+    ...{ ...name, version: event['version'] as string, changes: { start: { at: '2027-01-19T15:00' } } },
   });
   const now = factsOf(moved)['event'] as JsonObject;
   assert.equal(now['when'], 'Tue 2027-01-19 15:00–16:00 (Europe/Vienna)', 'it lasts as long as before');
   assert.deepEqual([now['location'], x.cards('approval').length], ['Main street', 0]);
 
-  const gone = await x.tool(w, 'delete', { ...name, version: String(now['version']) });
+  const gone = await x.tool(w, 'delete', { ...name, version: now['version'] as string });
   assert.equal(factsOf(gone)['done'], 'delete');
   assert.deepEqual([book.entries[0]?.gone, x.cards('approval').length], [true, 0]);
   assert.equal(x.changes().length, 3);
@@ -128,7 +128,7 @@ both('calendar.contract, whole days and a rule', async (x) => {
   assert.ok(weekly.isError !== true, textOf(weekly));
   const all = factsOf(await x.tool(w, 'list', { from: '2027-02-01', to: '2027-03-31', text: 'choir' }));
   assert.deepEqual(
-    eventsOf(all).map((e) => String(e['when']).slice(0, 14)),
+    eventsOf(all).map((e) => (e['when'] as string).slice(0, 14)),
     ['Tue 2027-02-02', 'Tue 2027-02-09', 'Tue 2027-02-16'],
   );
   await w.end();
@@ -142,7 +142,7 @@ both('calendar.contract, one of a series and all of it', async (x, id) => {
   const look = async (): Promise<JsonObject[]> =>
     eventsOf(factsOf(await x.tool(w, 'list', { from: '2027-02-01', to: '2027-03-31' })));
   const second = (await look())[1] ?? {};
-  const name = { account: id, eventId: String(second['id']), version: String(second['version']) };
+  const name = { account: id, eventId: second['id'] as string, version: second['version'] as string };
   const changes = { start: { at: '2027-02-10T20:00' } };
   const open = await x.tool(w, 'update', { ...name, changes });
   assert.match(textOf(open), /it repeats: say with `scope`/);
@@ -150,14 +150,14 @@ both('calendar.contract, one of a series and all of it', async (x, id) => {
   assert.match(textOf(following), /changes as a whole, or one of it alone/);
   // One of it is moved to Wednesday, unasked.
   assert.equal(factsOf(await x.tool(w, 'update', { ...name, scope: 'this', changes }))['done'], 'update');
-  const days = (all: readonly JsonObject[]): string[] => all.map((e) => String(e['when']).slice(0, 20));
+  const days = (all: readonly JsonObject[]): string[] => all.map((e) => (e['when'] as string).slice(0, 20));
   assert.deepEqual(days(await look()), [
     ...['Tue 2027-02-02 19:00', 'Wed 2027-02-10 20:00', 'Tue 2027-02-16 19:00', 'Tue 2027-02-23 19:00'],
   ]);
   // All of it is asked about, however much it is the owner's own.
   const third = (await look())[2] ?? {};
   const whole = await x.tool(w, 'update', {
-    ...{ account: id, eventId: String(third['id']), version: String(third['version']), scope: 'all' },
+    ...{ account: id, eventId: third['id'] as string, version: third['version'] as string, scope: 'all' },
     changes: { title: 'Choir in the church' },
   });
   assert.equal(whole.wait?.needs, 'approval', textOf(whole));

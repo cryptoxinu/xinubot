@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { textIn } from '../shared/api-reader.ts';
 import { type EventTime, type TimeRange, dayAfter, instantOf, midnightOf } from './time.ts';
 
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
@@ -65,6 +66,7 @@ export function parseRule(text: string): Rule {
   if (count !== undefined && until !== undefined) return wrong('a rule has COUNT or UNTIL, not both');
   if (until !== undefined && !/^\d{8}(?:T\d{6}Z?)?$/.test(until)) return wrong('UNTIL is no day or time');
   const interval = take('INTERVAL');
+  const weekStart = take('WKST');
   const byDay = (take('BYDAY')?.split(',') ?? []).map((x) => {
     const [, nth, day = ''] = /^([+-]?\d{1,2})?([A-Z]{2})$/.exec(x) ?? [];
     const named = DAYS.find((d) => d === day);
@@ -78,7 +80,7 @@ export function parseRule(text: string): Rule {
     byMonthDay: numbers('BYMONTHDAY', -31, 31),
     byMonth: numbers('BYMONTH', 1, 12),
     bySetPos: numbers('BYSETPOS', -366, 366),
-    weekStart: DAYS.find((d) => d === take('WKST')) ?? 'MO',
+    weekStart: DAYS.find((d) => d === weekStart) ?? 'MO',
   };
   const [left] = given.keys();
   if (left !== undefined) return notSaid(left);
@@ -417,7 +419,7 @@ export function ruleOfGraph(v: JsonObject): Rule | null {
     days.length > 1
       ? { byDay: days.map((day) => ({ day })), bySetPos: [index] }
       : { byDay: days.map((day) => ({ day, nth: index })) };
-  switch (p['type']) {
+  switch (textIn(p, 'type')) {
     case 'daily':
       return { ...base, every: 'DAILY' };
     case 'weekly':

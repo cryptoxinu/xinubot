@@ -24,7 +24,7 @@ const guests = (...all: string[]): Entry['guests'] => all.map((address) => ({ ad
 async function named(x: CalendarTest, w: AtWork, title: string): Promise<JsonObject> {
   const all = eventsOf(factsOf(await x.tool(w, 'list', { from: DAY, to: DAY })));
   const e = all.find((one) => one['title'] === title) ?? assert.fail(`there is no ${title}`);
-  return { account: String(e['account']), eventId: String(e['id']), version: String(e['version']) };
+  return { account: e['account'] as string, eventId: e['id'] as string, version: e['version'] as string };
 }
 const asks = (c: Awaited<ReturnType<CalendarTest['tool']>>): boolean => c.wait?.needs === 'approval';
 
@@ -135,7 +135,7 @@ both('calendar.undo, a change is taken back once, and never over what was writte
     assert.equal(factsOf(c)['undo'] !== undefined, true, textOf(c));
   };
   await move('15:00');
-  assert.match(String(x.changes()[0]?.body['text']), /“Dentist” was moved to Tue 2027-01-19 15:00–15:45/);
+  assert.match(x.changes()[0]?.body['text'] as string, /“Dentist” was moved to Tue 2027-01-19 15:00–15:45/);
   await x.undo();
   assert.deepEqual([e.start.at, e.end.at], [`${DAY}T10:15`, `${DAY}T11:00`]);
   await assert.rejects(x.undo(), /cannot be taken back any more/);
@@ -144,7 +144,7 @@ both('calendar.undo, a change is taken back once, and never over what was writte
   book.change(book.shown(e), { place: 'Side street' });
   await x.undo();
   assert.deepEqual([e.start.at, e.place], [`${DAY}T16:00`, 'Side street']);
-  const said = x.cards('notice').map((c) => String(c.body['text']));
+  const said = x.cards('notice').map((c) => c.body['text'] as string);
   assert.match(said.at(-1) ?? '', /was changed since, so nothing was put back/);
 
   // A new event goes away again.
