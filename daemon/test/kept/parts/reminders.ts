@@ -48,7 +48,9 @@ export const reminders: Part = {
     return found;
   },
   async tries(w, found) {
-    const now = await seen(w, String(found['rests']));
+    const { rests } = found;
+    assert.ok(typeof rests === 'string', 'nobody knows which one is paused');
+    const now = await seen(w, rests);
     assert.ok(Array.isArray(now['again']) && now['again'].length > 1, 'it does not say it again any more');
     assert.deepEqual(now, found, 'a reminder is another one');
   },
