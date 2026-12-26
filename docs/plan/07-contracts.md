@@ -253,7 +253,7 @@ Every persisted event is one row in `events` and one WebSocket frame. Clients ap
 | `thread.created`, `thread.updated` | thread |
 | `message.created` | message (complete blocks) |
 | `message.delta` | `messageId`, `blockIndex`, `text`, `restart?` (true: all that was sent of this message counts no more, and `text` is empty) (live only, not persisted; a later `message.created` or `message.block` supersedes it) |
-| `message.block` | `messageId`, `blockIndex`, block (persisted when a block completes) |
+| `message.block` | `messageId`, `blockIndex`, block (persisted when the answer that it belongs to counts, together with its `message.created`; before that its words come only as `message.delta`) |
 | `run.state` | `runId`, `state`, `reason?`, `needs?` |
 | `step.progress` | `runId`, `tool`, `summary` (a short code-written line, never model text) |
 | `card.created`, `card.updated`, `card.seen` | card; `card.seen` records that a client showed it to the owner. `card.updated` carries `resolvedBy` and `resolvedAt` once resolved; `card.seen` carries `deviceId` |
