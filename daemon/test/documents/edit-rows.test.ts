@@ -17,7 +17,8 @@ import { files } from '../fixtures/workbooks/edits.ts';
 import { type Part, writeZip } from '../fixtures/workbooks/zip.ts';
 import { DEARER, PRICES, editTools, made } from './support/edits.ts';
 import { csv, describe, refuses, tablesIn } from './support/books.ts';
-import { type Added, added, n } from './support/rows.ts';
+import { type Added, added, n, partIn } from './support/rows.ts';
+import { withPart } from './support/signed-office.ts';
 
 const MONEY = '#,##0.00';
 /** Three goods with a value that a shared formula works out. */
@@ -265,6 +266,31 @@ test('rows.told: a typed total, a formula that reads only the last row, and a ch
   const [table] = await tablesIn(chart.bytes);
   const y = await added(chart.bytes, table?.id ?? '', [await newRow(chart.bytes, 0)]);
   assert.match(y.told.notes.join(), /the new rows are not in the chart/);
+  assert.deepEqual(y.told.notUpdated, []);
+});
+test('rows.told: a chart and a pivot table that read the data through a name take the new rows in, and are old until the app draws them', async () => {
+  const names = '<definedNames><definedName name="Goods">Data!$A$1:$C$11</definedName></definedNames>';
+  const parts: Record<string, [part: string, from: string | RegExp, to: string]> = {
+    'chart.xlsx': ['xl/charts/chart1.xml', /Data![^<]+/g, 'Goods'],
+    'pivot.xlsx': [
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      '<worksheetSource ref="A1:C11" sheet="Data"/>',
+      '<worksheetSource name="Goods"/>',
+    ],
+  };
+  for (const [file, [part, from, to]] of Object.entries(parts)) {
+    const { bytes } = [...files(false)].find((f) => f.file === file) ?? assert.fail(file);
+    const text = await partIn(bytes, part);
+    const main = (await partIn(bytes, 'xl/workbook.xml')).replace('</sheets>', `</sheets>${names}`);
+    const named = text.replace(from, to);
+    assert.notEqual(named, text, file);
+    const old = withPart(withPart(bytes, part, named), 'xl/workbook.xml', main);
+    const table = { sheet: 'Data', range: 'A1:D11', headerRows: 1 };
+    const x = await added(old, table, [await newRow(old, 0)]);
+    assert.match(await x.part('xl/workbook.xml'), />Data!\$A\$1:\$C\$12</, file);
+    assert.match(x.told.notUpdated.join(), /^the (?:chart on "Data"|pivot table "PivotTable1" on "Pivot")$/);
+    assert.doesNotMatch(x.told.notes.join(), /the new rows are not in/, file);
+  }
 });
 test('rows.told: a typed total below the table is stale', async () => {
   const old = oneSheet([

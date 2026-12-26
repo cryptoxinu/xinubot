@@ -1,4 +1,4 @@
-import { type Area, areaOf, meets } from './references.ts';
+import { type Area, areaOf, Unbounded, meets, rewritten } from './references.ts';
 import { readsOf } from './scan.ts';
 import type { Main } from './workbook.ts';
 import { type Parts, attribute, plain, utf8 } from './zip.ts';
@@ -57,17 +57,38 @@ export function pivotsIn(parts: Parts, main: Main): Pivot[] {
   );
 }
 
-/** Charts and pivot tables that keep a picture of a changed cell: they show old numbers until the app draws them anew. */
-export function notUpdatedOf(parts: Parts, main: Main, changed: readonly Area[]): string[] {
+/** Whether a formula writes its cells out, and does not leave them to a name or to a table. */
+function isWrittenOut(formula: string, sheet: number, main: Main): boolean {
+  let isAny = false;
+  try {
+    rewritten(formula, sheet, main.known, (cells) => {
+      isAny = true;
+      return cells;
+    });
+  } catch (e) {
+    if (!(e instanceof Unbounded)) throw e;
+  }
+  return isAny;
+}
+
+/**
+ * Charts and pivot tables that keep a picture of a changed cell: they show old numbers until the app draws them anew.
+ * `grown`: the data that got new rows. A name or a table that holds all of it holds them too.
+ */
+export function notUpdatedOf(parts: Parts, main: Main, changed: readonly Area[], grown?: Area): string[] {
   const out: string[] = [];
   let hasOldPivot = false;
-  const isTouched = (areas: readonly Area[] | null): boolean =>
-    areas === null || areas.some((a) => changed.some((c) => meets(a, c)));
+  const isGrown = (a: Area): boolean =>
+    grown !== undefined && meets(a, grown) && a.top <= grown.top && a.bottom >= grown.bottom;
+  const isTouched = (areas: readonly Area[] | null, isNamed: boolean): boolean =>
+    areas === null || areas.some((a) => (isNamed && isGrown(a)) || changed.some((c) => meets(a, c)));
   for (const { sheet, reads, says } of chartsIn(parts, main))
-    if (reads.some((f) => isTouched(readsOf(f, sheet, main.known)))) out.push(says);
+    if (reads.some((f) => isTouched(readsOf(f, sheet, main.known), !isWrittenOut(f, sheet, main))))
+      out.push(says);
   for (const { source, says } of pivotsIn(parts, main)) {
     // From an outside source, or one that nobody can read here: our cells are not in it.
-    if (source === undefined || !isTouched(sourceOf(source, main))) continue;
+    if (source === undefined) continue;
+    if (!isTouched(sourceOf(source, main), attribute(source, 'ref') === undefined)) continue;
     hasOldPivot = true;
     out.push(says);
   }

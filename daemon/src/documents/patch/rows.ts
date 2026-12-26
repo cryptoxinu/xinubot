@@ -126,7 +126,8 @@ export function patchRows(
     const areas = [...found].filter((f) => f.sheet === sheet.index).map((f) => f.out);
     if (areas.length > 0) clear(sheet, areas, put, derived);
   }
-  const notUpdated = notUpdatedOf(parts, main, [area, ...[...found].map((f) => f.out)]);
+  const data: Area = { ...area, top: plan.first, bottom: plan.last };
+  const notUpdated = notUpdatedOf(parts, main, [area, ...[...found].map((f) => f.out)], data);
   if (found.size + carried.length > 0 || notUpdated.length > 0)
     flag(main, calc, (span) => put(main.part, span));
 
