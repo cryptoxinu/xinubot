@@ -254,7 +254,7 @@ L60a:
 | `never_elsewhere` | integration | With the guest missing, failed or refused, a `computer` call that named it reaches no helper of the host, no node and no browser |
 | `hosted_none` | integration | An installation with the role `hosted` answers `unsupported` to every call and shows no page |
 | `guest.helper`, `guest.passage` | unit, macOS | The clock is set before the first word; every change of the desktop is said at once and a word each minute; nothing but its three orders does anything; the newest connection of the host counts |
-| `public_symbols` | unit, macOS | `xinu-vm` links no symbol outside Apple's headers |
+| `public_symbols` | unit, and the built release | `xinu-vm` and `xinu-guest` link no symbol outside Apple's headers, and no call that finds one by its name; `host-app.ts check` looks at every release |
 | `daemon.mac` | integration | The built daemon starts with the module on and off; off, `GET /computers` lists the browser alone |
 | `guest_isolation` | manual on a Mac, scripted | ST-140, ST-141: from inside the guest, the host's ports, the local network, the internet without the proxy, a shared folder, the clipboard and sound are all absent |
 
@@ -280,7 +280,7 @@ L60a:
 | Command or step | Where | Passes when |
 |---|---|---|
 | `pnpm test:area desk` | Local and pull request | All green with the fake `xinu-vm` |
-| the tests of `OwnMac` and `DaemonHost` | `mac.yml` | All green; `public_symbols` passes |
+| the tests of `OwnMac` and `DaemonHost` | `mac.yml` | All green; the check of the built app, with `public_symbols`, passes |
 | Create, start, stop on the host, from the installation's own session, host locked | Local, with the owner | A guest exists after at most 45 minutes; 10 starts each reach `ready` within 60 seconds at normal pressure |
 | Host script, one idle hour after a use | Local | 0 `xinu-vm` processes, 0 guest processes, no file growth in `vm/` |
 | Host script, guest awake and idle for ten minutes | Local | Footprint at most the guest's size plus 0.5 GB; at most 10 percent of one core |
