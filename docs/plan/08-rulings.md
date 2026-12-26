@@ -7044,7 +7044,8 @@ R-155, R-163 (8) and R-269 for files.
 3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
    A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
    that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays. That it is safe
-   elsewhere is known by its bytes, and not by the name that it had. **A folder that the owner opened by itself stays where
+   elsewhere is known by its bytes, and not by the name that it had; a file that the owner saved anew under that name counts
+   as well (R-588). **A folder that the owner opened by itself stays where
    it is**, so what it lies in is neither moved nor put into the Trash.
 4. **What the bot read.** Text from the folders that the owner opened, and the output of its own command that had no
    network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
@@ -7601,6 +7602,12 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+**R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
+daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no
+rescue when its workspace is cleaned, and no notice comes each time that a file was saved which a bot had looked at. A folder
+or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
+`access.rescue_newer`.
 
 ## 32. Keeping it growing
 

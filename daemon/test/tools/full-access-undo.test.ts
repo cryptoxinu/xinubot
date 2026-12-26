@@ -6,6 +6,7 @@ import disk, {
   readdirSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -179,6 +180,24 @@ test('access.rescue: nor by a folder of that name that went to the Trash before 
     'the new plan',
     'was never in the old one',
   ]);
+});
+
+test('access.rescue_newer: a newer save of the owner is theirs, and a folder or a link is no file (R-588)', async (t) => {
+  const x = await full(t);
+  for (const name of ['folder.txt', 'link.txt', 'saved.txt']) x.put(`papers/${name}`, `of ${name}`);
+  const w = await x.p.atWork({ mode: 'ask' });
+  for (const name of ['folder.txt', 'link.txt', 'saved.txt'])
+    isFree(await x.call(w, 'files_write', { op: 'move', from: x.path(name), to: name }));
+  await w.end();
+  x.put('papers/saved.txt', 'saved anew');
+  for (const name of ['folder.txt', 'link.txt']) rmSync(x.path(name));
+  mkdirSync(x.path('folder.txt'));
+  symlinkSync('saved.txt', x.path('link.txt'));
+  await x.p.port('workspace').remove(w.run.id);
+  assert.equal(existsSync(x.ws(w)), false);
+  assert.deepEqual(inTrash(x), ['of folder.txt', 'of link.txt']);
+  assert.doesNotMatch(textIn(x.notices('files_rescued')[0]), /saved\.txt/);
+  assert.equal(text(x.path('saved.txt')), 'saved anew');
 });
 
 test('access.copy_beside: a copy that fails takes nothing with it that it has not made', async (t) => {
