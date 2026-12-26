@@ -1,4 +1,4 @@
-import type { Json, View } from '@xinu/proto';
+import type { Json, View } from '../../../proto/gen/ts/index.ts';
 import { XinuError } from '../../../daemon/src/errors.ts';
 import type { ModelInfo, ToolSchema } from '../../../daemon/src/models/types.ts';
 import { textTokens } from '../../../daemon/src/prompt/estimate.ts';

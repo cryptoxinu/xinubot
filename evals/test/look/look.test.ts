@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { Json } from '@xinu/proto';
+import type { Json } from '../../../proto/gen/ts/index.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { checkView } from '../../../daemon/src/views/check.ts';
 import { context } from '../../../daemon/test/views/support.ts';

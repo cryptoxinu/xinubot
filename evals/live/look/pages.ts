@@ -1,4 +1,4 @@
-import type { Block, View } from '@xinu/proto';
+import type { Block, View } from '../../../proto/gen/ts/index.ts';
 
 /*
  * The pages of R-408: a wish, the page that a bot made for it, and what the wish wants. Half of them show something else
