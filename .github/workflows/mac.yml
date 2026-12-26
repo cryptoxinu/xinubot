@@ -53,24 +53,31 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
+      - id: ready
+        uses: ./.github/actions/xcode
       # With Node the tests also join Xinu Host to the real daemon.
-      - run: >-
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: >-
           TEST_RUNNER_XINU_NODE="$(command -v node)"
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
       # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.
-      - env:
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
           XINU_CLEARING: node ${{ github.workspace }}/daemon/test/support/clearing.ts
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
       # What signs, checks and installs the app, with the tools of macOS.
-      - run: pnpm test:area install
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area install
       # The release as it is built for signing, with every file in it.
-      - uses: ./.github/actions/host-app
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/host-app
       # A phone, `xinu-link` in its sandbox and the daemon, with a port of this machine as the network.
-      - env:
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
           XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
         run: >-
           swift test --package-path apps/mac/Tools/xinu-link --scratch-path "$RUNNER_TEMP/link"
@@ -130,10 +137,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      - id: ready
+        uses: ./.github/actions/xcode
       # One scheme for all packages, so each is built once. A test that fails does not stop the others; a package that does
       # not compile stops all. `ran` is red when a package has no test that passed.
-      - run: |
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
           node tools/src/shared-tests.ts write
           destination="platform=macOS"
           [[ $PLACE == mac ]] || destination="platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
@@ -144,7 +153,7 @@ jobs:
           node tools/src/shared-tests.ts ran "$RUNNER_TEMP/shared.json"
       # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes. What was just built is
       # used again. Without the server these tests are skipped, and `ran` is red.
-      - if: matrix.place == 'mac'
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.place == 'mac' }}
         env:
           TEST_RUNNER_XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
         run: |
@@ -153,9 +162,9 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/server.xcresult" CODE_SIGNING_ALLOWED=NO
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/server.xcresult" > "$RUNNER_TEMP/server.json"
           node tools/src/shared-tests.ts ran "$RUNNER_TEMP/server.json" AgainstAServer
-      - if: matrix.place == 'mac'
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.place == 'mac' }}
         run: pnpm check:seams
-      - if: matrix.place == 'mac'
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.place == 'mac' }}
         run: pnpm check:parity
       - id: passed
         run: echo "$PLACE=$PLACE" >> "$GITHUB_OUTPUT"
@@ -194,17 +203,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm test --package daemon --part "$PART"
-      - if: matrix.part == '1/2'
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test --package daemon --part "$PART"
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/2' }}
         run: pnpm test:area isolation-long
-      - if: matrix.part == '1/2'
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/2' }}
         run: pnpm test:area composition-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
-      - if: matrix.part == '2/2'
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/2' }}
         run: pnpm evals --suite composition
       # The tasks that need the owner's shell run here alone.
-      - if: matrix.part == '2/2'
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/2' }}
         run: pnpm evals --suite tasks
       - id: passed
         run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"

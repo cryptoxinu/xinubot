@@ -618,6 +618,41 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
   assert.equal(green(' '), false, 'none');
 });
 
+test('workflows.checks: a red check hides none that comes after it, and nothing runs without the set-up', () => {
+  interface Step {
+    id?: string;
+    if?: string;
+    uses?: string;
+    run?: string;
+  }
+  const several: string[] = [];
+  for (const file of ['ci.yml', 'lane.yml', 'mac.yml']) {
+    const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+      jobs: Record<string, { steps: Step[] }>;
+    };
+    for (const [name, { steps }] of Object.entries(jobs)) {
+      const isSetUp = (s: Step): boolean => /^\.\/\.github\/actions\/(setup|xcode)$/.test(s.uses ?? '');
+      const ready = steps.findLastIndex(isSetUp);
+      const checks = steps.slice(ready + 1).filter((s) => s.id !== 'passed');
+      // `check:workflows` holds `history` to a form that knows no condition at all.
+      if (ready < 0 || checks.length < 2 || name === 'history') continue;
+      several.push(`${file}/${name}`);
+      assert.equal(steps[ready]?.id, 'ready', `${file}/${name}`);
+      for (const { if: condition = '', run, uses } of checks)
+        assert.match(
+          condition,
+          /^\$\{\{ !cancelled\(\) && steps\.ready\.outcome == 'success'( && matrix\.\w+ == '[^']+')? \}\}$/,
+          `${file}/${name}: ${run ?? uses ?? ''}`,
+        );
+    }
+  }
+  assert.deepEqual(several, [
+    ...['ci.yml/static', 'ci.yml/supply'],
+    ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
+    ...['mac.yml/host', 'mac.yml/shared', 'mac.yml/daemon'],
+  ]);
+});
+
 test('workflows.table: the real workflows pass', () => {
   assert.deepEqual(checkAll(ROOT), []);
 });
