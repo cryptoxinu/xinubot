@@ -128,7 +128,7 @@ private func newClient(
     await pairing.scanned(daemon.qr, deviceName: "Test phone")
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
-    guard case .open(let second) = device.client.phase else { return }
+    let second = try opened(device.client)
     #expect(second.canApprove && second.deviceId != "dev_1")
     let keys = try #require(try device.identities.identity()).keys
     #expect(keys.pairing == device.keys.pairing && keys != device.keys)

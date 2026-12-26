@@ -134,11 +134,18 @@ struct Device {
   /// Starts the app and waits until its link is live.
   func open() async throws -> Workspace {
     await client.start()
-    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    let workspace = try opened(client)
     try await eventually("live") { workspace.link.isLive }
     return workspace
   }
 }
+
+/// The open workspace of this app. A test that needs one is red without it, and never just ends.
+@MainActor func opened(_ client: Client) throws -> Workspace {
+  guard case .open(let workspace) = client.phase else { throw NotOpen(phase: "\(client.phase)") }
+  return workspace
+}
+struct NotOpen: Error { let phase: String }
 
 extension Workspace {
   func texts(

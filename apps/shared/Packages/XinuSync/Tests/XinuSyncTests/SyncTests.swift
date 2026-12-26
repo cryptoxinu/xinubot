@@ -127,7 +127,7 @@ import XinuVerify
     await daemon.turn { $0.impostor = true }
     let device = try await Device(daemon, id: "dev_1")
     await device.client.start()
-    guard case .open(let workspace) = device.client.phase else { return }
+    let workspace = try opened(device.client)
     try await workspace.outbox.enqueue(Mutation(kind: .message, route: "POST /threads/x/messages"))
     try await eventually("it says so") { workspace.link == .notVerified }
     #expect(await daemon.seen.isEmpty)
@@ -495,7 +495,7 @@ import XinuVerify
     await daemon.turn { $0.signsStream = false }
     let device = try await Device(daemon, id: "dev_1")
     await device.client.start()
-    guard case .open(let workspace) = device.client.phase else { return }
+    let workspace = try opened(device.client)
     try await eventually("it says so") { workspace.link == .notVerified }
   }
 
