@@ -8,7 +8,7 @@ import XinuSigning
 @testable import XinuStore
 
 /// The store of a Mac: every word and every file of it is sealed, and it does all that an open one does.
-@Suite struct SealTests {
+@Suite(.timeLimit(.minutes(2))) struct SealTests {
   private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   private let key = Data((0..<32).map { UInt8($0) })
   private let canary = "canary-7431"

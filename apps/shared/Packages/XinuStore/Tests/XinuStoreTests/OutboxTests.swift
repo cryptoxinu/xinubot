@@ -9,7 +9,8 @@ private let route = "POST /threads/\(thread)/messages"
 private let hour: Millis = 3_600_000
 private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", blocks: [])
 
-@Suite struct OutboxTests {
+/// They wait for the next word of the store, and one that never comes may not hold up all other tests.
+@Suite(.timeLimit(.minutes(2))) struct OutboxTests {
   let store: Store
 
   init() async throws {
@@ -131,8 +132,7 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
   }
 
   /// A run can be stopped before its act has left, and not after.
-  /// It waits for each word, so without an end one that never comes would hold up all other tests.
-  @Test(.timeLimit(.minutes(1))) func anActCanBeStoppedUntilItLeaves() async throws {
+  @Test func anActCanBeStoppedUntilItLeaves() async throws {
     var can = store.observeStop(of: "act_1", run: "run_1").makeAsyncIterator()
     #expect(await can.next() == false)
     _ = try await store.apply([
