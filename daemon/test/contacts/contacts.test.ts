@@ -241,3 +241,34 @@ test('contacts.suite: the book of one and the calendar of another stand side by 
   assert.deepEqual(made.wait?.needs, 'approval');
   assert.match(await x.shownFor(made), /kim@firm\.example/);
 });
+
+test('people.ambiguous: a name that two people have invites neither of them, and the bot is told whom to ask about', async (t) => {
+  const x = await calendarStart(t);
+  await x.linkBook('google', sam);
+  await x.link('google', sam);
+  x.book(sam).people.push(
+    { name: 'Anna Lee', mails: ['anna@acorn.example'] },
+    { name: 'Anna Holt', mails: ['anna.holt@post.example'] },
+  );
+  const ids = peopleIn(await search(x, 'anna')).map((p) => p['entityId'] as string);
+  const day = { from: '2027-01-18', to: '2027-01-18' };
+  const event = { title: 'Plans', start: { at: '2027-01-18T11:00' } };
+  for (const [op, args] of [
+    ['create', { ...event, attendees: ['Anna'] }],
+    ['free_busy', { ...day, with: ['Anna'] }],
+  ] as [string, JsonObject][]) {
+    const c = await x.alone(op, args);
+    assert.deepEqual([c.isError, c.wait], [true, undefined], `${op}: ${textOf(c)}`);
+    assert.match(textOf(c), /ambiguous_target[^]*can mean more than one/, op);
+    assert.ok(ids.length === 2 && ids.every((one) => textOf(c).includes(one)), op);
+    // Their names and addresses come only with the labels that they have.
+    assert.doesNotMatch(textOf(c), /@|Lee|Holt/);
+  }
+  assert.deepEqual([x.cards('approval').length, x.calendars.writes().length], [0, 0]);
+  // With the id of one, or with the whole name, there is one, and the card has the address in full.
+  const one = await x.alone('free_busy', { ...day, with: [ids[0] ?? ''] });
+  assert.notEqual(one.isError, true, textOf(one));
+  const c = await x.alone('create', { ...event, attendees: ['Anna Holt'] });
+  assert.equal(c.wait?.needs, 'approval', textOf(c));
+  assert.match(await x.shownFor(c), /anna\.holt@post\.example/);
+});

@@ -194,6 +194,7 @@ test('calendar.contract, without a calendar, with two of them, and one of anothe
   const [a, b] = [await x.link('google', sam), await x.link('microsoft', sam)];
   const which = await x.alone('create', { title: 'Gym', start: { at: '2027-01-19T18:00' } });
   assert.match(textOf(which), /say in which account/);
+  for (const id of [a, b]) assert.ok(textOf(which).includes(id), id);
   x.book(sam).put({ title: 'Both', start: at('2027-01-21', '10:00') });
   // Both are the same person here, and each account is asked.
   const all = eventsOf(factsOf(await x.alone('list', { from: '2027-01-21', to: '2027-01-21' })));

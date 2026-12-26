@@ -1,5 +1,6 @@
 import type { JsonObject, Subject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
+import { descriptorNamed } from '../../connections/registry.ts';
 import { stateOf } from '../../connections/rows.ts';
 import {
   type CalendarBackend,
@@ -111,9 +112,8 @@ export function accountFor(p: CalendarToolParts, r: Reader, space: string, id: s
   const all = p.calendar.accounts(space);
   const [only] = all;
   if (only !== undefined && all.length === 1) return only;
-  throw new XinuError('invalid_argument', 'say in which account', {
-    accounts: all.map((a) => ({ id: a.id, label: a.label })),
-  });
+  const names = all.map((a) => `${a.id} (${descriptorNamed(stateOf(a).service)?.name ?? 'a calendar'})`);
+  throw new XinuError('invalid_argument', `say in which account: ${names.join(', ')}`, { field: 'account' });
 }
 /** Whether the owner has allowed this account to be changed. A server with a password of its own knows no less than all. */
 export const mayWrite = (a: Account): boolean =>
@@ -172,7 +172,7 @@ function peopleOf(p: CalendarToolParts, space: string, given: readonly string[],
         throw new XinuError('invalid_argument', 'one of these is no mail address', { field: 'attendees' });
       return h.value;
     }
-    const { name, addresses } = p.addressesOf(space, x);
+    const { id, addresses } = p.addressesOf(space, x);
     const [only] = addresses;
     const picked =
       addresses.length === 1
@@ -185,9 +185,11 @@ function peopleOf(p: CalendarToolParts, space: string, given: readonly string[],
               .find((h) => h !== null),
           );
     if (picked === undefined)
-      throw new XinuError('invalid_argument', `which address of ${name} is meant?`, {
-        ...{ field: 'attendees', addresses },
-      });
+      throw new XinuError(
+        'invalid_argument',
+        `"${x}" has more than one address: contacts.get with ${id} lists them. Ask the owner which, and name that address`,
+        { field: 'attendees' },
+      );
     return handleOf(picked);
   });
   return [...new Set(all)].filter((h) => h !== handleOf(own));

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
+import type { DaemonProcess } from './daemon-process.ts';
 import type { FakeAuth, Person } from './fake-auth/server.ts';
 import { type CalendarProvider, FakeCalendars } from './fake-calendar/index.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { connectPart, mayConnect, signInsOf } from './mail-daemon.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+const CHILD = join(import.meta.dirname, 'connections-child.ts');
 
 export interface CalendarDaemon {
   d: WholeDaemon;
@@ -17,6 +21,8 @@ export interface CalendarDaemon {
   calendar(provider: CalendarProvider, person: Person, space?: string): Promise<string>;
   /** The same for their address book. */
   book(provider: CalendarProvider, person: Person, space?: string): Promise<string>;
+  /** The same installation in a process that can be killed. */
+  asProcess: () => Promise<DaemonProcess>;
 }
 /** The daemon as it ships, with made-up people whose calendars and address books lie at a stand-in for the two services. */
 export async function calendarDaemon(
@@ -40,5 +46,11 @@ export async function calendarDaemon(
       const how = { space, part, ...(part === 'calendar' ? { writes: true as const } : {}) };
       return (await connectPart(d, auth, provider, person, how)).part;
     };
-  return { d, web, auth, calendars, calendar: connect('calendar'), book: connect('contacts') };
+  const asProcess = (): Promise<DaemonProcess> => {
+    const { names, places } = web.net;
+    const there = { names: [...names], places: [...places], ca: web.ca, real: true };
+    d.phone.drop();
+    return d.asProcess({ XINU_WEB: JSON.stringify(there) }, CHILD);
+  };
+  return { d, web, auth, calendars, calendar: connect('calendar'), book: connect('contacts'), asProcess };
 }

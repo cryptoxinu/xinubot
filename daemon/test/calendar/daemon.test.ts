@@ -116,7 +116,38 @@ test('daemon.calendar_move: moving a meeting asks with before, after and who is 
   assert.equal(calendars.writes().filter((w) => w.status < 300).length, 1);
 });
 
-test('daemon.calendar_killed: stopped right after the service took it, the next daemon finds the event and makes no other', async (t) => {
+test('daemon.calendar_killed: killed right after the service took it, the next daemon finds the event and makes no other', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.calendar('google', sam);
+  const thread = await d.thread();
+  const first = await x.asProcess();
+  calendars.after = async (one) => {
+    if (one.method === 'GET') return;
+    first.child.kill('SIGKILL');
+    await first.ended;
+  };
+  next.push(
+    () => use('calendar', 'create', { title: 'Gym', start: { at: `${DAY}T18:00` } }),
+    () => says('The gym is in at six.'),
+  );
+  const { runId } = await d.phone.send(thread, 'Put the gym in at six.');
+  assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+  const gyms = (): number => calendars.book(sam).entries.filter((e) => e.title === 'Gym').length;
+  assert.equal(gyms(), 1);
+
+  const second = await x.asProcess();
+  assert.equal(await d.settled(runId as string), 'succeeded', second.lines().slice(-8).join('\n'));
+  second.child.kill('SIGKILL');
+  await second.ended;
+  assert.deepEqual([gyms(), calendars.writes().length], [1, 1], x.heard());
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').map((a) => a['state']),
+    ['confirmed'],
+  );
+});
+
+test('daemon.calendar_lost: the answer of the service is lost, and the event is looked for and found', async (t) => {
   const x = await played(t);
   const { d, calendars, next } = x;
   await x.calendar('google', sam);

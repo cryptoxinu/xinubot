@@ -15,14 +15,21 @@ import { FakeNetwork } from './fake-network.ts';
 import { shipped } from './shipped.ts';
 
 // The daemon as `main.ts` starts it, in a process that a test can kill, with the made-up services of the test on an
-// internet that the test plays. `XINU_WEB` says where that one is.
+// internet that the test plays. `XINU_WEB` says where that one is. With `real` the modules that ship are all there and no
+// service is made up: the test plays Google and Microsoft themselves.
 
 const { values } = parseArgs({ options: { data: { type: 'string' }, port: { type: 'string' } } });
 const { data = '', port = '0' } = values;
-const { names, places, ca } = JSON.parse(process.env['XINU_WEB'] ?? '{}') as {
+const {
+  names,
+  places,
+  ca,
+  real = false,
+} = JSON.parse(process.env['XINU_WEB'] ?? '{}') as {
   names: [string, string[]][];
   places: [string, number][];
   ca: string;
+  real?: boolean;
 };
 const net = new FakeNetwork();
 for (const [name, at] of names) net.names.set(name, at);
@@ -42,16 +49,17 @@ daemon = await start({
   entries: [
     // The made-up services bring both suites, and a mail of their own.
     ...shipped({ dir, redactor, address: { port: Number(port) }, web: { net, ca } }, () => link).filter(
-      (e) => !['cloud-files', 'mail', 'calendar-contacts'].includes(e.module.name),
+      (e) => real || !['cloud-files', 'mail', 'calendar-contacts'].includes(e.module.name),
     ),
     {
       module: fakeModule('fake-connectors', {
         core: true,
         wire(h) {
-          registerFakes((q) => h.port('connections').ask(q), {
-            told: [],
-            waits: { stop: none, catchUp: none, proof: none },
-          });
+          if (!real)
+            registerFakes((q) => h.port('connections').ask(q), {
+              told: [],
+              waits: { stop: none, catchUp: none, proof: none },
+            });
           registerConnectGuard('test', () => null);
         },
       }),

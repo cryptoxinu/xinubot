@@ -37,7 +37,7 @@ export interface CalendarToolParts {
   store: () => Store;
   calendar: CalendarConnector;
   /** The mail addresses of a person of this space. Throws `not_found` for one that is not there. */
-  addressesOf: (space: string, person: string) => { name: string; addresses: string[] };
+  addressesOf: (space: string, person: string) => { name: string; id: string; addresses: string[] };
 }
 export interface ListArgs {
   account?: string;

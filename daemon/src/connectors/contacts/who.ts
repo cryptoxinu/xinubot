@@ -54,7 +54,7 @@ export function mailOf(
   people: People,
   space: string,
   asked: string,
-): { name: string; addresses: string[] } {
+): { name: string; id: string; addresses: string[] } {
   const isMail = (h: string): boolean => parseHandle('email', h) !== null;
   const found = store.readTx((r) => {
     const all = people.find(r, { space }, asked).filter((p) => p.handles.some((h) => isMail(h.value)));
@@ -67,16 +67,13 @@ export function mailOf(
       `no mail address is known of ${asked} here. Look them up with contacts.search, or ask the owner`,
       { name: asked },
     );
-  if (more.length > 0) {
-    const options = found.map((p) => ({
-      entityId: p.entityId,
-      name: p.name,
-      handle: p.handles[0]?.value ?? '',
-    }));
-    throw new XinuError('ambiguous_target', `"${asked}" can mean more than one. Ask the owner which`, {
-      name: asked,
-      options,
-    });
-  }
-  return { name: one.name, addresses: one.handles.map((h) => h.value).filter(isMail) };
+  // The ids alone: a model reads an error without the labels that names and addresses have, and `contacts.get` gives both.
+  if (more.length > 0)
+    throw new XinuError(
+      'ambiguous_target',
+      `"${asked}" can mean more than one: ${found.map((p) => p.entityId).join(', ')}. ` +
+        'Look at them with contacts.get and ask the owner which',
+      { name: asked },
+    );
+  return { name: one.name, id: one.entityId, addresses: one.handles.map((h) => h.value).filter(isMail) };
 }
