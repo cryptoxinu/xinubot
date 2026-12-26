@@ -163,7 +163,8 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
 test('inbox.quiet: what was changed and can be taken back counts nowhere, and any other notice does', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
-  for (const code of ['files_changed', 'files_put_back'])
+  const quiet = ['files_changed', 'reminder_made', 'reminder_changed', 'daypart_changed'];
+  for (const code of [...quiet, 'attention_less', 'attention_held', 'files_put_back'])
     s.store.tx((tx) =>
       tx.putCard({
         ...{ kind: 'notice', threadId, createdBy: 'engine', labels: NO_LABELS },

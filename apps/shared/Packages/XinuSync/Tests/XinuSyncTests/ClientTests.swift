@@ -336,6 +336,27 @@ private func newClient(
     try await eventually("closed") { (try? await second.store.link()) == nil }
   }
 
+  /// What goes on behind the lock of a Mac is there once. Work for a moment is done in it, and in none beside it.
+  @Test func aWakeBehindTheLockUsesWhatIsThere() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: MemoryVault(),
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    try await eventually("the talk is there") { try await first.store.thread(thread).thread != nil }
+    var woken: [Workspace] = []
+    #expect(await device.client.wake { woken.append($0) } == false, "in front it needs none")
+    await daemon.turn { $0.unreachable = .hostSilent }
+    try await first.say("Hi")
+    await device.client.take(.locked)
+    await daemon.turn { $0.unreachable = nil }
+    await first.retry()
+    #expect(await device.client.wake { woken.append($0) })
+    #expect(woken.count == 1 && woken.first === first)
+    #expect(device.client.isLocked)
+  }
+
   /// A large file that is on its way when the time is over gets as much time again, and no more than that.
   @Test func theTimeWaitsOnceForWhatIsOnItsWay() async throws {
     let clock = HoldingClock()

@@ -1,0 +1,197 @@
+import Foundation
+import OSLog
+import SwiftUI
+import XinuCards
+import XinuPlatform
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// The next reminders, set on this device itself, so that they come when the Mac is off or there is no network. The Mac
+/// is told which these are and pushes nothing for them: each one rings once.
+public enum HeldReminders: WakeWork {
+  public static let id = "reminders"
+  /// Of the 64 notices that the system keeps for an app. The rest is for places and for the app's own.
+  static let most = 48
+  static let days = 14
+  private static let log = Logger(subsystem: "xinu-bot", category: "reminders")
+
+  /// `GET /reminders/upcoming`, read so that a firing without its words still comes.
+  struct Upcoming: Decodable, Sendable {
+    struct Firing: Decodable, Sendable {
+      let firingId: String
+      let rev: String
+      let bot: Slug
+      let slug: Slug
+      let at: Millis
+      let local: String?
+      let zone: String?
+      let text: String?
+
+      /// The time on the clock of its owner, wherever they are.
+      var ownClock: String? { zone == "owner" ? local : nil }
+      var notice: FiringNotice { FiringNotice(bot: bot, slug: slug, firing: firingId) }
+    }
+    let firings: [Firing]
+  }
+
+  public static func run(_ workspace: Workspace) async throws { try await refresh(workspace) }
+
+  /// While the app is open. What fails now is done at the next change, and until then the device has what it held.
+  @MainActor static func follow(_ workspace: Workspace) async {
+    do { try await refresh(workspace) } catch {
+      if !Task.isCancelled { log.error("the list of reminders was not read") }
+    }
+  }
+
+  /// First the new ones are set, then the Mac hears it, then the old ones go. Cut off anywhere, one may ring twice and
+  /// none is lost.
+  @MainActor public static func refresh(
+    _ workspace: Workspace, calendar: Calendar = .current
+  ) async throws {
+    let notifier = workspace.notices
+    let waiting = try await workspace.store.outbox().compactMap { Answered($0) }
+    let list = try JSONDecoder().decode(
+      Upcoming.self,
+      from: try await workspace.read("/reminders/upcoming?days=\(days)&limit=\(most)"))
+    let isAllowed = await notifier.permission() == .allowed
+    var held: [JSONValue] = []
+    var kept = Set(waiting.compactMap(\.standIn))
+    for firing in list.firings.prefix(most) where isAllowed {
+      let named = firing.notice
+      guard !waiting.contains(where: { $0.ends(named) }),
+        let time = time(of: firing, now: workspace.now(), in: calendar)
+      else { continue }
+      let words = workspace.showsPreviews ? firing.text : nil
+      do {
+        try await notifier.schedule(notice(named, id: named.id, words), time)
+      } catch {
+        log.error("a reminder was not taken by the system")
+        continue
+      }
+      kept.insert(named.id)
+      held.append(
+        .object(["firingId": .string(firing.firingId), "rev": .string(firing.rev)]))
+    }
+    try await workspace.now(
+      Mutation(
+        kind: .other, route: "POST /reminders/held",
+        body: ["deviceId": .string(workspace.deviceId), "held": .array(held)]))
+    let old = await notifier.pending().filter {
+      $0.hasPrefix(FiringNotice.prefix) && !kept.contains($0)
+    }
+    if !old.isEmpty { await notifier.withdraw(old) }
+  }
+
+  /// A time that goes with its owner is the one that the clock of this device shows. Where that is over here and the
+  /// moment itself is not, the moment counts.
+  static func time(of firing: Upcoming.Firing, now: Date, in calendar: Calendar) -> NoticeTime? {
+    let moment = Date(millis: firing.at)
+    if let clock = firing.ownClock, let here = Answered.date(clock, in: calendar), here > now {
+      return Answered.clock(clock, in: calendar)
+    }
+    return moment > now ? .at(moment) : nil
+  }
+
+  static func notice(_ named: FiringNotice, id: String, _ words: String?) -> Notice {
+    let text = words.flatMap { $0.isEmpty ? nil : $0 }
+    return Notice(
+      id: id, title: text == nil ? Notice.plainTitle : ReminderNotices.title,
+      body: text ?? Notice.plainBody, category: ReminderNotices.category.id, level: .timeSensitive,
+      rings: true, url: named.url, comesOverApp: true)
+  }
+
+  /// What the owner said to one changes the notices of this device before the Mac knows. Returns the one that stands in
+  /// for the Mac's until then.
+  @discardableResult
+  static func take(
+    _ answered: Answered, as shown: (FiringNotice) -> Notice, on notifier: any Notifier, now: Date,
+    calendar: Calendar = .current
+  ) async -> String? {
+    let parts = answered.route.split(separator: "/").map(String.init)
+    guard let firing = answered.firing, let standIn = answered.standIn, parts.count == 5 else {
+      return nil
+    }
+    let named = FiringNotice(bot: parts[2], slug: parts[3], firing: firing)
+    guard answered.ends(named) else { return nil }
+    await notifier.withdraw([named.id, standIn])
+    guard let time = answered.again(in: calendar), isAhead(time, now, calendar) else { return nil }
+    let notice = shown(named)
+    do {
+      try await notifier.schedule(
+        Notice(
+          id: standIn, title: notice.title, body: notice.body, category: notice.category,
+          level: notice.level, rings: notice.rings, url: notice.url,
+          comesOverApp: notice.comesOverApp), time)
+      return standIn
+    } catch {
+      log.error("a reminder that was put off was not taken by the system")
+      return nil
+    }
+  }
+
+  private static func isAhead(_ time: NoticeTime, _ now: Date, _ calendar: Calendar) -> Bool {
+    switch time {
+    case .at(let date): date > now
+    case .clock(let parts): calendar.date(from: parts).map { $0 > now } ?? false
+    case .region: true
+    }
+  }
+
+  /// The same for an answer that was given in the app and waits there.
+  @MainActor static func take(_ item: OutboxItem, in workspace: Workspace) async {
+    guard let answered = Answered(item) else { return }
+    var words = answered.text
+    if words == nil, let id = answered.card, let card = try? await workspace.store.card(id),
+      case .reminder(let body) = card.body
+    {
+      words = body.text
+    }
+    // Without them it came from a notice, and what that said is in the one that stands in for it.
+    if words == nil, let standIn = answered.standIn,
+      await workspace.notices.pending().contains(standIn)
+    {
+      return
+    }
+    let shown = workspace.showsPreviews ? words : nil
+    await take(
+      answered, as: { notice($0, id: $0.id, shown) }, on: workspace.notices, now: workspace.now())
+  }
+}
+
+/// Lies under the open app: the list is read again when the link is there, when a reminder changed, when the owner
+/// switched the words on or off, and when an answer has reached the Mac.
+public struct HoldsReminders: ViewModifier {
+  private struct Moment: Hashable {
+    let isLive: Bool
+    let changes: Int
+    let showsWords: Bool
+    let waiting: [String]
+  }
+
+  private let workspace: Workspace
+  @State private var waiting: [String] = []
+
+  public init(_ workspace: Workspace) { self.workspace = workspace }
+
+  public func body(content: Content) -> some View {
+    content
+      .task {
+        for await items in workspace.store.observeOutbox() {
+          let mine = items.filter { Answered($0) != nil }
+          for item in mine where !waiting.contains(item.id) {
+            await HeldReminders.take(item, in: workspace)
+          }
+          waiting = mine.map(\.id)
+        }
+      }
+      .task(
+        id: Moment(
+          isLive: workspace.link.isLive, changes: workspace.news.automations,
+          showsWords: workspace.showsPreviews, waiting: waiting)
+      ) {
+        // Without a link it comes again when there is one, and until then the device has what it held.
+        if workspace.link.isLive { await HeldReminders.follow(workspace) }
+      }
+  }
+}

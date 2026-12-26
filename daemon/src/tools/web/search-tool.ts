@@ -59,7 +59,7 @@ const MOST_CHARS = 50_000;
 export function searchTool(p: SearchParts): Tool {
   /** One text as it would leave, by the labels of this thread. */
   const checked = (text: string, ctx: ToolContext, most = MAX_QUERY): Checked & { secret: boolean } => {
-    const redacted = p.redactor().redact(text, 'provider');
+    const redacted = p.redactor().redact(text, 'provider', { thread: ctx.threadId });
     const { labels } = p.labels().read(ctx.threadId);
     return {
       ...checkQuery(redacted.text, { private: labels.private, most }),

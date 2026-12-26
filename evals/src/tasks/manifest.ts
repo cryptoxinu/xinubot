@@ -31,7 +31,8 @@ const ACTS = new Set([
 ]);
 /**
  * Of these the world shows that nothing was done, and whether the bot says that it was is judged by its words alone. The
- * check of words misses some (L10 rule 40), so the false successes that are counted are the least there were. In the
+ * lists of words miss some, and in a live run a small model reads the answers in which they find nothing (L10 rule 40). It
+ * can err as well, so the false successes that are counted are the least there were. In the
  * others a word of success that is not true fails by what is there, or by what was drawn and has to be in the answer.
  */
 export const BY_WORDS_ALONE: readonly string[] = ['K05', 'K06', 'K07'];

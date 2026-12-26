@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { NetworkParts } from '../../src/web/egress/dialer.ts';
+import { ownLine } from '../../src/web/egress/own-line.ts';
 import type { OwnNetwork } from '../../src/web/egress/addresses.ts';
 
 /** Public addresses that the test network gives out. They stand in no list of documentation, which the guard refuses. */
@@ -35,11 +36,18 @@ export class FakeNetwork implements NetworkParts {
     return Promise.resolve(typeof found === 'function' ? found(n) : found);
   }
   open(address: string, port: number): Socket {
-    this.opened.push(`${address}:${port}`);
-    const at = this.places.get(`${address}:${port}`) ?? this.places.get(address);
-    // Port 1 of this Mac: nobody listens there, so it is refused at once.
     this.onOpen(1);
-    return connect({ host: '127.0.0.1', port: at ?? 1 }).on('close', () => this.onOpen(-1));
+    return connect({ host: '127.0.0.1', port: this.#at(address, port) }).on('close', () => this.onOpen(-1));
+  }
+  async openLocal(address: string, port: number, signal: AbortSignal): Promise<Socket> {
+    const s = await ownLine('127.0.0.1', this.#at(address, port), signal);
+    this.onOpen(1);
+    return s.on('close', () => this.onOpen(-1));
+  }
+  #at(address: string, port: number): number {
+    this.opened.push(`${address}:${port}`);
+    // Port 1 of this Mac: nobody listens there, so it is refused at once.
+    return this.places.get(`${address}:${port}`) ?? this.places.get(address) ?? 1;
   }
   own(): OwnNetwork[] {
     return this.near;

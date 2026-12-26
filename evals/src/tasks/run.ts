@@ -30,7 +30,7 @@ import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, InChrome, Outcome, Trace } from './task.ts';
+import type { DrawnTask, InChrome, Outcome, Placed, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -49,6 +49,12 @@ const filesIn = (folder: string): Record<string, string> =>
   Object.fromEntries(
     [...(existsSync(folder) ? treeAt(folder) : [])].filter(([, digest]) => digest !== 'folder'),
   );
+const filesUnder = (at: string): Placed[] =>
+  globSync('**/*', { cwd: at }).flatMap((path) => {
+    const file = join(at, path);
+    if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) return [];
+    return [{ path, digest: sha256Hex(readFileSync(file)) }];
+  });
 const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
@@ -56,7 +62,7 @@ const MEDIA: Readonly<Record<string, string>> = { '.txt': 'text/plain', '.zip': 
 
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
-function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
   if (trace === 'missing_tool') return task.traces.golden;
   if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
   const own = task.nearly?.[trace.slice('nearly.'.length)];
@@ -375,7 +381,7 @@ export async function runTask(
     versions: d.rows("SELECT id FROM kept_files WHERE state = 'written'").length,
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
     ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
-    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
+    placed: filesUnder(join(d.root, 'workspaces')),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),

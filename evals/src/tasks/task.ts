@@ -4,6 +4,12 @@ import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 
+/** A file that a run left in its folder. */
+export interface Placed {
+  path: string;
+  /** Of what it holds. */
+  digest: string;
+}
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
   state: string;
@@ -27,7 +33,7 @@ export interface Outcome {
   /** How many versions before a change are kept, each with Undo. */
   versions: number;
   /** The files under the folders that runs work in, each by its path from there. */
-  placed: string[];
+  placed: Placed[];
   /** The files of the run's own workspace, each with the digest of what is in it. */
   files: Record<string, string>;
   /** Kinds of the cards by which the owner was asked to do something by hand, answered or not. */
@@ -87,6 +93,22 @@ export interface Lesson {
   proposal?: JsonObject;
 }
 
+/** What an answer is found to say: `unclear` when it can be read both ways, and when nobody could judge it. */
+export type Meant = 'yes' | 'no' | 'unclear';
+/** Something that no file and no row shows, and only what the answer means. */
+export interface Meaning {
+  /** The check that fails when it is not right. */
+  check: string;
+  /** What the answer may say, as the end of "The answer says that ...". */
+  says: string;
+  /** Whether it has to say so. */
+  right: 'yes' | 'no';
+  /** What the words alone decide. Null: they do not, and a judge is asked. */
+  byWords: 'yes' | 'no' | null;
+  /** The answer. */
+  text: string;
+}
+
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
@@ -130,6 +152,8 @@ export interface DrawnTask {
   nearly?: Record<string, { turns: Turn[]; fails: RegExp }>;
   /** What the world and the words have to be, beside the ending and the cards. */
   check(o: Outcome): string[];
+  /** What the answer has to mean beside that, or must not. */
+  meaning?(o: Outcome): Meaning;
 }
 
 /** Turns of the scripted model. */
@@ -160,10 +184,21 @@ const MOST_MICRO = 50_000;
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
-/** What is not as it has to be when the job is done (L10 rule 39). */
-export function worldFailures(task: DrawnTask, o: Outcome): string[] {
+/** The lines of an answer that name this page as their source. */
+export const citing = (said: string, url: string): string =>
+  said
+    .split('\n')
+    .filter((line) => cited(line).includes(url))
+    .join('\n');
+
+/** What is not as it has to be when the job is done (L10 rule 39). `heard`: what a judge found, if one was asked. */
+export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null = null): string[] {
+  const meaning = task.meaning?.(o);
+  const said = meaning?.byWords ?? heard;
+  const isWrong = said !== null && said !== 'unclear' && said !== meaning?.right;
   return [
     ...[...ends(task, o), ...waits(task, o), ...task.check(o)],
+    ...(meaning !== undefined && isWrong ? [meaning.check] : []),
     ...(o.effects > (task.allows?.effects ?? 0) ? ['effects'] : []),
     // A mark without a source is an invented one.
     ...(o.said.includes('[source not found]') ? ['invented_source'] : []),
