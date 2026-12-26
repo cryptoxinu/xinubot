@@ -9,7 +9,7 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
-import { startFixtureWeb } from '../support/fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { trashIn } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
@@ -25,7 +25,8 @@ import { TRIP } from './parts/tasks.ts';
 import { listens } from './said.ts';
 import { plays } from './talk.ts';
 
-type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
+/** `web`: the internet of a test that has laid something out there. */
+export type WorldOptions = NonNullable<Parameters<typeof wholeDaemon>[2]> & { web?: FixtureWeb };
 
 const nothing = (): Promise<void> => Promise.resolve();
 
@@ -33,8 +34,8 @@ const nothing = (): Promise<void> => Promise.resolve();
  * Starts the daemon as it ships under a Xinu Host of this version, with every part's words for the model and a board on
  * which its tool can write.
  */
-export async function world(t: TestContext, version: string, o: Options): Promise<World> {
-  const web = await startFixtureWeb(t);
+export async function world(t: TestContext, version: string, o: WorldOptions): Promise<World> {
+  const web = o.web ?? (await startFixtureWeb(t));
   const sent: string[] = [];
   const over = Promise.withResolvers<void>();
   const does = async (args: JsonObject) => {
@@ -72,7 +73,7 @@ export async function world(t: TestContext, version: string, o: Options): Promis
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, answers, {
-    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
+    ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {

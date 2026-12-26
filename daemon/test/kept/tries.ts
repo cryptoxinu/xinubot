@@ -3,8 +3,8 @@ import type { TestContext } from 'node:test';
 import { byVersion } from '../../../tools/src/released/folder.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { tempStore } from '../support/temp-store.ts';
-import type { Opened } from './installation.ts';
-import type { Letter } from './part.ts';
+import type { Opened } from './beside.ts';
+import type { Letter, Way } from './part.ts';
 import { PARTS } from './parts/index.ts';
 
 export interface Fault {
@@ -36,18 +36,18 @@ export async function triesTables(t: TestContext, { w }: Opened): Promise<Fault[
 /** (b) to (e): does with every part what a user does. All are tried, also behind one that fails. */
 export async function triesParts(
   { w, found }: Opened,
-  o: { version?: string; only?: readonly string[] } = {},
+  o: { version?: string; only?: readonly string[]; way?: Way } = {},
 ): Promise<Fault[]> {
-  const { version, only } = o;
+  const { version, only, way } = o;
   const faults: Fault[] = [];
-  for (const { name, letter, since, tries } of PARTS) {
+  for (const { name, letter, since, tries, returns } of PARTS) {
     if (only !== undefined && !only.includes(name)) continue;
     // `byVersion` puts the newest first.
     if (version !== undefined && since !== undefined && byVersion(version, since) > 0) continue;
     try {
       const its = found[name];
       if (its === undefined) throw new Error('the kept installation has nothing of this part');
-      await tries(w, its);
+      await (way === undefined || returns === undefined ? tries(w, its) : returns(w, its, way));
     } catch (e) {
       faults.push({ part: name, letter, why: e instanceof Error ? (e.stack ?? e.message) : String(e) });
     }

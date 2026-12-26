@@ -9,16 +9,24 @@ import {
   releasesIn,
 } from '../../../tools/src/released/folder.ts';
 import { makeInstallation, openInstallation } from './installation.ts';
+import { openKilled, startsAsRelease } from './killed.ts';
 import { saidWhileMade } from './more.ts';
 import { type Said, whatIsSaid } from './said.ts';
-import { triesParts, triesTables } from './tries.ts';
+import { openRestored } from './restored.ts';
+import { type Fault, triesParts, triesTables } from './tries.ts';
+import { leaves, returns, uses } from './way-back.ts';
 
 /**
  * `pnpm kept make <version> <commit>`: everything that a release leaves behind in `releases/<version>/` (R-566), once.
  * `pnpm kept try [<version>]`: the build of today opens it and does there what a user does; without a version, all of them.
+ * `pnpm kept prove [<version>]`: the same after a restore of its backup and after kills in the middle, and a release starts on it.
+ * `pnpm kept leave <version> <folder>`, `use <folder>`, `return <folder>`: the way back. The first and the last are run from
+ * the tag of that release, so their names and what they take never change.
  * `pnpm kept say <version> <folder>`: what the daemon of today says on it, for the reader of an app of another release.
  */
-const USAGE = 'usage: pnpm kept make <version> <commit> | try [<version>] | say <version> <folder>';
+const USAGE =
+  'usage: pnpm kept make <version> <commit> | try [<version>] | prove [<version>] | say <version> <folder> | ' +
+  'leave <version> <folder> | use <folder> | return <folder>';
 const ROOT = join(import.meta.dirname, '../../..');
 
 /** The world of the parts is one of the tests, and all it asks of a test is to be told of its end. */
@@ -49,17 +57,63 @@ async function make(version: string, commit: string): Promise<void> {
   say(`kept: made ${Object.keys(files).length + 1} files in releases/${version}`);
 }
 
+/** Says what does not work any more, or that all of it does. */
+function judge(what: string, faults: readonly Fault[]): void {
+  for (const f of faults) say(`kept: ${what} (${f.letter}) ${f.part}: ${f.why}`);
+  if (faults.length === 0) say(`kept: ${what} works as it did`);
+  else process.exitCode = 1;
+}
+const isAny = (versions: readonly string[]): boolean =>
+  versions.length > 0 || !say('kept: there is no release yet');
+
 async function tryAll(versions: readonly string[]): Promise<void> {
-  if (versions.length === 0) say('kept: there is no release yet');
+  if (!isAny(versions)) return;
   for (const version of versions)
     await asTest(async (t) => {
       const opened = await openInstallation(t, packedOf(version));
-      const faults = [...(await triesParts(opened, { version })), ...(await triesTables(t, opened))];
-      for (const f of faults) say(`kept: ${version} (${f.letter}) ${f.part}: ${f.why}`);
-      if (faults.length === 0) say(`kept: ${version} works as it did`);
-      else process.exitCode = 1;
+      judge(version, [...(await triesParts(opened, { version })), ...(await triesTables(t, opened))]);
     });
 }
+
+async function proveAll(versions: readonly string[]): Promise<void> {
+  if (!isAny(versions)) return;
+  for (const version of versions) {
+    const packed = packedOf(version);
+    await asTest(async (t) =>
+      judge(
+        `${version}, restored,`,
+        await triesParts(await openRestored(t, packed), { version, way: 'set' }),
+      ),
+    );
+    await asTest(async (t) => {
+      const opened = await openKilled(t, packed);
+      judge(`${version}, killed,`, [
+        ...(await triesParts(opened, { version })),
+        ...(await triesTables(t, opened)),
+      ]);
+    });
+    await asTest(async (t) => {
+      const broken = await startsAsRelease(t, packed);
+      judge(
+        `${version}, as a release,`,
+        broken.map((part) => ({ part, letter: 'a', why: 'it does not start' })),
+      );
+    });
+  }
+}
+
+/** The way back, one act of it. */
+const goes = {
+  leave: (version: string, folder: string) =>
+    asTest((t) => leaves(t, { packed: packedOf(version), version, folder: resolve(folder) })),
+  use: (folder: string) => asTest(async (t) => judge('the new build', await uses(t, resolve(folder)))),
+  return: (folder: string) =>
+    asTest(async (t) => {
+      const { differs, ...opened } = await returns(t, resolve(folder));
+      const other = differs.map((part): Fault => ({ part, letter: 'a', why: 'it is not as it was' }));
+      judge('the older build', [...other, ...(await triesParts(opened, { way: 'back' }))]);
+    }),
+};
 
 async function speak(version: string, folder: string): Promise<void> {
   mkdirSync(folder, { recursive: true });
@@ -77,5 +131,8 @@ async function speak(version: string, folder: string): Promise<void> {
 const [act, version, more] = process.argv.slice(2);
 if (act === 'make' && version !== undefined && more !== undefined) await make(version, more);
 else if (act === 'try') await tryAll(version === undefined ? releasesIn(ROOT) : [version]);
+else if (act === 'prove') await proveAll(version === undefined ? releasesIn(ROOT) : [version]);
+else if (act === 'leave' && version !== undefined && more !== undefined) await goes.leave(version, more);
+else if ((act === 'use' || act === 'return') && version !== undefined) await goes[act](version);
 else if (act === 'say' && version !== undefined && more !== undefined) await speak(version, resolve(more));
 else throw new Error(USAGE);

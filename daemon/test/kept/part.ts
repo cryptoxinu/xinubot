@@ -36,6 +36,9 @@ export interface World {
   letGo(): void;
 }
 
+/** How data comes back: from a set of the backup on a new Mac, or from the copy that an update has made. */
+export type Way = 'set' | 'back';
+
 /** One part of what an installation holds. `put` makes it, `tries` does with it what a user does, in every later build. */
 export interface Part {
   name: string;
@@ -46,4 +49,6 @@ export interface Part {
   /** Gives what a user should find, as far as `tries` cannot know it. */
   put(w: World): Promise<JsonObject>;
   tries: (w: World, found: JsonObject) => Promise<void>;
+  /** What a user finds where the data itself came back, if that is less than after an update. */
+  returns?: (w: World, found: JsonObject, way: Way) => Promise<void>;
 }
