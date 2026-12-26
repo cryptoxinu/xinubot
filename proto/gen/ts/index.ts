@@ -1689,6 +1689,7 @@ export interface MessageDelta {
   messageId: MessageId;
   blockIndex: number;
   text: string;
+  restart?: boolean;
 }
 
 export interface MessageBlockDone {
@@ -2831,6 +2832,40 @@ export interface BotsAnswer {
   bots: BotRecord[];
 }
 
+/** A bot that ships with the daemon. spaces: those that its voices are for; none means either. */
+export interface StarterBot {
+  slug: Slug;
+  name: string;
+  role: string;
+  look: BotLook;
+  spaces: Slug[];
+}
+
+export interface StartersAnswer {
+  starters: StarterBot[];
+}
+
+export interface NewBotLook {
+  shape: string;
+  colour: string;
+}
+
+/** job: what it is for, in the owner's words. It can be left out with a starter only. */
+export interface NewBotRequest {
+  clientOpId: ClientOpId;
+  name: string;
+  job?: string;
+  starter?: Slug;
+  look: NewBotLook;
+  spaces: Slug[];
+}
+
+/** The bot is there when the owner has signed this proposal. */
+export interface NewBotAnswer {
+  slug: Slug;
+  proposal: ProposalRecord;
+}
+
 /** A text of null removes the file. */
 export interface FileEditRequest {
   clientOpId: ClientOpId;
@@ -3002,13 +3037,14 @@ export interface AudienceAnswer {
   auditId: string;
 }
 
-/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. */
+/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. With instead, text is the right value in the place of that fact, taken as it stands. */
 export interface AddFactRequest {
   clientOpId: ClientOpId;
   space: Slug;
   bot: Slug;
   text: string;
   to?: "bot" | "all";
+  instead?: FactId;
 }
 
 export interface AddFactAnswer {
@@ -3647,10 +3683,11 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
-/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. */
 export interface RevokeRequest {
   clientOpId: ClientOpId;
   about?: WhoseDevice[];
+  stop?: boolean;
 }
 
 export interface DeviceWorkAnswer {
@@ -4793,6 +4830,92 @@ export interface BackupKeepParams {
   keep: boolean;
 }
 
+export interface VmSpaceParams {
+  space: string;
+}
+
+export interface VmVolume {
+  used: number;
+  free: number;
+}
+
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */
+export interface VmHost {
+  role: "operator" | "hosted";
+  guestSpace?: string;
+  attempt?: number;
+  memoryMb: number;
+  place: "data" | "open" | "closed" | "not_made";
+  startDiskFree: number;
+  volume?: VmVolume;
+  liveHeld: number;
+  copies: ("setup" | "before_run")[];
+  hostOs: string;
+  imageOs?: string;
+  guestOs?: string;
+  shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
+}
+
+export interface VmSize {
+  memoryMb: number;
+  cpus: number;
+  diskBytes: number;
+}
+
+/** The way to the web, for one start. It stays on the host and never enters the guest. */
+export interface VmProxy {
+  port: number;
+  username: string;
+  password: string;
+}
+
+export interface VmStartParams {
+  space: string;
+  attempt: number;
+  size: VmSize;
+  proxy: VmProxy;
+}
+
+export interface VmStopParams {
+  attempt: number;
+  force: boolean;
+}
+
+export interface VmAttempt {
+  attempt: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+export interface VmStatus {
+  attempt?: number;
+  stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed";
+  volumeFree?: number;
+}
+
+export interface MacLookParams {
+  space: string;
+  op: "create" | "start";
+}
+
+/** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
+export interface MacCheckRow {
+  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "shares";
+  ok: boolean;
+  have?: string;
+  need?: string;
+  code?: ErrorCode;
+}
+
+export interface MacSeen {
+  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed";
+  ok: boolean;
+  checks: MacCheckRow[];
+}
+
+export interface MacStopParams {
+  force: boolean;
+}
+
 /** A voice for messages to an audience; a channel of * is any. */
 export interface RecipeVoice {
   space: string;
@@ -5047,6 +5170,8 @@ export const ROUTES = {
   "POST /tasks/{id}/cancel": {"method":"POST","path":"/tasks/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /bots": {"method":"GET","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /bots/{slug}": {"method":"GET","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /starters": {"method":"GET","path":"/starters","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /bots": {"method":"POST","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/files": {"method":"POST","path":"/bots/{slug}/files","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/archive": {"method":"POST","path":"/bots/{slug}/archive","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /bots/{slug}": {"method":"DELETE","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -5243,6 +5368,11 @@ export interface HelperParams {
   "system.link_admit": LinkAdmitParams;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
+  "vm.precheck": VmSpaceParams;
+  "vm.start": VmStartParams;
+  "vm.stop": VmStopParams;
+  "vm.pause": VmAttempt;
+  "vm.status": Nothing;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -5266,6 +5396,11 @@ export interface HelperParams {
   "daemon.restore_drill": RestoreDrillParams;
   "daemon.restore_status": Nothing;
   "daemon.restore_seen": RestoreSeenParams;
+  "daemon.mac_look": MacLookParams;
+  "daemon.mac_make": VmSpaceParams;
+  "daemon.mac_start": VmSpaceParams;
+  "daemon.mac_stop": MacStopParams;
+  "daemon.mac_changed": Nothing;
   "daemon.shutdown": Nothing;
 }
 
@@ -5350,6 +5485,11 @@ export interface HelperResults {
   "system.link_admit": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
+  "vm.precheck": VmHost;
+  "vm.start": Done;
+  "vm.stop": Done;
+  "vm.pause": Done;
+  "vm.status": VmStatus;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;
@@ -5373,5 +5513,10 @@ export interface HelperResults {
   "daemon.restore_drill": Done;
   "daemon.restore_status": Json;
   "daemon.restore_seen": Done;
+  "daemon.mac_look": MacSeen;
+  "daemon.mac_make": VmAttempt;
+  "daemon.mac_start": VmAttempt;
+  "daemon.mac_stop": Done;
+  "daemon.mac_changed": Done;
   "daemon.shutdown": Done;
 }

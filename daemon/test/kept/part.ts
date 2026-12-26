@@ -1,12 +1,12 @@
 import type { ApprovalDecision, JsonObject } from '@xinu/proto';
 import type { TestContext } from 'node:test';
 import type { FixtureWeb } from '../support/fixture-web.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import type { Said } from './said.ts';
 
 /** What the model does when the owner says these words: one turn after another, until it has answered. */
-export type Talk = Readonly<Record<string, readonly Turn[]>>;
+export type Talk = Readonly<Record<string, readonly (Turn | ((seen: Seen) => Turn))[]>>;
 
 /** What has to be the same after an update (rule 11 of L95). `a`, the tables themselves, needs no part. */
 export type Letter = 'b' | 'c' | 'd' | 'e';

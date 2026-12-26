@@ -6,14 +6,27 @@ const VALUE = 'marmaladejar7';
 /** One in a note of a bot, and one that the owner wants to stay in the talk. */
 const [IN_NOTE, STAYS] = ['Quill#Mast77x', 'tangerinejar4'];
 const SAID = `the wifi at the lake is on, password ${STAYS}`;
+export const CABIN = `the wifi at the cabin is on, password ${VALUE}`;
 const noteOf = async ({ d }: World, path: string): Promise<JsonObject> =>
   d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`);
+
+/** The owner says that what the vault took out of this conversation is no secret. */
+export async function putsBack({ d }: World, thread: string): Promise<void> {
+  const [take] = d.rows(
+    `SELECT t.item_id, t.source FROM vault_takes t JOIN messages m ON m.id = t.source WHERE m.thread_id = ?`,
+    thread,
+  );
+  const { runId } = await d.phone.change('POST', `/vault/items/${String(take?.['item_id'])}/put-back`, {
+    messageId: String(take?.['source']),
+  });
+  if (typeof runId === 'string') assert.equal(await d.settled(runId), 'succeeded');
+}
 
 /** A password in a message or a note goes to the vault, and only Xinu Host can open it. One that was put back stays. */
 export const vault: Part = {
   ...{ name: 'vault', letter: 'b' },
   async put(w) {
-    await w.ask(await w.thread(), `the wifi at the cabin is on, password ${VALUE}`);
+    await w.ask(await w.thread(), CABIN);
     assert.equal(w.d.rows('SELECT 1 FROM vault_versions').length, 1, 'nothing went to the vault');
     const { commit = '' } = await noteOf(w, 'bots/primary/SOUL.md');
     const text = `The cabin.\nThe wifi password is ${IN_NOTE}\n`;
@@ -25,14 +38,7 @@ export const vault: Part = {
 
     const thread = await w.thread();
     await w.ask(thread, SAID);
-    const [take] = w.d.rows(
-      `SELECT t.item_id, t.source FROM vault_takes t JOIN messages m ON m.id = t.source WHERE m.thread_id = ?`,
-      thread,
-    );
-    const { runId } = await w.d.phone.change('POST', `/vault/items/${String(take?.['item_id'])}/put-back`, {
-      messageId: String(take?.['source']),
-    });
-    if (typeof runId === 'string') assert.equal(await w.d.settled(runId), 'succeeded');
+    await putsBack(w, thread);
     return { thread };
   },
   async tries(w, { thread }) {

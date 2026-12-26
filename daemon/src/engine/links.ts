@@ -82,6 +82,17 @@ export function leftAtWork(r: Reader, threadId: string): Run[] {
   );
 }
 
+/** The number of the event with which a run began. Times do not say what came first: the clock may be put back. */
+export function begunAt(r: Reader, run: Pick<Run, 'id' | 'threadId'>): number {
+  const row = r
+    .prepare(
+      `SELECT seq FROM events WHERE thread_id = ? AND type = 'run.state' AND json_extract(payload, '$.runId') = ?
+         AND json_extract(payload, '$.state') = 'queued' ORDER BY tseq DESC LIMIT 1`,
+    )
+    .get([run.threadId, run.id]);
+  return Number(row?.['seq'] ?? 0);
+}
+
 /** The run that this step began, if it did. */
 export function begunBy(r: Reader, stepId: string): Run | null {
   return runsWhere(r, 'link_step = ?', [stepId])[0] ?? null;
