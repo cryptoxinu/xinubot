@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { LOOPBACK_PORTS } from '../connections/oauth.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -18,6 +19,7 @@ import { WebCache } from './cache.ts';
 import { Citations } from './citations.ts';
 import { currentModel } from './current-model.ts';
 import { Dialer, type GuardedDialer, type NetworkParts } from './egress/dialer.ts';
+import { HeldPorts } from './egress/held-ports.ts';
 import { EgressLog } from './egress/log.ts';
 import { type EgressProxy, Proxy } from './egress/proxy.ts';
 import { Extractor } from './fetch/extractor.ts';
@@ -110,6 +112,7 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       const way = new Proxy({
         ...{ dialer: guarded, log: egress, paused, newId: randomUUID },
+        ports: new HeldPorts({ log: h.log, free: LOOPBACK_PORTS }),
         localEndpoint: localEndpoint(h),
       });
       [log, dialer, proxy] = [egress, guarded, way];
