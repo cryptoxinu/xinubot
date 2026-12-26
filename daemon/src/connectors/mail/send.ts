@@ -1,5 +1,5 @@
 import type { CanSend, JsonObject, MailFrom, MailTarget, Receipt, SendTarget } from '@xinu/proto';
-import { findRow, rootOf, signInOf, stateOf } from '../../connections/rows.ts';
+import { findRow, mustBeSignIn, rootOf, signInOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -14,7 +14,7 @@ import type { BlobStore, Store } from '../../store/index.ts';
 import { asSent } from './as-sent.ts';
 import { enteredIn } from './imap/index.ts';
 import { configOf, fromIn, mailRow, reasonIn } from './index.ts';
-import { type Letter, type LetterFile, bytesOut, markOf, writtenOut } from './letter.ts';
+import { type Letter, type LetterFile, bytesOut, markOf, mustBeAddress, writtenOut } from './letter.ts';
 import { wayOut } from './post/smtp.ts';
 import { type Poster, type Taken, beforeIt } from './post/types.ts';
 import { isOn } from './switches.ts';
@@ -69,18 +69,20 @@ export class MailSender implements Sender {
           const target = a.target as unknown as MailTarget;
           const letter = await beforeIt(() => this.#letter(c, { row, signIn }, target, { key, text }));
           got.letter = letter;
-          // Whatever was approved and looked at before: the last word is the owner's switch. The poster asks it once more.
-          await beforeIt(() => this.#mustBeOn(row.id));
+          // Whatever was approved and looked at before: the last word is the owner's switch, and that it is still the sign-in
+          // that was asked from whom it goes. The poster asks it once more.
+          const mayGo = (): void => this.#mayGo(row.id, signIn);
+          await beforeIt(mayGo);
           // The poster says by itself what is proof that nothing went.
           isHanded = true;
           const threadId = target.replyTo?.threadId;
           got.taken = await this.#p.posters[backend].post(
             c,
-            { letter, mayGo: () => this.#mustBeOn(row.id), ...(threadId === undefined ? {} : { threadId }) },
+            { letter, mayGo, ...(threadId === undefined ? {} : { threadId }) },
             s,
           );
         },
-        ...([signal, binding] as const),
+        ...([signal, signIn] as const),
       );
     } catch (e) {
       // It was taken, and only the account was paused with the last byte.
@@ -128,8 +130,11 @@ export class MailSender implements Sender {
     if (!on) return 'switched_off';
     const { backend } = configOf(row);
     // Once the owner has said yes it is too late to say so.
-    if (target.channel === 'mail' && this.#p.posters[backend].takes?.(bytesOut(target, text)) === false)
-      return 'too_large';
+    if (target.channel === 'mail') {
+      const mail = this.#sized(asSent(target));
+      for (const reader of [...mail.to, ...mail.cc, ...mail.bcc]) mustBeAddress(reader);
+      if (this.#p.posters[backend].takes?.(bytesOut(mail, text)) === false) return 'too_large';
+    }
     if (backend !== 'imap') return 'ok';
     const host = await this.#p
       .connections()
@@ -137,19 +142,32 @@ export class MailSender implements Sender {
     return wayOut(host) === null ? 'unsupported' : 'ok';
   }
 
-  /** As it would leave now: from whom, and with a subject and names in which nothing is changed any more (R-627). */
+  /** With the sizes that the store knows, whatever the target says of them. A file that is gone cannot go. */
+  #sized(target: MailTarget): MailTarget {
+    return this.#p.store().readTx((r) => {
+      const known = r.prepare('SELECT size FROM blobs WHERE sha256 = ?');
+      const attachments = target.attachments.map((f) => {
+        const row = known.get([f.sha256]);
+        if (row === undefined) throw new XinuError('not_found', `the file “${f.name}” is not here any more`);
+        return { ...f, size: Number(row['size']) };
+      });
+      return { ...target, attachments };
+    });
+  }
+
+  /** As it would leave now: from whom, and with readers, a subject and names in which nothing is changed any more (R-627). */
   async liveTarget(target: SendTarget): Promise<SendTarget> {
     if (target.channel !== 'mail') return target;
-    const { row, binding, signIn } = this.#p.store().readTx((r) => {
+    const { row, signIn } = this.#p.store().readTx((r) => {
       const a = mailRow(r, target.account);
-      return { row: a, binding: rootOf(r, a).binding, signIn: signInOf(r, a) };
+      return { row: a, signIn: signInOf(r, a) };
     });
     const from = await this.#p
       .connections()
       .use(
         ...([row.id, row.space] as const),
         (c) => this.#fromOf(c, { row, signIn }),
-        ...([this.#stop.signal, binding] as const),
+        ...([this.#stop.signal, signIn] as const),
       );
     return asSent({ ...target, from });
   }
@@ -167,8 +185,11 @@ export class MailSender implements Sender {
     if (!isOn(r, a.account ?? '', 'sends'))
       throw new XinuError('policy_blocked', 'sending is switched off for this account');
   }
-  #mustBeOn(account: string): void {
-    this.#p.store().readTx((r) => this.mayLeave(r, { account }));
+  #mayGo(account: string, signIn: string): void {
+    this.#p.store().readTx((r) => {
+      mustBeSignIn(r, mailRow(r, account), signIn);
+      this.mayLeave(r, { account });
+    });
   }
   #isStopped(id: string): boolean {
     return this.#p.store().readTx((r) => {
@@ -212,7 +233,9 @@ export class MailSender implements Sender {
   async #fromOf(c: Credentials, { row, signIn }: { row: Account; signIn: string }): Promise<MailFrom> {
     const profile = await this.#p.backends[configOf(row).backend].profile(c);
     const from = fromIn(profile);
-    noteAddress(this.#p, row.id, profile, signIn);
+    // Said to a sign-in that is over, it says nothing of the one that would send.
+    if (!noteAddress(this.#p, row.id, profile, signIn))
+      throw new XinuError('superseded', 'it was signed in again since');
     return from;
   }
   /** The bytes that were approved: the store checks them against their digest before it gives the first. */

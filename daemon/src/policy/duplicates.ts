@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
 import { type Reader, meta } from '../engine/rows.ts';
-import { placesUnder } from '../engine/send-keys.ts';
+import { keysUnder, placesUnder } from '../engine/send-keys.ts';
 import type { Row } from '../store/index.ts';
 import { type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import type { StoredFacts } from './types.ts';
@@ -74,7 +74,7 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
       ? []
       : [{ id: String(row['id']), state: String(row['state']), at: Number(row['at']), rule }];
   });
-  return withinOneYes([...sent, ...fromOlderData(r, s, places)]);
+  return withinOneYes([...sent, ...fromOlderData(r, s, { places, named: sent.map((c) => c.id) })]);
 }
 
 /** All of them, however many: what is more than one yes can name stands behind one name, which changes with any of them. */
@@ -104,8 +104,8 @@ const STRICTEST = [
  * One of the messages that a draft was at a restore: `Was` of the voices, with the draft that keeps it. Most drafts keep none,
  * and are passed over without being read.
  */
-const OF_DRAFTS = `SELECT d.id, d.intent_id, d.action_id, w.key AS n, w.value ->> 'text' AS text, w.value ->> 'at' AS at,
-    w.value ->> 'to' AS name, w.value ->> 'places' AS places
+const OF_DRAFTS = `SELECT d.id, d.intent_id, d.action_id, w.key AS n, w.value ->> 'text' AS text, w.value ->> 'bare' AS bare,
+    w.value ->> 'at' AS at, w.value ->> 'to' AS name, w.value ->> 'places' AS places
   FROM (SELECT * FROM drafts WHERE instr(context, '"was":') > 0) d, json_each(d.context, '$.was') w`;
 /** The first has the id of its draft. A draft that was another message at each of several restores is that many copies. */
 const copyId = (row: Row): string =>
@@ -114,26 +114,50 @@ const copyId = (row: Row): string =>
 /**
  * What a restore or a way back has brought back as a draft: the owner can have sent it since that copy was made, and in the
  * copy nothing had its yes. So the same message asks again before it goes, whatever became of the draft. Where an action
- * says the same, that is the copy: it had its yes then, or it is this very draft, sent since.
+ * that is `named` already says the same, that is the copy: it had its yes then, or it is this very draft, sent since. Once
+ * that one is named no more, as a day after it has gone, this is again: what went today says nothing of what went then.
  */
-function fromOlderData(r: Reader, s: SendId, places: readonly string[]): Copy[] {
-  const isAction = r.prepare(
-    `SELECT 1 FROM actions WHERE text_digest = :text AND target_key IN (SELECT value FROM json_each(:places))
-       AND ((intent_id = :intent AND ${MAY_HAVE_GONE})
-         OR (id = :own AND state IN ('dispatched', 'unconfirmed', 'confirmed')))`,
+function fromOlderData(
+  r: Reader,
+  s: SendId,
+  { places, named }: { places: readonly string[]; named: readonly string[] },
+): Copy[] {
+  const isNamed = r.prepare(
+    `SELECT 1 FROM actions WHERE id IN (SELECT value FROM json_each(:named)) AND text_digest = :text
+       AND target_key IN (SELECT value FROM json_each(:places))
+       AND ((intent_id = :intent AND ${MAY_HAVE_GONE}) OR id = :own)`,
   );
   return r
-    .prepare(`${OF_DRAFTS} WHERE d.intent_id = ?1 OR w.value ->> 'text' = ?2 ORDER BY at, d.id, n`)
-    .all([s.intentId, s.textDigest])
+    .prepare(
+      `${OF_DRAFTS} WHERE d.intent_id = ?1 OR w.value ->> 'text' = ?2
+         OR w.value ->> 'bare' IN (SELECT value FROM json_each(?3)) ORDER BY at, d.id, n`,
+    )
+    .all([s.intentId, s.textDigest, JSON.stringify(bareOf(r, s))])
     .flatMap((row): Copy[] => {
       const its = JSON.parse(String(row['places'])) as string[];
       const isThere = its.some((k) => places.includes(k));
       if (!isThere && row['intent_id'] !== s.intentId) return [];
       const [text, intent, own] = [row['text'] ?? '', row['intent_id'] ?? '', row['action_id'] ?? ''];
-      if (isAction.get({ text, places: JSON.stringify(its), intent, own }) !== undefined) return [];
+      const of = { named: JSON.stringify(named), places: JSON.stringify(its) };
+      if (isNamed.get({ ...of, text, intent, own }) !== undefined) return [];
       const rule = isThere ? 'dup.unresolved' : 'dup.other_target';
       return [{ id: copyId(row), state: 'expired', at: Number(row['at']), rule }];
     });
+}
+/**
+ * The same text without the block below it. The block can be another one by now, or be switched off, and what the owner says
+ * above it is the same.
+ */
+function bareOf(r: Reader, { send, intentId, textDigest }: SendId): string[] {
+  if (send === null) return [textDigest];
+  const key = meta(r, 'digest_key') ?? '';
+  const texts = r
+    .prepare(
+      `SELECT c.body ->> 'text' AS text FROM drafts d JOIN cards c ON c.id = d.card_id
+       WHERE d.intent_id = ? AND typeof(c.body ->> 'text') = 'text'`,
+    )
+    .all([intentId]);
+  return [textDigest, ...texts.map((x) => keysUnder(key, send, String(x['text'])).textDigest)];
 }
 /** One of these by its name, for the card: where it would have gone then, and when it was written. */
 export function olderCopy(r: Reader, id: string): EarlierCopy | null {

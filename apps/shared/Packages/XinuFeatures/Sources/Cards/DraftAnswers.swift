@@ -72,6 +72,7 @@ extension DraftModule.Model {
 
 /// What the owner has typed into a draft, and what the card held when they began. A rewrite by the bot raises the
 /// revision while they type: then a field that they have not touched follows the card, and one that they have stays.
+/// Files are only taken out here: one that the bot adds meanwhile is there like the others.
 struct DraftTyping: Equatable {
   struct Fields: Equatable, Codable {
     var text: String
@@ -79,6 +80,8 @@ struct DraftTyping: Equatable {
     var to: String
     var copies: String
     var withSignature: Bool
+    /// The files of the card that the owner took out.
+    var without: [SignedAttachment] = []
 
     init(_ draft: DraftCard) {
       let target = Addressed(draft.target)
@@ -97,12 +100,56 @@ struct DraftTyping: Equatable {
   var now: Fields
   /// What is on the card.
   private(set) var card: Fields
+  private(set) var files: [SignedAttachment]
   /// The card has got other words in a field since the owner changed it. Saving puts theirs in its place.
   private(set) var isBehind = false
 
   init(_ draft: DraftCard) {
     now = Fields(draft)
     card = now
+    files = Addressed(draft.target).attachments
+  }
+
+  /// The files that still go. Two of them can be the same in all: then one of them is taken out and not both.
+  var filesLeft: [SignedAttachment] {
+    var out = now.without
+    return files.filter { file in
+      guard let at = out.firstIndex(of: file) else { return true }
+      out.remove(at: at)
+      return false
+    }
+  }
+
+  mutating func takeOut(_ file: SignedAttachment) {
+    if filesLeft.contains(file) { now.without.append(file) }
+  }
+  mutating func putBack(_ file: SignedAttachment) {
+    if let at = now.without.firstIndex(of: file) { now.without.remove(at: at) }
+  }
+
+  /// Where the draft goes once these changes are saved. A message to a room or a chat keeps its people.
+  func target(of draft: DraftCard) -> SendTarget {
+    switch draft.target {
+    case .mail(var mail):
+      mail.to = Self.list(now.to)
+      mail.cc = Self.list(now.copies)
+      mail.subject = now.subject
+      mail.attachments = filesLeft
+      return .mail(mail)
+    case .slack(var slack):
+      slack.attachments = filesLeft
+      return .slack(slack)
+    case .text(var text):
+      text.attachments = filesLeft
+      return .text(text)
+    }
+  }
+
+  private static func list(_ text: String) -> [String] {
+    text.split(whereSeparator: { ",;\n".contains($0) }).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }
+    .filter { !$0.isEmpty }
   }
 
   /// What this device keeps of it: the owner's words, and those of the card that they were written over. Nil while the
@@ -127,10 +174,25 @@ struct DraftTyping: Equatable {
     mine.withSignature = next.withSignature
     before.withSignature = next.withSignature
     (now, card) = (mine, before)
+    forgetGone()
     meet(next)
   }
 
-  mutating func meet(_ draft: DraftCard) { meet(Fields(draft)) }
+  mutating func meet(_ draft: DraftCard) {
+    files = Addressed(draft.target).attachments
+    forgetGone()
+    meet(Fields(draft))
+  }
+
+  /// A file that the draft has no more needs no taking out, and one that comes back later is a new one.
+  private mutating func forgetGone() {
+    var there = files
+    now.without = now.without.filter { file in
+      guard let at = there.firstIndex(of: file) else { return false }
+      there.remove(at: at)
+      return true
+    }
+  }
 
   private mutating func meet(_ next: Fields) {
     guard next != card else { return }
@@ -150,6 +212,8 @@ struct DraftTyping: Equatable {
     follow(\.copies)
     follow(\.withSignature)
     card = next
-    isBehind = now != next && (isBehind || isLost)
+    var words = now
+    words.without = []
+    isBehind = words != next && (isBehind || isLost)
   }
 }

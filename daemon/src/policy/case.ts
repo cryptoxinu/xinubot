@@ -1,5 +1,6 @@
 import type { JsonObject, Labels, Mode, SendTarget, Subject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { mailAddress } from '../connectors/shared/mail-address.ts';
 import { strictest } from '../engine/planner.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -66,15 +67,18 @@ export function sendTargetOf(target: JsonObject): SendTarget | null {
   return target as unknown as SendTarget;
 }
 
-/** An address in the form in which two are compared, without regard to capitals. An id of a service has no sign in it. */
+/**
+ * An address in the form in which two are compared: for a mail address the one that everything here uses (`mailAddress`). An
+ * id of a service has no sign in it.
+ */
 export function handleOf(handle: string): string {
   const plain = handle.trim().normalize('NFC');
-  return plain.includes('@') ? plain.toLowerCase() : plain;
+  return plain.includes('@') ? (mailAddress(plain) ?? plain.toLowerCase()) : plain;
 }
 
 /** An entry that a mail program could read as two addresses, or as a name beside one, would hide who gets it. */
 function oneAddress(handle: string): string {
-  if (!/^[^\s\p{Cc},;:<>()[\]"\\@]+@[^\s\p{Cc},;:<>()[\]"\\@]+$/u.test(handle.trim()))
+  if (!/^[^\s\p{Cc},;:<>()[\]"\\@]+@[^\s\p{Cc},;:<>()[\]"\\@/?#%]+$/u.test(handle.trim()))
     throw new XinuError('invalid_argument', 'a mail names each of its people by one plain address');
   return handle;
 }

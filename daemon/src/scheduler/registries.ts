@@ -90,6 +90,10 @@ export interface StillTrue {
   events?: JsonObject[];
   /** Of these events. */
   labels?: Labels;
+  /** By its key: the event of one that goes on, where it is not as it was. */
+  as?: Readonly<Record<string, JsonObject>>;
+  /** At the start: nobody can say it now, so nothing begins and it is asked again. */
+  unknown?: true;
 }
 /** A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
 export interface TriggerParts {

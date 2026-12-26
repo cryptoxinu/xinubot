@@ -9083,8 +9083,12 @@ under another one. Adds to R-105 and R-601.
    changed since the card, prepare answers `conflict` and the card says it anew. Our own note of them is good enough for a
    draft, and never for prepare or for the last look: the service itself is asked there each time. When they have changed since the yes, nothing goes
    (`approval_mismatch`). A mail whose target names no sender is not sent.
+   One sign-in holds from the first question to the last byte: a send that asked who it is under one sign-in, and finds another in
+   force when the line stands, ends with `superseded` and nothing has gone (`mustBeSignIn` in `connections/rows.ts`, the one place
+   for it). Only looking up whether a mail went goes on under a later sign-in of the same person.
 3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
-   sign-in, or a restore, while prepare is at work ends it with `superseded`.
+   sign-in, also of the same person, or a restore, while prepare is at work ends it with `superseded`. Sending that is switched off
+   meanwhile ends it too, before anybody is asked for a yes.
 4. **What was shown is not changed after the yes.** The subject and the names of files are brought into the form that a mail can
    carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
    by its approved name.
@@ -9099,7 +9103,12 @@ under another one. Adds to R-105 and R-601.
    first message still asks when the draft has other words, another signature block or another reader by now, or was sent as
    something else. A yes counts for the very message that had it: one to Dana says nothing of the same words to Kim
    (`dup.other_target`). A draft that had expired in the older data says all this on its card at once. What the card said of a
-   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too,
+   and so does a service that has the whole mail and answers with another address to go to: that is looked up, and never followed.
+   An action stands in for such a note only while it is named itself. What the same draft sent later says nothing of what went
+   then, so the note is back once that send is named no more, a day after it. The note holds the text with the signature block and
+   without it, so another block hides nothing. A purge of the draft takes to whom it was out of every card, for each of its copies.
+   The sheet says of each copy when it was and to whom, and that this one may go as well, since a yes is not yet a mail that went.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
@@ -9121,6 +9130,14 @@ under another one. Adds to R-105 and R-601.
    counts is when it came in. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
+   **When the time cannot decide.** News is what comes after the later of two moments: the automation began to wait, and the owner
+   signed. Both are written down at once, so nothing is lost when the first look is late. That first look has nothing but the time
+   of a mail to go by, which another clock wrote, often in whole seconds: within 5 seconds of that moment nobody can say on which
+   side it lies. Later looks know that a mail came after the place in the mailbox that was noted, so one with a time up to 10
+   minutes before that moment is late or was moved here. In both cases it starts nothing, and the owner reads once that a mail came in about
+   then (`mail_in_doubt`). Neither is it lost in silence, nor does an old one start work. An automation that was changed
+   waits anew from then on. A mail that is moved while its work waits is the same mail: the work begins with where it lies now, and
+   one that was moved away and came back starts nothing twice.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
    both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
@@ -9133,12 +9150,21 @@ under another one. Adds to R-105 and R-601.
    for a mail server with anything else in it goes nowhere.
 10. **What cannot go is said before the yes.** Microsoft takes 4 MB of a mail that is coded twice, so a little over 2 MB of files,
    and Google 35 MB. Prepare reckons the size from the target and the text, never too small, and answers `too_large`; the card
-   says so (`canSend`). Taking out a file, or any other edit, has it asked again.
+   says so (`canSend`). Taking out a file, or any other edit, has it asked again. How large a file is the store says, never
+   the call of a model or the target. A reader whose address no mail can carry is refused before the yes too. The owner can take a file
+   out of any draft on its card, also one to a chat or a room, and put it back until they send or save. Copying the text by hand says that the files
+   stay behind.
 11. **More earlier copies than one yes can name.** `despite` holds 100 names at most. The 99 newest stand by themselves, and all
    older ones behind one name made of all their ids, with how many they are (`EarlierCopy.count`). One more or one less is another
    name, so a yes is for just those that were counted. The signed body is as it was.
 12. **The name of a file shows what the file is.** Four or more blanks in a row become one, whatever sign makes them, and a name that
    is too long loses its middle and never its ending. Subjects and names that a service has read already are not read a second time.
+   One rule makes the names of files that come in and of those that go out, and what it makes always fits the protocol, which
+   counts 255 units and not letters. In the domain of an address `/ \ ? # % :` are refused, as they would name another place.
+13. **What needs older data than there are.** A purge of a mail whose key an older build wrote in the older form, and a draft that such
+   a build restored, have no way to be recognised again. No build was ever installed, so there are no such data and
+   nothing is done about it. A restore of our own backups does not make them: it writes the note of each draft in the step that
+   ends it, and it writes none only where the target or the text cannot be read any more.
 
 *Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,

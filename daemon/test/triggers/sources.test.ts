@@ -236,6 +236,36 @@ test('source.confirm: while nobody knows nothing starts, nothing is lost, and af
   assert.deepEqual([lab.stored('checks').failures, lab.scripts.seen.length], [1, 1]);
 });
 
+test('source.confirm: what is not known right before the start waits, and an event that has changed is given as it is', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.confirm = (_, keys) =>
+    Promise.resolve({ keys, as: Object.fromEntries(keys.map((k) => [k, { now: `${k} elsewhere` }])) });
+  // Something came between that answer and the start.
+  feed.holds = (keys, when) => (when === 'start' ? { keys: [], unknown: true } : { keys });
+  feed.add('one');
+  await lab.tell('registered:places');
+  assert.deepEqual([lab.states('checks'), lab.scripts.seen], [['due'], []]);
+  feed.holds = (keys) => ({ keys });
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual(lab.states('checks'), ['nothing_to_do']);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ now: 'one elsewhere' }]],
+  );
+});
+
+test('source.first_look: one that wants its first look at once does not wait for its round', async (t) => {
+  const feed = new Feed();
+  feed.at = 0;
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.at = null;
+  await lab.pass(1000);
+  assert.equal(feed.looks.length, 1);
+});
+
 test('source.confirm: without its account the service is not asked', async (t) => {
   const mail = new Feed();
   const asked: string[] = [];

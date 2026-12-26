@@ -134,7 +134,17 @@ const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTru
       name === null || labels === undefined ? [] : [labelsFrom(name, w, labels)],
     )
     .reduce(unionLabels, NONE),
+  as: Object.fromEntries(
+    all.flatMap(([f, now]) => Object.entries(now.as ?? {}).map(([k, event]) => [`${f.prefix}${k}`, event])),
+  ),
+  ...(all.some(([, now]) => now.unknown === true) ? { unknown: true } : {}),
 });
+
+/** The first look of one that was just armed. One whose source wants it at once does not wait for its first round. */
+function firstLook(source: TriggerSource, w: Watch, state: unknown, now: number): number | null {
+  const at = source.nextAt?.(w, state as never) ?? null;
+  return at !== null && at <= now ? now : nextLook(source, w, state, now);
+}
 
 /** What the scheduler asks of every kind that is watched. A group is watched member by member. */
 export function watchedParts(o: {
@@ -172,7 +182,7 @@ export function watchedParts(o: {
             ...{ bot: s.bot, slug: s.slug, member: w.member, source: name },
             ...{ accountId: accountOf(w.trigger), arming: o.newArming(), failures: 0 },
             state: state === undefined ? null : JSON.stringify(state),
-            nextAt: source === null || state === undefined ? now : nextLook(source, w, state, now),
+            nextAt: source === null || state === undefined ? now : firstLook(source, w, state, now),
           },
           now,
         );

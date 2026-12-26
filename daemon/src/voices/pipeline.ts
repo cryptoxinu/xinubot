@@ -100,14 +100,13 @@ export class Pipeline {
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
-    const { thread, attachments = [] } = a;
+    const { thread } = a;
     const source = threadSource(account.kind);
     if (thread !== undefined && source === null) throw new NoWay('thread');
     const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
     const conversation = excerpt?.conversation ?? null;
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
-      this.#mustBeHere(r, attachments, by.threadId);
       const at = {
         ...{ space: by.space, bot: by.bot, channel: builder.channel, account },
         ...{ thread: excerpt?.people, tapped: by.tapped ?? [] },
@@ -117,7 +116,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        old,
+        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by.threadId) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -156,7 +155,7 @@ export class Pipeline {
       by,
     );
     const subject = excerpt === null ? (a.subject ?? written.subject) : excerpt.subject;
-    const target = await builder.build(account, place.recipients, subject, thread, attachments);
+    const target = await builder.build(account, place.recipients, subject, thread, place.files);
     const block = (await builder.signature?.(account)) ?? null;
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
@@ -259,18 +258,23 @@ export class Pipeline {
     this.#p.drafts.mustBeAt(r, d, q.rev);
     return d;
   }
-  /** A file goes along only when this very chat shows it: its labels are those of the chat. */
-  #mustBeHere(r: Reader, files: readonly Attachment[], threadId: string): void {
-    for (const f of files) {
+  /**
+   * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
+   * and whatever the call says of that counts for nothing.
+   */
+  #filesHere(r: Reader, files: readonly Attachment[], threadId: string): Attachment[] {
+    return files.map((f) => {
       const there = r
         .prepare(
           `SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND body ->> 'blob' = ?2
            UNION ALL SELECT 1 FROM messages m, json_each(m.blocks) b WHERE m.thread_id = ?1 AND b.value ->> 'blob' = ?2`,
         )
         .get([threadId, f.sha256]);
-      if (there === undefined)
+      const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
+      if (there === undefined || kept === undefined)
         throw new XinuError('not_found', `this chat has no file "${f.name}"; show it on a card first`);
-    }
+      return { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
+    });
   }
 
   /** With no model that may write it, the owner is asked which may, and the bot is told (R-148). */
