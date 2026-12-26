@@ -125,11 +125,23 @@ public enum Words {
       "This was answered or changed in the meantime. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
+    // The Mac says here how to go on, and only it knows.
+    case DaemonError.refused(let body)
+    where [.needsDevice, .vaultUnavailable].contains(body.code) && !body.message.isEmpty
+      && !MarkedText.hasMarks(body.message):
+      body.message
+    case DaemonError.refused(let body)
+    where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
+      body.message + "."
     case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
     case DaemonError.tooOld: "This app and your bot’s computer have to be updated first."
+    case HouseError.notSent: "Not sent: no way to the server."
+    // It left, so nobody may say that nothing was done.
+    case HouseError.noWord: "Not known whether it was done."
+    case HouseError.refused(let code): refusal(code)
     case TransportError.noInternet:
       "This \(Compat.deviceWord) is offline. Nothing was done."
     case TransportError.signInPage: "This network wants you to sign in first. Nothing was done."
@@ -162,6 +174,9 @@ public enum Words {
     case .unsupported: "Your Mac does not support this yet."
     case .notFound: "This is no longer there."
     case .diskLow: "The disk of your Mac is almost full."
+    // It was asked, and whether it did it nobody knows.
+    case .houseNoAnswer: "It did not answer."
+    case .houseTooLate: "Not sent: it was too late."
     default: "Your Mac did not take this. Nothing was done."
     }
   }

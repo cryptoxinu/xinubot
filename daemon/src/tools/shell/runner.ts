@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { constants } from 'node:os';
-import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { basename, join } from 'node:path';
+import type { Readable, Writable } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -20,6 +21,17 @@ export interface Limits {
   memoryBytes: number;
   processes: number;
   writtenBytes: number;
+  /** Processor time of all its processes together. Without it only the time that passes counts. */
+  cpuMs?: number;
+  /** The time between two looks at what it uses. */
+  lookMs?: number;
+  /** Between two looks at the processes that are known already, which cost nearly nothing. */
+  peekMs?: number;
+  /**
+   * The system is asked at the end for the most that the job ever held. Over the limit it counts as ended by it. Of a
+   * program that stays only the looks are asked.
+   */
+  isPeakBound?: boolean;
 }
 export const JOB_LIMITS: Limits = {
   timeoutMs: 120_000,
@@ -41,7 +53,7 @@ export interface Job {
   /** The one way out of the sandbox (L16). Without it the job has no network at all. */
   proxy?: EgressCredential;
 }
-export type StoppedBy = 'time' | 'output' | 'memory' | 'processes' | 'disk';
+export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
   status: 'exited' | 'timed_out' | 'killed' | 'cancelled';
   exitCode?: number;
@@ -50,14 +62,37 @@ export interface JobResult {
   /** The file with everything it wrote. */
   output: string;
   durationMs: number;
+  /** The most that the looks have seen, and with `isPeakBound` the most that the system knows of. */
+  used: Used;
+}
+export interface Used {
+  memoryBytes: number;
+  cpuMs: number;
 }
 export interface SandboxRunner {
   /** False until the canary has shown that the sandbox holds on this Mac (rule 20). */
   available(): Promise<boolean>;
   /** Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. */
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
+  /**
+   * Starts a program that stays, in the same sandbox and under the same limits, and hands over its three pipes (L28a).
+   * Its time is over when `kill` is called, the signal ends it or it goes by itself; a `timeoutMs` of `Infinity` is
+   * none. Throws `sandbox_unavailable` like `run`.
+   */
+  serve(job: Job, signal: AbortSignal): Promise<ServerChild>;
   /** Whether something of the job in this folder may still be alive. Then no job runs any more. */
   isAlive(folder: string): boolean;
+  /** Says that whoever ran it goes away, though something of the job in this folder may be alive. */
+  leave(folder: string): void;
+}
+export interface ServerChild {
+  stdin: Writable;
+  stdout: Readable;
+  stderr: Readable;
+  /** How it ended, once nothing of it is left. */
+  exited: Promise<JobResult>;
+  /** Ends it and everything that it has started, and resolves when that is proved or was tried long enough. */
+  kill(): Promise<void>;
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -87,8 +122,18 @@ ulimit -f "$2"
 ulimit -u "$3" 2>/dev/null
 echo ready >&3
 exec 3>&-
+if [ "$4" = peak ]; then
+  exec /usr/bin/time -l /bin/bash --noprofile --norc -c '
+    exec 4>&-
+    exec /bin/bash --noprofile --norc "$0" 2>&1
+  ' "$command" 2>&4
+fi
 exec /bin/bash --noprofile --norc "$command" 2>&1
 `;
+/** What `time -l` says of the program that it has waited for. The job has no hold of the pipe that it says it into. */
+const PEAK = /^\s*(\d+)\s+(?:maximum resident set size|peak memory footprint)$/gm;
+/** The same for a program whose own words must not get between its messages. It stays, so it has no peak at its end. */
+const START_PIPED = START.replace(/ 2>&1\n$/, '\n');
 
 /** What is kept on the disk while something of a job may live: the mark by which it is found after a crash. */
 interface Note {
@@ -98,7 +143,7 @@ interface Note {
 export class MacSandbox implements SandboxRunner {
   #holds = false;
   readonly #parts: Parts;
-  readonly #running = new Set<{ stop: () => void; ended: Promise<unknown> }>();
+  readonly #running = new Set<{ folder: string; stop: () => void; ended: Promise<unknown> }>();
   readonly #alive = new Set<string>();
 
   /** `runtime`: what a job gets as `node`. `records`: the folder of the records that Stop reads. */
@@ -124,6 +169,14 @@ export class MacSandbox implements SandboxRunner {
   takeOver(folder: string): void {
     this.#alive.delete(folder);
   }
+  leave(folder: string): void {
+    this.takeOver(folder);
+    this.#parts.onLeft?.();
+  }
+  /** The names of the folders of the jobs that run now, and of the programs that stay. */
+  atWork(): string[] {
+    return [...this.#running].map((j) => basename(j.folder));
+  }
 
   async run(job: Job, signal: AbortSignal): Promise<JobResult> {
     if (!this.#holds) throw unavailable();
@@ -131,12 +184,34 @@ export class MacSandbox implements SandboxRunner {
   }
 
   /** The same without the word of the canary, for the canary itself. */
-  async start(job: Job, signal: AbortSignal): Promise<JobResult> {
+  start(job: Job, signal: AbortSignal): Promise<JobResult> {
+    return this.#start(job, signal);
+  }
+
+  serve(job: Job, signal: AbortSignal): Promise<ServerChild> {
+    if (!this.#holds) return Promise.reject(unavailable());
+    const stop = new AbortController();
+    const up = Promise.withResolvers<ServerChild>();
+    const exited = this.#start(job, AbortSignal.any([signal, stop.signal]), ({ stdin, stdout, stderr }) => {
+      if (stdin === null || stdout === null || stderr === null) return up.reject(unavailable());
+      const kill = async (): Promise<void> => {
+        stdin.end();
+        stop.abort();
+        await exited.catch(() => undefined);
+      };
+      up.resolve({ stdin, stdout, stderr, exited, kill });
+    });
+    // One that has gone before it was up.
+    exited.then(() => up.reject(unavailable()), up.reject);
+    return up.promise;
+  }
+
+  async #start(job: Job, signal: AbortSignal, up?: (child: ChildProcess) => void): Promise<JobResult> {
     if (process.platform !== 'darwin' || !existsSync(SANDBOX)) throw unavailable();
     const stop = new AbortController();
-    const running = new RunningJob(job, this.#parts);
+    const running = new RunningJob(job, this.#parts, up);
     const run = running.run(AbortSignal.any([signal, stop.signal]));
-    const mine = { stop: () => stop.abort(), ended: run.catch(() => undefined) };
+    const mine = { folder: job.folder, stop: () => stop.abort(), ended: run.catch(() => undefined) };
     this.#running.add(mine);
     try {
       return await run;
@@ -175,6 +250,8 @@ interface Parts extends KeeperParts {
   log: Logger;
   developer: string | null;
   runtime: Runtime | null;
+  /** Sees to what is left of a job whose caller has gone. */
+  onLeft?: () => void;
 }
 
 /** Null when it takes longer. */
@@ -193,16 +270,22 @@ class RunningJob {
   #keeper: KeeperLink | null = null;
   #child: ChildProcess | null = null;
   #exit: number | null = null;
+  /** What the system says at the end. Empty without `isPeakBound`. */
+  #told: Promise<string> = Promise.resolve('');
   /** Settles when the last of the output is on the disk. */
   #written: Promise<void> = Promise.resolve();
   readonly #ended = Promise.withResolvers<void>();
   readonly #ready = Promise.withResolvers<boolean>();
+  /** Of a program that stays: takes its pipes once it is up. */
+  readonly #up: ((child: ChildProcess) => void) | null;
   /** Until it is proved that nothing is left. */
   isAlive = false;
+  readonly #used: Used = { memoryBytes: 0, cpuMs: 0 };
 
-  constructor(job: Job, p: Parts) {
+  constructor(job: Job, p: Parts, up?: (child: ChildProcess) => void) {
     this.#job = job;
     this.#p = p;
+    this.#up = up ?? null;
     this.#began = p.clock.now();
   }
 
@@ -212,20 +295,28 @@ class RunningJob {
     const over = Promise.withResolvers<'cancelled' | StoppedBy>();
     const cancel = (): void => over.resolve('cancelled');
     signal.addEventListener('abort', cancel, { once: true });
+    const { timeoutMs } = this.#job.limits;
     const timers: ReturnType<Clock['setTimer']>[] = [];
     const looking = new AbortController();
     try {
       await this.#launch(over.resolve);
       // The time is that of the command. What the sandbox needs to come up has a limit of its own.
-      const begins = (): void =>
-        void timers.push(clock.setTimer(this.#job.limits.timeoutMs, () => over.resolve('time')));
+      const begins = (): void => {
+        if (Number.isFinite(timeoutMs)) timers.push(clock.setTimer(timeoutMs, () => over.resolve('time')));
+      };
       await this.#untilReady(begins);
+      if (this.#child !== null) this.#up?.(this.#child);
       this.#watch(over.resolve, looking.signal).catch(() => over.resolve('time'));
       void this.#watchDisk(over.resolve, looking.signal);
       const why = await Promise.race([this.#ended.promise.then(() => null), over.promise]);
       looking.abort();
       await this.#clear(why !== null);
-      if (why === null) return this.#result(this.#exit === null ? 'killed' : 'exited');
+      if (why === null) {
+        const peak = Math.max(0, ...[...(await this.#told).matchAll(PEAK)].map((m) => Number(m[1])));
+        this.#used.memoryBytes = Math.max(this.#used.memoryBytes, peak);
+        if (peak > this.#job.limits.memoryBytes) return { ...this.#result('killed'), limit: 'memory' };
+        return this.#result(this.#exit === null ? 'killed' : 'exited');
+      }
       if (why === 'cancelled') return this.#result('cancelled');
       return { ...this.#result(why === 'time' ? 'timed_out' : 'killed'), limit: why };
     } catch (e) {
@@ -245,6 +336,7 @@ class RunningJob {
       ...(status === 'exited' && this.#exit !== null ? { exitCode: this.#exit } : {}),
       output: join(this.#job.folder, 'output'),
       durationMs: this.#p.clock.now() - this.#began,
+      used: { ...this.#used },
     };
   }
 
@@ -263,7 +355,7 @@ class RunningJob {
       profile(seen, { developer, runtime, mark: this.#mark, ...(proxy && { proxy: proxy.port }) }),
       { mode: 0o600 },
     );
-    writeFileSync(start, START, { mode: 0o600 });
+    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
     writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
     // It must be there before the job, so that at no moment a job runs which nobody would end.
     const kept = await KeeperLink.start(this.#mark, this.#p);
@@ -271,6 +363,7 @@ class RunningJob {
     this.#keeper = kept.keeper;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
+    const isPeakBound = limits.isPeakBound === true && this.#up === null;
     const args = [
       '-f',
       rules,
@@ -281,11 +374,14 @@ class RunningJob {
       commandFile,
       String(blocks),
       String(most),
+      isPeakBound ? 'peak' : '',
     ];
+    const pipes: ('ignore' | 'pipe')[] =
+      this.#up === null ? ['ignore', 'pipe', 'ignore'] : ['pipe', 'pipe', 'pipe'];
     const child = spawn(SANDBOX, args, {
       ...{ cwd, detached: true },
       env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
-      stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
+      stdio: [...pipes, 'pipe', isPeakBound ? 'pipe' : 'ignore'],
     });
     this.#child = child;
     this.isAlive = true;
@@ -298,7 +394,10 @@ class RunningJob {
     ready.once('data', () => this.#ready.resolve(true));
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
-    this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
+    if (isPeakBound) this.#told = text(child.stdio[4] as Readable).catch(() => '');
+    if (this.#up === null) this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
+    // Whoever writes to one that has just gone would else end the daemon.
+    else for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on('error', () => undefined);
   }
 
   #keepOutput(from: Readable, tooMuch: () => void): Promise<void> {
@@ -347,14 +446,28 @@ class RunningJob {
 
   async #watch(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<void> {
     const { limits } = this.#job;
+    const { clock } = this.#p;
+    const lookMs = limits.lookMs ?? LOOK_MS;
+    let next = 0;
     while (!signal.aborted) {
-      const now = await this.#keeper?.ask('look');
+      // Only a look at all processes of the account finds one that the job has started.
+      const isWhole = clock.now() >= next;
+      if (isWhole) next = clock.now() + lookMs;
+      const now = await this.#keeper?.ask(isWhole ? 'look' : 'peek');
       // Nobody can say any more what the job does, so it has had its time.
       if (now == null) return over('time');
       const { members } = now;
       if (members.length > limits.processes) over('processes');
-      if (members.reduce((sum, p) => sum + p.memory, 0) > limits.memoryBytes) over('memory');
-      await this.#wait(LOOK_MS, signal);
+      const used = this.#used;
+      const memory = members.reduce((sum, p) => sum + p.memory, 0);
+      used.memoryBytes = Math.max(used.memoryBytes, memory);
+      used.cpuMs = Math.max(
+        used.cpuMs,
+        members.reduce((sum, p) => sum + p.cpu, 0),
+      );
+      if (memory > limits.memoryBytes) over('memory');
+      if (used.cpuMs > (limits.cpuMs ?? Infinity)) over('cpu');
+      await this.#wait(limits.peekMs ?? lookMs, signal);
     }
   }
 
@@ -367,7 +480,7 @@ class RunningJob {
     while (!signal.aborted) {
       const began = clock.now();
       if ((await sizeOf(reach.writeRoots, signal)) - before > limits.writtenBytes) over('disk');
-      await this.#wait(Math.max(LOOK_MS, clock.now() - began), signal);
+      await this.#wait(Math.max(limits.lookMs ?? LOOK_MS, clock.now() - began), signal);
     }
   }
 
@@ -395,7 +508,8 @@ class RunningJob {
       if (this.#child.exitCode === null && this.#child.signalCode === null) this.#child.kill('SIGKILL');
       // Whoever could still write is gone, so the pipe ends by itself; only a survivor could hold it open.
       await within(clock, 1000, this.#written);
-      for (const stream of [this.#child.stdout, this.#child.stdio[3] as Readable]) stream?.destroy();
+      const { stdin, stdout, stderr } = this.#child;
+      for (const stream of [stdin, stdout, stderr, this.#child.stdio[3] as Readable]) stream?.destroy();
     }
     this.#keeper?.close();
   }

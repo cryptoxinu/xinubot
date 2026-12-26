@@ -1,0 +1,158 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuProtocol
+import XinuVerify
+
+/// Where a message is once the owner said "Send": it can still be stopped, it waits, or nobody knows whether it went.
+enum AfterSend: Equatable {
+  /// It goes at this moment by itself.
+  case goes(ActionId, at: Millis)
+  /// A crash or a pause came between. Nothing goes until the owner says so again.
+  case held(ActionId)
+  case sending
+  /// It is open in the app of another service, on this device or that one.
+  case open(Handoff)
+  /// An earlier message of the same draft of which nobody knows whether it went: from this draft's own action, or one
+  /// that the owner sent by hand.
+  case unsure(Settles)
+  /// This draft's own message may have gone.
+  case unconfirmed(ActionId)
+
+  init?(_ draft: DraftCard, _ status: CardStatus) {
+    if let settles = draft.settles {
+      self = .unsure(settles)
+      return
+    }
+    switch status.draft ?? draft.state {
+    case .prepared:
+      guard let action = draft.actionId else { return nil }
+      if draft.held == true {
+        self = .held(action)
+      } else if let until = draft.undoUntil {
+        self = until > status.now.millis ? .goes(action, at: until) : .sending
+      } else {
+        return nil
+      }
+    case .handedOff:
+      guard let handoff = draft.handoff else { return nil }
+      self = .open(handoff)
+    case .sending:
+      if status.action == .unconfirmed, let action = draft.actionId {
+        self = .unconfirmed(action)
+      } else {
+        self = .sending
+      }
+    default: return nil
+    }
+  }
+
+  /// Each answer names what this device sees, so an answer to a send that was replaced meanwhile changes nothing.
+  var actions: [CardAction] {
+    switch self {
+    case .goes(let action, _): [Self.undo(action)]
+    case .held(let action):
+      [
+        CardAction(
+          id: "send_now", title: "Send now", style: .main,
+          effect: .answer(CardAnswerBody(action: "send_now", ["actionId": .string(action)]))),
+        Self.undo(action),
+      ]
+    case .sending: []
+    case .open(let handoff): Self.byHand(handoff.id)
+    case .unsure(let settles):
+      if let handoff = settles.handoffId {
+        Self.byHand(handoff)
+      } else if let action = settles.actionId {
+        [
+          Self.settle(action, .confirmed, "It arrived"),
+          Self.settle(action, .failed, "It did not go"),
+        ]
+      } else {
+        []
+      }
+    case .unconfirmed(let action):
+      [
+        CardAction(
+          id: "check_again", title: "Check again", style: .main,
+          effect: .answer(CardAnswerBody(action: "check_again", ["actionId": .string(action)])))
+      ]
+    }
+  }
+
+  private static func undo(_ action: ActionId) -> CardAction {
+    CardAction(
+      id: "undo", title: "Undo",
+      effect: .answer(CardAnswerBody(action: "undo", ["actionId": .string(action)])))
+  }
+
+  private static func byHand(_ id: String) -> [CardAction] {
+    [("reported_sent", "I sent it", ActionStyle.main), ("not_sent", "Not sent", .plain)].map {
+      CardAction(
+        id: $0.0, title: $0.1, style: $0.2,
+        effect: .answer(CardAnswerBody(action: $0.0, ["handoffId": .string(id)])))
+    }
+  }
+
+  private static func settle(
+    _ action: ActionId, _ outcome: OwnerResolve.Outcome, _ title: LocalizedStringResource
+  ) -> CardAction {
+    CardAction(
+      id: outcome.rawValue, title: title, style: outcome == .confirmed ? .main : .plain,
+      effect: .sign(
+        .owner(
+          .resolve(
+            OwnerResolve(
+              expiresAt: 0, epoch: 0, deviceId: "", nonce: "", actionId: action, outcome: outcome)))
+      ))
+  }
+
+  // MARK: Its words
+
+  func title(at now: Date) -> String {
+    switch self {
+    case .goes(_, let at):
+      let seconds = Int((Double(at - now.millis) / 1000).rounded(.up))
+      return seconds > 0 ? "Goes in \(seconds) s" : "Sending"
+    case .held: return "Not sent yet"
+    case .sending: return "Sending"
+    case .open: return "Open to be sent by hand"
+    case .unsure: return "An earlier copy may have gone"
+    case .unconfirmed: return "It may have gone"
+    }
+  }
+
+  func line(thisDevice: DeviceId?) -> String? {
+    switch self {
+    case .goes, .sending: nil
+    case .held: "Xinu Bot was stopped before it went."
+    case .open(let handoff):
+      handoff.deviceId == thisDevice
+        ? "It is open on this device. Did you send it?"
+        : "It is open on another device. Did you send it there?"
+    case .unsure: "Look whether it arrived. Until you say so nothing goes twice."
+    case .unconfirmed:
+      "There was no answer in time. Your bots do not send it a second time by themselves."
+    }
+  }
+}
+
+/// It counts the seconds, and says what is known.
+struct AfterSendLine: View {
+  let state: AfterSend
+  let thisDevice: DeviceId?
+  let now: Date
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 1)) { time in
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Text(verbatim: state.title(at: max(time.date, now))).font(Letters.message.medium)
+          .foregroundStyle(Tint.ink).monospacedDigit()
+        if let line = state.line(thisDevice: thisDevice) {
+          Text(verbatim: line).font(Letters.second).foregroundStyle(Tint.text2)
+        }
+      }
+    }
+    .accessibilityElement(children: .combine).accessibilityIdentifier("draft.after_send")
+  }
+}

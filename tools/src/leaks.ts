@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type Commit, commits, git, ignoredPaths, readBlobs, tags, treeFiles, versions } from './git.ts';
-import { NOREPLY, binaryHit, fileHits, textHits } from './leak-rules.ts';
+import { factMatches, isDocument } from './host-facts.ts';
+import { NOREPLY, binaryHit, fileHits, textMatches } from './leak-rules.ts';
 import { ROOT, type Finding, isMain, report } from './lib.ts';
 import { hideNames } from './show.ts';
 
@@ -12,12 +13,18 @@ export interface Allow {
   reason: string;
   /** Full ids. The entry then lifts what these commits hold and nothing else, not even in the file as it is now. */
   commits?: string[];
+  /**
+   * The values this entry lifts, each as the digest that `node tools/src/leaks.ts --values` prints. A new value under the
+   * same rule in the same file is then a finding. Without this list the entry lifts its rule for the whole file.
+   */
+  values?: string[];
 }
 
 /** The only rules that `tools/leak-allow.json` can lift, each for one path. */
 export const ALLOWABLE = [
   ...(['email', 'home-path', 'private-host', 'private-ip', 'phone', 'account-id', 'team-id'] as const),
   ...(['personal-file', 'picture-with-text'] as const),
+  ...(['host-reading', 'home-count', 'owner-words'] as const),
 ];
 
 /** Trailers and addresses that commit messages may carry, by exact match of the whole line. */
@@ -30,23 +37,46 @@ export const ALLOWED_TRAILERS: readonly string[] = [
   'Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>',
 ];
 
+/**
+ * The lines that hit no rule. What a line hits depends on nothing but its text, and the versions of a file share nearly
+ * all of their lines, so each is looked at once. A line with a hit is not kept: it is told at every place that has it.
+ */
+const harmless = new Set<string>();
+
+/**
+ * The digests of what a finding matched. They stand beside the finding and not in it, so that nothing prints them: the
+ * digest of a phone number is soon guessed.
+ */
+const matched = new WeakMap<Finding, readonly string[]>();
+
+export const digestOf = (value: string | Buffer): string =>
+  createHash('sha256').update(value).digest('hex').slice(0, 16);
+
+function findingWith(f: Finding, values: readonly (string | Buffer)[]): Finding {
+  matched.set(f, values.map(digestOf));
+  return f;
+}
+
 /** Findings in a text, one for each rule and line. Never holds the text itself. */
 export function scanText(text: string, at: { file: string; commit?: string }): Finding[] {
   const found: Finding[] = [];
   const lines = text.split(/\r\n|\n|\r/);
   for (const [i, line] of lines.entries()) {
-    for (const rule of textHits(line)) found.push({ rule, line: i + 1, ...at });
+    if (harmless.has(line)) continue;
+    const hits = textMatches(line);
+    if (hits.size === 0) harmless.add(line);
+    for (const [rule, values] of hits) found.push(findingWith({ rule, line: i + 1, ...at }, values));
   }
   return found;
 }
 
 function scanFile(path: string, content: Buffer, commit?: string): Finding[] {
   const at = commit === undefined ? { file: path } : { file: path, commit };
-  const found = fileHits(path).map((rule): Finding => ({ rule, ...at }));
+  const found = fileHits(path).map((rule) => findingWith({ rule, ...at }, [content]));
   found.push(...scanText(path, at).map(({ rule }): Finding => ({ rule, note: 'in the file name', ...at })));
   if (content.includes(0)) {
     const rule = binaryHit(path, content);
-    if (rule !== null) found.push({ rule, ...at });
+    if (rule !== null) found.push(findingWith({ rule, ...at }, [content]));
   } else {
     found.push(...scanText(content.toString('utf8'), at));
   }
@@ -83,6 +113,15 @@ function ignored(repo: string, paths: readonly { path: string; commit?: string }
     }));
 }
 
+/** Facts about one real host or home in the documents as they are now. Older versions of them are not read. */
+function scanDocument(path: string, text: string): Finding[] {
+  return text
+    .split('\n')
+    .flatMap((line, i) =>
+      [...factMatches(line)].map(([rule, values]) => findingWith({ rule, file: path, line: i + 1 }, values)),
+    );
+}
+
 export function scanTree(repo: string): Finding[] {
   const files = treeFiles(repo).filter((f) => lstatSync(join(repo, f), { throwIfNoEntry: false })?.isFile());
   return [
@@ -91,6 +130,7 @@ export function scanTree(repo: string): Finding[] {
       files.map((path) => ({ path })),
     ),
     ...files.flatMap((f) => scanFile(f, readFileSync(join(repo, f)))),
+    ...files.filter(isDocument).flatMap((f) => scanDocument(f, readFileSync(join(repo, f), 'utf8'))),
   ];
 }
 
@@ -157,11 +197,13 @@ export function applyAllow(found: readonly Finding[], allow: readonly Allow[]): 
     (ALLOWABLE as readonly string[]).includes(a.rule) &&
     a.reason.trim() !== '' &&
     /^[^(]/.test(a.path) &&
-    (a.commits === undefined || (a.commits.length > 0 && a.commits.every((c) => /^[0-9a-f]{40}$/.test(c))));
+    (a.commits === undefined || (a.commits.length > 0 && a.commits.every((c) => /^[0-9a-f]{40}$/.test(c)))) &&
+    (a.values === undefined || (a.values.length > 0 && a.values.every((v) => /^[0-9a-f]{16}$/.test(v))));
   const covers = (a: Allow, f: Finding): boolean =>
     a.rule === f.rule &&
     a.path === f.file &&
-    (a.commits === undefined || (f.commit !== undefined && a.commits.includes(f.commit)));
+    (a.commits === undefined || (f.commit !== undefined && a.commits.includes(f.commit))) &&
+    (a.values === undefined || matched.get(f)?.every((v) => a.values?.includes(v)) === true);
   return [
     ...found.filter((f) => !allow.some((a) => lifts(a) && covers(a, f))),
     ...allow
@@ -174,9 +216,25 @@ export function loadAllow(): Allow[] {
   return JSON.parse(readFileSync(join(ROOT, 'tools/leak-allow.json'), 'utf8')) as Allow[];
 }
 
+/** The digests to write into each entry of the allow file, so that it lifts what is there today and nothing new. */
+export function valuesFor(found: readonly Finding[], allow: readonly Allow[]): Allow[] {
+  return allow
+    .filter((a) => a.commits === undefined)
+    .map((a) => ({
+      ...a,
+      values: [
+        ...new Set(
+          found.filter((f) => f.rule === a.rule && f.file === a.path).flatMap((f) => matched.get(f) ?? []),
+        ),
+      ].sort(),
+    }));
+}
+
 if (isMain(import.meta.url)) {
-  const repo = process.argv[2] ?? ROOT;
+  const wantsValues = process.argv.includes('--values');
+  const [repo = ROOT, rev = 'HEAD'] = process.argv.slice(2).filter((a) => a !== '--values');
   const clean = process.env['CI'] === undefined ? cleanIn(repo) : undefined;
-  const found = [...scanTree(repo), ...scanCommits(repo, ['HEAD'], clean), ...scanTags(repo)];
-  report('check:leaks', hideNames(applyAllow(found, loadAllow())));
+  const found = [...scanTree(repo), ...scanCommits(repo, [rev], clean), ...scanTags(repo)];
+  if (wantsValues) console.log(JSON.stringify(valuesFor(found, loadAllow()), null, 2));
+  else report('check:leaks', hideNames(applyAllow(found, loadAllow())));
 }

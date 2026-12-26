@@ -1,4 +1,4 @@
-import type { Json, QuestionCard } from '@xinu/proto';
+import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -10,11 +10,18 @@ interface AskArgs {
   allowFreeText?: boolean;
   missing?: NonNullable<QuestionCard['missing']>;
 }
+/** What a task that the owner taught makes of a question of its run (R-375, point 4). */
+export interface QuestionPort {
+  /** The words to ask with, with everything that is missing. Null: the run works on no such task. It throws for a second one. */
+  question(runId: string, prompt: string): string | null;
+  /** Reads the answer for what was missing, and says what is known now. */
+  answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
+}
 const ANSWER_MS = 24 * 60 * 60_000;
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
-export function askOwnerTool(o: { store: () => Store }): Tool {
+export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort | null }): Tool {
   /** The card of this call. A run asks one question at a time, so it is the last one. */
   const cardOf = (t: Pick<Tx, 'prepare'>, ctx: ToolContext) =>
     t
@@ -61,7 +68,10 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
       },
     },
     run(_, args, ctx): Promise<ToolResult> {
-      const { prompt, options, allowFreeText = true, missing } = args as AskArgs;
+      const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
+      const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
+      // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
+      const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
       if (!allowFreeText && options === undefined)
         throw new XinuError('invalid_argument', 'without options the owner needs allowFreeText to answer');
       const cardId = ctx.cards.create('question', {
@@ -74,7 +84,7 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
         wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
       });
     },
-    resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
+    async resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
       const card = o.store().tx((t) => {
         const row = cardOf(t, ctx);
         if (row === undefined) return null;
@@ -90,16 +100,19 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
       if (card?.state === 'resolved') {
         const { answer = '', options = [] } = card.body;
         const said = options.includes(answer) ? { option: answer } : { text: answer };
-        return Promise.resolve({ origin: 'owner', content: facts({ cardId, status: 'answered', ...said }) });
+        const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
+        const known = task === null ? {} : { task };
+        return { origin: 'owner', content: facts({ cardId, status: 'answered', ...said, ...known }) };
       }
-      if (by === 'expired')
-        return Promise.resolve({ origin: 'system', content: facts({ cardId, status: 'expired' }) });
+      if (by === 'expired') return { origin: 'system', content: facts({ cardId, status: 'expired' }) };
       const note =
-        by === 'owner_message' ? 'It got no answer. What the owner did instead follows.' : undefined;
-      return Promise.resolve({
+        by === 'owner_message'
+          ? 'It got no answer. What the owner did instead follows. If it does not answer the question, answer it first and then ask again if you still need to know.'
+          : undefined;
+      return {
         origin: 'system',
         content: facts({ cardId, status: 'cancelled', ...(note === undefined ? {} : { note }) }),
-      });
+      };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: () => 'Asking you a question',

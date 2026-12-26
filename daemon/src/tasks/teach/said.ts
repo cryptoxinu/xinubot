@@ -1,0 +1,145 @@
+import type { MessageBlock } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { ownWords } from '../../memory/pass/own-words.ts';
+import { isSecretField } from '../../vault/kinds.ts';
+import { recognise } from '../../vault/recognise.ts';
+import { announcesText } from '../route/dictated.ts';
+import { DOUBTFUL } from './voice.ts';
+
+/** An item of the vault that stands in the owner's words in the place of its value. */
+export interface KeptItem {
+  start: number;
+  end: number;
+  item: string;
+  title: string;
+  /** Several words without quotes: nobody can be sure that all of them are the password. */
+  isDoubtful?: true;
+}
+/** One message of the owner: only what they typed or spoke, and no value of a secret. */
+export interface Said {
+  messageId: string;
+  /** Every place in it is the same place in the texts of the message, joined by line ends. */
+  words: string;
+  items: KeptItem[];
+  /** Secrets that no vault has taken: they are dots here, and nothing refers to them. */
+  masked: { start: number; end: number }[];
+  /** With them came something that was pasted, quoted or attached, which they can speak of. */
+  hasMore?: true;
+  /** The message before it announced a text for somebody else: this one is that text, or may be. */
+  announced?: 'sure' | 'maybe';
+}
+const MASK = '•';
+type TextBlock = Extract<MessageBlock, { type: 'text' }>;
+/** With the ranges that the vault puts into a message (R-311). */
+interface Ranged {
+  start: number;
+  end: number;
+  kind: string;
+  item?: string;
+}
+const rangesOf = (b: TextBlock): Ranged[] => b.ranges ?? [];
+const STAND_IN = /^\[vault: ([^\][\n]{0,400})\]$/;
+
+/** What a message of the owner teaches with. A stand-in of the vault is their word; what was pasted is not. */
+export function saidIn(messageId: string, blocks: readonly MessageBlock[]): Said {
+  const theirs = blocks.map((b): MessageBlock => {
+    if (b.type !== 'text' || b.ranges === undefined) return b;
+    const strange = rangesOf(b).filter((r) => r.kind !== 'vault' && r.kind !== 'kept_plain');
+    return { ...b, ranges: strange as NonNullable<TextBlock['ranges']> };
+  });
+  const words = ownWords(theirs);
+  const items: KeptItem[] = [];
+  const all = blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+  const hasMore =
+    blocks.some((b) => b.type !== 'text') || [...all.matchAll(/\S/g)].some((m) => words[m.index] === ' ');
+  let from = 0;
+  for (const b of blocks) {
+    if (b.type !== 'text') continue;
+    for (const r of rangesOf(b)) {
+      const title = STAND_IN.exec(b.text.slice(r.start, r.end))?.[1];
+      const [start, end] = [from + r.start, from + r.end];
+      if (
+        r.kind === 'vault' &&
+        r.item !== undefined &&
+        title !== undefined &&
+        words.slice(start, end).trim() !== ''
+      )
+        items.push({
+          ...{ start, end, item: r.item, title: title.replace(DOUBTFUL, '').trim() },
+          ...(title.endsWith(DOUBTFUL) ? { isDoubtful: true } : {}),
+        });
+    }
+    from += b.text.length + 1;
+  }
+  const left = recognise(words).filter((f) => isSecretField(f.kind, f.field));
+  const plain = left.reduce(
+    (w, { start, end }) => w.slice(0, start) + w.slice(start, end).replace(/\S/g, MASK) + w.slice(end),
+    words,
+  );
+  const masked = left.map(({ start, end }) => ({ start, end }));
+  return { messageId, words: plain, items, masked, ...(hasMore ? { hasMore } : {}) };
+}
+
+const NOT_THEIRS = (): never => {
+  throw new XinuError('policy_blocked', 'only what the owner said in this chat can teach', {
+    reason: 'not_the_owner',
+  });
+};
+/**
+ * Whether the owner has not said yet that the device of this message is theirs, or has said that it is not. Until then its
+ * words teach nothing and take nothing back (R-541). With "It was me" they are read like any other.
+ */
+export const isInQuestion = (r: Reader, messageId: string): boolean =>
+  r
+    .prepare(
+      'SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ? AND d.is_owners = 0',
+    )
+    .get([messageId]) !== undefined;
+/** Whether the owner said only after this message that its device is theirs. */
+export const waitedForOwner = (r: Reader, messageId: string): boolean =>
+  r
+    .prepare(
+      'SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ? AND d.vouched_at > m.created_at',
+    )
+    .get([messageId]) !== undefined;
+/**
+ * The owner's own messages of this thread (R-372): from a paired phone or Mac, answered by a run that the owner started.
+ * Any other id is refused, and nothing says which (SEC-362).
+ */
+export function saidBy(r: Reader, threadId: string, messageIds: readonly string[]): Said[] {
+  const ids = [...new Set(messageIds)];
+  if (ids.length === 0) return NOT_THEIRS();
+  const rows = r
+    .prepare(
+      `SELECT m.id, m.n, m.created_at, m.blocks FROM messages m
+         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
+         LEFT JOIN runs x ON x.id = m.run_id
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
+         AND m.id IN (SELECT value FROM json_each(?))
+         AND (m.run_id IS NULL OR x.source = 'owner' AND x.parent_id IS NULL AND x.automation IS NULL)
+       ORDER BY m.n`,
+    )
+    .all([threadId, JSON.stringify(ids)]);
+  if (rows.length < ids.length) return NOT_THEIRS();
+  return rows.map((m) => {
+    const said = saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]);
+    const announced = announcedBefore(r, threadId, { n: Number(m['n']), at: Number(m['created_at']) });
+    return announced === null ? said : { ...said, announced };
+  });
+}
+/** So long after it, a message is no longer the text that the one before it spoke of. */
+const NEXT_MS = 60 * 60_000;
+/** "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. */
+function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number }): 'sure' | 'maybe' | null {
+  const before = r
+    .prepare(
+      `SELECT id, blocks FROM messages m WHERE thread_id = ? AND n < ? AND role = 'owner' AND created_at > ?
+         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
+       ORDER BY n DESC LIMIT 1`,
+    )
+    .get([threadId, m.n, m.at - NEXT_MS]);
+  if (before === undefined) return null;
+  const said = saidIn(String(before['id']), JSON.parse(String(before['blocks'])) as MessageBlock[]);
+  return said.hasMore === true ? null : announcesText(said.words);
+}

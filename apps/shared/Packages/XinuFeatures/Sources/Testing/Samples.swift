@@ -4,6 +4,7 @@
   import Foundation
   import XinuProtocol
   import XinuSigning
+  import XinuSync
   import XinuVerify
 
   /// Invented cards of every kind, for the harness, the demo and the UI tests. No name or address in here is real.
@@ -45,6 +46,38 @@
 
     public static func text(_ markdown: String) -> CardRecord.Body {
       .text(TextCard(markdown: markdown))
+    }
+
+    /// What the house did, with what it left alone.
+    public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
+      let parts = [
+        ("Big lamp", HouseKind.light, "Living room"), ("Shelf strip", .light, "Living room"),
+        ("Counter lights", .light, "Kitchen"),
+      ].enumerated().map { index, thing in
+        HouseCardPart(
+          id: housePart(index + 1), name: thing.0, kind: thing.1, icon: "light", room: thing.2,
+          state: HouseSetting(ability: .power, value: .string("off")))
+      }
+      return .house(
+        HouseCard(
+          line: ask == nil
+            ? "Turned off 3 things. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
+            : ask?.kind == .which ? "Which one?" : "Turn off 3 things?", parts: parts,
+          undo: ask == nil
+            ? HouseUndo(
+              until: until,
+              before: parts.map {
+                HouseBefore(part: $0.id, ability: .power, value: .string("on"))
+              }) : nil, ask: ask))
+    }
+    public static let askWhich = HouseAsk(
+      kind: .which, parts: [housePart(1), housePart(2)],
+      set: [HouseSetting(ability: .power, value: .string("off"))])
+    public static let askDo = HouseAsk(
+      kind: .do, parts: [housePart(1), housePart(2), housePart(3)],
+      set: [HouseSetting(ability: .power, value: .string("off"))])
+    public static func housePart(_ number: Int) -> PartId {
+      "prt_01JZ000000000000000000000\(number)"
     }
 
     public static let question = CardRecord.Body.question(
@@ -127,16 +160,19 @@
     public static func draft(
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
-      earlier: [EarlierCopy] = []
+      earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
-          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, target: target,
+          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, actionId: action,
+          target: target,
           recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
           text: text, withSignature: true, voice: "personal", voiceVersion: 2,
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
-          canSend: canSend, earlier: earlier))
+          undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
+          earlier: earlier))
     }
 
     public func action(
@@ -164,6 +200,13 @@
         nonce: String(repeating: "A", count: 22))
     }
 
+    private static func evening(_ time: String) -> JSONValue {
+      .object([
+        "kind": .string("timed"), "local": .string("2027-05-14T\(time)"),
+        "timeZone": .string("Europe/Oslo"),
+      ])
+    }
+
     /// An action that may be allowed for longer.
     public func approval(
       _ id: ActionId = "act_01JZ0000000000000000000001", covers: [GrantSwitch] = [.tainted],
@@ -172,7 +215,11 @@
       let payload = "Dinner with Mara\nFriday, 14 May, 19:30 to 21:30\nPension Alder, garden room"
       let content = action(
         tool: "calendar", operation: "create",
-        target: ["account": .string("me@example.com"), "calendar": .string("Home")],
+        target: [
+          "account": .string("me@example.com"), "calendar": .string("Home"),
+          "title": .string("Dinner with Mara"), "start": Self.evening("19:30"),
+          "end": Self.evening("21:30"),
+        ],
         payload: payload)
       return approval(
         id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
@@ -218,14 +265,24 @@
           pinnedUntil: at(minutes: 9)))
     }
 
+    public static let lostConnection = CardRecord.Body.signIn(
+      SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "me@example.com", reason: "expired"))
 
     /// A change of the rules that waits for the owner's signature.
     public static let rules = OwnerBody.policy(
       OwnerPolicy(
-        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(diff), policyVersion: 3))
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: change.pendingId,
+        diffDigest: change.diffDigest, policyVersion: 3))
+    /// The same change as the daemon lists it.
+    public static let change = PolicyNow.Change(
+      pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
+      words: ruleWords)
+    public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
+    public static let ruleWords = [
+      "Poppy may create events in your personal calendar without asking"
+    ]
 
     public static let diff = """
       - Prefers a window seat
@@ -357,6 +414,8 @@
       case .signIn:
         return [
           Self.signIn, .signIn(SignInCard(accountId: word, reason: long)),
+          Self.lostConnection, .signIn(SignInCard(accountId: word, reason: long, name: trick)),
+          .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "", ahead: 0)),
           .signIn(SignInCard(accountId: "", reason: "")),
           .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
         ]
@@ -366,6 +425,17 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .house:
+        let strange = HouseCardPart(
+          id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,
+          room: long)
+        return [
+          Self.house(until: at(minutes: 10)), Self.house(until: 0, ask: Self.askWhich),
+          Self.house(until: 0, ask: Self.askDo),
+          .house(HouseCard(line: "", parts: [])),
+          .house(HouseCard(line: long, parts: [strange], more: 40)),
+          .house(HouseCard(line: Self.lookAlike + trick, parts: [strange])),
+        ]
       case .notice:
         return [
           Self.notice(), Self.notice(long, NoticeAction.known), Self.notice("", code: "", []),

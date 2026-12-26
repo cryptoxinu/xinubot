@@ -2,7 +2,7 @@ import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Json, JsonObject, PairingOffer } from '../gen/ts/index.ts';
-import { canonicalJson, hostTag, offerProofText, sha256Hex } from './signing.ts';
+import { canonicalJson, hostTag, offerProofText, sha256Hex, successorProof } from './signing.ts';
 
 /** One case of `proto/vectors/signing-v1.json`. */
 export interface Vector {
@@ -14,7 +14,7 @@ export interface Vector {
   canonical: string;
   sha256: string;
   publicKey?: string;
-  /** For a `HostTag`, the tag. */
+  /** For a `HostTag`, the tag. For a `SuccessorProof`, the proof. */
   signature?: string;
   valid: boolean;
   why?: string;
@@ -240,6 +240,16 @@ good(
     codeSource: id('acc', 1),
   }),
 );
+good(
+  'grant, for a tool of a server as it is now',
+  'GrantBody',
+  grant({
+    tool: 'mcp:tasks:make_task',
+    operation: 'call',
+    subject: { kind: 'account', account: id('acc') },
+    toolDigest: 'ab'.repeat(32),
+  }),
+);
 
 const owner = (kind: string, fields: JsonObject = {}): JsonObject => ({
   v: 1,
@@ -299,6 +309,14 @@ good(
   'owner, folder',
   'OwnerBody',
   owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read', space: 'work' }),
+);
+good(
+  'owner, folder that a service copies and nobody searches',
+  'OwnerBody',
+  owner('folder', {
+    ...{ folderId: 'folder-2', path: '/work/plans', access: 'write', space: 'work' },
+    ...{ copiedBy: 'iCloud', editsCopied: true, index: false },
+  }),
 );
 good('owner, resolve', 'OwnerBody', owner('resolve', { actionId: id('act'), outcome: 'confirmed' }));
 good(
@@ -419,6 +437,30 @@ for (const [name, offerId, why] of [
   });
 }
 
+const asked = { daemonKeyHash: '0a'.repeat(32), nonce: 'BgYGBgYGBgYGBgYGBgYGBg' };
+const proven = successorProof(secret, asked);
+for (const [name, input, why] of [
+  ['successor proof', asked],
+  [
+    'successor proof, another question',
+    { ...asked, nonce: 'BwcHBwcHBwcHBwcHBwcHBw' },
+    'made for another nonce',
+  ],
+  ['successor proof, another daemon', { ...asked, daemonKeyHash: '0b'.repeat(32) }, 'made by another daemon'],
+] as const) {
+  const canonical = canonicalJson(input);
+  cases.push({
+    name,
+    type: 'SuccessorProof',
+    input: { ...input, secret: secret.toString('base64url') },
+    canonical,
+    sha256: sha256Hex(canonical),
+    signature: proven,
+    valid: why === undefined,
+    ...(why === undefined ? {} : { why }),
+  });
+}
+
 const plain = canonicalJson(approval());
 const without = (o: JsonObject, name: string): JsonObject =>
   Object.fromEntries(Object.entries(o).filter(([k]) => k !== name));
@@ -435,6 +477,12 @@ bad('refused, null for an absent field', 'ApprovalBody', approval({ despite: nul
 bad('refused, a grant for an approval', 'ApprovalBody', grant(), 'another kind of body');
 bad('refused, an owner body for a grant', 'GrantBody', owner('resume'), 'another kind of body');
 bad('refused, an approval for an owner body', 'OwnerBody', approval(), 'another kind of body');
+bad(
+  'refused, a folder whose choice about the search is no yes or no',
+  'OwnerBody',
+  owner('folder', { folderId: 'folder-1', path: '/work', access: 'read', space: 'work', index: 'no' }),
+  'index is not true or false',
+);
 bad('refused, an unknown kind', 'OwnerBody', owner('rename'), 'a kind that is not known');
 bad('refused, an unknown decision', 'ApprovalBody', approval({ decision: 'maybe' }), 'not a decision');
 bad('refused, another version', 'ApprovalBody', approval({ v: 2 }), 'only version 1 is known');

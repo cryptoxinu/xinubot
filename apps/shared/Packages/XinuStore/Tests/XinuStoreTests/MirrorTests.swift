@@ -56,6 +56,43 @@ import XinuProtocol
     #expect(blocks == [.text(TextBlock(text: "")), .text(TextBlock(text: "second"))])
   }
 
+  /// A chip follows its item: it comes with "Save this", gets another name, and goes with the item. Older pages of the
+  /// talk tell the same story backwards.
+  @Test(arguments: [false, true]) func aChipFollowsItsItem(isHistory: Bool) async throws {
+    let id = ulid("msg", 1)
+    func text(_ text: String) -> MessageBlockDone {
+      MessageBlockDone(messageId: id, blockIndex: 0, block: .text(TextBlock(text: text)))
+    }
+    let note = VaultChip(item: "itm_1", kind: .note, title: "Note", hint: VaultHint())
+    let saved = VaultSaved(chip: note, version: 1, how: .new, messageId: id)
+    let events = [
+      said(1, "the blue pot"), event(2, .messageBlock(text("[vault: Note]"))),
+      event(3, .vaultSaved(saved)),
+    ]
+    if isHistory {
+      try await store.replace(with: snapshot(seq: 9))
+      try await store.backfill(Array(events[1...]), of: thread)
+      try await store.backfill([events[0]], of: thread)
+    } else {
+      try await store.apply(events)
+    }
+    let first = try #require(try await store.thread(thread).messages.first)
+    #expect(first.blocks == [.text(TextBlock(text: "[vault: Note]"))])
+    #expect(first.chips == [note])
+
+    let next = isHistory ? 10 : 4
+    let named = VaultChip(item: "itm_1", kind: .note, title: "Garden", hint: VaultHint())
+    try await store.apply([
+      event(next, .vaultChanged(VaultChanged(chip: named, version: 1)), in: nil)
+    ])
+    #expect(try await store.thread(thread).messages.first?.chips == [named])
+    try await store.apply([
+      event(next + 1, .messageBlock(text("[vault: removed]"))),
+      event(next + 2, .vaultRemoved(VaultRemoved(item: "itm_1", why: .forgotten)), in: nil),
+    ])
+    #expect(try await store.thread(thread).messages.first?.chips == [])
+  }
+
   @Test func aRunThatGoesOnSurvivesASnapshot() async throws {
     try await store.apply([
       event(1, .runState(RunStateChanged(runId: "run_1", state: .running)))
@@ -197,30 +234,38 @@ import XinuProtocol
     #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
   }
 
-  /// Ten thousand messages. The limit is generous: it is there for a mistake of the order, not for a slow machine.
+  /// Ten thousand messages. A page, a new message and the list of the bots cost what they cost with a short thread. That
+  /// is counted and not timed, for a time says more of the machine than of the thread.
   @Test func aLongThreadOpensAndChangesQuickly() async throws {
     let words = String(repeating: "A talk that went on for a long time. ", count: 8)
     try await store.apply((1...10_000).map { said($0, "\($0) \(words)") })
-    let clock = ContinuousClock()
-    let cache = ThreadCache()
+    let steps = try await store.countSteps()
+    try await store.apply([said(10_001)])
+    #expect(steps.take() < 5_000)
 
+    var roster = store.observeRoster().makeAsyncIterator()
+    #expect(await roster.next()?.threads.first?.unread == true)
+    #expect(steps.take() < 5_000)
+
+    let cache = ThreadCache()
     var pages = store.observeThread(thread, limit: 60, cache: cache).makeAsyncIterator()
-    let start = clock.now
     let first = try #require(await pages.next())
-    #expect(clock.now - start < .seconds(3))
+    #expect(steps.take() < 5_000)
     #expect(first.messages.count == 60 && first.more)
     #expect(cache.decodes.withLock { $0 } == 62)
 
     // All of it is open, and one more message comes.
     var all = store.observeThread(thread, limit: 20_000, cache: cache).makeAsyncIterator()
-    #expect(await all.next()?.messages.count == 10_000)
+    #expect(await all.next()?.messages.count == 10_001)
+    let whole = steps.take()
+    #expect(whole > 10_000)
     let known = cache.decodes.withLock { $0 }
-    #expect(known == 10_001)
-    let before = clock.now
-    try await store.apply([said(10_001)])
+    #expect(known == 10_002)
+    try await store.apply([said(10_002)])
     var latest = await all.next()
-    while let page = latest, page.messages.count < 10_001 { latest = await all.next() }
-    #expect(clock.now - before < .seconds(5))
+    while let page = latest, page.messages.count < 10_002 { latest = await all.next() }
+    // The whole thread is read once more, and beside it a page and a message.
+    #expect(steps.take() < whole + 10_000)
     #expect(cache.decodes.withLock { $0 } == known + 1)
   }
 

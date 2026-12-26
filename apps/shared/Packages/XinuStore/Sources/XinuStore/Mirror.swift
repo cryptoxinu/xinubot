@@ -51,10 +51,7 @@ extension Store {
           proof: entry.proof)
         try keep(kept, n: entry.n, db)
       }
-      for table in [
-        "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "history",
-      ] { try db.execute(sql: "DELETE FROM \(table)") }
+      try dropMirror(db)
       if before.epoch == 0 {
         // Made before this device had heard an epoch, so not before a restore.
         try db.execute(
@@ -98,10 +95,10 @@ extension Store {
   /// Forgets everything: a revocation or an unpair.
   public func erase() async throws {
     try await db.write { db in
-      for table in [
-        "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "history", "outbox", "ledger", "composer",
-      ] { try db.execute(sql: "DELETE FROM \(table)") }
+      try dropMirror(db)
+      for table in ["outbox", "ledger", "composer", "house"] {
+        try db.execute(sql: "DELETE FROM \(table)")
+      }
       try db.execute(
         sql: """
           UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
@@ -121,6 +118,10 @@ extension Store {
     case .threadCreated(let change), .threadUpdated(let change): try put(change.thread, db)
     case .messageCreated(let change): try put(change.message, seq: event.seq, db)
     case .messageBlock(let change): try put(change, event, db)
+    case .vaultSaved(let saved):
+      if let message = saved.messageId { try show(saved.chip, in: message, db) }
+    case .vaultChanged(let change): try rename(change.chip.item, to: change.chip, db)
+    case .vaultRemoved(let gone): try rename(gone.item, to: nil, db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
@@ -170,6 +171,7 @@ extension Store {
         db, sql: "SELECT 1 FROM messages WHERE id = ?", arguments: [change.message.id])
       if known == nil {
         try put(change.message, seq: event.seq, db)
+        try readOn(change.message, after: event, db)
       } else {
         try db.execute(
           sql: "UPDATE messages SET seq = coalesce(seq, ?) WHERE id = ?",
@@ -185,6 +187,65 @@ extension Store {
       try db.execute(
         sql: "INSERT OR IGNORE INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, ?)",
         arguments: [event.seq, event.threadId, event.type, try encoded(event)])
+    }
+  }
+
+  /// The log keeps the words that a message began with. What became of them, such as something that went to the vault or
+  /// came back, is told by later events, and those came in before this one.
+  private func readOn(_ message: MessageRecord, after event: EventFrame, _ db: Database) throws {
+    let later = try String.fetchAll(
+      db,
+      sql: """
+        SELECT json FROM events WHERE thread_id = ? AND seq > ? AND instr(json, ?)
+          AND type IN ('message.block', 'vault.saved') ORDER BY seq
+        """, arguments: [message.threadId, event.seq, message.id])
+    for json in later {
+      let event = try decoded(EventFrame.self, json)
+      switch event.payload {
+      case .messageBlock(let change): try put(change, event, db)
+      case .vaultSaved(let saved): try show(saved.chip, in: message.id, db)
+      default: break
+      }
+    }
+  }
+
+  // MARK: The vault
+
+  /// What a message shows of an item that stood in it.
+  private func show(_ chip: VaultChip, in message: MessageId, _ db: Database) throws {
+    guard
+      let row = try String.fetchOne(
+        db, sql: "SELECT json FROM messages WHERE id = ?", arguments: [message])
+    else { return }
+    var record = try decoded(MessageRecord.self, row)
+    record.chips = (record.chips ?? []).filter { $0.item != chip.item } + [chip]
+    try db.execute(
+      sql: "UPDATE messages SET json = ? WHERE id = ?", arguments: [try encoded(record), message])
+  }
+
+  /// An item has another name, or it is gone and nothing here says any more what it was.
+  private func rename(_ item: ItemId, to chip: VaultChip?, _ db: Database) throws {
+    func after(_ chips: [VaultChip]) -> [VaultChip] {
+      chips.compactMap { $0.item == item ? chip : $0 }
+    }
+    for row in try String.fetchAll(
+      db, sql: "SELECT json FROM messages WHERE instr(json, ?)", arguments: [item])
+    {
+      var record = try decoded(MessageRecord.self, row)
+      record.chips = record.chips.map(after)
+      try db.execute(
+        sql: "UPDATE messages SET json = ? WHERE id = ?",
+        arguments: [try encoded(record), record.id])
+    }
+    for row in try String.fetchAll(
+      db, sql: "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, ?)", arguments: [item])
+    {
+      var card = try decoded(CardRecord.self, row)
+      guard case .notice(var notice) = card.body else { continue }
+      notice.chips = notice.chips.map(after)
+      card.body = .notice(notice)
+      try db.execute(
+        sql: "UPDATE cards SET json = ? WHERE id = ?", arguments: [try encoded(card), card.id])
     }
   }
 
@@ -306,10 +367,25 @@ extension Store {
     }
   }
 
-  /// After a restore nothing goes out by itself, and a decision never again.
+  /// A daemon under another key counts from another number. The one that came back from a backup has not heard yet what
+  /// this device knows was removed, and any other is not told.
+  func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
+    try dropMirror(db)
+    try db.execute(sql: "DELETE FROM house")
+    if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
+    try db.execute(
+      sql: """
+        UPDATE link SET pairing = ?, device = ?, epoch = ?, last_seq = 0, state_seq = 0, ledger_n = 0,
+          next_expected_at = NULL, last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = ?, inbox = NULL
+        """, arguments: [pairing, move.device, move.epoch, move.isProven])
+  }
+
+  /// After a restore nothing goes out by itself, and a decision never again. A message that the earlier daemon had taken
+  /// may be missing from the backup, so it waits too, until a daemon says that it has it.
   private func endEpoch(_ db: Database) throws {
     try db.execute(
       sql: """
+        UPDATE outbox SET state = 'held' WHERE state = 'accepted' AND kind = 'message';
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');
@@ -323,4 +399,12 @@ extension Store {
       try putComposer(composer, thread, db)
     }
   }
+}
+
+/// What the daemon can send again.
+func dropMirror(_ db: Database) throws {
+  for table in [
+    "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
+    "actions", "history",
+  ] { try db.execute(sql: "DELETE FROM \(table)") }
 }

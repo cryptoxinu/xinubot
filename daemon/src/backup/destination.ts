@@ -13,7 +13,10 @@ export interface Stored {
  */
 export interface Destination {
   stat(): Promise<{ present: boolean; freeBytes: number | null; sameVolumeAsData: boolean }>;
-  /** The files whose names begin so. A file that is not whole yet is not among them. */
+  /**
+   * All files whose names begin so, or none and an error: one that cannot be read never looks like an empty one. A file
+   * that is not whole yet is not among them.
+   */
   list(prefix: string): Promise<{ name: string; size: number }[]>;
   /** One that is not there is no error. */
   remove(name: string): Promise<void>;
@@ -28,6 +31,8 @@ export type BackupTrouble =
   | 'not_configured'
   | 'destination_missing'
   | 'destination_full'
+  | 'destination_unreadable'
+  | 'destination_silent'
   | 'other_key'
   | 'superseded'
   | 'second_copy'
@@ -43,6 +48,8 @@ const SAYS: Readonly<Record<BackupTrouble, [ErrorCode, string]>> = {
   not_configured: ['unsupported', 'no place for backups was chosen yet'],
   destination_missing: ['tool_failed', 'the place for backups is not there'],
   destination_full: ['disk_low', 'the place for backups is full'],
+  destination_unreadable: ['tool_failed', 'the place for backups cannot be read or written right now'],
+  destination_silent: ['timeout', 'the place for backups does not answer'],
   other_key: ['conflict', 'the place holds backups under another recovery key'],
   superseded: ['conflict', 'another Mac has taken over from this one'],
   second_copy: ['conflict', 'a second copy of this installation writes backups to the same place'],

@@ -52,7 +52,10 @@ class DemoCase: XCTestCase {
   @discardableResult
   func see(_ id: String, _ line: UInt = #line) -> XCUIElement {
     let found = element(id)
-    XCTAssertTrue(comes(found), "no \(id)", line: line)
+    let isThere = comes(found)
+    // What was on the screen instead, for whoever reads the log.
+    if !isThere { print(app.debugDescription) }
+    XCTAssertTrue(isThere, "no \(id)", line: line)
     return found
   }
 
@@ -133,13 +136,24 @@ class DemoCase: XCTestCase {
     see("signing.sheet")
   }
 
+  /// A short sheet finds out by itself, a moment after it came, that its end is in view. Says whether it took a tap.
+  @discardableResult
+  func readsToTheEnd(_ button: XCUIElement, _ line: UInt = #line) -> Bool {
+    let isReady = { (time: TimeInterval) in
+      button.isEnabled || button.wait(for: \.isEnabled, toEqual: true, timeout: time)
+    }
+    if isReady(3) { return false }
+    let way = element("signing.scroll")
+    let isAsked = way.exists
+    if isAsked { way.tap() }
+    XCTAssertTrue(isReady(Self.patience), "\(button) stays grey", line: line)
+    return isAsked
+  }
+
   /// Approve works only after the end of the content was in view.
   func approve(_ line: UInt = #line) {
     let button = see("signing.approve", line)
-    if !button.isEnabled { tap("signing.scroll", line) }
-    XCTAssertTrue(
-      button.isEnabled || button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience),
-      line: line)
+    readsToTheEnd(button, line)
     button.tap()
     isGone("signing.sheet", line)
   }
@@ -154,8 +168,7 @@ class DemoCase: XCTestCase {
   /// "Always" and "For the rest of this task" wait until the act itself was read.
   func choose(_ choice: String, _ line: UInt = #line) {
     let way = see("signing.choice.\(choice)", line)
-    if !way.isEnabled { tap("signing.scroll", line) }
-    XCTAssertTrue(way.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
+    readsToTheEnd(way, line)
     way.tap()
     see("signing.back", line)
   }

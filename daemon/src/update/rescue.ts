@@ -10,6 +10,7 @@ import { LedgerFile } from '../ledger/file.ts';
 import type { Logger } from '../log.ts';
 import { snapshotOf } from '../restore/fetch.ts';
 import { RestoreFiles } from '../restore/journal.ts';
+import type { RestoreReport } from '../restore/report.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { type DataDir, dataDir, openDataDir } from '../store/datadir.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
@@ -52,7 +53,11 @@ function doorIn(r: Reader): Door {
   const rows = (sql: string): Row[] => r.prepare(sql).all() as Row[];
   return {
     ...{ v: 1, epoch: Number(rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value']) },
-    devices: rows("SELECT * FROM devices WHERE state = 'enrolled' ORDER BY id"),
+    // What a device will know a restored daemon by is a secret, and nobody needs it here.
+    devices: rows("SELECT * FROM devices WHERE state = 'enrolled' ORDER BY id").map((d) => ({
+      ...d,
+      continuity: null,
+    })),
     keys: rows("SELECT * FROM approval_keys WHERE state = 'active' ORDER BY key_id"),
   };
 }
@@ -69,7 +74,10 @@ export function readyRescue(root: string, r: Reader): void {
     writeFileSync(spareOf(root), randomBytes(SPARE_BYTES), { mode: 0o600, flush: true });
 }
 
-/** The first source that knows a device: the data as it lies there, the copy from before the update, the list beside them. */
+/**
+ * The first source that knows a device: the data as it lies there, the list beside it, the copy from before the update.
+ * None from before a restore counts: it ended the trust of every device, and no line of the ledger says so.
+ */
 function findDoor(root: string, log: Logger): Door | null {
   const fromDatabase = (path: string) => (): Door => {
     const db = openDatabase(path, { waitMs: 1000, readOnly: true });
@@ -84,16 +92,25 @@ function findDoor(root: string, log: Logger): Door | null {
     () => JSON.parse(readFileSync(doorOf(root), 'utf8')) as Door,
     fromDatabase(snapshotOf(root).database),
   ];
+  let least = restoredAt(root);
   for (const read of sources) {
     try {
       const d = read();
-      if (Number.isSafeInteger(d.epoch) && d.devices.length > 0 && [...d.devices, ...d.keys].every(isRow))
-        return d;
+      if (!Number.isSafeInteger(d.epoch) || ![...d.devices, ...d.keys].every(isRow) || d.epoch < least)
+        continue;
+      if (d.devices.length > 0) return d;
+      least = d.epoch;
     } catch (e) {
       log.error('rescue.source', e);
     }
   }
   return null;
+}
+
+/** The epoch that the last restore began; 0 without one. A way back to the build before keeps the devices. */
+function restoredAt(root: string): number {
+  const report = new RestoreFiles(root).report<RestoreReport>();
+  return report?.kind === 'restore' ? report.epoch : 0;
 }
 
 /** What the ledger says was revoked stays revoked, however old the source is. */

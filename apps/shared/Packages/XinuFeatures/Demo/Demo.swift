@@ -1,12 +1,15 @@
 #if DEBUG
   import Foundation
   import Synchronization
+  import XinuCards
   import XinuFeatures
   import XinuPlatform
   import XinuProtocol
   import XinuSecurity
   import XinuSigning
+  import XinuStore
   import XinuSync
+  import XinuVerify
 
   /// The app on a daemon in its own process, with invented bots and talks. For the simulator, the UI tests and the
   /// screenshots.
@@ -17,6 +20,13 @@
       case talks
       case empty
       case unpaired
+      /// Paired a moment ago: one bot, no talk, and nothing is set up. `new` is not even paired.
+      case fresh
+      case new
+      /// Atlas was taught a trip search, and has picked up one thing by itself.
+      case tasks
+      /// Under an answer: a newer password, one in other people's words, and a rule that one bot has of its own.
+      case receipts
       /// A screen of the design with its own talk.
       case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
@@ -29,6 +39,10 @@
         case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
+        case "fresh": self = .fresh
+        case "new": self = .new
+        case "tasks": self = .tasks
+        case "receipts": self = .receipts
         case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
@@ -64,13 +78,25 @@
       public static let goesAway = Trouble(rawValue: 512)
       /// The first list never comes, as over a very slow line.
       public static let slowList = Trouble(rawValue: 1024)
+      /// Another device is let in while the app is open.
+      public static let newDevice = Trouble(rawValue: 2048)
+      /// The phone belongs to a Mac before this one, with words that were not sent, and this one cannot prove anything.
+      public static let anotherMac = Trouble(rawValue: 4096)
+      /// The owner has not said yet whose the new device is, and no other could ask.
+      public static let whose = Trouble(rawValue: 8192)
+      /// The Mac is gone for good, and the other one was made from its backup.
+      public static let replacedMac = Trouble(rawValue: 16384)
+      /// The other one was made from its backup, and the first still answers.
+      public static let twoMacs = Trouble(rawValue: 32768)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
-        "slow-list": .slowList,
+        "slow-list": .slowList, "new-device": .newDevice,
+        "another-mac": .anotherMac, "whose": .whose,
+        "replaced-mac": .replacedMac, "two-macs": .twoMacs,
       ]
 
       public init(_ text: String) {
@@ -81,14 +107,18 @@
     }
 
     public let daemon: FakeDaemon
-    /// Only its code is ever seen.
+    /// Knows nothing of this device, unless it was made from the backup of the first.
     public let otherMac = FakeDaemon(host: "other.example.net")
     public let client: Client
     public let vault: SoftwareVault
     let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
+    public let desk: NoticeDesk
+    public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
+
+    nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
     public init(
       _ scenario: Scenario = .talks, trouble: Trouble = [],
@@ -98,33 +128,54 @@
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
+      connections = DemoConnections(daemon)
       vault = SoftwareVault(biometry: biometry)
-      if scenario != .unpaired {
-        let keys = KeyRef(with: daemon.publicKey)
+      let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
+      var mirror = mirror
+      if ![.unpaired, .new].contains(scenario) {
+        let keys = KeyRef(with: pinned)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
-        await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
-        identities.save(
-          .paired(
-            Identity(
-              place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: Self.device,
-              epoch: 1,
-              keys: keys)))
+        await daemon.enrol(
+          Self.device, signPub: signer.publicKey, approvePub: approval.publicKey,
+          secret: base64url(vault.continuitySecret(keys)))
+        var identity = Identity(
+          place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
+          keys: keys)
+        identity.gaveSecret = true
+        identities.save(.paired(identity))
+        if trouble.contains(.anotherMac) {
+          mirror = FolderVault(
+            folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+          try await Self.write(to: mirror.open(keys.pairing), of: keys.pairing)
+        }
       }
       client = Client(
         platform: Platform(
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session),
-        identities: identities, transport: { _, _ in daemon.transport }, clock: clock)
+        identities: identities,
+        transport: { [otherMac] place, _ in
+          place == Self.otherPlace ? otherMac.transport : daemon.transport
+        }, clock: clock)
+      desk = NoticeDesk(client: client, catalog: Catalog(registrations))
+      desk.open()
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
+      case .fresh, .new: await DemoTalks(daemon).begin()
+      case .tasks: await DemoTalks(daemon).teach()
+      case .receipts: await DemoTalks(daemon).receipts()
       case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
+      let isNew = [.fresh, .new].contains(scenario)
+      await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      await connections.install(links: links)
+      if case .scene(let name) = scenario { connections.fill(name) }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }
@@ -133,7 +184,8 @@
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable =
           trouble.contains(.noInternet)
-          ? .noInternet : trouble.contains(.noWay) ? .unreachable : nil
+          ? .noInternet
+          : trouble.isDisjoint(with: [.noWay, .replacedMac]) ? nil : .unreachable
         daemon.holds = trouble.contains(.slowList) ? "/snapshot" : nil
         if trouble.contains(.oldCode) {
           daemon.refusals["/pair"] = ErrorBody(
@@ -142,14 +194,80 @@
         if trouble.contains(.goesAway) {
           Task {
             while !daemon.isWatched { try? await Task.sleep(for: .milliseconds(20)) }
-            // Long enough for the first load.
+            // The house is read once before, however slow the computer is, and the rest has some time.
+            while daemon.house?.reads == 0 { try? await Task.sleep(for: .milliseconds(20)) }
             try? await Task.sleep(for: .milliseconds(700))
             daemon.unreachable = .hostSilent
             daemon.cut()
           }
         }
+        if trouble.contains(.whose) {
+          daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
+          daemon.set { $0.inQuestion = ["dev_kitchen"] }
+        }
+        if trouble.contains(.newDevice) {
+          Task {
+            // Whoever is there at the first look is no news.
+            while !daemon.seen.contains(where: { $0.path == "/devices" }) {
+              try? await Task.sleep(for: .milliseconds(20))
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
+          }
+        }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
+      if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
+        await otherMac.restore(from: daemon.backup)
+        await otherMac.turn { $0.macSaysYes = true }
+      }
+    }
+  }
+
+  extension Demo {
+    /// Words that did not go out before the Mac was another.
+    private static func write(to place: StoreLocation, of pairing: PairingId) async throws {
+      let store = try Store(place, of: pairing)
+      for text in [
+        "Please move the dentist to Friday, any time after 14:00.",
+        "And remind me to bring the old pictures.",
+      ] {
+        let block: JSONValue = .object([
+          "type": .string("text"), "text": .string(text), "inputKind": .string("typed"),
+        ])
+        try await store.enqueue(
+          Mutation(
+            kind: .message, route: "POST /threads/thr_before/messages",
+            body: ["blocks": .array([block])], threadId: "thr_before"),
+          id: UUID(), at: Date().millis)
+      }
+      try store.close()
+    }
+
+    /// A Mac in the middle of an ordinary month.
+    nonisolated private static var settings: FakeSettings {
+      var all = FakeSettings()
+      let day: TimeInterval = 24 * 60 * 60
+      all.waiting = [
+        .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
+      ]
+      all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
+      all.askedMost = (6, "create events in your calendar")
+      all.dates = [
+        DateRow(
+          kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,
+          action: "Install the newer one before then."),
+        DateRow(
+          kind: "certificate", name: "Xinu Host", at: (Date() + 220 * day).millis,
+          action: "Update it on your Mac."),
+      ]
+      all.faults = [
+        HealthComponent(component: "permission.calendar", state: "missing"),
+        HealthComponent(
+          component: "web", state: "off",
+          detail: "Reading websites does not work right now. The rest works."),
+      ]
+      return all
     }
   }
 
@@ -160,6 +278,9 @@
     init(inner: any MirrorVault) { self.inner = inner }
     var persistent: Bool { inner.persistent }
     func open(_ pairing: PairingId) throws -> StoreLocation { try inner.open(pairing) }
+    func move(_ pairing: PairingId, to other: PairingId) throws {
+      try inner.move(pairing, to: other)
+    }
     func lock() { inner.lock() }
     func destroy() throws {
       let isFirst = tries.withLock {

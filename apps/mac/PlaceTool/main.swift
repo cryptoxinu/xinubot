@@ -18,12 +18,6 @@ else { leave("it is started by launchd and takes no arguments from anybody") }
 guard geteuid() == 0 else { leave("it has to run as root") }
 umask(0o022)
 
-// Whoever signs this program names it. So a build needs no name before that, and this one cannot serve another team.
-guard let me = SigningIdentity.ofThisProgram(), let host = me.beside("place", "host"),
-  let requirement = host.requirement
-else { leave("no team has signed it, so it has no names") }
-let place = "\(me.identifier).\(account)"
-let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
 let app = words[1]
 // As Xinu Host itself starts: in the Applications folder, or in one folder of it.
 let parts = app.split(separator: "/", omittingEmptySubsequences: false)
@@ -39,16 +33,18 @@ guard lstat(words[5], &facts) == 0, facts.st_mode & S_IFMT == S_IFDIR, facts.st_
 else { leave("its folder does not belong to root alone") }
 
 let commands = SystemCommands(patience: 8 * 60)
-guard
-  let check = SystemBuildCheck(team: host.team, bundleId: host.identifier, commands: commands)
+guard let names = PlaceNames.ofThisProgram(),
+  let check = SystemBuildCheck(team: names.team, bundleId: names.host, commands: commands),
+  let requirement = SigningIdentity(team: names.team, identifier: names.host).requirement
 else { leave("this build has no names") }
+let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
 let placer = Placer(
   .init(
     files: BuildFiles(
       app: URL(filePath: app, directoryHint: .isDirectory), work: work, commands: commands),
     journal: JournalFile(folder: work), check: check,
     starter: LaunchdStarter(
-      account: account, label: "\(host.identifier).agent", app: app,
+      account: account, label: names.agent, app: app,
       commands: SystemCommands(patience: 10, grace: 1)),
     clock: SystemClock(), version: version))
 // What cannot be finished now is told to whoever asks, and the next start tries it again.
@@ -58,6 +54,7 @@ let begun = Task {
   }
 }
 let service = PlaceService(
-  service: place, caller: .init(requirement: requirement, account: account, app: app),
+  service: "\(names.place).\(account)",
+  caller: .init(requirement: requirement, account: account, app: app),
   placer: AfterStart(begun, placer))
 withExtendedLifetime(service) { dispatchMain() }

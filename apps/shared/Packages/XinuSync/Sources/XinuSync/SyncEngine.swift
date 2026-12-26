@@ -9,6 +9,8 @@ import XinuVerify
 /// follows the stream and empties the outbox.
 public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
+  /// The daemon sends a ping every 15 seconds. When one is late, the line may be dead already.
+  static let lateLimit: Duration = .seconds(16)
   private static let backfilledThreads = 20
   /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
   /// that it connects.
@@ -19,7 +21,7 @@ public actor SyncEngine {
   /// So many snapshots while it catches up, and it says that the daemon is not well (contracts section 4).
   private static let snapshotTries = 3
   /// How long a tap waits for a connection that is just coming back.
-  private static let tapPatience: Duration = .seconds(15)
+  static let tapPatience: Duration = .seconds(15)
   /// The page of a network can be done with at any moment (R-359).
   private static let signInPause: Duration = .seconds(3)
 
@@ -27,6 +29,8 @@ public actor SyncEngine {
   private(set) var daemon: Daemon
   private let notifier: any Notifier
   private let live: LiveTexts
+  private let news: News
+  private let house: HouseFeed
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -40,6 +44,7 @@ public actor SyncEngine {
   /// The stream is being opened.
   private var opening: Task<any Socket, any Error>?
   private var heard: ContinuousClock.Instant = .now
+  private var daemonClock = DaemonClock()
   private var current: LinkState = .connecting
   private var paused = false
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
@@ -54,9 +59,11 @@ public actor SyncEngine {
   /// Something new came or went over this connection, so it was worth making.
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
+  private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
-    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
+    house: HouseFeed,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
@@ -65,6 +72,8 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.news = news
+    self.house = house
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
@@ -97,6 +106,18 @@ public actor SyncEngine {
   var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+
+  /// Says that a connection changed. Which one it was is read again with all others.
+  func connectionChanges() -> AsyncStream<Void> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    onConnections[id] = continuation
+    continuation.onTermination = { [weak self] _ in Task { await self?.forgetConnections(id) } }
+    return stream
+  }
+
+  private func forgetConnections(_ id: UUID) { onConnections[id] = nil }
 
   // MARK: Life
 
@@ -307,6 +328,7 @@ public actor SyncEngine {
     try Task.checkCancellation()
     self.socket = socket
     heard = .now
+    daemonClock.begins()
     watchForSilence(socket)
     // From the first ping on each change arrives live. What the owner changed elsewhere is read after it, so nothing
     // falls in between.
@@ -315,6 +337,7 @@ public actor SyncEngine {
     connected()
     paused = link.paused
     set(paused ? .paused : .live)
+    await house.say(.linked)
     try await tellPresence()
     for work in onLive { Task { await work() } }
     Task { await flush() }
@@ -345,7 +368,10 @@ public actor SyncEngine {
     watch = Task { [clock] in
       while !Task.isCancelled {
         try? await clock.sleep(for: .seconds(5))
-        if heard.duration(to: .now) > Self.quietLimit { socket.close() }
+        guard !Task.isCancelled else { return }
+        let quiet = heard.duration(to: .now)
+        if quiet > Self.lateLimit { await house.say(.doubtful) }
+        if quiet > Self.quietLimit { socket.close() }
       }
     }
   }
@@ -402,6 +428,16 @@ public actor SyncEngine {
       }
     }
     try await fillNumbers()
+  }
+
+  /// Whether the daemon keeps it now. The same one again changes nothing there.
+  func give(secret: String) async -> Bool {
+    guard isLive else { return false }
+    let request = ContinuityRequest(clientOpId: UUID().uuidString.lowercased(), secret: secret)
+    do {
+      let _: JSONObject = try await daemon.call("POST", "/devices/continuity", request)
+      return true
+    } catch { return false }
   }
 
   func readState() async throws {
@@ -468,8 +504,10 @@ public actor SyncEngine {
       throw DaemonError.refused(.snapshotNeeded)
     }
     switch type {
-    case "ping": try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed":
+    case "ping":
+      if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
+      try await store.noteContact(at: daemon.now().millis)
+    case "message.delta", "state.changed", "house.now":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -482,8 +520,9 @@ public actor SyncEngine {
     case .messageDelta(let delta):
       if let thread = frame.threadId { await live.add(delta, thread: thread) }
     case .stateChanged(let entry): try await store.applyState([entry])
-    // What the house is now goes to who looks at it, and to no table. The rooms of the phone come with L92i.
-    case .houseNow, .unknown: break
+    // What the house is now goes to who looks at it, and to no table.
+    case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    case .unknown: break
     }
   }
 
@@ -492,6 +531,11 @@ public actor SyncEngine {
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
+    await news.take(events)
+    // One word for all of them: the house is read whole.
+    if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
+      await house.say(.changed)
+    }
     for event in events {
       switch event.payload {
       case .messageCreated(let change):
@@ -507,6 +551,7 @@ public actor SyncEngine {
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
       case .botChanged: await readBots()
+      case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
       }
@@ -542,6 +587,7 @@ public actor SyncEngine {
   func set(presence: StreamPresence.Presence) async {
     guard presence != self.presence else { return }
     self.presence = presence
+    if presence == .active { await house.say(.doubtful) }
     try? await tellPresence()
   }
 
@@ -571,9 +617,13 @@ public actor SyncEngine {
         do {
           try await upload(item.files, lane)
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await proven(for: lane).send(
+          let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
-          try await store.settle(item.id, .accepted)
+          if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
+            try await store.settle(item.id, .refused, error: reason)
+          } else {
+            try await store.settle(item.id, .accepted)
+          }
           refusals[lane] = nil
           gotThrough = true
         } catch DaemonError.refused(let body) {
@@ -585,6 +635,13 @@ public actor SyncEngine {
         }
       }
     }
+  }
+
+  /// Why a run goes on after a Stop: the owner asked it something more on another device since the tap.
+  private static func leftAlone(_ answer: Data) -> ErrorCode? {
+    guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
+    else { return nil }
+    return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
   }
 
   /// Returns true when this lane stops for now.
@@ -679,16 +736,32 @@ public actor SyncEngine {
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
-  /// way, the same operation goes again as soon as the link is back, so that it is carried out once.
-  func now(_ mutation: Mutation) async throws -> Data {
-    guard takes(mutation.route) else { throw TransportError.hostSilent }
+  /// way, the same operation goes again as soon as the link is back, so that it is carried out once. `unsent` is thrown
+  /// when nothing left this device. With `waits` it also waits for a link that is being made. `times` go with it in the
+  /// daemon's own time, which is known once there is a link.
+  func now(
+    _ mutation: Mutation, as op: UUID = UUID(), patience: Duration = SyncEngine.tapPatience,
+    waits: Bool = false, times: TapTimes? = nil, unsent: any Error = TransportError.hostSilent
+  ) async throws -> Data {
+    guard takes(mutation.route) || (waits && current == .connecting) else {
+      throw unsent
+    }
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
-    body["clientOpId"] = .string(UUID().uuidString.lowercased())
-    let bytes = try Daemon.bytes(body)
-    let end = ContinuousClock.now + Self.tapPatience
+    body["clientOpId"] = .string(op.uuidString.lowercased())
+    let end = ContinuousClock.now + patience
+    // Every try is the same bytes, so that the daemon knows it again.
+    var sent: Data?
+    var hasLeft = false
     while true {
       if isProven, takes(mutation.route) {
+        hasLeft = true
+        for (name, after) in times?.fields ?? [:] where sent == nil {
+          body[name] = times.flatMap { daemonClock.time(at: $0.tapped + after) }
+            .map { .integer(Int64($0)) }
+        }
+        let bytes = try sent ?? Daemon.bytes(body)
+        sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
@@ -702,7 +775,7 @@ public actor SyncEngine {
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
       guard takes(mutation.route) || current == .connecting, ContinuousClock.now < end else {
-        throw TransportError.hostSilent
+        throw hasLeft ? TransportError.hostSilent : unsent
       }
     }
   }
@@ -719,6 +792,11 @@ extension ErrorBody {
 
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
   public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
+
+  /// The owner has not said yet that this device is theirs. The message says where to.
+  public var isNotYoursYet: Bool {
+    code == .policyBlocked && details?["reason"] == .string("not_yours_yet")
+  }
 
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)

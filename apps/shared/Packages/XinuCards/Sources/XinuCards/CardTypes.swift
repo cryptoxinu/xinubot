@@ -92,7 +92,7 @@ public struct CardStatus: Sendable, Equatable {
   public var isWaiting: Bool {
     switch outbox {
     case .queued, .sending, .accepted, .held: true
-    case .refused, .expired, nil: false
+    case .refused, .expired, .kept, nil: false
     }
   }
 }
@@ -106,6 +106,8 @@ public enum ActionStyle: Sendable, Equatable {
 public struct CardAction: Sendable, Identifiable {
   public let id: String
   public let title: LocalizedStringResource
+  /// Beside a word that is no caption but leads back or on.
+  public let symbol: String?
   public let style: ActionStyle
   public let effect: ActionEffect
   /// Asked before the effect runs.
@@ -116,11 +118,13 @@ public struct CardAction: Sendable, Identifiable {
   public let afterAnswer: Bool
 
   public init(
-    id: String, title: LocalizedStringResource, style: ActionStyle = .plain, effect: ActionEffect,
-    confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false, afterAnswer: Bool = false
+    id: String, title: LocalizedStringResource, symbol: String? = nil, style: ActionStyle = .plain,
+    effect: ActionEffect, confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false,
+    afterAnswer: Bool = false
   ) {
     self.id = id
     self.title = title
+    self.symbol = symbol
     self.style = style
     self.effect = effect
     self.confirm = confirm
@@ -145,6 +149,8 @@ public enum ActionEffect: Sendable {
   case queue(Mutation)
   /// With `orSign`, the sheet opens when the daemon says that this needs a signature.
   case now(Mutation, orSign: SigningRequest? = nil)
+  /// It moves things that stand in a room: within 3 seconds, or not at all.
+  case atHome(Mutation)
   /// An item of the outbox, by its id: sent once more, or dropped.
   case sendAgain(String)
   case discard(String)
@@ -163,6 +169,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// Several amounts of money, each a request of its own, with one look at the face for all.
+  case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }
@@ -171,7 +179,7 @@ extension ActionEffect {
   /// Needs the daemon now, so a queue is of no use.
   var needsLink: Bool {
     switch self {
-    case .now, .sign: true
+    case .now, .atHome, .sign: true
     case .answer, .queue, .sendAgain, .discard, .open, .system: false
     }
   }
@@ -210,7 +218,7 @@ public struct CardContext {
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
 
   /// The card on a screen of its own, where all of it is shown.
-  public func open() { stage.opened = card.id }
+  public func open() { stage.open(card.id) }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

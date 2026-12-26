@@ -38,12 +38,12 @@ const UNCARDED = `SELECT count(*) AS n FROM proposals LEFT JOIN threads ON threa
   WHERE proposals.state = 'open' AND NOT (proposals.kind = 'rule' AND proposals.origin = 'owner') AND ${SHOWN}
     AND proposals.id NOT IN (SELECT json_extract(body, '$.proposalId') FROM cards WHERE state = 'open' AND kind = 'proposal')`;
 
-/** Open cards that offer the owner an action and proposals that no chat shows, by kind, and the number every client shows, or that one device shows. */
+/** Open cards that offer the owner an action and proposals that no chat shows, by kind, and the one number that every client shows (rule 30 of L09), or that one device shows. */
 export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts {
   const cards = db
     .prepare(
       `SELECT kind, count(*) AS n FROM cards JOIN threads ON threads.id = cards.thread_id
-       WHERE state = 'open' AND ${SHOWN} AND (?1 IS NULL OR json_type(cards.body, '$.device.shownTo') IS NULL
+       WHERE state = 'open' AND threads.archived_at IS NULL AND ${SHOWN} AND (?1 IS NULL OR json_type(cards.body, '$.device.shownTo') IS NULL
          OR ?1 IN (SELECT value FROM json_each(cards.body, '$.device.shownTo')))
          AND NOT (kind = 'notice' AND json_extract(cards.body, '$.code') IN (SELECT value FROM json_each(?3)))
          AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
@@ -51,28 +51,21 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
        GROUP BY kind ORDER BY kind`,
     )
     .all([deviceId, JSON.stringify(WAITING), JSON.stringify(QUIET)]);
-  // A thread counts when its newest message of the bot lies past its read mark, hidden in the roster or not.
-  const unread = db
-    .prepare(
-      `SELECT count(*) AS n FROM threads WHERE archived_at IS NULL AND ${SHOWN} AND ifnull((
-         SELECT max(seq) FROM events WHERE thread_id = threads.id AND type = 'message.created'
-           AND json_extract(payload, '$.message.role') = 'bot'), 0)
-       > ifnull((SELECT json_extract(value, '$.seq') FROM owner_state WHERE key = 'read:' || threads.id), 0)`,
-    )
-    .get([deviceId]);
   const counts = Object.fromEntries(cards.map((r) => [text(r, 'kind'), num(r, 'n')]));
+  // As many as the inbox has blocks: an unread answer asks for nothing, and what no chat shows has no block.
+  const badge = Object.values(counts).reduce((a, b) => a + b, 0);
   const uncarded = num(db.prepare(UNCARDED).get([deviceId]) ?? { n: 0 }, 'n');
   if (uncarded > 0) counts['proposal'] = (counts['proposal'] ?? 0) + uncarded;
-  const open = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { counts, badge: open + num(unread ?? { n: 0 }, 'n') };
+  return { counts, badge };
 }
 
-/** Called once at the end of a transaction that touched cards, messages or a read mark. */
+/** Called once at the end of a transaction that touched cards or proposals. */
 export function noteInbox(o: Open): void {
   const now = countInbox(o.db, null);
   const last = o.db
     .prepare("SELECT payload FROM events WHERE type = 'inbox.changed' ORDER BY seq DESC LIMIT 1")
     .get();
-  if (last === undefined ? now['badge'] === 0 : text(last, 'payload') === JSON.stringify(now)) return;
+  const told = last === undefined ? JSON.stringify({ counts: {}, badge: 0 }) : text(last, 'payload');
+  if (told === JSON.stringify(now)) return;
   append(o, { type: 'inbox.changed', payload: now });
 }

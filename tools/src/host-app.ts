@@ -46,7 +46,7 @@ const run = (program: string, args: string[]): string => execFileSync(program, a
 export interface Identity {
   team: string;
   prefix: string;
-  /** Where Xinu Host looks for the next release, as owner/name. Empty: it looks for none. */
+  /** Where releases lie on GitHub, as owner/name. Empty: the app looks for none. */
   repository: string;
 }
 

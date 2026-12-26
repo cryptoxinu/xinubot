@@ -1,18 +1,30 @@
 import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
+import { isNews } from './links.ts';
 import { readRun } from './rows.ts';
+import type { Run } from './types.ts';
 
 /**
  * What a run was asked to do, as the id that every send for it carries (R-102): the occurrence of its automation, or
- * the newest message of the owner that its root has read.
+ * the newest message of the owner that its root has read. A run that another one began has it from there, so that two bots
+ * that work for one request send one answer.
  */
 export function intentIn(r: Pick<Tx, 'prepare'>, runId: string): string {
-  const root = readRun(r, readRun(r, runId).rootId);
-  if (root.occurrenceId !== undefined) return `occ:${root.occurrenceId}`;
+  const found = intentOrNone(r, readRun(r, runId));
+  if (found === null) throw new XinuError('conflict', 'the run has read no message that says what is wanted');
+  return found;
+}
+/** As `intentIn`, or null: a run that nobody has asked for anything has nothing to pass on either. */
+export function intentOrNone(r: Pick<Tx, 'prepare'>, run: Run): string | null {
+  // The owner may write while a run tells them what another one has brought: from then on it works for that.
+  return (isNews(run) ? asked(r, run) : null) ?? run.requestRef ?? ofRoot(r, readRun(r, run.rootId));
+}
+
+const ofRoot = (r: Pick<Tx, 'prepare'>, root: Run): string | null =>
+  root.occurrenceId === undefined ? asked(r, root) : `occ:${root.occurrenceId}`;
+function asked(r: Pick<Tx, 'prepare'>, run: Run): string | null {
   const row = r
     .prepare("SELECT max(id) AS id FROM messages WHERE thread_id = ? AND run_id = ? AND role = 'owner'")
-    .get([root.threadId, root.id]);
-  if (typeof row?.['id'] !== 'string')
-    throw new XinuError('conflict', 'the run has read no message that says what is wanted');
-  return `msg:${row['id']}`;
+    .get([run.threadId, run.id]);
+  return typeof row?.['id'] === 'string' ? `msg:${row['id']}` : null;
 }

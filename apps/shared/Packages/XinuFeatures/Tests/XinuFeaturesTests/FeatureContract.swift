@@ -23,7 +23,7 @@ import XinuCards
   @Test func theListIsRight() {
     let catalog = Catalog(registrations)
     #expect(catalog.problems.isEmpty)
-    #expect(catalog.kinds.count == 13)
+    #expect(catalog.kinds.count == 14)
     #expect(!catalog.kinds.contains("digest"))
   }
 
@@ -70,8 +70,8 @@ import XinuCards
   }
 
   /// A module draws a card and lays nothing over the app. Only the frame of the app has sheets, and only it shows the
-  /// one that the owner signs. The two other sheets say words of the app alone: the owner's own page, and why nothing is
-  /// live.
+  /// one that the owner signs. The four other sheets say words of the app alone: the owner's own page, why nothing is
+  /// live, what a connection may do, and whose the other devices are when this one leaves.
   @Test func noModulePresentsASheet() throws {
     let covers = [
       ".sheet(", ".fullScreenCover(", ".popover(", ".inspector(", ".alert(", ".ignoresSafeArea(",
@@ -86,7 +86,7 @@ import XinuCards
       for word in [".fullScreenCover(", " SigningSheet("] {
         #expect(!file.text.contains(word), "\(file.name) has \(word)")
       }
-      if !["Place.swift", "LinkBanner.swift"].contains(file.name) {
+      if !["Place.swift", "LinkBanner.swift", "List.swift", "Unpair.swift"].contains(file.name) {
         #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")
       }
     }

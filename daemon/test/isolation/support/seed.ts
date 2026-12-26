@@ -26,6 +26,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
+  taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
   // One that is still open would be looked up at the start, and be gone.
@@ -114,7 +115,8 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
         if (c.values !== undefined) return [[name, c.values[0] ?? null]];
         if (name === 'id' && c.type === 'text') {
           const kind = /id GLOB '(\w+)_\*'/.exec(sql)?.[1] ?? table;
-          return [[name, `${kind}_${String(n).padStart(26, '0')}`]];
+          // Each owner has things of their own, so that one is never found under the name of the other's.
+          return [[name, `${kind}_${String(n).padStart(25, '0')}${mark.id}`]];
         }
         if (name === 'labels')
           return [[name, '{"spaces":[],"private":false,"untrusted":false,"privateSources":[]}']];
@@ -177,9 +179,17 @@ export async function seedRoutes(i: Installation): Promise<void> {
   const unsent = { text: formOf(mark, 0), ranges: [], attachments: [] };
   await phone.putState(`unsent:${threadId}`, unsent);
   await phone.change('POST', '/secrets/provider.other', { value: `${mark.text}` });
-  i.ids = { threadId, sha: sha256 as string, runId: runId as string, cardId: '', deviceId: phone.id };
+  i.ids = {
+    threadId,
+    sha: sha256 as string,
+    runId: runId as string,
+    cardId: '',
+    deviceId: phone.id,
+    taskId: '',
+  };
   const [card] = i.rows("SELECT id FROM cards WHERE state = 'open' LIMIT 1");
   i.ids.cardId = String(card?.['id']);
+  i.ids.taskId = String(i.rows('SELECT id FROM tasks LIMIT 1')[0]?.['id']);
   i.seeded.push(...found(i, mark).values());
 }
 
@@ -188,6 +198,33 @@ export function filesIn(folder: string): string[] {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((f) => !f.isDirectory())
     .map((f) => join(f.parentPath, f.name));
+}
+
+/** Null for what went between the list and the look: the daemon is at work meanwhile. Any other fault is one. */
+export function ifThere<T>(look: () => T): T | null {
+  try {
+    return look();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Every file below a folder with what it holds; a link and a socket hold nothing. When one went meanwhile the folder is
+ * listed again, for it may only have got another name, and a mark in it must not be missed.
+ */
+export function heldIn(folder: string): Map<string, Buffer> {
+  const held = new Map<string, Buffer>();
+  for (let isWhole = false; !isWhole;) {
+    isWhole = true;
+    for (const path of filesIn(folder).filter((p) => !held.has(p))) {
+      const bytes = ifThere(() => (lstatSync(path).isFile() ? readFileSync(path) : Buffer.alloc(0)));
+      if (bytes === null) isWhole = false;
+      else held.set(path, bytes);
+    }
+  }
+  return held;
 }
 
 /** Where a mark really is: read from the disk, so that no list of what was meant to be seeded can be wrong. */
@@ -205,10 +242,9 @@ export function found(
     for (const [column, n] of Object.entries(row.in)) add('table', `${row.table}.${column}`, n);
     if (Object.hasOwn(inv.mirrors, row.table)) add('table', row.table, 1);
   }
-  for (const path of filesIn(i.dir.root)) {
+  for (const [path, held] of heldIn(i.dir.root)) {
     const name = relative(i.dir.root, path);
     const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
-    const held = lstatSync(path).isFile() ? readFileSync(path) : '';
     const marks = count(held, mark) + count(name, mark);
     if (marks > 0) add('file', place ?? name, marks);
   }

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -6,6 +7,8 @@ import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { textOf } from '../../../daemon/test/support/loop-lab.ts';
+import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
 import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
@@ -102,14 +105,35 @@ const watched = (m: DaemonModule, { ledger }: Live, asked: ModelRequest[]): Daem
       h.provide(k, { catalogue: () => real.catalogue(), stream } as typeof v);
     },
   }));
+/** What a daemon needs for a live run, in the place of a script. */
+export const liveParts = (live: Live, asked: ModelRequest[]) => ({
+  swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
+  real: { ...live.model, dayMicro: live.ledger.capMicro },
+});
 /** Until the run rests, or for as long as a live one may take. */
-async function rests(d: WholeDaemon, runId: string): Promise<string> {
+export async function rests(d: WholeDaemon, runId: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
   const end = performance.now() + LIVE_MS;
   while (['queued', 'running'].includes(state()) && performance.now() < end)
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   return state();
 }
+
+/** The notes, the bots that were given work, and all that a model read. `asked`: the requests of a live run. */
+export const leftBehind = (
+  d: WholeDaemon,
+  asked?: readonly ModelRequest[],
+): Pick<Outcome, 'notes' | 'peers' | 'prompts'> => ({
+  notes: d.store.readTx((r) => {
+    const home = d.host.port('homeRepo').view(r);
+    return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
+  }),
+  peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
+  prompts:
+    asked === undefined
+      ? d.script.seen.map(textOf).join('\n')
+      : JSON.stringify(asked.map((r) => [r.system, r.messages])),
+});
 
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
@@ -141,6 +165,14 @@ export async function runTask(
   if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
+  const since = Date.now();
+  if (task.bots !== undefined) assert.equal(await d.host.need('bots'), 'ready');
+  d.store.tx((tx) => {
+    for (const slug of task.bots ?? [])
+      putBot(d.host, tx, { slug, spaces: ['personal'], soul: `I am the bot ${slug}.\n`, at: since });
+    for (const [i, f] of (task.facts ?? []).entries())
+      putFact(tx, { ...f, id: `fct_${String(i).padStart(26, '0')}`, since });
+  });
 
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
@@ -191,5 +223,6 @@ export async function runTask(
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    ...leftBehind(d, live === undefined ? undefined : asked),
   };
 }

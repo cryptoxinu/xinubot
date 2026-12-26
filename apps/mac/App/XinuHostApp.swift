@@ -1,4 +1,5 @@
 import AppKit
+import Backup
 import DaemonHost
 import ServiceManagement
 import SwiftUI
@@ -25,6 +26,7 @@ struct XinuHostApp: App {
     window(.pairing, "Pair a Device") { PairingWindow(model: $0) }
       .windowResizability(.contentSize)
     window(.health, "Health") { HealthWindow(model: $0) }
+    window(.backup, "Backup") { BackupWindow(model: $0.backup) }
     window(.permissions, "Permissions") { PermissionsWindow(model: $0) }
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
     window(.print, "If Something Is Lost") { PrintWindow(model: $0) }

@@ -18,6 +18,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
+  // The totals of what expired, and which message has which file.
+  ...['usage_months', 'file_refs'],
   ...[
     'grants',
     'denials',
@@ -34,11 +36,18 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',
+  // Since when the owner keeps something from a bot: without it an old yes would hold again.
+  'kept_back',
+  'told_facts',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
+  // Which sentences have taught something: without it a restore would teach or ask them again.
+  ...['taught', 'task_runs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  // The entries for the search among `chunks` carry the id of their file, so the two stay together.
+  'doc_files',
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
@@ -48,6 +57,7 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
 
@@ -66,13 +76,17 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'quarantine/': { out: 'downloads nobody trusts' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
+  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. A restore or a
+  // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
+  // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
+  'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
   'runtimes/': { out: 'installed again' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
-  'restore/': { out: 'plain copies while a restore is under way' },
+  'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },
   'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
   // Its key is in the Keychain of this Mac. After a restore each device answers again once it has been added again.

@@ -46,6 +46,8 @@ export type StyleEventId = string;
 
 export type TaskId = string;
 
+export type TaskRunId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -61,6 +63,8 @@ export type GrantId = string;
 export type AccountId = string;
 
 export type FolderId = string;
+
+export type DocFileId = string;
 
 export type RoomId = string;
 
@@ -117,7 +121,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -813,6 +817,26 @@ export interface CardBlock {
   cardId: CardId;
 }
 
+/** One thing that is still open after a teaching, with one button. say: what the button puts into the composer. */
+export interface ReceiptLine {
+  text: string;
+  action: "say" | "open_list" | "open_vault" | "unknown";
+  say?: string;
+}
+
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too. */
+export interface ReceiptBlock {
+  type: "receipt";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered" | "kept_own" | "unknown";
+  version?: string;
+  item?: ItemId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  task?: Slug;
+  title?: string;
+  lines: ReceiptLine[];
+}
+
 /** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
 export interface ViewActionBlock {
   type: "view_action";
@@ -828,7 +852,7 @@ export interface ViewActionBlock {
   device: DeviceId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock | UnknownMember;
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ReceiptBlock | ViewActionBlock | UnknownMember;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget" | "unknown";
 
@@ -1073,7 +1097,8 @@ export type HouseKind = "light" | "plug" | "switch" | "lock" | "garage" | "gate"
 
 export type HouseClass = "open" | "safer" | "guarded" | "unknown";
 
-export type HouseReach = "ok" | "no_answer" | "sleeping" | "away" | "unconfirmed" | "unknown";
+/** unconfirmed: nobody knows how it is, for it did not confirm an act or says itself that it does not know. lost: what speaks with it is gone, so its state is of before since. It is worked out when it is asked for and never stored. */
+export type HouseReach = "ok" | "no_answer" | "sleeping" | "away" | "unconfirmed" | "lost" | "unknown";
 
 /** The form of value goes by the ability (contracts, section 7). */
 export interface HouseState {
@@ -1170,7 +1195,17 @@ export interface HouseCounts {
   speakers: number;
 }
 
-/** names: what the owner also calls a part or a group. */
+/** name is its model or its maker, as it says itself. */
+export interface HouseDevice {
+  id: DeviceId;
+  name: string;
+  kind: HouseKind;
+  reach: HouseReach;
+  since: Millis;
+  room?: RoomId;
+}
+
+/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -1181,6 +1216,8 @@ export interface HouseView {
   links: HouseLink[];
   candidates: HouseCandidate[];
   names: HouseName[];
+  bare?: HouseDevice[];
+  often?: PartId[];
   counts: HouseCounts;
 }
 
@@ -1337,6 +1374,15 @@ export interface MemoryKept {
   undone?: boolean;
 }
 
+/** A task of a bot was learnt, changed, picked up, taken back or removed: ids only. */
+export interface TaskSaved {
+  bot: Slug;
+  task: Slug;
+  version: string;
+  messageId?: MessageId;
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "unknown";
+}
+
 export interface LeaseChanged {
   lease: LeaseRecord;
 }
@@ -1389,11 +1435,11 @@ export interface RecordChanged {
   rev: number;
 }
 
-/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+/** An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood. */
 export interface VaultSaved {
   chip: VaultChip;
   version: number;
-  how: "new" | "version" | "same" | "pending" | "unknown";
+  how: "new" | "version" | "same" | "pending" | "offered" | "unknown";
   messageId?: MessageId;
   cardId?: CardId;
   blockIndex?: number;
@@ -1657,6 +1703,8 @@ export interface ChallengeCard {
 export interface SignInCard {
   accountId: AccountId;
   reason: string;
+  name?: string;
+  ahead?: Millis;
 }
 
 export interface ProposalCard {
@@ -1678,7 +1726,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "not_me" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "unknown";
 
 export interface NoticeCard {
   code: string;
@@ -1726,7 +1774,7 @@ export interface ModelPickerCard {
   change?: ModelPickerChange;
 }
 
-/** state is what the card did to it. */
+/** state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here. */
 export interface HouseCardPart {
   id: PartId;
   name: string;
@@ -1734,6 +1782,8 @@ export interface HouseCardPart {
   icon: string;
   room?: string;
   state?: HouseSetting;
+  at?: Millis;
+  source?: "told" | "read" | "set" | "assumed" | "unknown";
 }
 
 export interface HouseUndo {
@@ -1741,10 +1791,12 @@ export interface HouseUndo {
   before: HouseBefore[];
 }
 
+/** at: when the thing last said so, only of a value that was old already when the act began. */
 export interface HouseBefore {
   part: PartId;
   ability: HouseAbility;
   value: Json;
+  at?: Millis;
 }
 
 /** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
@@ -1994,6 +2046,8 @@ export interface BackupStatus {
   filesLost?: number;
   filesToPutBack?: number;
   destination: string;
+  reason?: string;
+  testReason?: string;
   ledger: string;
 }
 
@@ -2109,10 +2163,11 @@ export interface SteerRequest {
   blocks: MessageBlock[];
 }
 
-/** The lane that owns the card kind fixes the form of answer. */
+/** The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late. */
 export interface CardAnswerRequest {
   clientOpId: ClientOpId;
   answer: Json;
+  until?: Millis;
 }
 
 export interface DeviceTime {
@@ -2335,7 +2390,7 @@ export interface ProposalResolveAnswer {
   countsLater?: boolean;
 }
 
-/** All items are of one kind and count as one change (R-143). */
+/** All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a). */
 export interface PolicyPendingRequest {
   clientOpId: ClientOpId;
   items: Json[];
@@ -2405,6 +2460,84 @@ export interface AddFactRequest {
 export interface AddFactAnswer {
   status: "applied" | "queued" | "duplicate" | "unknown";
   id: string;
+}
+
+/** name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it. */
+export interface TaskRow {
+  name: Slug;
+  title: string;
+  when: string;
+  line: string;
+  used: number;
+  madeBy: "owner" | "bot" | "unknown";
+  space: Slug;
+  lastUsedAt?: Millis;
+}
+
+/** What a bot can do, in the words of the owner turned to the bot's voice by code. */
+export interface TaskList {
+  bot: Slug;
+  tasks: TaskRow[];
+}
+
+/** addedAt: when it came in, for a line that was not there at first. */
+export interface TaskLine {
+  id: string;
+  part: "where" | "step" | "rule" | "asks" | "unknown";
+  text: string;
+  addedAt?: Millis;
+}
+
+/** what: what this version changed, in a few words made by code. */
+export interface TaskEarlier {
+  version: string;
+  at: Millis;
+  by: "owner" | "bot" | "unknown";
+  what: string;
+}
+
+export interface TaskNote {
+  bot: Slug;
+  name: Slug;
+  title: string;
+  when: string;
+  version: string;
+  madeBy: "owner" | "bot" | "unknown";
+  learntAt: Millis;
+  used: number;
+  lastUsedAt?: Millis;
+  lines: TaskLine[];
+  earlier: TaskEarlier[];
+}
+
+/** version: the change to take back. Without it, the last one. */
+export interface TaskUndoRequest {
+  clientOpId: ClientOpId;
+  version?: string;
+}
+
+export interface TaskBringBackRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change of a rule for one bot or for all of them that is taken back. */
+export interface RulesUndoRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own. */
+export interface RulesApplyRequest {
+  clientOpId: ClientOpId;
+  version: string;
+  messageId: MessageId;
+}
+
+/** version is the new change. gone: the task is there no more. */
+export interface TaskChangeAnswer {
+  version: string;
+  gone: boolean;
 }
 
 export interface PurgeRequest {
@@ -2584,15 +2717,59 @@ export interface ConnectionView {
   rev: number;
   words: "working" | "needs_you" | "paused" | "not_finished" | "removing" | "unknown";
   reason?: string;
+  leadsTo?: string;
+  address?: string;
   paused: boolean;
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume" | "unknown";
+  pendingId?: ProposalId;
+  own?: ServiceView;
+  settings?: string;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];
   can: ConnectionCan;
   canAdd?: string[];
   parts?: ConnectionPart[];
+  on?: string;
+  note?: string;
+  noteWhere?: string;
+  stays?: string;
+}
+
+export interface ServicePart {
+  id: string;
+  name: string;
+  can: ConnectionCan;
+}
+
+/** One value that the owner types for a service with a key. */
+export interface ServiceEntry {
+  name: string;
+  label: string;
+  secret: boolean;
+  default?: string;
+  optional?: boolean;
+}
+
+/** One sentence and one button. text: what is copied there, or the request to an administrator. */
+export interface GuideStep {
+  say: string;
+  kind: "open" | "copy" | "enter" | "check" | "sign" | "admin" | "unknown";
+  url?: string;
+  text?: string;
+  entry?: string;
+  secret?: boolean;
+  fromFile?: "google_client_json" | "unknown";
+  key?: string;
+}
+
+/** A set-up that is done once. It holds nothing of any account. */
+export interface ServiceGuide {
+  id: string;
+  name: string;
+  ownedBy: "personal_account" | "organisation" | "unknown";
+  steps: GuideStep[];
 }
 
 export interface ServiceView {
@@ -2607,6 +2784,14 @@ export interface ServiceView {
   signInLasts?: number;
   available: boolean;
   note?: string;
+  workNote?: string;
+  signIn?: "oauth" | "key" | "code" | "mac_permission" | "live_view" | "none" | "unknown";
+  redirect?: "app_scheme" | "loopback" | "unknown";
+  can?: ConnectionCan;
+  parts?: ServicePart[];
+  entries?: ServiceEntry[];
+  keyPage?: string;
+  guide?: ServiceGuide;
 }
 
 export interface ConnectionChoice {
@@ -2685,6 +2870,7 @@ export interface SignInAnswer {
   choiceId?: string;
   why?: "space" | "other_account" | "unknown";
   shown?: string;
+  takenIn?: Slug;
   until?: Millis;
   choices?: SignInChoice[];
 }
@@ -2805,8 +2991,49 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
-/** Where the value stood. The answer never holds it: the message comes back with its event. */
+/** What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data. */
+export interface PushSealed {
+  v: 1;
+  id: string;
+  epk: string;
+  nonce: string;
+  box: string;
+}
+
+/** What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing. */
+export interface PushBody {
+  kind: string;
+  title: string;
+  body: string;
+  url: string;
+  cardId?: CardId;
+  actionId?: ActionId;
+  badge?: number;
+  ids?: string[];
+}
+
+/** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */
+export interface CancelRequest {
+  clientOpId: ClientOpId;
+  knownSeq?: number;
+}
+
+export interface CancelAnswer {
+  runId: RunId;
+  stopped: boolean;
+  reason?: "newer_message" | "unknown";
+}
+
+/** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  valueOnly?: boolean;
+}
+
+/** "Use this one": the value that other people's words in this message or card gave for the item takes the place of the owner's own. */
+export interface VaultUseRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
@@ -2877,7 +3104,7 @@ export interface WhoseDevice {
   is: "mine" | "not_me" | "later" | "unknown";
 }
 
-/** tTap is the time of the tap by the clock of the phone. */
+/** tTap is the time of the tap and until the latest time at which it may be done, both by the clock of the daemon as the app knows it from the pings of the stream. After until it is refused with house_too_late. */
 export interface HouseActRequest {
   clientOpId: ClientOpId;
   ability: HouseAbility;
@@ -2885,6 +3112,7 @@ export interface HouseActRequest {
   part?: PartId;
   group?: HouseGroupId;
   tTap?: Millis;
+  until?: Millis;
 }
 
 /** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams. */
@@ -2907,8 +3135,10 @@ export interface HouseReadRequest {
   part: PartId;
 }
 
+/** asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now. */
 export interface HouseReadAnswer {
   part: HousePart;
+  asOf: Millis;
 }
 
 export interface HouseFindAnswer {
@@ -3994,6 +4224,7 @@ export type EventFrame =
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
   | (EventFields & { type: "memory.kept"; payload: MemoryKept })
+  | (EventFields & { type: "task.saved"; payload: TaskSaved })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -4058,6 +4289,7 @@ export interface ReceivedTypes {
   "TombstoneId": TombstoneId;
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
+  "TaskRunId": TaskRunId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
   "WikiPageId": WikiPageId;
@@ -4066,6 +4298,7 @@ export interface ReceivedTypes {
   "GrantId": GrantId;
   "AccountId": AccountId;
   "FolderId": FolderId;
+  "DocFileId": DocFileId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
   "PartId": PartId;
@@ -4200,6 +4433,8 @@ export interface ReceivedTypes {
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
+  "ReceiptLine": ReceiptLine;
+  "ReceiptBlock": ReceiptBlock;
   "ViewActionBlock": ViewActionBlock;
   "MessageBlock": MessageBlock;
   "RunState": RunState;
@@ -4248,6 +4483,7 @@ export interface ReceivedTypes {
   "HouseLink": HouseLink;
   "HouseCandidate": HouseCandidate;
   "HouseCounts": HouseCounts;
+  "HouseDevice": HouseDevice;
   "HouseView": HouseView;
   "HouseName": HouseName;
   "EventFields": EventFields;
@@ -4274,6 +4510,7 @@ export interface ReceivedTypes {
   "ProposalChanged": ProposalChanged;
   "PurgeApplied": PurgeApplied;
   "MemoryKept": MemoryKept;
+  "TaskSaved": TaskSaved;
   "LeaseChanged": LeaseChanged;
   "UpdateState": UpdateState;
   "HealthChanged": HealthChanged;
@@ -4435,6 +4672,16 @@ export interface ReceivedTypes {
   "AudienceAnswer": AudienceAnswer;
   "AddFactRequest": AddFactRequest;
   "AddFactAnswer": AddFactAnswer;
+  "TaskRow": TaskRow;
+  "TaskList": TaskList;
+  "TaskLine": TaskLine;
+  "TaskEarlier": TaskEarlier;
+  "TaskNote": TaskNote;
+  "TaskUndoRequest": TaskUndoRequest;
+  "TaskBringBackRequest": TaskBringBackRequest;
+  "RulesUndoRequest": RulesUndoRequest;
+  "RulesApplyRequest": RulesApplyRequest;
+  "TaskChangeAnswer": TaskChangeAnswer;
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;
   "EntitiesQuery": EntitiesQuery;
@@ -4468,6 +4715,10 @@ export interface ReceivedTypes {
   "ConnectionCan": ConnectionCan;
   "ConnectionPart": ConnectionPart;
   "ConnectionView": ConnectionView;
+  "ServicePart": ServicePart;
+  "ServiceEntry": ServiceEntry;
+  "GuideStep": GuideStep;
+  "ServiceGuide": ServiceGuide;
   "ServiceView": ServiceView;
   "ConnectionChoice": ConnectionChoice;
   "AccountsAnswer": AccountsAnswer;
@@ -4500,7 +4751,12 @@ export interface ReceivedTypes {
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
+  "PushSealed": PushSealed;
+  "PushBody": PushBody;
+  "CancelRequest": CancelRequest;
+  "CancelAnswer": CancelAnswer;
   "VaultPutBackRequest": VaultPutBackRequest;
+  "VaultUseRequest": VaultUseRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;
   "VaultForgetAnswer": VaultForgetAnswer;
   "VaultSaveRequest": VaultSaveRequest;

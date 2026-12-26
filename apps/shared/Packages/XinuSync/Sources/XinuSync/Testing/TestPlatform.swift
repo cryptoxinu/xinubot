@@ -9,19 +9,40 @@
   public final class TestNotifier: Notifier {
     public struct State: Sendable {
       public var shown: [String] = []
+      /// The same with their words.
+      public var notes: [Notice] = []
       public var withdrawn: [String] = []
       public var badge = 0
       public var scheduled: [(notice: Notice, time: NoticeTime)] = []
       public var categories: [NoticeCategory] = []
+      public var permission: NoticePermission = .notAsked
+      /// What the owner says to the question of the system.
+      public var allows = true
+      /// So many times the question was asked.
+      public var questions = 0
+      public var address: PushRegistration?
     }
     public let state = Mutex(State())
     public let answers = NoticeReplies()
     public init() {}
-    public func register() -> PushRegistration? { nil }
+    public func register() -> PushRegistration? {
+      state.withLock { $0.permission == .allowed ? $0.address : nil }
+    }
+    public func unregister() { state.withLock { $0.address = nil } }
+    public func permission() -> NoticePermission { state.withLock { $0.permission } }
+    public func askPermission() -> Bool {
+      state.withLock {
+        $0.questions += 1
+        if $0.permission == .notAsked { $0.permission = $0.allows ? .allowed : .refused }
+        return $0.permission == .allowed
+      }
+    }
+    public func finished(_ reply: NoticeReply) { answers.finish(reply) }
     public func show(_ notice: Notice) {
       state.withLock {
         $0.forget([notice.id])
         $0.shown.append(notice.id)
+        $0.notes.append(notice)
       }
     }
     public func schedule(_ notice: Notice, _ time: NoticeTime) {
@@ -49,6 +70,7 @@
     /// One id is one notice, whether it was shown or waits for its time.
     fileprivate mutating func forget(_ ids: [String]) {
       shown.removeAll(where: ids.contains)
+      notes.removeAll { ids.contains($0.id) }
       scheduled.removeAll { ids.contains($0.notice.id) }
     }
   }
@@ -68,13 +90,16 @@
 
   public final class TestLinks: LinkOpener {
     public let opened = Mutex<[URL]>([])
+    /// What the owner does at the page of a service. Without it they close the window.
+    public let atThePage = Mutex<(@Sendable (URL) async throws -> URL)?>(nil)
     public init() {}
     public func browse(_ url: URL) -> Bool {
       opened.withLock { $0.append(url) }
       return true
     }
-    public func consent(_ url: URL, callbackScheme: String) throws -> URL {
-      throw CancellationError()
+    public func consent(_ url: URL, callbackScheme: String) async throws -> URL {
+      guard let owner = atThePage.withLock({ $0 }) else { throw CancellationError() }
+      return try await owner(url)
     }
     public func compose(_ request: ComposeRequest) -> ComposeResult { .failed }
   }
@@ -86,6 +111,10 @@
     public var persistent: Bool { true }
     public func open(_ pairing: PairingId) -> StoreLocation {
       StoreLocation(folder: folder.appending(path: pairing))
+    }
+    public func move(_ pairing: PairingId, to other: PairingId) throws {
+      try FileManager.default.give(
+        folder.appending(path: pairing), to: folder.appending(path: other))
     }
     public func lock() {}
     public func destroy() throws {

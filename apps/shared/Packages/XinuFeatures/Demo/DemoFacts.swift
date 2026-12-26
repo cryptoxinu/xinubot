@@ -45,10 +45,13 @@
         ("grants", decisions.count { $0.grant != nil }),
         ("answers", seen.count { $0.path.hasSuffix("/answer") || $0.path.hasSuffix("/resolve") }),
         ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
+        ("pauses", seen.count { $0.path == "/pause" }),
+        ("house", seen.count { $0.path.hasPrefix("/house/") }),
         ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
         ("requests", seen.count), ("repeated", nonces.count - Set(nonces).count),
         ("strayed", await demo.daemon.strayed),
         ("uploads", await demo.daemon.uploads), ("links", demo.links.opened.withLock { $0.count }),
+        ("signins", demo.connections.turn { $0.open == nil ? 0 : 1 }),
         ("faces", demo.vault.state.withLock { $0.prompts.count }),
         ("keys", keys.count { $0 == present }), ("spare", keys.count { $0 != present }),
       ]

@@ -23,6 +23,8 @@ packages:
     path: Packages/DaemonHost
   Placer:
     path: Packages/Placer
+  Backup:
+    path: Packages/Backup
   LinkProgram:
     path: Tools/xinu-link
 targets:
@@ -31,6 +33,8 @@ targets:
     platform: macOS
     sources:
       - App
+      # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+      - ../shared/Icon/Mac.xcassets
       # The page that the window "Print" fills in.
       - path: ../../docs/operations/loss-export-retirement.md
         buildPhase: resources
@@ -38,6 +42,7 @@ targets:
       - package: HelperCore
       - package: DaemonHost
       - package: Placer
+      - package: Backup
       - package: XinuProtocol
       - target: XinuPlace
         embed: true
@@ -59,6 +64,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_HOST_ID)
         PRODUCT_NAME: Xinu Host
         PRODUCT_MODULE_NAME: XinuHost
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Config/Info.plist
         ENABLE_HARDENED_RUNTIME: YES
     postBuildScripts:
@@ -82,7 +88,8 @@ targets:
         PRODUCT_NAME: xinu-stop
         PRODUCT_MODULE_NAME: XinuStop
         ENABLE_HARDENED_RUNTIME: YES
-  # The one part that belongs to root. An administrator installs a copy of it once (scripts/install-mac.sh --account).
+  # The one part that belongs to root. An administrator installs a copy of it once (scripts/install-mac.sh --account). It
+  # reads the names of the builder from its own signature, as this build has none.
   XinuPlace:
     type: tool
     platform: macOS
@@ -137,5 +144,6 @@ schemes:
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
         - package: Placer/PlacerTests
+        - package: Backup/BackupTests
         - package: LinkProgram/LinkProgramTests
         - package: XinuProtocol/XinuProtocolTests

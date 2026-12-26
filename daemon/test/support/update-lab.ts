@@ -1,5 +1,15 @@
 import { type KeyObject, createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
@@ -13,7 +23,8 @@ import type {
   UpdateState,
   UpdateStatus,
 } from '@xinu/proto';
-import { buildBundles } from '../../../tools/src/build.ts';
+import { linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
+import { PROGRAMS, buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
 import { newestSchema } from '../../src/store/migrate.ts';
 import { claimOf } from '../../src/update/provenance.ts';
@@ -21,14 +32,24 @@ import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import type { FakeHelperOptions, FixtureMap, PermissionMap } from './fake-helper.ts';
 import { DeskRefusal, FakeUpdateDesk } from './fake-update-desk.ts';
 import { type FixtureWeb, redirect, startFixtureWeb } from './fixture-web.ts';
-import { ScriptedDevice } from './scripted-client.ts';
+import { HOST_LINK, LinkWay, newLinkKey } from './link-way.ts';
+import { GONE } from './on-end.ts';
+import { ScriptedDevice, until } from './scripted-client.ts';
 import { tempRoot } from './temp-store.ts';
 
 export const REPOSITORY = 'example/xinubot';
 const CHILD = join(import.meta.dirname, 'update-child.ts');
+/**
+ * Every Mac of these tests then has releases, which hold their start against what Xinu Host gives, where a build of this
+ * tree lets it pass. `release.test.ts` does it always.
+ */
+const ALL_AS_RELEASE = process.env['XINU_UPDATE_AS_RELEASE'] === '1';
 
 /** How often Xinu Host starts a new build before it lets it go. */
 const STARTS = 2;
+
+/** The only kind of key that a release lets approve. */
+export const ENCLAVE = { approveKeyKind: 'enclave' } as const;
 
 /** Longer than any step takes on a slow machine. What is not there by then does not come. */
 const LIMIT_MS = 90_000;
@@ -37,6 +58,8 @@ const LIMIT_MS = 90_000;
 export interface Build {
   version: string;
   main?: string;
+  /** The runtime that lies beside `main` in a built app. */
+  program?: string;
   args?: string[];
   /** What macOS allows this build. */
   permissions?: PermissionMap;
@@ -105,9 +128,32 @@ export class Shelf {
   images(): number {
     return this.web.asked.filter((a) => a.host !== 'github.com' && a.path.endsWith('.dmg')).length;
   }
+  /** For `update-child.ts`. */
   args(): string[] {
     return ['--web', String(this.web.port), '--ca', this.ca, '--proof', this.pub];
   }
+}
+
+let built: Promise<string> | null = null;
+/** `update-child.ts` bundled as the daemon of a release, once for a file of tests. */
+function releaseChild(): Promise<string> {
+  built ??= (async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'xinu-release-'));
+    process.once('exit', () => rmSync(outDir, GONE));
+    const daemon = { entry: 'daemon/test/support/update-child.ts', out: 'xinud.mjs' };
+    const others = PROGRAMS.filter((p) => p.out !== daemon.out);
+    await buildBundles({ kind: 'release', outDir, programs: [daemon, ...others] });
+    return join(outDir, daemon.out);
+  })();
+  return built;
+}
+
+interface MacOptions {
+  root?: string;
+  /** Its builds are releases. */
+  release?: boolean;
+  /** The daemon opens no port, as in a build with the link, and the phone comes in over that. */
+  linked?: boolean;
 }
 
 /** One Mac with one installation: its data folder, the build in its place, and what Xinu Host does with both. */
@@ -136,15 +182,27 @@ export class UpdateMac {
   daemon!: DaemonProcess;
   /** Checks the word of the owner itself, whatever the daemon has checked before. */
   readonly desk: FakeUpdateDesk;
+  readonly #release: boolean;
+  readonly #linked: boolean;
+  /** Where the phone calls: over the link the end of it that lies at the phone. */
+  #at: { port: number; named?: string } | null = null;
+  #way: LinkWay | null = null;
+  #linkKey: string | null = null;
   /** What Xinu Host does once the daemon has ended. */
   #next: (() => void) | null = null;
 
-  constructor(t: TestContext, shelf: Shelf, root = tempRoot(t)) {
+  constructor(t: TestContext, shelf: Shelf, o: MacOptions = {}) {
+    const root = o.root ?? tempRoot(t);
     this.t = t;
     this.shelf = shelf;
     this.root = root;
+    this.#release = o.release ?? ALL_AS_RELEASE;
+    this.#linked = o.linked ?? false;
     this.phone = new ScriptedDevice(
-      { daemon: () => ({ port: this.daemon.port }), clock: systemClock, random: (below) => randomInt(below) },
+      {
+        daemon: () => this.#at ?? { port: this.daemon.port },
+        ...{ clock: systemClock, random: (below) => randomInt(below) },
+      },
       'phone',
     );
     t.after(() => this.phone.close());
@@ -163,7 +221,7 @@ export class UpdateMac {
   copy(to: string): UpdateMac {
     const root = join(to, 'data');
     cpSync(this.root, root, { recursive: true });
-    const m = new UpdateMac(this.t, this.shelf, root);
+    const m = new UpdateMac(this.t, this.shelf, { root, release: this.#release });
     const { placed, previous } = this;
     Object.assign(m, { secrets: { ...this.secrets }, placed, previous, seen: { ...this.seen } });
     for (const [k, v] of this.builds) m.builds.set(k, v);
@@ -194,11 +252,23 @@ export class UpdateMac {
         return { ok: true };
       };
     return {
-      'system.update.state': () => ({ ...this.seen }),
+      // A build that is the shipped program does not know the internet of the test, and is told of no place for releases.
+      'system.update.state': () => ({
+        ...this.seen,
+        ...(this.placed.main === undefined ? {} : { repository: '' }),
+      }),
       'system.update.order': on('order', ({ authority, release }) =>
         this.desk.order(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
       ),
-      'system.update.verify': on('verify', ({ digest }) => this.desk.verify(digest as string)),
+      'system.update.verify': on('verify', ({ digest }) => {
+        const to = this.desk.verify(digest as string);
+        // From now on it speaks of this update, and no more of how the last one ended.
+        const previous = this.previous?.version;
+        this.#sees({
+          ...{ state: 'staged', from: this.placed.version, to },
+          ...(previous === undefined ? {} : { previous }),
+        });
+      }),
       'system.update.install': on('install', ({ digest }) => {
         const to = this.desk.install(digest as string);
         this.#next = () => {
@@ -240,35 +310,35 @@ export class UpdateMac {
   }
 
   /** Starts what lies in the place of the app. */
-  async start(env: NodeJS.ProcessEnv = {}): Promise<DaemonProcess> {
-    const { version, main, args = [], permissions } = this.placed;
+  async start(env: NodeJS.ProcessEnv = {}, rescues = false): Promise<DaemonProcess> {
+    const { version, main, program, args = [], permissions } = this.placed;
     this.daemon = await startDaemon(this.t, {
-      ...{
-        data: this.root,
-        main: main ?? CHILD,
-        args: main === undefined ? [...this.shelf.args(), ...args] : args,
-      },
+      ...{ data: this.root, args: rescues ? ['--rescue'] : [], release: this.#release },
+      main: main ?? (this.#release ? await releaseChild() : CHILD),
+      ...(program === undefined ? {} : { program }),
+      ...(this.#linked ? { port: null } : {}),
       helper: {
         ...{ fixtures: this.#fixtures(), secrets: this.secrets, appVersion: version },
         ...(permissions === undefined ? {} : { permissions }),
         ...(this.memory === undefined ? {} : { memory: this.memory }),
         ...(this.backup === undefined ? {} : { backup: this.backup }),
       },
-      env: { NODE_COMPILE_CACHE: join(tempRoot(this.t), '..', 'compiled'), ...env },
+      env: {
+        XINU_TEST_ARGS: JSON.stringify([...this.shelf.args(), ...args]),
+        ...(this.#release ? {} : { NODE_COMPILE_CACHE: join(tempRoot(this.t), '..', 'compiled') }),
+        ...env,
+      },
     });
+    this.#way?.follow();
     this.secrets = Object.fromEntries(this.daemon.helper.secrets);
     this.memory = this.daemon.helper.memory;
     return this.daemon;
   }
   /** Starts it as Xinu Host does after the fifth fall: it only says what is wrong. */
   async inRescue(): Promise<DaemonProcess> {
-    const { placed } = this;
-    this.placed = { ...placed, args: [...(placed.args ?? []), '--rescue'] };
-    try {
-      return await this.up();
-    } finally {
-      this.placed = placed;
-    }
+    const d = await this.start({}, true);
+    await this.#working(d);
+    return d;
   }
   /** Until it serves. */
   async up(env: NodeJS.ProcessEnv = {}): Promise<DaemonProcess> {
@@ -283,6 +353,7 @@ export class UpdateMac {
       if (over) throw new Error(`it did not come up: ${d.lines().slice(-5).join('\n')}`);
       await sleep(20);
     }
+    if (this.#linkKey !== null) await this.#admits(this.#linkKey);
   }
   async down(): Promise<void> {
     this.daemon.child.kill('SIGTERM');
@@ -304,8 +375,41 @@ export class UpdateMac {
     }
   }
   async pair(): Promise<void> {
-    await this.phone.pair((await this.daemon.helper.call('daemon.pairing_begin', {})).qr);
+    if (this.#linked) await this.#pairFar();
+    else await this.phone.pair((await this.daemon.helper.call('daemon.pairing_begin', {})).qr, ENCLAVE);
     await this.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  }
+
+  /** With the key of the code first, and then with its own, which is all that the daemon ever hears of. */
+  async #pairFar(): Promise<void> {
+    const way = new LinkWay(this.t, this.root, () => this.daemon.helper);
+    this.#way = way;
+    const dial = async (key: string): Promise<void> => {
+      await this.#admits(key);
+      this.#at = { port: (await way.dial(key)).port, named: 'xinu' };
+    };
+    const mine = newLinkKey();
+    const { code, qr } = await this.daemon.helper.call('daemon.pairing_begin', { link: HOST_LINK });
+    await dial(linkKeyOf(linkSecretOfCode(Buffer.from(code, 'base64url'))));
+    const { deviceId = '', daemonPub = '' } = (
+      await this.phone.raw('POST', '/pair/complete', this.phone.claim(qr, { ...ENCLAVE, linkPub: mine }), {
+        unsigned: true,
+      })
+    ).body as Record<string, string>;
+    this.phone.daemonPub = daemonPub;
+    await this.phone.raw('POST', '/pair/complete', this.phone.answerPairing(deviceId, true), {
+      unsigned: true,
+    });
+    await dial(mine);
+    this.#linkKey = mine;
+    await this.phone.wait();
+  }
+  /** Until Xinu Host has the word of the daemon that whoever calls with this key gets through. */
+  #admits(key: string): Promise<void> {
+    return until(() => {
+      const { admitted } = this.daemon.helper;
+      return admitted?.code === key || admitted?.devices.includes(key) === true;
+    }, 'the list with this key');
   }
 
   /**
@@ -469,6 +573,15 @@ export class UpdateMac {
       db.close();
     }
   }
+  /** Writes into the database while no daemon has it. */
+  change(sql: string, ...values: (string | number | null)[]): void {
+    const db = new DatabaseSync(join(this.root, 'xinu.db'));
+    try {
+      db.prepare(sql).run(...values);
+    } finally {
+      db.close();
+    }
+  }
   /** What the phone shows under this code now. */
   async told(code: string): Promise<string> {
     const { cards } = await this.phone.snapshot();
@@ -502,10 +615,15 @@ export class UpdateMac {
 }
 
 /** A build whose database has one more table than the one of this tree. It is bundled once for a file of tests. */
-export async function newerSchema(t: TestContext, version: string, sick = false): Promise<Build> {
+export async function newerSchema(
+  t: TestContext,
+  version: string,
+  o: { sick?: boolean; release?: boolean } = {},
+): Promise<Build> {
+  const { sick = false, release = ALL_AS_RELEASE } = o;
   const outDir = join(dirname(tempRoot(t)), 'newer');
   mkdirSync(outDir);
-  await buildBundles({ kind: 'development', outDir });
+  await buildBundles({ kind: release ? 'release' : 'development', outDir });
   const migrations = join(outDir, 'migrations');
   const next = String(newestSchema() + 1).padStart(4, '0');
   writeFileSync(

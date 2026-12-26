@@ -66,6 +66,7 @@ the signed body itself (SEC-291), when the update is ordered, and takes nothing 
 | 2 | **Start.** The owner signs `release` for one version, commit and digest in either app. The helper verifies the download as L33's rule 4 says and refuses anything else, with an audit row and a security alert. |
 | 3 | **Install.** L33's rule 5, in the order of R-542: the order at the helper, the download, `BackupService.run('pre_update')` while the bots go on, pause, wait for dispatches, the local snapshot, move the current app to `previous/`, install, start, migrate, compare the grants. Every device was told `host.restarting` with a time (L85b, rule 15). |
 | 4 | **Good** is L33's rule 6: the daemon serves within 3 seconds after migration, the helper answers, the health check passes. The earlier state returns, paused or not, and the build stays only after the bots have worked on it for ten minutes (R-542, point 1). |
+| 4a | **A restore is no bad build** (entry 688). While a restore is under way or has stopped, `HostCore.mayChangeBuild` is false: no update begins, no build is judged and none is put in place, whatever the daemon does meanwhile. A daemon that waits for a word of the owner is `waitsForOwner` and not `down`. The time of a new build stands still meanwhile. Builds change inside `Supervisor.whileHeld` alone, so that nothing starts a daemon beside it and no restore begins. The way back of an update has the same journal and is no such restore: its owner may be far away, so what fails in it is tried again and its build is judged (R-542). |
 | 5 | **Not good in 2 minutes, or fallen in its ten, schema unchanged:** the helper puts the previous build back by itself, starts it, and the event `went_back` says so with the reason. This is the one change to L33's rule 7, and it holds only when no migration ran. |
 | 6 | **Not good, schema changed:** the helper starts nothing new and keeps a small listener of the previous build's helper that answers `GET /update`, `POST /update/back` and `POST /update/again` only. A build that was good gives way like this only when it has failed once more after 10 minutes (R-542, point 15). The app offers "Go back to [version]" with how much came since the snapshot. That is put aside and not lost (R-542, points 11 to 13). The owner's signature of kind `rollback` then runs L33's rule 8 with the approval key in place of local authentication at the Mac; the report is accepted in the app. |
 | 7 | **Power lost midway** leaves a journal; at the next start the helper finishes the step or goes back, as rules 5 and 6 say. What fails is tried again until one of the two builds runs, and when neither does the daemon only says what is wrong (R-542, points 3 and 4). |
@@ -91,9 +92,39 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 | `update.good`, `update.back_auto` | integration, macOS | A good build returns to the earlier state. One that does not start and one that fails its health check, schema unchanged: the previous build serves within 5 minutes with no input (ST-221) |
 | `update.back_signed` | integration, macOS | Schema changed: nothing switches by itself; the listener answers three routes only; the signed way back keeps keys, devices and accounts and starts paused |
 | `update.power` | integration | A kill at each step of rule 3: finished or back, never half |
+| `restore.is_no_bad_build` (there already, from L34: `HostCoreTests.aStoppedRestoreIsNoBadBuild`) | Swift | Rule 4a. This lane adds the same with an update that watches a new build |
 | `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
 | `update.again` | integration, macOS | "Stop", a quit and an orderly end are no fall. The newer build is tried again by a tap while the one before waits (R-542, points 15 to 19) |
+| `release` | integration | Trial, rescue, the build that waits and the way back with releases, by a port and over the link |
 | `journey.OJ17` | journey | The hermetic part of section 4.27 |
+
+## What only a release does
+
+A build of this tree lets things pass that a release refuses, so each line that only a release takes was asked: do the trial, the
+rescue, the daemon that waits and the way back get past it? (CHANGES 830) Whoever adds such a line adds it here.
+"Run" names the test that shows it, "read" is by the code alone.
+
+| Line | Verdict |
+|---|---|
+| `runtime-check.ts`, called in the step `guard` of a start and of a rescue: environment, options of the runtime, arguments | The rescue did **not** pass, as `--rescue` was not known. It does now. The three others have the usual arguments. Run: `start-arguments.json` on both sides, `release.test.ts` |
+| `main.ts`: without a port and a name none is opened; the data folder needs its whole path | Passes. The rescue and the one that waits are then reached over `run/gateway.sock`. Run: `release.test.ts`, once with a port and once without |
+| `host.ts`: no stand-in takes the place of a part | Passes. The one that waits leaves parts out and puts none in their place, and the closed parts of a rescue are no stand-ins. Run: `release.test.ts` |
+| `host.ts`, `rehearse` | Only the test of a backup uses it. No start of an update does |
+| `gateway/pairing.ts`, `modules.ts` (twice `release`): an approval key comes from the Secure Enclave | Passes. Nobody pairs in a rescue or with one that waits, and what is paired is not asked again. Run: `release.test.ts` |
+| `modules.ts`: the connections take no address of a test | Passes in a trial. The part is left out in a rescue and while waiting |
+| `memory/embed/pinned.ts`: the embedder lies beside the daemon | Passes in a trial. Memory is left out in a rescue and while waiting |
+| `tools/src/build.ts`: files and workers beside the bundle, no `FAULT` and no `SIMULATED` | Passes. The copy for the one that waits is made by `backup-worker.mjs` beside the daemon. Run: `release.test.ts`. The stops of `update.power` exist only in a build of this tree |
+| `HostConfig.StartGate.refusal`, before the app begins | Passes with the names and the signature that `xinu-place` has checked. If it refuses all the same nobody judges the build, and its time runs out outside, so the one before comes back. Read |
+| `StartGate.isDaemonOurs`, before each start, also of a rescue | Passes. The daemon writes nothing into its own folder. A file that was changed ends in `notOurs`, which gives way to the build before. The digests and the check of a signature are run (`LaunchTests`), our own signature is read |
+| `LinkKeeper.isBuilt`: with the link no port is given | Passes, see `main.ts`. A program that gives no answer counts as built, so a rescue then has its sockets alone |
+| `KeychainVault`: the access group of the entitlements | Passes: every build of one team reads the same items. Read |
+| `PlacerClient`, `PlaceService`, `PlaceNames.ofThisProgram`: each side asks for the signature of the other | Passes: the rule names team and name, and no version, and the program of root is not a part of the app that changes. Read |
+| `SystemBuildCheck`: Developer ID, notarised, a higher number | Asked once, before a new build is put in place. A way back and "try again" move what was checked before. Read |
+| `SMAppService`, `LaunchdStarter`: the login item | Passes: the label stays the same. That launchd starts the changed app by it is to be seen on a real host |
+| `#if DEBUG` in `XinuHostApp` and `xinu-link` | Only tests use them |
+
+`evals/update/built-app.ts <app>` makes these starts with the daemon and the runtime of a built app: the trial, the rescue, a
+start after it, and the way back. The release job runs it before anything is signed.
 
 ## Gate
 

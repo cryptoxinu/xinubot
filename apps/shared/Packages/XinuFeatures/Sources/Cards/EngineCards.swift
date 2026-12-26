@@ -46,28 +46,43 @@ public enum SignInModule: CardModule {
     return body
   }
 
+  /// A connection is signed in from here (`SignInPart`). Any other account is at the Mac.
   public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
-    [
-      CardAction(
-        id: "done", title: "Done at the Mac", style: .main,
-        effect: .answer(CardAnswerBody(action: "done_at_mac"))),
-      CardAction(
-        id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up"))),
-    ]
+    let done = CardAction(
+      id: "done", title: "Done at the Mac", style: .main,
+      effect: .answer(CardAnswerBody(action: "done_at_mac")))
+    let later = CardAction(
+      id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up")))
+    return model.name == nil ? [done, later] : [later]
   }
 
-  public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
-    AtTheMac(
-      symbol: "person.badge.key",
-      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
-      why: Text(words(model.reason)))
+  @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
+    if let name = model.name {
+      HStack(alignment: .top, spacing: Space.m) {
+        VaultFace(service: name)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(MarkedText.attributed(name)).exactly().font(Letters.message.medium)
+            .foregroundStyle(Tint.ink)
+          Text(MarkedText.attributed(ConnectionWords.card(model, name))).exactly()
+            .font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityElement(children: .combine)
+    } else {
+      AtTheMac(
+        symbol: "person.badge.key",
+        what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
+        why: Text(words(model.reason)))
+    }
   }
 
   public static func detail(_ model: SignInCard, _ context: CardContext) -> some View {
     row(model, context)
   }
 
-  static func words(_ reason: String) -> LocalizedStringKey {
+  static func words(_ reason: String) -> String {
     switch reason {
     case "expired": "The sign-in expired."
     case "revoked": "The access was taken back at the service."
@@ -75,6 +90,7 @@ public enum SignInModule: CardModule {
     case "more_access_needed": "The bot needs one more permission for this."
     case "client_not_accepted", "issuer_changed": "The service does not accept this connection."
     case "server_unreachable": "The service cannot be reached."
+    case "turned_away": "The service lets nobody in for now."
     case "key_missing", "key_rejected": "The key for this account is missing or not accepted."
     case "admin_must_approve": "An administrator has to allow this first."
     case "setup_incomplete": "The set-up of this account is not finished."
@@ -120,7 +136,7 @@ public enum ProposalModule: CardModule {
                 diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
           : nil)
     }
-    let drop = CardAction(id: "drop", title: "Drop", effect: decide("reject"))
+    let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
     }
@@ -166,6 +182,8 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
+  /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
+  static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
   public static func model(_ card: CardRecord) throws -> NoticeCard {
     guard case .notice(let body) = card.body else { throw WrongBody() }
@@ -180,6 +198,11 @@ public enum NoticeModule: CardModule {
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
       }
+      if action == .open, ofConnections.contains(model.code) {
+        return CardAction(
+          id: action.rawValue, title: "Open", style: .main,
+          effect: .open(surface: ConnectionsSurface.id, [:]))
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -188,11 +211,14 @@ public enum NoticeModule: CardModule {
         case .keep: "Keep"
         case .raise: "Raise"
         case .open: "Open"
+        case .answerNow: "Answer now"
         case .notMe, .unknown: nil
         }
       return title.map {
         CardAction(
-          id: action.rawValue, title: $0, style: action == .ack ? .main : .plain,
+          id: action.rawValue, title: $0,
+          style: [.ack, .answerNow].contains(action) && !ofConnections.contains(model.code)
+            ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
@@ -201,10 +227,13 @@ public enum NoticeModule: CardModule {
 
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
     let look = look(model.code)
-    return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
-      Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
-        .accessibilityHidden(true)
-      Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+    return VStack(alignment: .leading, spacing: Space.ten) {
+      HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+        Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+          .accessibilityHidden(true)
+        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+      }
+      if let chips = model.chips, !chips.isEmpty { SavedFromFile(chips: chips, context: context) }
     }
   }
 
@@ -216,6 +245,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", true)

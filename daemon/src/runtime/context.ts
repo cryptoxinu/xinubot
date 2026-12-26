@@ -5,7 +5,8 @@ import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
 import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
-import { refusedRuns, wasStopped } from './input.ts';
+import { wasStopped } from '../engine/links.ts';
+import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
 import type { Session } from './session.ts';
 
@@ -96,6 +97,22 @@ export function marked(entries: readonly Entry[], ...at: number[]): Entry[] {
     return { ...bare(e), ...seen, ...(marks.has(i) ? { mark: true } : {}) };
   });
 }
+
+/**
+ * Whether the last thing that the model did was to have code teach, and code has answered the owner: then there is
+ * nothing left for it to say. What a turn handler wrote before the first request (`also`) answers a part of the message
+ * only, and the model still owes the rest.
+ */
+export const isAnsweredByCode = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM messages m JOIN steps s ON s.run_id = m.run_id
+       WHERE m.run_id = ?1 AND m.role = 'bot' AND m.origin = 'system'
+         AND m.n > (SELECT max(n) FROM messages WHERE run_id = ?1 AND role = 'owner')
+         AND s.id = (SELECT id FROM steps WHERE run_id = ?1 AND kind = 'tool' ORDER BY n DESC LIMIT 1)
+         AND s.tool = 'skill' AND s.operation = 'teach' AND m.created_at >= s.started_at LIMIT 1`,
+    )
+    .get([runId]) !== undefined;
 
 /**
  * What follows from an answer that made no call: a question that is asked once in a row, or nothing. It is read from

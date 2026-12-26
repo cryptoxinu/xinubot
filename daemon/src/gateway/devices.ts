@@ -8,6 +8,7 @@ import { forgetUploadsOf } from './files.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
+import { forgetSuccessor, formerOf, noteSuccessor, successorOf } from './succession.ts';
 import type { Deed } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -120,6 +121,11 @@ export class Devices implements DeviceService {
 
   onDisowned(fn: OnDisowned): void {
     this.#takers.push(fn);
+  }
+
+  /** Writes the cards about devices that ended again, line by line. Gives the ids of those that have changed. */
+  retell(t: Tx, line: (was: string) => string): string[] {
+    return this.#newcomers().retell(t, line);
   }
 
   onVouched(fn: (t: Tx, deviceId: string) => void): void {
@@ -308,7 +314,12 @@ export class Devices implements DeviceService {
       this.#h().clock.now(),
       all,
     ]);
-    for (const id of devices) forgetUploadsOf(t, id);
+    for (const id of devices) {
+      forgetUploadsOf(t, id);
+      const d = this.find(t, id);
+      // Nobody goes on under the name of a device that was never the owner's.
+      if (d !== null) this.#settleFormer(t, d);
+    }
     const runs = t
       .prepare(RUNS_OF)
       .all([all])
@@ -319,18 +330,20 @@ export class Devices implements DeviceService {
 
   /**
    * One that a restore alone has revoked may pair again. The owner says here that it will not: from now on the ledger
-   * names it (L34, S2). For any other it is there already, and only a tap that takes back what it did is new.
+   * names it (L34, S2). One that was revoked before the backup was made is named there already, and came back all the
+   * same. Whoever hangs on it hears of the end each time, as nobody told them after the restore (BR-24). A second line
+   * is only for a tap that takes back what it did.
    */
   #endForGood(t: Tx, d: Device, by: string, notMe?: readonly string[]): void {
     const ledger = this.#h().optional('ledgerPort');
     if (ledger === null) return;
     const isNamed = ledger.revoked(d.id, '');
-    if (isNamed && notMe === undefined) return;
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
       .map((r) => String(r['key_id']));
-    ledger.deviceRevoked(t, d.id, keyIds, notMe);
+    if (!isNamed || notMe !== undefined) ledger.deviceRevoked(t, d.id, keyIds, notMe);
+    for (const fn of this.#hooks) fn(t, d.id, { approvalOnly: false, keyIds });
     if (isNamed) return;
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });
@@ -529,11 +542,53 @@ export class Devices implements DeviceService {
     this.#late?.cancel();
   }
 
-  /** The former row of a device that has paired again: with its secret a restored daemon would answer for it once more. */
-  replaced(t: Tx, former: { id?: string | undefined; signKeyId: string }): void {
-    t.prepare(
-      "UPDATE devices SET continuity = NULL WHERE state = 'revoked' AND (id = ? OR sign_key_id = ?)",
-    ).run([former.id ?? null, former.signKeyId]);
+  /**
+   * Whether a claim with this signing key may be made at all, and of which device it takes the place: one that came after
+   * the same restore for the same former device, and has never called. Null: of none.
+   */
+  placeOf(r: Reader, claim: { signKeyId: string; former?: string | undefined }): string | null {
+    const there = this.bySignKey(r, claim.signKeyId);
+    if (there === null) return null;
+    const isSilent = claim.former !== undefined && successorOf(r, claim.former) === there.id;
+    if (!there.revoked) {
+      if (isSilent) return there.id;
+      throw new XinuError('conflict', 'this device is paired already');
+    }
+    const isEnded = this.#h().optional('ledgerPort')?.revoked(there.id, claim.signKeyId) === true;
+    if (isEnded && !isSilent)
+      throw new XinuError('device_revoked', 'this device was revoked. It pairs again with new keys');
+    return null;
+  }
+
+  /** In the transaction that enrols a device by a claim: what becomes of its row from before. */
+  succeeds(t: Tx, d: { id: string; signKeyId: string; former?: string | undefined }): void {
+    if (d.former === undefined) return this.#endSecret(t, d.signKeyId);
+    // Whoever names the device of another takes nothing from it.
+    const former = this.find(t, d.former);
+    if (former !== null && former.signKeyId !== d.signKeyId) return;
+    noteSuccessor(t, { former: d.former, device: d.id }, this.#h().clock.now());
+  }
+
+  /**
+   * Called for every signed request, before anything else is looked at. With its first word a device shows that it knows
+   * who it is now, and its secret from before the restore serves nobody any more.
+   */
+  called(d: Device): void {
+    const { store } = this.#h();
+    if (store.readTx((r) => formerOf(r, d.id)) !== null) store.tx((t) => this.#settleFormer(t, d));
+  }
+
+  #settleFormer(t: Tx, d: Device): void {
+    if (formerOf(t, d.id) === null) return;
+    this.#endSecret(t, d.signKeyId);
+    forgetSuccessor(t, d.id, this.#h().clock.now());
+  }
+
+  /** With the secret of its former row a restored daemon would answer for the device once more. */
+  #endSecret(t: Tx, signKeyId: string): void {
+    t.prepare("UPDATE devices SET continuity = NULL WHERE state = 'revoked' AND sign_key_id = ?").run([
+      signKeyId,
+    ]);
   }
 
   /**

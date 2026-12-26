@@ -18,7 +18,25 @@ public final class Store: Sendable {
   let db: DatabaseQueue
   let files: Files
 
-  public init(_ location: StoreLocation, of pairing: PairingId) throws {
+  /// The pairing that a store belonged to until this device went on with a daemon that has another key, and who speaks for
+  /// it now.
+  public struct Move: Sendable {
+    let from: PairingId
+    let device: DeviceId
+    let epoch: Int
+    let isProven: Bool
+    public init(from: PairingId, device: DeviceId, epoch: Int, isProven: Bool = true) {
+      self.from = from
+      self.device = device
+      self.epoch = epoch
+      self.isProven = isProven
+    }
+  }
+
+  /// With a move the store of the earlier pairing goes on under this one, and the mirror of the earlier daemon goes. When
+  /// the daemon proved that it is the same after a restore, what the owner wrote and what was removed stay. Otherwise
+  /// only the owner's own unsent words do, to be read and copied here.
+  public init(_ location: StoreLocation, of pairing: PairingId, moving: Move? = nil) throws {
     guard location.key == nil else { throw StoreError.sealingUnavailable }
     var configuration = Configuration()
     configuration.prepareDatabase { db in
@@ -38,6 +56,11 @@ public final class Store: Sendable {
     try db.write { db in
       try db.execute(
         sql: "UPDATE link SET pairing = ? WHERE pairing IS NULL", arguments: [pairing])
+      if let moving, try String.fetchOne(db, sql: "SELECT pairing FROM link") == moving.from {
+        try take(over: moving, as: pairing, db)
+        // No talk of the earlier daemon stays, a file that was looked at included. In here, so that a crash repeats it.
+        try files.dropSeen()
+      }
       guard try String.fetchOne(db, sql: "SELECT pairing FROM link") == pairing else {
         throw StoreError.anotherPairing
       }
@@ -108,6 +131,14 @@ public final class Store: Sendable {
           UPDATE composer SET other_rev = base_rev, base_rev = 0 WHERE other IS NOT NULL;
           CREATE TABLE history (thread_id TEXT PRIMARY KEY, first_seq INTEGER NOT NULL);
           """)
+    }
+    migrator.registerMigration("3") { db in
+      // The newest number of a thread is asked for with every change. Without this each message is read for it.
+      try db.execute(sql: "CREATE INDEX messages_seq ON messages (thread_id, seq, role)")
+    }
+    migrator.registerMigration("house") { db in
+      try db.execute(
+        sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
     }
     return migrator
   }

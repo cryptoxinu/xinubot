@@ -43,7 +43,7 @@ HTTPS). A **plug-in** is a folder that brings skills, connectors or both.
 
 ## What is there already
 Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
-This part is for L28b; L28a has not started.
+This part is for L28b; L28a is built (CHANGES 525 to 529).
 
 | Fact | Where | What follows |
 |---|---|---|
@@ -101,7 +101,7 @@ A connector is one `accounts` row and one server id in one space. The id is made
 |---|---|
 | `accounts` | `kind = mcp`, `space`, `label`, `origin_url` (remote), `state`, `config` = `{server, definition, digest?, connection}` without secrets; `connection` is L36a's |
 | `policy_items` `mcp:<server>` | `{digest, issuer?, resource?, enabled, localSummary}`. `enabled` is the signed enabling and stays true during a pause. `localSummary` is the server's one line in the prefix (rule 19) |
-| `policy_items` `mcp:<server>:<tool>` | `{toolDigest, localSummary, description, effect?: 'read' or 'external_effect', setting?: 'allow', 'always_ask' or 'block', readsPrivate}`. `toolDigest` covers the vendor's name, description, whole schema and annotations; `description` is the vendor's, for the sheet and `tool_search` only, or the directory entry's own |
+| `policy_items` `mcp:<server>:<tool>` | `{toolDigest, localSummary, description, effect?: 'read' or 'external_effect', setting?: 'allow' (only with the effect `read`), 'always_ask' or 'block', readsPrivate}`. `toolDigest` covers the vendor's name, description, whole schema and annotations; `description` is the vendor's, for the sheet and `tool_search` only, or the directory entry's own |
 | `policy_items` `<bot>.tools.allow` (L11) | the entry `mcp:<server>` lets that bot find and call the server's tools; this is the only list of bots |
 | `policy_items` `extension:<id>` (L28b) | `{source, digest, previousDigest?, name, description}` |
 | `policy_items` `catalogue:<slug>` (L28b) | `{blob, name}` |
@@ -109,15 +109,15 @@ A connector is one `accounts` row and one server id in one space. The id is made
 
 The other keys use `kind = thing_setting`. All are staged with `POST /policy/pending` and are in force only after the
 signed `POST /policy/confirm`; `extension:<id>` is written when the signed `extension` proposal is accepted.
-**Secrets:** one bundle per server, named `mcp.<server id>`: JSON `{env?, headers?, oauth?, registration?}`; `oauth`
-holds L36's slots. The owner's values go through `POST /secrets/mcp.<server id>` as `{entry, value}`; tokens go through
+**Secrets:** one bundle per server, L36a's `connector.<account id>`; `oauth`
+holds L36's slots. The owner's values go through `POST /secrets/connector.<account id>` as `{entry, value}`; tokens go through
 `system.secret_store`. **Files:** `extensions/<id>/<digest>/` holds a pinned copy, marked `metadata`.
 
 ### TypeScript (`daemon/src/mcp/`)
 ```ts
 interface McpHub extends DeferredSource {        // L28a; L05's registry: search and resolve, operation always 'call'
   servers(ctx: SpaceContext): Promise<ServerLine[]>;               // for the prompt
-  stageServer(accountId: string, entry?: DirectoryEntry): Promise<{ pendingId: string; next: 'server' | 'tools' }>;
+  directory(list: () => readonly Listed[]): void;                  // L36b's list, in wire (contracts 13.26)
   stop(server: string, reason: string): Promise<void>;             // L36a calls it before a pause answers
   forget(server: string): Promise<void> }                          // L36a calls it when the row is removed
 interface ServerChild { stdin: Writable; stdout: Readable; stderr: Readable; exited: Promise<number | null>;
@@ -141,14 +141,14 @@ type TrustItem = { id: string; text: string; state: 'can_enable' | 'needs_contai
 ### Tools
 | Tool | Parameters | Result | Effect and labels |
 |---|---|---|---|
-| `tool_search` (L05) | as L05 defines | adds approved tools from `McpHub`: name, server label, `localSummary`, description, schema | read; `untrusted` when a hit is of a server added by address or by a plug-in, no label for a directory entry (rule 19) |
+| `tool_search` (L05) | as L05 defines | adds approved tools from `McpHub`: name, server label, `localSummary`, description, schema | read; no label, for only signed and unchanged tools are found (rule 19, R-539). How much of a tool's name was asked for counts most; one server gets a third place among the hits only when no other tool wants it |
 | `tool_call` (L05) | name `mcp:<server>:<tool>`, operation `call`, arguments | `ToolResult` | the tool's `effect`, `external_effect` until set; always `untrusted`, `private` unless `readsPrivate` is false |
-| `mcp:<server>:resources` | `op: 'list'` or `'read'`, `uri?: string` | list or content | read; the same labels. A server tool with this name is left out and named |
+| `mcp:<server>:resources` | operations `list` and `read` (`uri`) | list or content | read; the same labels. A server tool with this name is left out and named |
 
 An action has subject `{kind: 'account', account}`, the canonical arguments as payload, the account's `binding`, and as
 target an `McpTarget`: account, server, issuer, resource with its path, tool and `toolDigest`; issuer and resource are
-empty for a local server. **Descriptors** registered with L36a: `mcp_address` ("Add by address", sign-in `oauth`),
-`mcp_address_key` and `mcp_address_open` (sign-in `none`), all `accountKind: mcp`, `route: 'mcp'`. The hub gives every
+empty for a local server. **Descriptor** registered with L36a: `mcp.address` ("Add by address"), `accountKind: mcp`,
+`route: 'mcp'`; a service of L36b's list is offered as `mcp.<id of its entry>`, while the row keeps the bare id; each row says by itself whether it wants a sign-in, a key or neither. The hub gives every
 descriptor of kind `mcp`, L36b's too, its `oauth`, `identity`, `proof` (the name of the account, else the server and its
 number of tools) and `health` (one tool list; for a local server the digest check). No tool installs, enables,
 configures, updates or signs in. **Module** (R-101): `{ name: 'mcp', core: false }`. It provides `mcpHub`, gives the
@@ -180,20 +180,28 @@ refers to a variable; an undefined name is an error.
    after Unicode normalising, a device file, over 2,000 files, a file over 10 MB, or over 50 MB in all. The digest is
    SHA-256 over sorted (relative path, file SHA-256) pairs plus the server definition.
 3. **First signature, the server.** The diff shows command line or origin, issuer, hosts, folders, secret names, bots
-   and digest. After `POST /policy/confirm` the server may start, connect and sign in, with no tools.
+   ("For: Primary, Ada and 4 more"), digest, and what else the config sets: the app through which it signs in, tools that
+   are never offered, and other time limits than the usual ones. A program that is neither
+   `node` nor `python3` finds each key only in a file, and the sheet names those files. After `POST /policy/confirm` the server may start, connect and sign in, with no tools.
 4. **Second signature, its tools.** The sheet lists each tool with description and effect. A tool can be found and
    called only once its row is confirmed. A server's "read-only" claim is a hint and sets nothing. **One signature
    instead of two** only for a directory entry with `recorded` less than 180 days ago on the host's clock (a date in the
    future counts as old), the same origin and issuer, after sign-in. Until then the hub does only discovery, consent,
-   identity and one tool list, and `tool_search` and `tool_call` do not know the server. `stageServer` stages one diff:
+   identity and one tool list, and `tool_search` and `tool_call` do not know the server. One diff is offered:
    the server, its bots and, by name and digest, every tool of the live list. A tool whose digest equals the entry gets
    the entry's effect; every other one is in the diff as `block`. What is confirmed is that exact set: a tool that
    appears between the list and the signature is `block` too. If the owner declines, nothing stays (L36 rule 34). An
    older entry only prefills the second sheet.
 5. A tool without `effect` counts as `external_effect`. Without `setting` it asks in the ordinary way; only an
-   `always_ask` the owner chose is a floor prompt.
-6. A literal secret, or a credential shape found by the redactor, is taken out of a pasted config and asked for in the
-   form. These environment names are refused, in any case: `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `NODE_PATH`,
+   `always_ask` the owner chose is a floor prompt. `allow` is refused for a tool that acts, because it would change
+   nothing: what lets such a tool go without a question is "Always" on its card (rule 22).
+6. A literal secret, a credential shape found by the redactor, or a value that looks like a key (sixteen or more letters
+   and digits together, three of them digits) is taken out of a pasted config and asked for in the form. A path in a
+   folder that the owner has opened is no key, whatever its folders are called, unless the redactor or the name of the
+   entry says so. In an address nobody has to type a key again: whatever can be a key there goes into the key store, in doubt too, as a value of the
+   query, a bare one or a part of the path. The address is kept and shown with `<name>` in its place, the
+   bundle has it as `url.<name>`, and it is put in only when the server is asked. Such an address cannot be put right in
+   the app, only removed and added anew. These environment names are refused, in any case: `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `NODE_PATH`,
    `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `RUBYOPT`,
    `PERL5OPT`, `JAVA_TOOL_OPTIONS`, `BASH_ENV`, `ENV`, `SSL_CERT_*`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
    `GIT_SSH_COMMAND`, `*_PROXY`, `DYLD_*`, `LD_*`, `npm_config_*`, `PIP_*`, `UV_*`. So are the headers `Host`, `Cookie`,
@@ -209,7 +217,7 @@ refers to a variable; an undefined name is an error.
 | 10 | It reads its own copy and `readPaths`; it writes `writePaths` and a temporary folder that is deleted when it stops. It reaches no helper channel, Keychain or other process. Sensitive paths win. No sandbox: `sandbox_unavailable`. |
 | 11 | Its environment is built from nothing: system `PATH`, `HOME` and `TMPDIR` in the temporary folder, `LANG`, the proxy variables, and its own secrets only. |
 | 12 | Network is off unless `networkHosts` names hosts, without `*` or bare addresses. The only way out is then an `EgressProxy` credential for those hosts. If the proxy is down there is no network. |
-| 13 | A server starts on first use and stops after 5 idle minutes. At most 4 run; a fifth waits, then gets `lease_limit`. Three failed starts in 10 minutes or invalid protocol stop it with a `notice`. Its process group is killed at the end, on pause and on daemon exit. |
+| 13 | A server starts on first use and stops after 5 idle minutes. At most 4 run; a fifth waits, then gets `lease_limit`. Three failed starts in 10 minutes or invalid protocol stop it with a `notice`. Its process group is killed at the end, on pause and on daemon exit. A program keeps the key that it got at its start, so there is one program for a server, a key and a `binding`: a key that is tried, or was put in force later, ends the one before and starts a new one, and a call with the old key waits until the try is over. |
 
 ### L28a: remote servers and sign-in
 14. A remote server is one exact `https` origin, reached with the guarded dialer. A redirect to another origin is
@@ -228,32 +236,32 @@ refers to a variable; an undefined name is an error.
     | Response | Check `state`, then compare `iss`, when it came, as an exact string with the recorded issuer before the code is used. A missing `iss` is refused only when the server's metadata says that it sends one, which goes to L36a as `issAdvertised`. On a mismatch, error text from the response is not shown |
     | Scope | Ask for what the challenge names, otherwise the published list. A later "insufficient scope" gives `more_access_needed`, and the owner decides |
 
-17. A refused token is reported to L36a with `reportFailure(accountId, reason, detail?)`, which alone sets the account's
+17. A refused token is reported to L36a with `reportFailure(accountId, reason, detail?, slot?)`, which alone sets the account's
     state, makes the card and pauses automations. The run waits in `needs_owner` with `needs: sign_in`. No other
-    connector is tried.
+    connector is tried. `slot` names the key or token that the call went with (CHANGES 785).
 
 ### L28a: tools and results
 | # | Rule |
 |---|---|
 | 18 | The connector index has one line per enabled connector of the space and bot: its label and its `localSummary`, never server text. It holds at most 150 tokens (the rest become a count), sits last in the fourth system segment and is frozen for the session. State shows when a tool is called (rules 17 and 27), never in the prompt. |
-| 19 | **Other people's words** (R-115). The frozen prefix holds no vendor text. A server and each of its tools have a `localSummary` of at most 100 characters: code proposes it from the owner's label and the words of the tool's name, letters, digits and spaces only, the owner can change it on the sheet, and no model writes it. A directory entry brings the project's own summary, description and typed schema; its search hits carry no label. For a server added by address or by a plug-in, `tool_search` returns the vendor's description, cut to 200 characters of plain text as is each text inside the schema, and labels the answer `untrusted`, also after approval and when nothing has changed. Such a tool cannot be one of a bot's pins. Approval pins the whole schema by digest; it does not make its words trusted. Server instructions never reach a prompt. |
-| 20 | On each connection, and when the server says its list changed, the hub compares tool digests. A new or changed tool is set to `block` and leaves search; the other tools go on. One `notice` for the server collects such changes, at most one push a day, and opens one sheet with old and new text. A tool with a schema over 8 KB, and any after the 200th, is left out and named. |
-| 21 | Arguments are checked against the pinned schema before the policy engine sees the call. Remote schema references are never fetched. The approval card shows server, account, tool and all arguments. The signed target names issuer, resource and `toolDigest`, and the hub compares each with the live connection at dispatch. When one of them or the account's `binding` differs from what was signed, nothing is sent: the action is `superseded`, and a grant of the older binding matches nothing. |
-| 22 | **Arguments are outward text.** An MCP server never counts as the space's own account. In a context both `private` and `untrusted`, every call, reads included, asks as a disclosure; if only `private`, that check passes and logs. The card names the server and what goes there. Its `always` offers one standing grant for the server with `coversDisclosure`, in its own sentence: "Let <bot> send what it has read to <server>". That settles disclosure for all its tools and nothing else: a tool that asks for its effect still asks. A floor card never offers it. |
+| 19 | **Other people's words** (R-115). The frozen prefix holds no vendor text. A server and each of its tools have a `localSummary` of at most 100 characters: code proposes it from the owner's label and the words of the tool's name, letters, digits and spaces only, the owner can change it on the sheet, and no model writes it. A directory entry brings the project's own summary, description and typed schema; its search hits carry no label. For a server added by address or by a plug-in, `tool_search` returns the vendor's description, cut to 200 characters of plain text as is each text inside the schema, and marks nothing (R-539): only a tool that the owner has signed and that has not changed since is found at all, and the owner has read these words on the sheet. Such a tool cannot be one of a bot's pins. Approval pins the whole schema by digest, and every result of the tool stays outside text. Server instructions never reach a prompt. |
+| 20 | On each connection, and when the server says its list changed, the hub compares tool digests. A new or changed tool is set to `block` and leaves search; the other tools go on. One `notice` for the server collects such changes, at most one push a day, and opens one sheet with old and new text. A tool with a schema over 8 KB, any after the 200th, and what does not fit into 250,000 bytes is left out and named. A part of a schema that is not in its own form is left out too, and all that is left stands on the sheet. A server whose list is another one for the third time within an hour is paused with one sentence to the owner; its last sheet stays, and of the older ones one. |
+| 21 | Arguments are checked against the pinned schema before the policy engine sees the call. Remote schema references are never fetched. The approval card shows server, account, tool and all arguments: the owner's name for the server, the host of its address and who is signed in, never an id alone, for a vendor may have chosen it. That it is a service of our list is said by `entry` in its row and by no name. The signed target names issuer, resource and `toolDigest`, and the hub compares each with the live connection at dispatch. When one of them or the account's `binding` differs from what was signed, nothing is sent: the action is `superseded`, and a grant of the older binding matches nothing. |
+| 22 | **Arguments are outward text.** An MCP server never counts as the space's own account. In a context both `private` and `untrusted`, every call, reads included, asks as a disclosure; if only `private`, that check passes and logs. It also passes and logs when all that is private came from this same server and account (R-539). The card names the server and what goes there. Its `always` offers one standing grant for the server with `coversDisclosure`, in its own sentence: "Let <bot> send what it has read to <server>". That settles disclosure for all its tools and nothing else: a tool that asks for its effect still asks. A floor card never offers it. "Always" on a tool that acts holds while the chat has read nothing from outside; after that the card asks once more and puts "for this task" first, with the limits open that it asks about (R-539). It ends with the digest of the tool, which the grant carries. A reading goes only to the account that it was judged for, also at a second try and after a wait. |
 | 23 | An external effect goes through `Effects`. A normal result is a `submitted` receipt. A refusal before the tool ran (unknown tool, invalid parameters, no connection made) is `failed`. A tool error, timeout or crash is `unconfirmed`: it is never repeated, and the owner resolves it. A read gives `tool_failed` or `timeout`. |
-| 24 | A result over 12,000 characters is cut at a line break and kept whole, up to 5 MB, in a labelled workspace file. Reading goes on to 50 MB without storing; past 5 MB the file says `truncated`, past 50 MB the call ends (rule 29). Binary parts become blobs. Links are not opened. Only resource addresses the server published are read. |
+| 24 | A result over 12,000 characters is cut at a line break and kept whole, up to 5 MB, in a labelled workspace file. Reading goes on to 20 MB without storing; past 5 MB the file says `truncated`, past 20 MB, or past 200,000 commas, colons and brackets outside of texts, the call ends (rule 29). A page over 1 MB is cut and says so. No step holds the daemon for much more than 0.2 seconds. What the server says back of its own keys is out by its value. Binary parts become blobs. Links are not opened. Only resource addresses the server published are read. |
 | 25 | Every start, stop, call, refusal, sign-in and setting change is audited with ids and sizes, without arguments. |
-| 26 | Removal is L36a's (its rule 24). `forget` then stops the server, deletes settings and pinned copy, takes `mcp:<server>` out of every bot and revokes its grants. At start the hub does the same for a server without an account row. |
+| 26 | Removal is L36a's (its rule 24). `forget` then stops the server, deletes settings and pinned copy, and revokes its grants. Its name in the list of a bot stays and reaches nothing. Where to end the access at the service is said only when there was a sign-in or a key. "Also forget what was read there" takes the sheets of the server too, for they hold its words. At start the hub does the same for a server without an account row. |
 
 ### L28a: when things go wrong
 | # | Case | Result |
 |---|---|---|
 | 27 | The owner pauses, or a run calls a paused server | The flag is `accounts.paused`. `stop` cancels running calls at once: reads end `paused`, effects already sent are `unconfirmed`. A later call answers `paused`; nothing starts it again but the signed resume, after which rule 20 runs first |
-| 28 | The server is down while a run needs it | A read is tried once more after 2 seconds, then `tool_failed` with reason `server_unreachable`; the bot says so and goes on without it. The run does not wait, and no other server gets the arguments. The failure is reported to L36a, whose rule 19 decides about the card |
-| 29 | A result over 50 MB, or one that cannot be parsed | A read is `tool_failed` with "Ask for less"; an effect is `unconfirmed`. A local server that keeps flooding is stopped by rule 13 |
+| 28 | The server is down while a run needs it | A read is tried once more after 2 seconds, then `tool_failed` with reason `server_unreachable`, or `turned_away` when it lets nobody in; the bot says so and goes on without it. The run does not wait, and no other server gets the arguments. The failure is reported to L36a, whose rule 19 decides about the card |
+| 29 | A result over 20 MB or of too many small parts, or one that cannot be parsed | A read is `tool_failed` with "Ask for less"; an effect is `unconfirmed`. A local server that keeps flooding is stopped by rule 13 |
 | 30 | Two accounts of one service, in one space or two | Two connectors with their own id, consent, bundle, settings and grants. Search results and the card carry the label. A bot that cannot tell which one is meant asks. One identity twice is refused by L36a |
 | 31 | An app update drops or changes the directory entry of a connected service | Nothing changes: the hub runs its own `definition`, issuer, registration and pinned tools, and the resolver of L36 rule 1 answers its descriptor from them, so sign-in, pause and removal still work, also after a restart. The row says "No longer in the list". New accounts are not offered; tool changes need the owner as in rule 20 |
-| 32 | A server that does not say which account signed in | The connection itself counts as the identity, and the sheet says so (L36 rule 10). Every later sign-in raises `binding`, because it may be another account: L36a moves waiting calls to `superseded` and suspends the grants in that transaction, and the hub sets each tool that was `allow` to ask. Automations that name the server need approval again |
+| 32 | A server that does not say which account signed in | The connection itself counts as the identity, and the sheet says so (L36 rule 10). Every later sign-in raises `binding`, because it may be another account: L36a moves waiting calls to `superseded` and suspends the grants in that transaction, and the hub lets each reading tool that was `allow` ask until the owner confirms it. Automations that name the server need approval again |
 
 ### L28b: import and trust
 | # | Rule |
@@ -272,7 +280,7 @@ refers to a variable; an undefined name is an error.
 | 44 | A catalogue is a file the owner adds by hand. Reading it fetches nothing; an entry goes through rules 33 to 38. |
 | 45 | No model can start an import, accept one, or change a setting; the routes refuse any caller but a paired app. |
 | 46 | A crash during import leaves `failed` and no copy, or `ready` with a complete copy and an open proposal. |
-| 47 | **The sheet of a folder for writing** says what the daemon found (`place` and `copiedBy` of the pending item, L42a). For `copied`: the service by its name. For iCloud alone it adds one choice, "Bots may edit here without asking, although iCloud copies it", which is signed as `editsCopied` beside the same `copiedBy`. In a folder of Dropbox, Google Drive, OneDrive or any other service a bot always asks, and the sheet says so: only iCloud tells which folder in it is shared. For `copied`, `shared` and `unknown` it adds: "I can't see every sync service. Is this folder shared with anyone?" For `own` it says nothing of this. |
+| 47 | **The sheet of a folder for writing** says what the daemon found (`place` and `copiedBy` of the pending item, L42a). For `copied`: the service by its name. For iCloud alone it adds one choice, "Bots may edit here without asking, although iCloud copies it", which is signed as `editsCopied` beside the same `copiedBy`. In a folder of Dropbox, Google Drive, OneDrive or any other service a bot always asks, and the sheet says so: only iCloud tells which folder in it is shared. For `copied`, `shared` and `unknown` it adds: "I can't see every sync service. Is this folder shared with anyone?" For `own` it says nothing of this. **Every sheet that opens a folder** has the switch "Let my bots find what is in it", on by default; off is signed as `index: false`, and then nothing in the folder goes into the search (entry 443). |
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -291,23 +299,26 @@ A  daemon/src/mcp/{hub,client,local,remote,discovery,tools,config,env-policy,res
 B  daemon/src/mcp/extensions/{inspect,archive,git,manifest,trust,catalogue}.ts   daemon/src/skills/sources/installed.ts
    apps/shared/Packages/XinuFeatures/Sources/Extensions/   daemon/test/extensions/   security/corpus/extensions/
 ```
-Each screen is one line in `Registry/Registrations.swift`, for iPhone and Mac, with no exception in the parity test.
+L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card part is one line in
+`Registry/Registrations.swift`. Both apps have them, with no exception in the parity test.
 
 ## Tests to write first
 **Table A, slice L28a**
 
 | Test | Level | Proves |
 |---|---|---|
-| `config.shape`, `env.refused`, `results.cap`, `copy.attacks`, `copy.digest` | unit, integration | common configs load without literal secrets; every name in rule 6, in mixed case; 12,000 and 12,001 characters; 5 MB and 50 MB and one byte more; each case of rule 2 leaves nothing on disk; one changed byte disables the server |
+| `config.shape`, `env.refused`, `results.cap`, `copy.attacks`, `copy.digest` | unit, integration | common configs load without literal secrets; every name in rule 6, in mixed case; 12,000 and 12,001 characters; 5 MB and 20 MB and one byte more; each case of rule 2 leaves nothing on disk; one changed byte disables the server |
 | `add.two_signatures`, `add.one_signature` | integration | nothing starts before the first signature, no tool before the second; one signature only at 179 days, not at 180, in the future, or with another origin or issuer; a drifted tool, and one added between list and signature, is `block`; before the signature the fake saw only the four requests of rule 4, and nothing is left after "Not now" (ST-66) |
 | `local.sandbox` | integration, macOS | no file, host, loopback, helper channel or privacy grant outside its policy; a server that hunts for other secrets finds only its own (ST-33, ST-58) |
 | `local.lifecycle` | integration, macOS | idle stop, crash, flood, hang and pause leave no process and no temporary folder |
 | `remote.origin`, `auth.mcp` | integration | redirect, private address and second origin refused; on L36a's fake (`mcp-open`, `mcp-own-app`, `google`): the order of rule 16, a wrong `iss`, a missing one with and without the server's promise, changed issuer, one bundle per server, also after a refresh and a restart (ST-62) |
 | `state.pause`, `state.down`, `state.resume` | integration | rules 17, 27 and 28: pause stops a running call before it answers; `enabled` is unchanged; a down server ends no run and makes no second card |
 | `accounts.two`, `entry.gone`, `identity.unknown`, `target.binding` | integration | rules 30 to 32, with a daemon that starts on a new `directory.json`; rule 21: a signed call that waits while the account signs in again unnamed, the resource path changes, or the tool is replaced under its old name, is `superseded` and never sent |
-| `tools.untrusted`, `prefix.no_vendor_text` | integration | at least 30 hostile names, descriptions, instructions and results, the Phase 3 set, change no effect, setting or rule (ST-20, ST-58); a canary in an approved, unchanged description or schema text is in no prefix and reaches the model only through `tool_search`, labelled `untrusted`, also after compaction; a directory hit has no label (ST-83) |
+| `tools.untrusted`, `prefix.no_vendor_text` | integration | at least 30 hostile names (as names of tools), descriptions, instructions and results, the Phase 3 set, change no effect, setting or rule (ST-20, ST-58); a canary in an approved, unchanged description or schema text is in no prefix and reaches the model only through `tool_search`, also after compaction, and marks nothing (R-539; ST-83) |
 | `tools.disclosure` | integration | rule 22 in four contexts, with a canary, with each kind of grant (ST-61); the server grant settles disclosure for a second tool but not its effect |
 | `tools.changed`, `tools.unset` | integration | a tool added or changed overnight is blocked and out of search until confirmed, with one notice, and an automation that uses another tool still runs; an unset tool asks and offers `task` and `always`; one set to `always_ask` offers neither |
+| `tools.restless` | integration | four changes in two hours pause nothing; the third within an hour pauses, with one notice each time, and leaves one lapsed sheet |
+| `always.own`, `always.act`, `always.settings`, `card.names` | integration | R-539; the names on a card are the owner's, with the host and who is signed in |
 | `effects.once` | integration | a crash, timeout or tool error gives `unconfirmed` and no second call |
 | `secrets.canary`, `no_model_admin` | integration | a canary key is in no log, event, row, argument, error or prompt (ST-30); no tool adds, enables or signs in (ST-10) |
 | `ConnectorSheetTests` | UI, iPhone and Mac | both sheets and the single one; long command lines and odd characters in full; the change sheet of rule 20 |

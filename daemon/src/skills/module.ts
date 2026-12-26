@@ -69,6 +69,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       const tools = [
         skillTool({
           ...{ library: made, store },
+          tasks: () => h.optional('tasks'),
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made }),
@@ -85,7 +86,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
           const bots = new Set(paths.flatMap((p) => /^bots\/([^/]+)\/skills\//.exec(p)?.[1] ?? []));
           for (const bot of bots) made.requireRoom(t, bot, { was, is, before: settings, after: settings });
           const { signed, actor } = change;
-          if (signed === undefined || actor.kind !== 'owner') return;
+          if (signed?.diff === undefined || actor.kind !== 'owner') return;
           for (const skill of skillFolders(paths)) {
             const files = filesAt(is, skill.folder);
             const value = files.has(SKILL_FILE) ? vouching(skill, files, settings) : null;

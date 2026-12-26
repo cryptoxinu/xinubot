@@ -116,7 +116,7 @@ function build(h: Host, host: HostSide): House {
   h.extend('devices', (d) => d.onDisowned(namedOfHouse));
   registerFacts('house', '*', []);
   registerKnownLines('house', knownNames);
-  registerTurnHandler('house', 20, async (m, ctx) => {
+  registerTurnHandler('house', 40, async (m, ctx) => {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.
     await h.need('house');
     return talk.handle(m, ctx);

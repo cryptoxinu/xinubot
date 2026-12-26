@@ -8,7 +8,8 @@ in `docs/plan/08-rulings.md`.
 
 This page says what there is today. Two things are missing that real data needs:
 
-- **No backup that you can set up, and no restore.** What Xinu Bot stores is on this Mac and nowhere else.
+- **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
+  `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
 - **No locked volume.** The data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of
   that folder.
 
@@ -33,13 +34,13 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 
    ```
    tar -xf Xinu-Install.tar*
-   "Xinu Install/scripts/install-mac.sh" --dry-run --account botuser Xinu-Host.dmg
-   "Xinu Install/scripts/install-mac.sh" --account botuser Xinu-Host.dmg
+   "Xinu Install/scripts/install-mac.sh" --dry-run --no-reader --account botuser Xinu-Host.dmg
+   "Xinu Install/scripts/install-mac.sh" --no-reader --account botuser Xinu-Host.dmg
    ```
 
-   The first run of the installer makes every check, says what it would change and changes nothing. The second one fetches
-   the reader once (2.7 GB, the model that looks for passwords in what is written to a bot), asks for the administrator
-   password and installs. A fetch that was cut off goes on when you run it again; `--reader <file>` takes a copy from a disk.
+   The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for
+   the administrator password and installs. `--no-reader` leaves out the reader, the model that looks for passwords in what is
+   written to a bot (2.7 GB): nothing uses it yet.
    The password is asked for on purpose: Xinu Bot's own user cannot replace the app.
    Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
    lays a new one in its place.
@@ -58,8 +59,11 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 10. **Optional: a relay of your own.** Until then a free public one passes the sealed bytes when no direct way exists. Your
     own costs about a dollar or two a month in use: `relay/README.md` has the steps, and Settings, Connection the switch.
 11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, your accounts.
-12. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac. Print it again when you have
-    added an account or a device.
+    Google and Microsoft each need one registration of your own first: `connect-accounts.md`.
+12. **Choose a place for the backup.** In Xinu Host open "Backup" and pick a folder on a disk that is not in this Mac.
+    Write the recovery key on paper, and keep it away from this Mac.
+13. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac and from the recovery key. Print it
+    again when you have added an account or a device.
 
 ## After a restart
 
@@ -76,6 +80,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version is offered | Confirm it on the phone with Face ID. Xinu Host then installs it by itself. When it says that its installer is older than the app, repeat step 3 once |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, repeat step 3 once |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
-| You replace the Mac | There is no restore yet: you begin on the new one from nothing. The page `loss-export-retirement.md` says what to end on the old one |
+| You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

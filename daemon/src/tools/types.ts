@@ -91,6 +91,8 @@ export interface WaitEnd {
   stepId: string;
   /** Whatever the engine says that it was. A crash ends no wait. */
   by: Exclude<ResumedBy, 'crash'>;
+  /** What it waited for, as the tool said it. */
+  wait: ToolWait;
 }
 
 export interface ToolContext {
@@ -112,13 +114,26 @@ export interface ToolContext {
   blobs: BlobStore;
   /** The id of the action, in an external effect only. */
   key?: string;
-  /** Of an external effect: what was allowed. A tool acts on these, and works out nothing of them again. */
+  /**
+   * Of an action that was allowed one by one: every external effect, and any other that the owner was asked about. A tool
+   * acts on these, and works out nothing of them again.
+   */
   approved?: { target: JsonObject; payload: Uint8Array };
   progress(line: string): void;
+  /**
+   * Writes together with the result that tells of it: after a crash both are there or neither is. `run` returns what this
+   * gives back, unchanged. At most once a call; a result with `wait` is noted as the wait.
+   */
+  commit(fn: (t: Tx) => ToolResult): ToolResult;
 }
 
 export type ToolWait =
-  | { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; expiresAt: number }
+  /**
+   * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
+   * account it was, for a tool that must not go on with that of somebody else.
+   */
+  | { needs: 'sign_in'; accountId?: string; binding?: number; expiresAt: number }
   | { needs: 'draft_review'; draftId: string; expiresAt: number };
 
 export interface ToolResult {
@@ -208,6 +223,13 @@ export interface DeferredSource {
   pattern: string;
   search(q: string, ctx: ToolContext): Promise<FoundTool[]>;
   resolve(name: string, ctx: ToolContext): Promise<Tool | null>;
+  /** The longest that an effect of any of them may take. The operation of a tool says how long it may itself. */
+  timeoutMs?: number;
+  /**
+   * Just before an allowed action goes out: throws `superseded` when what would be done now is not what was signed. It
+   * is then never sent. A place that cannot be reached is no reason to throw.
+   */
+  precheck?(a: Action): Promise<void>;
 }
 /** In `wire` only, through `Host.extend('toolRegistry', …)`. */
 export interface ToolRegistry {

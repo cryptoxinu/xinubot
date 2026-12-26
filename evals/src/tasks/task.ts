@@ -1,5 +1,6 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
@@ -26,15 +27,29 @@ export interface Outcome {
   left: string;
   steps: number;
   costMicro: number;
+  /** The notes that the bot has made, each with its whole text. */
+  notes: string[];
+  /** The bots that were asked, or given something to do, in their order. */
+  peers: string[];
+  /** Everything that any model was given to read. */
+  prompts: string;
 }
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
 
+/** What the owner teaches a week before, in another chat, and what a writer makes of it. */
+export interface Lesson {
+  say?: string;
+  proposal?: JsonObject;
+}
+
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
   asks: string;
+  /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
+  taught?: Lesson;
   /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
   ending: 'done' | 'waits' | 'stops';
   /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */
@@ -42,6 +57,10 @@ export interface DrawnTask {
   /** A file that the owner attaches; one of bytes is a zip archive. */
   file?: { name: string; text: string | Uint8Array };
   needs: string[];
+  /** Bots beside the first one, in the space of the task. */
+  bots?: string[];
+  /** What memory knows. */
+  facts?: Omit<PlantedFact, 'id' | 'since'>[];
   /** Puts the pages in place. */
   world?(web: FixtureWeb): void;
   /** What the search finds, for every question. */

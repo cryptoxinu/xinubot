@@ -673,7 +673,7 @@ outgoing history is scanned, author metadata included.
 `07-contracts.md`, the test ids in `06-verification.md` and the interfaces of the lanes it needs. `PROGRESS.md` statuses
 are `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `dropped`; each open row names its session, its
 resume commit, any blocking reason and its gate evidence. Only the session that holds a lane edits its row. The live
-tracker and the audit files are in `docs/build/`, which git ignores; `docs/plan/PROGRESS.md` is the public copy and
+tracker and the audit files are kept outside the repository; `docs/plan/PROGRESS.md` is the public copy and
 changes with each merged lane. The auditor writes its findings to its own file there. A test is mutated for an audit
 only in a disposable worktree. Nothing is pushed without the owner's explicit approval.
 
@@ -1553,8 +1553,8 @@ The app carries the developer team of whoever published it, and that team sees t
 sessions and the crash reports a tester shares. The notice of R-247 says so. Tests: `app.one_bot`, ST-167.
 
 **R-246. Capacity.** macOS reserves no memory for an account and has no hard limit for one. So capacity is a service
-level that is measured and kept by rules, never a promise of the system. The first host was measured: it has room
-for two installations, the operator's own and one hosted, and for no third. Another host is measured before it hosts.
+level that is measured and kept by rules, never a promise of the system. A host is measured before it
+hosts. The first delivery allows two installations, the operator's own and one hosted, and no third.
 
 1. **The budget.** Each installation on a shared host has one budget for everything of its account: one figure at
    rest and one with every part at its limit. It keeps to it through the limits of its parts. The host's reserve is
@@ -3085,7 +3085,7 @@ the vault without a word from them and without a question, in every way it can a
    password is not.
 7. **Files under `home/`** (2026-12-24). The same rules run before every write there. What the owner writes on a route,
    and the changed words of a proposal they accept, go through the intake: the value to the vault, the stand-in into the
-   file, one quiet line in the chat ("I moved a password from SOUL.md to the vault.") with Undo. A file that was changed
+   file, one quiet line in the chat ("I moved a password from Poppy’s notes to the vault.") with Undo. A file that was changed
    by hand is handled at the next look, before anybody is asked about it; where the value stands in a commit made by
    hand, the history is written anew as a purge does it, and when that fails the line says that an older commit still
    holds it. A text that a bot or a package brings is refused when it holds a value. A value from a file is always an item
@@ -3516,8 +3516,8 @@ on mobile data and the Mac on a network that is not the host's. No scenario of `
 scenario says what a bot does for the owner, a journey says that the whole product still does it from elsewhere,
 after a fault, on both apps. A journey that cannot be run yet is listed as open with its reason, never as passed.
 
-**R-331. What the journeys need from the way to the host.** The owner's word of 2026-12-23: no private-network app
-and no VPN on the phone; the connection is built into our apps and is secure, reliable and free or very cheap. The
+**R-331. What the journeys need from the way to the host.** No private-network app and no VPN
+on the phone: the connection is built into our apps and is secure, reliable and free or very cheap. The
 choice is iroh in the apps and at the host, with a relay of the owner's own and the maker's public one, and a switch;
 section 25 writes it. The journeys need the following from it. `lanes/E22-connection-without-vpn.md` says which of them is
 measured and which waits for a real phone:
@@ -3778,7 +3778,7 @@ L04 and L06 take in nothing.
 
 ## 25. The way to the host, built into our apps
 
-The owner's word of 2026-12-23: no private-network app and no VPN on the phone; end-to-end encrypted; free or a few
+What is asked of it: no private-network app and no VPN on the phone; end-to-end encrypted; free or a few
 dollars a month; and a switch between a relay of the owner's own on Railway and iroh's free public ones. Spike E22 built
 it and measured it (`lanes/E22-connection-without-vpn.md`). These rules replace every sentence of the plan that speaks
 of a private network, of publishing a port or of a VPN app as the way from an app to the daemon. Where such a sentence
@@ -3954,11 +3954,8 @@ message over the old way, and nobody pairs again. The way back known to work tod
 
 ## 26. Tasks the owner teaches
 
-The owner's word of 2026-12-23: "I need to be able to train these bots and say, hey, this is exactly the tasks I want
-you to do. Whenever I ask you to search for travel for me ... it needs to be able to complete custom skills like that
-and learn and build and adapt." And: "follow these order plans, use these accounts, and it just does it ... save it,
-and be able to reenact it using the browser and whatever tools it has available to it, and/or build a custom solution
-needed for it." The plan had the parts: skills (L27), jobs (L19), systems (L41), the vault, the browser, long work.
+The owner says once how a thing is done, with the sites, accounts and rules that matter, and later asks for it in a few
+words. The plan had the parts: skills (L27), jobs (L19), systems (L41), the vault, the browser, long work.
 It lacked the short way between them: one saved thing that he makes by saying it, with its inputs, accounts, sites,
 rules and proof, that code holds a bot to. Rules R-370 to R-389 add it. Lane L89 builds it; L27 becomes two slices
 and several briefs change (`CHANGES.md`, entries 220 to 231). R-390 to R-399 stay free.
@@ -4055,8 +4052,8 @@ A task's text is never a right. It can make a bot do less, and never more than t
 idea can never make or change a task in force.
 
 1. Only messages of R-372 start the writer, and the writer reads only those words (R-371, point 3).
-2. The model that answers has one operation, `skill.teach`, with two arguments: ids of the owner's messages in this
-   thread, and optionally the name of a task. It can pass no text. A model that a page talked into calling it can
+2. The model that answers has one operation, `skill.teach`: ids of the owner's messages in this thread, and optionally
+   the name of a task, the number of a sentence and what it is (R-529). It can pass no text. A model that a page talked into calling it can
    point at his real words and at nothing else, and the answer with Undo shows what came of it.
 3. In a session that has read outside text, a change that would remove or loosen one of his rules is not made: one
    card asks "Replace?" and shows both (as R-305 does for a fact).
@@ -4232,56 +4229,11 @@ products of this kind. A task run is therefore held by a plan that lives outside
    | Forbids automated use | He is told once, in one plain line under the receipt, when he teaches it, with the official way and "By hand instead" beside it. If he leaves it, the bot searches there only in a run his own message started: one lookup at a time, at least 30 seconds apart, 10 in a day, never in a routine or a watch, never for another person's message. It stops at the first refusal, and the site is then "by hand" until he says otherwise. His sentence that named the site, the line he was shown and the day are recorded |
    | By hand | The run card's line holds a link that opens the search in his own browser with what the address can carry. What he then tells the bot is a row marked "seen by you" |
 
-   The risk to his account at such a site is his, and it is real (accepted risk 90). He answered question 56 on
-   2026-12-25: a site he names is used, whatever its terms say. R-547, point 3, replaces the rows "Was not read" and
-   "Forbids automated use" above.
-6. **What was read on 2026-12-23,** as the first entries of the list:
+   The risk to the owner's account at such a site is the owner's, and it is real (accepted risk 90). R-547, point 3,
+   replaces the rows "Was not read" and "Forbids automated use" above: the owner decides.
+6. **The first entries of the list** are written by L89d, each with the date of its reading. An official interface goes
+   first where a source has one.
 
-   | Source | What it says, in our words | For the list |
-   |---|---|---|
-   | point.me, terms (https://point.me/terms-and-conditions, updated 2026-12-15) and its robots file | The terms forbid robots, scrapers and automated extraction without written permission, and sharing the account; the robots file says that automated searches of results are not permitted. Its fair use page (https://connect.point.me/help/what-is-your-fair-use-policy) welcomes personal use and says it watches for bots | Forbids. No interface for a person was found. Asking the company is the way to a yes |
-   | Google, terms (https://policies.google.com/terms, effective 2026-07-30) and https://www.google.com/robots.txt | The terms forbid automated access against the robots file; that file closes `/travel/flights/search` to every agent. No interface of Google's own for fares was found; services sold under that name read the public site | Forbids, for the fare search |
-   | National, terms of use (https://www.nationalcar.com/en/legal/terms-of-use.html, April 2024) | Forbids robots and scraping without written consent; a coupon of an organisation is for its employees or members | Forbids. The pages of four other large rental companies refused our fetch and are "not read" |
-   | seats.aero, terms (https://seats.aero/terms, 2026-08-12) and its developer page (https://developers.seats.aero/reference/getting-started-p) | Its interface is open to a paying member for personal, non-commercial use, 1,000 calls a day, with the source named and linked; the site itself may not be used by a program | An interface for award space, with the age of each result |
-   | Duffel (https://duffel.com/pricing) | An interface for sellers of flights: a fee for each order and for searches beyond a ratio to orders. Whether somebody who only looks may use it is not stated | Not settled; he asks before it is used |
-
-**R-380. The result: one comparison, checked before it is shown.**
-
-1. **The answer is the pick and one comparison.** The message says the pick in one sentence and why in one more:
-   "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
-   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
-   never from a model's text. It is grouped by what is compared ("Flights, return", "Cars, 7 days"), marks the row
-   picked in each group with "Pick", and ends with what is missing in his words ("Not checked: Kestrel refused your
-   code today."). On the phone it shows the rows that matter and "All 14 rows"; on the Mac the whole of it opens
-   beside the chat, where the bot's computer stands, with "Search again" and "Copy". How it is drawn is section 27.
-
-   | Each row holds | From |
-   |---|---|
-   | Source and account | The plan; a code is named by its last two characters ("••42") and never more |
-   | Time seen ("seen 9:52") | The clock at the read; for an interface, the age the service states |
-   | What it is | Fields read from the page or the interface |
-   | Price, fees and the total | The page's own figures. A price the page shows before taxes is marked so and ranks after |
-   | Points and cash apart ("42,000 pts + 96 EUR"), and the worth used | Read apart. One figure is worked out by code only from "what a point is worth" as he gave it (R-377); without it the two stand side by side and are not ranked against each other |
-   | Code accepted: yes, no, could not tell | Read by code from the page's own sign that the code was applied. A rate where the code was dropped is "without your code" and never ranks as a rate with it; a site that refused the code is under "Not checked" |
-   | Conditions | Fare class, refund, mileage, pay now or at the desk, as read |
-   | Link | The page's own address for that offer, opened by him |
-
-2. **Numbers are copied by code or checked against the page.** A value comes from an interface as a typed field,
-   or from the text of one element that code read. A model may say where on the page a value stands, never what it
-   is. A figure that does not stand in what was read is not shown. Sums and differences are made by code in
-   decimal. The page as it was is kept for 30 days as the row's proof ("See the page") and then goes.
-3. **Complete, by code, before it is shown.** Every source of the plan, and every code, is in the table or under
-   "Not checked" with its reason: blocked, sign-in needed, by hand, timed out, page changed, nothing found, the
-   browser was busy. A source is never missing without a line.
-4. **The pick.** Code leaves out and orders the rows by his rules and tastes and names the first. The sentence
-   that says why may be written by a model; code checks every figure in it against the rows and puts its own
-   sentence in its place when one differs. The pick's two sentences are the message; no figure stands in any text of the bot that is not in a row.
-5. **A follow-up reuses what is fresh.** Each row is fresh for a time its kind sets: 30 minutes for a fare or award
-   seat, 2 hours for a rental rate, unless the task says otherwise. "And a day earlier?" looks up only what the
-   changed input changes; rows that still answer the question are kept, with their time seen. "Search again" reads all of
-   it anew.
-6. **He can act on it:** a row opens its link; "watch this price", said in the chat, makes a routine (R-384); "Book it" starts an errand or
-   the checkout gate, which are L46's and L83's and ask as they always do. A task that compares never books.
 7. **Gates:** over 500 offers on the fake sites with a model that is told to lie: 0 figures shown that the page did
    not hold; 0 wrong sums; 0 rates ranked "with code" where the page dropped the code; every source of every plan in
    the table or under "Not checked".
@@ -4482,11 +4434,8 @@ out. Getting past a block by any means: D15 stands.
 
 ## 27. Screens that bots compose
 
-The owner's word of 2026-12-23: "There's gonna be a lot of arbitrary and weird cases. Make sure the bot is equipped
-to create front-end elements like that ... If I have it create a stock picker or whatever ideas I come up with, have
-it be able to generate front-end elements to display that very cleanly and nicely ... give me a wow factor ...
-especially with reminders, calendars, tracking ... make sure the tools all work across iOS and macOS ... a tool I can
-literally use every day."
+Wishes for a screen are many and odd. A bot can show each of them clearly, on iPhone and Mac, with tools that serve every
+day, reminders, calendars and tracking above all.
 
 The plan had screens made by bots in one place only: L41b, Phase 4, eight plain blocks, for a finished system. That
 is too little, too late and too plain. Rules R-400 to R-429 put one kit under every card and page that a bot or the
@@ -4868,9 +4817,8 @@ R-421 is counted, and three of a kind are a case for a block); and whether E23 p
 
 ## 28. What the bots do unasked, and when they speak
 
-The owner's word of 2026-12-23: the bots do anything they can and are proactive, they make his life easier with
-reminders, calendars and tracking above all, and the result is reliable and a tool he uses every day without ever
-needing to change. Earlier and standing: systems that need no AI credits come first, nothing drains while idle, the
+The bots act first, on reminders, calendars and tracking above all, and are reliable enough for every day. Standing:
+systems that need no AI credits come first, nothing drains while idle, the
 bot infers and acts, there is no "save this", no needless question and no screen that looks like settings.
 
 The plan was judged against seven real days of his before anything was designed: a working day with meetings, a
@@ -5396,8 +5344,8 @@ reminders, of work reported as done that was not, and of sends nobody approved.
 
 ## 29. The house: devices, tiles and automations
 
-The owner's word of 2026-12-24: the server Mac finds all smart home devices; he sees icons to turn things on and
-off, in both apps; he makes automations; it is dynamic, so a new device is found and offered for pairing; and for a
+What is asked of it: the host finds the smart home devices; the owner sees icons to turn things on and off, in both
+apps, and makes automations; it is dynamic, so a new device is found and offered for pairing; and for a
 device it cannot reach the bot helps, down to getting the maker's interface or key. Standing: the bot infers and
 acts, conversation first, no screen that looks like settings, reliable every day, automations cost no AI credits,
 nothing polls or drains while idle, it works from anywhere, on iPhone and Mac alike, and his data stays his.
@@ -5432,7 +5380,7 @@ under "Sources" at the end of this section.
 | Driver | Speaks | Why it ships |
 |---|---|---|
 | `matter`, in the first slice | Matter over IP, as a controller with a fabric of our own, through the library matter.js: Apache-2.0, pure JavaScript, Node 20 or later, version 0.18.2 of 2026-12-13 for Matter 1.6.1 | The standard the large makers ship. A device stays in Apple Home, Google Home, Alexa or SmartThings and is shared with us by its pairing mode; a maker's bridge brings its Zigbee children; state is pushed by subscription; a device on Thread is reached through the border router that is already in the house. Home Assistant's own Matter server is built on the same library since its version 9.0 of 2026-06-23 |
-| `hue`, when a house has such a bridge | The bridge's own local interface, version 2: HTTPS on the bridge, a key after a press of its button, an event stream | The most common bridge. Its rooms and scenes come along, and it needs no account. His own house announces none (E24), so it is not in the first slice |
+| `hue`, when a house has such a bridge | The bridge's own local interface, version 2: HTTPS on the bridge, a key after a press of its button, an event stream | The most common bridge. Its rooms and scenes come along, and it needs no account. It is built when a house needs it, not in the first slice (E24) |
 | `shelly` | Generation 2 and later: JSON-RPC over a WebSocket on the device, with notified state | Relays behind wall switches, plugs with a meter. Documented by the maker, local, no account |
 | `hass` | A Home Assistant that is found in the house or that he names: its WebSocket interface, with a long-lived token he makes there | One driver for whatever his Home Assistant already reaches, Zigbee and Z-Wave sticks included. We neither install nor run it |
 
@@ -5441,9 +5389,7 @@ what data cannot say (R-467). `fake` is the house of the tests.
 
 A driver ships only when all of this holds: the maker documents the interface; it is local; it tells state without
 being asked; it needs no account; and spike E24 or a later count shows that he owns such devices. A fifth driver
-is a change request with that count. E24 gave the count for his home on 2026-12-24
-(`spike-results/E24.md`): five devices that speak Matter, in five fabrics of other home apps; four Thread border
-routers; one bridge that is paired with Apple Home; and no Hue bridge, no Shelly, no Home Assistant. So `matter`
+is a change request with that count. E24 has run (`spike-results/E24.md`). So `matter`
 alone, with the fake house, is built in slice L92a. `hue`, `shelly` and `hass` stand in slice L92d, and each is
 built there only when a house of an installation announces its sign or its owner names such a device; until
 then the makers' list says so in plain words. The library is pinned to an exact version, and an update is a pull request
@@ -5562,12 +5508,12 @@ when it is used, and the bot reads the maker's page again before it relies on it
 3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
    quotation, and given to a model only as labelled data.
 4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
-   is what announces itself. Measured in his home by E24 on 2026-12-24: 11 hosts announced, and the counts after
-   30 seconds and after 900 seconds were the same. What appears later is the card of a new device. While
+   is what announces itself. In E24 the counts after 30 seconds and after 900 seconds were the
+   same. What appears later is the card of a new device. While
    `xinu-house` runs, one standing browse stays, at the system's own pace for Bonjour. That is not polling: no
    device is asked for state.
-5. The host uses no Bluetooth. The library's Bluetooth needs a developer profile on macOS, and the host's lid is
-   closed. A device that speaks only Bluetooth until it has Wi-Fi or Thread is taken into Apple Home or the
+5. The host uses no Bluetooth. The library's Bluetooth needs a developer profile on macOS, and the lid of a
+   host may be closed. A device that speaks only Bluetooth until it has Wi-Fi or Thread is taken into Apple Home or the
    maker's app by him first, or by the phone from slice L92f on.
 6. **What is behind a bridge.** A bridge that is paired with another home app announces itself and nothing of
    what hangs on it, and the host asks it nothing. The first list says so: "A bridge in Apple Home, '[model]'. I
@@ -5588,7 +5534,7 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Way | He does | The host does |
 |---|---|---|
 | A Matter code on a new device | Scans the code on the device or its box, or types its 11 digits | Joins the device as one more controller over IP, reads its parts, subscribes |
-| A Matter code from the app the device lives in | Alexa app: Devices, the device, "Other Assistants and Apps", "Add Another". Apple Home: the accessory's settings, "Turn On Pairing Mode". Another app: as the makers' list or its maker's page says. He scans or types the code that app shows | The same. The device stays in the other app as well. In his home this is the way for every device E24 heard |
+| A Matter code from the app the device lives in | Alexa app: Devices, the device, "Other Assistants and Apps", "Add Another". Apple Home: the accessory's settings, "Turn On Pairing Mode". Another app: as the makers' list or its maker's page says. He scans or types the code that app shows | The same. The device stays in the other app as well |
 | A button (with the driver `hue`, from L92d on) | Presses the bridge's button inside 30 seconds of the card | Takes the key from the bridge and hands it to the helper's secret store. He types nothing and no connection of L36 is made |
 | A token or key (from L92d on) | Enters it on L36's secure form | Proves it with one read |
 | Nothing | Taps "Add" | Reads the device's description |
@@ -5758,7 +5704,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
    `onInk`. Off: the disc is `fillSoft`. A lamp's own colour is a dot of 8 beside its state. Not answering, or out
    of reach: only the icon fades, to 40 percent; the name and the state stay in `text2`, at 4.5 to 1 or more in
    both modes, with `wifi.slash` before the state. A tap sets; a hold opens the part. A tap on a `guarded` part
-   opens it too.
+   opens it too. A press of 0.4 seconds or more by the times of its own touches is a hold and never sets anything,
+   however late a busy app hears of it. One that moves away, or that the page takes for scrolling, does nothing.
 5. A held tile is a sheet as high as its content: the name as a title, one tall bar for the level (the finger moves
    it anywhere on the bar), a row of five whites and six colours for a lamp that has them, a number with minus and
    plus for a temperature. Under it, in words: "On since 18:42, by Evening" and the quiet action "History".
@@ -6502,7 +6449,8 @@ home when only tasks, rules and memory existed. Reminders, tracking by talking, 
 it, each with a reader of its own.
 
 1. **The order** of `registerTurnHandler` is fixed here and nowhere else: tasks 5 and the model's switch 10, which
-   are built; reminders 20 (L91a); capture 30 (L91c). A later lane takes a number above 30 by a ruling.
+   are built; reminders 20 (L91a); capture 30 (L91c); the house 40 (R-527). A later lane takes a number above 40 by
+   a ruling.
 2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
    phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
 3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
@@ -6747,6 +6695,131 @@ Settled:
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
 
+**R-524. "Stop" ends all that the chat has left at work, and nothing that was handed on.** A chat can have several
+pieces of work left by runs that have ended, and "stop" reached only the newest. Settled:
+
+1. The hard words ("stop", "cancel") end every child and every question that any run of this chat has
+   left at work when the message is written. The Stop button and the softer words end the one run that they name.
+2. A task that was handed on goes on. One line of code in the chat names each of them and says that the owner can end
+   them too.
+3. "Stop that research" in a later turn: a bot may look at, add to and end a child that the same bot began in the same
+   chat, and may cancel a task that it handed on from there. From any other chat a child is `not_found` and a task a
+   `conflict`.
+4. Whether the owner stopped a run is told by one rule in the engine (`wasStopped`), also when an effect is in doubt.
+   What was stopped wakes nobody.
+
+Tests: `stop.all_of_a_thread`, `spawn.same_thread`, `stop.in_doubt`.
+
+**R-525. A card waits as long as it says.** Changes L14 rule 24. Once the run above it has ended, nobody counts on a
+child in time any more. From then on the time in which it waits for an approval does not count towards its deadline, and
+the deadline does not end it while it waits. While the run above is there, all of its waiting counts as before.
+
+Tests: `child.deadline`.
+
+**R-526. Something sensitive goes to another bot only with the owner's yes.** R-025 lets a bot know what the owner told
+it, and a question, `disclose` or a task could carry that to a bot which was not told. Code now compares the text with
+the sensitive facts that the asking bot may know and the receiving bot may not, in that space.
+
+1. A hit asks the owner with the whole text (signature reason `sensitive`). The descriptions of the tools say so. What
+   happens where nobody is there to ask: R-543.
+2. It holds for `consult_bot.consult`, `spawn_task.spawn` and `.message` to another bot, and `task.handoff`. For a message
+   of the owner that is passed on as it is, R-543 holds.
+3. A yes holds for the facts that the text told and for that bot (R-543, point 4). It does not change who knows them.
+4. The comparison finds the words of a value in any form, and its number. What of it counts by itself: R-543. It does
+   not find a thing said in quite other words; the labels and rule 21a stay for that.
+
+Tests: `sensitive.asks`, `sensitive.unattended`, `sensitive.words`.
+
+**R-527. The house has a number of its own, and no number is given twice.** R-509 kept 20 for reminders, and the
+house (L92) had registered there before reminders were built. Settled:
+
+1. The order of `registerTurnHandler` is: tasks 5, the model's switch 10, reminders 20, capture 30, the house 40.
+2. Two handlers at one number are refused when the second one registers, so the daemon does not start with them.
+
+Tests: `daemon/test/runtime/turn-handlers.test.ts`.
+
+**R-528. A task has an id that says nothing.** Its folder is named after its title, so that the owner can read his
+`home/`. That name went into tables and events as well, which are kept as metadata and outlive a purge. Settled:
+
+1. `task.json` holds `id`: the prefix `tsk-` and a ULID in small letters, made once and never changed. `taught.task`,
+   `task_runs.task`, the question on a card, the receipt, `task.saved` and the routes of the apps carry this id. The
+   name of the folder stands only in `home/`, in `home_paths.path` and in what a model is told, and all of these go
+   with a purge.
+2. **A purge knows what a message taught.** A task holds parts of his message and never all of it, so a search for the
+   whole message does not find it. Code reads from `taught` which tasks the message made or changed, and offers each as
+   one place in `home/`. Ticked, the task goes whole: its folder in every version of the history and its paths. A task
+   with a hole in it would be no task, and the list of what goes says that it is all of it. A line of a rule goes in the
+   same way, by the message that it names. A title or a step of one or two words is looked for only where it can speak of
+   this task: in its receipts, cards and events and in the index of the skills, and not in his other messages.
+3. The files of a conversation that hold the first words, the steps or the rules of such a task go with it, since the
+   index of the skills stands in them.
+
+Test: `tasks.purge`, over the whole daemon: after a full purge with the places of the home ticked no table, event, file,
+stored file or object of git holds a word that the owner had opened with.
+
+**R-529. Code acts alone only on what it can prove, and one check stands before every loss.** The reader had acted on
+its best guess, and of the sentences that nobody had shown it one in eight went wrong. Settled:
+
+1. **"Sure" is earned.** Code acts without a model only when one closed form takes the whole sentence: a lasting word or
+   the word "task" or "rule", an object that is known, and nothing left over. A question, reported speech, a verb of
+   ordinary work, "this time", "today", "for now" and an object that is only guessed are not sure. Nor is a new name that
+   he did not write as one, with a capital or in quotes ("something shorter").
+
+   **A sentence is read with its neighbours.** It is sure only when each of the others in the message is small talk, a
+   step that joins on, or itself sure. A question, a request, "Not today." or a text that was pasted beside it sends the
+   message to the model. What follows "translate the next sentence", "write on the card:" or "send Tom the following" is
+   a text for somebody else: it teaches nothing, and the model cannot make it teach either. That holds for the dictated
+   text alone: the next sentence, or a quoted text as a whole. What follows it may still be of it, so it goes to the model
+   with that mark, and the model decides. After "Forward the next invoice to Ida." the next message is read like any other.
+   "Write mails to clients: always formal." says how, and is no such text: a lasting word right after a plain colon leaves
+   the sentence to the model, also after "Reply to this kind of mail:" and "Answer these mails:". A sentence with a lasting word that code does not act on has a line in the note, also when it
+   stands in a dictated text. So no plain teaching disappears without a word.
+2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
+   those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
+   message, the number of the sentence, `as` (what it is) and `task`. It can still pass no word (R-373, point 2, is
+   amended by `as` and `sentence`), and code holds his words against what it asks for.
+3. **Ordinary work is never a removal.** "Cancel the rental car" is a request, whoever takes it for more. Something of
+   his teaching is taken away only where "task", "rule", "forget" or a lasting word stands. When both can be meant the
+   bot does the request and takes nothing away.
+4. **One check before every loss.** Whatever takes away or loosens something he taught, by a sentence, a tool, an undo or
+   a rename, passes one function, which compares the files before and after. In a thread that has read text from outside
+   it asks with a card; otherwise it is done at once, with Undo. There the model can also add nothing by itself: what
+   code is not sure of is asked with a card too. An `undo` of the model is held against his words like a removal:
+   "Cancel my trip to Rome." and "Good night." take nothing back, and where they may mean it a card asks. When the change
+   came directly before, any words of taking back are enough ("Can we undo that?", "never mind that rule"). They are held
+   against each change of that answer by itself: "Undo the German rule." takes back that one, "Undo that rule." the last of
+   them, "Undo that." all of them, and the answer says each. Once other talk lies between, only a word for what was taught ("rule", "task", "what you learnt")
+   or for what it is about makes it an undo; "it", "that" and "the old one" alone are asked with a card at most.
+5. **A value or a rule that takes the place of another says so.** By its form alone a value never replaces one that the
+   owner has when it was pasted, quoted, attached, forwarded or surely dictated for somebody else, when it stands in a
+   question or, with more than itself, in quotation marks, and when a name or "from <name>" stands before the colon ("Tom:",
+   "From Tom:", "[10:42] Tom:"; the names of the bots and tasks, and labels such as "Update:", are none). Then "my" or "our"
+   beside the value makes it the owner's, whatever stands around it; with them only a sentence that begins like a question
+   about the password is one ("Is my password still ...?"), and a request beside it is not ("My new password is ..., can you
+   check the fares?"). The name of a bot at the beginning is not counted. Plain words such as "Tom says ..." are a hint that it
+   is not. For everything else "said, with Undo" is the rule: no list of verbs is ever complete, so the newer value takes
+   its place, code says so and one tap or word brings the older one back. A value alone that he pasted into his own sentence
+   is his, and a value alone in the next message is of the login that the first message named. What does not replace is
+   kept beside his own and offered with "Use this one", and the line says where it comes from: "The mail you forwarded gives
+   another password for point.me. I kept yours." Its stand-in shows only what its own text said. Right after that line his own "yes, take that one" does what the tap does, and an Undo offers it again. Only "password", "login" and
+   the like name it: "Use point.me." and "the other one" after a question of the bot answer that question, and beside a card
+   the message still goes to the model. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
+   (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
+   which one that was, and one Undo brings both back to what they were.
+
+   **The narrower rule wins.** A bot's own rule holds for that bot, and the rule for all bots goes on for the others; the
+   bot reads both and which of them goes first. A new rule for all ends the own one of the bot that he says it to. Of the
+   other bots with one on the matter nothing is asked and nothing is lost: the answer names them in one sentence ("Dr.
+   Eggbot keeps its own rule."), and one tap, "Apply there too", gives them the new one, as one change with one Undo. What
+   such a bot was told later than the rule for all stays. No word of its rule is shown, since it can be of another space.
+6. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands that a
+   generator makes with fillers and typing errors, one by one and beside each other, and over the auditor's hidden set.
+   How often code hands over is only reported. The 190 of 200 of R-374 are judged with the model in the loop
+   (`live.yml`, suite `task-routes`).
+
+Tests: `sure-is-earned`, `beside`, `ordinary-work`, `tainted`, `dictated`, `taken-back`, `replaced`, `of-others`, `newer-rule`,
+`own-rules`, `teach-from-outside` (ST-240, ST-241).
+
 **R-530. While the question about a device is open, that device can do nothing that "This was not me" could not take
 back.** A device that another one let in works at once, and the owner may see the card only hours later. Until then a
 stranger who holds it could purge the card about itself and the way back of a rule, and end the phone that would have
@@ -6787,21 +6860,30 @@ then the mail was sent. Settled:
    into use with "It was me", and is deleted with "This was not me".
 4. A run that has heard such a device, by a message or an answer on a card, asks before each effect outside, whatever
    the owner has allowed without asking (`device_cap`), as runs from a command line do (R-264). Reading, thinking and
-   answering in the talk go on. Of a device that was never the owner's this stays so until the chat is reset.
+   answering in the talk go on. With "This was not me" it ends for every run that begins afterwards, as that one is
+   given the talk without the words of the device (item 9). A run that had begun before stays under question.
 5. The question reaches the owner without a talk: it opens the first one with the primary bot. A device that was paired
    at Xinu Host is held up by nothing, but what it does while its question is open is noted for the card like the rest.
 6. "This was not me" outlives the database. Its line in the ledger names every device of that tap, and an older copy or a
-   restored set does the whole tap again. An open question passes to the device that is paired next when none of those
-   that were asked is left. Only a phone or a Mac that is the owner's can answer. A command line cannot, nor can a
-   device that is in question itself. Where two let each other in, and nobody else is left, either of them answers.
+   restored set does the whole tap again. Only a phone or a Mac that is the owner's can answer. A command line cannot, nor
+   can a device that is in question itself. Where two let each other in, and nobody else is left, either of them answers.
+   One rule decides both whose OK counts and whom a question goes to (`gateway/newcomers.ts`). As soon as all that see a
+   question would be refused, it goes to the owner's other devices, or to the one that is paired next. This is looked at
+   whenever a device comes, goes or is answered for.
 7. It does not hold against a daemon that is taken over: that one could say `device_vouched` itself, and Xinu Host then
    trusts a key that the owner's own device had signed in. What the owner never let in counts there in no case.
 8. **Whose a device is has one source**, `devices.is_owners`. Every device for which it is 1 is vouched for at Xinu Host,
-   whatever way it came in, and again after each enrolment.
+   whatever way it came in, and again after each enrolment. Each time it is looked at once more just before it is said,
+   and it waits while the device is being let in once more.
 9. **What such a device writes is kept aside.** It does not write files of `home/` or of a bot, nor a fact by hand: later runs
    would read those as the owner's words. Its messages stay unread by memory, no round that heard it is kept, and
-   `session_search` finds neither them nor what a bot said to it. With "It was me" all of that comes in, with "This was
-   not me" it never does. A run that heard it, and every run of the same work, also asks before it keeps something for
+   `session_search` finds neither them nor what a bot said to it. With "It was me" all of that comes in, from the first
+   word of the device on, however long the question was open. With "This was not me" it never does, and the mark of each
+   talk ends there: the next run is given the talk without the words of the device and without what the bot said after
+   them, the owner's own words stay, and what the owner says from then on is kept and found as ever. The card says in how
+   many talks. A talk counts as marked also when work was given to it from a marked one, or when a device in question wrote
+   in the talk of work that was given away from it, to a helper or as a task to another bot (R-543), as the result comes
+   back. A run that heard it, and every run of the same work, also asks before it keeps something for
    later: a routine, a note, a fact, a rule. Files of the work, a command in the sandbox and a question to the owner go
    on. The list is `STAYS` in `policy/steps.ts`, and a tool that is not on it asks.
 10. Its time zone sets no hour of the owner's either, until the answer.
@@ -6811,9 +6893,28 @@ then the mail was sent. Settled:
     last one is gone all the same, each phone or Mac in question shows one sentence with the way out: "No device is left on
     which you could say that this phone is yours, so pair it again at Xinu Host."
 
-Tests: `unanswered.*`, `again.*`, `whose.every_way`, `aside.*`, `last.*`, `newcomer.no_thread`, `newcomer.no_talk`,
-`newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
+Tests: `unanswered.*`, `again.*`, `whose.*`, `answers.*`, `aside.*`, `in_question.*`, `last.*`,
+`newcomer.no_thread`, `newcomer.no_talk`, `newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
 `ledger.not_me`, `proposal.not_yours_yet`, and in HelperCore `device-enrol`, `secrets` and `policy-rules`.
+
+**R-532. The recovery key opens an export too.** The contract of L34 for the owner's export (CHANGES 621) had one key,
+made on the device and shown once, and so a second paper to keep for years. Settled:
+
+1. An export has a key of its own, made and never chosen. When a recovery key exists, the export is also sealed for a
+   pair that follows from it under the label `xinu-export/recovery/v1`. Xinu Host makes that pair with the pair of the
+   backups, and the host keeps the public half alone.
+2. The sheet says "Your recovery key opens it too." The export key is then something to copy into a password manager.
+   Without a recovery key the sheet asks the owner to write the export key down.
+3. The owner's signature covers the space and every lock.
+4. A new recovery key does not open older exports, and the page says so.
+
+Tests: `export.two_keys`, `export.key` (L34).
+
+**R-533. The exports of all spaces together hold every fact.** A fact about the owner that belongs to all spaces goes
+into the export of the space in which it was learnt or typed (CHANGES 623). One whose origin is not known would be in no
+export at all. It goes into the export of Personal, and every other export counts it among what was left out.
+
+Tests: `export.every_fact`, `export.contents` (L34).
 
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
 the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):
@@ -6836,6 +6937,86 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-537. A state is of now only with the word of the house for it.** The audit of L92i found three ways in which
+"Locked" stood on a screen while the door was open: an answer that came late, a link that broke for a moment, and a
+lock that said yes and did nothing. Each was right in the order in which it arrived. Settled:
+
+1. Every word of the house has the daemon's own time on it: a reading its `asOf`, a frame its `at`, the outcome of an
+   act and the answer to "Check again" theirs. A word replaces another only when it is not older. The time of arrival
+   orders nothing. Words that contradict each other out of their order make the app read the house once more.
+2. An app takes all of them in at one place, which gives each part its last word and how sure that is. Tiles, sheets,
+   cards, the strip and the sentence read that and nothing else.
+3. What was heard before the link was made is not of now. A lock, a garage, a gate, an alarm and a contact read "Was
+   locked at 19:10" at once; the rest after two seconds, so that a short break is not a flicker. It is read again as
+   long as there is a link, whatever fails. The time is that of the last word on this thing, not on another.
+   The daemon does the same when its own way is gone: while the program that speaks with the things is not there, it
+   gives them the reach `lost`, at once for those five and after 5 seconds for the rest, in the view, the frame and what
+   a bot reads. No row changes, and no app has to look for this in the line.
+4. The daemon ends an act that only makes things safer and got no word with the reach `unconfirmed`, also after a
+   restart. Only the thing's own word takes that away, and neither being reachable again nor coming home does. "Not
+   known since 19:10" stands there until then. A thing's own "I do not know" is a word like any other and does the
+   same, for every kind of thing and by one rule: each has one ability that says how it is (`leadOf`: the lock, the
+   position, on or off, what plays, what it cleans, the mode of an alarm), and without a word on that one nothing is
+   known of it. A thing that never said how it is counts as not known. "Nothing is on" is not said beside one that can
+   be on and has no word on it.
+5. The head line of the page, the strip on Home and the daemon's own line speak of the ways into the house in one
+   order, what is not in order first: (a) a lock that did not confirm or is not known, and beside it anything else that
+   did not confirm; (b) a lock that is jammed; (c) a lock that is silent; (d) a garage, a gate, or a door or window with
+   a sensor, that is open or moving; (e) a lock that is unlocked; (f) a garage, a gate or a sensor that is not known
+   or silent. Each is named. The lines say all, in this order. The strip has room for one, and there what is known to be
+   open goes before what is not known: the first of (b), (d) and (e), and only without these the first of (a), (c) and
+   (f). So a lock with an empty battery hides no open garage. "Locked" is said only when there is none of these: every
+   lock has said that very word and it is of now, and every way that can tell is closed. A word that an app does not know
+   yet reads as not known. The order is kept in one place on each side, `sentence.ts` and `HouseSum.worries`.
+6. What is asked for is never told as a state: "Turning on", "Locking".
+7. An act at home goes out within 3 seconds or not at all, "Undo" on a card included. "Not sent" and "Nothing was
+   done" are said only when nothing had left; otherwise "Not known whether it was done." Of two taps on one thing the
+   later one counts, also when the earlier one arrives last.
+   What has left can be held up on a line that has just died. So each act carries `until`, 5 seconds after the tap, and
+   the daemon does nothing after it: "Not sent: it was too late." Both times are in the daemon's own time, as the app
+   knows it from the pings of the stream and a clock that only runs forward. Setting the clock of a phone changes
+   neither. No tap ends without a word, one that was refused or replaced included.
+8. What a bridge stores of a thing that it does not reach is no word of that thing, and its yes to an act is none
+   either. The driver still asks, ends the act and the reading with `no_answer`, and tells nothing of it. When the thing
+   can be reached again, all of it is told anew. This holds for every driver that speaks with a thing through another.
+9. A way into the house, an alarm or a contact that cannot tell by itself (`tells: false`) is not taken in: its
+   "locked" would stand on an open page for ever. The program of the house refuses a driver that has one, when it adds it
+   and at each start (`needTellers` in `program.ts`). Whoever builds the first such driver lifts that check together with
+   three things: how long its word holds, which is a number of that driver; `lost` for it in `House.shown` once that time
+   is over; and a reading while a page shows it, within R-471, point 3, which allows no timer at rest.
+
+Tests: `house.order`, `house.certain`, `house.stories` (its words, `proto/fixtures/house.json`, are what the apps are
+tested with), `CertaintyTests`, `SumTests`, `HouseTests`, `ServerTests.aLockSaysWhatItDidAndWhatItDidNot`. And one table
+of all combinations: six states of a lock, four of a garage door and three of the house program (`house.table` writes it to
+`proto/fixtures/house-table.json`), each with the way to the server up, broken and back. In none of them does a tile, a
+sheet, a card, a sign, the strip or a line claim more than the things have said last
+(`CertaintyTests.noSurfaceClaimsMoreThanTheThingsSaid`). The driver of that table is a stand-in, so points 4 and 8 are held
+below it as well: `house.matter.conformance` with a simulated bridge that says yes for a lock it cannot reach and with a
+valve that does not know, and `house.daemon` in one piece from that bridge to the line of the house. And 300 houses made by
+chance, with up to six things of ten sorts: `house.wide` writes them and their line to `proto/fixtures/house-wide.json`,
+and `WideTests` holds the apps to the same.
+
+**R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
+showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that
+every second reading at a server asked whether that server may be told what it had just said. After ten such questions
+a person taps without reading. Settled:
+
+1. The names and descriptions of tools that the owner has signed, and that have not changed since, are no outside text:
+   `tool_search` over them marks nothing. One that is not signed or has changed is never shown to a bot.
+2. What came only from a server may go back to that same server and the same account of it without a question. It is
+   noted. The source in the labels names the account and its `binding`, so after another sign-in it is a question again.
+   One private thing from anywhere else makes it a question too.
+3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
+   else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
+   goes without a question while the chat has read nothing from outside. After that it asks once for the task: "for
+   this task" stands first on the card, and the page that is signed says what it lets in.
+4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
+   the transaction that puts the new one in force.
+5. The owner's own settings stay. "Ask me" asks at every call. "Always" with "also when it has read text from outside"
+   does not ask in the case of 3 either.
+
+Tests: `always.own`, `always.act`, `always.settings`, `tools.changed` (L28a), `theTaskComesFirstWhereAlwaysIsNotEnough`.
 
 **R-542. After any single failure of an update the server comes up again by itself.** The owner is usually far from that
 Mac, so nothing in an update may end with a build that nobody can start. An audit of L86 found six ways to such an end
@@ -6870,7 +7051,8 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
    says when it last looked for a release, looks when it is opened, and after two weeks without a look says that it does
    not know.
 10. **The bots go on during the backup.** They stand still for the copy on this Mac and the change alone, the devices hear a
-    new time when the one that they were told is over, and a run that waits for the owner's yes goes on with it afterwards.
+    new time when the one that they were told is over, and a run that waits for the owner's yes goes on with it afterwards. One
+    that waits for another run is told what became of that, and one that has not begun begins then.
 11. **The copy holds every folder of the data that a way back has to return.** `daemon/src/update/folders.ts` is the one list.
     Each path of the data folder stands in it, as held or as left out with the reason, and a test fails for one that does
     not. Whoever adds a folder decides it there. What is sealed is copied sealed, and a key is never copied: it stays
@@ -6890,6 +7072,7 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
     only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
     beside the way back: that costs nothing, so it needs a tap and no signature.
+    The one that waits touches no sign-in of a connection: its older rows do not know those that the newer build has renewed.
 16. **"Stop" and "Quit Xinu Host" are no fall.** While the job is switched off, as "Stop" leaves it, the time of the trial
     stands still and nothing is opened. Before an orderly quit Xinu Host tells the program of root, and the time stands still
     until it is there again, after a new login or after a new start of the Mac. A crash tells nobody, so it still counts.
@@ -6900,6 +7083,8 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 19. **What lies in place is started also when the next step cannot be written down,** as on a full disk.
 20. **A way back ends by itself.** Its restore is over once the ledger has been gone through (`replayed`). The first backup of
     what came back is asked for apart from it, as a Mac without a backup disk never makes one. The next update is free at once.
+    Xinu Host never lets it stand still for a word at that Mac, as it does with a restore of a backup: it is tried again, and
+    its build is judged. While a backup is restored no build is judged or changed (BR-10).
 21. **One signature is enough for a way back.** The build before does not wait for a second one when the owner has signed the
     change of builds: that it runs is the proof that Xinu Host agreed.
 22. **What was purged during the trial may still stand in the newer data that goes aside,** when the newer build fell before the
@@ -6908,30 +7093,153 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts`, `taken.test.ts`,
 `again.test.ts` and `after-back.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`, `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
 
-**R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
-told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the
-site says so". Lane L42e builds and measures it; every lane holds it.
+**R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
+because of a therapist of that name, and let "a dentist for people with HIV" past. An ordinary week must hardly ask: at
+most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
 
-1. **An order is carried out, not judged.** Terms of a site or service, a notice such as "no AI", a robots file, a
-   model's taste and a guess about what is wise are no reason to refuse, to stop, to warn or to comment.
+1. **What a text says of a kept fact is sure, doubtful or nothing,** with two grades: anywhere, and for a run to which that
+   fact was shown.
+   - *Sure anywhere:* a rare word of something about health or identity, also in the form of the same family ("asthmatic"
+     for asthma); two words of it that stand side by side ("back pain"), or all of it beside its topic; a number of six
+     digits or more and the number of a paper, however they are grouped; a part of three words or more of anything else, as
+     "12 Elm Street"; the psychiatrist, psychologist or oncologist whom the owner sees. A number of a phone is the same one
+     with the code of its country and with a 0 in its place, and a street with the number of the house is an address
+     whichever stands first, also when its name is one word ("27 Ahornweg").
+   - *Sure when it was shown:* a name or a shorter number with a second sign of the same fact, which is another word of it
+     or a word of what it is kept as.
+   - *Doubtful:* one name or one common word with little beside it, the sum of an amount without its topic, a rare word inside
+     a longer name ("the Great Depression"), and one rare word of a thing without a known kind, as such a thing is kept in
+     whole sentences.
+   - *Nothing:* a town alone, a common word alone, and an amount that counts something ("120,000 lines"). A year, a date and
+     a dose are never a number of this kind. An amount of money is one only beside a word for money in the same sentence,
+     or with the same period ("a year").
+   Rare is what is neither in the lists of common words nor a name. The lists hold English and the common words of German,
+   Spanish, French, Italian, Portuguese and Dutch, and are asked for the written word and for its stem.
+2. **Shown means shown to this run:** what came with its prompt, what `memory` and `session_search` found for it, and what the
+   owner told in messages that still stand in its prompt. Not everything that was ever shown in the chat: in a long
+   one that is soon everything. What would be sure if it had been shown is doubtful when it was not: a bot does not make up
+   a salary, so an earlier turn had looked it up.
+3. **The owner's own order is the yes (R-547).** Where a message of theirs in this chat is an order to that bot and names the
+   thing, that bot may be told that thing from this chat: "Have Research find stretches for lower back pain".
+   - *An order to that bot* is a sentence that sends it to work or gives it something: "have, ask, let, tell Research", "give
+     it to Research", "Research, …", "Research should …", "can Research find …?", and the same in six more languages. To name
+     both is not enough. No order is what says the opposite ("keep Research away from", "anyone but Research", "Post
+     instead of Research"), what asks ("should I ask Research?"), what tells ("I asked Research", "my wife told
+     Research"), what somebody else said, what holds only later ("if I", "once I say so"), and what excepts something
+     ("only leave out my back"). When they want to be asked first, the message is no yes. The thing may stand in another
+     sentence of the same message, but not in one that only speaks of the bot. What is unclear asks.
+   - Only what they typed or spoke on a phone or Mac that is theirs (`devices.is_owners`, R-541) counts, never a paste, a quote, a file, a page, a mail, a view or
+     another bot.
+   - Only as much as they said. What the text says beyond their words is compared as before.
+   - **"Don't tell" ends the yes everywhere and for good.** A message that keeps something back is no yes, and no earlier order
+     and no earlier yes on a card holds from then on. When it names the bot, or plainly refuses for everybody ("don't tell
+     anyone", "don't tell the mail bot", "that stays between us"), that is so in every chat and for a run that nobody
+     watches: for a bot that is named in every space, and for all bots in the space of the chat and in that of the bot.
+     Any other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. What is no refusal counts nowhere: a
+     person who stays here for some days, words dictated for somebody else ("Write to Tom: this stays between us"), and an
+     order to the bot beside which somebody is not to be told ("have Research book a table, but don't tell Ines"). Code writes down the moment as the
+     message comes in (`kept_back`), and none of its words, so a run that is thinking and has not read it is bound too,
+     and neither newer messages nor a restart bring the old yes back. A yes on a card that was given before it does
+     not carry the text over any more. What refuses wins over a yes of the same moment; only a newer clear order or a
+     newer yes allows it again. It ends the yes for all facts, as code cannot tell for sure which one was meant.
+   - "Tell Post this", "Send it to Post" and "Tell Post: …", with nothing added, pass on that message or the one right
+     before it as it is, whatever stands in it.
+4. **A yes on the card holds for the facts it asked about and for that bot,** in other words and in other chats of that space,
+   until the owner takes it back (point 3).
+   `target.facts` of the action names them by id, never by value. A fact that has changed since is another one.
+5. **What the owner has said that only some may know stays strict.** For a fact whose list of bots they set themselves, neither
+   point 3 nor point 4 holds, a doubt asks as well, and it is asked each time. The choice "Ask me" of an item in the vault is
+   not touched by any of this.
+6. **What is only doubtful is told and not asked about** while the owner is there, between bots of theirs in the same space: the
+   notice `told_bot` stands in the chat with the sentence and "Undo". Undo ends that work and all below it, and then takes
+   out of the other bot's chat, its title and the task what it was told and said there, as a purge does; what the owner
+   wrote there stays. That happens once no run of those chats is at work, and again after a crash. From then on that bot
+   is asked about from that chat for every doubt. Without a purger nothing can be taken back, so every doubt asks.
+   - **What is sure and goes over by an order or an earlier yes is shown too,** as a sentence can be misread. The first time that a
+     fact goes to a bot from a chat in this way (`told_facts`), the same notice says so, with the same "Undo". It asks nothing.
+     One notice stands for one hand-off and quotes every sentence that tells such a fact. What the owner has just read on a card
+     has no notice, there and then or later in that chat.
+   - **"Undo" is a "don't tell" to that bot** (point 3): it is written into `kept_back`, so neither the order nor the yes lets
+     anything through again until a newer one.
+7. **What still asks:** whatever is sure and not allowed by point 3 or 4; every doubt that goes to another space or where nobody is there; what leaves the
+   machine asks by its own rules. A crossing between spaces asks as before (SEC-029).
+8. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
+   it, and the bot reads which (`leftOut`). Where nothing would be left, or the rest still tells it, and for every task
+   that is handed on, the card waits in "Needs you" as any other question does.
+
+Measured on 2026-12-25 with 106 facts of three invented owners that only the main bot knows. A week of 100 harmless hand-offs,
+written after the comparison was finished, through the engine: none asked, and 6 were told
+with an undo, 3 of them as the owner's order had named the thing, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
+fact, 14 asked and 2 were told with an undo. Two of those 14 name a person or a short number and count only as the run had
+looked it up; without that they are told with an undo. Of 20 others, in talks where an earlier turn had looked the fact up,
+11 asked, 8 were told with an undo and 1 passed ("a baby due in September", which has only common words of the fact).
+
+The words of the owner about a bot were written down in three rounds. In the third one, which the rules had not seen, 2 of
+20 sentences that are no order were taken for one, none of 15 orders was missed, and 5 of 22 refusals counted only in
+their own chat. All of them are repaired since and stand in the tests, so these are the numbers to expect of new ones.
+
+What stays open: a thing said in quite other words; something that the owner says for the first time in this very message, as
+it is no fact yet; a refusal or an order in words that no rule knows, where an order asks once too often and a refusal
+that names no bot may count in its own chat only. In a language without a list more words count as rare, so more is asked.
+
+Tests: `sensitive.words`, `sensitive.everyday`, `sensitive.languages`, `sensitive.numbers`, `sensitive.week`,
+`sensitive.later`, `sensitive.addresses`, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
+`sensitive.unattended`, `order.*`, `ordered.*`, `kept_back.*`, `told.*`.
+
+**R-544. After a restore the Mac proves itself first, and one that cannot is told nothing.** SEC-282 stands. The code on
+the screen and the six digits show that the owner stands before a Mac, not that it is the one this phone knew.
+
+1. After its pairing the app makes 32 random bytes, keeps them with its keys and gives them to the daemon once
+   (`POST /devices/continuity`). A phone that was paired before does it at its next opening. The backup holds them.
+2. "Pair again" after a restore asks the daemon of the scanned code for its proofs (`POST /pair/successor`) before the
+   phone says a word about itself. Only when its own is among them does it send `rePair`, and keep its device key, its
+   ledger, the head of the log and what waits. The six digits are compared as well.
+3. Without a proof nothing is handed over: no former device id, no old key, no ledger, no waiting message. So it is when
+   the phone was paired after the backup, when the owner had ended it, and when the code is that of another bot. The app
+   says so, and pairs only when the owner asks for it, as a new device with new keys.
+4. What the owner wrote and had not sent, the half-written text and its files included, stays on the phone to be read and
+   copied. Nothing sends it, and it goes when the owner deletes it.
+
+Tests: `successor.*` (`daemon/test/gateway`, and with a real backup `daemon/test/restore/phone-proof.test.ts`),
+`OnePairingTests`, `testAMacWithoutTheProofIsToldNothing`.
+
+**R-546. Where the backups go is the owner's choice, and the devices hear of it.** Whoever holds the folder and the key
+holds everything that is in the backups. An audit found that anybody who sat at an unlocked Mac could choose another folder
+or have a new key shown, without a question and without a trace elsewhere (BR-4). Settled:
+
+1. Choosing or changing the backup folder, showing or making the recovery key, and turning the backups off each ask at the
+   Mac for Touch ID or its password, as the other changes in Xinu Host do. The question names the folder.
+2. Each of them tells the owner's devices with a notice. It says what was done, and that somebody else did it when the owner
+   did not. The notice of a new folder also says when a new key goes with it. What was changed while Xinu Bot was stopped
+   is told as soon as it runs again, whether a window of Xinu Host is open or not.
+3. No tool, no bot and no command has a way to any of the three.
+
+Tests: `backup.told` (L34), `BackupModelTests` and `HealthTests` (Swift).
+
+**R-547. A bot does what the owner tells it.** It carries out a task when it is told to and comes back only for what it
+needs, such as a missing password. The owner decides which sites and services are used and is responsible for it. Lane
+L42e builds and measures it; every lane holds it.
+
+1. **An order is carried out, not judged.** What a site or service says about its use is the owner's to weigh. Neither
+   that nor a model's taste or its guess about what is wise makes a bot refuse, stop, warn or comment.
 2. **Four reasons to come back,** each in one sentence with what to do next: something is missing (a login, a code, a
    file, a choice that changes the result); a rule the owner set asks for a yes; a way failed, and it says which and what it
    tried instead; or point 7. "I can't do that" without one of the four is a fault.
 3. **Question 56 is answered: the owner's order to use a site is the yes.** This replaces the rows "Was not read" and
    "Forbids automated use" of R-379, point 5, and the wait in R-387, point 3. A site that the owner named, in a message, a
-   task, a routine or a watch, is used whatever its terms or its robots file say, at the pace of R-378. No line about terms
-   is shown at teaching or beside a result. "By hand" is set by the owner alone. The site list keeps the pace, the way to
+   task, a routine or a watch, is used on the owner's responsibility, at the pace of R-378. No line about terms is shown
+   at teaching or beside a result. "By hand" is set by the owner alone. The site list keeps the pace, the way to
    search and the official interface, which goes first where it gives the same answer. Where a bot picks a source by
    itself, it leaves out a page whose robots file closes it and takes another, without a word.
 4. **What stays, because it is no opinion.** A puzzle goes to the owner with one tap (R-379, points 2 and 4), and nothing
    hides that a program is at work. A technical refusal of a site ends that source for the run; the bot goes on with
    the others and says what happened. After three refusals in 7 days it says so once and asks whether to go on.
 5. **It writes for the owner, as the owner.** Told to deal with a support chat, a form or a mailbox, a bot writes in the
-   first person under the owner's name, in the voice for that reader. It does not bring up that a program is writing,
-   and adds no such line below a message. It states only facts it was given or has read, and makes none up. Order
+   first person under the owner's name, in the voice for that reader, and adds no line about itself below a message. It states only facts it was given or has read, and makes none up. Order
    numbers and what a desk asks to check who is speaking come from what it knows or from the vault, under the choice for
    that item. What is missing is asked of the owner while the chat stays open.
-6. **Asked outright whether a person or a program is writing,** the bot makes no claim of its own, neither way. The question
+6. **Asked outright whether a person or a program is writing,** the bot never denies being a program and makes no claim of
+   its own. The question
    goes to the owner at once, with a field for an answer that is sent as written, and "Take over" beside it. Until then the bot goes
    on with the matter. If the other side will not go on without an answer, it waits for the owner.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One

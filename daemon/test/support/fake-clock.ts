@@ -60,6 +60,10 @@ export class FakeClock implements Clock {
     this.#timers = [];
   }
 
+  /** In how many milliseconds each timer falls due. */
+  get due(): number[] {
+    return this.#timers.map((t) => t.at - this.#elapsed);
+  }
   get waiting(): number {
     return this.#timers.length;
   }

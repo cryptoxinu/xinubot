@@ -142,6 +142,14 @@ export function gatewayModule(o: {
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
+        names: (r, thread) => [
+          ...(host
+            .optional('botList')
+            ?.list(r)
+            .map((b) => b.name) ?? []),
+          ...(host.optional('tasks')?.titles(r, thread) ?? []),
+        ],
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
       const files = new FileIntake({ host: h, intake });
@@ -195,6 +203,12 @@ export function gatewayModule(o: {
     reconcile() {
       offers.settle();
       devices.dropLate();
+      return Promise.resolve();
+    },
+    /** The first part to begin after the door is open: what waits for the owner is told at once and not in its turn. */
+    work(h) {
+      const push = h.moduleOf('port', 'push');
+      if (push !== null) void h.need(push);
       return Promise.resolve();
     },
     stop() {

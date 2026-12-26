@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { buildBundles } from '../../src/build.ts';
 import { pinnedTools } from '../../src/fetch-tools.ts';
-import { nameApp, namedKeys, placeDaemon, signApp, writeManifest } from '../../src/host-app.ts';
+import { nameApp, namedKeys, placeDaemon, readIdentity, signApp, writeManifest } from '../../src/host-app.ts';
 import {
   EMBEDDER_LIBRARIES,
   EMBEDDER_MODEL,
@@ -35,7 +35,7 @@ const write = (file: string, text: string): string => {
   return file;
 };
 
-const WHO = { team: 'TEAM', prefix: 'org.example', repository: 'example/xinubot' };
+const OTHER = { team: 'TEAM', prefix: 'org.example', repository: 'example/bot' };
 
 /** An app as Xcode leaves it, and small files in the place of everything that goes into it. */
 function lab(t: TestContext, o: { program?: string } = {}) {
@@ -54,6 +54,8 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   };
   write(join(app, 'Contents/Info.plist'), JSON.stringify(info));
   write(join(app, 'Contents/PkgInfo'), 'APPL????');
+  write(join(app, 'Contents/Resources/AppIcon.icns'), 'icns');
+  write(join(app, 'Contents/Resources/Assets.car'), 'BOMStore');
   write(join(app, 'Contents/Resources/loss-export-retirement.md'), '# The page');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of ['Xinu Host', 'xinu-link', 'xinu-place', 'xinu-stop'])
@@ -152,35 +154,51 @@ test('host-app: the check names each file that is too few, too many, another one
 test('host-app: nothing is signed when the daemon is not the one that was built', (t) => {
   const { app, folder } = lab(t);
   writeFileSync(join(folder, 'xinud.mjs'), 'another');
-  const who = {
-    team: 'TEAM',
-    prefix: 'dev.example.other',
-    repository: '',
-    certificate: '-',
-    timestamp: false,
-  };
+  const who = { ...OTHER, certificate: '-', timestamp: false };
   assert.throws(() => signApp(app, who), /not the one that was built: changed: xinud\.mjs/);
 });
 
 test('host-app: every name of the builder has its value when the app is signed', () => {
-  assert.deepEqual(namedKeys(WHO), {
+  assert.deepEqual(namedKeys(OTHER), {
     ...{ CFBundleIdentifier: 'org.example.host', XinuAgentLabel: 'org.example.host.agent' },
     ...{ XinuClientId: 'org.example.client', XinuDaemonId: 'org.example.daemon' },
     ...{ XinuGroup: 'TEAM.org.example', XinuOfferService: 'TEAM.org.example.offer', XinuTeam: 'TEAM' },
-    ...{ XinuPlaceId: 'org.example.place', XinuRepository: 'example/xinubot' },
+    // Without these two Xinu Host finds neither its next release nor the program that puts it in place.
+    ...{ XinuPlaceId: 'org.example.place', XinuRepository: 'example/bot' },
   });
   // What Xcode writes into a build with names of its own is the same.
   const config = readFileSync(join(ROOT, 'apps/mac/Config/Identity.xcconfig'), 'utf8');
   for (const line of [
     'XINU_AGENT_LABEL = $(XINU_PREFIX).host.agent',
     'XINU_OFFER_SERVICE = $(XINU_GROUP).offer',
+    'XINU_PLACE_ID = $(XINU_PREFIX).place',
   ])
     assert.ok(config.includes(line), line);
 });
 
+test('host-app: the names are read from the file of the builder', (t) => {
+  const file = join(scratchDir(t), 'Identity.local.xcconfig');
+  writeFileSync(file, 'XINU_TEAM = TEAM\nXINU_PREFIX = org.example\nXINU_REPOSITORY = example/bot\n');
+  assert.deepEqual(readIdentity(file), OTHER);
+  // Somebody who publishes nothing leaves the last one out.
+  writeFileSync(file, 'XINU_TEAM = TEAM\nXINU_PREFIX = org.example\n');
+  assert.deepEqual(readIdentity(file), { ...OTHER, repository: '' });
+  writeFileSync(file, 'XINU_TEAM = TEAM\n');
+  assert.throws(() => readIdentity(file), /are missing/);
+});
+
+test('host-app: only the list of the app itself asks for a name of the builder', () => {
+  // Signing fills that list and nothing else: a name that is compiled into a program stays a placeholder.
+  const folder = join(ROOT, 'apps/mac/Config');
+  const asking = readdirSync(folder)
+    .filter((name) => name.endsWith('.plist'))
+    .filter((name) => readFileSync(join(folder, name), 'utf8').includes('$(XINU_'));
+  assert.deepEqual(asking, ['Info.plist']);
+});
+
 test('host-app: signing puts the names into the app and its job', mac, (t) => {
   const { app } = lab(t);
-  nameApp(app, WHO);
+  nameApp(app, OTHER);
   const read = (file: string): Record<string, unknown> =>
     JSON.parse(
       execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents', file)], {
@@ -188,6 +206,7 @@ test('host-app: signing puts the names into the app and its job', mac, (t) => {
       }),
     ) as Record<string, unknown>;
   assert.equal(read('Info.plist')['XinuGroup'], 'TEAM.org.example');
+  assert.equal(read('Info.plist')['XinuRepository'], 'example/bot');
   const job = read('Library/LaunchAgents/agent.plist');
   assert.equal(job['Label'], 'org.example.host.agent');
   assert.deepEqual(job['MachServices'], { 'TEAM.org.example.offer': true });
@@ -202,13 +221,15 @@ test('host-app: every program is signed, and only a try-out may load libraries o
     });
   const signed = (file: string): string =>
     execFileSync('/bin/sh', ['-c', '/usr/bin/codesign -dv "$1" 2>&1', 'sh', file], { encoding: 'utf8' });
-  const o = { ...WHO, certificate: '-', timestamp: false };
+  const o = { ...OTHER, certificate: '-', timestamp: false };
   const server = join(folder, 'embedder/llama-server');
   signApp(app, { ...o, trial: true });
   assert.match(rights(server), /disable-library-validation/);
   assert.doesNotMatch(rights(join(folder, 'xinud')), /disable-library-validation/);
   signApp(app, o);
   assert.doesNotMatch(rights(server), /disable-library-validation/);
+  // The program of root knows by this name alone whose builds it may put in place.
+  assert.match(signed(join(app, 'Contents/MacOS/xinu-place')), /^Identifier=org\.example\.place$/m);
   for (const name of ['llama-server', ...EMBEDDER_LIBRARIES]) {
     const said = signed(join(folder, 'embedder', name));
     assert.match(said, /Identifier=org\.example\.embedder/, name);

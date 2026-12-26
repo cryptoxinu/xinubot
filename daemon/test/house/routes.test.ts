@@ -3,16 +3,52 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HouseActAnswer, HouseFindAnswer, HouseSceneAnswer, HouseView, JsonObject } from '@xinu/proto';
+import type {
+  HouseActAnswer,
+  HouseFindAnswer,
+  HousePairAnswer,
+  HouseSceneAnswer,
+  HouseView,
+  JsonObject,
+} from '@xinu/proto';
 import { simulatedHouse } from '../../../fakes/house/index.ts';
 import { systemClock } from '../../src/clock.ts';
+import type { House } from '../../src/house/house.ts';
+import { mountHouse } from '../../src/house/routes.ts';
 import { PLACE } from '../../src/house/simulated-host.ts';
 import { type DaemonProcess, startDaemon } from '../support/daemon-process.ts';
 import { until } from '../support/model-lab.ts';
+import { paired } from '../support/paired.ts';
 import { ScriptedClients } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
+
+test('house.routes: an app that gives a request 20 seconds hears in time that a slow device is still being added', async (t) => {
+  let asked = 0;
+  let end: (answer: HousePairAnswer) => void = () => undefined;
+  const pairing = (): Promise<HousePairAnswer> => {
+    asked += 1;
+    return new Promise((resolve) => (end = resolve));
+  };
+  const { g, phone } = await paired(t, {
+    wire: (h) =>
+      mountHouse({
+        house: () => ({ pair: pairing }) as unknown as House,
+        ...{ store: () => h.store, clock: h.clock, log: () => h.log },
+      }),
+  });
+  const body = { clientOpId: randomUUID(), proof: { code: '34970112332' } };
+  const first = phone.call('POST', '/house/pair', body);
+  await until('the house is asked', () => asked === 1);
+  // Two seconds are left for the way.
+  await g.clock.advance(18_000);
+  assert.deepEqual(await first, { state: 'pairing', words: 'Adding it.' });
+  end({ state: 'added', words: 'Added: Desk lamp.' });
+  await until('its end is kept', () => g.rows("SELECT 1 FROM client_ops WHERE status = 'added'").length > 0);
+  assert.deepEqual(await phone.call('POST', '/house/pair', body), { state: 'added', words: 'Added.' });
+  assert.equal(asked, 1);
+});
 
 test('house.routes: every route of the house, asked by a phone', async (t) => {
   const { d, home } = await withHouse(t);
@@ -31,7 +67,7 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   // Added. The same request again is told how it stands and adds nothing.
   const clientOpId = randomUUID();
   const body = { clientOpId, proof: { code: lamps[0].code } };
-  assert.equal((await d.phone.call('POST', '/house/pair', body))['state'], 'added');
+  assert.equal((await pair(d, lamps[0].code, clientOpId)).state, 'added');
   assert.deepEqual(await d.phone.call('POST', '/house/pair', body), { state: 'added', words: 'Added.' });
   assert.equal((await pair(d, lamps[1].code)).state, 'added');
   const { parts } = await view(d);
@@ -72,6 +108,18 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
     lamps.map((l) => l.is('onOff')['onOff']),
     [true, true],
   );
+
+  // One that was held up on its way is not done minutes later. One that was done is told again, whenever it is asked.
+  const off = { group, ability: 'power', value: 'off' };
+  await assert.rejects(act(d, { ...off, until: Date.now() - 1 }), /house_too_late/);
+  assert.deepEqual(
+    lamps.map((l) => l.is('onOff')['onOff']),
+    [true, true],
+  );
+  const inTime = { ...off, value: 'on', clientOpId: randomUUID(), until: Date.now() + 5_000 };
+  const done = await d.phone.call('POST', '/house/act', inTime);
+  await until('its time is over', () => Date.now() > inTime.until);
+  assert.deepEqual(await d.phone.call('POST', '/house/act', inTime), done);
 
   // What it looks like now, kept under a name. What he said to leave alone is not in it.
   const { group: kept, words } = (await change('POST', '/house/scenes', {
@@ -174,7 +222,11 @@ test('house.daemon: a bot that means a lamp he did not name shows it first, and 
     "SELECT id, body FROM cards WHERE kind = 'house' AND state = 'open' ORDER BY id DESC",
   );
   assert.match(String(card?.['body']), /"kind":"do"/);
-  await d.phone.answer(String(card?.['id']), { action: 'do' });
+  const path = `/cards/${String(card?.['id'])}/answer`;
+  const late = d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() - 1 });
+  await assert.rejects(late, /house_too_late/);
+  assert.equal(lamp.is('onOff')['onOff'], false);
+  await d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() + 60_000 });
   await until('the lamp is on', () => lamp.is('onOff')['onOff'] === true);
   await until('it is written', () => now(d).parts[0]?.state[0]?.source !== 'assumed');
   const [row] = d.rows('SELECT result FROM house_log WHERE value_to = \'"on"\' ORDER BY id DESC');

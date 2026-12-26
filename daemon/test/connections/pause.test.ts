@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { rowOf } from '../../src/connections/rows.ts';
+import type { Credentials } from '../../src/connections/types.ts';
+import { connectionsStart, over } from '../support/connections-start.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { confirm, setting, stage } from '../support/policy-changes.ts';
+import { until } from '../support/model-lab.ts';
+import { newSigner } from '../support/signer.ts';
+
+const HOUR = 60 * 60_000;
+
+test('pause.free: a pause from any device answers once nothing of the account runs any more', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const mail = v.parts?.[0]?.id ?? '';
+  const [closing, call] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let [isRunning, wasEnded] = [false, false];
+  const poll = x.port('connections').use(mail, 'personal', (_, signal) => {
+    isRunning = true;
+    signal.addEventListener('abort', () => void (wasEnded = true));
+    return call.promise;
+  });
+  await until('it reads', () => isRunning);
+  x.waits.stop = () => closing.promise;
+  const answered: string[] = [];
+  const cli = x.device('A command line');
+  const first = x
+    .route('POST /accounts/{id}/pause', { params: { id: v.id } }, x.context(cli))
+    .then(() => answered.push('first'));
+  await until('its calls are ended', () => wasEnded);
+  // The row says it at once, and a second request waits for the same end.
+  assert.equal((await x.view(v.id)).words, 'paused');
+  const second = x
+    .route('POST /accounts/{id}/pause', { params: { id: v.id } })
+    .then(() => answered.push('second'));
+  await x.clock.advance(1);
+  assert.deepEqual(answered, []);
+  closing.resolve();
+  call.resolve();
+  await Promise.all([first, second, poll]);
+  assert.deepEqual(answered.sort(), ['first', 'second']);
+  await x.restart();
+  await x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
+  await assert.rejects(x.port('connections').use(mail, 'personal', (c) => c.token()));
+  assert.ok(x.holds.on.has(v.id));
+});
+
+test('identity.binding: work that was looked at for one account gets nothing of the next', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const mail = v.parts?.[0]?.id ?? '';
+  const { binding } = x.read((r) => rowOf(r, v.id));
+  const other = { code: 'superseded', details: { reason: 'other_account' } };
+  const as = (n: number | undefined, fn: (c: Credentials) => Promise<unknown>) =>
+    x.port('connections').use(mail, 'personal', fn, undefined, n);
+  const next = () =>
+    x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([v.id]));
+  assert.notEqual(await as(binding, (c) => c.token()), '');
+  await assert.rejects(
+    as(binding, async (c) => {
+      assert.notEqual(await c.token(), '');
+      next();
+      return c.token();
+    }),
+    other,
+  );
+  let hasBegun = false;
+  const begins = as(binding, () => Promise.resolve((hasBegun = true)));
+  await assert.rejects(begins, other);
+  assert.equal(hasBegun, false);
+  // Whoever names none is not asked, as before.
+  assert.notEqual(await as(undefined, (c) => c.token()), '');
+});
+
+test('pause.resume_signed: only the signature of an approving device ends a pause', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const key = `connection.${v.id}.paused`;
+  await assert.rejects(stage(x, setting(false, key)), over);
+  await x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
+  await assert.rejects(stage(x, setting(true, key)));
+  await assert.rejects(stage(x, setting(false, 'connection.acc_00000000000000000000000000.paused')));
+  const asked = await stage(x, setting(false, key));
+  assert.ok(asked.diff.startsWith(`thing_setting ${key}: `) && asked.diff.endsWith('-> false (loosens)'));
+  const stranger = { ...newSigner(x.phone.deviceId) };
+  await assert.rejects(confirm(x, asked, {}, stranger));
+  assert.equal((await x.view(v.id)).words, 'paused');
+  await confirm(x, asked);
+  assert.equal((await x.view(v.id)).words, 'working');
+  assert.ok(!x.holds.on.has(v.id));
+  // The change is over: the row alone holds the flag.
+  const items = x.read((r) => r.prepare("SELECT * FROM policy_items WHERE key LIKE 'connection.%'").all());
+  assert.deepEqual(items, []);
+  await x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
+  assert.equal((await x.view(v.id)).words, 'paused');
+});
+
+test('pause.meets_everything: a consent under way ends, and a sign-in on a paused row leaves it paused', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const { url } = await x.open(v.id);
+  await x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
+  await assert.rejects(x.finish(v.id, x.auth.google.consent(url, { as: sam })), over);
+  assert.deepEqual(Object.keys(x.keychain.bundle(v.id)?.slots ?? {}), ['1']);
+  await x.signIn(v.id, x.auth.google, sam);
+  assert.deepEqual(Object.keys(x.keychain.bundle(v.id)?.slots ?? {}), ['2']);
+  assert.equal((await x.view(v.id)).words, 'paused');
+  await x.resume(v.id);
+  assert.equal((await x.check(v.id)).status, 'connected');
+});
+
+test('pause.meets_everything: during the proof of a consent, a check and a catch-up nothing late counts', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const calendar = v.parts?.find((p) => p.name === 'Calendar')?.id ?? '';
+  const held = Promise.withResolvers<void>();
+  x.waits.proof = () => held.promise;
+  const late = x.signIn(v.id, x.auth.google, sam);
+  const refusedLate = assert.rejects(late, over);
+  await until('the code is exchanged', () => x.auth.google.count.exchanges === 2);
+  await x.route('POST /accounts/{id}/pause', { params: { id: calendar } });
+  held.resolve();
+  await refusedLate;
+  const after = await x.view(v.id);
+  assert.deepEqual(
+    after.parts?.map((p) => [p.name, p.words]),
+    [
+      ['Mail', 'working'],
+      ['Calendar', 'paused'],
+      ['Files', 'working'],
+    ],
+  );
+  assert.deepEqual(Object.keys(x.keychain.bundle(v.id)?.slots ?? {}), ['1']);
+});
+
+test('pause.meets_everything: a renewal that a pause overtook is kept, and the resume needs no sign-in', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('mcp_open', x.auth.mcpOpen, sam);
+  const held = Promise.withResolvers<void>();
+  x.auth.mcpOpen.beforeRenewal = () => held.promise;
+  await x.clock.jump(2 * HOUR);
+  const use = x.port('connections').use(v.id, 'personal', (c) => c.token());
+  const refusedUse = assert.rejects(use);
+  await until('the renewal is under way', () => x.auth.mcpOpen.count.renewals === 1);
+  const paused = x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
+  held.resolve();
+  await Promise.all([paused, refusedUse]);
+  await x.job('connections.renew');
+  assert.equal(x.auth.mcpOpen.count.renewals, 1);
+  await x.resume(v.id);
+  assert.equal((await x.check(v.id)).status, 'connected');
+});

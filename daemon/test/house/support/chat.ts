@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
 import type { Tx } from '../../../src/store/index.ts';
@@ -68,6 +69,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     ...{ clock: h.clock, progress: () => undefined },
     cards: { create: () => '', update: () => undefined },
     blobs: undefined as never,
+    commit: () => assert.fail('the house writes with a transaction of its own'),
     ...o,
   });
   const effectOf = (op: string, args: unknown, ctx: ToolContext): string => {
@@ -84,7 +86,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
         { ...at, words, bot: 'main', space: o.space ?? 'personal' },
         { signal: new AbortController().signal, read: (fn) => h.store.readTx(fn) },
       );
-      if (answer === 'pass') return false;
+      if (answer === 'pass' || 'also' in answer) return false;
       h.store.tx((x) => answer.handled(x));
       return true;
     },

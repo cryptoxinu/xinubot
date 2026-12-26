@@ -45,7 +45,7 @@ Read the code, not only this brief. On `build/next` and on the vault's branch:
   `cred.vault_sync`. This lane removes the first and the last (R-493) and fills the other two.
   `Authority/Authority.swift` checks a signed authority: key, signature, epoch, expiry, both digests, the kind
   expected, used once. A new kind is added there and in `proto/vectors/`.
-- **The vault** (migration `0015_vault.sql`, `daemon/src/vault/`, `HelperCore/Sources/Vault/`) seals with
+- **The vault** (migration `0013_vault.sql`, `daemon/src/vault/`, `HelperCore/Sources/Vault/`) seals with
   `vault.seal`, which takes the fields, the envelopes of items that may be the same and no title and no place,
   and answers the item, the version, `new`, `version`, `same` or `pending`, the ending that may be shown and the
   envelope. `vault_items` has `places`, `bots`, `choice` and `origin` with the member `sheet`. The port `vault`

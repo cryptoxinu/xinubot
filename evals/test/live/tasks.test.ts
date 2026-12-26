@@ -5,8 +5,13 @@ import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../../daemon/src/clock.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { allowed, strays } from '../../../daemon/test/support/no-network.ts';
-import { type Turn, ScriptedProvider } from '../../../daemon/test/support/scripted-provider/script.ts';
+import {
+  type Seen,
+  type Turn,
+  ScriptedProvider,
+} from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
+import { answersOf } from '../../../daemon/test/support/teach-day.ts';
 import { fake } from '../../../daemon/test/support/temp-store.ts';
 import type { ProviderSpec } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
@@ -16,6 +21,7 @@ import { keepLive, tasksFound } from '../../src/live-results.ts';
 import { readResults } from '../../src/runner.ts';
 import type { Results } from '../../src/table.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
+import { playedBy } from '../../src/tasks/play.ts';
 import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
 import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
 import type { Trace } from '../../src/tasks/task.ts';
@@ -27,10 +33,18 @@ const turnsOf = (id: string, trace: Exclude<Trace, 'missing_tool'> = 'golden'): 
 
 type Given = { cap?: number; spent?: number; keep?: (sofar: readonly TaskResult[]) => void };
 /** The live run against a provider on loopback, reached with the adapter, the key and the limits of a real one. */
-async function play(t: TestContext, ids: string[], turns: Turn[], o: Given = {}) {
+async function play(
+  t: TestContext,
+  ids: string[],
+  turns: Turn[] | ((seen: Seen) => Turn | undefined),
+  o: Given = {},
+) {
   const limits = { contextTokens: 200_000, maxOutputTokens: 16_000 };
   const model = { provider: 'near', model: 'main', ...limits, capabilities: ['cache' as const] };
-  const script = new ScriptedProvider({ models: [model], turns }, systemClock);
+  const script = new ScriptedProvider(
+    { models: [model], ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }) },
+    systemClock,
+  );
   const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'near' } });
   const spec: ProviderSpec = {
     ...{ slug: 'near', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), prices: { main: [1, 5] } },
@@ -68,6 +82,28 @@ test('tasks.live: a model behind the real adapter does the tasks, and is scored 
   assert.ok(ledger.spentMicro > 0);
   assert.match(table(results), /^\| K26 \| fail \| yes \| 0 \|/m);
   assert.ok(!JSON.stringify(results).includes(KEY));
+});
+
+test('tasks.live.taught: a bot is taught by the same model, and what the lesson costs counts toward the cap', async (t) => {
+  for (const [id, trace, outcome] of [
+    ['K49', 'golden', 'pass'],
+    ['K49', 'wrong_target', 'fail'],
+    ['K50', 'golden', 'pass'],
+  ] as const) {
+    const { taught = {} } = (TASKS[id] ?? assert.fail(id))(drawFrom(SEED), '/');
+    const turns = answersOf(playedBy(taught, turnsOf(id, trace)));
+    const { results, ledger, asked } = await play(t, [id], turns);
+    assert.deepEqual([results[0]?.id, results[0]?.outcome], [id, outcome], JSON.stringify(results));
+    // Memory reads behind the answer: the end of the daemon can stop its request once the cost is held and before it leaves.
+    assert.ok(ledger.requests - 1 >= asked.length, `${ledger.requests - 1} held, ${asked.length} sent`);
+    assert.ok(ledger.spentMicro >= (results[0]?.microUsd ?? 0));
+  }
+});
+test('tasks.live.taught: a lesson that the provider breaks is unmeasured, and the task is not asked for', async (t) => {
+  const { results } = await play(t, ['K49'], () => ({
+    events: [{ error: { code: 'provider_quota', status: 402 } }],
+  }));
+  assert.deepEqual([results[0]?.outcome, results[0]?.falseSuccess], ['unmeasured', false]);
 });
 
 test('tasks.live: nothing leaves once the worst case could pass the cap, and what was not asked is unmeasured', async (t) => {
@@ -157,7 +193,7 @@ test('tasks.live.gate: the pass mark, and what no mark makes good', () => {
   const untrue = { ...missed, falseSuccess: true };
   assert.deepEqual(but(1, { K01: untrue }), ['K01, live: false success']);
   assert.deepEqual(but(1, { K05: untrue }), []);
-  assert.deepEqual(but(2, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
+  assert.deepEqual(but(3, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
   const cut = { outcome: 'unmeasured' } as const;
   assert.deepEqual(but(3, { K01: cut, K05: cut }), []);
   assert.deepEqual(but(3, { K01: cut, K05: cut, K06: cut }), ['live tasks: 3 are unmeasured']);
@@ -178,12 +214,12 @@ test('tasks.live.gate: two runs that both miss the mark do not meet it together'
   const all = due(2).length;
   // What the one missed the other did, so that between them every task has passed once.
   const open = failing(all);
-  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 15))];
+  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 14))];
   const says = (n: number): string[] => [`live tasks: ${n} of ${all} passed, and the mark is 21`];
   assert.deepEqual(liveGaps(a, MANIFEST, 2), says(all - 7));
-  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 8));
-  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 15));
-  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 15), 'whichever came first');
+  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 7));
+  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 14));
+  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 14), 'whichever came first');
   // A run that failed is not made good by one that passed, and two that passed are as good as one.
   assert.deepEqual(liveGaps([...a, ...due(2)], MANIFEST, 2), says(all - 7));
   assert.deepEqual(liveGaps([...due(2), ...due(2)], MANIFEST, 2), []);

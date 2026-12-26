@@ -31,6 +31,8 @@ export interface Indexer {
   add(version: string, entries: readonly DocEntry[]): void;
   commit(version: string, o: { coverage: 'full' | 'partial' }): void;
   drop(t: Tx, sourceId: string): void;
+  /** Whether a source needs no new version of the same text: its entries are still here, or it may have none. */
+  has(sourceId: string): boolean;
 }
 
 export interface IndexerParts {
@@ -121,6 +123,19 @@ export class DocumentIndex implements Indexer {
   drop(t: Tx, sourceId: string): void {
     this.#abandon(t, sourceId);
     this.#delete(t, sourceId);
+  }
+
+  /** Rows go by themselves when there are too many (`#makeRoom`). What was purged is not to be read again. */
+  has(sourceId: string): boolean {
+    return this.#p.store().readTx(
+      (r) =>
+        r
+          .prepare(
+            `SELECT 1 AS n WHERE ?1 IN (${HIDDEN}) OR EXISTS (SELECT 1 FROM chunks
+               WHERE path >= ?1 || '#' AND path < ?1 || '$' AND kind = 'document')`,
+          )
+          .get([sourceId]) !== undefined,
+    );
   }
 
   /** Versions that a stop left half done. */

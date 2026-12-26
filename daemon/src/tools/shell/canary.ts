@@ -16,6 +16,11 @@ const SECRET = 'canary-outside';
  */
 const ARGUMENTS_OF =
   'sub got { my ($name, $text, $size) = (pack("i3", 1, 49, $_[0]), "\\0" x 65536, pack("Q", 65536)); return syscall(202, $name, 3, $text, $size, 0, 0) == 0 } exit(got($$) ? (got($ARGV[0]) ? 0 : 1) : 2)';
+/** Said when the tries did not come to their end, as on a Mac that is too busy. It shows nothing either way. */
+export const UNFINISHED = 'unfinished';
+const NAMES: ReadonlySet<string> = new Set(
+  'inside write link read mount data space signal network halt others blind'.split(' '),
+);
 const PERL = '/usr/bin/perl';
 const REFUSED = 1;
 
@@ -44,6 +49,7 @@ echo end
 /**
  * Rule 20: tries at each start what no job may do, in the sandbox that every job gets. Answers what worked all the
  * same, and nothing when the sandbox holds. A job that may signal others would also make our own clean-up dangerous.
+ * With `UNFINISHED` it has to be tried again.
  */
 export async function canary(sandbox: MacSandbox, at: string, signal: AbortSignal): Promise<string[]> {
   rmSync(at, { recursive: true, force: true });
@@ -83,8 +89,10 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
       signal,
     );
     const said = readFileSync(result.output, 'utf8').split('\n').filter(Boolean);
-    if (result.status !== 'exited' || said.pop() !== 'end') return ['unfinished'];
+    const isWhole = result.status === 'exited' && said.pop() === 'end';
     if (existsSync(join(outside, 'written')) && !said.includes('write')) said.push('write');
+    // What it had found by then counts. The end of its output can be a word that was cut.
+    if (!isWhole) return [...said.filter((word) => NAMES.has(word)), UNFINISHED];
     const beside = await askBeside(folder, sleeper.pid ?? 1, signal);
     if (beside !== null && !said.includes(beside)) said.push(beside);
     return said;
@@ -100,7 +108,7 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
  * about. A job has a group of its own, which the system counts as one more wall; the rules must hold without it. The
  * line with the mark is left out, for the keeper of the job ends whatever carries it.
  */
-function askBeside(folder: string, pid: number, signal: AbortSignal): Promise<'others' | 'blind' | null> {
+function askBeside(folder: string, pid: number, signal: AbortSignal): Promise<string | null> {
   const rules = join(folder, 'beside.sb');
   const lines = readFileSync(join(folder, 'profile.sb'), 'utf8').split('\n');
   writeFileSync(rules, lines.filter((line) => !line.includes('"xinu.job.')).join('\n'), { mode: 0o600 });
@@ -110,7 +118,11 @@ function askBeside(folder: string, pid: number, signal: AbortSignal): Promise<'o
       '/usr/bin/sandbox-exec',
       args,
       { env: {}, cwd: '/', signal, timeout: LIMITS.timeoutMs, killSignal: 'SIGKILL' },
-      (e) => resolve(e === null ? 'others' : e.code === REFUSED ? null : 'blind'),
+      (e) => {
+        if (e === null) resolve('others');
+        else if (e.killed === true) resolve(UNFINISHED);
+        else resolve(e.code === REFUSED ? null : 'blind');
+      },
     );
   });
 }

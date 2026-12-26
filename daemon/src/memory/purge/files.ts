@@ -2,17 +2,21 @@ import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } f
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
-import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
+import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { BOT, botWithout, textsOfBot, withRightsOf } from './bot-doc.ts';
 import type { Digest } from './rows.ts';
+import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
@@ -30,13 +34,14 @@ export const blobRef = (digest: Digest, sha256: string): string => `blob:${diges
 
 /**
  * Which stored files hold the words. `session`: nobody asks for it, or a session
- * is made of it and is written again without them.
+ * is made of it and is written again without them. `inSessions`: looked for in those alone.
  */
 export async function searchBlobs(
   read: <T>(fn: (r: Reader) => T) => T,
   blobs: Pick<BlobStore, 'open'>,
   find: Finder,
   digest: Digest,
+  inSessions: Finder = () => null,
 ): Promise<{ item: PlaceItem; session: boolean }[]> {
   const rows = read((r) =>
     r
@@ -53,7 +58,8 @@ export async function searchBlobs(
   for (const row of rows) {
     const sha256 = String(row['sha256']);
     const bytes = await readBlob(blobs, sha256).catch(() => null);
-    const hit = bytes === null ? null : find(textOf(bytes));
+    const text = bytes === null ? null : textOf(bytes);
+    const hit = find(text) ?? (row['session'] === 1 ? inSessions(text) : null);
     if (hit !== null)
       found.push({
         item: {
@@ -130,7 +136,9 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
       `SELECT thread_id, min(at) AS since FROM (
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
-           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS}))
+           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
+         UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE s.id IN ${REFS})
        GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
@@ -202,33 +210,48 @@ type Kept = Parameters<typeof heldBy>[0];
 
 export const HOME = 'home/ home_paths.path';
 export interface HomeHit {
-  /** `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. */
+  /**
+   * `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. With the
+   * digest of a folder it is a task, which goes whole with every version of it: one with a hole is none.
+   */
   ref: string;
   path: string;
   preview: string;
-  /** The versions that hold it, and the lines in them, as digests. */
+  /** The versions that hold it, and the lines in them, as digests. Of `BOT.yaml` its values and remarks. */
   versions: string[];
   lines: string[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
+export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 
+/** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. `ids`, `folders`: those tasks. */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
   texts: readonly string[],
   find: Finder,
   digest: Digest,
-): Promise<HomeHit[]> {
-  const old = texts.map(plain).filter((x) => x.length >= LEAST);
+  taught: TaughtBy = { tasks: new Set(), words: [] },
+): Promise<{ hits: HomeHit[]; tasks: string[]; ids: string[]; folders: string[] }> {
+  const old = [...texts, ...taught.words].map(plain).filter((x) => x.length >= LEAST);
   const hits = new Map<string, HomeHit>();
-  if (old.length === 0) return [];
+  const folders = new Map<string, { blobs: string[]; tasks: TaskJson[] }>();
+  if (old.length === 0 && taught.tasks.size === 0) return { hits: [], tasks: [], ids: [], folders: [] };
   for await (const { path, blobId, text } of home.versions()) {
+    const folder = skillOf(path);
+    if (folder !== null) {
+      const task = taskIn(path, text);
+      const { blobs, tasks } = folders.get(folder) ?? { blobs: [], tasks: [] };
+      folders.set(folder, { blobs: [...blobs, blobId], tasks: task === null ? tasks : [...tasks, task] });
+    }
     if (find(path) !== null) {
-      const ref = `path:${digest(path)}`;
+      const ref = pathRef(digest, path);
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
-    if (find(text) === null) continue;
-    const lines = text.split('\n').filter((line) => old.some((x) => holds(plain(line), x)));
+    const isBot = BOT.test(path);
+    if (!isBot && find(text) === null && taught.words.length === 0) continue;
+    const parts = isBot ? textsOfBot(text) : text.split('\n');
+    const lines = parts.filter((line) => old.some((x) => holds(plain(line), x)));
     const [first] = lines;
     // Words that run over the end of a line stand in none.
     if (first === undefined) continue;
@@ -240,29 +263,81 @@ export async function searchHome(
       lines: [...new Set([...hit.lines, ...lines.map(digest)])],
     });
   }
-  return [...hits.values()];
+  const words: string[] = [];
+  const ids: string[] = [];
+  const gone: string[] = [];
+  for (const [folder, { blobs, tasks }] of folders) {
+    const inside = [...hits.values()].filter((h) => h.path.startsWith(`${folder}/`));
+    const [first] = tasks;
+    if (first === undefined || (inside.length === 0 && !tasks.some((x) => taught.tasks.has(x.id)))) continue;
+    for (const h of inside) hits.delete(h.ref);
+    const ref = `path:${digest(folder)}`;
+    hits.set(ref, {
+      ref,
+      path: folder,
+      // A message that only gave it a new name takes all of it along, and the owner has to know that.
+      preview: preview(`The whole task ${first.title}: ${first.when}`),
+      versions: blobs,
+      lines: [],
+    });
+    words.push(...tasks.flatMap(wordsOf));
+    ids.push(...tasks.map((x) => x.id));
+    gone.push(folder);
+  }
+  return { hits: [...hits.values()], tasks: [...new Set(words)], ids: [...new Set(ids)], folders: gone };
 }
 
-/** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
+/** What is named of `home/` and its versions, and what goes out of those. */
+interface Lines {
+  refs: readonly string[];
+  objects: readonly string[];
+  lines: readonly string[];
+  digest: Digest;
+}
+/** The files of bots in force that say something else without the lines. */
+export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'digest'>): HomeFile[] {
+  const [refs, lines] = [new Set(o.refs), new Set(o.lines)];
+  return view.list('bots').flatMap((path) => {
+    const now = BOT.test(path) && refs.has(homeRef(o.digest, path)) ? view.read(path) : null;
+    const text = now === null ? null : botWithout(path, now, (x) => lines.has(o.digest(x)));
+    return text === now ? [] : [{ path, text }];
+  });
+}
+
+/**
+ * Writes the history anew without the lines. A version that held the item and has no such line goes whole, and of a bot
+ * its name and its rights stay.
+ */
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
-  o: { refs: readonly string[]; objects: readonly string[]; lines: readonly string[]; digest: Digest },
+  o: Lines & {
+    /** What a version of a file with fields says now; undefined for every other file. */
+    says?: (path: string, text: string) => string | null | undefined;
+  },
   also: (t: Tx, r: Rewritten) => void,
 ): Promise<void> {
   const [refs, objects, lines] = [new Set(o.refs), new Set(o.objects), new Set(o.lines)];
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(`path:${o.digest(path)}`)) {
+      const folder = skillOf(path);
+      if (refs.has(pathRef(o.digest, path)) || (folder !== null && refs.has(pathRef(o.digest, folder)))) {
         paths.add(path);
         return null;
       }
+      const says = o.says?.(path, text);
+      if (says !== undefined) return says;
       if (!objects.has(blobId) && !refs.has(homeRef(o.digest, path))) return text;
+      const [, slug] = BOT.exec(path) ?? [];
+      if (slug !== undefined) {
+        const bot = botWithout(path, text, (x) => lines.has(o.digest(x)));
+        return bot === text && objects.has(blobId) ? withRightsOf(slug, null, text) : bot;
+      }
       const left = text
         .split('\n')
         .filter((line) => !lines.has(o.digest(line)))
         .join('\n');
-      return left === text && objects.has(blobId) ? null : left;
+      return left === text && objects.has(blobId) ? null : stillASkill(path, text, left);
     },
     (t, r) => {
       for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
@@ -291,8 +366,19 @@ export const FOLDERS: readonly FolderPlace[] = [
 /**
  * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
  * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
+ * A plan sign-in folder clears with its account (a purge takes it; a restore or way-back signs the account out), like
+ * `profiles/` (L86).
  */
-export const WHOLE = ['previous/', 'profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+export const WHOLE = [
+  'previous/',
+  'profiles/',
+  'claude/logins/',
+  'runtimes/',
+  'vm/',
+  'backup/',
+  'restore/',
+  'house/',
+];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {
@@ -322,6 +408,18 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
+/**
+ * The files of these runs, as `removeFiles` knows them, or those in one folder of each. What is closed is told by the
+ * search of the folders.
+ */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest, below = ''): string[] {
+  const told = { closed: () => undefined };
+  return runs.flatMap((run) =>
+    filesIn(root, { name: join('workspaces', run, below), jobs: true }, told).map((path) =>
+      fileRef(digest, root, path),
+    ),
+  );
+}
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 

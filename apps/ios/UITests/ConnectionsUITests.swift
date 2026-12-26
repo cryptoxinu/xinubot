@@ -1,0 +1,200 @@
+import XCTest
+
+/// The page "Connections" with a finger, on the whole app and an invented daemon. Each test keeps a picture of what
+/// the owner sees at that step.
+final class ConnectionsUITests: DemoCase {
+  private var look = "light"
+
+  private func shot(_ name: String) { picture("\(look)-connections-\(name)") }
+
+  private func begin(_ more: [String: String] = [:], scene: String = "connections") {
+    if look == "largest" { app.launchArguments = Self.largestText }
+    start(
+      "scene.\(scene)",
+      ["XINU_FACTS": "0", "XINU_DARK": look == "dark" ? "1" : "0"].merging(more) { $1 })
+  }
+
+  /// What the owner needs to connect one more account: the service, the space, and the page of the service.
+  private func connects() {
+    begin(["XINU_OPEN": "connections"])
+    see("connection.acc_firm")
+    shot("page")
+    reach("service.google")
+    comesToRest("connect.personal")
+    shot("google")
+    tap("connect.personal")
+    comesToRest("connection.done")
+    shot("connected")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+
+  /// A list may begin below the edge of the screen.
+  private func reach(_ id: String) {
+    for _ in 0..<12 where !(element(id).exists && element(id).isHittable) { app.swipeUp() }
+    tap(id)
+  }
+
+  func testConnectsInTwoTapsLight() { connects() }
+  func testConnectsInTwoTapsDark() {
+    look = "dark"
+    connects()
+  }
+  func testConnectsInTwoTapsLargest() {
+    look = "largest"
+    connects()
+  }
+
+  /// The card in the talk says that a sign-in was lost, and one tap on it repairs it.
+  func testALostSignInIsRepairedFromItsCard() {
+    begin()
+    open("poppy")
+    see("action.sign_in")
+    shot("card")
+    tap("action.sign_in")
+    comesToRest("connection.done")
+    shot("repaired")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+
+  func testPausesAndRemoves() {
+    begin(["XINU_OPEN": "connections"])
+    tap("connection.acc_home")
+    comesToRest("connection.pause")
+    shot("detail")
+    tap("connection.pause")
+    comesToRest("connection.resume")
+    shot("paused")
+    reach("connection.remove")
+    comesToRest("connection.remove_now")
+    shot("remove")
+    tap("connection.remove_now")
+    comesToRest("connection.forget")
+    shot("removed")
+    tap("connection.forget")
+    // The signature comes on a sheet of its own.
+    isGone("connection.sheet")
+    comesToRest("signing.approve")
+    shot("forget")
+  }
+
+  func testWhereToFindWhatWasLeftIsSaidWhenAsked() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_left")
+    tap("connection.acc_home")
+    comesToRest("connection.note_ask")
+    shot("left")
+    tap("connection.note_ask")
+    comesToRest("connection.note_where")
+    shot("left-where")
+  }
+
+  func testAKeyAndASetUp() {
+    begin(["XINU_OPEN": "connections"])
+    reach("service.lists")
+    comesToRest("connect.personal")
+    shot("lists")
+    tap("connect.personal")
+    comesToRest("key.paste")
+    shot("key")
+    pullDown("connection.sheet")
+    reach("service.microsoft")
+    comesToRest("connect.personal")
+    shot("microsoft")
+    tap("connect.personal")
+    comesToRest("guide.open")
+    shot("guide")
+  }
+
+  /// A server that no list has: its address, what it is, and then what each of its tools may do.
+  private func addsAServer() {
+    begin(["XINU_OPEN": "connections"])
+    reach("service.mcp.address")
+    comesToRest("address.words")
+    tap("address.words")
+    app.typeText("mcp.garden.example/mcp")
+    shot("address")
+    reach("address.personal")
+    comesToRest("signing.sheet")
+    shot("server")
+  }
+
+  func testAddsAServerByItsAddress() { addsAServer() }
+  func testAddsAServerByItsAddressLargest() {
+    look = "largest"
+    addsAServer()
+  }
+
+  /// The old and the new words of a tool that changed stand below each other, before and on the sheet that signs.
+  func testLooksAtAToolThatChanged() {
+    begin(["XINU_OPEN": "connections"])
+    tap("repair.acc_tasks")
+    comesToRest("tools.sign")
+    shot("tools")
+    tap("tools.sign")
+    comesToRest("signing.sheet")
+    shot("signing-tools")
+  }
+
+  /// The window of the service was closed: it may have shown an error that leads nowhere.
+  private func isNotFinished() {
+    begin(["XINU_OPEN": "connections", "XINU_FACTS": "1"], scene: "connections_closed")
+    reach("service.google")
+    comesToRest("connect.personal")
+    shot("first-google")
+    tap("connect.personal")
+    comesToRest("help.organisation")
+    shot("unanswered")
+    stays("signins", 1)
+    tap("help.organisation")
+    comesToRest("help.request")
+    // The daemon heard it: it says which part waits.
+    see("help.without.acc_1_1")
+    shot("administrator")
+    // It signs in once more. A look at an account that never worked would say something else.
+    tap("help.again")
+    comesToRest("help.organisation")
+    leavesItOpen()
+  }
+
+  /// A sign-in without an answer is open as long as its sheet, and no longer.
+  private func leavesItOpen() {
+    stays("signins", 1)
+    pullDown("connection.sheet")
+    wait(for: "signins", 0)
+  }
+
+  func testASignInFromACardEndsWithItsSheet() {
+    begin(["XINU_FACTS": "1"], scene: "connections_lost")
+    open("poppy")
+    tap("action.sign_in")
+    comesToRest("help.organisation")
+    leavesItOpen()
+  }
+  func testAClosedWindowLeadsOnLight() { isNotFinished() }
+  func testAClosedWindowLeadsOnLargest() {
+    look = "largest"
+    isNotFinished()
+  }
+
+  func testAnAccountAtWorkIsToldWhomItNeeds() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_closed")
+    reach("service.microsoft")
+    comesToRest("connect.work")
+    tap("connect.work")
+    comesToRest("work.continue")
+    shot("work")
+    tap("work.continue")
+    comesToRest("guide.open")
+  }
+
+  func testAnotherAccountCanBeUsed() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_choice")
+    tap("connection.acc_firm")
+    comesToRest("help.sign_in")
+    shot("lost")
+    tap("help.sign_in")
+    comesToRest("choice.another")
+    shot("choice")
+  }
+}

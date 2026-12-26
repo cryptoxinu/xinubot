@@ -356,6 +356,17 @@
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
+        "link": {
+          "type": "text",
+          "optional": true,
+          "values": ["consult", "spawn", "handoff", "result", "report"],
+          "mark": "metadata"
+        },
+        "link_step": { "type": "text", "optional": true, "mark": "metadata" },
+        "link_tools": { "type": "json", "optional": true, "mark": "metadata" },
+        "tier": { "type": "text", "optional": true, "values": ["background", "primary"], "mark": "metadata" },
+        "request_ref": { "type": "text", "optional": true, "mark": "metadata" },
+        "answers": { "type": "text", "optional": true, "values": ["call", "input"], "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "detail_gone_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -751,7 +762,11 @@
       "columns": {
         "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["fact", "decision", "promise", "preference"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["fact", "decision", "promise", "preference"],
+          "mark": "metadata"
+        },
         "scope": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "optional": true, "mark": "metadata" },
         "subject": { "type": "text", "mark": "content" },
@@ -1008,6 +1023,25 @@
       },
       "primaryKey": ["id"]
     },
+    "doc_files": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["xlsx", "xlsm", "csv", "tsv", "docx", "pptx", "pdf", "html", "text"],
+          "mark": "metadata"
+        },
+        "place": { "type": "text", "mark": "content" },
+        "name": { "type": "text", "mark": "content" },
+        "tag": { "type": "text", "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "indexed_tag": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "imports": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1102,6 +1136,45 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["message_id"]
+    },
+    "taught": {
+      "columns": {
+        "message_id": { "type": "text", "mark": "metadata" },
+        "from_at": { "type": "integer", "mark": "metadata" },
+        "to_at": { "type": "integer", "mark": "metadata" },
+        "home": {
+          "type": "text",
+          "values": ["task", "task_rule", "bot_rule", "all_bots_rule", "memory", "vault", "routine"],
+          "mark": "metadata"
+        },
+        "task": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["open", "asked", "done", "left"], "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "wish": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["message_id", "from_at"]
+    },
+    "task_runs": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "task": { "type": "text", "mark": "metadata" },
+        "version": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "plan": { "type": "json", "mark": "content" },
+        "end": {
+          "type": "text",
+          "optional": true,
+          "values": ["done", "partly", "needs_you", "stopped", "failed"],
+          "mark": "metadata"
+        },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"],
+      "unique": [["run_id", "task"]]
     },
     "recall_log": {
       "columns": {
@@ -1383,6 +1456,25 @@
       },
       "primaryKey": ["id"]
     },
+    "kept_back": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "bot", "thread_id"]
+    },
+    "told_facts": {
+      "columns": {
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "fact_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["thread_id", "bot", "space", "fact_id"]
+    },
     "cursors": {
       "columns": {
         "account_id": { "type": "text", "mark": "metadata" },
@@ -1418,7 +1510,20 @@
         "space": { "type": "text", "mark": "metadata" },
         "kind": {
           "type": "text",
-          "values": ["login", "card", "identity", "bank", "wifi", "code", "licence", "key", "recovery", "note", "address", "membership"],
+          "values": [
+            "login",
+            "card",
+            "identity",
+            "bank",
+            "wifi",
+            "code",
+            "licence",
+            "key",
+            "recovery",
+            "note",
+            "address",
+            "membership"
+          ],
           "mark": "metadata"
         },
         "title": { "type": "text", "mark": "content" },
@@ -1461,6 +1566,7 @@
         "fields": { "type": "json", "mark": "metadata" },
         "hint": { "type": "json", "mark": "content" },
         "plain": { "type": "json", "mark": "content" },
+        "offered": { "type": "integer", "values": [0, 1], "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["item_id", "version"]
@@ -1773,6 +1879,27 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "pushes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "subject": { "type": "text", "mark": "metadata" },
+        "notice_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "level": { "type": "text", "values": ["passive", "active", "time_sensitive"], "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["waiting", "sending", "sent", "taken_back", "ended", "refused"],
+          "mark": "metadata"
+        },
+        "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "due_at": { "type": "integer", "mark": "metadata" },
+        "expires_at": { "type": "integer", "mark": "metadata" },
+        "sent_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
     }
   },
   "fts": {
@@ -1789,6 +1916,7 @@
     "extensions/<id>/<digest>/": { "mark": "metadata", "tools": "none" },
     "ledger/revocations.jsonl": { "mark": "metadata", "tools": "none" },
     "profiles/<space>/": { "mark": "content", "tools": "none" },
+    "claude/logins/<account>/": { "mark": "content", "tools": "none" },
     "runtimes/": { "mark": "content", "tools": "none" },
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },
