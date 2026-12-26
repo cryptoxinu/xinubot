@@ -75,8 +75,9 @@ import Testing
   }
   private func forbids(_ address: String) async throws -> Bool {
     let plan = LinkSandbox.plan(program: "/usr/bin/nc", sockets: [], data: scratch.url)
+    // Only `-G` ends a connection that nobody answers.
     let said = await SystemCommands().run(
-      plan.program, plan.arguments + ["-v", "-z", "-w", "1", address, "9"])
+      plan.program, plan.arguments + ["-v", "-z", "-G", "1", address, "9"])
     return try #require(said).output.contains("not permitted")
   }
 

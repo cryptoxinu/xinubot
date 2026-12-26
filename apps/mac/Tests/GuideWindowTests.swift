@@ -77,12 +77,15 @@ private struct ComesBack: StopTool {
         contentRect: NSRect(x: 0, y: 0, width: 640, height: 2_400), styleMask: [.titled],
         backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
-      window.contentView = NSHostingView(rootView: view)
+      let host = NSHostingView(rootView: view)
+      window.contentView = host
       window.makeKeyAndOrderFront(nil)
-      // SwiftUI names its elements only where assistive technology asks for them.
+      host.layoutSubtreeIfNeeded()
+      // SwiftUI names its elements only where assistive technology asks for them, once the view is drawn.
       NSApplication.shared.perform(
         NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber,
         with: "AXEnhancedUserInterface")
+      RunLoop.main.run(until: .now.addingTimeInterval(0.2))
     }
     func close() {
       window.contentView = nil
@@ -97,6 +100,7 @@ private struct ComesBack: StopTool {
         }
         return nil
       }
+      window.layoutIfNeeded()
       return look(window.contentView?.accessibilityChildren() ?? [])
     }
     func press(_ id: String) async throws {
