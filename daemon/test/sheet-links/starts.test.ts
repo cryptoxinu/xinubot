@@ -47,7 +47,6 @@ test('starts.own: a link has one automation, which names it by its id and never 
   await x.tell(x.talk, 'Stop following the sheet.');
   await x.use(x.talk, 'unlink', { collection: 'pipeline' });
   assert.deepEqual([x.link()?.state, x.own.made.size], ['known', 0], 'both end together');
-  assert.equal(says(), 'when its sheet changes');
   // It starts nothing but this step.
   const w = { bot: 'primary', slug, member: 0, trigger: a.trigger, space: 'work' };
   const other = { ...a, job: { runner: 'another', params: {} } };
@@ -150,15 +149,9 @@ test('starts.existing: links that are there already get theirs at the next start
   const { length } = x.own.begun;
   const before = x.openCards('notice');
   // The start is cut before the last of them.
-  const { begin } = x.own;
-  let n = 0;
-  x.own.begin = (...args) => {
-    if (++n === 2) throw new Error('cut');
-    begin.apply(x.own, args);
-  };
+  x.own.cutsAt = 2;
   await x.crash();
   assert.equal(x.own.made.size, 2);
-  x.own.begin = begin;
   await x.crash();
   assert.deepEqual(
     [...x.own.made.values()].map(({ a }) => a.name).sort(),

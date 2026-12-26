@@ -112,10 +112,13 @@ export class FakeJobs implements OwnJobs {
   /** What `begin` was asked, one after the other. */
   readonly begun: { isAsked: boolean; bot?: string; threadId?: string }[] = [];
   fails: XinuError | null = null;
+  /** The start is cut at the nth of them. */
+  cutsAt = 0;
 
   begin(...[t, runner, params, o]: Parameters<OwnJobs['begin']>): void {
     this.begun.push(o);
     if (this.fails !== null) throw this.fails;
+    if (this.cutsAt > 0 && --this.cutsAt === 0) throw new Error('cut');
     const a = jobOf(runner).made?.(t, params) ?? assert.fail('nobody has asked for it');
     if (this.made.has(a.slug) && !(o.isAsked && this.stopped.has(a.slug))) return;
     this.stopped.delete(a.slug);

@@ -21,6 +21,9 @@ const sheet = (changes: Record<number, string>): string =>
 /** The system tells of a change at once, and nothing here takes the five minutes after which it is looked for anyway. */
 const SOON_MS = 60_000;
 
+/** What there is of the automations of links. */
+const MADE = "SELECT 1 FROM automations WHERE provenance = 'system'";
+
 /** The daemon with a sheet of the owner that a tracker follows, once the first look is over. */
 async function followed(t: TestContext) {
   const folder = join(ownerRoot(t), 'orchard');
@@ -192,7 +195,7 @@ test('daemon.sheet_starts: the owner sees what follows the sheet, stops it there
   const all = await purger.gather(['col:personal/pipeline']);
   d.store.tx((tx) => purger.begin(tx, all, false));
   await purger.resume();
-  await until('the end of its automation', () => d.rows('SELECT 1 FROM automations').length === 0);
+  await until('the end of its automation', () => d.rows(MADE).length === 0);
   assert.deepEqual([d.rows('SELECT 1 FROM sheet_links'), await own()], [[], []]);
   isPrivate('after the purge');
   assert.ok(statSync(file).size > 0, 'the file of the owner is theirs');
@@ -206,14 +209,14 @@ test('daemon.sheet_starts_killed: a link of an older build gets its automation a
     tx.prepare("UPDATE sheet_links SET state = 'known'").run([]);
     d.host.port('ownJobs').end(tx, slug);
   });
-  await until('it is gone', () => d.rows('SELECT 1 FROM automations').length === 0);
+  await until('it is gone', () => d.rows(MADE).length === 0);
   d.store.tx((tx) => tx.prepare("UPDATE sheet_links SET state = 'on'").run([]));
   writes(sheet({ 3: 'Firm 3,Person 3,meeting,Call' }));
   d.phone.drop();
   const first = await d.asProcess({ XINU_FAULT: 'amid_watch_move:1' });
   await beginNow(d.phone);
   assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
-  assert.equal(d.rows('SELECT 1 FROM automations').length, 1);
+  assert.equal(d.rows(MADE).length, 1);
 
   const second = await d.asProcess();
   await beginNow(d.phone);
@@ -225,11 +228,11 @@ test('daemon.sheet_starts_killed: a link of an older build gets its automation a
   assert.equal((await own()).length, 1);
   await second.helper.call('daemon.shutdown', {});
   await second.ended;
-  assert.equal(d.rows('SELECT 1 FROM automations').length, 1);
+  assert.equal(d.rows(MADE).length, 1);
   assert.deepEqual(
-    d.rows('SELECT DISTINCT automation FROM watches').map((w) => w['automation']),
+    d.rows("SELECT automation FROM watches WHERE source = 'registered:sheet'").map((w) => w['automation']),
     [slug],
   );
   assert.equal(d.rows("SELECT 1 FROM proposals WHERE kind = 'automation'").length, 0);
-  assert.equal(d.rows("SELECT 1 FROM automations WHERE json_extract(authority, '$.by') = 'free'").length, 1);
+  assert.equal(d.rows(`${MADE} AND json_extract(authority, '$.by') = 'free'`).length, 1);
 });

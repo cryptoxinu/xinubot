@@ -22,7 +22,7 @@ async function lab(t: TestContext) {
   const feed = new Feed();
   /** What the owner has asked for, and the automation that code makes for it. */
   const wanted = new Map<string, Automation>([[LINK.link, OURS]]);
-  const made = (params: JsonObject): Automation | null => wanted.get(String(params['link'])) ?? null;
+  const made = (params: JsonObject): Automation | null => wanted.get(params['link'] as string) ?? null;
   const ran: JsonObject[] = [];
   const x = await triggersLab(
     t,
@@ -46,7 +46,7 @@ async function lab(t: TestContext) {
       x.b.tx((tx) => jobs().begin(tx, runner, params, { isAsked, ...(bot === undefined ? {} : { bot }) })),
     why: () => x.b.read((r) => jobs().why(r, slug)),
     /** The sheet is another one. How often the job has run for it. */
-    async changes(): Promise<number> {
+    changes: async (): Promise<number> => {
       const { length } = ran;
       feed.add(`k${++n}`);
       await x.tell('registered:sheet');
@@ -164,7 +164,7 @@ test('own_job.stopped: a pause, a switch and a restore hold until the owner says
   l.begin(true);
   const state = (body: string) =>
     x.b.route('POST /automations/{bot}/{slug}/state', {
-      ...{ params: { bot: 'primary', slug }, body: { state: body, clientOpId: `op-${body}` } as never },
+      ...{ params: { bot: 'primary', slug }, body: { state: body, clientOpId: `op-${body}` } },
     });
   const stops: [string, () => unknown][] = [
     ['pause', () => state('pause')],

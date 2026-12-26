@@ -8,6 +8,8 @@ extension Size {
   public enum Mac {
     public static let window = CGSize(width: 1280, height: 800)
     public static let smallestWindow = CGSize(width: 900, height: 600)
+    /// The sheet with the things of the house that are connected.
+    public static let connected = CGSize(width: 520, height: 440)
     /// The row of the window's three buttons.
     public static var top: CGFloat { Compat.grown(52) }
     /// What the window's three buttons need for themselves. They never grow.

@@ -23,8 +23,12 @@ async function saved(d: WholeDaemon, id: string, by: ScriptedDevice = d.phone) {
   }
   return assert.fail('a file has an end');
 }
-const shows = (d: WholeDaemon, threadId: string, card: CardContent): string =>
-  d.store.tx((tx) => tx.putCard({ threadId, createdBy: 'engine', labels: NO_LABELS, ...card }));
+const shows = (
+  d: WholeDaemon,
+  threadId: string,
+  card: CardContent,
+  createdBy: 'bot' | 'engine' = 'engine',
+): string => d.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, ...card }));
 const titled = (d: WholeDaemon, id: string, title: string): void =>
   d.store.tx((tx) => void tx.prepare('UPDATE threads SET title = ? WHERE id = ?').run([title, id]));
 const headings = (text: string): string[] =>
@@ -81,8 +85,8 @@ test('file.found: a search names the file that was taken, and none of the others
     ],
     ...{ more: 0, looked: [] },
   };
-  shows(d, thread, { kind: 'files', body: { ...found, chosen: 'c' } });
-  shows(d, thread, { kind: 'files', body: { ...found, request: 'the plan' } });
+  shows(d, thread, { kind: 'files', body: { ...found, chosen: 'c' } }, 'bot');
+  shows(d, thread, { kind: 'files', body: { ...found, request: 'the plan' } }, 'bot');
   const { text } = await saved(d, thread);
   assert.deepEqual(headings(text).slice(1), ['## A search for a file', '## A search for a file']);
   assert.match(text, /> the lease\n>\n> File: lease !\\\[new\]\.pdf\n/);

@@ -27,7 +27,8 @@ export function linkNamed(r: Reader, params: JsonObject): Link | null {
   const at = linkIn(params);
   return at === null ? null : linkOf(r, at.space, at.collection);
 }
-export const isFollowed = (link: Link | null): link is Link => link?.state === 'on' || link?.state === 'held';
+export const isFollowed = (link: Link | null): link is Link & { state: 'on' | 'held' } =>
+  link?.state === 'on' || link?.state === 'held';
 const slugOf = (at: Place): string => `sheet-${sha256Hex(idOf(at)).slice(0, 12)}`;
 
 /** The one automation of a link. What a file of it holds has to be this, or it does not run. */
