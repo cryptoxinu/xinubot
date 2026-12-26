@@ -110,7 +110,7 @@ both(
     );
     assert.deepEqual(
       [item?.facts.from?.value, item?.facts.subject, item?.facts.direct, item?.facts.knownSender],
-      ['Dana.Reed@firm.example', 'The offer', true, false],
+      ['dana.reed@firm.example', 'The offer', true, false],
     );
     assert.deepEqual([item?.facts.authenticated, item?.facts.labels.includes('Work')], [true, true]);
     // Once a minute, and no more.

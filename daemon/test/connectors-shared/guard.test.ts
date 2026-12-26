@@ -23,10 +23,10 @@ const mail = (to: string[], more: JsonObject = {}): SendTarget =>
 const nobody = (): null => null;
 
 test('guard.facts: a new mail to one, and to several', () => {
-  const one = sendFacts(mail(['Dana@Firm.example']), null, (h) => (h.startsWith('Dana') ? 'ent_1' : null));
+  const one = sendFacts(mail(['Dana@Firm.example']), null, (h) => (h.startsWith('dana') ? 'ent_1' : null));
   assert.deepEqual(one, {
-    subject: { kind: 'contact', account: ACCOUNT, handle: 'Dana@firm.example' },
-    recipients: [{ account: ACCOUNT, handle: 'Dana@firm.example' }],
+    subject: { kind: 'contact', account: ACCOUNT, handle: 'dana@firm.example' },
+    recipients: [{ account: ACCOUNT, handle: 'dana@firm.example' }],
     ...{ risks: [], repliedTo: [], destination: null, ownRecords: ['contact:ent_1'] },
   });
   const several = sendFacts(

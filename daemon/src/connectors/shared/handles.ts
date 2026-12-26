@@ -3,6 +3,8 @@ import type { JsonObject, Labels, Origin } from '@xinu/proto';
 import type { NewId } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { handleOf } from '../../policy/case.ts';
+import { isKnown as isKnownAt } from '../../policy/correspondents.ts';
 import type { Tx } from '../../store/index.ts';
 
 export { sourceRef } from '../../connections/registry.ts';
@@ -23,8 +25,8 @@ const BLANK = /[\s\p{Cc}\p{Cf}\p{Zs}]/u;
 const PLAIN_ID = /^[^\s\p{Cc}\p{Cf}]{1,300}$/u;
 
 /**
- * The one form of an address (rule 7), or null when it is none. Of a mail address only the domain gets small letters:
- * two that differ before the @ are two, until the owner says that they are one person.
+ * The one form of an address (rule 7), or null when it is none. A mail address gets small letters, as the policy compares
+ * it (R-536). Two that differ before the @ by a dot or a tag are two, until the owner says that they are one person.
  */
 export function parseHandle(kind: Handle['kind'], raw: string): Handle | null {
   const given = raw.trim().normalize('NFC');
@@ -49,7 +51,7 @@ function mailAddress(given: string): string | null {
   if (ascii === '' || ascii.length > MOST_DOMAIN || !/^[a-z0-9.-]+$/.test(ascii)) return null;
   // Between two dots of a name there is always something.
   if (!ascii.includes('.') || ascii.split('.').includes('')) return null;
-  return `${local}@${ascii}`;
+  return handleOf(`${local}@${ascii}`);
 }
 
 /** What people read: a domain with other letters stands there in both of its forms, so that none passes for another. */
@@ -91,14 +93,14 @@ export function ensurePerson(
   name: string | null,
   origin: Origin,
 ): string | null {
-  if (ctx.own.includes(h.value)) return null;
+  if (ctx.own.some((own) => handleOf(own) === h.value)) return null;
   const row = t
     .prepare(
       `SELECT e.id, h.value AS handle FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(h.value, ?) > 0 ORDER BY e.id`,
+       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0 ORDER BY e.id`,
     )
     .all([ctx.space, h.value])
-    .find((r) => valueIn(parsed(String(r['handle']))) === h.value);
+    .find((r) => isIn(r['handle'], h.value));
   if (row !== undefined) return String(row['id']);
   const id = ctx.newId('ent');
   const labels: Labels = {
@@ -114,21 +116,18 @@ export function ensurePerson(
   ]);
   return id;
 }
-/** Whether this space knows an address from its owner or from something that was sent, and not only from a mail. */
+/** Whether this space knows an address from its owner or from what the owner sent, and not only from a mail. */
 export function isKnown(r: Reader, space: string, handle: string): boolean {
-  const sent = r
-    .prepare(
-      `SELECT 1 FROM contacts_sent s JOIN accounts a ON a.id = s.account_id WHERE a.space = ? AND s.handle = ? LIMIT 1`,
-    )
-    .get([space, handle]);
-  if (sent !== undefined) return true;
+  // What counts as a proof is the policy's to say: a mail that a bot sent makes nobody known.
+  const accounts = r.prepare('SELECT id FROM accounts WHERE space = ?').all([space]);
+  if (accounts.some((a) => isKnownAt(r, String(a['id']), handle))) return true;
   return r
     .prepare(
       `SELECT h.value AS handle FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.origin <> 'untrusted' AND instr(h.value, ?) > 0`,
+       WHERE e.space = ? AND e.kind = 'person' AND e.origin <> 'untrusted' AND instr(lower(h.value), lower(?)) > 0`,
     )
-    .all([space, handle])
-    .some((x) => valueIn(parsed(String(x['handle']))) === handle);
+    .all([space, handleOf(handle)])
+    .some((x) => isIn(x['handle'], handle));
 }
 /** The audience of a person of this space, once the owner has confirmed it. */
 export function confirmedAudience(r: Reader, space: string, handle: string): string | null {
@@ -136,11 +135,16 @@ export function confirmedAudience(r: Reader, space: string, handle: string): str
     .prepare(
       `SELECT h.value AS handle, e.audience FROM entities e, json_each(e.handles) h
        WHERE e.space = ? AND e.kind = 'person' AND e.audience_confirmed = 1 AND e.audience IS NOT NULL
-         AND instr(h.value, ?) > 0`,
+         AND instr(lower(h.value), lower(?)) > 0`,
     )
-    .all([space, handle])
-    .find((x) => valueIn(parsed(String(x['handle']))) === handle);
+    .all([space, handleOf(handle)])
+    .find((x) => isIn(x['handle'], handle));
   return row === undefined ? null : String(row['audience']);
+}
+/** Whether this entry of a person is the address, however either of them is written. */
+function isIn(entry: unknown, handle: string): boolean {
+  const value = valueIn(parsed(String(entry)));
+  return value !== null && handleOf(value) === handleOf(handle);
 }
 /** A handle that is an object comes out of the database as its text. */
 function parsed(s: string): unknown {

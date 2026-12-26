@@ -26,7 +26,8 @@ export const peopleOf = (h: Head, own: readonly string[]): { handle: string; nam
 
 /**
  * Whom the owner writes to most, counted by the headers of the Sent mailbox and by nothing else (rule 39): no text is read,
- * no model is asked, and nothing of it is kept here. Addresses that differ before the @ are counted apart.
+ * no model is asked, and nothing of it is kept here. Addresses that differ before the @ by more than capitals
+ * are counted apart.
  */
 export async function mostWrittenTo(
   mail: MailConnector,

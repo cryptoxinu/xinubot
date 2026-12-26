@@ -120,7 +120,7 @@ both(
       targets.build(account, to, 'Another subject', threadOf(id, 't-1', 'm-1'), [file]),
     );
     assert.deepEqual(reply, {
-      ...{ channel: 'mail', account: id, to: [DANA], cc: ['Kim@other.example'], bcc: [] },
+      ...{ channel: 'mail', account: id, to: [DANA], cc: ['kim@other.example'], bcc: [] },
       ...{ attachments: [file], subject: 'Re: The offer', replyTo: { threadId: 't-1', messageId: 'm-1' } },
     });
     const fresh = await inTime(x, targets.build(account, to.slice(0, 1), 'Lunch\r\nBcc: spy@evil.example'));
@@ -157,7 +157,7 @@ both(
     const now = x.clock.now();
     const sent = (to: string[], cc: string[] = [], more = {}) => box.sent({ to, cc, at: now - DAY, ...more });
     for (let n = 0; n < 5; n += 1) sent(['Dana Reed <dana@firm.example>'], ['kim@other.example', sam.email]);
-    // The same person twice in one mail counts once.
+    // The same person twice in one mail counts once, and with capitals it is the same person.
     sent(['Kim Lee <kim@other.example>'], ['KIM@OTHER.example', 'kim@OTHER.example']);
     sent(['Kim@other.example', GROUP, 'noreply@shop.example', 'x@reply.github.example']);
     sent(['old@other.example'], [], { at: now - 200 * DAY });
@@ -170,7 +170,7 @@ both(
     const top = await inTime(x, x.mailPort.people.top(accountOf(x, id), now - 90 * DAY, 30));
     assert.equal(top.length, 30);
     assert.deepEqual(top.slice(0, 2), [
-      { handle: 'kim@other.example', name: 'Kim Lee', count: 6 },
+      { handle: 'kim@other.example', name: 'Kim Lee', count: 7 },
       { handle: 'dana@firm.example', name: 'Dana Reed', count: 5 },
     ]);
     const all = new Set(top.map((y) => y.handle));

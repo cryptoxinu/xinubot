@@ -69,7 +69,7 @@ both(
     const { address, ownAddresses, use } = x.account(mail).config;
     assert.deepEqual(
       [address, ownAddresses, use],
-      [sam.email, [sam.email, 'Sam.Doe@firm.example', 'sam@old.example'], 'read'],
+      [sam.email, [sam.email, 'sam.doe@firm.example', 'sam@old.example'], 'read'],
     );
     // Only reading was asked for.
     const [grant] = x.auth[p].grants;
