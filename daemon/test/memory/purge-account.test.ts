@@ -6,6 +6,7 @@ import { noteUpload } from '../../src/gateway/files.ts';
 import { COVERED } from '../../src/memory/purge/accounts.ts';
 import { wordsOfSkill } from '../../src/memory/purge/skill-words.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import { DAY_MS } from '../../src/retention/night.ts';
 import { knownFile } from '../../src/store/file-records.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Tool } from '../../src/tools/types.ts';
@@ -13,6 +14,7 @@ import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../sup
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { night, withNights } from '../support/nights.ts';
 import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 
 const ACCOUNT = `acc_${'0'.repeat(25)}1`;
@@ -44,11 +46,12 @@ const reads = (account: string): ReturnType<typeof calls> =>
 async function begun(
   t: TestContext,
   more: Tool[] = [],
+  modules: NonNullable<Parameters<typeof memoryStart>[1]>['modules'] = [],
 ): Promise<{ x: MemoryTest; ledger: FakeLedger; thread: string }> {
   const ledger = new FakeLedger();
   const tools = [mail, ...more];
   const x = await memoryStart(t, {
-    tools,
+    ...{ tools, modules },
     extend(h) {
       ledger.extend(h);
       // Neither names an address or sends anything.
@@ -124,6 +127,38 @@ test('purge.account: what was read there, and everything made with it, is gone f
   assert.doesNotMatch(labels(), /acc_/);
   const request = await x.tell(thread, 'And how are you?');
   assert.doesNotMatch(request, /quokkatown/);
+});
+
+test('purge.account: what was made of it goes as well after a night has taken the steps of its runs (ME-3)', async (t) => {
+  const { x, thread } = await begun(t, [], withNights);
+  const run = x.store.readTx((r) =>
+    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']),
+  );
+  const [note, page] = ['bots/primary/notes/bills.md', 'bots/primary/notes/later.md'];
+  x.tx((tx) =>
+    x.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', actor: { kind: 'bot', bot: 'primary', runId: run }, origin: 'agent' },
+      files: [{ path: note, text: `---\nspace: work\n---\n${CANARY}: due in May.\n` }],
+    }),
+  );
+  x.propose({
+    ...{ kind: 'home_edit', target: page, diff: `Pay ${CANARY}.`, short: `Pay ${CANARY}`, origin: 'agent' },
+    ...{ source: { runId: run }, change: { target: page }, tainted: true },
+  });
+  // The talk goes on in another session, so that no mark of the first one stays either.
+  await x.away(DAY_MS);
+  await x.tell(thread, 'Good morning.');
+  await x.away(31 * DAY_MS);
+  await night(x);
+  assert.equal(x.count('SELECT count(*) FROM steps WHERE run_id = ?', run), 0);
+  assert.ok(columnsWith(x).some((c) => c.startsWith('messages.')));
+
+  await forgetAll(x);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  const said = (words: string): number =>
+    x.count('SELECT count(*) FROM messages WHERE instr(blocks, ?) > 0', words);
+  assert.deepEqual([said('What is new?'), said('The pottery opens.')], [1, 1]);
 });
 
 test('purge.account: a note loses the line of a fact from there, and none that only has a word of the chat', async (t) => {

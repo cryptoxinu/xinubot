@@ -1,0 +1,47 @@
+import type { TaskJson, TaskStep } from '../schema/types.ts';
+import { actsNamed } from '../teach/bans.ts';
+import { type Proposed, doingOf } from './acts.ts';
+import { isAt, placesOf } from './places.ts';
+
+/** How far the steps of a run are. A step is over when it is done, or closed with a reason. */
+export interface Progress {
+  over: ReadonlySet<number>;
+  /** The step at work: a second page of it is still the same step. */
+  at?: number;
+}
+export const NOT_BEGUN: Progress = { over: new Set() };
+
+type Ordered = Pick<TaskJson, 'steps' | 'sources' | 'exact' | 'rules'>;
+export const isInOrder = (task: Pick<TaskJson, 'exact' | 'rules'>): boolean =>
+  task.exact || task.rules.some((r) => r.check?.kind === 'in_order');
+
+const placeOf = (task: Ordered, step: TaskStep) => task.sources.find((s) => s.id === step.source);
+/** Whether code can see that a step is done: it has a place, or it is an act. No other step holds up the ones behind it. */
+export const isSeen = (task: Ordered, step: TaskStep): boolean => {
+  const place = placeOf(task, step);
+  return (
+    (place !== undefined && [place.origin, place.connection, place.account].some((x) => x !== undefined)) ||
+    actsNamed(step.text).length > 0
+  );
+};
+/** The steps that a call can belong to, by where it goes and what it does. */
+export function stepsOf(task: Ordered, p: Proposed): TaskStep[] {
+  const places = placesOf(p, task.sources).filter(({ by }) => by !== 'search');
+  const { is } = doingOf(p);
+  return task.steps.filter((step) => {
+    const origin = placeOf(task, step)?.origin;
+    const acts = actsNamed(step.text);
+    if (is.length > 0) return acts.some((act) => is.includes(act));
+    // "Book it on Kestrel" is not done by a look at Kestrel, but it begins with one.
+    return origin !== undefined && places.some((x) => isAt(x, origin));
+  });
+}
+/** The step that has to be over before this call: the first one in front of it that is still open. Null: it may go on. */
+export function stepInFront(task: Ordered, { over, at }: Progress, p: Proposed): TaskStep | null {
+  if (!isInOrder(task)) return null;
+  const mine = stepsOf(task, p);
+  if (mine.some((s) => s.n === at)) return null;
+  const next = mine.find((s) => !over.has(s.n));
+  if (next === undefined) return null;
+  return task.steps.find((s) => s.n < next.n && !over.has(s.n) && isSeen(task, s)) ?? null;
+}

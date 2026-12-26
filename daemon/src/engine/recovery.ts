@@ -84,7 +84,8 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const worked = typeof until === 'number' ? until - LEASE_MS : null;
   const down = worked === null ? 0 : Math.max(0, now - worked);
   const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
-  if (deadline !== null && deadline <= now) {
+  // One in legs closes its leg at its next step, and so writes down how far it came.
+  if (deadline !== null && deadline <= now && run.leg === undefined) {
     endRun(e, t, run, timeUp(run));
     return null;
   }

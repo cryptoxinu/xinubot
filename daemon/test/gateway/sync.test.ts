@@ -534,3 +534,18 @@ test('snapshot.restarts: a client whose cut is gone begins again, and gives up i
   breaks = Number.POSITIVE_INFINITY;
   await assert.rejects(phone.snapshot(), { code: 'snapshot_required' });
 });
+
+test('snapshot.newest: what came last in a long talk is in the snapshot, also when the clock was put back before it', async (t) => {
+  const { g, phone } = await paired(t);
+  const id = g.thread();
+  // Never put back behind the start of the daemon, which takes no request that is older.
+  g.clock.set(DAY);
+  for (let i = 0; i < 60; i++) say(g, id, `message ${i}`);
+  g.clock.set(-DAY);
+  say(g, id, 'the newest');
+  await phone.snapshot();
+  const texts = (phone.snapshots.at(-1)?.messages ?? []).flatMap((m) =>
+    m.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])),
+  );
+  assert.deepEqual(texts, [...Array.from({ length: 49 }, (_, i) => `message ${i + 11}`), 'the newest']);
+});

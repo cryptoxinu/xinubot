@@ -11,6 +11,8 @@ public struct RunStatus: Sendable, Equatable {
   public let needs: Needs?
   public let reason: String?
   public let progress: String?
+  /// When it goes on by itself, of a wait that ends so.
+  public let until: Millis?
   public let startedAt: Millis
 
   init(_ row: Row) {
@@ -19,6 +21,7 @@ public struct RunStatus: Sendable, Equatable {
     needs = (row["needs"] as String?).map(Needs.init(rawValue:))
     reason = row["reason"]
     progress = row["progress"]
+    until = row["until_at"]
     startedAt = row["started_at"]
   }
 
@@ -64,6 +67,8 @@ public struct ThreadContent: Sendable, Equatable {
   public var run: RunStatus?
   /// The events of the types that were asked for, oldest first. Each says something about one message.
   public var notes: [EventFrame] = []
+  /// A `run.leg` for each part of long work that is over, oldest first.
+  public var legs: [EventFrame] = []
   /// The last event of this thread, which a read mark names.
   public var lastSeq: Int?
   /// There is more in the mirror than was asked for.
@@ -244,7 +249,8 @@ extension Store {
         let newest = try Row.fetchOne(
           db,
           sql: """
-            SELECT seq FROM messages WHERE thread_id = ? AND role != 'owner' ORDER BY position DESC LIMIT 1
+            SELECT seq FROM messages WHERE thread_id = ? AND role != 'owner' AND \(isSaid)
+            ORDER BY position DESC LIMIT 1
             """, arguments: [talk])
         if let newest {
           guard let seq = newest["seq"] as Int?, seq <= mark else { return false }
@@ -375,6 +381,12 @@ private func content(
   }
   content.outbox = try XinuStore.outbox(db, where: "thread_id = ?", [id])
   content.run = try run(id, db)
+  let legs: [EventFrame] = try rows(
+    """
+    SELECT 'event ' || seq AS id, opened(json) AS json FROM events
+    WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL ORDER BY seq DESC LIMIT \(mostLegs)
+    """, [id])
+  content.legs = legs.reversed()
   if !notes.isEmpty {
     content.notes = try rows(
       """
@@ -387,6 +399,9 @@ private func content(
   try goOn(&content, id, room: limit - content.messages.count, db, cache)
   return content
 }
+
+/// Work of a day has a few dozen parts.
+private let mostLegs = 200
 
 /// Puts before a thread what was said in those that it goes on from, as far as there is room and as this device has it.
 /// One before another is looked at only when nothing between the two is missing.
@@ -434,12 +449,15 @@ private let asked =
     'reminder')
   """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
-/// what was done and can be taken back, and a digest only when something in it asks.
+/// what was done and can be taken back, a digest only while something in it asks, and found files only when a run
+/// waits for the choice.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
       'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
+    OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
     OR (kind = 'digest' AND EXISTS (
-      SELECT 1 FROM json_each(opened(cards.json), '$.body.items') WHERE value ->> '$.asksOwner')))
+      SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
+      WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))
   """
 
 private func actionId(_ card: CardRecord) -> ActionId? {
@@ -449,6 +467,9 @@ private func actionId(_ card: CardRecord) -> ActionId? {
   default: nil
   }
 }
+
+/// Not what long work wrote down for itself between two parts.
+private let isSaid = "opened(json) ->> '$.blocks[#-1].checkpoint' IS NOT 1"
 
 /// How far the owner has read, on any device.
 private func readUpTo(_ thread: ThreadId, _ db: Database) throws -> Int? {
@@ -460,13 +481,18 @@ private func readUpTo(_ thread: ThreadId, _ db: Database) throws -> Int? {
 private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSummary {
   let last: MessageRecord? = try rows(
     db,
-    "SELECT opened(json) FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT 1",
-    [thread.id]
+    """
+    SELECT opened(json) FROM messages WHERE thread_id = ? AND \(isSaid)
+      ORDER BY position DESC LIMIT 1
+    """, [thread.id]
   ).first
   let mark = try readUpTo(thread.id, db)
-  let newest = try Int.fetchOne(
-    db, sql: "SELECT max(seq) FROM messages WHERE thread_id = ? AND role != 'owner'",
-    arguments: [thread.id])
+  let isUnread = try Bool.fetchOne(
+    db,
+    sql: """
+      SELECT EXISTS (SELECT 1 FROM messages WHERE thread_id = ? AND role != 'owner' AND seq > ?
+        AND \(isSaid))
+      """, arguments: [thread.id, mark ?? 0])
   let waiting = try Int.fetchOne(
     db,
     sql: """
@@ -475,7 +501,7 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
       """, arguments: [thread.id])
   return ThreadSummary(
     thread: thread, last: last, run: try run(thread.id, db),
-    unread: (newest ?? 0) > (mark ?? 0), waiting: waiting ?? 0)
+    unread: isUnread ?? false, waiting: waiting ?? 0)
 }
 
 /// The run at work, else the one that waits, else the last one. Stop means this one.
@@ -483,7 +509,9 @@ private func run(_ thread: ThreadId, _ db: Database) throws -> RunStatus? {
   try Row.fetchOne(
     db,
     sql: """
-      SELECT id, state, needs, opened(reason) AS reason, opened(progress) AS progress, started_at FROM runs
+      SELECT id, state, needs, opened(reason) AS reason, opened(progress) AS progress, until_at,
+        started_at
+      FROM runs
       WHERE thread_id = ?
       ORDER BY state IN ('running', 'needs_owner') DESC, state = 'queued' DESC, seq DESC LIMIT 1
       """, arguments: [thread]

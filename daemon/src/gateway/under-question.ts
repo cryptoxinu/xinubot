@@ -24,6 +24,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Talk, and what comes of it.
   'POST /threads': 'named',
   'POST /threads/{id}/messages': 'back',
+  'PUT /threads/{id}/place': 'named',
   'POST /threads/{id}/reset': 'named',
   'PUT /threads/{id}/model': 'named',
   'POST /runs/{id}/steer': 'back',
@@ -149,6 +150,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/{bot}/{slug}/state': 'named',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
+  // Whoever holds it can start that work from any program on this Mac.
+  'POST /automations/{bot}/{slug}/hooks/{hook}/key': 'refused',
   'POST /reminders': 'refused',
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.

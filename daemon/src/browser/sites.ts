@@ -291,7 +291,8 @@ export class Sites {
   }
   #connections(): SiteConnections {
     const c = this.#p.connections();
-    if (c === null) throw new XinuError('unsupported', 'signed-in sites are not in this build yet');
+    if (c === null)
+      throw new XinuError('unsupported', 'signed-in sites are not in this build yet', { notYet: 'sites' });
     return c;
   }
 }

@@ -28,6 +28,21 @@ export type TermLimit = (
   r: Reader,
   of: { bot: string; space: string },
 ) => { limit: string; perDay: number } | null;
+/** What the owner's rules for the work of a run say to one action: a rule forbids it, or wants a yes for this very one. */
+export interface WorkSays {
+  answer: 'block' | 'ask';
+  /** Each begins with `work.`; they hold ids and digests only. */
+  ruleIds: string[];
+}
+/** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
+export interface WorkRules {
+  /** Whether the owner gave any rule for what this run works on. */
+  holds(r: Reader, runId: string, now: number): boolean;
+  /** Null when no rule speaks of it. Whoever throws here blocks the action. */
+  of(r: Reader, a: ProposedAction, now: number): WorkSays | null;
+  /** The rule in the owner's own words, and what the work is called; null once the rule is gone. */
+  wordsOf(r: Reader, ruleId: string): { work: string; rule: string } | null;
+}
 /** Whether somebody is in a group of the owner's own contacts. */
 export type ContactsGroup = (r: Reader, group: string, who: { account: string; handle: string }) => boolean;
 export type PolicyApplier = (t: Tx, item: Json) => void;
@@ -96,6 +111,7 @@ const groups = new Registry<'group', ContactsGroup>('group of contacts');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
+const work = new Registry<'work', WorkRules>('rules of the work');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
@@ -267,6 +283,12 @@ export function setUnattendedGate(fn: UnattendedGate): void {
   unattended.add('gate', fn);
 }
 export const unattendedGate = (): UnattendedGate => unattended.get('gate') ?? (() => true);
+
+export const setWorkRules = (rules: WorkRules): void => {
+  work.add('work', rules);
+};
+/** Null in a daemon that is taught no work. */
+export const workRules = (): WorkRules | null => work.get('work') ?? null;
 
 /** How often a grant may be used. A limit that is reached leaves the ask. */
 export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {

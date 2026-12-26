@@ -1,9 +1,11 @@
+import { LONG_WORK } from '../../engine/module.ts';
 import type { PlaceItem } from '../../ports.ts';
-import { letGoIn, purgeOwn } from '../../store/purge.ts';
+import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { sheetLinkRows } from '../../sheet-links/purge.ts';
@@ -54,10 +56,15 @@ export interface Others {
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
-/** The runs that worked on a message: the one that read it, and those that took its order up again. */
-const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
-const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
-  UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
+/**
+ * The runs that worked on a message: the one that read it, and those that took its order up again. A checkpoint goes with
+ * what it was made of, and takes nothing of its run along.
+ */
+const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} AND NOT ${IS_CHECKPOINT})`;
+const ALSO = `SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY}`;
+const RUNS = `(SELECT run_id FROM ${READ_BY} UNION ${ALSO})`;
+/** Those, and the ones of which a checkpoint goes: their lines and their card say the same as it does. */
+const TOLD_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} UNION ${ALSO})`;
 /** The rows of trackers of which something goes. */
 const ROWS = `(SELECT value FROM json_each(?1) UNION
   SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})`;
@@ -124,14 +131,23 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'task_runs.plan', table: 'task_runs', kind: 'run', ids: 'trn_', key: 'x.id' },
     ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
-    goes: `SELECT id AS ref FROM task_runs WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    goes: `SELECT id AS ref FROM task_runs WHERE run_id IN ${READ_BY}`,
+  },
+  // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.
+  {
+    ...{ name: 'wishes.tool wishes.operation', table: 'wishes', kind: 'log', ids: 'wsh_', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: 'DELETE FROM wishes WHERE id = :key' },
+    goes: `SELECT id AS ref FROM wishes WHERE 'title:' || thread_id IN ${REFS}
+             OR thread_id IN (SELECT thread_id FROM messages WHERE id IN ${REFS})`,
   },
   // Conversations.
   {
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },
     ...{ at: 'x.created_at', remove: own('messages') },
-    says: `(SELECT group_concat(j.value ->> 'text', char(10)) FROM json_each(x.blocks) j)`,
-    title: "CASE x.role WHEN 'owner' THEN 'Your message' WHEN 'bot' THEN 'What a bot said' END",
+    // By a checkpoint nothing is looked for: it says much that has nothing to do with this.
+    says: `iif(${IS_CHECKPOINT}, NULL, (SELECT group_concat(j.value ->> 'text', char(10)) FROM json_each(x.blocks) j))`,
+    title: `CASE WHEN ${IS_CHECKPOINT} THEN 'What was noted in long work' WHEN x.role = 'owner' THEN 'Your message'
+              WHEN x.role = 'bot' THEN 'What a bot said' END`,
   },
   {
     ...{
@@ -149,6 +165,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR (json_extract(body, '$.code') = '${LONG_WORK}'
+               AND run_id IN ${TOLD_BY})
              OR id IN (SELECT q.key FROM meta m, json_each(m.value) q WHERE m.key = 'money_asked'
                AND (q.value ->> 'said' IN ${ROWS}
                  OR EXISTS (SELECT 1 FROM json_each(q.value, '$.lines') j WHERE j.value IN ${ROWS})))
@@ -230,6 +248,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                (j.type = 'object' AND (json_extract(j.value, '$.id') IN ${REFS}
                  OR 'title:' || json_extract(j.value, '$.id') IN ${REFS}))
                OR (e.type = 'message.block' AND j.key = 'messageId' AND j.atom IN ${REFS})
+               OR (e.type = 'run.leg' AND j.key = 'runId' AND j.atom IN ${TOLD_BY})
                OR (j.key = 'card' AND EXISTS (SELECT 1 FROM json_each(j.value, '$.body.earlier') b
                  WHERE json_extract(b.value, '$.id') IN ${REFS})))`,
     remove: own('events'),
@@ -371,6 +390,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
@@ -401,6 +421,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM occurrences
              WHERE run_id IN ${RUNS}`,
     remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
+  },
+  // What a source has kept for its next look. Without it that one begins anew.
+  {
+    ...{ name: 'watches.state', table: 'watches', kind: 'log', ids: 'wat:', at: 'x.created_at' },
+    key: "x.bot || '/' || x.automation || '/' || x.member",
+    remove: "UPDATE watches SET state = NULL WHERE bot || '/' || automation || '/' || member = :key",
   },
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },

@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { pause } from '../../src/clock.ts';
 import { watchDisk, workOf } from '../../src/tools/shell/disk-watch.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 
 /** A job whose processes and whose folder the test moves by hand. */
 function watched() {
   const clock = new FakeClock();
-  const job = { cpu: 10, bytes: 0, counts: 0, over: 0 };
+  const job = { cpu: 10, bytes: 0, counts: 0, over: 0, takesMs: 0 };
   const stop = new AbortController();
   const one = { pid: 7, ppid: 1, started: '1.0', memory: 0 };
   const done = watchDisk(
     {
       ...{ clock, mostBytes: 100, lookMs: 400, work: () => workOf([{ ...one, cpu: job.cpu }]) },
-      size: () => Promise.resolve((job.counts++, job.bytes)),
+      size: async () => {
+        job.counts++;
+        if (job.takesMs > 0) await pause(clock, job.takesMs, stop.signal);
+        return job.bytes;
+      },
     },
     () => job.over++,
     stop.signal,
@@ -46,6 +51,17 @@ test('disk_watch.at_work: after each piece of work it is counted at the next loo
   [job.cpu, job.bytes] = [50, 101];
   await clock.advance(400);
   assert.equal(job.over, 1);
+  await end();
+});
+
+test('disk_watch.many_files: a count that takes long is a small part of the time, however busy the job is', async () => {
+  const { clock, job, end } = watched();
+  job.takesMs = 1000;
+  for (let n = 0; n < 60; n++) {
+    job.cpu += 1000;
+    await clock.advance(1000);
+  }
+  assert.ok(job.counts >= 10 && job.counts <= 13, `${job.counts} counts in a minute`);
   await end();
 });
 

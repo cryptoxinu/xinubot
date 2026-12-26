@@ -1,6 +1,8 @@
-import type { TaskJson } from '../schema/types.ts';
+import { checksOf } from '../rules/held.ts';
+import type { TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
+import { saysNo } from './bans.ts';
 import { stricterThan } from './change.ts';
-import { type Unclear, asksForBan, openLimits, unclearIn, withLimitOf } from './checks.ts';
+import { type Unclear, openLimits, unclearIn, wantsAsking, withLimitOf } from './checks.ts';
 import type { Doubted } from './proposal.ts';
 import { listed } from './receipt.ts';
 import { voiced } from './voice.ts';
@@ -23,6 +25,16 @@ const quoted = (words: string, max: number): string => {
   return said.length <= max ? said : `${said.slice(0, max - 1)}…`;
 };
 
+/** Before what the owner is asked for a ban that is not for always. Null: it is for always, or asking is what they said. */
+function askedFirst(r: TaskRule, sources: readonly TaskSource[]): string | null {
+  if (!saysNo(r.words) || wantsAsking(r.words)) return null;
+  const checks = checksOf(r, sources);
+  const acts = checks.flatMap((c) => (c.kind === 'ask_before' ? c.act : []));
+  const goes = checks.some((c) => c.kind === 'ask_site') ? ['go there'] : [];
+  const all = [...acts, ...goes];
+  return all.length === 0 ? null : `before I ${listed(all).replace(/ and (?=[^,]*$)/u, ' or ')}`;
+}
+
 /** The rules that came with a change and that hold a limit which no code checks, or a ban that makes the bot ask. */
 export const uncheckedIn = (was: TaskJson | null, is: TaskJson): Unchecked[] =>
   is.rules
@@ -30,9 +42,9 @@ export const uncheckedIn = (was: TaskJson | null, is: TaskJson): Unchecked[] =>
     .flatMap((r): Unchecked[] => {
       const { limits, isOfPlace } = openLimits(r, is.sources);
       const rule = quoted(r.words, 120);
-      if (asksForBan(r)) {
-        const first = r.check?.kind === 'ask_before' ? `before I ${r.check.act}` : 'before I go there';
-        const what = `"${rule}" does not hold always and everywhere, so I ask you each time ${first}.`;
+      const asked = askedFirst(r, is.sources);
+      if (asked !== null) {
+        const what = `"${rule}" does not hold always and everywhere, so I ask you each time ${asked}.`;
         const beside = `In "${rule}" the limit of ${listed(limits)} is not checked automatically.`;
         return [{ rule, what, isAsked: true }, ...(limits.length === 0 ? [] : [{ rule, what: beside }])];
       }

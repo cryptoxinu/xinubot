@@ -122,7 +122,7 @@ function keep(t: Tx, runId: string, s: StandIn): void {
 }
 const waitingIn = (r: Reader, threadId: string): { runId: string; all: object[] }[] =>
   r
-    .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY id')
+    .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY rowid')
     .all([threadId])
     .map((row) => ({ runId: String(row['id']), all: kept(row) }))
     .filter(({ all }) => all.some(isWaiting));
@@ -163,7 +163,7 @@ function isSaid(
   const last = t
     .prepare(
       `SELECT run_id, created_at, json_extract(body, '$.text') AS text FROM cards
-       WHERE thread_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id DESC LIMIT 1`,
+       WHERE thread_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY rowid DESC LIMIT 1`,
     )
     .get([a.run.threadId, a.code]);
   if (last === undefined) return false;

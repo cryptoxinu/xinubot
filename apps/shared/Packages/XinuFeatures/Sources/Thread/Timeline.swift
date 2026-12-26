@@ -19,6 +19,8 @@ enum TimelineRow: Equatable, Identifiable {
   /// Which model answered, and why, under the last message of its run.
   case answered(MessageId, AnsweredBy)
   case card(CardRecord)
+  /// All parts of long work in one row.
+  case work(LongWork)
   /// Pictures that a bot sent one after the other. They stand beside each other, as in one message.
   case pictures([CardRecord])
   /// A message on this device that the daemon has not put into the thread yet.
@@ -35,6 +37,7 @@ enum TimelineRow: Equatable, Identifiable {
     case .line(let message, let n, _): "line \(n) \(message)"
     case .answered(let message, _): "answered \(message)"
     case .card(let card): card.id
+    case .work(let work): "work \(work.run)"
     case .pictures(let cards): cards.first?.id ?? ""
     case .waiting(let item): item.id
     case .ended(let run): run.id
@@ -90,7 +93,7 @@ enum Timeline {
   static func side(_ row: TimelineRow) -> Side {
     switch row {
     case .moment, .goesOn, .ended, .line, .answered: .app
-    case .card, .pictures: .bot
+    case .card, .pictures, .work: .bot
     case .waiting: .owner
     case .message(let message):
       switch message.role {
@@ -113,9 +116,19 @@ enum Timeline {
     let answered = AnsweredLine.shown(in: content.messages, during: going)
     var rows: [TimelineRow] = []
     var last: Millis?
-    let hasMark = goesOn(content)
-    for (index, message) in content.all.enumerated() {
-      if hasMark, index == content.earlier.count { rows.append(.goesOn) }
+    var works = LongWork.all(in: content)[...]
+    // What long work wrote down for itself is no part of the talk. Its row says how far it is.
+    let said = content.all.filter { !isCheckpoint($0) }
+    func addWorks(before next: Millis) {
+      while let work = works.first, work.startedAt < next {
+        rows.append(.work(work))
+        works.removeFirst()
+      }
+    }
+    let mark = goesOn(content) ? content.earlier.filter { !isCheckpoint($0) }.count : nil
+    addWorks(before: said.first?.createdAt ?? .max)
+    for (index, message) in said.enumerated() {
+      if index == mark { rows.append(.goesOn) }
       while let card = loose.first, order(card.id) < order(message.id) {
         rows.append(.card(card))
         loose.removeFirst()
@@ -130,8 +143,10 @@ enum Timeline {
       if let answered = answered[message.id] { rows.append(.answered(message.id, answered)) }
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
       last = message.createdAt
+      // Below the message that it began with, and above the cards that came later.
+      addWorks(before: index + 1 < said.count ? said[index + 1].createdAt : .max)
     }
-    if hasMark, content.messages.isEmpty { rows.append(.goesOn) }
+    if mark == said.count { rows.append(.goesOn) }
     rows += loose.map(TimelineRow.card)
     if let run = content.run, saysEnd(run) { rows.append(.ended(run)) }
     let known = Set(content.messages.compactMap(\.clientOpId))
@@ -154,6 +169,12 @@ enum Timeline {
   }
   private static func isPicture(_ card: CardRecord) -> Bool {
     if case .file(let file) = card.body { ShownFile(file).isPicture } else { false }
+  }
+
+  private static func isCheckpoint(_ message: MessageRecord) -> Bool {
+    message.blocks.contains {
+      if case .text(let text) = $0 { text.checkpoint == true } else { false }
+    }
   }
 
   /// Whether the place where a thread goes on from another one is among what is shown, and not further up.

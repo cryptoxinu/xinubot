@@ -7,9 +7,11 @@ import { codexPlanModule } from '../../src/runtime/codex-plan/index.ts';
 import { wordOf } from '../../src/runtime/codex-plan/rpc.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type { Eyes } from '../pictures/support/eyes.ts';
+import { withShortLegs } from './checkpoints.ts';
 import { signed } from './engine-start.ts';
 import { FakeCodex, type FakeCodexOptions } from './fake-codex.ts';
 import { PlanProbe, type Step } from './plan-daemon.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
 import type { SignIn } from './sign-in.ts';
 import { posting } from './strangers.ts';
 import { doors } from './three-models.ts';
@@ -41,6 +43,10 @@ export async function lab(
     third?: Omit<SignIn, 'baseUrl' | 'keyName'>;
     /** The part of Xinu Host that reads pictures. */
     eyes?: Eyes;
+    /** What the models answer that are no plan. */
+    turns?: (seen: Seen) => Turn;
+    /** After so many steps a leg of the run is over (L87). */
+    stepLimit?: number;
     /** The daemon before this one, which has ended. All that it left is there: the sign-in, what was signed, the runs. */
     again?: Lab;
   } = {},
@@ -48,7 +54,7 @@ export async function lab(
   const codex = new FakeCodex({ models: [{ id: 'main', window: 200_000 }], ...o });
   const desk = fakeTool('desk', { read: { does: () => words('the lamp is blue') } });
   const post = posting();
-  const d = await wholeDaemon(t, [NEXT, NEXT, NEXT], {
+  const d = await wholeDaemon(t, says.turns ?? [NEXT, NEXT, NEXT], {
     ...{ tools: [desk, post], signIns: [SECOND, ...(says.third === undefined ? [] : [says.third])] },
     ...(says.eyes === undefined ? {} : { fixtures: says.eyes.fixtures }),
     ...(says.again === undefined
@@ -63,6 +69,7 @@ export async function lab(
           loginRoot: join(root, 'claude', 'login'),
           workDir: (thread) => join(root, 'claude', 'work', thread),
         });
+      if (m.name === 'agent-loop' && says.stepLimit !== undefined) return withShortLegs(m, says.stepLimit);
       if (m.name !== 'codex-plan') return m;
       codex.o.logins = join(root, 'runtimes', 'logins', 'codex');
       return codexPlanModule({ folder: root, start: codex.start });

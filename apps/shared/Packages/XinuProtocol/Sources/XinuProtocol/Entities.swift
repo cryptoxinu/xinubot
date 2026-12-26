@@ -136,16 +136,18 @@ public struct TextBlock: Codable, Sendable, Equatable {
   public var text: String
   public var inputKind: InputKind?
   public var ranges: [TextRange]?
+  public var checkpoint: Bool?
 
-  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil) {
+  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
     self.type = "text"
     self.text = text
     self.inputKind = inputKind
     self.ranges = ranges
+    self.checkpoint = checkpoint
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, text, inputKind, ranges
+    case type, text, inputKind, ranges, checkpoint
   }
 
   public init(from decoder: any Decoder) throws {
@@ -155,6 +157,7 @@ public struct TextBlock: Codable, Sendable, Equatable {
     self.text = try values.decode(String.self, forKey: .text)
     self.inputKind = try values.decodeIfPresent(InputKind.self, forKey: .inputKind)
     self.ranges = try values.decodeIfPresent([TextRange].self, forKey: .ranges)
+    self.checkpoint = try values.decodeIfPresent(Bool.self, forKey: .checkpoint)
   }
 
   public enum InputKind: OpenEnum {
@@ -940,10 +943,12 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
   public var labels: Labels
   public var privateTo: DeviceId?
   public var archivedAt: Millis?
+  public var pinnedAt: Millis?
+  public var asleepUntil: Millis?
   public var forkedFrom: ThreadFork?
   public var createdAt: Millis
 
-  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, forkedFrom: ThreadFork? = nil, createdAt: Millis) {
+  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, pinnedAt: Millis? = nil, asleepUntil: Millis? = nil, forkedFrom: ThreadFork? = nil, createdAt: Millis) {
     self.id = id
     self.bot = bot
     self.space = space
@@ -953,12 +958,14 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = labels
     self.privateTo = privateTo
     self.archivedAt = archivedAt
+    self.pinnedAt = pinnedAt
+    self.asleepUntil = asleepUntil
     self.forkedFrom = forkedFrom
     self.createdAt = createdAt
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, forkedFrom, createdAt
+    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, pinnedAt, asleepUntil, forkedFrom, createdAt
   }
 
   public init(from decoder: any Decoder) throws {
@@ -973,6 +980,8 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = try values.decode(Labels.self, forKey: .labels)
     self.privateTo = try values.decodeIfPresent(DeviceId.self, forKey: .privateTo)
     self.archivedAt = try values.decodeIfPresent(Millis.self, forKey: .archivedAt)
+    self.pinnedAt = try values.decodeIfPresent(Millis.self, forKey: .pinnedAt)
+    self.asleepUntil = try values.decodeIfPresent(Millis.self, forKey: .asleepUntil)
     self.forkedFrom = try values.decodeIfPresent(ThreadFork.self, forKey: .forkedFrom)
     self.createdAt = try values.decode(Millis.self, forKey: .createdAt)
   }
@@ -990,9 +999,10 @@ public struct MessageRecord: Codable, Sendable, Equatable {
   public var origin: Origin
   public var chips: [VaultChip]?
   public var answeredBy: AnsweredBy?
+  public var guest: Slug?
   public var createdAt: Millis
 
-  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, createdAt: Millis) {
+  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, guest: Slug? = nil, createdAt: Millis) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -1004,6 +1014,7 @@ public struct MessageRecord: Codable, Sendable, Equatable {
     self.origin = origin
     self.chips = chips
     self.answeredBy = answeredBy
+    self.guest = guest
     self.createdAt = createdAt
   }
 

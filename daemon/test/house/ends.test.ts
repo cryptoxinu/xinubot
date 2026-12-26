@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { Socket, createSocket } from 'node:dgram';
+import { type Duplex, duplexPair } from 'node:stream';
 import { type TestContext, test } from 'node:test';
 import { AddressInUseError } from '@matter/general';
 import { openHub } from '../../../fakes/house/index.ts';
 import { DeviceNetwork } from '../../../fakes/house/net.ts';
 import { systemClock } from '../../src/clock.ts';
+import { HouseClient } from '../../src/house/links.ts';
 import { loopbackDialer } from '../../src/house/local/dialer.ts';
-import { dialedSigns } from '../../src/house/local/signs.ts';
-import type { DatagramSocket, LocalDialer } from '../../src/house/ports.ts';
+import { HouseProgram } from '../../src/house/local/program.ts';
+import { secretsOver, serveSecrets } from '../../src/house/local/secrets.ts';
+import type { DatagramSocket } from '../../src/house/ports.ts';
 import { until } from '../support/scripted-client.ts';
-import { lines, runningHouse } from './support/program.ts';
+import { lines, runningHouse, secrets } from './support/program.ts';
 
 /** How many datagram sockets this process holds. While there is one it does not end. */
 const open = (): number => process.getActiveResourcesInfo().filter((r) => r === 'UDPWrap').length;
@@ -46,25 +49,9 @@ test('house.ends: a group that cannot be left or joined leaves no socket behind'
   const back = noNetwork(t);
   await group.close();
   await until(() => open() <= before, 'the end of a socket that could not say goodbye');
-  await assert.rejects(dialer.udp('ssdp'), /ENETDOWN/);
+  await assert.rejects(dialer.udp('mdns'), /ENETDOWN/);
   await until(() => open() <= before, 'the end of a socket that joined nothing');
   back();
-});
-
-test('house.ends: of two groups the one that was joined is closed when the other cannot be', async () => {
-  let closed = 0;
-  const joined: DatagramSocket = {
-    ...{ port: 1, family: 4, send: () => Promise.resolve(), onDatagram: () => () => undefined },
-    close: () => Promise.resolve(void closed++),
-  };
-  const dialer: LocalDialer = {
-    ...{ own: () => [], connect: () => Promise.reject(new Error('nothing is dialled here')) },
-    udp: (to) => (to === 'mdns' ? Promise.resolve(joined) : Promise.reject(new Error('no'))),
-  };
-  const log = lines();
-  dialedSigns({ dialer, clock: systemClock, log }).open([], () => undefined);
-  await until(() => log.said.some((l) => l.includes('house.listen_failed')), 'the failure is said');
-  assert.equal(closed, 1);
 });
 
 test('house.ends: a controller that does not close holds up neither the last removal nor the next adding', async (t) => {
@@ -162,4 +149,37 @@ test('house.ends: a device of the simulated house says of a taken number what ma
   const before = open();
   await assert.rejects(network.createUdpSocket({ type: 'udp4', listeningPort: port }), AddressInUseError);
   await until(() => open() <= before, 'the end of a socket that got no number');
+});
+
+test('house.ends: a channel that breaks off under one program does not end the other', async () => {
+  // Killed with something unread, a program leaves its channel with ECONNRESET and not with an end.
+  const base = { clock: systemClock, log: lines() };
+  const silent = { open: () => () => undefined, ask: () => undefined };
+  const breaks: [string, (stream: Duplex) => unknown][] = [
+    ['the daemon', (stream) => client(stream)],
+    ['the keeper of the secrets', (stream) => serveSecrets(stream, secrets())],
+    ['who asks for a secret', (stream) => secretsOver(stream)],
+    ['the house', (stream) => new HouseProgram({ ...base, stream, signs: silent, drivers: [] }).start()],
+  ];
+  const client = (stream: Duplex): HouseClient =>
+    new HouseClient({
+      ...{ ...base, channel: { stream, onEnd: (fn) => void stream.once('close', fn) } },
+      ...{ onEvent: () => undefined, onEnd: () => undefined },
+    });
+  const thrown: string[] = [];
+  const hear = (e: Error): void => void thrown.push(e.message);
+  process.on('uncaughtException', hear);
+  try {
+    for (const [who, listens] of breaks) {
+      const [mine] = duplexPair();
+      await listens(mine);
+      const closed = new Promise((resolve) => mine.once('close', resolve));
+      mine.destroy(new Error(who));
+      await closed;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    process.off('uncaughtException', hear);
+  }
+  assert.deepEqual(thrown, []);
 });

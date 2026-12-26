@@ -5,9 +5,10 @@ import { readBlob } from '../../src/tools/stored.ts';
 import { until } from '../support/model-lab.ts';
 import { finds } from '../support/spellings.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { calls, catches, everywhere, items, requests, says } from './catch-lab.ts';
 
+const HOUR = 60 * 60_000;
 const VALUE = 'marigoldfield';
 const SAID = `i always say ${VALUE} when they call me back`;
 test('catch.quote, catch.seen_once: what a model saw goes into the vault and out of all that was made of it', async (t) => {
@@ -42,6 +43,24 @@ test('catch.quote, catch.seen_once: what a model saw goes into the vault and out
   assert.match(String(said?.['blocks']), /i always say \[vault: [^\]]+\] when they call me back/);
   const [answer] = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id LIMIT 1");
   assert.match(String(answer?.['blocks']), /Good, \[vault: [^\]]+\] it is\./);
+});
+
+test('catch.quote: what the bot repeated loses it as well when the clock was put back before it did', async (t) => {
+  const turns = [says(`Good, ${VALUE} it is.`), catches(VALUE), says('I put it into the vault.')];
+  let asked = 0;
+  const d: WholeDaemon = await wholeDaemon(t, () => {
+    // The model has read the message by now, and its answer is written down an hour earlier.
+    if (asked === 0) d.setClock(-HOUR);
+    return turns[asked++];
+  });
+  // No request may be older than the daemon.
+  d.setClock(3 * HOUR);
+  const threadId = await d.thread();
+  assert.equal(await d.ask(threadId, SAID), 'succeeded');
+  assert.ok(finds(VALUE, await everywhere(d)).length > 0, 'the search finds what is there');
+  assert.equal(await d.ask(threadId, 'and now play some music'), 'succeeded', d.lines.slice(-5).join(''));
+  assert.equal(items(d).length, 1);
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
 });
 
 test('catch.quote: words that are not there, of another conversation or of somebody else change nothing', async (t) => {

@@ -24,7 +24,7 @@ export function workOf(r: Pick<SqlDriver, 'prepare'>, deviceId: string, asks: st
   const sees = new Visibility(r, asks);
   const title = r.prepare('SELECT title FROM threads WHERE id = ?');
   const last = r.prepare(
-    "SELECT blocks FROM messages WHERE thread_id = ? AND device_id = ? AND role = 'owner' ORDER BY id DESC LIMIT 1",
+    "SELECT blocks FROM messages WHERE thread_id = ? AND device_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1",
   );
   const nameOf = (threadId: string): string => {
     const given = String(title.get([threadId])?.['title'] ?? '').trim();

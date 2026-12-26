@@ -1,0 +1,150 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuProtocol
+
+/// What a search for a file has found. Nothing of a file is opened or drawn before the owner taps it, so its kind has a
+/// sign and no small picture. Each name was given by whoever made the file, and is shown as it is.
+public enum FilesModule: CardModule {
+  public static let kind = CardKind.files
+
+  public static func model(_ card: CardRecord) throws -> FilesCard {
+    guard case .files(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: FilesCard, _ status: CardStatus) -> [CardAction] {
+    guard status.state == .open, model.chosen == nil, !model.candidates.isEmpty else { return [] }
+    func pick(_ id: String, _ name: String, _ facts: String) -> CardAction {
+      CardAction(
+        id: "pick.\(id)", title: "\(shown(name))\n\(facts)", style: .choice,
+        effect: .answer(CardAnswerBody(action: "pick", ["candidate": .string(id)])))
+    }
+    let files = model.candidates.flatMap { file in
+      [pick(file.id, file.name, facts(file))]
+        + file.versions.map { pick($0.id, $0.name, "Another version · \(facts($0))") }
+    }
+    let more = CardAction(
+      id: "more", title: model.more == 1 ? "Show 1 more" : "Show \(model.more) more",
+      effect: .answer(CardAnswerBody(action: "more")))
+    let none = CardAction(
+      id: "none", title: "None of these", effect: .answer(CardAnswerBody(action: "none")))
+    return files + (model.more > 0 ? [more] : []) + [none]
+  }
+
+  public static func row(_ model: FilesCard, _ context: CardContext) -> some View {
+    FilesView(card: model, status: context.status)
+  }
+
+  public static func detail(_ model: FilesCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+
+  static func shown(_ name: String) -> String { name.isEmpty ? "A file without a name" : name }
+
+  static func title(_ card: FilesCard) -> String {
+    if card.candidates.isEmpty { return "I did not find “\(card.request)”" }
+    return card.waits == true ? "Which file is it?" : "Files for “\(card.request)”"
+  }
+
+  static func facts(_ file: FileCandidate) -> String {
+    let words: [String?] = [
+      file.place, day(file.changedAt), size(file.size),
+      file.sharedBy.map { "shared by \($0)" },
+      file.notDownloaded == true ? "not downloaded yet" : nil,
+      why(file),
+    ]
+    return words.compactMap(\.self).joined(separator: " · ")
+  }
+  static func facts(_ version: FileVersion) -> String {
+    let words: [String?] = [version.place, day(version.changedAt), size(version.size)]
+    return words.compactMap(\.self).joined(separator: " · ")
+  }
+  private static func day(_ at: Millis) -> String? {
+    at > 0 ? Date(millis: at).formatted(date: .abbreviated, time: .omitted) : nil
+  }
+  private static func size(_ bytes: Int) -> String? {
+    bytes > 0 ? Int64(bytes).formatted(.byteCount(style: .file)) : nil
+  }
+  /// The reason that says the most, in a few words.
+  private static func why(_ file: FileCandidate) -> String? {
+    if let chosen = file.chosenAt.flatMap(day) { return "the one you chose on \(chosen)" }
+    if file.why.contains(.name) { return "by its name" }
+    if file.why.contains(.content) { return "by what is in it" }
+    if file.why.contains(.who) { return "by who sent it" }
+    return nil
+  }
+
+  static func symbol(_ kind: FileCandidate.Kind) -> String {
+    switch kind {
+    case .pdf, .document: "doc.text"
+    case .sheet: "tablecells"
+    case .slides: "rectangle.on.rectangle"
+    case .picture: "photo"
+    case .scan: "doc.viewfinder"
+    case .archive: "archivebox"
+    default: "doc"
+    }
+  }
+
+  /// The places that were searched, in one line.
+  static func searched(_ card: FilesCard) -> String? {
+    let names = card.looked.filter { $0.state == .searched }.map { place in
+      if place.namesOnly == true { return "\(place.label) (by name only)" }
+      return place.cut == true ? "\(place.label) (not all of it)" : place.label
+    }
+    return names.isEmpty ? nil : "I looked in \(names.formatted(.list(type: .and)))."
+  }
+
+  /// Each place that did not answer, with why: none is passed over in silence.
+  static func silent(_ card: FilesCard) -> [String] {
+    card.looked.filter { $0.state != .searched }.map(silence)
+  }
+  private static func silence(_ place: LookedPlace) -> String {
+    switch place.state {
+    case .offline: "\(place.label) could not be reached."
+    case .noPermission: "I may not look in \(place.label)."
+    case .needsSignIn: "\(place.label) needs you to sign in again."
+    case .notCovered: "\(place.label) cannot be searched."
+    case .timedOut: "\(place.label) did not answer in time."
+    default: "\(place.label) was not searched."
+    }
+  }
+}
+
+private struct FilesView: View {
+  let card: FilesCard
+  let status: CardStatus
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      Text(MarkedText.attributed(FilesModule.title(card))).exactly()
+        .font(Letters.message.semibold).fixedSize(horizontal: false, vertical: true)
+      if let problem = card.problem, card.chosen == nil {
+        NoteLine(symbol: "exclamationmark.circle", text: Text(verbatim: problem), tint: Tint.ink)
+      }
+      if let (symbol, name) = chosen {
+        TileRow(
+          symbol, title: Text(MarkedText.attributed(FilesModule.shown(name))).exactly(),
+          line: status.state == .open ? Text("Getting it…") : Text("You chose this one"))
+      }
+      if let line = FilesModule.searched(card) {
+        NoteLine(symbol: "magnifyingglass", text: Text(MarkedText.attributed(line)).exactly())
+      }
+      ForEach(Array(FilesModule.silent(card).enumerated()), id: \.offset) { _, line in
+        NoteLine(symbol: "minus.circle", text: Text(MarkedText.attributed(line)).exactly())
+      }
+    }
+  }
+
+  private var chosen: (symbol: String, name: String)? {
+    guard let id = card.chosen else { return nil }
+    for file in card.candidates {
+      if file.id == id { return (FilesModule.symbol(file.kind), file.name) }
+      if let version = file.versions.first(where: { $0.id == id }) {
+        return (FilesModule.symbol(file.kind), version.name)
+      }
+    }
+    return nil
+  }
+}

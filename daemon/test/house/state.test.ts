@@ -6,7 +6,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { lines } from './support/program.ts';
 import type { Ability, Value } from '../../src/house/model.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { FABRIC, FakeDriver, HUB, NO_DIALER, dev, fakeHouse, prt } from './support/fake-house.ts';
+import { FABRIC, FakeDriver, HUB, dev, fakeHouse, prt } from './support/fake-house.ts';
 
 const lamp = (d: FakeDriver): unknown =>
   d.has(1, { name: 'Big lamp', kind: 'light', told: { power: 'off', level: 40 } });
@@ -285,8 +285,7 @@ test('house.model: a driver that offers an ability outside the list is refused a
   const [stream] = duplexPair();
   t.after(() => stream.destroy());
   const signs = { open: () => () => undefined, ask: () => undefined };
-  const make = (d: FakeDriver) =>
-    new HouseProgram({ stream, dialer: NO_DIALER, signs, drivers: [d], clock, log: lines() });
+  const make = (d: FakeDriver) => new HouseProgram({ stream, signs, drivers: [d], clock, log: lines() });
   assert.throws(() => make(driver), /not in the list/);
   assert.ok(make(new FakeDriver(clock)));
 });

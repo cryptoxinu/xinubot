@@ -1,8 +1,19 @@
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
-import { type Mail, type MailBox, type Query, hasFile, json, previewOf, wordsOf } from './box.ts';
+import {
+  type Mail,
+  type MailBox,
+  type Query,
+  hasFile,
+  hasId,
+  isNamed,
+  json,
+  ownId,
+  previewOf,
+  wordsOf,
+} from './box.ts';
 
-// The Gmail API as its public reference describes it (24 December 2026), for a program that may only read.
+// The Gmail API as its public reference describes it (24 December 2026).
 
 const no = (code: number, status: string, reason: string): Answer =>
   json({ error: { code, message: 'words for a person', status, errors: [{ reason }] } }, code);
@@ -13,14 +24,21 @@ const FOLDERS = {
   ...{ inbox: ['INBOX', 'UNREAD'], archive: [], sent: ['SENT'], drafts: ['DRAFT'] },
   ...{ bin: ['TRASH'], spam: ['SPAM'] },
 } as const;
-const labelsOf = (m: Mail): string[] => [...FOLDERS[m.folder], ...m.labels];
+const idOf = (box: MailBox, label: string): string => `Label_${box.labels.indexOf(label) + 1}`;
+const labelsOf = (box: MailBox, m: Mail): string[] => [
+  ...FOLDERS[m.folder],
+  ...m.labels.map((l) => idOf(box, l)),
+];
 const isAway = (m: Mail): boolean => m.folder === 'bin' || m.folder === 'spam';
 const b64 = (data: Uint8Array | string): string => Buffer.from(data).toString('base64url');
 
 /** One question in the search language of Gmail, as far as anybody here asks one. */
-export function finds(q: string, m: Mail): boolean {
-  const parts = [...q.matchAll(/(-)?(?:([a-z]+):)?(?:"([^"]*)"|([^\s"]+))/g)];
-  return parts.every(([, not, op, inQuotes, bare]) => {
+export const finds = (q: string, m: Mail): boolean => each(q, m).every(Boolean);
+/** What each part of a question says of this mail. In `{a b}` one of them is enough. */
+function each(q: string, m: Mail): boolean[] {
+  const parts = [...q.matchAll(/(-)?(?:\{([^{}]*)\}|(?:([a-z]+):)?(?:"([^"]*)"|([^\s"{}]+)))/g)];
+  return parts.map(([, not, either, op, inQuotes, bare]) => {
+    if (either !== undefined) return each(either, m).some(Boolean) !== (not === '-');
     const v = (inQuotes ?? bare ?? '').toLowerCase();
     const is = ((): boolean => {
       switch (op) {
@@ -30,6 +48,8 @@ export function finds(q: string, m: Mail): boolean {
           return [...m.to, ...m.cc].some((x) => x.toLowerCase().includes(v));
         case 'subject':
           return m.subject.toLowerCase().includes(v);
+        case 'filename':
+          return isNamed(m, v);
         case 'after':
           return m.at >= timeOf(v);
         case 'before':
@@ -69,7 +89,15 @@ export class FakeGmail {
         sendAs: [box.person.email, ...box.aliases].map((sendAsEmail, i) => ({
           ...{ sendAsEmail, isDefault: i === 0, isPrimary: i === 0 },
           signature: i === 0 ? box.signature : '',
+          displayName: i === 0 ? box.name : '',
         })),
+      });
+    if (path === '/labels')
+      return json({
+        labels: [
+          ...['INBOX', 'SENT', 'TRASH'].map((id) => ({ id, name: id, type: 'system' })),
+          ...box.labels.map((name) => ({ id: idOf(box, name), name, type: 'user' })),
+        ],
       });
     if (path === '/messages') return this.#list(box, q);
     if (path === '/history') return this.#history(box, q);
@@ -80,12 +108,40 @@ export class FakeGmail {
       return json({ size: data.length, data: b64(data) });
     }
     const m = box.find(/^\/messages\/([^/]+)$/.exec(path)?.[1] ?? '');
-    if (m !== undefined) return json(this.#mail(m, q.get('format') ?? 'full', q.getAll('metadataHeaders')));
+    if (m !== undefined) {
+      const mail = this.#mail(box, m, q.get('format') ?? 'full', q.getAll('metadataHeaders'));
+      // Of the fields that somebody names, only the one with the bytes makes a difference here.
+      const fields = q.get('fields');
+      return json(fields === null || /\bdata\b/.test(fields) ? mail : withoutBytes(mail));
+    }
     const id = /^\/threads\/([^/]+)$/.exec(path)?.[1];
     const all = box.mails.filter((x) => x.thread === id);
     if (id === undefined || all.length === 0) return notFound();
     const format = q.get('format') ?? 'full';
-    return json({ id, historyId: String(box.now), messages: all.map((x) => this.#mail(x, format, [])) });
+    return json({ id, historyId: String(box.now), messages: all.map((x) => this.#mail(box, x, format, [])) });
+  }
+
+  /** What changes a mailbox. A label that is there cannot be made again, and one that is not there cannot be set. */
+  change(box: MailBox, path: string, body: JsonObject): Answer {
+    if (path === '/labels') {
+      const name = body['name'] as string;
+      if (box.labels.some((l) => l.toLowerCase() === name.toLowerCase()))
+        return no(409, 'ABORTED', 'aborted');
+      box.labels.push(name);
+      return json({ id: idOf(box, name), name });
+    }
+    const m = box.find(/^\/messages\/([^/]+)\/modify$/.exec(path)?.[1] ?? '');
+    if (m === undefined) return notFound();
+    const listed = (v: Json | undefined): string[] => (Array.isArray(v) ? (v as string[]) : []);
+    const [add, remove] = [listed(body['addLabelIds']), listed(body['removeLabelIds'])];
+    const nameOf = (id: string): string | undefined => box.labels.find((l) => idOf(box, l) === id);
+    if ([...add, ...remove].some((id) => id !== 'INBOX' && nameOf(id) === undefined)) return badRequest();
+    const names = (ids: string[]): string[] => ids.flatMap((id) => nameOf(id) ?? []);
+    m.labels = [...new Set([...m.labels, ...names(add)])].filter((l) => !names(remove).includes(l));
+    // To Google a mail that comes back is a change of its labels and no new mail.
+    if (add.includes('INBOX')) m.folder = 'inbox';
+    if (remove.includes('INBOX') && m.folder === 'inbox') m.folder = 'archive';
+    return json({ id: m.id, threadId: m.thread, labelIds: labelsOf(box, m) });
   }
 
   #list(box: MailBox, q: Query): Answer {
@@ -95,7 +151,9 @@ export class FakeGmail {
     if (!(max >= 1 && max <= 500)) return badRequest();
     const all = box.list(
       (m) =>
-        labels.every((l) => labelsOf(m).includes(l)) && (!isAway(m) || labels.length > 0) && finds(words, m),
+        labels.every((l) => labelsOf(box, m).includes(l)) &&
+        (!isAway(m) || labels.length > 0) &&
+        finds(words, m),
     );
     const token = q.get('pageToken');
     if (token === null && box.emptyFirst && all.length > 0)
@@ -120,7 +178,11 @@ export class FakeGmail {
     const page = all.slice(at, at + box.page);
     const history = page.map(({ n, id }) => {
       const m = box.find(id);
-      const message = { id, threadId: m?.thread ?? id, labelIds: m === undefined ? ['INBOX'] : labelsOf(m) };
+      const message = {
+        id,
+        threadId: m?.thread ?? id,
+        labelIds: m === undefined ? ['INBOX'] : labelsOf(box, m),
+      };
       return { id: String(n), messages: [message], messagesAdded: [{ message }] };
     });
     return json({
@@ -130,9 +192,9 @@ export class FakeGmail {
     });
   }
 
-  #mail(m: Mail, format: string, wanted: string[]): JsonObject {
+  #mail(box: MailBox, m: Mail, format: string, wanted: string[]): JsonObject {
     const head = {
-      ...{ id: m.id, threadId: m.thread, labelIds: labelsOf(m), internalDate: String(m.at) },
+      ...{ id: m.id, threadId: m.thread, labelIds: labelsOf(box, m), internalDate: String(m.at) },
       snippet: previewOf(m).replaceAll('&', '&amp;').replaceAll("'", '&#39;').replaceAll('<', '&lt;'),
     };
     if (format === 'minimal') return head;
@@ -183,6 +245,7 @@ export class FakeGmail {
     const mimeType = isMixed ? 'multipart/mixed' : (text['mimeType'] as string);
     const headers = [
       ...m.headers.map(([name, value]) => ({ name, value })),
+      ...(hasId(m) ? [] : [{ name: 'Message-ID', value: ownId(m) }]),
       { name: 'From', value: m.from },
       { name: 'To', value: m.to.join(', ') },
       ...(m.cc.length === 0 ? [] : [{ name: 'Cc', value: m.cc.join(', ') }]),
@@ -200,6 +263,8 @@ export class FakeGmail {
     return { size: data.length, attachmentId };
   }
 }
+const withoutBytes = (o: JsonObject): JsonObject =>
+  JSON.parse(JSON.stringify(o, (k, v: unknown) => (k === 'data' ? undefined : v))) as JsonObject;
 function ofText(text: JsonObject, isMixed: boolean): string {
   if (isMixed) return 'multipart/mixed; boundary="b1"';
   const [own] = (text['headers'] ?? []) as { value: string }[];

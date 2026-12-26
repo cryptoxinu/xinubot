@@ -6,7 +6,7 @@ import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
-import { onCardAnswer } from '../gateway/mount.ts';
+import { onCardAnswer, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
@@ -17,7 +17,7 @@ import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
-import { answerDigest, askSections, composeBrief, registerBriefGate } from './brief.ts';
+import { REPLY, askSections, composeBrief, digestAnswer, registerBriefGate } from './brief.ts';
 import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
@@ -26,6 +26,7 @@ import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
+import type { Parts } from './parts.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { isImmediate } from './registries.ts';
@@ -45,10 +46,18 @@ declare module '../host.ts' {
   interface PortMap {
     fire: Fire;
     holds: Holds;
+    /** For the module that watches what starts an automation (L19b). */
+    triggerHost: TriggerHost;
     reminders: Reminders;
     /** L89c: which form a taught task has. */
     taskForm: TaskForm;
   }
+}
+
+export interface TriggerHost {
+  p: Parts;
+  holds: StoredHolds;
+  outcomes: Pick<Outcomes, 'refused'>;
 }
 
 export interface SchedulerOptions {
@@ -105,6 +114,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerSystemJob('automations.log', 'daily@04:45', () => p.runLog.renew());
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
+      h.provide('triggerHost', { p, holds, outcomes });
       h.provide('accountHolds', accountHolds(holds));
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
@@ -130,12 +140,14 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       onClockRight((t) => {
         if (setTimesRight(p, t)) queueMicrotask(pulse);
       });
-      onCardAnswer('digest', answerDigest);
+      // Its port comes with the way out (L13b).
+      onCardAnswer('digest', digestAnswer({ start: () => null }));
+      registerAnswerRef(REPLY, (_t, threadId) => ({ threadId }));
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const a = inForce(p, t, id);
         const alone = a !== null && isImmediate(a.trigger);
-        const how = fire(p, t, id, f, { alone });
+        const how = fire(p, t, id, f, { alone, inGroup: a?.trigger.kind === 'group' });
         // It looks after this transaction, and finds nothing when that is rolled back.
         if (alone) scheduler?.startNow(id);
         pulse();
@@ -161,6 +173,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           tools: () => h.port('toolRegistry').all(),
         },
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
+        ...{ robots: () => h.optional('robots'), openFiles: () => h.optional('fileParts') },
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));

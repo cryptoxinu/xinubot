@@ -1,6 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import type { Reader } from './rows.ts';
+import { type Reader, shownAt } from './rows.ts';
 import type { ResumedBy, Run } from './types.ts';
 
 // The plan of a vendor answers what its owner is there for (R-584). A run that they began stays theirs for as long as it
@@ -56,20 +56,19 @@ export const laneAfterBreak = (
 interface Asked {
   id: string;
   state: string;
-  at: number;
   answer: unknown;
   isOwners: boolean;
 }
 const IS_ASKED = `c.kind = 'question' AND c.created_by = 'engine' AND json_extract(c.body, '$.options[0]') = '${GO_ON}'`;
 /** A bot's own question can look the same, but the engine did not make it. */
-const ASKED = `SELECT c.id, c.state, c.created_at, json_extract(c.body, '$.answer') AS answer,
+const ASKED = `SELECT c.id, c.state, json_extract(c.body, '$.answer') AS answer,
     c.resolved_by IS NOT NULL AND ${isOwners('c.resolved_by')} AS is_owners
-  FROM cards c WHERE c.run_id = ? AND ${IS_ASKED} ORDER BY c.id DESC LIMIT 1`;
+  FROM cards c WHERE c.run_id = ? AND ${IS_ASKED} ORDER BY c.rowid DESC LIMIT 1`;
 function askedOf(t: Reader, runId: string): Asked | null {
   const row = t.prepare(ASKED).get([runId]);
   if (row === undefined) return null;
   return {
-    ...{ id: String(row['id']), state: String(row['state']), at: Number(row['created_at']) },
+    ...{ id: String(row['id']), state: String(row['state']) },
     ...{ answer: row['answer'], isOwners: row['is_owners'] === 1 },
   };
 }
@@ -98,9 +97,11 @@ export function goOnEnd(t: Reader, run: Run): ResumedBy | null {
   if (asked === null) return 'expired';
   const later = t
     .prepare(
-      "SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL AND created_at > ? LIMIT 1",
+      `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ${shownAt('?1', '?2')}
+         AND m.role = 'owner' AND m.run_id IS NULL LIMIT 1`,
     )
-    .get([run.threadId, asked.at]);
+    .get([run.threadId, asked.id]);
   if (later !== undefined) return 'owner_message';
   if (asked.state === 'open') return null;
   return asked.state === 'resolved' || asked.state === 'dismissed' ? 'answer' : 'expired';

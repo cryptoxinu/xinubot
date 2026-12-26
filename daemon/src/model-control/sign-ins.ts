@@ -369,6 +369,19 @@ export class SignIns {
     audit()?.append(t, { kind: 'sign_in', body: said });
     return id;
   }
+  /** For a key that is at the Mac already, under a name that no sign-in has. */
+  openFor = (t: Tx, wire: Wire, keyName: string): boolean => {
+    const { clock, newId } = this.#o;
+    const way = this.#ways().find((w) => w.runtime === undefined && w.vendor?.wire === wire);
+    if (way === undefined) return false;
+    const names = new Set(rowsOf(t).map((x) => x.label));
+    insertRow(t, clock, {
+      ...{ id: newId('acc'), space: HOME_SPACE, kind: 'provider', connection: null, state: 'ok' as const },
+      config: { provider: { ...this.#keyed(t, way, {}, ''), keyName } },
+      label: free(way.label, names, ' '),
+    });
+    return true;
+  };
   /** Who did it, for the card after "This was not me", which has to name it also when the row is gone. */
   #note(t: Tx, x: Row, act: SignInAct, by: string): void {
     const facts = this.#o.facts();

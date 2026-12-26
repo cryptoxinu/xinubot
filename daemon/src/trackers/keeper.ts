@@ -64,6 +64,10 @@ export interface Keeper {
   age(r: Reader, data: Values): string | null;
   /** What has to be said with a row, because it may count something for the second time. */
   doubt(data: Values): string | null;
+  /** The fields whose amounts make a sum over the rows. A price for one piece makes none. */
+  adds(slug: string): readonly string[];
+  /** The row for whoever adds up without asking `doubt`: what may be there twice has no amount, and says so. */
+  counted(data: Values): Values;
   /** What the columns of an exported file can be called. */
   names(slug: string): string[];
   /** The rows of such a file. Throws `invalid_argument` with the check that it fails: then nothing of it is written. */

@@ -184,7 +184,7 @@ private struct CodePicture: View {
       Image(decorative: image, scale: 1).interpolation(.none).resizable()
         .colorMultiply(Tint.paper)
         .frame(width: Size.Mac.code, height: Size.Mac.code).padding(Space.l)
-        .background(Tint.paper, in: .rect(cornerRadius: Corner.card))
+        .background(Tint.paper).clipped(to: .card)
         .accessibilityElement().accessibilityLabel("A code for the camera of your iPhone")
     }
   }

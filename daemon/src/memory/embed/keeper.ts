@@ -56,6 +56,10 @@ export class VectorKeeper {
     if (!this.#p.vectors.ready) return;
     this.#later([id], 0);
   }
+  /** How long nothing is made yet, as a question may come. */
+  #quietIn(): number {
+    return Math.max(0, this.#from - this.#p.clock.elapsed());
+  }
   #later(ids: readonly string[], ms: number): void {
     const waits = this.#fresh.length > 0;
     this.#fresh.push(...ids);
@@ -94,6 +98,9 @@ export class VectorKeeper {
 
   async #news(): Promise<void> {
     const ids = this.#fresh.splice(0);
+    // The embedder does one thing after the other, so beside even one row a question would have its vector too late.
+    const quiet = this.#quietIn();
+    if (quiet > 0) return this.#later(ids, quiet);
     const rows = this.#p
       .store()
       .readTx((r) =>
@@ -105,7 +112,7 @@ export class VectorKeeper {
       if (!(await this.#make(rows.slice(i, i + BATCH)))) {
         // A question came first: these go on when it has been quiet again.
         const left = rows.slice(i).map((x) => x.id);
-        if (this.#p.vectors.ready) this.#later(left, Math.max(1, this.#from - this.#p.clock.elapsed()));
+        if (this.#p.vectors.ready) this.#later(left, Math.max(1, this.#quietIn()));
         return;
       }
   }
@@ -120,7 +127,7 @@ export class VectorKeeper {
         this.#since ??= clock.elapsed();
         const patient = clock.elapsed() - this.#since < PATIENCE_MS;
         const busy = patient && ((await host()?.sample())?.loadPerCore ?? 0) >= LOAD_MARK;
-        const rest = busy ? BUSY_MS : Math.max(0, this.#from - clock.elapsed());
+        const rest = busy ? BUSY_MS : this.#quietIn();
         if (rest > 0) await this.#wait(rest);
         else if (await this.#make(rows)) before = rows.at(-1)?.n ?? 0;
       }

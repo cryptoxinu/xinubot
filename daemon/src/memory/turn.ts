@@ -269,7 +269,7 @@ function aboutRun(r: Reader, runId: string): AboutRun {
       : { id: String(s['id']), startedAt: Number(s['started_at']), prefix: String(s['prefix_blob']) };
   return {
     labels: run === undefined ? { ...NONE, untrusted: true } : (JSON.parse(String(run['marks'])) as Labels),
-    previous: (lastOfBot(r, threadId, Number.MAX_SAFE_INTEGER)?.text ?? '').slice(-PREVIOUS),
+    previous: (lastOfBot(r, threadId, null)?.text ?? '').slice(-PREVIOUS),
     byOwner: run?.['source'] === 'owner' && run['attended'] === 1 && run['parent_id'] === null,
     session,
     closed: session !== null && closedSince(r, session.startedAt, String(run?.['space'])).length > 0,

@@ -1,8 +1,19 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
-import { type Mail, type MailBox, type Query, hasFile, json, personIn, previewOf, wordsOf } from './box.ts';
+import {
+  type Mail,
+  type MailBox,
+  type Query,
+  hasFile,
+  isNamed,
+  json,
+  ownId,
+  personIn,
+  previewOf,
+  wordsOf,
+} from './box.ts';
 
-// Mail in Microsoft Graph 1.0 as its public reference describes it (24 December 2026), for a program that may only read.
+// Mail in Microsoft Graph 1.0 as its public reference describes it (24 December 2026).
 
 const AT = 'https://graph.microsoft.com';
 export const no = (status: number, code: string): Answer =>
@@ -53,6 +64,8 @@ function one(part: string, m: Mail): boolean | null {
       return inAny(m.cc);
     case 'subject':
       return inAny([m.subject]);
+    case 'attachment':
+      return isNamed(m, v);
     case 'category':
       return m.labels.some((l) => l.toLowerCase() === v);
     default:
@@ -72,6 +85,7 @@ export class FakeGraph {
     const idOf = (m: Mail): string => (immutable ? m.id : `${m.id}-in-${m.folder}`);
     if (path === '')
       return json({
+        displayName: box.name,
         ...{ mail: box.person.email, userPrincipalName: `upn-${box.person.email}`, otherMails: [] },
         proxyAddresses: [`SMTP:${box.person.email}`, ...box.aliases.map((a) => `smtp:${a}`), 'EUM:100;x=y'],
       });
@@ -113,6 +127,23 @@ export class FakeGraph {
     const f = m.files[Number(n ?? 0) - 1];
     if (f === undefined) return notFound();
     return f.link === true ? no(405, 'ErrorInvalidRequest') : { type: f.type, body: f.data };
+  }
+
+  /** What changes a mail: its categories, for whoever knows its newest state, and the folder that it lies in. */
+  change(box: MailBox, path: string, body: JsonObject, o: { immutable: boolean; tag?: string }): Answer {
+    const [, id = '', isMove] = /^\/messages\/([^/]+)(\/move)?$/.exec(path) ?? [];
+    const idOf = (m: Mail): string => (o.immutable ? m.id : `${m.id}-in-${m.folder}`);
+    const m = box.mails.find((x) => idOf(x) === decodeURIComponent(id));
+    if (m === undefined) return notFound();
+    if (isMove !== undefined) {
+      const to = (FOLDERS as Record<string, Mail['folder'] | undefined>)[body['destinationId'] as string];
+      if (to === undefined) return no(404, 'ErrorFolderNotFound');
+      box.move(m, to);
+    } else {
+      if (o.tag !== undefined && o.tag !== tagOf(m)) return no(412, 'ErrorIrresolvableConflict');
+      m.labels = body['categories'] as string[];
+    }
+    return json({ id: idOf(m), parentFolderId: folderId(m.folder), categories: m.labels });
   }
 
   #list(box: MailBox, from: Mail[], path: string, q: Query, idOf: (m: Mail) => string): Answer {
@@ -190,15 +221,20 @@ export class FakeGraph {
       ...{ subject: m.subject, bodyPreview: previewOf(m), hasAttachments: hasFile(m) },
       ...{ parentFolderId: folderId(m.folder), isDraft: m.folder === 'drafts', categories: m.labels },
       body: { contentType: 'html', content: pageOf(m) },
+      internetMessageId: m.headers.find(([n]) => n.toLowerCase() === 'message-id')?.[1] ?? ownId(m),
+      webLink: `https://outlook.example/owa/?ItemID=${encodeURIComponent(idOf(m))}&exvsurl=1`,
       internetMessageHeaders: m.headers.map(([name, value]) => ({ name, value })),
     };
     const wanted = q.get('$select')?.split(',');
     // The lines above a mail are given only to whoever names them.
-    const names = wanted ?? Object.keys(all).filter((k) => k !== 'internetMessageHeaders');
+    const names = wanted ?? Object.keys(all).filter((k) => !k.startsWith('internetMessage'));
     for (const k of names) if (!(k in all)) throw new Error(`Graph has no ${k} of a mail`);
-    return { '@odata.etag': 'W/"1"', ...Object.fromEntries(names.map((k) => [k, all[k] ?? null])) };
+    return { '@odata.etag': tagOf(m), ...Object.fromEntries(names.map((k) => [k, all[k] ?? null])) };
   }
 }
+/** Another one after each change of the mail. */
+const tagOf = (m: Mail): string =>
+  `W/"${Buffer.from(`${m.folder} ${m.labels.join(' ')}`).toString('base64')}"`;
 /** It makes a page of every text, and reads every encoding itself. */
 function pageOf(m: Mail): string {
   if (m.html !== undefined) return m.html;

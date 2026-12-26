@@ -47,10 +47,11 @@ enum NeedWords {
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .file(let file): return file.name
+    case .files(let files): return FilesModule.title(files)
     case .notice(let notice): return notice.text
     case .proposal(let proposal): return proposal.oneLine ?? "Is this change right?"
     case .digest(let digest):
-      return digest.items.first(where: \.asksOwner)?.title ?? Words.kind(card.kind)
+      return digest.items.first(where: \.asks)?.title ?? Words.kind(card.kind)
     default: return Words.kind(card.kind)
     }
   }
@@ -71,6 +72,7 @@ enum NeedWords {
           + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
+    case .files(let files): return files.request
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }
         ?? SignInModule.words(account.reason)
@@ -80,7 +82,7 @@ enum NeedWords {
       }
       .joined(separator: "\n")
     case .proposal(let proposal): return proposal.known.map { "Now believed: \($0)" }
-    case .digest(let digest): return digest.items.first(where: \.asksOwner)?.summary
+    case .digest(let digest): return digest.items.first(where: \.asks)?.summary
     default: return nil
     }
   }

@@ -92,11 +92,12 @@ const done = (write: (t: Tx) => unknown): HandlerAnswer => ({
 function resultAbove(r: Reader, threadId: string): string | null {
   const row = r
     .prepare(
-      `SELECT id FROM (
-         SELECT id, created_at, 1 AS n FROM cards WHERE thread_id = ?1
-         UNION ALL SELECT run_id, created_at, 0 FROM messages
-           WHERE thread_id = ?1 AND role = 'bot' AND run_id IS NOT NULL)
-       ORDER BY created_at DESC, n DESC, id DESC LIMIT 1`,
+      `SELECT ifnull(c.id, m.run_id) AS id FROM events e
+         LEFT JOIN cards c ON e.type = 'card.created' AND c.id = e.payload ->> '$.card.id'
+         LEFT JOIN messages m ON e.type = 'message.created' AND m.id = e.payload ->> '$.message.id'
+       WHERE e.thread_id = ? AND e.type IN ('card.created', 'message.created')
+         AND (c.id IS NOT NULL OR (m.role = 'bot' AND m.run_id IS NOT NULL))
+       ORDER BY e.seq DESC LIMIT 1`,
     )
     .get([threadId]);
   return row === undefined ? null : String(row['id']);

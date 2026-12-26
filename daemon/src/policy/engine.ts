@@ -17,7 +17,8 @@ import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
-import { repliedToRule } from './registries.ts';
+import { WORK, workRefusal } from './asks.ts';
+import { repliedToRule, workRules } from './registries.ts';
 import type {
   ApprovalOffer,
   ApprovalOutcome,
@@ -130,15 +131,18 @@ export class StoredPolicy implements Policy {
 
   refusalCode(d: Decision): ErrorCode {
     const has = (id: string): boolean => d.rules.some((r) => r.ruleId === id);
-    if (this.refusalText(d) !== null) return 'use_search';
+    if (addressText(d) !== null) return 'use_search';
     if (has('setting.local_only')) return 'provider_not_allowed';
     if (has('dup.unresolved')) return 'duplicate_unresolved';
     return has('account.paused') ? 'paused' : 'policy_blocked';
   }
 
   refusalText(d: Decision): string | null {
-    const said: Readonly<Record<string, string>> = { ...ADDRESS_REFUSALS, 'errand.refused': ERRAND_REFUSAL };
-    return d.rules.map((r) => said[r.ruleId]).find((x) => x !== undefined) ?? null;
+    const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
+    if (work === undefined || d.answer !== 'block')
+      return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
+    const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
+    return workRefusal(said?.rule);
   }
 
   authority(actionId: string): SignedAuthority | null {
@@ -169,6 +173,9 @@ export class StoredPolicy implements Policy {
     });
   }
 }
+
+const addressText = (d: Decision): string | null =>
+  d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
 
 /** What the caller says of the run, of who has access and of who gets it is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {

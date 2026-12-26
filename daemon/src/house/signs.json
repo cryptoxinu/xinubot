@@ -13,6 +13,5 @@
   { "name": "lutron", "bonjour": "_lutron._tcp" },
   { "name": "miio", "bonjour": "_miio._udp" },
   { "name": "airplay", "bonjour": "_airplay._tcp" },
-  { "name": "cast", "bonjour": "_googlecast._tcp" },
-  { "name": "root_device", "ssdp": "upnp:rootdevice" }
+  { "name": "cast", "bonjour": "_googlecast._tcp" }
 ]

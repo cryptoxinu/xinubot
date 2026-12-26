@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import { noSuchFile, unreadable } from './line.ts';
 import {
   type Asked,
@@ -124,6 +125,17 @@ export const googleDrive: Drive = {
 
   bytes: (line, fileId, o) => line.bytes(address(`/${fileId}`, { alt: 'media' }), o),
 
+  async asPdf(line, fileId, o) {
+    try {
+      await line.bytes(address(`/${fileId}/export`, { mimeType: PDF }), o);
+    } catch (e) {
+      // It is there, for its facts were just read. Google prints nothing that would be larger than ten megabytes.
+      if (e instanceof XinuError && e.code === 'not_found')
+        throw new XinuError('unsupported', 'this is too large for Google to make a PDF of it');
+      throw e;
+    }
+  },
+
   async newest(line) {
     const url = address('', {
       ...{ q: `trashed = false and mimeType != ${quoted(`${OWN}folder`)}`, pageSize: '1' },
@@ -137,3 +149,7 @@ export const googleDrive: Drive = {
 
 /** What Google makes a file of only when it is asked to. */
 export const isOnlyThere = (f: CloudFile): boolean => f.mediaType.startsWith(OWN);
+/** Of these, what can be printed, so that a page of it says the same. */
+export const isPrinted = (f: CloudFile): boolean =>
+  ['document', 'presentation', 'drawing'].some((k) => f.mediaType === OWN + k);
+export const PDF = 'application/pdf';

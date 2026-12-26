@@ -159,8 +159,8 @@ test('address_record.cases: a pause keeps what was given, a reset does not, and 
     void p.f.store!.tx((tx) =>
       tx
         .prepare(
-          `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
-           VALUES (?, ?, ?, ?, '', '', ?, ?, 0)`,
+          `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at, from_seq)
+           VALUES (?, ?, ?, ?, '', '', ?, ?, 0, iif(?4 = 'reset', (SELECT max(seq) FROM events), 0))`,
         )
         .run([`ses_${no}`, thread, no, reason, p.clock.now(), JSON.stringify(NO_LABELS)]),
     );

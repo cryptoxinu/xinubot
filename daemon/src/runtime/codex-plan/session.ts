@@ -8,6 +8,7 @@
  * which it does when its own check of that frame has passed.
  */
 import type { Json, JsonObject } from '@xinu/proto';
+import { LegEnded } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type {
   CanUseTool,
@@ -492,7 +493,8 @@ class CodexSession implements SubscriptionSession {
     if (!this.#mayGoOn(program, turn)) return;
     turn.open += 1;
     const said = await this.#use(tool, objectOf(args ?? null)).catch((e: unknown) => {
-      this.#p.log.error('codex_plan.call', e);
+      // That a leg of long work is over is no fault: the runtime has heard of it, and ends the turn.
+      if (!(e instanceof LegEnded)) this.#p.log.error('codex_plan.call', e);
       return answer('tool_failed', false);
     });
     turn.open -= 1;

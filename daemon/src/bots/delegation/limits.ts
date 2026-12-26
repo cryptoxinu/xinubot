@@ -10,14 +10,25 @@ import type { Bot, Roster } from '../roster.ts';
 /** Contracts, section 11. What a bot asks and what it splits off count together. */
 export const MOST = { atOnce: 2, inAll: 6, handedOn: 6 } as const;
 
-/** What this run may begin is over: at this moment, or for good (rule 1). */
-export function requireRoom(r: Reader, run: Pick<Run, 'rootId'>): void {
+/**
+ * What this run may begin is over: at this moment, or for good (rule 1). Long work begins as many in each of its legs
+ * (L87); how many are at work at once is counted over all of them.
+ */
+export function requireRoom(r: Reader, run: Pick<Run, 'id' | 'rootId' | 'leg'>): void {
   const all = runsWhere(r, 'root_id = ?', [run.rootId]).filter(isBelow);
-  if (all.length >= MOST.inAll)
+  const { leg } = run;
+  const isOfLeg = r.prepare('SELECT 1 AS n FROM steps WHERE id = ? AND run_id = ? AND leg = ?');
+  const counted =
+    leg === undefined
+      ? all
+      : all.filter((x) => x.linkStep !== undefined && isOfLeg.get([x.linkStep, run.id, leg]) !== undefined);
+  if (counted.length >= MOST.inAll)
     throw new XinuError(
       'lease_limit',
-      `this work has begun ${MOST.inAll} others already, which is all it may; do the rest yourself (reason root_total)`,
-      { reason: 'root_total' },
+      leg === undefined
+        ? `this work has begun ${MOST.inAll} others already, which is all it may; do the rest yourself (reason root_total)`
+        : `this stretch of the work has begun ${MOST.inAll} others already, which is all it may; do what is next yourself (reason leg_total)`,
+      { reason: leg === undefined ? 'root_total' : 'leg_total' },
     );
   const ids = all.filter((x) => isActive(x.state)).map((x) => x.id);
   if (ids.length >= MOST.atOnce)

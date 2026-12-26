@@ -13,6 +13,27 @@ import XinuProtocol
   private let question = CardRecord.Body.question(
     QuestionCard(prompt: "Which one?", options: ["A", "B"], allowFreeText: true))
 
+  /// One thing that came in, which the owner has answered or not.
+  private func digest(asksOwner: Bool, done: Bool? = nil) -> CardRecord.Body {
+    .digest(
+      DigestCard(
+        title: "Mail", range: DigestRange(from: 0, to: 1, gaps: []), leftOut: 0,
+        items: [
+          DigestItem(
+            id: "one", title: "The key", summary: "Where is it?",
+            source: DigestSource(kind: "mail", ref: "1"), asksOwner: asksOwner,
+            actions: [.open, .dismiss], done: done)
+        ]))
+  }
+
+  /// Files that were found. A run waits for the choice, or the owner alone wants one.
+  private func files(waits: Bool?) -> CardRecord.Body {
+    .files(
+      FilesCard(
+        findId: ulid("fpk", 1), request: "the lease", for: waits == nil ? .chat : .work,
+        candidates: [], more: 0, looked: [], waits: waits))
+  }
+
   /// What waits is counted once, over all bots: no plain text, nothing answered, nothing from an archived thread.
   @Test func onlyWhatNeedsTheOwnerWaits() async throws {
     let store = try Store(.memory, of: "one")
@@ -29,12 +50,15 @@ import XinuProtocol
           card(8, .notice(NoticeCard(code: "files_changed", text: "Two files", actions: [.undo]))),
           card(10, .notice(NoticeCard(code: "reminder_changed", text: "Moved", actions: [.undo]))),
           card(9, .proposal(ProposalCard(proposalId: "prp_1", diff: "+ tea"))),
+          card(11, digest(asksOwner: true)), card(12, digest(asksOwner: true, done: true)),
+          card(13, digest(asksOwner: false)), card(14, digest(asksOwner: true, done: false)),
+          card(15, files(waits: true)), card(16, files(waits: nil)),
         ]))
     var contents = store.observeRoster().makeAsyncIterator()
     let content = try #require(await contents.next())
-    #expect(content.waiting.map(\.id) == [1, 5, 7, 9].map { ulid("crd", $0) })
+    #expect(content.waiting.map(\.id) == [1, 5, 7, 9, 11, 14, 15].map { ulid("crd", $0) })
     #expect(content.earlier.map(\.id) == [ulid("crd", 4), ulid("crd", 3)])
-    #expect(content.threads.map(\.waiting) == [4])
+    #expect(content.threads.map(\.waiting) == [7])
   }
 
   /// An empty list means "no bots" only after the daemon has said so, never at the first start.

@@ -293,6 +293,10 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
+  /// Long work that does not go on by itself.
+  static let longWork = "long_work_waits"
+  /// The way of the bot's Mac to the internet is closed, for it did more than a person does.
+  static let ownMacPace = "own_mac_pace"
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
   static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
@@ -302,7 +306,7 @@ public enum NoticeModule: CardModule {
   }
 
   public static func actions(_ model: NoticeCard, _ status: CardStatus) -> [CardAction] {
-    let main = [NoticeAction.runNow, .goOn, .answerNow, .ack].first(where: model.actions.contains)
+    let main = [NoticeAction.runNow, .answerNow, .goOn, .ack].first(where: model.actions.contains)
     return model.actions.compactMap { action in
       // One tap, for it may be urgent. The daemon knows which device the card is about and revokes it.
       if action.rawValue == notMe {
@@ -320,6 +324,18 @@ public enum NoticeModule: CardModule {
           id: action.rawValue, title: "Open", style: .main,
           effect: .open(surface: ConnectionsSurface.id, [:]))
       }
+      // More money is given with a signature and in no other way.
+      if action == .raise, let raise = model.raise {
+        return CardAction(
+          id: action.rawValue, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))",
+          style: .main,
+          effect: .sign(
+            .owner(
+              .limit(
+                OwnerLimit(
+                  expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: raise.limit.rawValue,
+                  runId: raise.runId, ceilingMicro: raise.ceilingMicro)))))
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -329,8 +345,9 @@ public enum NoticeModule: CardModule {
         case .raise: "Raise"
         case .open: "Open"
         case .answerNow: "Answer now"
+        case .goOn: model.code == ownMacPace ? "Let it go on" : "Go on"
+        case .stopHere: "Stop here"
         case .runNow: "Run it now"
-        case .goOn: "Let it go on"
         case .follow: "Keep in step"
         case .unfollow: "Stop following"
         case .useNow: "Use the sheet as it is now"
@@ -387,6 +404,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code == longWork { return ("pause.circle", false) }
     if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {

@@ -252,3 +252,16 @@ test('presence.memory_only: the owner acts by a message or an answer, not by rea
   await phone.send(thread, 'hello');
   assert.equal(acted(), g.clock.now());
 });
+
+test('state.wake: the owner writes a message, and what reads its meaning is awake before it comes', async (t) => {
+  let woken = 0;
+  // One that cannot start writes that down in a transaction of its own.
+  const wake = (): void => g.host.store.tx(() => void woken++);
+  const embedder = { model: 1, embed: () => Promise.resolve([]), wake };
+  const { g, phone } = await paired(t, { wire: (h) => h.provide('embedder', embedder) });
+  const thread = g.thread();
+  await phone.putState(`read:${thread}`, { seq: 1 });
+  assert.equal(woken, 0, 'who only reads asks nothing');
+  await phone.putState(`unsent:${thread}`, unsent('Where is'), 0);
+  assert.equal(woken, 1);
+});

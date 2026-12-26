@@ -8,6 +8,7 @@ import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { onwardOf } from '../policy/onward.ts';
 import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
@@ -21,7 +22,7 @@ import { TabFiles } from './files.ts';
 import { endForbidden, ensureSite } from './new-site.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
-import { Running } from './running.ts';
+import { NO_CHROME, Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
 import { type OpenTab, type PageView, Tabs } from './tabs.ts';
 import type {
@@ -250,6 +251,8 @@ export class Browser implements BrowserService {
     // Whoever needs the first tab does not wait for the turn of this module, and what is left over goes before it.
     await this.begin().catch(() => undefined);
     const why = await this.running.whyNow();
+    // The owner can help with this one. Any other is over by itself.
+    if (why === NO_CHROME) throw new XinuError('unsupported', why, { notYet: 'chrome' });
     if (why !== null) throw new XinuError('tool_failed', why);
     this.#p.quotas().assertRoom('browser');
     if (!this.#isReady) {
@@ -274,10 +277,24 @@ export class Browser implements BrowserService {
       return e instanceof XinuError ? e.message : 'this site may not be used now';
     }
     const why = this.sites.why(url, site);
-    if (why !== null || url.protocol !== 'http:') return why;
-    return this.#plain.get(o.id)?.has(url.origin) === true
-      ? null
-      : 'it is not encrypted; the owner can allow it';
+    if (why !== null) return why;
+    if (url.protocol === 'http:' && this.#plain.get(o.id)?.has(url.origin) !== true)
+      return 'it is not encrypted; the owner can allow it';
+    return this.#ruledOut(o, url);
+  }
+  /** What a rule of the owner for the work of this run says to it (R-606). It binds the bot, and no hand of the owner. */
+  #ruledOut(o: OpenTab, url: URL): string | null {
+    const { runId } = o;
+    const isTheirs = o.hold === 'owner' || o.hold === 'owner_sign_in' || this.#frozen.has(o.space);
+    if (runId === null || isTheirs) return null;
+    const by = { runId, stepId: '', tool: 'browser', operation: 'open' };
+    try {
+      return this.#read((r) => onwardOf(r, by, url, this.#p.clock.now()))?.why ?? null;
+    } catch (e) {
+      // The page asks from outside of any call, and not to know the rules is not to have none.
+      this.#p.failed('browser.rules', e);
+      return 'the rules of the owner for this work could not be read';
+    }
   }
   #ruleOf(o: OpenTab, origin: string): SiteRule {
     const own = this.#read((r) => ownRule(r, origin));
@@ -640,7 +657,7 @@ export class Browser implements BrowserService {
       const last = t
         .prepare(
           `SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
-           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.id DESC LIMIT 1`,
+           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.n DESC LIMIT 1`,
         )
         .get([space]);
       for (const { label } of all.filter((e) => e.wasSignedIn && last !== undefined))

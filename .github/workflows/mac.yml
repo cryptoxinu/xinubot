@@ -60,6 +60,9 @@ jobs:
       # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
       - id: ready
         uses: ./.github/actions/xcode
+      # The style of all Swift files, once a run. A line that is too long hides no test.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: xcrun swift-format lint --strict --recursive --parallel apps
       # With Node the tests also join Xinu Host to the real daemon.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:

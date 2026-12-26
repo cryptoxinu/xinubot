@@ -4,7 +4,9 @@ import type { Whose } from '../redact/withheld.ts';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
 import { mirrorMessage } from './fts.ts';
+import { guestOf } from './guests.ts';
 import { MAX_TEXT, cleanRanged, putState, readState } from './owner-state.ts';
+import { bringBack } from './thread-record.ts';
 import { type Open, cleaned, fail, maybe, requireOrigin, text } from './tx.ts';
 
 const SPOKEN_KINDS = ['typed', 'spoken', 'pasted', 'quoted'];
@@ -56,6 +58,7 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
     if (b.type === 'attachment' && b.lost !== undefined) fail('invalid_argument', 'only code says so');
     if (b.type === 'text') {
       if (b.text.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
+      if (fromOwner && b.checkpoint !== undefined) fail('invalid_argument', 'only code says so');
       if (fromOwner && !SPOKEN_KINDS.includes(b.inputKind ?? ''))
         fail('invalid_argument', 'inputKind is required');
       for (const r of b.ranges ?? []) {
@@ -153,6 +156,7 @@ function insert(o: Open, m: Row): number {
     ...maybe('runId', m.runId),
     ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
     ...shownAnsweredBy(m.answeredBy),
+    ...guestOf(o.db, m),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;
@@ -230,6 +234,8 @@ function openThread(o: Open, id: string): void {
   const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([id]);
   if (thread === undefined) return fail('not_found', 'no such thread');
   if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  // Whoever writes in a talk that sleeps has woken it.
+  bringBack(o, id);
 }
 
 /** The news of a task leaves the words of the owner to the next run while it works. For the engine it is `hearsOwner`. */

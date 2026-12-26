@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { isRuled, onwardOf } from '../../policy/onward.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Decision, LabelStore, Policy, ProposedAction } from '../../policy/types.ts';
 import type { Store } from '../../store/index.ts';
@@ -61,6 +62,18 @@ export function fetchTool(p: FetchParts): Tool {
     };
   };
 
+  /** A site may send on to a place that a rule of the owner speaks of (R-606). Undefined where none of them holds. */
+  const mayGoFor = (ctx: ToolContext): FetchOrder['mayGo'] => {
+    const { runId, stepId, clock } = ctx;
+    if (!p.store().readTx((r) => isRuled(r, runId, clock.now()))) return undefined;
+    const by = { runId, stepId, tool: FETCH_TOOL, operation: 'fetch' };
+    return (next) => {
+      const held = p.store().readTx((r) => onwardOf(r, by, next, clock.now()));
+      if (held !== null)
+        throw new XinuError(held.code, `the site sends on to ${next.origin}, and ${held.why}`);
+    };
+  };
+
   /** Null when it may be opened (rule 17). One that needs the owner's word asks only when it is alone in its call. */
   const judge = async (url: string, ctx: ToolContext): Promise<Item | null> => {
     try {
@@ -106,6 +119,13 @@ export function fetchTool(p: FetchParts): Tool {
         },
       },
     },
+    notYet: {
+      page: {
+        kind: 'no_route',
+        what: 'Every way to read this page was tried, and none could.',
+        nearest: 'Paste the part that matters into the chat.',
+      },
+    },
     summary: (_op, args) =>
       (args as FetchArgs).urls.length === 1 ? 'Reading a page' : 'Reading several pages',
 
@@ -128,6 +148,7 @@ export function fetchTool(p: FetchParts): Tool {
       for (const url of urls) verdicts.push(urls.length === 1 ? null : await judge(url, ctx));
       const localOnly = isLocal(ctx);
       const reader = readerOf(ctx);
+      const mayGo = mayGoFor(ctx);
       const items = await Promise.all(
         urls.map(async (url, i): Promise<Item> => {
           const verdict = verdicts[i];
@@ -136,10 +157,14 @@ export function fetchTool(p: FetchParts): Tool {
             ...{ space: ctx.space, url, runId: ctx.runId, signal: ctx.signal },
             ...(maxAgeSeconds === undefined ? {} : { maxAgeMs: maxAgeSeconds * 1000 }),
             ...(reader === undefined ? {} : { reader }),
+            ...(mayGo === undefined ? {} : { mayGo }),
           });
         }),
       );
-      return shown(p, ctx, { urls, items, offset, localOnly });
+      const result = await shown(p, ctx, { urls, items, offset, localOnly });
+      // In a space that stays on this Mac a rule closes the ways, and the answer names it.
+      const wayless = !localOnly && !p.hasBrowser() && items.every((x) => x.status === 'not_read');
+      return wayless ? { ...result, noRoute: 'page' } : result;
     },
   };
 }
@@ -246,6 +271,8 @@ export type FetchItem =
       note?: string;
       publishedAt?: string;
       author?: string;
+      /** The places that were asked for, in the order of the page. */
+      parts?: string[];
     }
   /** `until`: the time, in ISO form, before which the site is not asked again. */
   | { status: 'not_read'; requestedUrl: string; reason: string; browser: boolean; until?: string }
@@ -254,20 +281,25 @@ export type FetchItem =
       requestedUrl: string;
       error: { code: string; message: string; retryable: boolean };
     };
-/** `maxAgeMs`: how old a kept copy may be at most. */
+/**
+ * `maxAgeMs`: how old a kept copy may be at most. `whole`: all of its text, for code that compares it. `select`: the places
+ * that are wanted by themselves, as a CSS selector.
+ */
 export type FetchPage = (
   space: string,
   url: string,
   by: 'owner',
   signal?: AbortSignal,
   maxAgeMs?: number,
+  how?: { whole?: true; select?: string },
 ) => Promise<FetchItem>;
 
 export const pageForOwner =
   (p: Pick<FetchParts, 'pages' | 'reader' | 'hasBrowser' | 'store'>): FetchPage =>
-  async (space, url, _by, signal = new AbortController().signal, maxAgeMs = Infinity) => {
+  async (space, url, _by, signal = new AbortController().signal, maxAgeMs = Infinity, how = {}) => {
     const reader = p.store().readTx((r) => isLocalOnly(r, space)) ? undefined : p.reader(space);
-    const order = { space, url, signal, maxAgeMs };
+    const { select } = how;
+    const order = { space, url, signal, maxAgeMs, ...(select === undefined ? {} : { select }) };
     const x = await p.pages.open({ ...order, ...(reader === undefined ? {} : { reader }) });
     if (x.status === 'not_read')
       return {
@@ -278,13 +310,14 @@ export const pageForOwner =
       const { code, message, retryable } = x.error;
       return { status: 'error', requestedUrl: url, error: { code, message, retryable } };
     }
-    const { finalUrl, title, via, text, note, publishedAt, author } = x.page;
-    const { piece, nextOffset } = pieceOf(text, 0, CALL_CHARS);
+    const { finalUrl, title, via, text, note, publishedAt, author, parts } = x.page;
+    const { piece, nextOffset } = pieceOf(text, 0, how.whole === true ? Infinity : CALL_CHARS);
     return {
       ...{ status: 'ok', requestedUrl: url, finalUrl, title, text: piece, cached: x.cached, via },
       ...(note === undefined ? {} : { note }),
       ...(publishedAt === undefined ? {} : { publishedAt }),
       ...(author === undefined ? {} : { author }),
+      ...(parts === undefined ? {} : { parts }),
       ...(nextOffset === undefined ? {} : { nextOffset }),
     };
   };

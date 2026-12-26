@@ -1,0 +1,115 @@
+import { closeSync, constants, lstatSync, openSync, readdirSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { XinuError } from '../../errors.ts';
+import { decoded } from '../../web/fetch/decode.ts';
+import { readWhole } from '../../tools/files/hash.ts';
+import type { Folders } from '../../tools/paths/folders.ts';
+import { FileGuard, isIn } from '../../tools/paths/guard.ts';
+import { pathError } from '../../tools/paths/open.ts';
+import { isSensitive } from '../../tools/paths/sensitive.ts';
+
+export interface InFolder {
+  folderId: string;
+  relPath: string;
+}
+/** What stands at a place: of a folder what lies in it directly, of a file that one alone. */
+export interface Looked {
+  real: string;
+  /** The folder in which it can be seen that something has changed. */
+  folder: string;
+  isFolder: boolean;
+  /** By name, with what tells one state of it from the next. */
+  entries: Record<string, string>;
+}
+
+type Opened = Pick<Folders, 'list' | 'layers' | 'isAway'>;
+
+const MOST_ENTRIES = 5000;
+const MOST_BYTES = 2_000_000;
+/** What programs lay down for a moment, and what nobody sees in a folder. */
+const PASSING = /^(?:\.|~\$)|\.(?:crdownload|part|partial|download|tmp)$/i;
+
+/**
+ * The places in the folders of the owner that something may be started by. It has no run, so a folder counts for the
+ * space, by the same guard that the file tools have: links are followed first, and what is sensitive is never looked at.
+ */
+export class OwnPlaces {
+  readonly #folders: () => Opened | null;
+  readonly #guard: FileGuard;
+
+  constructor(o: { folders: () => Opened | null; dataRoot: string }) {
+    this.#folders = o.folders;
+    this.#guard = new FileGuard({
+      ...{
+        dataRoot: o.dataRoot,
+        layers: (space) => o.folders()?.layers(space) ?? [],
+        spaceOf: (space) => space,
+      },
+    });
+  }
+
+  /** The real path. Throws for one that may not be watched now. The last part of it may still be missing. */
+  real(space: string, { folderId, relPath }: InFolder): string {
+    const field = { field: 'trigger.path' };
+    const folders = this.#folders();
+    if (folders === null) throw new XinuError('unsupported', 'the tools for files are off');
+    const folder = folders.list(space).find((f) => f.id === folderId);
+    if (folder === undefined) {
+      if (folders.isAway(folderId))
+        throw new XinuError('not_found', 'the folder is not there now', { reason: 'offline' });
+      throw new XinuError('not_found', 'this folder is not open in this space', field);
+    }
+    const { real, zone } = this.#guard.resolve(join(folder.path, relPath), space);
+    if (zone === 'sensitive')
+      throw new XinuError('policy_blocked', 'nothing is ever started by a place like this', field);
+    if (!isIn(real, folder.path))
+      throw new XinuError('policy_blocked', 'this leads out of the folder that you opened', field);
+    try {
+      closeSync(openSync(isThere(real) ? real : dirname(real), constants.O_RDONLY | constants.O_NONBLOCK));
+    } catch (e) {
+      throw pathError(e, relPath === '' ? folder.label : relPath);
+    }
+    return real;
+  }
+
+  look(space: string, path: InFolder): Looked {
+    const real = this.real(space, path);
+    const own = statSync(real, { throwIfNoEntry: false });
+    if (own?.isDirectory() !== true) {
+      const entries = own === undefined ? {} : { [basename(real)]: markOf(real) ?? '' };
+      return { real, folder: dirname(real), isFolder: false, entries };
+    }
+    // Of a folder that is closed to this space not even the name is told.
+    const closed = new Set(
+      this.#folders()
+        ?.layers(space)
+        .flatMap((l) => (l.folder === null ? [l.path] : [])),
+    );
+    const names = readdirSync(real).filter(
+      (n) => !PASSING.test(n) && !isSensitive(join(real, n)) && !closed.has(join(real, n)),
+    );
+    if (names.length > MOST_ENTRIES)
+      throw new XinuError('unsupported', `more than ${MOST_ENTRIES} things lie in this folder`);
+    const marks = names.sort().flatMap((n) => {
+      const mark = markOf(join(real, n));
+      return mark === null ? [] : [[n, mark] as const];
+    });
+    return { real, folder: real, isFolder: true, entries: Object.fromEntries(marks) };
+  }
+
+  async read(space: string, path: InFolder): Promise<{ text: string; name: string }> {
+    const real = this.real(space, path);
+    const { data } = await readWhole(real, MOST_BYTES);
+    if (data.includes(0))
+      throw new XinuError('unsupported', 'this file is no text', { reason: 'page_unread' });
+    return { text: decoded(data), name: basename(real) };
+  }
+}
+
+const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+/** Of a folder in a folder only that it is there: what lies in it is no child of the one that is watched. */
+function markOf(path: string): string | null {
+  const s = lstatSync(path, { throwIfNoEntry: false });
+  if (s === undefined) return null;
+  return s.isDirectory() ? 'folder' : `${s.size}:${Math.trunc(s.mtimeMs)}:${s.ino}`;
+}

@@ -284,7 +284,7 @@ differ.
 
 | # | Rule |
 |---|---|
-| S1 | **"This Mac" comes first (R-267, SEC-300).** The row `host` is the first of "Set up". Until it is done the screen shows what the Mac is waiting for and no composer; the first message the app can send is accepted only after it. After pairing the app asks once, with Face ID, to confirm the list of the host's administrators (`host_admins`). |
+| S1 | **"This Mac" comes first (R-267, SEC-300).** The row `host` is the first of "Set up". Until it is done the screen shows what the Mac is waiting for and no composer; the first message the app can send is accepted only after it. The administrators of the host are confirmed at the Mac and not in the app (R-622). |
 | S2 | **Notices say nothing by default (R-275, SEC-118).** A push and a local notice show a generic line with no bot's name, a reminder the owner wrote included. The bot's name and words appear only with previews switched on. Previews are a switch for each device and start off. Nothing is copied to the general pasteboard except by the owner's own copy. |
 | S3 | **Rehearsal on a locked phone (ST-189).** Before real data the private-copy checks run once on a real iPhone with synthetic data, and the result is recorded with the release. |
 
@@ -320,7 +320,7 @@ differ.
 | b | `SetupUITests`, `AfterSend` | UI; L35a repeats both on the Mac | Rules 48 and 49: from an empty policy and one key, taps counted from first launch to the first answer with no account connected; a key without an entry in force leaves the row at `next`; with Work and Personal chosen, one signature leaves a model for `primary` allowed in both; an account refused before `backup` is done; the rows equal those of `GET /setup`. Rule 47 on the scripted server: undo from either device, a restart and a pause inside the time, `handed_off` and both reports (ST-76, display) |
 | b | `DeepLinkRecovery`, `QuietHost` | UI | Rule 41; rule 42 on a fake clock: 30 minutes after `nextExpectedAt`, 26 hours without one, moved by each contact |
 | b | `BuildExpiry`; `testflight.workflow` | integration | One card 14 days before, none twice, for either kind of build; no schedule and no secret outside the environment (ST-51) |
-| b | `SetupOrderTests`; `NoticeDefaultTests` | integration | No message leaves the app while `host` is not done; the administrators sheet appears once after pairing. With previews off every notice is the generic line; with them on only the encrypted form is used |
+| b | `SetupOrderTests`; `NoticeDefaultTests` | integration | No message leaves the app while `host` is not done. With previews off every notice is the generic line; with them on only the encrypted form is used |
 
 ## Gate
 | Slice | Command | Passes when |

@@ -23,8 +23,8 @@ public enum LinkHealth: Sendable, Equatable {
     case .on:
       "This Mac can be reached from anywhere. That a phone gets through shows once one is paired."
     case .noRelay:
-      "Your devices cannot reach this Mac now, because it does not get through to the internet. "
-        + "It keeps trying."
+      "No relay can be reached from this Mac now, so your devices find it only where a direct way "
+        + "leads here, as at home. It keeps trying."
     case .down:
       "The program that connects your devices ended several times. It is started again every "
         + "minute. Xinu Bot goes on meanwhile."

@@ -75,7 +75,7 @@ export function skillTool(o: SkillToolParts): Tool {
 
   async function teach(a: TeachAsk, ctx: ToolContext): Promise<ToolResult> {
     const tasks = o.tasks();
-    if (tasks === null) throw new XinuError('unsupported', 'Not learnt: tasks are off');
+    if (tasks === null) throw new XinuError('unsupported', 'Not learnt: tasks are off', { notYet: 'tasks' });
     const { said, ...done } = await tasks.teach(ctx, a);
     const note =
       said.length === 0
@@ -100,6 +100,13 @@ export function skillTool(o: SkillToolParts): Tool {
     name: 'skill',
     description: 'Load a skill: a written way to do a task, by its name. Then follow it.',
     load: 'deferred',
+    notYet: {
+      tasks: {
+        kind: 'needs_you',
+        what: 'Learning tasks is switched off on this Mac. It can be switched on in Settings.',
+        nearest: 'It follows a skill that is there already.',
+      },
+    },
     operations: {
       load: {
         effect: 'read',

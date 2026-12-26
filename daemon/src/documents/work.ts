@@ -6,12 +6,13 @@ import {
   type OneCell,
   type SetCells,
   type TextChange,
+  arrangedOf,
   mayName,
   rowsOf,
   setsOf,
   valuesOf,
 } from './edits.ts';
-import { DocFault, LIMITS, broken, failed, notMade } from './limits.ts';
+import { DocFault, LIMITS, broken, failed, notMade, wrong } from './limits.ts';
 import { makeBook, makeCsv } from './make/book.ts';
 import { checkMade } from './make/check.ts';
 import { makeDeck } from './make/deck.ts';
@@ -37,6 +38,7 @@ import { verifyText } from './verify-text.ts';
 import { requireUnsigned, signedMade } from './unsign/made.ts';
 import { checkUnsigned } from './unsign/unsign.ts';
 import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
+import { verifyArranged } from './verify-arrange.ts';
 import { verifyRows } from './verify-rows.ts';
 
 export interface PagesArgs extends PagesAsk {
@@ -121,12 +123,11 @@ async function write(change: Change, read: Read): Promise<Done> {
   const file = await opened(old, change.op === 'cells' ? change.separator : undefined);
   const kind = 'book' in file ? file.book.kind : file.doc.kind;
   const of = (kinds: string[], says: string): void => {
-    if (!kinds.includes(kind)) throw new DocFault('unsupported', `this is a ${kind} file. ${says}`);
+    if (!kinds.includes(kind)) throw wrong(`this is a ${kind} file. ${says}`);
   };
   switch (change.op) {
     case 'cells': {
-      if (!('book' in file))
-        throw new DocFault('unsupported', `this is a ${kind} file and has no cells. Use the tool doc`);
+      if (!('book' in file)) throw wrong(`this is a ${kind} file and has no cells. Use the tool doc`);
       const { bytes, stated, ...told } = await editBook(old.bytes, file.book, change);
       return { kind, answer: json(told), made: bytes, stated };
     }
@@ -211,21 +212,16 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
       const cells = asked(setsOf(change.changes), stated, out?.cells);
       const gone = out === null ? {} : { gone: out.parts };
-      const rows = rowsOf(change.changes);
-      if (rows !== null) {
-        const books = {
-          old: oldFile.book,
-          next: nextFile.book,
-          sides,
-          main,
-          change: rows,
-          manifest,
-          derived,
-        };
+      const [rows, arranged] = [rowsOf(change.changes), arrangedOf(change.changes)];
+      if (rows !== null || arranged !== null) {
+        const books = { old: oldFile.book, next: nextFile.book, sides, main, manifest, ...gone };
         const packages = isText
           ? {}
           : { packages: { old: await Package.open(old.bytes), next: await Package.open(next.bytes) } };
-        return { kind, answer: json(await verifyRows({ ...books, ...packages, ...gone })) };
+        const all = { ...books, ...packages, derived };
+        if (arranged !== null)
+          return { kind, answer: json(await verifyArranged({ ...all, change: arranged })) };
+        if (rows !== null) return { kind, answer: json(await verifyRows({ ...all, change: rows })) };
       }
       const verified = await verifyBook({
         ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },

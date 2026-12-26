@@ -6,15 +6,7 @@ import { House } from '../../../src/house/house.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { ABILITIES, type Ability, type Value, asTold } from '../../../src/house/model.ts';
-import type {
-  ActResult,
-  Channel,
-  HostSide,
-  HouseDriver,
-  LocalDialer,
-  Mark,
-  Sign,
-} from '../../../src/house/ports.ts';
+import type { ActResult, Channel, HostSide, HouseDriver, Mark, Sign } from '../../../src/house/ports.ts';
 import { idMaker } from '../../../src/ids.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { tempStore } from '../../support/temp-store.ts';
@@ -228,12 +220,6 @@ export class FakeHost implements HostSide {
 const asMark = (mark: string | null): Mark | null =>
   mark === null ? null : { mark, link: 'wifi', since: 0 };
 
-export const NO_DIALER: LocalDialer = {
-  connect: () => Promise.reject(new Error('nothing is dialled here')),
-  udp: () => Promise.reject(new Error('nothing is dialled here')),
-  own: () => [],
-};
-
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(
   t: TestContext,
@@ -256,7 +242,7 @@ export async function fakeHouse(
   };
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,
-    ({ stream }) => new HouseProgram({ stream, dialer: NO_DIALER, signs, drivers: [driver], clock, log }),
+    ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log }),
   );
   const newId = idMaker(clock);
   /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */

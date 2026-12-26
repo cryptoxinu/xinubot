@@ -195,6 +195,15 @@ test('after_break.asked: one card asks whether to go on, and the plan goes on on
     assert.equal(card().state, 'superseded');
     assert.deepEqual(lanes(x), ['native', 'runtime']);
   });
+  await t.test('a message after the clock was put back', async (t) => {
+    const { x, run, card } = await asked(t);
+    x.clock.set(-HOUR);
+    x.say(x.run(run).threadId, 'Yes, and hurry');
+    await rest();
+    assert.equal(x.run(run).state, 'succeeded');
+    assert.equal(card().state, 'superseded');
+    assert.deepEqual(lanes(x), ['native', 'runtime']);
+  });
   await t.test('the daemon is off while the card waits', async (t) => {
     const { x, run, card, says } = await asked(t);
     await off(x, 3 * HOUR);

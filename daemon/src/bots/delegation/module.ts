@@ -12,6 +12,7 @@ import { idMaker } from '../../ids.ts';
 import { registerFacts, registerFloor, signature } from '../../policy/index.ts';
 import { promptPart } from '../../prompt/parts.ts';
 import { registerLinkedInput } from '../../runtime/linked-input.ts';
+import { registerTurnHandler } from '../../runtime/turn-handlers.ts';
 import type { DataDir } from '../../store/datadir.ts';
 import type { Tx } from '../../store/index.ts';
 import { consultBotTool } from '../../tools/consult-bot/index.ts';
@@ -20,6 +21,7 @@ import { taskTool } from '../../tools/task/index.ts';
 import { Board } from './board.ts';
 import { OwnerCancel } from './cancel.ts';
 import { Consult } from './consult.ts';
+import { GUEST_MS, Guests } from './guests.ts';
 import { Handoff } from './handoff.ts';
 import { keepLoops, openLoops } from './loops.ts';
 import { OwnTasks } from './own-tasks.ts';
@@ -109,6 +111,9 @@ function build(h: Host, dir: DataDir) {
     return 'final';
   });
   registerLinkedInput(new Words(p, () => h.ready(NAME)));
+  // Before all others: what is for another bot is not for the code of this talk either.
+  const guests = new Guests(p, () => h.ready(NAME));
+  registerTurnHandler('guests', 2, (m, ctx) => guests.first(m, ctx), { ms: GUEST_MS });
   // What it says of its labels counts beside those of the other parts.
   const loops = (runId: string) => p.store().readTx((r) => openLoops(r, runId));
   promptPart('volatile', ({ runId }) => Promise.try(() => loops(runId)), ['openLoops']);

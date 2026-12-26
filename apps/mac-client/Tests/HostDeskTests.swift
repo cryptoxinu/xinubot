@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 import Testing
-import XPC
+@preconcurrency import XPC
 import XinuProtocol
 import XinuSync
 
