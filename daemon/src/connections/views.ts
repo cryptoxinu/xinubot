@@ -147,7 +147,9 @@ export class Views {
       ...(settings === null ? {} : { settings }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
-      bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
+      bots: this.#bots(r).flatMap((b) =>
+        b.spaces.includes(a.space) && d?.mayUse?.(r, a, b.slug) !== false ? [b.slug] : [],
+      ),
       ...(on === undefined ? {} : { on }),
       ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
         ? {}

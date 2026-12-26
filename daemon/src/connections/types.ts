@@ -205,6 +205,8 @@ export interface ConnectionDescriptor {
   waits?(r: Reader, a: Account): string | null;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
   settings?(a: Account): string | null;
+  /** Whether this bot of the space may use the account. Without it every bot of the space may. */
+  mayUse?(r: Reader, a: Account, bot: string): boolean;
   /**
    * How a row beside this one is made, for somebody else who signed in there and whom the owner adds. For a connector
    * whose config names what was signed of this one row. Without it the second row begins with the config of the first.

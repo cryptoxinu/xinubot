@@ -20,7 +20,8 @@ import { guideOf } from '../connections/registry.ts';
 import { guideId } from '../connections/directory.ts';
 import { type Listed, knownOf } from './entry.ts';
 import type { Tx } from '../store/index.ts';
-import { type Server, keyOf, serverOf } from './rows.ts';
+import { toolsOf } from '../policy/settings.ts';
+import { type Server, keyOf, mayUse, serverOf } from './rows.ts';
 
 /** What the descriptors of servers ask the hub. */
 export interface HubPart {
@@ -79,6 +80,10 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
     waits(r, a) {
       const s = serverOf(a);
       return s === null ? null : hub.waits(r, s);
+    },
+    mayUse(r, a, bot) {
+      const s = serverOf(a);
+      return s !== null && mayUse(toolsOf(r, bot), s.server);
     },
     settings(a) {
       const s = serverOf(a);
