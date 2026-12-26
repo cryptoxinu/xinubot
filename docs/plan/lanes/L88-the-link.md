@@ -237,7 +237,8 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
   iroh-ffi 2.0.0 with iroh-relay 1.7.0, goes to the next address, of the other family, as soon as one is refused
   (`iroh-relay/src/client/tls.rs`, `dial_happy_eyeballs`), and after 250 ms beside one that is silent. No setting is needed, and
   the binding has none. Its questions to a name server go over datagrams first, and it checks certificates with the roots it
-  carries, without a connection. `sh relay/test/family.sh` shows it on Linux with the real library and our relay. A home with
+  carries, without a connection. `sh relay/test/family.sh` shows it on Linux with the real library and our relay. `URLSession`,
+  which brings the list of keys to our relay, took IPv4 within 13 ms on a Mac under that rule. A home with
   IPv6 alone and no NAT64 has no relay: Xinu Host says so, and that direct ways still lead there.
 - **A further Mac** (rule 23, R-519, change 834): the daemon, Xinu Host and `xinu-link` are built, with a scripted Mac at the
   other end over the memory network; the app's side is L35a's. Only the real library shows: finding the Mac on the local
