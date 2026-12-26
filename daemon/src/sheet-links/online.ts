@@ -24,7 +24,8 @@ const LONGEST_MS = 60 * 60_000;
 const ANSWER_MS = 45_000;
 
 /** What is known of a sheet online by its facts alone. `later`: nobody can say it now, and nothing is wrong with it. */
-export type Sight = { is: 'there'; file: CloudFile; seen: string } | { is: 'gone' | 'signed_out' | 'later' };
+export type Sight =
+  { is: 'there'; file: CloudFile; seen: string } | { is: 'gone' } | { is: 'signed_out' } | { is: 'later' };
 /** `whole`: the owner alone could open it, before it was read and after that. */
 export type Taken =
   | { is: 'whole'; got: Whole }
@@ -71,9 +72,9 @@ export class OnlineSheets {
     [this.#p, this.#every] = [p, p.everyMs ?? EVERY_MS];
   }
 
-  /** The owner has just said that it is to be followed, so it is asked at once. */
+  /** The owner has just said that it is to be followed, so it is asked at once, whichever of its trackers looks first. */
   wake(at: OnlineSheet): void {
-    this.#turns.delete(keyOf(at));
+    this.#turns.set(keyOf(at), { at: 0, fails: 0, sight: null });
   }
 
   /** What is known of it, asked for when it is its turn. `until`: when the next turn is. `isNew`: nobody has read it yet. */

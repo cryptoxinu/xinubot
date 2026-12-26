@@ -41,6 +41,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   file_jobs: { state: 'done', ended_at: 8e15 },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
+  // One online: a link has a folder or an account with a file there, and never both.
+  sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.

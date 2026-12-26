@@ -32,7 +32,7 @@ export interface OnlineSheetLab extends SheetLab {
   sheets: FakeGoogleSheets;
   account: string;
   /** The sheet of the owner. */
-  file: FakeSheet;
+  online: FakeSheet;
   /** An account of the owner that reads files. */
   connects(): string;
   /** Somebody writes the whole sheet, a second after whoever did so before. */
@@ -121,8 +121,8 @@ export async function onlineSheetLab(t: TestContext, text?: string): Promise<Onl
     return id;
   };
   x.account = x.connects();
-  x.file = sheets.add({ id: FILE, name: 'Pipeline 2026' });
-  x.types = (lines, file = x.file) => {
+  x.online = sheets.add({ id: FILE, name: 'Pipeline 2026' });
+  x.types = (lines, file = x.online) => {
     file.pages.splice(0);
     file.page('Firms', lines as Typed[][]);
     file.file.rev += 1;
