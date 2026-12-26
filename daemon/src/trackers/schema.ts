@@ -14,6 +14,7 @@ import {
   type Template,
   type Values,
   type ViewDef,
+  textOf,
 } from './types.ts';
 import { checked, folded } from './values.ts';
 
@@ -113,7 +114,7 @@ export function sortOf(v: Json | undefined, fields: readonly FieldDef[]): SortBy
     only('sort', s, ['field', 'dir']);
     const { field, dir = 'asc' } = s;
     return dir === 'asc' || dir === 'desc'
-      ? { field: String(field), dir }
+      ? { field: textOf(field), dir }
       : refuse('sort', 'goes asc or desc');
   });
 }

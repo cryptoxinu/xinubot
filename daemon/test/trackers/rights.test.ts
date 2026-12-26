@@ -347,7 +347,7 @@ test('said.owner: a sentence of the owner makes a row that is theirs, in the cha
     said: await say([{ type: 'text', text: words, inputKind: 'pasted' }] as MessageBlock[]),
   });
   blocked('pasted into a sentence', {
-    said: await say([...typed('Look:'), { type: 'text', text: words, inputKind: 'pasted' } as MessageBlock]),
+    said: await say([...typed('Look:'), { type: 'text', text: words, inputKind: 'pasted' }]),
   });
   blocked('quoted', { said: await say(typed(`> ${words}`)) });
   blocked('forwarded', {

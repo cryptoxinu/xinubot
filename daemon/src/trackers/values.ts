@@ -5,7 +5,7 @@ import { currencyOf } from '../documents/formats.ts';
 import { numberText } from '../documents/numbers.ts';
 import { folded } from '../documents/query/conditions.ts';
 import type { CellValue } from '../documents/types.ts';
-import type { FieldDef } from './types.ts';
+import { type FieldDef, textOf } from './types.ts';
 
 export { folded } from '../documents/query/conditions.ts';
 export const MAX_TEXT = 10_000;
@@ -243,13 +243,13 @@ export function orderOf(f: FieldDef, a: Json, b: Json): number | null {
       );
     case 'select':
       // The options stand in the order of the owner: `lead` comes before `meeting`.
-      return (f.options ?? []).indexOf(String(a)) - (f.options ?? []).indexOf(String(b));
+      return (f.options ?? []).indexOf(textOf(a)) - (f.options ?? []).indexOf(textOf(b));
     case 'date':
-      return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+      return textOf(a) < textOf(b) ? -1 : textOf(a) > textOf(b) ? 1 : 0;
     case 'text':
     case 'person':
     case 'url':
-      return folded(String(a)).localeCompare(folded(String(b)), 'en', { numeric: true });
+      return folded(textOf(a)).localeCompare(folded(textOf(b)), 'en', { numeric: true });
   }
 }
 
@@ -265,6 +265,6 @@ export function shown(v: Json | undefined): string {
     return `${whole}${places === 0 ? '' : `.${part.padEnd(places, '0')}`} ${v['currency']}`;
   }
   if (isObject(v) && typeof v['local'] === 'string')
-    return `${v['local'].replace('T', ' ')} (${String(v['timeZone'])})`;
+    return `${v['local'].replace('T', ' ')} (${textOf(v['timeZone'])})`;
   return JSON.stringify(v);
 }

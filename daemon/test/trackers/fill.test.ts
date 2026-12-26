@@ -60,7 +60,11 @@ test('fill.file: 200 rows of a sheet are one change with one Undo, and no value 
   const [first] = d.rows('SELECT evidence, origin FROM record_history ORDER BY rev, id');
   const evidence = JSON.parse(String(first?.['evidence'])) as JsonObject[];
   assert.deepEqual(
-    evidence.map((e) => [e['kind'], String(e['ref']).replace(/^[0-9a-f]{64}/, 'file'), e['field'] ?? null]),
+    evidence.map((e) => [
+      e['kind'],
+      (e['ref'] as string).replace(/^[0-9a-f]{64}/, 'file'),
+      e['field'] ?? null,
+    ]),
     [
       ['file', 'file:2', null],
       ['owner', evidence[1]?.['ref'], null],
@@ -177,7 +181,7 @@ test('fill.owner_values: what the owner wrote stays, and all that would change i
   assert.deepEqual([told['written'], told['changed'], told.proposals.length], [197, 3, 1]);
   const mine = (): JsonObject[] =>
     rowsOf(d)
-      .filter((r) => /^Firm [123]$/.test(String(r.data['firm'])))
+      .filter((r) => /^Firm [123]$/.test(r.data['firm'] as string))
       .map((r) => r.data);
   // What they had not written was filled.
   assert.deepEqual(

@@ -148,7 +148,7 @@ test('answers.paired: a question gets the answer that was signed for it, and one
   assert.equal(paired({ options: ['Yes', 'No'] }), null);
   // Signed twice is signed once, and neither made another answer of it.
   x.tx((tx) => answers.pair(tx, ref, q, DEVICE));
-  assert.equal(String(x.row(id).data['asked_as']).split('\n').length, 1);
+  assert.equal((x.row(id).data['asked_as'] as string).split('\n').length, 1);
   assert.equal(
     (read(x, (r) => answers.value(r, 'work', { recordId: id, rev: 2 })) as { text: string }).text,
     DRAFT.values.text,

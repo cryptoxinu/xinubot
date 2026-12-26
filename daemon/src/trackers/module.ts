@@ -12,7 +12,7 @@ import { type Answers, answersOf } from './answers.ts';
 import { takeBackRows } from './disowned.ts';
 import { TrackerFiles } from './files.ts';
 import { applierOfFields, askOwner } from './proposals.ts';
-import { labelsOfRows, query, viewIn } from './query.ts';
+import { query, viewIn } from './query.ts';
 import { findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
 import { saidOn } from './said.ts';

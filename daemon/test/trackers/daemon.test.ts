@@ -162,7 +162,7 @@ test('daemon.trackers: a table card names the rows behind it, and only rows of t
         op: { type: 'upsert', values: { firm } },
       }),
     );
-  ids = added.map((a) => String(a['id']));
+  ids = added.map((a) => a['id'] as string);
   assert.equal(await d.ask(await d.thread(), 'Show me the pipeline'), 'succeeded');
   const cards = d.rows("SELECT body FROM cards WHERE kind = 'table'").map((c) => String(c['body']));
   assert.equal(cards.length, 1);

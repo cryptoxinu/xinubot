@@ -17,7 +17,7 @@ test('query: conditions and orders go by the type of a field, and an empty one s
     ['Cedar', 'lead', null, '2026-12-01'],
     ['dogwood', null, { minor: 700, currency: 'USD' }, '2027-01-01'],
   ] as const)
-    await x.edit(byHand({ firm, stage, amount: amount as never, next_step_due: due }));
+    await x.edit(byHand({ firm, stage, amount, next_step_due: due }));
   const thread = x.chat();
   await x.tell(thread, 'Hello.');
   const ask = async (more: JsonObject): Promise<unknown[]> =>

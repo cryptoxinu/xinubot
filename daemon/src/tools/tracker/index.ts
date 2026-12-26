@@ -18,7 +18,14 @@ import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } fr
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
-import { FIELD_TYPES, OPS, type Collection, type FieldDef, type Values } from '../../trackers/types.ts';
+import {
+  FIELD_TYPES,
+  OPS,
+  type Collection,
+  type FieldDef,
+  type Values,
+  textOf,
+} from '../../trackers/types.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -102,7 +109,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
   }
 
   function queryRows(a: JsonObject, ctx: ToolContext): ToolResult {
-    const slug = String(a['collection']);
+    const slug = textOf(a['collection']);
     return read((r) => {
       const found = findCollection(r, ctx.space, slug);
       if (found === null && o.files.template(slug) !== null)
@@ -134,7 +141,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
   }
 
   function upsert(a: JsonObject, ctx: ToolContext): ToolResult {
-    const slug = String(a['collection']);
+    const slug = textOf(a['collection']);
     const { labels } = o.labels().read(ctx.threadId);
     const [key, values] = [a['key'] as Values, a['values'] as Values];
     const source = a['source'] as string | undefined;
@@ -168,7 +175,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
   }
 
   function remove(a: JsonObject, ctx: ToolContext): ToolResult {
-    const slug = String(a['collection']);
+    const slug = textOf(a['collection']);
     const { labels } = o.labels().read(ctx.threadId);
     return ctx.commit((t) => {
       const c = requireSight(t, findCollection(t, ctx.space, slug), slug, ctx.bot);
@@ -177,7 +184,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ...{ collection: c, values: {}, source: undefined, runId: ctx.runId, labels, now: ctx.clock.now() },
       });
       o.records().remove(t, c, {
-        ...{ recordId: String(a['recordId']), origin, evidence, labels, runId: ctx.runId },
+        ...{ recordId: textOf(a['recordId']), origin, evidence, labels, runId: ctx.runId },
       });
       return answer({ ok: true }, labelsOfRows(t, c, []));
     });
@@ -193,13 +200,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
           sentence: words.length === 0 ? null : words.join('\n'),
         }),
       );
-      return answer({ ...got }, unionLabels(ofSpace(ctx, String(a['collection'])), labels));
+      return answer({ ...got }, unionLabels(ofSpace(ctx, textOf(a['collection'])), labels));
     });
   }
 
   async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
-    const slug = String(a['collection']);
-    const source = String(a['source']);
+    const slug = textOf(a['collection']);
+    const source = textOf(a['source']);
     const { labels: before } = o.labels().read(ctx.threadId);
     const asked = read((r) => askedBy(r, ctx.runId)).filter((m) => m.isTheirs);
     // Whoever may not write is told so before a file is read.
@@ -381,7 +388,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       if (op === 'list') return listAll(ctx);
       if (op === 'query') return queryRows(a, ctx);
       if (read((r) => staysInside(r, ctx.threadId)))
-        return { ...answer({}, ofSpace(ctx, String(a['collection']))), notYet: 'private_chat' };
+        return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
         case 'upsert':
           return upsert(a, ctx);
@@ -398,9 +405,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
     facts(op, given, ctx) {
       const a = given as JsonObject;
       const about = read((r): { target: JsonObject; removed: number } => {
-        const target = { collection: String(a['collection'] ?? '') };
+        const target = { collection: textOf(a['collection']) };
         if (op !== 'remove') return { target, removed: 0 };
-        const row = findRow(r, String(a['recordId']));
+        const row = findRow(r, textOf(a['recordId']));
         const c = findCollection(r, ctx.space, target.collection);
         const isThere = row !== null && c !== null && row.space === c.space && row.collection === c.slug;
         const n = r

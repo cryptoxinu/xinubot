@@ -7,8 +7,8 @@ import type { BlobStore } from '../store/index.ts';
 import type { StoredCall } from '../tools/stored.ts';
 import { askedBy } from './said.ts';
 import { refuse } from './schema.ts';
-import type { Collection, Evidence, FieldDef, Values } from './types.ts';
-import { digitsOf, folded, isEmpty } from './values.ts';
+import { type Collection, type Evidence, type FieldDef, type Values, isEmpty, textOf } from './types.ts';
+import { digitsOf, folded } from './values.ts';
 
 /** Which tool gave it says what kind of place it was. What nobody named is a text. */
 const KINDS: readonly [RegExp, Evidence['kind']][] = [
@@ -56,7 +56,7 @@ function resultWith(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string,
 function says(text: string, f: FieldDef, v: Json): boolean {
   switch (f.type) {
     case 'number':
-      return numbersIn(text).some((n) => sameNumber(n, String(v)));
+      return numbersIn(text).some((n) => sameNumber(n, textOf(v)));
     case 'money': {
       const { minor, currency } = v as { minor: number; currency: string };
       const digits = parse(String(minor));
@@ -69,8 +69,12 @@ function says(text: string, f: FieldDef, v: Json): boolean {
       });
     }
     case 'url':
-      return text.includes(String(v)) || text.includes(String(v).replace(/\/$/, ''));
-    default:
+      return text.includes(textOf(v)) || text.includes(textOf(v).replace(/\/$/, ''));
+    case 'text':
+    case 'select':
+    case 'date':
+    case 'datetime':
+    case 'person':
       return true;
   }
 }
@@ -146,7 +150,7 @@ export function evidenceFor(
   const of: Evidence = { kind: 'owner', ref: last.id, digest: sha256Hex(last.words), observedAt: now };
   const isTheirWord = (f: FieldDef, v: Json): boolean =>
     f.type === 'text' || f.type === 'select'
-      ? folded(words).includes(folded(String(v)))
+      ? folded(words).includes(folded(textOf(v)))
       : f.type === 'number' || f.type === 'money' || f.type === 'url'
         ? says(words, f, v)
         : false;

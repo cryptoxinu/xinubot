@@ -28,6 +28,7 @@ import {
   type WriteResult,
   type Written,
   isEmpty,
+  textOf,
 } from './types.ts';
 import { keyText, same } from './values.ts';
 
@@ -353,7 +354,7 @@ export class RecordStore {
       if (
         fieldIn(c, name)?.type === 'person' &&
         !isEmpty(v) &&
-        t.prepare('SELECT 1 AS n FROM entities WHERE id = ? AND space = ?').get([String(v), c.space]) ===
+        t.prepare('SELECT 1 AS n FROM entities WHERE id = ? AND space = ?').get([textOf(v), c.space]) ===
           undefined
       )
         refuse(name, 'is a person that this space does not know');

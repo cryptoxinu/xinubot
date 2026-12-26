@@ -74,7 +74,7 @@ test('records.purge: what a message has brought into a row goes with it, out of 
 test('records.purge: a value that an Undo brought back goes too, and a row of nothing else goes whole', async (t) => {
   const { x, id, message } = await told(t);
   await x.undo(id, 3);
-  assert.match(String(x.row(id).data['next_step']), HAS);
+  assert.match(x.row(id).data['next_step'] as string, HAS);
   await purge(x, [message]);
   assert.deepEqual([inTrackers(x), x.row(id).data], [[], { firm: 'Birch', amount: eur(100) }]);
 

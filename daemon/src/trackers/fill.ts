@@ -5,8 +5,8 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { refuse } from './schema.ts';
 import { Keys, type RecordStore } from './store.ts';
-import type { Ask, Collection, Evidence, FieldDef, Values } from './types.ts';
-import { folded, fromCell, isEmpty } from './values.ts';
+import { type Ask, type Collection, type Evidence, type FieldDef, type Values, isEmpty } from './types.ts';
+import { folded, fromCell } from './values.ts';
 
 /** More is no list that somebody keeps by hand (rule 41). */
 export const MOST_ROWS = 2_000;

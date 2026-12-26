@@ -233,7 +233,7 @@ content stays until it has.
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `.hint`, `.plain`, `vault_takes.said`, `vault_files.stand_in`, `.kept` |
 | Model choices | `model_changes.steps` |
-| Work | `occurrences.event_blob`, `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| Work | `occurrences.event_blob`, `tasks.title`, `.body`, `collections.schema`, `.views`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 | Documents | `doc_files.place`, `.name` |
 | The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |

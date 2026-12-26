@@ -9,7 +9,7 @@ import { trackersModule } from '../../../src/trackers/module.ts';
 import { type Revision, findRow, revisionsOf } from '../../../src/trackers/rows.ts';
 import { readTemplate } from '../../../src/trackers/schema.ts';
 import { shippedTemplates } from '../../../src/trackers/templates.ts';
-import type { RowOf, Template, Values } from '../../../src/trackers/types.ts';
+import { type RowOf, type Template, type Values, textOf } from '../../../src/trackers/types.ts';
 import { signed } from '../../support/engine-start.ts';
 import { calls, says } from '../../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../../support/memory-start.ts';
@@ -167,7 +167,7 @@ export async function trackerLab(
       await x.use(threadId, op, args);
     } catch (e) {
       const { code, details } = e as { code?: string; details?: JsonObject };
-      return `${code ?? String(e)}: ${String(details?.['reason'] ?? details?.['field'] ?? '')}`;
+      return `${code ?? String(e)}: ${textOf(details?.['reason'] ?? details?.['field'])}`;
     }
     return 'was done';
   };

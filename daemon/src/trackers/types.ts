@@ -151,3 +151,6 @@ export interface Ask {
   evidence: Evidence[];
 }
 export const isEmpty = (v: Json | undefined): v is null | undefined => v === null || v === undefined;
+/** A value as text: nothing is an empty one. */
+export const textOf = (v: Json | undefined): string =>
+  typeof v === 'string' ? v : isEmpty(v) ? '' : JSON.stringify(v);

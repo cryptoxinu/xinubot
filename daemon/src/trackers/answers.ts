@@ -7,7 +7,7 @@ import { NONE } from '../tools/labels.ts';
 import { isApproved } from './drafts.ts';
 import { findCollection, findRow, liveRows, revisionsOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
-import { type RowOf, isEmpty } from './types.ts';
+import { type RowOf, isEmpty, textOf } from './types.ts';
 import { folded } from './values.ts';
 
 const ANSWERS = 'answers';
@@ -74,10 +74,7 @@ const linesOf = (row: RowOf): string[] =>
   textIn(row, 'asked_as')
     .split('\n')
     .filter((l) => l !== '');
-const textIn = (row: RowOf, field: string): string => {
-  const v = row.data[field];
-  return isEmpty(v) ? '' : String(v);
-};
+const textIn = (row: RowOf, field: string): string => textOf(row.data[field]);
 const wordsIn = (text: string): Set<string> =>
   new Set(
     plain(text)

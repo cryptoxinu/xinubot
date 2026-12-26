@@ -3,7 +3,7 @@ import type { RowPlace } from '../memory/purge/rows.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Revision, isBlank, isGone, revisionOf, revisionsOf } from './rows.ts';
 import { settle } from './store.ts';
-import { type Values, isEmpty } from './types.ts';
+import { type Values, isEmpty, textOf } from './types.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const KIND = 'record';
@@ -41,7 +41,7 @@ function removeRevisions(t: Tx, ids: string[], tombstoneId: string, rows: readon
     const without = (side: Values | null, by: Values): Values | null =>
       side === null || isGone(side)
         ? side
-        : Object.fromEntries(Object.entries(side).map(([f, v]) => [f, out.has(String(by[f])) ? gone : v]));
+        : Object.fromEntries(Object.entries(side).map(([f, v]) => [f, out.has(textOf(by[f])) ? gone : v]));
     for (const x of all) {
       if (out.has(x.id)) {
         put.run([blank(x.before), blank(x.after), '[]', x.id]);
@@ -66,7 +66,7 @@ function clear(t: Tx, id: string, by: Values, out: ReadonlySet<string>, gone: { 
   const row = t.prepare('SELECT data FROM records WHERE id = ?').get([id]);
   const data = JSON.parse(String(row?.['data'] ?? '{}')) as Json;
   if (typeof data !== 'object' || data === null || Array.isArray(data) || isGone(data)) return;
-  const left = Object.fromEntries(Object.entries(data).filter(([f]) => !out.has(String(by[f]))));
+  const left = Object.fromEntries(Object.entries(data).filter(([f]) => !out.has(textOf(by[f]))));
   if (Object.keys(left).length === Object.keys(data).length) return;
   const isOver = Object.values(left).every(isEmpty);
   t.prepare(

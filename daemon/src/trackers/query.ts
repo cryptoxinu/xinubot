@@ -15,6 +15,7 @@ import {
   type Values,
   type ViewDef,
   isEmpty,
+  textOf,
 } from './types.ts';
 import { folded, orderOf, same } from './values.ts';
 
@@ -39,11 +40,11 @@ export interface Found {
 type Test = (data: Values) => boolean;
 function testOf(f: FieldDef, { op, value = null }: Condition): Test {
   const is = (v: Json): Test => {
-    const want = f.type === 'text' ? folded(String(v)) : v;
+    const want = f.type === 'text' ? folded(textOf(v)) : v;
     return (d) => {
       const has = d[f.name];
       if (isEmpty(has)) return false;
-      return f.type === 'text' ? folded(String(has)) === want : same(has, v);
+      return f.type === 'text' ? folded(textOf(has)) === want : same(has, v);
     };
   };
   const ordered =
@@ -65,8 +66,8 @@ function testOf(f: FieldDef, { op, value = null }: Condition): Test {
       return (d) => tests.some((test) => test(d));
     }
     case 'contains': {
-      const part = folded(String(value));
-      return (d) => !isEmpty(d[f.name]) && folded(String(d[f.name])).includes(part);
+      const part = folded(textOf(value));
+      return (d) => !isEmpty(d[f.name]) && folded(textOf(d[f.name])).includes(part);
     }
     case 'empty':
       return (d) => isEmpty(d[f.name]);
