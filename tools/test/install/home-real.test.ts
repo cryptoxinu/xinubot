@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
@@ -16,7 +25,11 @@ import { ROOT } from '../../src/lib.ts';
  * - The right to unlock the disk can only be given by the one user there who has it, and nobody knows that password. So the
  *   real command asks for both passwords and looks at both; its refusal for this one reason alone is taken for a yes, and any
  *   other is not.
- * The sizes are smaller, and no image is installed. The second test has nobody who types: it gives the password as a word.
+ * - The image is a small one, made here: an app that does nothing and is signed by nobody. So the look at the release is told
+ *   that GitHub built it, that it is signed for release and that Apple notarised it. All else that verify-release.sh and
+ *   install-mac.sh do with it is real, except for the reader, which is a small file that takes longer to come than sudo
+ *   remembers a password there.
+ * The sizes are smaller. The second test has nobody who types: it gives the password as a word, and has no image.
  */
 const { env } = process;
 const thrownAway =
@@ -121,6 +134,14 @@ const HELPER = 'xinuadmin';
 const OTHER = 'xinuother';
 /** GitHub asks no administrator for a password. This one is asked, as on every other Mac. */
 const RULE = '/private/etc/sudoers.d/zz-xinu-home-real';
+/** Seconds that the reader of the test takes to come. sudo remembers a password of that administrator for one minute. */
+const SLOW = 100;
+/** What puts later builds in place, as the app of the test names it. */
+const PLACER = 'org.example.host.place';
+const READERS = '/Library/Application Support/Xinu Bot';
+/** The folders for temporary files that macOS made for the user with this number. */
+const temporary = (uid: string): string[] =>
+  lines(root('find', '/private/var/folders', '-mindepth', '2', '-maxdepth', '2', '-user', uid));
 
 function lab(t: TestContext, account: string) {
   // Where the other administrator can go too, which is not so in the folder for temporary files of this account.
@@ -145,6 +166,7 @@ function lab(t: TestContext, account: string) {
 fi
 if [ "$1" = -secureTokenOn ]; then
   if [ -t 0 ]; then
+    if [ -e '${at('free/honest')}' ]; then exec /usr/sbin/sysadminctl "$@"; fi
     { /usr/sbin/sysadminctl "$@" 2>&1 1>&3 | tee '${at('free/said')}' >&2; } 3>&1
     grep -q 'No existing SEP credential' '${at('free/said')}' || exit 0
   fi
@@ -158,7 +180,8 @@ exec /usr/sbin/sysadminctl "$@"`,
     ),
     SUDO: program(
       'sudo',
-      `echo x >> '${at('steps')}'
+      `case "$1 $2" in '-n -v' | '-k -n') exec /usr/bin/sudo -n "$@" ;; esac
+echo x >> '${at('steps')}'
 if [ "$(cat '${at('cut')}')" = "$(grep -c '' '${at('steps')}')" ]; then kill -9 $PPID; exit 1; fi
 [ "$1" != -k ] || exit 0
 exec /usr/bin/sudo -n "$@"`,
@@ -185,7 +208,7 @@ exec /usr/bin/sudo -n "$@"`,
       'sudo',
       ['-n', ...who, '/usr/bin/expect', at('type.exp'), at('answers'), ...command],
       {
-        ...({ encoding: 'utf8', timeout: 240_000 } as const),
+        ...({ encoding: 'utf8', timeout: 480_000 } as const),
       },
     );
     rmSync(at('answers'), { force: true });
@@ -197,11 +220,75 @@ exec /usr/bin/sudo -n "$@"`,
       asked: [...text.matchAll(/^(.*: ?)<answer \d+>$/gm)].map((m) => m[1]?.trim()),
     };
   };
-  /** The administrator at the Mac: sudo is macOS's own, and asks. */
-  const typed = (passwords: string[], args: string[] = []) => {
+  /** The administrator at the Mac: sudo is macOS's own, and asks. `before` is what they typed in the same window. */
+  const typed = (passwords: string[], args: string[] = [], before = 'true') => {
     const own = text.replace(/^MAC_GB=.*$/m, 'MAC_GB=900000').replace(/^SUDO=.*$/m, 'SUDO=/usr/bin/sudo');
     writeFileSync(at('scripts/home-setup.sh'), own, { mode: 0o755 });
-    return type(passwords, [at('scripts/home-setup.sh'), '--account', account, ...args], HELPER);
+    const window = ['/bin/bash', '-c', `${before} && exec "$0" "$@"`, at('scripts/home-setup.sh')];
+    return type(passwords, [...window, '--account', account, ...args], HELPER);
+  };
+  /** The kit of a release with its image, as far as nobody's signature allows it. */
+  const image = (): string => {
+    const app = at('image/Xinu Host.app/Contents');
+    mkdirSync(join(app, 'MacOS'), { recursive: true });
+    const waits = 'int pause(void); int main(void) { for (;;) pause(); }';
+    for (const name of ['Xinu Host', 'xinu-place'])
+      execFileSync('cc', ['-x', 'c', '-o', join(app, 'MacOS', name), '-'], { input: waits });
+    const facts = {
+      ...{
+        CFBundleIdentifier: 'org.example.host',
+        CFBundleExecutable: 'Xinu Host',
+        CFBundlePackageType: 'APPL',
+      },
+      ...{ CFBundleShortVersionString: '1.0', CFBundleVersion: '7', XinuPlaceId: PLACER },
+    };
+    writeFileSync(join(app, 'Info.plist'), JSON.stringify(facts));
+    ask('plutil', '-convert', 'xml1', join(app, 'Info.plist'));
+    ask('codesign', '--force', '--deep', '--sign', '-', at('image/Xinu Host.app'));
+    const create = [
+      'create',
+      '-quiet',
+      '-volname',
+      'Xinu Host',
+      '-srcfolder',
+      at('image'),
+      at('Xinu-Host.dmg'),
+    ];
+    ask('hdiutil', ...create);
+    const sum = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+    const host = { sha256: sum(at('Xinu-Host.dmg')), bundleId: 'org.example.host', commit: 'a'.repeat(40) };
+    writeFileSync(at('release.json'), JSON.stringify({ host: { ...host, version: '1.0', build: '7' } }));
+    mkdirSync(at('apps/mac/Config'), { recursive: true });
+    const names = ['XINU_TEAM = TEAM', 'XINU_PREFIX = org.example', 'XINU_REPOSITORY = example/none'];
+    writeFileSync(at('apps/mac/Config/Identity.local.xcconfig'), `${names.join('\n')}\n`);
+    writeFileSync(at('the-reader'), randomBytes(4096));
+    const kit = (name: string, lines: Record<string, string>): void => {
+      let script = readFileSync(join(ROOT, 'scripts', name), 'utf8');
+      for (const [word, value] of Object.entries(lines)) {
+        const line = new RegExp(`^${word}=.*$`, 'm');
+        assert.match(script, line);
+        script = script.replace(line, `${word}='${value}'`);
+      }
+      writeFileSync(at('scripts', name), script, { mode: 0o755 });
+    };
+    kit('verify-release.sh', {
+      GH: program('gh', 'exit 0'),
+      CODESIGN: program(
+        'codesign',
+        'case "$*" in *certificate* | *notarized*) exit 0 ;; esac\nexec /usr/bin/codesign "$@"',
+      ),
+    });
+    kit('install-mac.sh', {
+      READER_SHA: sum(at('the-reader')),
+      READER_SIZE: '4096',
+      CURL: program(
+        'curl',
+        `while [ $# -gt 0 ]; do [ "$1" != --output ] || out=$2; shift; done
+sleep ${String(SLOW)}
+cp '${at('the-reader')}' "$out"`,
+      ),
+    });
+    return at('Xinu-Host.dmg');
   };
   // `tight`: the Mac has no room for the second volume, as that would take more than any disk has.
   const run = (args: string[] = [], how: { answer?: string; cut?: number; tight?: boolean } = {}) => {
@@ -220,6 +307,12 @@ exec /usr/bin/sudo -n "$@"`,
     run,
     type,
     typed,
+    image,
+    /** macOS's own answer to the question for the right to unlock counts, and is no yes. */
+    honest: (on: boolean) => {
+      if (on) writeFileSync(at('free/honest'), '');
+      else rmSync(at('free/honest'));
+    },
     made,
     place: `${made}/data`,
     second: `${made}/mac`,
@@ -266,7 +359,8 @@ test(
       '-',
     ];
     assert.equal(l.type([mine], add).status, 0);
-    const write = 'umask 337; echo "$1 ALL=(ALL) PASSWD: ALL" > "$2" && visudo -c >&2';
+    const write =
+      'umask 337; printf "%s ALL=(ALL) PASSWD: ALL\\nDefaults:%s timestamp_timeout=1\\n" "$1" "$1" > "$2" && visudo -c >&2';
     root('/bin/sh', '-c', write, 'sh', HELPER, RULE);
     const free = ['-n', '-H', '-u', HELPER, '/usr/bin/sudo', '-n', 'true'];
     assert.notEqual(spawnSync('sudo', free).status, 0, 'sudo asks this administrator for no password');
@@ -283,7 +377,7 @@ test(
         root('dseditgroup', '-o', 'create', '-q', 'com.apple.access_ssh');
         root('dseditgroup', '-o', 'edit', '-a', 'admin', '-t', 'group', 'com.apple.access_ssh');
       }
-      const line = /: sudo (chmod o-x .*)$/m.exec(r.text)?.[1];
+      const line = /^ +sudo (chmod o-x .*)$/m.exec(r.text)?.[1];
       if (line !== undefined) root('/bin/sh', '-c', line);
       r = l.run(['--dry-run']);
       assert.equal(r.status, 0, r.text);
@@ -298,10 +392,13 @@ test(
       'Enter password for Xinu Bot (xinutrial) :',
     ];
     const told = (text: string) => [...text.matchAll(/^ {2}\d+\. (.*)$/gm)].length;
-    // Somebody only pressed Return.
-    let by = l.typed([mine, '']);
+    // GitHub's own administrator is asked for no password, so that one is not announced.
+    assert.match(r.text, /asked for 3 passwords, in this order.*\n {2}1\. a NEW password/);
+    // A moment ago sudo was used in the same window, as for the line that closes the home folders: the first question comes
+    // all the same. Then somebody only pressed Return.
+    let by = l.typed([mine, mine, ''], [], 'sudo true');
     t.diagnostic(by.text);
-    assert.deepEqual([by.status, by.asked, told(by.text)], [1, [first, second], 4], by.text);
+    assert.deepEqual([by.status, by.asked, told(by.text)], [1, ['Password:', first, second], 4], by.text);
     const line = /the new password of Xinu Bot is empty.*: sudo (passwd xinutrial)/.exec(by.text)?.[1];
     assert.ok(line !== undefined, by.text);
     assert.equal(l.type([chosen, chosen], line.split(' ')).status, 0);
@@ -313,7 +410,13 @@ test(
     assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
     assert.match(by.text, /Incorrect password for user[^]*one of the two passwords was not the right one/);
     assert.equal(volumes().filter((v) => v.Name.startsWith('XinuBot-xinutrial')).length, 0);
-    // Both are right, and macOS says so. Then it finds the one folder of others that only the account itself can try.
+    // Both are right, and this Mac cannot give the right all the same. Then no password is blamed.
+    l.honest(true);
+    by = l.typed([mine, mine, chosen]);
+    assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
+    assert.match(by.text, /No existing SEP credential[^]*it was not a password/);
+    l.honest(false);
+    // From here on that one answer is taken for a yes. It finds the one folder of others that only the account itself can try.
     by = l.typed([mine, mine, chosen]);
     t.diagnostic(by.text);
     assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
@@ -350,6 +453,25 @@ test(
     assert.doesNotMatch(ask('id', '-Gn', 'xinutrial'), /\b(admin|staff)\b/);
     // Nothing of it is offered on the network.
     assert.doesNotMatch(ask('dscl', '.', '-readall', '/SharePoints', 'directory_path'), /xinutrial/);
+
+    // The app, in the same way: one password at the start, and no other question however long the reader takes.
+    const [apps, tools] = ['/Applications', '/Library/PrivilegedHelperTools'];
+    const uid = String(ask('id', '-u', 'xinutrial').trim());
+    const job = `${PLACER}.${uid}`;
+    const others = [apps, tools].map((f) => (existsSync(f) ? lines(root('ls', '-A', f)) : []));
+    const began = Date.now();
+    by = l.typed([mine], [l.image()]);
+    t.diagnostic(by.text);
+    assert.deepEqual([by.status, by.asked, told(by.text)], [0, [first], 1], by.text);
+    assert.ok(Date.now() - began > SLOW * 1000);
+    assert.match(
+      by.text,
+      /later builds are put in place[^]*Now sign in as Xinu Bot \(xinutrial\), open Xinu Host/,
+    );
+    assert.equal(facts(`${apps}/Xinu Host.app`), 'root 755');
+    assert.notEqual(as(l, `touch '${apps}/Xinu Host.app/Contents/x'`).status, 0);
+    assert.match(ask('launchctl', 'print', `system/${job}`), /state = running/);
+    assert.deepEqual(readdirSync(`${READERS}/models`).length, 1);
 
     // Again: nothing is done twice.
     const users = machine().users;
@@ -434,6 +556,14 @@ test(
     assert.match(r.text, /Nothing was changed/);
     assert.deepEqual(there(), now);
 
+    // What macOS keeps for the account outside of its home folder, with something in it.
+    const cache = as(l, 'cd "$(getconf DARWIN_USER_CACHE_DIR)" && echo x > kept && pwd -P').stdout.trim();
+    const [folder = '', ...none] = temporary(uid);
+    assert.ok(none.length === 0 && cache.startsWith(`${folder}/`), `${cache} in ${folder}`);
+    t.diagnostic(folder);
+    // Nobody but root can put another one in its place.
+    assert.equal(facts(join(folder, '..')), 'root 755');
+
     // The attack still runs, and ends with the account.
     r = l.run(['--remove'], { answer: 'xinutrial\n' });
     t.diagnostic(r.text);
@@ -444,6 +574,17 @@ test(
       !existsSync('/Library/Application Support/XinuHome') &&
         !existsSync(`/Library/LaunchDaemons/${l.label}.plist`),
     );
+    assert.deepEqual(temporary(uid), []);
+    // The app went, with what puts later builds in place. The reader stays, and the line that it says takes it away.
+    assert.deepEqual(
+      [apps, tools].map((f) => (existsSync(f) ? lines(root('ls', '-A', f)) : [])),
+      others,
+    );
+    assert.notEqual(spawnSync('launchctl', ['print', `system/${job}`]).status, 0);
+    const reader = /What stays is the reader, .*: sudo (.*)$/m.exec(r.text)?.[1];
+    assert.ok(reader !== undefined, r.text);
+    root('/bin/sh', '-c', reader);
+    root('rmdir', READERS);
     // The administrator made the group of SSH above, and the line on the home folders of others, which shows as a plus sign.
     const plain = (m: ReturnType<typeof machine>): unknown => {
       const groups = m.groups.filter((g) => !g.startsWith('com.apple.access_ssh'));

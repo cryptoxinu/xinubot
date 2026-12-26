@@ -11,6 +11,8 @@ export interface FakeMac {
   volumes: { uuid: string; name: string; key: string; locked: boolean; options: string[] }[];
   /** Where a volume is open: the place, and its identity. */
   open: Record<string, string>;
+  /** Places where something else is open besides. */
+  also?: string[];
   /** Jobs that launchd knows. */
   jobs: string[];
   excluded: string[];
@@ -25,6 +27,8 @@ export interface FakeMac {
   signedIn: false | 'seen' | 'hidden' | 'unknown' | 'ran before' | 'seen by root';
   /** One of the two passwords for the right to unlock the disk is a wrong one. */
   wrongPassword?: boolean;
+  /** macOS refuses that right for another reason, in these words. */
+  refusal?: string;
   /** Somebody only pressed Return when the new password was asked for. */
   emptyPassword?: boolean;
   /** Time Machine does not keep what it is told to leave out. */
@@ -118,7 +122,8 @@ if (name === 'sysadminctl') {
   }
   // Only this gives the right, and only to one who is there. A wrong password shows in what it says and not in its answer.
   if (a[0] === '-secureTokenOn') {
-    if (mac.wrongPassword) process.stderr.write('Operation is not permitted without secure token unlock.');
+    if (mac.refusal) process.stderr.write(mac.refusal);
+    else if (mac.wrongPassword) process.stderr.write('Operation is not permitted without secure token unlock.');
     else mac.users[who].token = mac.me.token && a.join(' ').endsWith('-password - -adminUser admin -adminPassword -');
     save();
   }
@@ -167,8 +172,9 @@ if (name === 'launchctl') {
   end(0);
 }
 if (name === 'mount') {
+  const others = (mac.also ?? []).map((p) => [p, 'image']);
   if (a.length === 0)
-    end(0, Object.entries(mac.open).map(([p, id]) => '/dev/' + id + ' on ' + p + ' (apfs, local)\\n').join(''));
+    end(0, [...Object.entries(mac.open), ...others].map(([p, id]) => '/dev/' + id + ' on ' + p + ' (apfs, local)\\n').join(''));
   const [device, place] = a.slice(-2);
   const v = of(device.replace('/dev/', ''));
   if (v === undefined || v.locked || v.name === mac.stuck || !existsSync(place) || lstatSync(place).isSymbolicLink()) end(1);
@@ -231,7 +237,8 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
   const root = scratchDir(t);
   const at = (...p: string[]) => join(root, ...p);
   const folders = [
-    ...['scripts', 'bin', 'tmp', 'Applications', 'Users', 'var/at/tabs', 'var/at/jobs', 'var/mail'],
+    ...['scripts', 'bin', 'tmp', 'Applications', 'Users'],
+    ...['var/at/tabs', 'var/at/jobs', 'var/mail', 'var/folders'],
     ...['Library/LaunchDaemons', 'Library/Application Support'],
   ];
   for (const d of folders) mkdirSync(at(d), { recursive: true });
@@ -257,6 +264,8 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
     SUDO: program(
       at('bin/sudo'),
       `[ ! -e '${at('refused')}' ] || exit 1
+# Whether it would ask at all: not where administrators need no password.
+if [ "$*" = '-k -n -v' ]; then [ -e '${at('no-password')}' ]; exit; fi
 # What keeps the password known while the app comes runs beside the steps, and is none of them.
 [ "$1" != -n ] || exit 0
 tr '\\n' ' ' <<< "$*" >> '${at('sudo.log')}'
@@ -268,7 +277,15 @@ if [ "$(cat '${at('cut')}')" = "$nr" ]; then
   exit 1
 fi
 if [ "$1" = -u ]; then shift 2; else export AS_ROOT=1; fi
-case "$1" in -p | -k) exit 0 ;; esac
+# It asks only when it has to, as the real one does: not for some minutes after the last time.
+case "$1" in
+  -k) rm -f '${at('known')}'; exit 0 ;;
+  -p)
+    [ -e '${at('known')}' ] || [ -e '${at('no-password')}' ] || echo "$2(typed)"
+    touch '${at('known')}'
+    exit 0
+    ;;
+esac
 exec "$@"`,
     ),
     LIBRARY: at('Library'),
@@ -297,6 +314,8 @@ exec "$@"`,
   program(
     at('scripts/install-mac.sh'),
     `# --account <name>, --remove <account>
+# A program that lives longer, as the one that opens an image does.
+if [ -e '${at('lingers')}' ]; then sleep 60 </dev/null >/dev/null 2>&1 & echo $! >> '${at('lingers')}'; fi
 if [ "$1" = --dry-run ]; then exec '${at('scripts/verify-release.sh')}' "$2"; fi
 echo "$*" >> '${at('install.log')}'
 if [ "$1" = --remove ]; then exec rm '${at('Library/LaunchDaemons')}/org.example.place.'"$2".plist; fi

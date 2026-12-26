@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -138,12 +138,10 @@ test('home-setup: the data gets its whole share, and the own Mac of the bot wait
     /^home-setup: Xinu Bot gets its 40 GB, and a Mac of its own later: that takes 64 GB more, and (\d+) GB of the disk are free where (\d+) are needed\..*password.*$/gm;
   const first = l.run([l.image]);
   assert.equal(first.status, 0, first.text);
-  // At once and again at the end, in one line.
+  // Once, at the end, in one line.
   const lines = [...first.text.matchAll(said)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(lines, [
-    [String(BOTH - 1), String(BOTH)],
-    [String(BOTH - 1), String(BOTH)],
-  ]);
+  assert.deepEqual(lines, [[String(BOTH - 1), String(BOTH)]]);
+  assert.match(first.text, /install[^]*a Mac of its own later/);
   const [data, ...none] = l.mac.volumes;
   assert.ok(data !== undefined && none.length === 0);
   assert.equal(data.options[4], '40g');
@@ -423,8 +421,21 @@ test('home-setup: something else at the place, a closed volume and a long list o
   const now = l.mac;
   assert.equal(l.run().status, 0);
   assert.deepEqual(l.mac, now);
-  l.change((m) => (m.open = { ...open, [l.at(HOME, 'share')]: 'x'.repeat(36) }));
-  stops(l, ['--remove'], /Something else is open inside/);
+  l.change((m) => (m.open = open));
+  // Below the home folder and the two places, and right at one of them, over the volume.
+  for (const [place, why] of [
+    [l.at(HOME, 'share'), /Something else is open inside .*Users\/xinubot\./],
+    [l.at(PLACE, 'image'), /Something else is open inside .*\/data\./],
+    [l.at(MAC, 'image'), /Something else is open inside .*\/mac\./],
+    [l.at(PLACE), /Something else is open at .*\/data\./],
+    [l.at(MAC), /Something else is open at .*\/mac\./],
+  ] as const) {
+    l.change((m) => (m.also = [place]));
+    stops(l, ['--remove'], why);
+    assert.equal(l.steps(), '', 'a password was asked for');
+  }
+  l.change((m) => delete m.also);
+  assert.equal(l.run(['--remove'], YES).status, 0);
 });
 
 test('home-setup: it begins only where it can end well', mac, (t) => {
@@ -537,12 +548,15 @@ test('home-setup: whatever is in the way is told at once, before the first passw
     /Only 100 GB .*Make room for 40 GB more/,
     /may sign in by SSH/,
     /left from an earlier user/,
-    /sudo chmod o-x \S*Users\/other\\ one$/,
+    /Every user of this Mac may enter these home folders/,
   ];
   const told = r.text.split('\n').filter((x) => /^ {2}\d+\. /.test(x));
   assert.equal(told.length, reasons.length, r.text);
   for (const [n, why] of reasons.entries()) assert.match(told[n] ?? '', why);
   assert.deepEqual([l.steps(), all(l)], ['', before], 'root was asked, or something was changed');
+  // On a line of its own, with what it does to others and the way back.
+  assert.match(r.text, /^ +sudo chmod o-x \S*Users\/other\\ one$/m);
+  assert.match(r.text, /A service with an account of its own.* The way back is the same line with o\+x$/m);
   execFileSync('/bin/chmod', ['-N', l.at('Library/LaunchDaemons')]);
 
   stops(homeLab(t, { me: { admin: false, token: true } }), [], /admin is no administrator/);
@@ -568,6 +582,13 @@ test(
     // A wrong password there: nothing goes on without that right, and the next run asks for those two again.
     assert.deepEqual([first.status, l.mac.volumes, l.mac.users['xinubot']?.token], [1, [], false]);
     assert.match(first.text, /one of the two passwords was not the right one/);
+    // Any other refusal is not blamed on what somebody typed, and what macOS said is there to read.
+    l.change((m) => (m.refusal = 'No existing SEP credential'));
+    const refused = l.run([l.image]);
+    assert.equal(refused.status, 1);
+    assert.match(refused.text, /No existing SEP credential[^]*it was not a password/);
+    assert.doesNotMatch(refused.text, /not the right one/);
+    l.change((m) => delete m.refusal);
     l.change((m) => delete m.wrongPassword);
     const second = l.run([l.image]);
     assert.equal(second.status, 0, second.text);
@@ -579,6 +600,77 @@ test(
     assert.doesNotMatch(l.steps(), /sysadminctl/);
   },
 );
+
+test('home-setup: the first question comes also right after sudo asked for something else', mac, (t) => {
+  const l = homeLab(t);
+  const question = 'Your own password, the one of admin: (typed)';
+  // The line that closes the home folders was typed a moment ago, in the same window.
+  writeFileSync(l.at('known'), '');
+  const r = l.run([l.image]);
+  assert.equal(r.status, 0, r.text);
+  assert.match(r.text, /You will be asked for 4 passwords/);
+  assert.equal(r.text.split(question).length, 2, r.text);
+  assert.ok(r.text.indexOf(question) < r.text.indexOf('Make the standard user'));
+
+  // Administrators of this Mac need no password: that question is not announced, and the others are.
+  const free = homeLab(t);
+  writeFileSync(free.at('no-password'), '');
+  const first = free.run([free.image]);
+  assert.equal(first.status, 0, first.text);
+  assert.match(
+    first.text,
+    /asked for 3 passwords, in this order.*\n {2}1\. a NEW password.*\n {2}2\. your own password, the one of admin.*\n {2}3\. the new one/,
+  );
+  assert.ok(!first.text.includes(question));
+  assert.match(free.run([free.image]).text, /You will be asked for no password$/m);
+});
+
+test('home-setup: what a stop of --remove leaves behind knows no password', mac, (t) => {
+  const l = made(homeLab(t));
+  l.change((m) => (m.signedIn = 'hidden'));
+  stops(l, ['--remove'], /Xinu Bot is signed in/);
+  assert.equal(l.steps().trimEnd().split('\n').at(-1)?.trim(), '-k', 'macOS still knows the password');
+  assert.equal(existsSync(l.at('known')), false);
+});
+
+test('home-setup: what the installer started does not keep the next run out', mac, (t) => {
+  const l = homeLab(t);
+  writeFileSync(l.at('lingers'), '');
+  const started = () => readFileSync(l.at('lingers'), 'utf8').trim().split('\n');
+  try {
+    made(l);
+    assert.equal(started().length, 2);
+    made(l);
+  } finally {
+    spawnSync('kill', started());
+  }
+});
+
+test('home-setup: a home folder behind a link is judged by itself, and not by the link', mac, (t) => {
+  const l = homeLab(t);
+  mkdirSync(l.at('elsewhere'), { mode: 0o755 });
+  symlinkSync(l.at('elsewhere'), l.at('Users/moved'));
+  stops(l, [], /sudo chmod o-x \S*Users\/moved$/m);
+  // The line that it says closes it.
+  execFileSync('/bin/chmod', ['o-x', l.at('Users/moved')]);
+  assert.doesNotMatch(l.run().text, /chmod o-x/);
+});
+
+test('home-setup: what only the installer would find out later is told at once as well', mac, (t) => {
+  const l = homeLab(t);
+  const tools = l.at('Library/PrivilegedHelperTools');
+  mkdirSync(tools);
+  chmodSync(tools, 0o775);
+  const job = { ProgramArguments: ['x', '--app', l.at('Applications/Xinu Host.app')] };
+  writeFileSync(l.at('Library/LaunchDaemons/org.example.place.501.plist'), JSON.stringify(job));
+  const before = all(l);
+  const r = l.run([l.image]);
+  assert.match(r.text, /Looking at the image[^]*Others than root may change \S*PrivilegedHelperTools/);
+  assert.match(r.text, /belongs to the account with the number 501 already.*install-mac\.sh --remove 501/);
+  assert.deepEqual([r.status, l.steps(), all(l)], [1, '', before]);
+  // Without an image neither is in the way.
+  assert.equal(l.run().status, 0);
+});
 
 test('home-setup: without an image it says what to do next, and nothing about an app', mac, (t) => {
   const r = homeLab(t).run();
@@ -645,6 +737,7 @@ test(
 
 test('home-setup: no timetable and no mail waits for the next account of that name', mac, (t) => {
   const l = made(homeLab(t));
+  const uid = String(l.mac.users['xinubot']?.uid);
   const theirs = ['at/tabs/other', 'mail/other'];
   for (const f of [...theirs, 'at/tabs/xinubot', 'mail/xinubot']) writeFileSync(l.at('var', f), 'x');
   // It says what stays, and shows no sign of a file name that could wipe a line of the question.
@@ -656,6 +749,12 @@ test('home-setup: no timetable and no mail waits for the next account of that na
   for (const f of theirs) assert.ok(existsSync(l.at('var', f)), f);
   assert.deepEqual([readdirSync(l.at('var/at/tabs')), readdirSync(l.at('var/mail'))], [['other'], ['other']]);
   assert.match(r.text, /What stays is the reader, .*Xinu\\ Bot\/models/);
+  // What macOS keeps for the account outside of its home folder goes by the number on the list, after the account.
+  const steps = l.steps().split('\n');
+  const gone = steps.findIndex((x) => x.includes('-deleteUser'));
+  const temporary = steps.findIndex((x) => x.includes('/bin/rm -rfx'));
+  assert.ok(gone > 0 && temporary > gone, l.steps());
+  assert.match(steps[temporary] ?? '', new RegExp(`-user "\\$2".* ${uid} *$`));
 });
 
 test('home-setup: it stops where Time Machine would still copy, and in a second window', mac, async (t) => {

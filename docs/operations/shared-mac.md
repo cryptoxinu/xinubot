@@ -28,7 +28,11 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 - **Accounts.** Xinu Bot runs in a standard account, outside of the group "staff" that macOS puts other users in. Its own home
   folder and its volume are closed to everybody but an administrator. The home folders of the others have to be closed to it:
   the setup looks and changes nothing about them. A folder that every user may enter it names before anything else, with the line
-  that closes it (`chmod o-x`): that shuts out every account that is not in "staff", so also Xinu Bot, and guests of File Sharing.
+  that closes it (`sudo chmod o-x`): that shuts out every account that is not in "staff", so also Xinu Bot, and guests of File
+  Sharing. **A service with an account of its own**, such as a web server or a database, no longer reaches files in such a folder
+  either, perhaps only at its next start. If one needs them, open the folder again once Xinu Bot is set up, and close it to Xinu
+  Bot alone: `sudo chmod o+x <folder>`, then
+  `sudo chmod +a "xinubot deny list,search,readattr,readextattr,readsecurity" <folder>`.
   Whatever else lets Xinu Bot in it finds before it installs the app, with a line that shuts out Xinu Bot alone. The account's
   own group is "everyone", so a file that it makes outside of its home folder and its volume, such as in `/Users/Shared`, is
   open to every user. What other programs keep outside of home folders and leave open to
@@ -63,8 +67,12 @@ at once, before you type a password. Then it asks for four, one after the other,
 | 3 | `Enter password for <your name> :` | your own once more |
 | 4 | `Enter password for Xinu Bot :` | the new one once more |
 
+The first one comes even if you typed your password in the same window a moment ago. On a Mac that asks its administrators for no
+password it does not come, and the list that is shown then leaves it out.
+
 If you mistyped one of them, it says so, and the next run asks for that part again. If you no longer know the new one, it names
-the line that gives Xinu Bot another. It makes:
+the line that gives Xinu Bot another. If macOS refuses for another reason, it says that too: do not go on typing passwords then.
+It makes:
 
 1. a standard account, `xinubot`, that can unlock this Mac after a restart. If there is a user with that name already, take
    another one with `--account`;
@@ -92,7 +100,8 @@ bash kit/scripts/home-setup.sh --remove
 ```
 
 The account, the volumes, their key and job, and the app stand in `/Library/Application Support/XinuHome/xinubot/installed.txt`.
-The command takes them away, with what puts later versions of the app in place, and the timetables and the mail of that account.
+The command takes them away, with what puts later versions of the app in place, the timetables and the mail of that account, and
+the folder below `/private/var/folders` where macOS kept its temporary files.
 First it looks for each thing by an identity that nothing else has. If one is there twice or is not the one that was made, or if
 the list was changed, it stops, changes nothing and says what it found. If a volume is not on this Mac any more, it says that its
 key would go, and goes on if you want: a volume on another disk cannot be read without that key. Then it
@@ -100,4 +109,6 @@ names what will be gone, with what lies in the home folder, and asks you to type
 changes nothing. The key goes last, when the volumes are seen to be gone.
 
 **What stays:** the reader (2.7 GB in `/Library/Application Support/Xinu Bot/models`), because every Xinu Bot of this Mac shares it.
-The command says so at the end, with the line that takes it away. A line `chmod +a` that closed another home folder stays there. It does no harm; `chmod -a` with the same words takes it back.
+The command says so at the end, with the line that takes it away. If macOS does not let even root delete some of the temporary
+files, it names their folder. The home folders of others stay closed as you closed them: `sudo chmod o+x <folder>` takes a
+`chmod o-x` back, and `sudo chmod -a` with the same words a `chmod +a`.

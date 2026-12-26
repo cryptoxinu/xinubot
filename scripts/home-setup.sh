@@ -159,9 +159,16 @@ put() {
 # shellcheck disable=SC2016
 holds='[ -d "$1" ] && { all=$(/bin/ls -A "$1") || exit 1; } && [ -n "$all" ]'
 me=$("$ID" -un)
+# Whether this Mac asks its administrators for a password at all. What was typed a moment ago in this window does not count.
+asks_me() { ! "$SUDO" -k -n -v 2>/dev/null; }
+# sudo remembers a password for some minutes. It forgets it first, so that the question comes when it was announced, and again
+# at the end, however this ends.
+keeper=
 administrator() {
-  [ -n "$dry" ] || "$SUDO" -p "Your own password, the one of $me: " -v ||
+  [ -z "$dry" ] || return 0
+  { "$SUDO" -k && "$SUDO" -p "Your own password, the one of $me: " -v; } ||
     fail "macOS did not take the password of $me. $unchanged. Run this again and type the password that you sign in with"
+  trap '[ -z "$keeper" ] || kill "$keeper" 2>/dev/null || true; "$SUDO" -k' EXIT
 }
 
 # -- The list: one line for each thing, a word and its value, and last the digest of the lines above it
@@ -413,6 +420,17 @@ if [ -n "$remove" ]; then
     [[ $mounts != *" on $spot"* && $mounts != *" on /System/Volumes/Data$spot"* ]] ||
       way "Something else is open inside ${spot%/}. Eject it in Finder, or restart this Mac"
   done
+  # And right at the two places, over the volume or in its stead.
+  look_over() {
+    local spot=$1 line n=0
+    [ "$2" != "$spot" ] || n=-1
+    while IFS= read -r line; do
+      case $line in *" on $spot ("* | *" on /System/Volumes/Data$spot ("*) n=$((n + 1)) ;; esac
+    done <<<"$mounts"
+    [ "$n" -le 0 ] || way "Something else is open at $spot. Eject it in Finder, or restart this Mac"
+  }
+  look_over "$place" "${opens[0]}"
+  look_over "$mac_place" "${opens[1]}"
   inside=
   if [ -e "$job" ] || [ -L "$job" ]; then
     if [ -L "$job" ] || [ "$(plutil -extract ProgramArguments.0 raw -o - "$job" 2>/dev/null)" != "$opener" ]; then
@@ -486,7 +504,6 @@ if [ -n "$remove" ]; then
   if [ -n "$dry" ]; then
     say "It would ask now, and go on only after the name $account was typed"
   else
-    trap '"$SUDO" -k' EXIT
     printf 'home-setup: Type %s to delete all of it. Anything else changes nothing: ' "$account"
     answer=
     read -r answer || true
@@ -506,6 +523,21 @@ if [ -n "$remove" ]; then
     as_root "Take away the timetables and the mail of $account" /bin/sh -c '
       /bin/rm -f "$1/at/tabs/$2" "$1/mail/$2" || exit 1
       [ ! -d "$1/at/jobs" ] || /usr/bin/find "$1/at/jobs" -type f -user "$3" -delete' sh "$VAR" "$account" "$uid"
+  }
+  # macOS gives each account a folder for temporary files and caches, outside of its home folder and of the volumes. Only root
+  # can change the two folders above it. It is found by the number on the list, once nobody has that number any more.
+  # What macOS does not let even root delete is named at the end.
+  rest=
+  forget_temporary() {
+    local all
+    all=$("$DSCL" . -list /Users UniqueID) && [[ $all == *root* ]] || fail "the users of this Mac could not be read. Nothing more was changed"
+    if [ -z "$dry" ] && [[ $all$'\n' == *" $uid"$'\n'* ]]; then return 0; fi
+    # shellcheck disable=SC2016
+    as_root "Take away the temporary files of $account" /bin/sh -c '
+      /usr/bin/find "$1/folders" -mindepth 2 -maxdepth 2 -type d -user "$2" -exec /bin/rm -rfx {} + 2>/dev/null; exit 0' sh "$VAR" "$uid"
+    [ -z "$dry" ] || return 0
+    rest=$("$SUDO" /usr/bin/find "$VAR/folders" -mindepth 2 -maxdepth 2 -type d -user "$uid") ||
+      fail "$VAR/folders could not be read. Nothing more was changed. Run this again"
   }
   if [ -n "$number" ]; then
     # First, as they could start something again at any minute.
@@ -560,7 +592,10 @@ if [ -n "$remove" ]; then
     fi
   fi
   # Again, as what ran a moment ago could have written new ones. Now nobody can.
-  if [ -n "$uid" ]; then forget_timetables; fi
+  if [ -n "$uid" ]; then
+    forget_timetables
+    forget_temporary
+  fi
   # The key goes now, and the list after it: until then this can be run again and finds the rest.
   for spot in "$place" "$mac_place"; do
     if [ -d "$spot" ]; then as_root "Take away the empty folder where a volume opened" /bin/rmdir "$spot"; fi
@@ -575,6 +610,7 @@ if [ -n "$remove" ]; then
   if [ -d "$reader" ]; then
     say "What stays is the reader, $(du -sh "$reader" 2>/dev/null | cut -f 1 | tr -d ' ') that every Xinu Bot of this Mac shares. If there is no other one: sudo rm -r $(printf %q "$reader")"
   fi
+  if [ -n "$rest" ]; then say "A part of the temporary files of $account stays too, as macOS lets nobody delete it: ${rest//$'\n'/, }"; fi
   if [ -z "$number" ] && [ -z "$dry" ] && [ -e "$home" ]; then say "$home stays too. It is no longer the home folder of a user that this script made"; fi
   exit 0
 fi
@@ -599,12 +635,24 @@ if [ $# -gt 0 ]; then
   elif ! grep -q -- '--account <name>' "$installer"; then
     way "The install-mac.sh beside this script is too old for it. Take the whole kit of one release"
   # It checks the release, whether the app is open, and the room for what it fetches. The real run looks at all of it again.
-  elif ! said=$("$installer" --dry-run "$@" 2>&1); then
+  # What it starts does not get the lock of this script: it could live longer.
+  elif say "Looking at the image. This takes a moment" && ! said=$("$installer" --dry-run "$@" 2>&1 8<&-); then
     way "The app of this image cannot be installed now. This is why: ${said//$'\n'/; }"
   fi
 fi
 for part in "$LIBRARY" "$LIBRARY/Application Support" "$LIBRARY/LaunchDaemons"; do held "$part"; done
 for part in "$base" "$folder"; do [ ! -e "$part" ] || held "$part"; done
+# What the installer can only look at when it knows the account, and that is not made yet.
+if [ $# -gt 0 ]; then
+  [ ! -e "$LIBRARY/PrivilegedHelperTools" ] || held "$LIBRARY/PrivilegedHelperTools"
+  for placer in "$LIBRARY/LaunchDaemons/"*.place.*.plist; do
+    [ "$(plutil -extract ProgramArguments.2 raw -o - "$placer" 2>/dev/null)" = "$app" ] || continue
+    of=${placer%.plist}
+    of=${of##*.}
+    [ "$of" = "$(entry uid)" ] ||
+      way "The app $app belongs to the account with the number $of already, and one app belongs to one account. To give it to Xinu Bot's, run this first: $(printf %q "$installer") --remove $of"
+  done
+fi
 [ -z "$(entry deleting)$(entry mac-deleting)" ] || fail "taking it away was begun and not ended. Run this with --remove first"
 
 # The volume with this word on the list: `at`, or nothing when it is still to be made.
@@ -633,7 +681,7 @@ if [ -n "$data_at" ]; then
 elif [ "$free" -lt $((OTHERS_GB + DATA_GB)) ]; then
   way "Only $free GB of the disk are free, and $((OTHERS_GB + DATA_GB)) are needed: $DATA_GB for what Xinu Bot knows and makes, and $OTHERS_GB that stay for the other work of this Mac. Make room for $((OTHERS_GB + DATA_GB - free)) GB more"
 fi
-# One line for whoever runs this, said at once and again at the end.
+# One line for whoever runs this, said at the end.
 later=
 if [ -z "$mac_at" ] && [ "$free" -lt $((OTHERS_GB + coming + MAC_GB)) ]; then
   later="Xinu Bot gets its $DATA_GB GB, and a Mac of its own later: that takes $MAC_GB GB more, and $free GB of the disk are free where $((OTHERS_GB + coming + MAC_GB)) are needed. All else works without it. Run this again when there is room; it needs your password then too, because only an administrator can make a volume"
@@ -657,33 +705,47 @@ wide=
 for other in "$USERS"/*; do
   [ -d "$other" ] || continue
   case ${other##*/} in "$account" | Shared | Guest) continue ;; esac
-  mode=$(stat -f %Lp "$other") || fail "$other could not be read. $unchanged"
-  acl=$(ls -lde "$other") || fail "$other could not be read. $unchanged"
+  # Of the folder itself, also where a link leads to it.
+  mode=$(stat -L -f %Lp "$other") || fail "$other could not be read. $unchanged"
+  acl=$(ls -lde "$other/") || fail "$other could not be read. $unchanged"
   if [ $((8#$mode & 1)) -ne 0 ] && { [ -z "$number" ] || [[ $acl != *"user:$account deny "*search* ]]; }; then
     wide+=" $(printf %q "$other")"
   fi
 done
-[ -z "$wide" ] || way "Every user of this Mac may enter these home folders, and so could Xinu Bot. Close them with this line. Users of the group \"staff\", which macOS puts people in, can still enter: sudo chmod o-x$wide"
+[ -z "$wide" ] || way "Every user of this Mac may enter these home folders, and so could Xinu Bot. Close them with this line:
+     sudo chmod o-x$wide
+     Users of the group \"staff\", which macOS puts people in, can still enter. A service with an account of its own, such as a web server or a database, no longer reaches files in there. The way back is the same line with o+x"
 clear_way
-[ -z "$later" ] || say "$later"
 
 # Which passwords come, said once and before the first of them.
-asks=("your own password, the one of $me, with which you sign in to this Mac")
+own="your own password, the one of $me, with which you sign in to this Mac"
+asks=()
+if asks_me; then
+  asks=("$own")
+  own="your own once more"
+fi
 if [ -z "$number" ]; then
   asks+=("a NEW password, which you make up for Xinu Bot. Not your own! Take a long one and keep it in your password manager: at the start of this Mac it opens the whole disk"
-    "your own once more" "the new one of Xinu Bot once more")
+    "$own" "the new one of Xinu Bot once more")
 elif ! has_token "$account"; then
-  asks+=("your own once more" "the one of Xinu Bot")
+  asks+=("$own" "the one of Xinu Bot")
 fi
-say "You will be asked for ${#asks[@]} password$([ "${#asks[@]}" -eq 1 ] || echo s)$([ "${#asks[@]}" -eq 1 ] || echo ', in this order'). Nothing shows while you type:"
+case ${#asks[@]} in
+  0) say "You will be asked for no password" ;;
+  1) say "You will be asked for 1 password. Nothing shows while you type:" ;;
+  *) say "You will be asked for ${#asks[@]} passwords, in this order. Nothing shows while you type:" ;;
+esac
 n=0
-for one in "${asks[@]}"; do
+while [ "$n" -lt "${#asks[@]}" ]; do
+  echo "  $((n + 1)). ${asks[n]}"
   n=$((n + 1))
-  echo "  $n. $one"
 done
 administrator
-keeper=
-[ -n "$dry" ] || trap '[ -z "$keeper" ] || kill "$keeper" 2>/dev/null; "$SUDO" -k' EXIT
+if [ -z "$dry" ]; then
+  # So that no other question comes, however long somebody thinks about a new password or the app takes. It ends with this script.
+  (while kill -0 $$ 2>/dev/null && "$SUDO" -n -v; do sleep 50; done) </dev/null >/dev/null 2>&1 8<&- &
+  keeper=$!
+fi
 if [ -n "$dry" ]; then
   say "Only shown, nothing is changed. Links, and what the new user could reach, are looked at in the real run"
 else
@@ -725,15 +787,23 @@ if [ -z "$dry" ]; then
   ! "$ID" -Gn "$account" | tr ' ' '\n' | grep -qx admin || fail "the user $account is an administrator. Xinu Bot runs in a standard account"
 fi
 # macOS gives this right only for the password of one who has it, together with that of the one who gets it.
-# Its answer is 0 also when it refused, so the right is looked for afterwards.
+# Its answer is 0 also when it refused, so the right is looked for afterwards, and the reason in what it said. Its questions go
+# to the window as before.
+said=
+heard() { { said=$("$@" 2>&1 >&5 | /usr/bin/tee /dev/fd/6); } 5>&1 6>&2; }
 if [ -n "$dry" ] || ! has_token "$account"; then
   # It takes an empty password too, if somebody only pressed Return.
   [ -n "$dry" ] || ! "$DSCL" . -authonly "$account" "" >/dev/null 2>&1 ||
     fail "the new password of Xinu Bot is empty, and it would open the whole disk at the start of this Mac. Give it a long one with this line, and run this again: sudo passwd $account"
-  step "Let Xinu Bot unlock this disk after a restart. First comes the question for your own password ($me), then the one for the new password of Xinu Bot" \
-    "$SYSADMINCTL" -secureTokenOn "$account" -password - -adminUser "$me" -adminPassword -
-  [ -n "$dry" ] || has_token "$account" ||
+  give=("$SYSADMINCTL" -secureTokenOn "$account" -password - -adminUser "$me" -adminPassword -)
+  [ -n "$dry" ] || give=(heard "${give[@]}")
+  step "Let Xinu Bot unlock this disk after a restart. First comes the question for your own password ($me), then the one for the new password of Xinu Bot" "${give[@]}"
+  if [ -z "$dry" ] && ! has_token "$account"; then
+    # The first is for the password of the new user, the second for that of the administrator.
+    [[ $said == *'Incorrect password'* || $said == *'not permitted without secure token unlock'* ]] ||
+      fail "macOS did not give Xinu Bot the right to unlock this disk. The lines above say why, and it was not a password, so typing them again does not help. Stop here and pass those lines on to whoever helps you with Xinu Bot. Nothing more was changed"
     fail "Xinu Bot cannot unlock this disk yet, so one of the two passwords was not the right one. Run this again, and it asks for them once more. If you no longer know the one that you made up for Xinu Bot, give it a new one first: sudo passwd $account"
+  fi
 fi
 
 # What the bot's account could reach is asked as that account.
@@ -956,23 +1026,18 @@ prepare mac- "$mac_uuid" "$mac_place"
 if [ $# -gt 0 ]; then
   [ -e "$app" ] || note app "$app"
   if [ -n "$dry" ]; then say "The next step checks the image, and also makes a second job of root that puts later builds in place after you confirmed them"; fi
-  if [ -z "$dry" ]; then
-    say "The app comes now. The first time about 2.7 GB are fetched for it, which takes some minutes. You need not stay"
-    # So that nobody is asked for the password again when it is there. It ends with this script.
-    (while kill -0 $$ 2>/dev/null && "$SUDO" -n -v; do sleep 50; done) </dev/null >/dev/null 2>&1 8<&- &
-    keeper=$!
-  fi
-  step "Check the image and put Xinu Host in place" "$installer" --account "$account" "$@"
+  [ -n "$dry" ] || say "The app comes now. The first time about 2.7 GB are fetched for it, which takes some minutes. You need not stay"
+  step "Check the image and put Xinu Host in place" "$installer" --account "$account" "$@" 8<&-
 else
   say "No image was given, so the app was left out"
 fi
 
+[ -z "$later" ] || say "$later"
 if [ -n "$dry" ]; then
   say "Nothing was changed"
   exit 0
 fi
 say "Done. What was made is in $list"
-[ -z "$later" ] || say "$later"
 say "The key of the volume has no copy, and until you turn on the backup in \"Set up\" on the phone nothing can bring the data back"
 say "macOS may say that open-volume was added to the programs that start by themselves. Leave it switched on in System Settings, General, Login Items: it opens the volume"
 if [ -d "$app" ]; then

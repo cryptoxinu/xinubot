@@ -8183,12 +8183,15 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    of the account. What is doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone. A volume that
    is not on this Mac any more is named with what its secret is worth, and the rest goes after the owner's yes. Timetables and mail
    of the account belong to its name and lie outside of its home folder; they go too, so the next account of that name gets none.
+   So does the folder below `/private/var/folders` that macOS made for its temporary files, found by the number of the account
+   once nobody has that number any more.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
    **The setup looks at all that can stop it before the first password**, and tells all of it at once. Then it says which passwords
-   come and in which order. macOS gives an account the right to unlock the disk only for the password of somebody who has it, so
-   the setup makes the account first and asks for that right in a step of its own.
+   come and in which order, and that list is true: sudo first forgets what was typed a moment ago. macOS gives an account the
+   right to unlock the disk only for the password of somebody who has it, so the setup makes the account first and asks for that
+   right in a step of its own.
 7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
    account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
    closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
