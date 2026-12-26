@@ -77,6 +77,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
     'GET /models': ['/models?provider=fake&spaces=personal'],
+    'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };
 }
 

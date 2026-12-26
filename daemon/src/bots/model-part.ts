@@ -69,6 +69,20 @@ export function withModels(text: string, role: ModelRole, choice: OwnChoice | nu
   });
 }
 
+/** Where the part `model` says something of a role, its spare models too. */
+const pathsOf = (role: ModelRole): string[][] => [
+  ...(role === 'primary' ? ['primary', 'fallback'] : [role]).map((f) => ['model', f]),
+  ['model', 'balanced', role],
+];
+/** Whether two of these parts say the same of a role. */
+export function sameOf(role: ModelRole, a: ModelPart | null, b: ModelPart | null): boolean {
+  const said = (part: ModelPart | null): string => {
+    const doc = part === null ? null : plainDocument(part.text).doc;
+    return JSON.stringify(pathsOf(role).map((path) => doc?.getIn(path, true) ?? null));
+  };
+  return said(a) === said(b);
+}
+
 /**
  * The text with its part `model` as it was before a change of this role. When something else of the part has been changed
  * since, only what belongs to the role goes back.
@@ -78,8 +92,7 @@ export function withPartBack(text: string, role: ModelRole, { before, after }: P
   if (seen !== null && modelPart(text)?.text === after?.text) return checked(replaced(seen, before));
   const was = before === null ? null : plainDocument(before.text).doc;
   return edited(text, (doc) => {
-    const fields = role === 'primary' ? ['primary', 'fallback'] : [role];
-    for (const path of [...fields.map((f) => ['model', f]), ['model', 'balanced', role]]) {
+    for (const path of pathsOf(role)) {
       const node = was?.getIn(path, true);
       if (node !== undefined) doc.setIn(path, node);
       else if (doc.hasIn(path)) doc.deleteIn(path);

@@ -22,6 +22,7 @@ import {
   planDaemon,
   resultOk,
   say,
+  planSignIn,
 } from '../../support/plan-daemon.ts';
 
 /** A reached plan limit, as the SDK reports it, followed by the turn's end. */
@@ -39,24 +40,6 @@ const seenBodies = (d: Awaited<ReturnType<typeof planDaemon>>): string[] =>
 /** The handover text a session was opened with: its first pushed user message. */
 const handoverOf = (s: ProbeSession): string =>
   (s.pushed[0]?.message.content ?? []).flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
-
-/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
-function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): void {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
-  d.store.tx((tx) =>
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
-      JSON.stringify({
-        provider: {
-          slug: 'fake',
-          kind: 'plan_login',
-          runtime: 'claude',
-          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
-        },
-      }),
-      account,
-    ]),
-  );
-}
 
 // Case 5 of the audit (the other→plan guard): the native lane records a tool_call in an assistant entry and its
 // tool_result in the FOLLOWING user entry. When the plan lane takes over, its handover summarises the whole history, so
@@ -96,7 +79,7 @@ test('LN-29: a switch to the next model reads the plan turn’s finished tool as
       ],
     },
   );
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
 
   assert.equal(await d.ask(thread, 'Look it up.'), 'succeeded', d.lines.slice(-12).join(''));
@@ -139,7 +122,7 @@ test('LN-29: a plain plan turn between the tool and the switch keeps the call’
       ],
     },
   );
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
 
   assert.equal(await d.ask(thread, 'Look it up.'), 'succeeded', d.lines.slice(-12).join(''));
@@ -171,7 +154,7 @@ test('LN-29: an approved send with a limit right behind it is not asked for a se
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [{ expect: { provider: 'other' }, events: [{ text: 'It is handled.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
 
   assert.equal(await d.ask(thread, 'Tell them.'), 'needs_owner', d.lines.slice(-12).join(''));
@@ -225,7 +208,7 @@ test('LN-29: a died child’s finished tool is handed over to the plan lane’s 
 // run it" that the fallback to an empty chain would otherwise produce.
 test('LN-6: with only a plan, a limit shows the plan’s own reason, not the generic build line', async (t) => {
   const d = await planDaemon(t, [planLimit], { force: false });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   assert.equal(await d.settled(runId), 'failed', d.lines.slice(-12).join(''));
 
@@ -250,7 +233,7 @@ test('LN-6: with another model, the switch line names the limit and its reset, n
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [{ expect: { provider: 'other' }, events: [{ text: 'From your next model.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
   const runId = (await d.phone.send(thread, 'Hello'))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));
@@ -272,7 +255,7 @@ test('LN-32: a limit after a tool ran this turn ends the run, it does not restar
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [], // the next model must never be asked; no turn is scripted for it
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const state = await d.ask(await d.thread(), 'Go.');
   assert.equal(
     state,
@@ -293,7 +276,7 @@ test('LN-32: a limit after words were shown this turn ends the run, it does not 
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const state = await d.ask(await d.thread(), 'Go.');
   assert.equal(
     state,

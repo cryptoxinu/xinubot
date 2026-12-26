@@ -40,6 +40,7 @@ export const FILES = [
   ['daemon/src/tools/schedule', 'schedule-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
+  ['.', 'recipes/trackers'],
   ['.', 'recipes/voices'],
 ] as const;
 

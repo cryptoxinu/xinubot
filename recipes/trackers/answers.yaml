@@ -1,0 +1,30 @@
+# What the owner says again and again, once and approved (R-177).
+fields:
+  - { name: topic, type: text }
+  - { name: variant, type: select, options: [one_line, short, long, value] }
+  - { name: text, type: text }
+  - { name: kind, type: select, options: [fact, prose, link, file, figure] }
+  - { name: metric, type: text }
+  - { name: unit, type: text }
+  - { name: period, type: text }
+  - { name: file, type: text }
+  - { name: source, type: text }
+  - { name: as_of, type: date }
+  - { name: status, type: select, options: [approved, draft] }
+  - { name: sensitive, type: select, options: ['no', health, money, identity, address, other_people] }
+  - { name: asked_as, type: text }
+  - { name: used, type: number }
+  - { name: last_used, type: date }
+key: [topic, variant]
+protected: [text, sensitive, metric, unit, period, file]
+views:
+  - name: approved
+    columns: [topic, variant, text, as_of]
+    where: [{ field: status, op: eq, value: approved }]
+    sort: [{ field: topic }]
+  - name: drafts
+    columns: [topic, variant, text, source]
+    where: [{ field: status, op: ne, value: approved }]
+    sort: [{ field: topic }]
+writers: [primary]
+owner_only: [status, as_of, asked_as]

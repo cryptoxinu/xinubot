@@ -569,6 +569,60 @@
       "lane": "L14"
     },
     {
+      "rowId": "trackers.list",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.query",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "query",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.upsert",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "upsert",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.remove",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "remove",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.define",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "define",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
+      "rowId": "trackers.fill",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "fill",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
       "rowId": "house.find",
       "kind": "operation",
       "tool": "house",

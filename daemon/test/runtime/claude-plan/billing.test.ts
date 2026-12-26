@@ -125,6 +125,28 @@ test('billing.cross_space: a plan-only statement in one space does not free a lo
   );
 });
 
+// The door of the sign-ins sets every row up in one space, and the owner may allow it for another alone.
+test('billing.other_space: a statement that names the login counts in whichever space it was signed', (t) => {
+  const plan = { plan: true, overage: false, account: ACCOUNT };
+  const row = [{ id: ACCOUNT, space: 'personal' }];
+  const store = twoLogins(t, row, [{ key: 'work/anthropic', billing: plan }]);
+  const read = (): unknown => signedBilling(() => store)(ACCOUNT);
+  assert.deepEqual(read(), { planOnly: true, overageEnabled: false });
+  store.tx((tx) => lapseBilling(tx, ACCOUNT, 100));
+  assert.deepEqual(read(), { planOnly: false, overageEnabled: false });
+  const again = { kind: 'provider_entry', key: 'work/anthropic', at: 200 } as const;
+  store.tx((tx) => signed(tx, { ...again, value: { slug: 'anthropic', kind: 'model', billing: plan } }));
+  assert.deepEqual(read(), { planOnly: true, overageEnabled: false }, 'and so does one signed after a lapse');
+
+  // What one space says of paid use holds for the login, and so everywhere.
+  const on = { ...plan, overage: true };
+  const both = twoLogins(t, row, [
+    { key: 'personal/anthropic', billing: plan },
+    { key: 'work/anthropic', billing: on },
+  ]);
+  assert.deepEqual(signedBilling(() => both)(ACCOUNT), { planOnly: false, overageEnabled: true });
+});
+
 // LN-34: two logins of the vendor can stand in one space. The signed statement names the account it is about, so a
 // statement for one login does not free the other that shares the space-and-provider key.
 test('billing.same_space_named: a statement naming one login does not free the other in the same space (LN-34)', (t) => {
@@ -185,9 +207,20 @@ test('billing.lapse_sticky: a lapse stands until a newer plan-only statement is 
   store = open();
   assert.equal(read().planOnly, false, 'the pause survives a restart');
 
-  // The owner signs a plan-only statement anew, after the lapse: only now is the login plan-safe again.
+  // The owner signs a plan-only statement anew, after the lapse: only now is the login plan-safe again. A real new
+  // answer stamps its own billing time (`billing.at`), and only that time, not the entry signing time, is read as a
+  // fresh answer now (LN-41, point a), so the re-signed value carries it as the writer does.
   store.tx((tx) =>
-    signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value: PLAN_ONLY, at: 2_000 }),
+    signed(tx, {
+      kind: 'provider_entry',
+      key: 'personal/anthropic',
+      value: {
+        slug: 'anthropic',
+        kind: 'model',
+        billing: { plan: true, overage: false, account: ACCOUNT, at: 2_000 },
+      },
+      at: 2_000,
+    }),
   );
   assert.deepEqual(
     read(),
@@ -316,14 +349,17 @@ test('billing.ln39: answering the plan question anew after the lapse lifts the p
   );
 });
 
-test('billing.ln39: a legacy statement with no at still compares by the entry signing time', (t) => {
-  // Before the writer set `billing.at`, a statement had none: fall back to the entry's signing time so such a statement
-  // keeps the prior behaviour (re-signed at 30, after the lapse at 20, so it counts as answered anew).
+// LN-41 (sixth look, point a): a statement with no `billing.at` of its own is refused, not fallen back to the entry's
+// signing time. Without its own `at`, a model choice that re-signed the entry (a newer signing time) and copied the old
+// billing object cannot be told from a real new yes, so after a lapse or a restore such a statement would lift the pause
+// by accident and let the plan spend real dollars. Our own writer always sets `at`; only crafted text omits it. RED
+// before the fix: it fell back to the signing time (re-signed at 30, after the lapse at 20) and read as plan-safe.
+test('billing.ln41: a statement with no at does not count as a fresh answer, so it cannot lift a pause', (t) => {
   const store = storeAt(t, { billing: { plan: true, overage: false }, since: 30, lapse: 20 });
   assert.deepEqual(
     signedBilling(() => store)(ACCOUNT),
-    { planOnly: true, overageEnabled: false },
-    'with no at, the entry time is used as before',
+    { planOnly: false, overageEnabled: false },
+    'with no at of its own, the statement is refused and the paid-use pause stands',
   );
 });
 

@@ -38,11 +38,11 @@ struct Daemon: Sendable {
   var spoken = Spoken()
   var now: @Sendable () -> Date = { Date() }
 
-  /// The same daemon by another way.
+  /// The same daemon by another way, with what is known of it: an older one is spared the same things there.
   func over(_ other: any Transport) -> Daemon {
     Daemon(
       transport: other, signer: signer, deviceId: deviceId, daemonPub: daemonPub, epoch: epoch,
-      now: now)
+      spoken: spoken, now: now)
   }
 
   static let prefix = "/v1"
