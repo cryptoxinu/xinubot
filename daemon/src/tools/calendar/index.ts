@@ -24,6 +24,8 @@ export interface CalendarParts extends CalendarToolParts {
   undo: CalendarUndo;
   /** Asks the owner to let bots change this account too: one card, however often it is asked for. */
   askForMore: (accountId: string) => void;
+  /** After a change from here, for whoever waits for the time of an event. */
+  changed: () => void;
 }
 
 const id = { type: 'string', minLength: 1, maxLength: 2000 };
@@ -111,6 +113,7 @@ export function calendarTool(p: CalendarParts): Tool {
       if (!changedNothing(e) || !(e instanceof XinuError)) throw e;
       return { ...ours(`${e.message}. Nothing was changed`), applied: false };
     }
+    p.changed();
     return ctx.commit((t) => {
       const left = made === null ? null : { eventId: ownId(made), version: made.version };
       p.undo.offer(t, aim, left, {

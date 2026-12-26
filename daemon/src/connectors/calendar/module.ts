@@ -8,6 +8,7 @@ import { CALENDAR_TOOL, calendarTool } from '../../tools/calendar/index.ts';
 import { registerCalendarPolicy } from '../../tools/calendar/policy.ts';
 import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
 import { registerBriefSection } from '../../scheduler/brief.ts';
+import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -25,6 +26,7 @@ import { GRAPH_CALENDAR, GraphCalendar } from './graph.ts';
 import { CalendarConnector } from './index.ts';
 import { linksIn } from './links.ts';
 import { todaySection } from './today.ts';
+import { calendarSource } from './trigger.ts';
 
 /** What this part gives to others. */
 export interface CalendarPort {
@@ -85,6 +87,11 @@ export function calendarModule(o: {
         ...{ store, calendar, undo: taking },
         askForMore: (id) => h.port('connections').reportFailure(id, 'more_access_needed'),
         addressesOf: (space, person) => mailOf(h.store, people, space, person),
+        // An event that begins in a few minutes may have just been put in.
+        changed: () => {
+          for (const name of ['calendar:calendar', 'calendar:suite'] as const)
+            h.optional('sourceChanged')?.(name);
+        },
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerCalendarPolicy(CALENDAR_TOOL, { store, calendar });
@@ -92,6 +99,9 @@ export function calendarModule(o: {
       registerLinks(CALENDAR_TOOL, linksIn, { opens: false });
       registerAccountTool('calendar', CALENDAR_TOOL);
       registerBriefSection('Today', todaySection({ calendar }));
+      const times = calendarSource({ clock, store, calendar });
+      registerTriggerSource('calendar:calendar', times);
+      registerTriggerSource('calendar:suite', times);
       onNoticeAction(
         CALENDAR_CHANGED,
         (t, card, action) => {

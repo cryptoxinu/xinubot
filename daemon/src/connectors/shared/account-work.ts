@@ -33,6 +33,18 @@ export function accountsOf(r: Reader, kind: string, space: string): Account[] {
     .all([kind, space])
     .flatMap((x) => findRow(r, String(x['id'])) ?? []);
 }
+/** The account of this kind behind the one that a trigger names, which may be the whole connection that it is a part of. */
+export function partBehind(r: Reader, id: string, kind: string): Account | null {
+  const a = findRow(r, id);
+  if (a === null || a.kind === kind) return a;
+  const part = r
+    .prepare(
+      `SELECT id FROM accounts WHERE kind = ? AND state <> 'removing'
+         AND json_extract(config, '$.connection.suite') = ?`,
+    )
+    .get([kind, id]);
+  return part === undefined ? null : findRow(r, String(part['id']));
+}
 /** For whose account something is looked at: whoever signs in meanwhile gets nothing that was meant for it. */
 export const bindingIn = (r: Reader, a: Account): number => rootOf(r, findRow(r, a.id) ?? a).binding;
 

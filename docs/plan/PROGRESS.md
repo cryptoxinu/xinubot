@@ -123,7 +123,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice and is offered, not hidden (R-513) |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
-| L21 | Calendar and contacts | open | | t3/calendar-contacts | | | | | | In work against stand-ins of Google and Microsoft. Calendars, people, the morning card and task K23 are written (R-608, R-609; entries 1099 to 1101). Open: the trigger, after L19b; the owner's real accounts (E5) |
+| L21 | Calendar and contacts | open | | t3/calendar-contacts | | | | | | In work against stand-ins of Google and Microsoft. Calendars, people, the morning card, the trigger and task K23 are written (R-608, R-609; entries 1099 to 1103). Open: the trigger, after L19b; the owner's real accounts (E5) |
 | L21b | Calendars and address books over DAV | open | | t3/calendar-contacts | | | | | | In work on one branch with L21, against a stand-in server (R-520; entry 1102). Open: whether iCloud lets the app password in (E5, Q18) |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |

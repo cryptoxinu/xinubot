@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
-import { findRow, rootOf } from '../../connections/rows.ts';
+import { rootOf } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -9,6 +9,7 @@ import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
+import { partBehind } from '../shared/account-work.ts';
 import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { noteGap } from './gaps.ts';
@@ -59,18 +60,8 @@ export interface MailSourceParts {
   mail: MailConnector;
 }
 
-/** The row of mail behind the account that a trigger names, which may be the whole connection that it is a part of. */
-export function mailBehind(r: Reader, id: string): Account | null {
-  const a = findRow(r, id);
-  if (a === null || a.kind === 'mail') return a;
-  const part = r
-    .prepare(
-      `SELECT id FROM accounts WHERE kind = 'mail' AND state <> 'removing'
-         AND json_extract(config, '$.connection.suite') = ?`,
-    )
-    .get([id]);
-  return part === undefined ? null : findRow(r, String(part['id']));
-}
+/** The row of mail behind the account that a trigger names. */
+export const mailBehind = (r: Reader, id: string): Account | null => partBehind(r, id, 'mail');
 const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 
 /** New mail as something that starts work: looked for once a minute while an automation waits for it (rules 9 and 32). */
