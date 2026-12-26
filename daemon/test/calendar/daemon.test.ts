@@ -143,7 +143,7 @@ test('daemon.calendar_people: Dana is found in the address book, and the owner j
   const { d, calendars, next } = x;
   await x.book('google', alex);
   calendars
-    .book(dana)
+    .book(alex)
     .people.push(
       { name: 'Kim Vale', mails: ['kim@firm.example'] },
       { name: 'K. Vale', phones: ['+12125550101'] },
