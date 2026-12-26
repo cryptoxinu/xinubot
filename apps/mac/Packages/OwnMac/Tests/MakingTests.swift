@@ -83,10 +83,10 @@ import Testing
         kit: "/kit.cdr", login: login))
   }
   func eventually(_ holds: () -> Bool) async {
-    while !holds() { try? await Task.sleep(for: .milliseconds(1)) }
+    while !holds(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
   }
   func inTime(_ holds: () -> Bool) async {
-    while !holds() {
+    while !holds(), !Task.isCancelled {
       clock.advance(1)
       try? await Task.sleep(for: .milliseconds(1))
     }
@@ -142,11 +142,12 @@ import Testing
   }
 
   @Test func onlyApplesImageForThisMacIsTaken() async throws {
-    for (offers, fault) in [
-      (nil, MakingFault.noImage),
+    let cases: [(offers: AppleImage?, fault: MakingFault)] = [
+      (nil, .noImage),
       (AppleImage(url: URL(string: "https://apple.com.example/x")!, os: "27.0.0"), .noImage),
       (AppleImage(url: URL(string: "https://updates.cdn-apple.com/x")!, os: "27.1.1"), .newer),
-    ] {
+    ]
+    for (offers, fault) in cases {
       let lab = try Lab()
       lab.tools.offers = offers
       lab.make()

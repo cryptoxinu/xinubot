@@ -55,7 +55,7 @@ public final class TestClock: HostClock {
   }
 }
 
-/// Lets other tasks run until something holds. No time passes on the test clock.
+/// Lets other tasks run until something holds, or the time of the test is over. No time passes on the test clock.
 public func until(_ holds: @Sendable () -> Bool) async {
-  while !holds() { await Task.yield() }
+  while !holds(), !Task.isCancelled { await Task.yield() }
 }

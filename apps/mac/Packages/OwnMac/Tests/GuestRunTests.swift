@@ -101,7 +101,9 @@ import Testing
   func page(_ answer: String = "HTTP/1.1 200 OK\r\n\r\n") throws -> (head: String, got: String) {
     let ends = pair()
     defer { close(ends.guest) }
-    try #require(machine.doors[LinkPort.relay])(ends.host)
+    // On a line of its own: the compiler falls over a macro whose result is called at once.
+    let door = try #require(machine.doors[LinkPort.relay])
+    door(ends.host)
     say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: ends.guest)
     guard let end = proxy.next(within: 300) else { return ("", everything(from: ends.guest)) }
     defer { close(end) }
@@ -122,11 +124,11 @@ import Testing
   }
 
   func eventually(_ holds: () -> Bool) async {
-    while !holds() { try? await Task.sleep(for: .milliseconds(1)) }
+    while !holds(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
   }
   /// The clock goes on by a second whenever somebody waits for one, until it holds.
   func inTime(_ holds: () -> Bool) async {
-    while !holds() {
+    while !holds(), !Task.isCancelled {
       clock.advance(1)
       try? await Task.sleep(for: .milliseconds(1))
     }

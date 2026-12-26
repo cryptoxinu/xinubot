@@ -105,9 +105,24 @@ struct Bench {
     return orders
   }
   func reaches(_ stage: VmStatus.Stage) async throws {
-    while try await status().stage != stage { await Task.yield() }
+    try await eventually { try await status().stage == stage }
+  }
+  /// The program ends once all that it said has been read, as a real one does.
+  func leaves(_ code: Int32 = 0) async {
+    let one = launcher.last
+    one.far.closeAfterWrites(.exit)
+    await until { one.channel.ended != nil }
+    one.end(DaemonExit(code: code))
   }
   var roles: [String] { run.records().all.map(\.role) }
+}
+
+/// When the time of the test is over it throws, so that the test has a name in the log.
+func eventually(_ holds: () async throws -> Bool) async throws {
+  while try await !holds() {
+    try Task.checkCancellation()
+    await Task.yield()
+  }
 }
 
 func code(_ work: () async throws -> Void) async -> ErrorCode? {
@@ -134,7 +149,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(try await b.orders() == [order])
     await until { b.around.softened.withLock { $0 } == [b.launcher.last.pid] }
     try b.say(.off)
-    b.launcher.last.end(DaemonExit(code: 0))
+    await b.leaves()
     try await b.reaches(.off)
     #expect(try await b.status().attempt == 1 && b.roles.isEmpty)
   }
@@ -332,7 +347,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(try await b.facts().attempt == 1)
     let refused = Report.refused(attempt: 1, shares: [.usb], words: "no")
     b.launcher.last.far.send(try JSONEncoder().encode(refused))
-    while try await b.facts().shares != [.usb] { await Task.yield() }
+    try await eventually { try await b.facts().shares == [.usb] }
     b.around.place.withLock { $0 = MachinePlace(kind: .open, disk: b.scratch.url) }
     let volume = try #require(try await b.facts().volume)
     #expect(volume.used > 0 && volume.free > 0)

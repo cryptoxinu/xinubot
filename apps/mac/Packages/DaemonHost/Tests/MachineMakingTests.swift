@@ -44,12 +44,12 @@ extension Bench {
     #expect(status.stage == .making && status.attempt == 4)
     #expect(try await b.facts().attempt == 4)
     try b.report(.making(attempt: 4, step: .download, percent: 7))
-    while await b.keeper.making?.percent != 7 { await Task.yield() }
+    try await eventually { await b.keeper.making?.percent == 7 }
     // One of another attempt says nothing.
     try b.report(.made(attempt: 3, os: "27.0.0"))
     _ = try makeGuest("personal", in: b.scratch.url)
     try b.report(.made(attempt: 4, os: "27.0.0"))
-    b.launcher.last.far.closeAfterWrites(.exit)
+    await b.leaves()
     #expect(try await making.value == .made(os: "27.0.0"))
     #expect(await b.keeper.making == nil && b.roles.isEmpty)
     #expect(await b.keeper.space == "personal")
@@ -68,7 +68,7 @@ extension Bench {
       await b.begun()
       try FileManager.default.createDirectory(at: b.guest.fresh, withIntermediateDirectories: true)
       if !isKilled { try b.report(.notMade(attempt: 4, fault: .download)) }
-      b.launcher.last.far.closeAfterWrites(.exit)
+      await b.leaves()
       #expect(try await making.value == .not(isKilled ? .closed : .download))
       #expect(!FileManager.default.fileExists(atPath: Disk.path(b.guest.root)))
       #expect(b.around.logins.withLock { $0.isEmpty } && b.roles.isEmpty)
@@ -84,7 +84,7 @@ extension Bench {
     await b.keeper.stopMaking()
     #expect(try await b.orders(2).last == .stop(attempt: 4))
     try b.report(.notMade(attempt: 4, fault: .closed))
-    b.launcher.last.far.closeAfterWrites(.exit)
+    await b.leaves()
     #expect(try await making.value == .not(.closed))
     #expect(try await b.status().stage == .off, "the owner wanted it so")
 
@@ -131,7 +131,7 @@ extension Bench {
     #expect(await code { try await b.keeper.goBack() } == .conflict)
     #expect(await code { try await b.keeper.delete() } == .conflict)
     b.launcher.last.end(DaemonExit(code: 0))
-    while try await b.facts().attempt != nil { await Task.yield() }
+    try await eventually { try await b.facts().attempt == nil }
     try await b.keeper.goBack()
     #expect(try Data(contentsOf: disk).count == 1 << 16)
     b.around.logins.withLock { $0["personal"] = "kept" }
@@ -149,7 +149,7 @@ extension Bench {
     await b.begun()
     #expect(try await b.orders() == [.look] && b.roles == ["image"])
     try b.report(.image(os: "27.0.0"))
-    b.launcher.last.far.closeAfterWrites(.exit)
+    await b.leaves()
     await look.value
     #expect(try await b.facts().imageOs == "27.0.0" && b.roles.isEmpty)
     await b.keeper.lookForImage()
