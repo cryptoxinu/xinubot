@@ -137,14 +137,18 @@ struct VoicesPage: View {
 
   /// By space. One that nobody hears, like the voice in which a bot talks with its owner, comes last.
   private func groups(_ voices: [VoicesModel.Voice]) -> [Group] {
-    let space = { (voice: VoicesModel.Voice) in model.audiences?.space(of: voice.slug) }
-    let spaces = Set(voices.compactMap(space)).sorted {
-      ($0 != "personal", $0) < ($1 != "personal", $1)
+    let heard = Dictionary(grouping: voices) { voice -> String? in
+      model.audiences?.space(of: voice.slug)
     }
-    let rest = voices.filter { space($0) == nil }
-    return spaces.map { slug in
-      Group(title: Words.space(slug), voices: voices.filter { space($0) == slug })
-    } + (rest.isEmpty ? [] : [Group(title: "Other", voices: rest)])
+    let spaces: [String] = heard.keys.compactMap(\.self).sorted { one, other in
+      let (isOwn, isOtherOwn) = (one == "personal", other == "personal")
+      return isOwn == isOtherOwn ? one < other : isOwn
+    }
+    var groups: [Group] = spaces.map { space in
+      Group(title: Words.space(space), voices: heard[space] ?? [])
+    }
+    if let rest = heard[nil] { groups.append(Group(title: "Other", voices: rest)) }
+    return groups
   }
 
   private func row(_ voice: VoicesModel.Voice) -> some View {
