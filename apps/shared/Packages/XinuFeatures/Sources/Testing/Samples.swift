@@ -29,7 +29,7 @@
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
       ]
-        .contains(kind)
+      .contains(kind)
       return CardRecord(
         id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
         createdBy: creator ?? (fromBot ? .bot : .engine), fallback: fallback, body: body)

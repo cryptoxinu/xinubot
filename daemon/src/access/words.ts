@@ -21,6 +21,7 @@ const LOOKUPS =
 const MAIL = 'Search and read the mail of the accounts you connected';
 const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
+const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
@@ -93,6 +94,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'mail.label': MAIL_ORDER,
+  'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,

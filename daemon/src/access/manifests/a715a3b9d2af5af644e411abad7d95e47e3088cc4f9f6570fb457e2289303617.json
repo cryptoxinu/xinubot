@@ -443,6 +443,24 @@
       "lane": "L47a"
     },
     {
+      "rowId": "mail.label",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "label",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
+      "rowId": "mail.archive",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "archive",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",
