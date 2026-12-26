@@ -101,7 +101,7 @@ test('try.on: with "No model" the bot answers that none does, and the owner pays
   });
   const state = async (): Promise<string> => {
     const { runs = [] } = (await d.phone.call('GET', '/try/on/snapshot')) as unknown as Partial<Snapshot>;
-    return runs.find((r) => r.id === runId)?.state ?? 'over';
+    return runs.find(({ run }) => run.runId === runId)?.run.state ?? 'over';
   };
   for (const end = performance.now() + 30_000; ['queued', 'running'].includes(await state());)
     if (performance.now() > end) assert.fail('the run does not end');

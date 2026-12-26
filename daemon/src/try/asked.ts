@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import {
   type CanonicalMessage,
@@ -41,7 +41,7 @@ function blocksOf(v: unknown): ContentBlock[] {
     if (b['type'] === 'image') return [{ type: 'text', text: NO_PICTURE }];
     if (b['type'] === 'tool_call') {
       const { id, name, args = null } = b;
-      return [{ type: 'tool_call', id: text(id, 'call'), name: text(name, 'call'), args: args as Json }];
+      return [{ type: 'tool_call', id: text(id, 'call'), name: text(name, 'call'), args }];
     }
     if (b['type'] === 'tool_result')
       return [
