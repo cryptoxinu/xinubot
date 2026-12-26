@@ -93,8 +93,6 @@ export interface HouseOptions {
   onAdded?: (t: Tx) => void;
   /** The connector that a bot wrote is in force no more: its copy in `home/` goes. */
   onDropped?: (t: Tx, slug: string) => void;
-  /** Whether the folder of the house holds anything. Without it nobody can say, and the program is asked. */
-  keeps?: () => boolean;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
 }
@@ -616,14 +614,22 @@ export class House {
   /** The code goes to the program and stands nowhere else (rule 10). */
   async pair(proof: PairProof, candidate?: string): Promise<PairEnd> {
     this.keeper.needHome();
-    const id = this.#begins('add');
-    let isAsked = false;
+    let asked: number | undefined;
     try {
       return await this.keeper.using(async (c) => {
         await this.#finishing;
         if (candidate !== undefined) await this.#heard.until(candidate, HEARD_MS);
         const about = candidate === undefined ? {} : { candidate };
-        isAsked = true;
+        // Recovery can finish without succeeding. It also clears the old journal, so record the add only now.
+        if (
+          this.#o
+            .store()
+            .readTx(readUnfinished)
+            .some((d) => d.kind === 'forget')
+        )
+          return { state: 'failed' as const, words: words.PAIRING.failed };
+        const id = this.#begins('add');
+        asked = id;
         const paired = await c.ask('pair', { ...about, proof }, PAIR_MS);
         const all = await c.ask('describe', {}, FIND_MS);
         return this.#o.store().tx((t) => {
@@ -633,7 +639,8 @@ export class House {
       });
     } catch (e) {
       const why = e instanceof HouseFaultError ? e.why : undefined;
-      if (isAsked && why === undefined) {
+      const id = asked;
+      if (id !== undefined && why === undefined) {
         this.#o.log().error('house.broke_off', e);
         // Nobody knows whether the device was added. What the program holds says it, now or at its next start.
         this.#atWork.delete(id);
@@ -641,13 +648,13 @@ export class House {
         if (!(e instanceof XinuError)) throw e;
         return ended('broke_off');
       }
-      this.#o.store().tx((t) => finish(t, id));
+      if (id !== undefined) this.#o.store().tx((t) => finish(t, id));
       if (!(e instanceof XinuError)) throw e;
       if (why === 'full' || why === 'still_listed') return ended(why);
       const state = words.pairingOf(why);
       return { state, words: words.PAIRING[state] };
     } finally {
-      this.#atWork.delete(id);
+      if (asked !== undefined) this.#atWork.delete(asked);
     }
   }
 
@@ -742,15 +749,9 @@ export class House {
    * that it holds, whatever the rows say: a restored copy can know less than it does.
    */
   async removeAll(): Promise<{ unanswered: number; hasKeys?: true }> {
-    const { keeps, store } = this.#o;
-    const { hasHome, isHeld } = store().readTx((r) => ({
-      hasHome: (readHouse(r)?.marks ?? []).length > 0,
-      isHeld: hasDevices(r) || (keeps?.() ?? true),
-    }));
-    if (!isHeld) {
-      store().tx((t) => this.#dropRows(t));
-      return { unanswered: 0 };
-    }
+    const { store } = this.#o;
+    // The helper can still hold both keys after a restore with no device rows or files.
+    const hasHome = store().readTx((r) => (readHouse(r)?.marks ?? []).length > 0);
     if (!hasHome) {
       // No network is his home, so the program cannot run. It forgets when it can, before anything else.
       store().tx((t) => {

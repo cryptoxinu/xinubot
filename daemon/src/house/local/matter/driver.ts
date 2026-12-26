@@ -183,7 +183,7 @@ export class MatterDriver implements HouseDriver {
   /** The next try, and how many there were. */
   #again: { cancel(): void } | null = null;
   #tries = 0;
-  #hasStopped = false;
+  readonly #stop = new AbortController();
   #storage: MatterStorage | null = null;
   #opening: Promise<MatterStorage> | null = null;
   #controller: Promise<ServerNode> | null = null;
@@ -211,11 +211,13 @@ export class MatterDriver implements HouseDriver {
   /** What cannot be read or started now is tried again, for as long as the program runs. */
   async start(): Promise<void> {
     try {
-      if ('fabrics' in (await this.#stored()).space('controller').data) await this.#open();
+      const storage = await this.#stored();
+      this.#stop.signal.throwIfAborted();
+      if ('fabrics' in storage.space('controller').data) await this.#open();
       this.#wasRead();
     } catch (e) {
+      if (this.#stop.signal.aborted) return;
       this.#isUnread = true;
-      if (this.#hasStopped) throw e;
       const wait = Math.min(AGAIN_MS * 2 ** this.#tries, MOST_MS);
       this.#tries += 1;
       this.#again = this.#o.clock.setTimer(wait, () => {
@@ -226,6 +228,7 @@ export class MatterDriver implements HouseDriver {
     }
   }
   #wasRead(): void {
+    if (this.#stop.signal.aborted) return;
     this.#again?.cancel();
     this.#again = null;
     this.#tries = 0;
@@ -236,9 +239,14 @@ export class MatterDriver implements HouseDriver {
 
   /** What is kept, read once however many ask for it. */
   #stored(): Promise<MatterStorage> {
+    if (this.#stop.signal.aborted) return Promise.reject(late());
     if (this.#storage !== null) return Promise.resolve(this.#storage);
-    this.#opening ??= MatterStorage.open(this.#o)
-      .then((storage) => {
+    this.#opening ??= MatterStorage.open(this.#o, this.#stop.signal)
+      .then(async (storage) => {
+        if (this.#stop.signal.aborted) {
+          await storage.drop();
+          throw late();
+        }
         const { things } = this.#o;
         // The forgetting that broke off had not come to these.
         if (storage.isErased) things.clear();
@@ -264,6 +272,7 @@ export class MatterDriver implements HouseDriver {
 
   async #start(): Promise<ServerNode> {
     const storage = await this.#stored();
+    this.#stop.signal.throwIfAborted();
     let made: ServerNode | null = null;
     try {
       return await this.#made(storage, (node) => (made = node));
@@ -332,7 +341,7 @@ export class MatterDriver implements HouseDriver {
   }
 
   async stop(): Promise<void> {
-    this.#hasStopped = true;
+    this.#stop.abort();
     this.#again?.cancel();
     this.#again = null;
     const controller = await this.#controller?.catch(() => null);

@@ -143,6 +143,22 @@ test('house.unfinished: with no home the rows go at once, and the keys as soon a
   );
 });
 
+test('house.unfinished: a failed recovery blocks pairing until the keys are gone', async (t) => {
+  const h = await fakeHouse(t, { confirmed: false });
+  assert.deepEqual(await h.house.removeAll(), { unanswered: 0, hasKeys: true });
+  h.driver.hold = () => Promise.reject(new Error('could not remove keys'));
+  h.driver.codes.set('111', adds(h, 1, 'New'));
+  h.store.tx((x) => h.house.confirm(x, 'home'));
+  assert.equal((await h.house.pair({ code: '111' })).state, 'failed');
+  assert.deepEqual(h.driver.asked, ['forget']);
+  assert.deepEqual(doing(h), [['forget', 'keys']]);
+  h.driver.hold = null;
+  await h.house.keeper.again();
+  assert.equal((await h.house.pair({ code: '111' })).state, 'added');
+  assert.deepEqual(h.driver.asked, ['forget', 'forget', 'pair']);
+  assert.deepEqual(doing(h), []);
+});
+
 test('house.unfinished: a bridge with nothing behind it is one of the house', async (t) => {
   const h = await fakeHouse(t, {
     has(d) {

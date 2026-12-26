@@ -65,6 +65,7 @@ export class HouseProgram {
   }
 
   async start(): Promise<void> {
+    if (this.#stopped !== null) return;
     const { drivers, stream, log } = this.#o;
     linesOf(stream, (line) => void this.#asked(line));
     stream.once('close', () => void this.stop());
@@ -79,6 +80,7 @@ export class HouseProgram {
       );
       // One kind of device that cannot be spoken to leaves the others alone.
       await d.start().catch((e: unknown) => log.error('house.driver_failed', e, { driver: d.name }));
+      if (this.#stopped !== null) return;
     }
     this.#finder.start();
     this.#say({ event: 'ready' });
@@ -101,6 +103,7 @@ export class HouseProgram {
   }
 
   async #asked(line: string): Promise<void> {
+    if (this.#stopped !== null) return;
     let m: ToHouse;
     try {
       m = toHouse(line);

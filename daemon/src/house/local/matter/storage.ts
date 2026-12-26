@@ -88,7 +88,10 @@ export class MatterStorage {
     return this.#isErased;
   }
 
-  static async open(o: { dir: string; secrets: SecretSide; clock: Clock }): Promise<MatterStorage> {
+  static async open(
+    o: { dir: string; secrets: SecretSide; clock: Clock },
+    signal?: AbortSignal,
+  ): Promise<MatterStorage> {
     const s = new MatterStorage(o);
     if (existsSync(join(o.dir, GOING))) {
       await MatterStorage.erase(o);
@@ -96,6 +99,7 @@ export class MatterStorage {
       return s;
     }
     const secret = await o.secrets.secretRead(FABRIC_SECRET);
+    signal?.throwIfAborted();
     // Without the keys nothing here is of use, so what a file still says is not believed.
     if (secret === null || secret.byteLength === 0) return s;
     const keys = Buffer.from(secret).toString('utf8');

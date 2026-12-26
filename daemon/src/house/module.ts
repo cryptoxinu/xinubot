@@ -1,4 +1,3 @@
-import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
@@ -104,9 +103,7 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
         [host, close, isSimulated] = [made, made.close, true];
         near = givenNear ?? simulatedNear();
       }
-      const folder = join(dir.root, 'house');
-      const keeps = (): boolean => existsSync(folder) && readdirSync(folder).length > 0;
-      house = build(h, isSimulated ? alwaysHome(host, h, () => house) : host, { near, keeps });
+      house = build(h, isSimulated ? alwaysHome(host, h, () => house) : host, near);
     },
     work: async () => {
       await house?.begin();
@@ -136,11 +133,7 @@ function alwaysHome(host: HostSide, h: Host, house: () => House | null): HostSid
   };
 }
 
-function build(
-  h: Host,
-  host: HostSide,
-  { near, keeps }: { near: NearSide | undefined; keeps: () => boolean },
-): House {
+function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   const { clock } = h;
   const store = (): Store => h.store;
   const log = () => h.log;
@@ -157,7 +150,6 @@ function build(
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
     onDropped: (t, slug) => copy(h, t, connectorFile(slug), null),
-    keeps,
   });
   house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
