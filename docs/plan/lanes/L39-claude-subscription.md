@@ -408,6 +408,28 @@ leading `notes` entries are always carried, and the two exchanges are counted on
 runtime-unit level against `buildHandover` directly (`handover.test`): a typed, a fully pasted, a mixed and a
 frame-imitating owner message for EN-19, and a digest with two exchanges and the clock thirty-one minutes on for EN-20.
 
+**The sixth-look follow-up is built and tested** (CHANGES entry 836), each behaviour first held as a red test. LN-44: a
+reached limit is reported to the L04 breaker once per turn, so the child's exit after the result frame does not double a
+no-reset hold. Fifth look point 7: a start that fails before `init` reports no fixed reset, so the breaker's own hold
+backs off on a start that keeps hanging (1 minute, then 2, up to 15) rather than a fixed minute that costs 60 silent
+seconds again and again. LN-35: an approved send that ran this turn before a limit ended it is named as done, so the
+owner does not ask for it a second time. Fifth look point 9: the 5-second limit-wait is held while a tool is in flight
+and re-armed when the last call returns, so a limit does not cut off a running tool, as the idle deadline does not.
+LN-41 point a: a plan statement with no numeric `billing.at` of its own is refused, not fallen back to the entry signing
+time, so a re-signed entry that copied old billing cannot lift a paid-use pause after a lapse or a restore. LN-45: a
+frame before `init` that reports paid overage lapses the plan billing, and a bought-credits requirement there pauses the
+plan, as the post-init paths do. Fifth look point 11: `GET /runtime/status` uses the cheap per-file stat check, not the
+whole-tree content digest. LN-43: the three overstating texts (`backup/set.ts`, `07-contracts.md`, CHANGES 824) are
+corrected to say the account is not yet signed out on a restore, a way-back or a purge; that wiring is LN-3's.
+
+Still open, and tied to the LN-3 sign-in commit (sixth look point 3 and fifth look point 6, both marked soon there, and
+LN-3 merge-row 8): the whole-daemon guard test for LN-38 (message 1 hangs at the start, stop, message 2 hangs too, the
+second model must receive both) and the coverage for LN-37's four connections. The LN-38 code is right already
+(`worker.ts` `begins: storedThisRun`, CHANGES 815), but a guard needs a hung-start-then-native-fallback drive the
+`plan-daemon` harness does not yet expose without a never-resolving start and a stop race, which would make a
+timing-fragile test; it belongs with the LN-3 whole-daemon case ("create, sign, message, limit, next model, remove,
+nothing left"). The pause-guard half of LN-37 is now unit-covered by the `billing.at` test.
+
 ## Security requirements
 
 | Id | How |
