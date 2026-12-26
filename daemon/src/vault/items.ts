@@ -600,13 +600,17 @@ export function takeValueBack(
     .prepare(
       `SELECT k.how, k.version, (SELECT offered FROM vault_versions
          WHERE item_id = k.item_id AND version = k.version) AS offered, (SELECT max(version) FROM vault_versions
-         WHERE item_id = k.item_id AND offered IS NOT 1 AND (held_by IS NULL OR version = k.version)) AS newest
+         WHERE item_id = k.item_id AND offered IS NOT 1 AND (held_by IS NULL OR version = k.version)) AS newest,
+         EXISTS (SELECT 1 FROM vault_takes o WHERE o.item_id = k.item_id AND o.version = k.version
+           AND o.source <> k.source) AS again
        FROM vault_takes k WHERE k.source = ? AND k.item_id = ?`,
     )
     .get([sourceId(source), item]);
   if (take === undefined || take['offered'] === 1 || !['version', 'pending'].includes(String(take['how'])))
     throw nothingThere();
-  if (take['newest'] !== take['version'])
+  // A value that another message gave as well stays for that one, so the older one would not hold again.
+  const isGivenAgain = take['offered'] !== 0 && take['again'] === 1;
+  if (take['newest'] !== take['version'] || isGivenAgain)
     throw new XinuError('conflict', 'It was changed again since, so I left it as it is.');
   if (take['offered'] !== 0) {
     putBack(t, item, source, o);

@@ -191,6 +191,17 @@ test('vault.replaced: only the newest value is taken back', async (t) => {
   assert.equal(items()[0]?.version, item.version + 2);
 });
 
+test('vault.given_twice: after the same new password twice "Undo that" does not say that the older one holds again', async (t) => {
+  const { send, items, item } = await fares(t);
+  await send(`The password for point.me is ${NEW}.`);
+  await send(`The password for point.me is ${NEW}.`);
+  assert.equal(items()[0]?.version, item.version + 1);
+  const back = (await send('Undo that.')).join();
+  assert.match(back, /was changed again since, so I left it as it is/);
+  assert.doesNotMatch(back, /holds again/);
+  assert.equal(items()[0]?.version, item.version + 1);
+});
+
 test('vault.replaced: a thing of the vault is said as a person says it', () => {
   assert.equal(theirs('login', 'point.me'), 'your password for point.me');
   assert.equal(theirs('login', 'Login'), 'your password');
