@@ -164,6 +164,23 @@ test('capture.correct: a number that says nothing of the entry, or comes behind 
   );
 });
 
+test('capture.correct: after the clock was put back it is still the newest line, and what the bot said since counts', async (t) => {
+  const x = await captureLab(t);
+  x.tracker('runs', RUNS);
+  const thread = x.chat();
+  const ran = (): unknown[] => x.data().map((d) => d['distance']);
+  await x.hears(thread, 'ran 5k');
+  x.clock.set(-3 * 60 * 60_000);
+  await x.hears(thread, 'ran 7k');
+  assert.equal(await x.hears(thread, 'no, 8'), 0);
+  assert.deepEqual(ran().toSorted(), [5, 8], 'the entry right above');
+
+  x.clock.set(-3 * 60 * 60_000);
+  await x.tell(thread, 'How is the weather');
+  await x.tell(thread, 'no, 6');
+  assert.deepEqual(ran().toSorted(), [5, 8], 'the bot has spoken of something else since');
+});
+
 test('capture.correct: what was paid stays paid', async (t) => {
   const x = await captureLab(t);
   const thread = x.chat();
