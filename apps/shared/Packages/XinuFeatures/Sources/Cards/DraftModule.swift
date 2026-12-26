@@ -305,7 +305,9 @@ private struct DraftEditor: View {
         }
         TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
-        Toggle("With your signature", isOn: $typing.now.withSignature)
+        Toggle(isOn: $typing.now.withSignature) {
+          Text("With your signature").frame(minHeight: Size.pointer)
+        }
           .accessibilityIdentifier("draft.signature")
           .onChange(of: typing.now.withSignature) { _, on in
             guard on != model.draft.withSignature else { return }

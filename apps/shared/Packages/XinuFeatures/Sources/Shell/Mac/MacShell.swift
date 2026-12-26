@@ -30,7 +30,8 @@ struct MacShell: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
         .overlay(alignment: .topLeading) {
-          lead(isDocked: plan.isDocked).accessibilitySortPriority(1)
+          // An order holds between elements, and a row of buttons is none by itself.
+          lead(isDocked: plan.isDocked).partsTogether().accessibilitySortPriority(1)
         }
         // On the page of the rooms and beside a card in a talk.
         .opensUnderTile(rooms)
