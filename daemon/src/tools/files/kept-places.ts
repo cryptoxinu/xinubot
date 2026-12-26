@@ -32,6 +32,24 @@ export interface MadeFolder {
 const inodeOf = (path: string): string | undefined =>
   lstatSync(path, { bigint: true, throwIfNoEntry: false })?.ino.toString();
 
+/**
+ * Which thing stands at a path, whatever is in it: its number on the disk, and when it was made. The number of the disk
+ * itself does not belong to it, for a disk that is taken off and comes back has another one.
+ */
+export function thingAt(path: string): string | null {
+  const is = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return is === undefined ? null : `${is.ino}/${is.birthtimeNs}`;
+}
+/**
+ * Whether it is still that thing. One of the two is enough: a program that saves by way of a new file gives that another
+ * number and the old time, and a disk that keeps no such time says 0 for each.
+ */
+export function isThing(path: string, thingId: string | null): boolean {
+  const [now, then] = [thingAt(path), thingId].map((id) => id?.split('/'));
+  if (now === undefined || then === undefined) return false;
+  return now[0] === then[0] || (now[1] === then[1] && now[1] !== '0');
+}
+
 /** Makes a folder with those above it, and says which of them were not there, the innermost first. */
 export function makeFolders(path: string): MadeFolder[] {
   const first = mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -98,11 +116,16 @@ async function isWhole(kept: string, row: Row): Promise<boolean> {
   return (await treeDigest(real, COPY_MS)) === row.newDigest;
 }
 
+/** What cannot be read in the time in which the first one was read is another one. */
+const isSameTree = async (path: string, digest: string): Promise<boolean> =>
+  (await treeDigest(path).catch(() => null)) === digest;
+
 /** Whether what was to go to the Trash never went there. Else something new has its name, and Undo still needs the copy. */
 async function isNotTrashed(row: Row, { kept, hasFailed }: PlaceParts): Promise<boolean> {
   if (!isThere(row.path)) return false;
+  if (hasFailed || isThing(row.path, row.thingId)) return true;
   // Nothing goes before its copy is whole.
-  return hasFailed || (await treeDigest(row.path)) === row.newDigest || !(await isWhole(kept, row));
+  return (await isSameTree(row.path, row.newDigest)) || !(await isWhole(kept, row));
 }
 
 interface PlaceParts {
@@ -150,6 +173,11 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
   }
   // The same kill can come on the way back.
   if (row.kind === 'move' && finishMove(from, row.path)) return done;
+  if (row.kind === 'move' && isThere(from) && !(await isWhatMoved(row, from))) {
+    if (isThing(row.path, row.thingId)) return done;
+    // Of a file nobody can say whether it is another one or the same, saved anew.
+    return left(isFolder(from) ? 'moved' : 'edited');
+  }
   if (isThere(row.path)) {
     const isGone = !isThere(from);
     // A kill can have come right after it went back. Else the owner has put it away, and this is another one.
@@ -166,6 +194,10 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
   else await bringBack(from, row.path, o);
   return done;
 }
+
+/** By what it is, for the owner can have changed it since, and by what is in it, for a copy of it does as well. */
+const isWhatMoved = async (row: Row, at: string): Promise<boolean> =>
+  row.thingId === null || isThing(at, row.thingId) || (await isSameTree(at, row.newDigest));
 
 /**
  * Under its own name there is never half of it, also after a kill. The name beside it is one that nothing of the owner

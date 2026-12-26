@@ -8,13 +8,14 @@ import {
   mkdirSync,
   readdirSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
 import { MAX_KEPT_BYTES } from '../../src/tools/files/kept.ts';
 import { acrossVolumes } from '../../src/tools/files/move.ts';
@@ -364,6 +365,57 @@ test('access.undo: what the owner has put away since is not said to be back', as
   assert.match(said, /Left as it is: Papers\/site\. It was moved since\./);
   assert.doesNotMatch(said, /As before/);
   assert.equal(text(x.path('site/index.txt')), 'another one');
+});
+
+test('access.undo: another thing at the new place is not moved, and what was changed there goes back', async (t) => {
+  const moved = async (t: TestContext, from: string, to: string): Promise<Full> => {
+    const x = await full(t);
+    x.put('papers/site/index.txt', 'old');
+    x.put('papers/a.txt', 'old');
+    isFree(await alone(x, (w) => x.move(w, from, to)));
+    return x;
+  };
+  const told = (x: Full): string => textIn(x.notices('files_put_back').at(-1));
+  await t.test('a folder that the owner made after they put the moved one elsewhere', async (t) => {
+    const x = await moved(t, 'site', 'site-old');
+    renameSync(x.path('site-old'), x.path('elsewhere'));
+    x.put('papers/site-old/index.txt', 'another one');
+    await x.undo();
+    assert.match(told(x), /Left as it is: Papers\/site\. It was moved since\./);
+    assert.doesNotMatch(told(x), /As before/);
+    assert.deepEqual(readdirSync(x.path('')).sort(), ['a.txt', 'elsewhere', 'site-old']);
+    assert.equal(text(x.path('site-old/index.txt')), 'another one');
+    assert.equal(text(x.path('elsewhere/index.txt')), 'old');
+  });
+  await t.test('nor a file', async (t) => {
+    const x = await moved(t, 'a.txt', 'b.txt');
+    renameSync(x.path('b.txt'), x.path('c.txt'));
+    x.put('papers/b.txt', 'another one');
+    await x.undo();
+    assert.match(told(x), /Left as it is: Papers\/a\.txt\. It was changed since\./);
+    assert.deepEqual(readdirSync(x.path('')).sort(), ['b.txt', 'c.txt', 'site']);
+  });
+  await t.test('what the owner has changed in its place goes back as it is', async (t) => {
+    for (const [from, to, inside] of [
+      ['a.txt', 'b.txt', ''],
+      ['site', 'site-old', '/index.txt'],
+    ] as const) {
+      const x = await moved(t, from, to);
+      writeFileSync(x.path(`${to}${inside}`), 'changed by the owner');
+      await x.undo();
+      assert.match(told(x), /^"As before: /);
+      assert.equal(existsSync(x.path(to)), false);
+      assert.equal(text(x.path(`${from}${inside}`)), 'changed by the owner');
+    }
+  });
+  await t.test('also when a bot has written it after that, and both are taken back', async (t) => {
+    const x = await moved(t, 'a.txt', 'b.txt');
+    writeFileSync(x.path('b.txt'), 'changed by the owner');
+    isFree(await alone(x, (w) => x.write(w, 'b.txt', 'by the bot')));
+    await x.undo({ all: true });
+    assert.deepEqual(readdirSync(x.path('')).sort(), ['a.txt', 'site']);
+    assert.equal(text(x.path('a.txt')), 'changed by the owner');
+  });
 });
 
 test('access.undo: what came back with one notice is not taken away with a later one', async (t) => {

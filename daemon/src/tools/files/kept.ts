@@ -34,11 +34,13 @@ import {
   copyName,
   copyOf,
   isThere,
+  isThing,
   keepCopy,
   makeFolders,
   placeState,
   putPlaceBack,
   removeMade,
+  thingAt,
   touchesNow,
   touchesSame,
 } from './kept-places.ts';
@@ -108,6 +110,7 @@ const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ cardId: r['card_id'] as string | null, state: r['state'] as State, why: r['why'] as Why | null },
   ...{ askedAt: r['asked_at'] as number | null, backCard: r['back_card'] as string | null },
   madeFolders: JSON.parse(String(r['made_folders'])) as MadeFolder[],
+  thingId: r['thing_id'] as string | null,
   putAside: r['put_aside'] as string | null,
   createdAt: Number(r['created_at']),
 });
@@ -206,7 +209,7 @@ export class KeptFiles {
     });
   }
 
-  #write(
+  async #write(
     path: string,
     next: Uint8Array,
     o: {
@@ -218,11 +221,21 @@ export class KeptFiles {
       mayGo?: () => void;
     },
   ): Promise<void> {
-    return replaceOwn(path, next, { ...o, publish: this.#p.publish }).catch((e: unknown) => {
+    const moves = this.#where("kind = 'move' AND state <> 'undone'").filter(
+      (r) => r.movedTo === path && isThing(path, r.thingId),
+    );
+    try {
+      await replaceOwn(path, next, { ...o, publish: this.#p.publish });
+    } catch (e) {
       const savedAs = e instanceof XinuError ? e.details?.['savedAs'] : undefined;
       if (typeof savedAs === 'string') this.#p.store().tx((t) => void sayBoth(t, o.row, savedAs));
       throw e;
-    });
+    }
+    // It is another file on the disk now, and for Undo of the move still the one that was moved.
+    if (moves.length > 0)
+      this.#p.store().tx((t) => {
+        for (const row of moves) noteThing(t, row, path);
+      });
   }
 
   /**
@@ -235,12 +248,13 @@ export class KeptFiles {
       const now = this.#p.clock.now();
       const made = t
         .prepare(
-          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, new_digest, bytes, made_folders, not_after, state,
-             created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
+          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, new_digest, bytes, thing_id, made_folders,
+             not_after, state, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
         )
         .get([
           ...[c.runId, c.folderId, c.kind, c.path, c.movedTo ?? null, c.tree, c.bytes ?? 0],
+          c.kind === 'made' ? null : thingAt(c.path),
           ...[JSON.stringify(c.madeFolders ?? []), now + KEPT_DAYS * DAY_MS, now],
         ]);
       if (made === undefined) throw new XinuError('tool_failed', 'what is needed for Undo could not be kept');
@@ -358,6 +372,8 @@ export class KeptFiles {
         this.#p.store().tx((t) => {
           if (state === null) this.#drop(t, row);
           else this.#tell(t, row, state);
+          // On another disk it is another file. What is not as it was moved is told by what it was before.
+          if (state === 'written' && row.movedTo !== null) noteThing(t, row, row.movedTo);
         });
         if (state === null) await removeMade(row.madeFolders, this.#p.log);
         return 'written';
@@ -749,6 +765,8 @@ const ABOUT = { mediaType: 'application/octet-stream', origin: 'untrusted' } as 
 const labelsIn = (folderId: string, space: string): Labels => ({
   ...{ spaces: [space], private: true, untrusted: true, privateSources: [`folder:${folderId}`] },
 });
+const noteThing = (t: Tx, { id }: Row, path: string): void =>
+  void t.prepare('UPDATE kept_files SET thing_id = ? WHERE id = ?').run([thingAt(path), id]);
 const rowsOfCard = (t: Tx, cardId: string): Row[] =>
   t.prepare('SELECT * FROM kept_files WHERE card_id = ? ORDER BY id').all([cardId]).map(rowOf);
 function runOf(t: Tx, runId: string): { threadId: string; space: string } {
