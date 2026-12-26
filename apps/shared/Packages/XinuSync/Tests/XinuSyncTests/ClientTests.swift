@@ -162,6 +162,20 @@ private func newClient(
     try await eventually("nobody waits any more") { waiting() == 0 }
   }
 
+  /// The way to the Mac comes back just as the app is locked, and the closed one hears of it.
+  @Test func aClosedOneAsksForNoPush() async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    device.notifier.state.withLock { ($0.permission, $0.isSilent) = (.allowed, true) }
+    let workspace = try await device.open()
+    let waiting = { device.notifier.state.withLock { $0.waiting } }
+    try await eventually("it is asked") { waiting() == 1 }
+    await workspace.close()
+    try await eventually("nobody waits any more") { waiting() == 0 }
+    workspace.registerForPush()
+    for _ in 0..<40 where waiting() == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(waiting() == 0)
+  }
+
   /// A Mac stands open on a desk. Without a touch the app closes there by itself, and with it the store and its key.
   @Test func aMacThatNobodyTouchesCloses() async throws {
     let clock = HoldingClock()
