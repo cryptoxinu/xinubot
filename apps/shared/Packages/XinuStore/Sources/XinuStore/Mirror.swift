@@ -105,6 +105,7 @@ extension Store {
           DELETE FROM views;
           DELETE FROM house;
           DELETE FROM permissions;
+          DELETE FROM today;
           UPDATE link SET last_seq = 0, state_seq = 0, needs_snapshot = 1, inbox = NULL;
           """)
       return true
@@ -129,6 +130,7 @@ extension Store {
       try dropMirror(db)
       for table in [
         "outbox", "ledger", "composer", "half_written", "views", "house", "permissions",
+        "today",
       ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
@@ -399,6 +401,8 @@ extension Store {
 
   /// Takes the content of every id out of mirror, composer, outbox and files. A thread takes all it holds with it.
   private func remove(refs: [String], seqs: [Int], _ db: Database) throws {
+    // A row of the day can quote what goes, under a name that is not in the list. It is read anew.
+    try db.execute(sql: "DELETE FROM today")
     for seq in seqs {
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE seq = ?", arguments: [seq])
@@ -427,6 +431,7 @@ extension Store {
   /// Words went out of a view that stays. The copy here has them still, under the same revision, so it goes and is read
   /// again when somebody looks at it. What else is named comes as an event of its own.
   private func drop(reworded ids: [String], _ db: Database) throws {
+    if !ids.isEmpty { try db.execute(sql: "DELETE FROM today") }
     for id in ids { try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [id]) }
   }
 
@@ -434,7 +439,7 @@ extension Store {
   /// this device knows was removed, and any other is not told.
   func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
     try dropMirror(db)
-    try db.execute(sql: "DELETE FROM house; DELETE FROM permissions")
+    try db.execute(sql: "DELETE FROM house; DELETE FROM permissions; DELETE FROM today")
     if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
     try db.execute(
       sql: """

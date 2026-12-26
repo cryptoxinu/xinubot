@@ -29,6 +29,7 @@ const COLUMNS: Record<string, { sealed: readonly string[]; open: readonly string
   views: { sealed: ['json', 'state'], open: ['id', 'thread_id'] },
   house: { sealed: ['json'], open: [] },
   permissions: { sealed: ['json'], open: [] },
+  today: { sealed: ['json'], open: [] },
 };
 
 /** `Link` is made of a whole row, and reads its `inbox` elsewhere. */

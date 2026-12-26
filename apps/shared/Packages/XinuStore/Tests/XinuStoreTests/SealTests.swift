@@ -59,6 +59,9 @@ import XinuProtocol
         candidates: [], names: [],
         counts: HouseCounts(on: 0, noAnswer: 0, candidates: 0, hubs: 0, speakers: 0)))
     try await store.keepPermissions(.array([.string(canary)]))
+    let row = TodayRow(id: "x", kind: "card", title: canary, actions: [.open], more: [])
+    try await store.keepToday(
+      Today(asOf: 1, quiet: false, parts: [TodayPart(name: .due, rows: [row])]))
   }
 
   /// Whether the word lies open in any file of the folder.
@@ -99,6 +102,7 @@ import XinuProtocol
     let view: KeptView?
     let house: HouseView?
     let permissions: JSONValue?
+    let today: Today?
     let routes: [String]
     let texts: [JSONValue?]
   }
@@ -124,11 +128,13 @@ import XinuProtocol
       let talks = try await store.talks(of: ["run_1", ulid("msg", 1)])
       #expect(talks.found == [thread] && talks.isWhole)
       let (house, permissions) = (try await store.house(), try await store.permissions())
+      let today = try await store.today()
+      #expect(today?.parts.first?.rows.first?.title == canary)
       said.append(
         Said(
           roster: roster, messages: content.messages, cards: content.cards, run: content.run,
           composer: composer, view: view, house: house, permissions: permissions,
-          routes: content.outbox.map(\.mutation.route),
+          today: today, routes: content.outbox.map(\.mutation.route),
           texts: content.outbox.map { $0.mutation.body["text"] }))
     }
     #expect(said[0] == said[1])
@@ -198,6 +204,7 @@ import XinuProtocol
     let content = try await store.thread(thread)
     #expect(content.thread == nil && content.messages.isEmpty && content.cards.isEmpty)
     #expect(try await store.house() == nil)
+    #expect(try await store.today() == nil)
     #expect(try await store.outbox().count == 1)
     #expect(try await store.composer(thread).text == unsent(canary + " mine"))
     let link = try await store.link()
