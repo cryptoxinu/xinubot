@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DraftCard, FilesCard, JsonObject } from '@xinu/proto';
+import { documentsModule } from '../../src/documents/module.ts';
+import { PlainRunner } from '../documents/support/runner.ts';
 import { calls, sends } from '../documents/support/talk.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { mailDaemon } from '../support/mail-daemon.ts';
+import { onOneDisk } from '../support/open-folder.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -42,6 +46,13 @@ test('daemon.find.work: the run waits for the tap, reads the file that was tappe
       (seen) => calls('doc', { op: 'read', part: 'text', source: { path: last(seen, 'path') } }),
       () => says('It is 900 a month.'),
     ),
+    {
+      // The real sandbox where there is one.
+      swap: (m, folder) =>
+        m.name === 'documents'
+          ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
+          : onOneDisk(m, folder),
+    },
   );
   await d.settled(await sends(d.phone, await d.thread(), 'Keep this.', 'Lease Harbour Street.pdf', lease));
 

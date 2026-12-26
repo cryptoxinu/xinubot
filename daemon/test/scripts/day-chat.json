@@ -34,7 +34,7 @@
     "sessions": ["12:00", "17:30"],
     "requests": [
       { "adds": 100, "writes": 40 },
-      { "adds": 1600, "writes": 120 },
+      { "adds": 1620, "writes": 120 },
       { "adds": 500, "writes": 120 }
     ]
   }

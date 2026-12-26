@@ -96,12 +96,12 @@ test('find.scope: a run that another bot asked for finds nothing of the chats', 
   const { x, sends } = await lab(t);
   x.bot('ada', ['work']);
   await sends(x.chat(), 'Lease own.pdf');
-  const [mine, theirs] = [x.chat(), x.chat({ bot: 'ada' })];
-  await x.tell(mine, 'Look.');
+  const [mine, theirs, asked] = [x.chat(), x.chat({ bot: 'ada' }), x.chat()];
+  for (const chat of [mine, asked]) await x.tell(chat, 'Look.');
   await x.tell(theirs, 'Ask.');
   assert.deepEqual(names(await finds(x, mine, { words: ['lease'] })), ['Lease own.pdf']);
-  x.tx((tx) => tx.prepare('UPDATE runs SET parent_id = ? WHERE id = ?').run([run(x, theirs), run(x, mine)]));
-  const got = await finds(x, mine, { words: ['lease'] });
+  x.tx((tx) => tx.prepare('UPDATE runs SET parent_id = ? WHERE id = ?').run([run(x, theirs), run(x, asked)]));
+  const got = await finds(x, asked, { words: ['lease'] });
   assert.equal(got.value.found, false);
   assert.deepEqual([got.origin, got.labels?.untrusted], ['system', false]);
 });

@@ -10,7 +10,7 @@ test('find.card.one_ahead: one far ahead stands alone, the others are a tap away
   const f = await findStart(t);
   f.place.put('a', 'Lease Harbour Street.pdf');
   f.place.put('b', 'Street lease of the harbour.pdf', { at: 1000 });
-  f.place.put('c', 'Harbour photo.pdf');
+  f.place.put('c', 'Harbour photo.pdf', { at: 1000 });
   const chat = await f.chat();
   const query = { words: ['lease', 'harbour', 'street'], phrase: 'Lease Harbour Street', from: '2001-01-01' };
   const got = await f.finds(chat, [], { query });
@@ -135,9 +135,10 @@ test('find.pick.bound: a tap means one file of this card, for this run, once, fo
 test('find.pick.changed: a file that changed, went or waited too long is not taken, and the card asks again', async (t) => {
   const f = await findStart(t);
   const cases: [string, () => void | Promise<void>, RegExp, string[]][] = [
-    ['changed', () => f.place.put('a', 'Lease flat.pdf', { bytes: 'others' }), /has changed/, ['a', 'b']],
     ['gone', () => void f.place.files.delete('a'), /no longer there/, ['b']],
     ['late', () => f.x.wait(11 * 60_000), /ten minutes/, ['a', 'b']],
+    // The last of them, since it is handed over in the end and lies in a chat from then on, where it is found too.
+    ['changed', () => f.place.put('a', 'Lease flat.pdf', { bytes: 'others' }), /has changed/, ['a', 'b']],
   ];
   for (const [name, happens, says, left] of cases) {
     f.place.files.clear();

@@ -77,7 +77,12 @@ for (const provider of ['google', 'microsoft'] as const satisfies MailProvider[]
         { name: 'invite.ics', type: 'text/calendar', data: Buffer.from('BEGIN') },
       ],
     });
-    box.sent({ id: 'm-2', subject: 'The lease', at: APRIL + 1, files: [{ name: 'Lease.docx', ...lease }] });
+    box.sent({
+      id: 'm-2',
+      subject: 'The lease',
+      at: APRIL + 1000,
+      files: [{ name: 'Lease.docx', ...lease }],
+    });
     box.put({ subject: 'The lease', text: 'No file here.', at: APRIL });
     const promised = { subject: 'Papers', text: 'As promised.', at: APRIL };
     box.put({ ...promised, files: [{ name: 'Tenancy flat.pdf', ...lease }] });
@@ -114,7 +119,7 @@ for (const provider of ['google', 'microsoft'] as const satisfies MailProvider[]
     assert.equal(one?.folder, 'from Dana Reed, “Your flat”');
     assert.deepEqual(one.labels?.privateSources, [sourceRef(id, 'm-1')]);
     assert.deepEqual([scan?.matched, scan?.holdsAll], [['content'], true], 'its mail holds the word');
-    assert.deepEqual([own?.dates, own?.folder], [{ sent: APRIL + 1 }, 'sent to Dana Reed, “The lease”']);
+    assert.deepEqual([own?.dates, own?.folder], [{ sent: APRIL + 1000 }, 'sent to Dana Reed, “The lease”']);
     for (const a of x.mails.asked) {
       assert.doesNotMatch(a.path, /attachments\/./, 'a file was read');
       if (a.query.get('format') === 'full') assert.doesNotMatch(a.query.get('fields') ?? 'data', /\bdata\b/);

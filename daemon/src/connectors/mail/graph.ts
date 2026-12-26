@@ -131,8 +131,10 @@ export class Graph implements MailBackend {
     return Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
   }
 
-  async search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
-    const words = queryOf(q);
+  search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
+    return this.#found(c, queryOf(q), limit);
+  }
+  async #found(c: Credentials, words: string, limit: number): Promise<Head[]> {
     const folders = await this.#folders(c);
     // A search has an order of its own, and Microsoft takes no other beside it.
     const query =
@@ -164,7 +166,7 @@ export class Graph implements MailBackend {
   }
 
   async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
-    const heads = await this.search(c, { ...q, hasAttachment: true }, limit);
+    const heads = await this.#found(c, queryOf({ ...q, hasAttachment: true }, orNamed), limit);
     const all = await eachOf(heads, AT_ONCE, async (h): Promise<Filed | null> => {
       try {
         return { ...h, attachments: await this.#attachments(c, h.id) };
