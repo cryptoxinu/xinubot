@@ -362,13 +362,13 @@ extension CardAction {
 }
 
 /// What a page that a bot made is called, and when it was read.
-struct PageTitle: PreferenceKey, Equatable {
-  let title: String
-  let note: String?
+public struct PageTitle: PreferenceKey, Equatable, Sendable {
+  public let title: String
+  public let note: String?
 
-  static let defaultValue: PageTitle? = nil
+  public static let defaultValue: PageTitle? = nil
 
-  static func reduce(value: inout PageTitle?, nextValue: () -> PageTitle?) {
+  public static func reduce(value: inout PageTitle?, nextValue: () -> PageTitle?) {
     value = value ?? nextValue()
   }
 }

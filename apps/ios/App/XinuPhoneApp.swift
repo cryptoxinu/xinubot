@@ -94,14 +94,17 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   /// The name that `Info.plist` has for it.
   nonisolated static let refresh = "\(Bundle.main.bundleIdentifier ?? "").refresh"
   /// The system chooses the moment, not before this.
-  private static let refreshPause: TimeInterval = 4 * 60 * 60
+  private nonisolated static let refreshPause: TimeInterval = 4 * 60 * 60
 
   /// What the phone holds for the time without a network is read again now and then, also when nobody opens the app.
   static func askForRefresh() {
-    let request = BGAppRefreshTaskRequest(identifier: refresh)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: refreshPause)
-    // It throws where the owner switched this off, and in the simulator. Then the app does it when it is opened.
-    try? BGTaskScheduler.shared.submit(request)
+    // The system may take its time to answer, so the screen does not wait for it.
+    Task.detached(priority: .utility) {
+      let request = BGAppRefreshTaskRequest(identifier: refresh)
+      request.earliestBeginDate = Date(timeIntervalSinceNow: refreshPause)
+      // It throws where the owner switched this off, and in the simulator. Then the app does it when it is opened.
+      try? await BGTaskScheduler.shared.submitTaskRequest(request)
+    }
   }
 
   func refreshed() async {

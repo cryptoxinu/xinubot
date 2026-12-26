@@ -41,9 +41,25 @@ const cardIn = ({ d }: World, thread: string): { id: string; body: DraftCard } =
   return { id: String(row['id']), body: JSON.parse(String(row['body'])) as DraftCard };
 };
 const passesOn = (brief: string): Turn =>
-  finds('draft_message', 'draft', { channel: 'text', recipients: [NORA], brief } as JsonObject);
+  finds('draft_message', 'draft', { channel: 'text', recipients: [NORA], brief });
 
-/** A text that the owner has changed: it waits as they left it, and the next one to that person is written like it. */
+/** The draft is as the owner left it, and the next one to that person is written like it. */
+async function holds(w: World, { thread, voice }: JsonObject): Promise<{ id: string; body: DraftCard }> {
+  const { id, body } = cardIn(w, thread as string);
+  assert.deepEqual([body.text, body.voice], [OWN, voice], 'the draft is not as the owner left it');
+  const next = await w.thread();
+  await w.ask(next, CINEMA.asks);
+  assert.match(
+    cardIn(w, next).body.voiceReason,
+    /as you changed the last one to them/,
+    'what the owner has changed teaches nothing any more',
+  );
+  return { id, body };
+}
+const stateOf = ({ d }: World, id: string): unknown =>
+  d.rows('SELECT state FROM drafts WHERE card_id = ?', id)[0]?.['state'];
+
+/** A text that the owner has changed. */
 export const drafts: Part = {
   ...{ name: 'drafts', letter: 'c' },
   talk: Object.fromEntries(
@@ -61,19 +77,15 @@ export const drafts: Part = {
     await d.phone.answer(id, { action: 'edit', rev: body.rev, text: OWN });
     return { thread, voice: body.voice };
   },
-  async tries(w, { thread, voice }) {
-    const { d } = w;
-    const { id, body } = cardIn(w, thread as string);
-    assert.deepEqual([body.text, body.voice], [OWN, voice], 'the draft is not as the owner left it');
-    const next = await w.thread();
-    await w.ask(next, CINEMA.asks);
-    assert.match(
-      cardIn(w, next).body.voiceReason,
-      /as you changed the last one to them/,
-      'what the owner has changed teaches nothing any more',
-    );
-    await d.phone.answer(id, { action: 'discard', rev: body.rev });
-    const [row] = d.rows('SELECT state FROM drafts WHERE card_id = ?', id);
-    assert.equal(row?.['state'], 'discarded', 'the owner cannot put the draft away');
+  async tries(w, found) {
+    const { id, body } = await holds(w, found);
+    await w.d.phone.answer(id, { action: 'discard', rev: body.rev });
+    assert.equal(stateOf(w, id), 'discarded', 'the owner cannot put the draft away');
+  },
+  /** It can be read and no longer sent: it may have gone out since the data was kept. */
+  async returns(w, found) {
+    const { id, body } = await holds(w, found);
+    assert.equal(stateOf(w, id), 'expired', 'the draft could go out a second time');
+    await assert.rejects(w.d.phone.answer(id, { action: 'discard', rev: body.rev }), /expired/);
   },
 };
