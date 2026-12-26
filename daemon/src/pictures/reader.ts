@@ -42,6 +42,8 @@ export async function lookedAt(
     question: string;
     chain: ModelRef[];
     policy: ContextPolicy;
+    /** The conversation that asks, for what is withheld there. */
+    threadId: string;
     runId: string;
     stepId: string;
     signal: AbortSignal;
@@ -59,7 +61,7 @@ export async function lookedAt(
   ];
   const texts: string[] = [];
   const request = {
-    ...{ chain: o.chain, policy: o.policy, tools: [], system: [{ text: LOOKER }] },
+    ...{ threadId: o.threadId, chain: o.chain, policy: o.policy, tools: [], system: [{ text: LOOKER }] },
     ...{ messages: [{ role: 'user' as const, content }], maxOutputTokens: LOOKER_TOKENS },
     ...{ cacheTtl: 'short' as const, attempts: gate },
   };
