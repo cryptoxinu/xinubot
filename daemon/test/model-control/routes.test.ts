@@ -181,7 +181,7 @@ test('everyone: all spaces of all bots are shown, it holds as shown, and one und
   assert.deepEqual(
     (shown['lines'] as JsonObject[]).map((l) => [l['bot'], l['space'], l['from'], l['to'], l['blocked']]),
     [
-      ['primary', 'work', null, 'second', 'this space may not use it'],
+      ['primary', 'work', null, null, 'this space may not use it'],
       ['primary', 'personal', 'main', 'second', undefined],
       ['ada', 'personal', 'main', 'second', undefined],
     ],

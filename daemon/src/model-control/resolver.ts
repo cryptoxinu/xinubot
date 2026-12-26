@@ -47,7 +47,7 @@ import {
   meant,
 } from './types.ts';
 
-interface Layer {
+export interface Layer {
   from: From;
   role: Role;
   choice: Selection;
@@ -149,30 +149,30 @@ export class Resolver {
     return newest[0] === undefined ? null : { refused: shownName(known, newest[0].ref) };
   }
 
-  resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy; read?: ReadPlace } = {}): Resolved {
+  resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy } = {}): Resolved {
     const policy = o.policy ?? contextPolicy(NONE, w.space);
-    const own = this.layers(r, role, w, o.read);
-    const talk = role === 'talk' ? [] : this.layers(r, 'talk', w, o.read);
+    return this.#answer(r, role, this.inTurn(r, role, w), { policy, w });
+  }
+
+  /** The choices that are asked for a role one after the other, those of the talk behind its own. */
+  inTurn(r: Reader, role: Role, w: Where, read?: ReadPlace): Layer[] {
+    const own = this.layers(r, role, w, read);
+    const talk = role === 'talk' ? [] : this.layers(r, 'talk', w, read);
     if (role === 'write_out') {
       // Nobody else gets the words of another model than the one that was chosen for them, or of the first to talk with.
       const [first] = own;
-      if (first !== undefined) return this.#answer(r, role, [first], { policy, w });
-      const [one, ...others] = talk;
+      if (first !== undefined) return [first];
+      const [one] = talk;
       const refs = one?.choice.refs.slice(0, one.choice.mode === 'balanced' ? undefined : 1) ?? [];
-      return this.#answer(
-        r,
-        role,
-        one === undefined ? others : [{ ...one, choice: { ...one.choice, refs } }],
-        { policy, w },
-      );
+      return one === undefined ? [] : [{ ...one, choice: { ...one.choice, refs } }];
     }
-    if (role !== 'vision') return this.#answer(r, role, [...own, ...talk], { policy, w });
+    if (role !== 'vision') return [...own, ...talk];
     const seeing = talk.map((l) => ({
       ...l,
       choice: { ...l.choice, refs: l.choice.refs.filter((ref) => this.#sees(ref)) },
     }));
     const some = seeing.filter((l) => l.choice.refs.length > 0 || l.choice.mode === 'automatic');
-    return this.#answer(r, role, [...own, ...some], { policy, w });
+    return [...own, ...some];
   }
 
   #sees(ref: ModelRef): boolean {

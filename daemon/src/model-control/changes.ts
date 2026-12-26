@@ -15,7 +15,7 @@ import { NONE } from '../tools/labels.ts';
 import { checkChoice, messageAt, tidy } from './check.ts';
 import { reasonOf } from './labels.ts';
 import type { Places, ReadPlace, Step, Stored } from './places.ts';
-import type { Resolver } from './resolver.ts';
+import type { Layer, Resolver } from './resolver.ts';
 import type { Place, Role, Selection } from './types.ts';
 
 /** What a bot has in a space now, and would have. */
@@ -28,7 +28,7 @@ export interface Line {
   to: string | null;
   /** A choice of its own still counts. */
   keeps?: 'bot' | 'space';
-  /** Why the new one could not be used there. */
+  /** Why the new one could not be used there. `to` is then the one that stands in for it. */
   blocked?: string;
 }
 export interface Preview {
@@ -249,9 +249,14 @@ export class Changes {
         const [now, then] = [first(bot, space), first(bot, space, after)];
         const keeps = then?.from === 'bot' || then?.from === 'space' ? then.from : undefined;
         const blocked = keeps === undefined && choice !== null ? this.#blocked(choice, space) : null;
+        const where = { bot: bot.slug, space };
+        const to =
+          blocked === null
+            ? modelsOf(then?.choice)
+            : this.#instead(resolver.inTurn(r, role, where, after), space);
         return {
           ...{ bot: bot.slug, name: bot.file?.name ?? bot.slug, space },
-          ...{ from: modelsOf(now?.choice), to: modelsOf(then?.choice) },
+          ...{ from: modelsOf(now?.choice), to },
           ...(keeps === undefined ? {} : { keeps }),
           ...(blocked === null ? {} : { blocked }),
         };
@@ -276,6 +281,16 @@ export class Changes {
       ),
     };
     return { steps, lines, digest: sha256Hex(canonicalJson(facts as unknown as Json)) };
+  }
+  /** The first model of these that a space can use, but for what passes by itself. */
+  #instead(layers: readonly Layer[], space: string): string | null {
+    for (const { choice } of layers) {
+      if (choice.mode === 'automatic') return modelsOf(choice);
+      const seen = this.#o.control().choices(choice.refs, contextPolicy(NONE, space));
+      const one = seen.find((c) => c.skipped === undefined || !LASTING.includes(c.skipped.why));
+      if (one !== undefined) return one.ref.model;
+    }
+    return null;
   }
   /** Why none of these can be used in a space, when that does not pass by itself. */
   #blocked({ refs, mode }: Selection, space: string): string | null {
@@ -361,8 +376,11 @@ export function cardChange({ id, digest, lines, talks }: Preview): ModelPickerCh
     const who = (spaces.get(l.bot) ?? 1) > 1 ? `${l.name} in ${l.space}` : l.name;
     if (l.keeps !== undefined)
       return `${who} keeps ${l.to ?? 'what it has'}, which was chosen for the ${l.keeps}`;
-    if (l.blocked !== undefined)
-      return `${who} ${l.from === null ? 'still has none' : `stays with ${l.from}`}: ${l.blocked}`;
+    if (l.blocked !== undefined) {
+      const stays = l.from === null ? 'still has none' : `stays with ${l.from}`;
+      const gets = l.to === null ? 'has none then' : `gets ${l.to} instead`;
+      return `${who} ${l.from === l.to ? stays : gets}: ${l.blocked}`;
+    }
     return l.from === l.to
       ? `${who} has ${l.to ?? 'none'} already`
       : `${who}: ${l.from ?? 'none'} → ${l.to ?? 'none'}`;

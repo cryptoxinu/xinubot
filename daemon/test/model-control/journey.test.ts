@@ -45,6 +45,27 @@ test('journey: "use the other model for everyone": the owner sees what changes, 
   d.script.check();
 });
 
+test('journey: a bot that may not use the new model is shown with the one that it gets, and has that one', async (t) => {
+  const d = await twoModels(
+    t,
+    [...MAKES_ADA, says('fake')],
+    [SECOND, { id: 'C', label: 'Key three', slug: 'third', wire: 'openai', model: 'third', space: 'work' }],
+  );
+  await madeAda(d);
+  const [atWork, atAda] = [await threadOf(d, 'primary', 'work'), await threadOf(d, 'ada')];
+  await d.ask(atAda, 'Use second for yourself');
+  await d.ask(atWork, 'Use third for everyone');
+  const [card] = cards(d, 'model_picker', atWork);
+  assert.deepEqual((card?.body['change'] as { lines: string[] }).lines, [
+    'Chief of staff in work: none → third',
+    'Chief of staff in personal stays with main: this space may not use it',
+    'Ada gets main instead: this space may not use it',
+  ]);
+  await d.ask(atWork, 'Yes');
+  assert.equal(await d.ask(atAda, 'And you?'), 'succeeded', d.lines.slice(-6).join(''));
+  d.script.check();
+});
+
 test('journey: a limit is reached in the middle of a talk, and the answer comes all the same with one honest line', async (t) => {
   const turns = [says('fake'), fails(), says('other', 'All the same.'), says('other')];
   const d = await twoModels(t, turns, [BEHIND]);

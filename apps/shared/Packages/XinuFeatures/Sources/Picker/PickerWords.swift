@@ -75,10 +75,13 @@ enum PickerWords {
   static func line(_ line: EveryonePreview.Line, isAlone: Bool) -> String {
     let who = isAlone ? line.name : "\(line.name) in \(line.space)"
     let (from, to) = (line.from ?? "no model", line.to ?? "no model")
-    if let blocked = line.blocked { return "\(who) stays with \(from): \(blocked)." }
+    if let blocked = line.blocked {
+      return from == to
+        ? "\(who) stays with \(from): \(blocked)." : "\(who) gets \(to) instead: \(blocked)."
+    }
     if let keeps = line.keeps {
       return
-        "\(who) keeps \(from), \(keeps == "space" ? "the choice of its space" : "its own choice")."
+        "\(who) keeps \(to), \(keeps == "space" ? "the choice of its space" : "its own choice")."
     }
     return from == to ? "\(who) has it already." : "\(who): \(from) → \(to)"
   }

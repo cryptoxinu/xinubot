@@ -102,8 +102,11 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
       PickerWords.line(line("A", "A", keeps: "bot"), isAlone: true)
         == "Mara keeps A, its own choice.")
     #expect(
-      PickerWords.line(line("A", "B", blocked: "work may not use it"), isAlone: true)
+      PickerWords.line(line("A", "A", blocked: "work may not use it"), isAlone: true)
         == "Mara stays with A: work may not use it.")
+    #expect(
+      PickerWords.line(line("A", "C", blocked: "work may not use it"), isAlone: true)
+        == "Mara gets C instead: work may not use it.")
     #expect([0, 1, 4].map(PickerWords.talks).map { $0?.prefix(7) } == [nil, "1 chat ", "4 chats"])
   }
 
