@@ -3,6 +3,7 @@ import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
@@ -68,6 +69,7 @@ export const modules = (o: {
   // A switch on the wall and its tile stay in step while the bots are paused.
   { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
+  { module: documentsModule({ folder: o.dir.root }) },
   // What the owner teaches a bot by talking (L89a), above skills and memory.
   { module: tasksModule() },
   { module: webModule({ folder: o.dir.root, ...o.web }) },

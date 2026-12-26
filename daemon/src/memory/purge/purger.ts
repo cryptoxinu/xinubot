@@ -342,7 +342,8 @@ export class DataPurger implements Purger {
         .filter((p) => p.goes !== undefined && p.table !== 'events')
         .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
         .map((x) => String(x['ref'])),
-      ...cameFrom(r, accountsIn(refs), { places: this.#mine(), digest: digests(r) }),
+      // Also the rows that another part takes out: it is told which, and does not know accounts itself.
+      ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];
   }
   /** Events and files that go with these. */

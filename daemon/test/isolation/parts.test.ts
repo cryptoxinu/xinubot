@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { ROUTES } from '@xinu/proto';
+import { copyDatabase } from '../support/database-copy.ts';
+import { tempRoot } from '../support/temp-store.ts';
 import { judged } from './support/cases.ts';
 import { markedRows } from './support/database.ts';
 import { digestOf } from './support/fixed-query.ts';
@@ -103,6 +107,31 @@ test('isolation.seeder: a new table with a key of two columns, a key to a number
     ]);
   } finally {
     db.close();
+  }
+});
+
+test('isolation.copy: a copy has every row, also when the log goes into the database while it is taken', (t) => {
+  const root = tempRoot(t);
+  mkdirSync(root, { recursive: true });
+  const [there, copied] = [join(root, 'there.db'), join(root, 'copied.db')];
+  const db = new DatabaseSync(there);
+  t.after(() => db.close());
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE said (text TEXT); PRAGMA wal_checkpoint (TRUNCATE)');
+  for (const how of ['TRUNCATE', 'RESTART']) {
+    db.prepare('INSERT INTO said VALUES (?)').run(how);
+    const was = db.prepare('SELECT text FROM said').all();
+    let copies = 0;
+    copyDatabase(there, copied, (from, to) => {
+      copyFileSync(from, to);
+      if (++copies > 1) return;
+      db.exec(`PRAGMA wal_checkpoint (${how})`);
+      // The next change begins the log anew.
+      if (how === 'RESTART') db.exec('CREATE TABLE other (n INTEGER)');
+    });
+    assert.ok(copies > 2, 'it was taken again');
+    const copy = new DatabaseSync(copied);
+    assert.deepEqual(copy.prepare('SELECT text FROM said').all(), was);
+    copy.close();
   }
 });
 
