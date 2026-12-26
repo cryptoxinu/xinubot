@@ -405,6 +405,23 @@ test('workflows.draft: the job that tells for all is green only for what was tri
     assert.equal(green('true', 'false', all('success').replace(/success$/, end)), false, end);
 });
 
+test('workflows.draft: a draft repeats no long run on Linux, and is not green without it', () => {
+  const { on, jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
+    on: { pull_request: { types: string[] } };
+    jobs: Record<string, { if?: string; needs?: string[]; steps: { run?: string }[] }>;
+  };
+  assert.ok(['synchronize', 'ready_for_review'].every((type) => on.pull_request.types.includes(type)));
+  for (const long of ['static', 'test']) {
+    assert.equal(jobs[long]?.if, 'github.event.pull_request.draft != true');
+    assert.ok(jobs['ci']?.needs?.includes(long));
+  }
+  const run = jobs['ci']?.steps[0]?.run ?? '';
+  const green = (RESULTS: string): boolean =>
+    spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env: cleanEnv({ RESULTS }) }).status === 0;
+  assert.equal(green('success success success'), true);
+  assert.equal(green('skipped skipped success'), false);
+});
+
 test('workflows.draft: every part of the phone is counted, also when the job looks green without it', () => {
   interface Step {
     id?: string;
