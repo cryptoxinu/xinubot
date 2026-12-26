@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
+import '../support/calm-mac.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';

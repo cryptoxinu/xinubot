@@ -161,7 +161,7 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
   if (was === null) return { firings: [], state: next(0) as unknown as Json };
 
   const known = new Set(was.known);
-  const fresh = items.filter((x, i) => !known.has(names[i] ?? '') && names.indexOf(names[i] ?? '') === i);
+  const fresh = items.filter((_, i) => !known.has(names[i] ?? '') && names.indexOf(names[i] ?? '') === i);
   const newest = next(was.n);
   const found: JsonObject | null =
     kind === 'new_items'
@@ -182,7 +182,7 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
     return { firings: [], state: rest as unknown as Json };
   }
   const kept = firedAt === undefined ? {} : { firedAt };
-  if (found === null) return { firings: [], state: { ...newest, ...kept } as unknown as Json };
+  if (found === null) return { firings: [], state: { ...newest, ...kept } };
   const n = was.n + 1;
   return {
     firings: [
@@ -192,7 +192,7 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
         labels: NONE,
       },
     ],
-    state: { ...newest, n, firedAt: now } as unknown as Json,
+    state: { ...newest, n, firedAt: now },
   };
 }
 const placeOf = ({ source }: EventTrigger): JsonObject =>

@@ -1,5 +1,6 @@
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Engine } from '../../src/engine/engine.ts';
 import { faultPoints, watchFaults } from '../../src/engine/fault.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
@@ -188,7 +189,8 @@ export function dieAt(
   watchFaults((point) => {
     if (where !== null || !isNear(point) || --left > 0) return;
     where = point;
-    const { e, f } = lab.b;
+    const { f } = lab.b;
+    const e = lab.b.port('engine') as Engine;
     // Its timers end with it.
     e.stopping = true;
     e.queue.close();

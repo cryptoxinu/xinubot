@@ -5,7 +5,7 @@ import type { ScheduleParts } from './index.ts';
 
 /** A place in a folder of the owner has a number there, which no bot knows: it gives the path, as to every other tool. */
 export function inFolders(
-  files: ReturnType<ScheduleParts['files']>,
+  files: ReturnType<ScheduleParts['openFiles']>,
   t: Trigger,
   ctx: { runId: string; space: string },
 ): Trigger {

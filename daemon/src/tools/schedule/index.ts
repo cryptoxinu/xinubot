@@ -56,7 +56,8 @@ export interface ScheduleParts extends WorkParts {
   pulse: () => void;
   /** What a site asks of programs. */
   robots: () => Robots | null;
-  files: () => { guard: Pick<PathGuard, 'resolve'>; folders: Pick<Folders, 'list'> } | null;
+  /** For a place in a folder that the owner has opened. */
+  openFiles: () => { guard: Pick<PathGuard, 'resolve'>; folders: Pick<Folders, 'list'> } | null;
   /** Every tool that there is. */
   tools: () => readonly Pick<Tool, 'name'>[];
 }
@@ -119,7 +120,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   /** All of it but the budget, which waits for a price. */
   function wanted(op: string, args: unknown, ctx: ToolContext): Automation {
     const given = (args as { automation: Wanted }).automation;
-    const w = { ...given, trigger: inFolders(p.files(), given.trigger, ctx) };
+    const w = { ...given, trigger: inFolders(p.openFiles(), given.trigger, ctx) };
     if (w.delivery !== undefined && w.delivery.space !== ctx.space)
       refuse(`from here it can only work in the space ${ctx.space}`, 'delivery.space');
     if (op === 'update' && (args as { slug: string }).slug !== w.slug)

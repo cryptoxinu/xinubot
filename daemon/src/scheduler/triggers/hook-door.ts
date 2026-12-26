@@ -19,17 +19,19 @@ const TOO_LARGE: HookReply = {
 };
 const NOT_HERE: HookReply = { status: 404, body: { code: 'not_found', message: 'nothing is here' } };
 
+interface DoorParts {
+  port: number;
+  clock: Clock;
+  log: () => Logger;
+  take: (hook: string, head: HookHead, body: Buffer) => Promise<HookReply>;
+}
+
 /**
  * The way in for other programs on this Mac, and for a way from outside that the owner runs themself (R-351). It is open
  * only while a hook is switched on, and leads to nothing else: not to the gateway, and nothing of the link leads here.
  */
 export class HookDoor {
-  readonly #o: {
-    port: number;
-    clock: Clock;
-    log: () => Logger;
-    take: (hook: string, head: HookHead, body: Buffer) => Promise<HookReply>;
-  };
+  readonly #o: DoorParts;
   #server: Server | null = null;
   #turn: Promise<void> = Promise.resolve();
   #again: { cancel(): void } | null = null;
@@ -37,7 +39,7 @@ export class HookDoor {
   /** Why it is not open although it should be. */
   problem: string | null = null;
 
-  constructor(o: HookDoor['#o']) {
+  constructor(o: DoorParts) {
     this.#o = o;
   }
 

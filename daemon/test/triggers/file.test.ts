@@ -51,12 +51,12 @@ async function lab(t: TestContext) {
   return {
     ...{ x, root, own, put, listeners },
     close: () => void (open = []),
-    away(yes: boolean) {
+    away: (yes: boolean) => {
       isAway = yes;
       open = yes ? [] : [folder({}), work];
     },
     /** The system says that something has happened there, and then nothing for a while. */
-    async quiet(ms = 3000) {
+    quiet: async (ms = 3000) => {
       listeners.get(own)?.();
       await x.pass(ms, 250);
     },

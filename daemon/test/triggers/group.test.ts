@@ -84,6 +84,8 @@ test('group.time: a time in a group fires on the clock of the owner, once a day,
   mail.add('one');
   await lab.tell('message:mail');
   assert.equal(lab.states('either').length, 2);
+  // It waits for the end of the minute that the time has opened.
+  await lab.pass(60 * SECOND);
   await lab.b.clock.jump(3 * DAY);
   await lab.pass(5 * 60 * SECOND, 60 * SECOND);
   const times = lab.all('either').filter((o) => o.key.startsWith('m0:'));

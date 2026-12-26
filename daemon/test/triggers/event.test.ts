@@ -25,7 +25,7 @@ async function lab(t: TestContext, o: { isOffline?: () => boolean } = {}) {
     make: (slug: string, trigger: Trigger, more: Partial<Automation> = {}) =>
       x.make(watches(slug, trigger, more), { given: [{ url: SHOP, from: 'owner' }] }),
     /** It says this for an hour. */
-    async says(text: Parameters<FakePages['set']>[1]) {
+    says: async (text: Parameters<FakePages['set']>[1]) => {
       pages.set(SHOP, text);
       await x.pass(HOUR, MINUTE);
     },
