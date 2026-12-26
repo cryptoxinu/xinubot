@@ -626,7 +626,7 @@ test('health.mac: its size, what it holds, its copies, its macOS, and why it was
   };
   assert.equal(
     await line(),
-    'ok: It is on. It has 4 GB of memory. It holds 31.2 GB of the disk, with a copy of how it was after the setup and ' +
+    'ok: It is on. It has 4 GB of memory. Its volume uses 33.0 GB, including 31.2 GB of live files, with a copy of how it was after the setup and ' +
       'from before the last run. Its macOS is 26.4, older than the 27.0 of this Mac.',
   );
   /** So many days ago it was seen first that the macOS inside is older. */
@@ -651,7 +651,7 @@ test('health.mac: its size, what it holds, its copies, its macOS, and why it was
   await d.mac.call('daemon.mac_changed', {});
   assert.equal(
     await line(),
-    'degraded: Why it was not there last time: it ended by itself. It holds 31.2 GB of the disk, without a copy to go ' +
+    'degraded: Why it was not there last time: it ended by itself. Its volume uses 33.0 GB, including 31.2 GB of live files, without a copy to go ' +
       'back to. Its macOS is 27.0.',
   );
   await awake(x);
@@ -705,6 +705,7 @@ test('own_mac.failures: three starts in a row that failed are one notice, also w
   const notices = (): number =>
     next.rows("SELECT 1 FROM cards WHERE json_extract(body, '$.code') = 'own_mac_broken'").length;
   assert.equal(notices(), 1);
+  assert.match(String((await row(next))?.['detail']), /Choose Set Back/);
   assert.equal((await row(next))?.['state'], 'degraded');
   await assert.rejects(next.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
   assert.equal(notices(), 1);

@@ -10,7 +10,8 @@ import Testing
   @Test func aHelloIsNoDesktopAndADesktopIsNotReady() {
     var progress = GuestProgress(attempt: 7)
     #expect(progress.stage == .started)
-    progress.word = GuestWord(helper: "1", os: "27.0", isSignedIn: false, hasDesktop: false, now: 1)
+    progress.word = GuestWord(
+      helper: HelperKit.version, os: "27.0", isSignedIn: false, hasDesktop: false, now: 1)
     #expect(progress.stage == .hello)
     progress.hasRelayAnswered = true
     #expect(progress.stage == .hello, "the relay alone is no desktop")
@@ -23,12 +24,14 @@ import Testing
     #expect(
       progress.report
         == .stage(
-          attempt: 7, stage: .desktop, os: "27.0", helper: "1", isResting: false, inside: nil))
+          attempt: 7, stage: .desktop, os: "27.0", helper: HelperKit.version, isResting: false,
+          inside: nil))
   }
 
   @Test func afterARestItIsReadyOnlyWhenItHasSpokenAndTheNewRelayHasAnswered() {
     var progress = GuestProgress(attempt: 7)
-    let word = GuestWord(helper: "1", os: "27.0", isSignedIn: true, hasDesktop: true, now: 1)
+    let word = GuestWord(
+      helper: HelperKit.version, os: "27.0", isSignedIn: true, hasDesktop: true, now: 1)
     progress.word = word
     progress.hasRelayAnswered = true
     progress.rested()
@@ -105,7 +108,7 @@ import Testing
     let reports: [Report] = [
       .refused(attempt: 3, shares: [.folder], words: "a folder is shared"),
       .stage(
-        attempt: 3, stage: .ready, os: "27.0", helper: "1", isResting: true,
+        attempt: 3, stage: .ready, os: "27.0", helper: HelperKit.version, isResting: true,
         inside: Inside(level: .normal, swap: 0, diskFree: 1)),
       .image(os: "27.0.0"), .image(os: nil), .making(attempt: 3, step: .setUp, percent: nil),
       .made(attempt: 3, os: "27.0.0"), .notMade(attempt: 3, fault: .shutDown),

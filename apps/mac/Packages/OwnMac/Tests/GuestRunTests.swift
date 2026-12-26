@@ -36,7 +36,11 @@ import Testing
     await whileHalting?()
     done.append("halt")
   }
-  func goOn() async throws { done.append("go on") }
+  var whileResuming: (@MainActor () async -> Void)?
+  func goOn() async throws {
+    done.append("go on")
+    await whileResuming?()
+  }
   func listen(on port: UInt32, _ take: @escaping @Sendable (Int32) -> Void) { doors[port] = take }
   func call(port: UInt32) async -> Int32? {
     var byte: UInt8 = 0
@@ -107,11 +111,14 @@ import Testing
       helper: helper, os: "27.0", isSignedIn: true, hasDesktop: true, now: clock.millis() + off)
   }
 
+  private var lastStage: Report? {
+    reports.last { if case .stage = $0 { true } else { false } }
+  }
   var stage: Stage? {
-    if case .stage(5, let stage, _, _, _, _) = reports.last { stage } else { nil }
+    if case .stage(5, let stage, _, _, _, _) = lastStage { stage } else { nil }
   }
   var isResting: Bool {
-    if case .stage(5, _, _, _, let isResting, _) = reports.last { isResting } else { false }
+    if case .stage(5, _, _, _, let isResting, _) = lastStage { isResting } else { false }
   }
   var isOpen: Bool { machine.doors[LinkPort.relay] != nil }
 
@@ -194,6 +201,8 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     let credential = ProxyCredential(username: "second", password: "p")
     lab.run.take(.wake(attempt: 5, proxy: credential))
     await lab.eventually { lab.stage == .started && !lab.isResting }
+    #expect(lab.reports.contains(.completed(attempt: 5, number: 1)))
+    #expect(lab.reports.contains(.completed(attempt: 5, number: 2)))
     #expect(lab.machine.done == ["start", "halt", "go on"])
     // What the helper had written before the rest, with the clock of that time.
     try lab.machine.says(stale)
@@ -225,6 +234,41 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     await lab.eventually { lab.stage == .desktop }
     #expect(try lab.page().head.contains(login("third")))
     #expect(lab.machine.done == ["start", "halt", "go on"])
+  }
+
+  @Test func parentLossHasAnIndependentDeadline() async throws {
+    let clock = lab.clock
+    let deadline = Task.detached {
+      try await GuestRun.waitForParentLoss(clock: clock) { true }
+    }
+    await lab.eventually { clock.waits(75) }
+    clock.advance(74)
+    #expect(clock.waits(75))
+    clock.advance(1)
+    try await deadline.value
+  }
+
+  @Test func pauseOverlappingResumeWaitsForTheSecondHalt() async throws {
+    try await lab.ready()
+    lab.run.take(.rest(attempt: 5))
+    await lab.eventually { lab.isResting }
+    let entered = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    lab.machine.whileResuming = {
+      entered.continuation.finish()
+      for await _ in release.stream {}
+    }
+    lab.run.take(.wake(attempt: 5, proxy: nil))
+    for await _ in entered.stream {}
+    lab.run.take(.pause(attempt: 5))
+    lab.machine.whileHalting = { [lab] in
+      #expect(!lab.reports.contains(.completed(attempt: 5, number: 3)))
+    }
+    release.continuation.finish()
+    await lab.eventually { lab.reports.contains(.completed(attempt: 5, number: 3)) }
+    #expect(Array(lab.machine.done.prefix(4)) == ["start", "halt", "go on", "halt"])
+    lab.machine.whileHalting = nil
+    lab.machine.end(false)
   }
 
   @Test func aPauseHaltsItAndThenItGoesOnOnlyToShutDown() async throws {
@@ -419,6 +463,9 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     lab.start(kit: nil)
     await lab.eventually { lab.machine.heard.contains { $0.now != nil } }
     try lab.machine.says(lab.word(helper: "0"))
+    await lab.eventually { lab.stage == .hello || lab.isOpen }
+    #expect(lab.stage == .hello && !lab.isOpen)
+    try lab.machine.says(lab.word())
     await lab.eventually { lab.machine.heard.contains(HostWord(way: true)) }
     #expect(lab.made == [["live", "-"]] && !lab.machine.heard.contains { $0.kit != nil })
   }

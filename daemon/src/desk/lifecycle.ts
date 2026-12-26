@@ -53,7 +53,7 @@ export interface MacParts {
   mayGoOut?: () => Promise<boolean>;
   /** Null, or a keeper without a size: the guest runs in spare hours. */
   keeper?: () => MacKeeper;
-  /** The third attempt in a row has failed: one card names the page "Reset" at the Mac. */
+  /** The third attempt in a row has failed: one card names the button "Set Back" at the Mac. */
   onBroken(): void;
 }
 
@@ -538,20 +538,23 @@ export class MacLife {
     const room = size === null ? null : roomFor(op, facts.disk, size);
     if (size === null || room?.kind !== 'fits')
       return refuse('disk_low', 'its copies hold too much of the disk');
+    const { volume } = facts.disk;
+    const need = {
+      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth, besideBytes: room.beside },
+      isKept: op === 'start' && this.#keeper !== null,
+      ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
+    };
     const held = this.#place;
     if (op === 'start' && held?.memoryMb === size.memoryMb) {
-      // The place is still its own, and a boot takes much of what is free all the same.
       if (this.#keeper?.isShort === true) return SHORT;
+      const checked = await this.#p.admission.recheck(need);
+      if (!checked.ok) return checked;
+      if (this.#place !== held) return GOING;
       this.#place = null;
       return { ok: true, giveBack: held.giveBack };
     }
     this.letGo();
-    const { volume } = facts.disk;
-    const place = await this.#p.admission.take({
-      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth, besideBytes: room.beside },
-      isKept: op === 'start' && this.#keeper !== null,
-      ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
-    });
+    const place = await this.#p.admission.take(need);
     return place.ok ? { ok: true, giveBack: () => place.giveBack() } : refuse(place.code, place.why);
   }
 

@@ -78,6 +78,9 @@ extension MachineBench {
       #expect(try await making.value == .not(isKilled ? .closed : .download))
       #expect(b.isGone && b.roles.isEmpty)
       #expect(try await b.status().stage == .failed)
+      let details = await b.keeper.details
+      #expect(details.interrupted == .image)
+      #expect(details.fault == (isKilled ? nil : .download))
     }
   }
 
@@ -232,6 +235,55 @@ extension MachineBench {
     #expect(b.launcher.count == 0 && empty.launcher.count == 0)
   }
 
+  @Test("damage cannot authorize a replacement, even if launch would fail")
+  func damagedGuest() async throws {
+    let b = try MachineBench()
+    try b.guest.take(.setup)
+    b.around.logins.withLock { $0["personal"] = "kept" }
+    try FileManager.default.removeItem(at: b.guest.live.appending(path: GuestFolder.machine))
+    b.around.isOurs.withLock { $0 = false }
+    #expect(await code { _ = try await b.making().value } == .conflict)
+    #expect(try await b.facts().guestSpace == "personal")
+    #expect(b.guest.kept == [.setup])
+    #expect(await b.keeper.details.damaged)
+    #expect(b.around.logins.withLock { $0["personal"] } == "kept")
+    #expect(try Data(contentsOf: b.guest.live.appending(path: GuestFolder.disk)).count == 1 << 16)
+    try await b.keeper.goBack()
+    #expect(b.guest.isMade)
+  }
+
+  @Test("a failed preparation answers for the attempt the daemon saw")
+  func secondKitFails() async throws {
+    let b = try MachineBench(hasGuest: false)
+    try await b.call(.vmStop, VmStopParams(attempt: 3, force: false))
+    b.around.whileKit.withLock {
+      $0 = {
+        let seen = try? await b.status()
+        #expect(seen?.stage == .making && seen?.attempt == 4)
+        b.around.kit.withLock { $0 = nil }
+      }
+    }
+    #expect(await code { _ = try await b.making().value } == .toolFailed)
+    b.around.whileKit.withLock { $0 = nil }
+    let end = try await b.status()
+    #expect(end.attempt == 4 && end.stage == .failed)
+  }
+
+  @Test("a password removal failure survives until the next sweep")
+  func retryDeletion() async throws {
+    let b = try MachineBench()
+    _ = try await b.facts()
+    b.around.logins.withLock { $0["personal"] = "kept" }
+    b.around.locked.withLock { $0 = true }
+    #expect(await code { try await b.keeper.delete() } == .toolFailed)
+    #expect(b.around.logins.withLock { $0.count } == 1)
+    #expect(await b.keeper.details.pending)
+    b.around.locked.withLock { $0 = false }
+    _ = try await b.facts()
+    #expect(b.isGone)
+    #expect(await b.keeper.details.pending == false)
+  }
+
   @Test("set back and deleted only while it is off")
   func changes() async throws {
     let b = try MachineBench()
@@ -275,6 +327,15 @@ extension MachineBench {
     b.launcher.last.end(DaemonExit(code: 0))
     await again.value
     #expect(try await b.facts().imageOs == nil && b.roles.isEmpty)
+    await b.keeper.lookForImage()
+    #expect(b.launcher.count == 2)
+    b.clock.advance(30)
+    let retry = Task { await b.keeper.lookForImage() }
+    await b.begun(3)
+    try b.report(.image(os: "27.1"))
+    await b.leaves()
+    await retry.value
+    #expect(try await b.facts().imageOs == "27.1")
   }
 }
 

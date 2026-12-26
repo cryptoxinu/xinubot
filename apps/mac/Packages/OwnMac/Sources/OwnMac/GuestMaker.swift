@@ -139,9 +139,8 @@ public enum FirstEnd: Sendable {
 
   /// Nobody is there any more who could give an order.
   public func alone() {
-    let mine = isOver ? nil : now?.files
+    // Only the host can remove the matching password, after the VM has exited.
     giveUp(.closed)
-    if let mine, !mine.isMade { try? mine.delete() }
   }
 
   private func look() async {
@@ -279,7 +278,9 @@ public enum FirstEnd: Sendable {
           channel.close(.exit)
         }
         defer { late.cancel() }
-        for await line in channel.lines where GuestWord(line: line) != nil { return channel }
+        for await line in channel.lines where GuestWord(line: line)?.helper == HelperKit.version {
+          return channel
+        }
       }
       try? await parts.clock.sleep(seconds: Self.callEvery)
     }
@@ -308,24 +309,22 @@ public enum FirstEnd: Sendable {
     guard let now, !isOver else { return }
     let new = Report.making(attempt: now.attempt, step: step, percent: percent)
     guard new != told else { return }
-    // A step begins without a number, or with none of it done.
-    if (percent ?? 0) == 0 { waited = 0 }
+    // Restarting a transfer does not extend its deadline.
+    if case .making(_, let previous, _)? = told, previous != step { waited = 0 }
     told = new
     parts.report(new)
   }
 
   /// A number that comes late, after a larger one or after the step, says nothing any more.
   private func count(_ step: MakingStep, _ percent: Int) {
-    guard case .making(_, step, let last?) = told, percent > last else { return }
+    guard case .making(_, step, let last?) = told,
+      percent > last || (step == .download && percent == 0)
+    else { return }
     say(step, percent)
   }
 
   /// `os` as in "27.0.1". What nobody can read counts as newer.
   static func isNewer(_ os: String, than host: OperatingSystemVersion) -> Bool {
-    let numbers = os.split(separator: ".").map { Int($0) }
-    guard (1...3).contains(numbers.count), !numbers.contains(nil) else { return true }
-    let guest = numbers.compactMap { $0 } + Array(repeating: 0, count: 3 - numbers.count)
-    let own = [host.majorVersion, host.minorVersion, host.patchVersion]
-    return own.lexicographicallyPrecedes(guest)
+    !GuestFolder.supports(os, on: host)
   }
 }

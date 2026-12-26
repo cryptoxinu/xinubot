@@ -124,7 +124,7 @@ private final class Host: Sendable {
     #expect(asked.count.withLock { $0 } == 2, "it was answered")
   }
 
-  @Test("it takes another helper from the disk once, and none when the disk holds the same")
+  @Test("one bounded replacement sequence allows the disk to mount late")
   func replaces() async throws {
     let host = meets()
     for kit in [GuestHelper.version, "7", "7", "8"] {
@@ -134,6 +134,16 @@ private final class Host: Sendable {
       _ = try await host.hears()
       #expect(system.state.withLock { $0.replaced } == (kit == GuestHelper.version ? 0 : 1))
     }
+    for expected in 2...GuestHelper.replacementLimit {
+      await until { [clock] in clock.waits(GuestHelper.retryAfter) }
+      clock.advance(GuestHelper.retryAfter)
+      await until { [system] in system.state.withLock { $0.replaced } == expected }
+    }
+    try host.says(HostWord(kit: "7"))
+    try host.says(HostWord(now: 8))
+    _ = try await host.hears()
+    #expect(!clock.waits(GuestHelper.retryAfter))
+    #expect(system.state.withLock { $0.replaced } == GuestHelper.replacementLimit)
   }
 
   @Test("the newest connection counts, and a line that is too long ends one")

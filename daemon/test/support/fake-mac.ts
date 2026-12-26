@@ -155,6 +155,12 @@ export class FakeRoom implements MacAdmission {
   /** What is free, in bytes. A need that does not fit with 8 GB beside it is refused. */
   freeBytes = Infinity;
 
+  recheck(need: FakeRoom['needs'][number]): ReturnType<MacAdmission['recheck']> {
+    if (need.memoryBytes + 8 * 1024 ** 3 > this.freeBytes)
+      return Promise.resolve({ ok: false, code: 'host_busy', why: 'other work needs its memory' });
+    return Promise.resolve({ ok: true });
+  }
+
   take(need: FakeRoom['needs'][number]): ReturnType<MacAdmission['take']> {
     this.needs.push(need);
     if (need.memoryBytes + 8 * 1024 ** 3 > this.freeBytes)

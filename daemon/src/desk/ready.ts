@@ -33,7 +33,12 @@ export interface ReadyParts {
   /** What is signed for this space. Null: spare hours. */
   word(space: string): AlwaysReady | null;
   isPaused(): boolean;
-  memory(): { level: 'calm' | 'tight' | 'short'; quietMs: number; freeBytes: number | null };
+  memory(): {
+    level: 'calm' | 'tight' | 'short';
+    quietMs: number;
+    severeMs: number;
+    freeBytes: number | null;
+  };
   /** The day and the hour of the owner. */
   localTime(at: number): { day: string; hour: number };
   /** The guest has just become short of memory inside. */
@@ -67,7 +72,6 @@ export class MacReady implements MacKeeper {
   /** The ends of the last hour that nobody asked for, and how many followed each other within an hour. */
   #ends: number[] = [];
   #row = 0;
-  #shortSince: number | null = null;
   #wait: ReadyWait = null;
 
   constructor(p: ReadyParts) {
@@ -149,7 +153,6 @@ export class MacReady implements MacKeeper {
   async shortage(level: 'calm' | 'tight' | 'short' | 'disk'): Promise<void> {
     const life = this.#p.life();
     if (level !== 'disk' && this.#wish !== null) {
-      if (level === 'short') this.#shortSince ??= this.#p.clock.elapsed();
       return life.leave('the memory of this Mac is short', 'rest');
     }
     this.#giveWay();
@@ -255,15 +258,10 @@ export class MacReady implements MacKeeper {
   }
   /** Once a minute: memory that is short for long, and the quiet hour. */
   #mind(): void {
-    const { clock } = this.#p;
-    const { level } = this.#p.memory();
-    if (level !== 'short') this.#shortSince = null;
-    else {
-      this.#shortSince ??= clock.elapsed();
-      if (clock.elapsed() - this.#shortSince >= SHORT_ENDS_MS && this.#off === null) {
-        this.#giveWay();
-        void this.#p.life().leave('the memory of this Mac has been very short for five minutes');
-      }
+    const { level, severeMs } = this.#p.memory();
+    if (level === 'short' && severeMs >= SHORT_ENDS_MS && this.#off === null) {
+      this.#giveWay();
+      void this.#p.life().leave('the memory of this Mac has been very short for five minutes');
     }
     if (this.#off === 'short' && level === 'calm') this.#off = null;
     if (this.#off === null && level === 'calm' && !this.#p.isPaused()) this.#quietHour();

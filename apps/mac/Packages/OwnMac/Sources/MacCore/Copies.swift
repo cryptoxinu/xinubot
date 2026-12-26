@@ -23,7 +23,20 @@ public struct GuestFolder: Sendable {
   public static let machine = "machine.json"
   static let parts = [disk, startStorage, machine]
   private static let unfinished = ".new-"
-  private static let gone = ".gone-"
+  private static let gone = ".deleting-"
+
+  public enum State: Equatable, Sendable { case absent, unfinished, damaged, complete }
+
+  public var state: State {
+    if isMade { return .complete }
+    var info = stat()
+    guard lstat(path(root), &info) == 0 else { return errno == ENOENT ? .absent : .damaged }
+    guard info.st_mode & S_IFMT == S_IFDIR,
+      let names = try? FileManager.default.contentsOfDirectory(atPath: path(root)),
+      names.allSatisfy({ $0 == fresh.lastPathComponent || $0 == image.lastPathComponent })
+    else { return .damaged }
+    return .unfinished
+  }
 
   public let root: URL
   public var live: URL { root.appending(path: "live", directoryHint: .isDirectory) }
@@ -49,6 +62,29 @@ public struct GuestFolder: Sendable {
     return file.flatMap { try? JSONDecoder().decode(MachineIdentity.self, from: $0) }?.os
   }
 
+  // The observation travels with the live set. An atomic Set Back discards it with that set.
+  private var observation: URL { live.appending(path: ".running-os") }
+
+  public var runningOS: String? {
+    (try? String(contentsOf: observation, encoding: .utf8)) ?? os
+  }
+
+  public func observe(_ version: String) throws {
+    if runningOS != version { try Data(version.utf8).write(to: observation, options: .atomic) }
+  }
+
+  public static func supports(_ version: String, on host: OperatingSystemVersion) -> Bool {
+    let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+    guard (1...3).contains(parts.count),
+      parts.allSatisfy({
+        (1...6).contains($0.count) && $0.utf8.allSatisfy { (48...57).contains($0) }
+      })
+    else { return false }
+    let numbers = parts.compactMap { Int($0) } + Array(repeating: 0, count: 3 - parts.count)
+    return ![host.majorVersion, host.minorVersion, host.patchVersion].lexicographicallyPrecedes(
+      numbers)
+  }
+
   /// What the live files hold on the disk, with the blocks that a copy shares.
   public var held: Int {
     Self.parts.reduce(0) { sum, part in
@@ -67,11 +103,12 @@ public struct GuestFolder: Sendable {
 
   /// Before a guest is made. What an earlier making has left is removed, and a guest that stands is never touched.
   public func begin() throws {
-    guard !isMade else { throw CopyFault.system("begin", EEXIST) }
+    let before = state
+    guard before == .absent || before == .unfinished else {
+      throw CopyFault.system("begin", EEXIST)
+    }
     try reserve()
     try clean()
-    // Without the live set a copy belongs to nothing.
-    for left in [live, copies] where exists(left) { try FileManager.default.removeItem(at: left) }
     try makeFolder(fresh)
   }
 
@@ -88,53 +125,63 @@ public struct GuestFolder: Sendable {
   }
 
   /// The guest with everything that belongs to it. It gets another name first, so half of one is never taken for one.
-  public func delete() throws {
+  public func delete(removeLogin: (String) throws -> Void = { _ in }) throws {
     guard exists(root) else { return }
     let vm = root.deletingLastPathComponent()
     let gone = vm.appending(
-      path: Self.gone + UUID().uuidString, directoryHint: .isDirectory)
+      path: Self.gone + root.lastPathComponent, directoryHint: .isDirectory)
     try call("rename", renamex_np(path(root), path(gone), UInt32(RENAME_EXCL)))
     try settle(vm)
     try step?("renamed")
+    try removeLogin(root.lastPathComponent)
     try FileManager.default.removeItem(at: gone)
+    try settle(vm)
   }
 
   /// The empty folder, before anything is made in it.
-  public func reserve() throws {
+  public func reserve(exclusive: Bool = false) throws {
     try makeFolder(root.deletingLastPathComponent())
-    try makeFolder(root)
+    if exclusive {
+      try call("mkdir", mkdir(path(root), 0o700))
+    } else {
+      try makeFolder(root)
+    }
   }
 
   /// What was cut short in the folder of the guests: a delete, a copy, or the making of a guest that never stood. Gives the
   /// names of those guests. One that stands, or that somebody has damaged, is left alone.
   @discardableResult
-  public static func sweep(_ vm: URL) throws -> [String] {
+  public static func sweep(
+    _ vm: URL, removeLogin: (String) throws -> Void = { _ in }
+  ) throws -> [String] {
     let path = vm.path(percentEncoded: false)
     guard FileManager.default.fileExists(atPath: path) else { return [] }
     var spaces: [String] = []
     for name in try FileManager.default.contentsOfDirectory(atPath: path) {
       let place = vm.appending(path: name, directoryHint: .isDirectory)
       if name.hasPrefix(gone) {
+        let space = String(name.dropFirst(gone.count))
+        guard !FileManager.default.fileExists(atPath: vm.appending(path: space).path()) else {
+          throw CopyFault.system("delete", EEXIST)
+        }
+        try removeLogin(space)
+        try FileManager.default.removeItem(at: place)
+        spaces.append(space)
+      } else if name.hasPrefix(".gone-") {
+        // Legacy deletions did not record a space.
         try FileManager.default.removeItem(at: place)
       } else if !name.hasPrefix(".") {
         let guest = GuestFolder(root: place)
-        guard try guest.isUnfinished else {
-          try guest.clean()
-          continue
+        switch guest.state {
+        case .unfinished:
+          try guest.delete(removeLogin: removeLogin)
+          spaces.append(name)
+        case .complete: try guest.clean()
+        case .absent, .damaged: break
         }
-        try guest.delete()
-        spaces.append(name)
       }
     }
     return spaces
-  }
-
-  private var isUnfinished: Bool {
-    get throws {
-      try !exists(live)
-        && (exists(fresh) || exists(image)
-          || FileManager.default.contentsOfDirectory(atPath: path(root)).isEmpty)
-    }
   }
 
   /// Shares every unchanged block with the live disk, so it is taken at once and holds next to nothing at first.

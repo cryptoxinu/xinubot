@@ -33,6 +33,8 @@ public enum Report: Codable, Equatable, Sendable {
   /// `os`, `helper` and `inside` are the guest's own word.
   case stage(
     attempt: Int, stage: Stage, os: String?, helper: String?, isResting: Bool, inside: Inside?)
+  /// Rest, wake and pause share one ordered stream, numbered from one on both ends.
+  case completed(attempt: Int, number: Int)
   case refused(attempt: Int, shares: [ShareKind], words: String)
   /// The answer to `look`. Nil: nobody could say.
   case image(os: String?)
@@ -153,7 +155,7 @@ public struct GuestProgress: Equatable, Sendable {
 
   /// The helper that speaks is the one of this build. An older one is told to take the other from the disk, and a guest in
   /// which that does not work is never ready.
-  public var hasRightHelper: Bool { word.map { kit == nil || $0.helper == kit } ?? false }
+  public var hasRightHelper: Bool { word.map { $0.helper == (kit ?? HelperKit.version) } ?? false }
 
   public var stage: Stage {
     guard let word else { return .started }

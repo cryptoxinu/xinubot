@@ -37,6 +37,16 @@ public actor GuestHelper {
   private var quiet = 0
   /// Once in the life of this program. A disk that says one thing and holds another would else keep it busy.
   private var hasTriedToReplace = false
+  static let replacementLimit = 6
+  static let retryAfter: Double = 5
+
+  private func retryReplacement() async {
+    // Success exits this process. Only a failed attempt returns.
+    for _ in 1..<Self.replacementLimit {
+      guard (try? await clock.sleep(seconds: Self.retryAfter)) != nil, host != nil else { return }
+      system.replaceHelper()
+    }
+  }
 
   /// `ask` asks the proxy once through the port that all programs here use.
   public init(
@@ -79,6 +89,7 @@ public actor GuestHelper {
     if let kit = word.kit, kit != Self.version, !hasTriedToReplace {
       hasTriedToReplace = true
       system.replaceHelper()
+      Task { await retryReplacement() }
     }
     if word.stop == true { system.shutDown() }
   }

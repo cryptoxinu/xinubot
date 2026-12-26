@@ -19,6 +19,22 @@ struct OwnMacWindow: View {
       if let trouble = model.trouble {
         Section { Label(trouble, systemImage: "exclamationmark.circle") }
       }
+      if let details = model.details, model.progress == nil {
+        if details.pending {
+          Section {
+            Text("Cleanup is pending. Xinu Bot will retry removing the files and password.")
+          }
+        }
+        if let warning = details.warning { Section { Text(warning) } }
+        if let step = details.interrupted {
+          Section("Last Setup") {
+            Text("Setup stopped during “\(step.words)”.")
+            Text(
+              details.fault.map { OwnMacModel.words($0) }
+                ?? "Setup was interrupted. The next attempt downloads macOS again.")
+          }
+        }
+      }
       if let progress = model.progress {
         making(progress)
       } else if let seen = model.seen {
@@ -71,6 +87,22 @@ struct OwnMacWindow: View {
   }
 
   @ViewBuilder private func making(from seen: MacSeen) -> some View {
+    Section("Before You Sign") {
+      Text("Allow 173 GB free on the startup disk, including 54 GB for the guest and download.")
+      if let free = model.details?.startFree {
+        LabeledContent("Startup disk available", value: diskSize(free))
+      }
+      if let free = model.details?.volumeFree {
+        LabeledContent("Guest volume available", value: "\(diskSize(free)) of 54 GB needed")
+      }
+      Text(
+        "The 27 GB download takes about 36 minutes at 100 Mbps, or 6 hours at 10 Mbps. Allow up to 8 hours for the download and 2 hours for installation. Both run unattended."
+      )
+      Text("When the window opens, you have 4 hours to finish setup and open the installer.")
+      if model.mayLookForImage && seen.checks.contains(where: { $0.name == .os && !$0.ok }) {
+        Button("Retry") { Task { await model.retryImage() } }
+      }
+    }
     readiness(seen)
     Section("Apple’s Terms") {
       Text("“\(seen.terms)”").font(.callout).textSelection(.enabled)
@@ -88,9 +120,7 @@ struct OwnMacWindow: View {
     } header: {
       Text("Is This Mac Ready?")
     } footer: {
-      Text(
-        "macOS comes from Apple, about 27 GB, and takes a while. At the end a window opens, and you double-click one "
-          + "file in it.")
+      Text("Stopping setup discards the download.")
     }
   }
 
@@ -133,6 +163,7 @@ struct OwnMacWindow: View {
   private func making(_ progress: MakingView) -> some View {
     Section("Making the Bot’s Mac") {
       ForEach(MakingStep.allCases, id: \.self) { line(of: $0, progress) }
+      Text("Stopping setup discards the download.")
       Button("Stop and Delete", role: .destructive) { Task { await model.stopMaking() } }
     }
   }
@@ -158,7 +189,21 @@ struct OwnMacWindow: View {
   @ViewBuilder private func standing(_ seen: MacSeen, _ space: String) -> some View {
     Section {
       LabeledContent("Works for", value: space == "work" ? "Work" : "Personal")
-      LabeledContent("Now", value: seen.state.words)
+      if model.details?.damaged == true {
+        Text(
+          "Files are missing. Use Set Back if the setup copy is intact, or Delete to remove what remains."
+        )
+      } else {
+        LabeledContent("Now", value: seen.state.words)
+      }
+      if let size = model.details?.running {
+        LabeledContent("Running with", value: "\(gb(Int(size.memoryMb))), \(size.cpus) CPUs")
+      }
+      if let held = model.details?.held {
+        LabeledContent("Live files", value: diskSize(held))
+        LabeledContent(
+          "Estimated copy growth", value: model.details?.copies.map(diskSize) ?? "Unknown")
+      }
       ForEach(model.acts, id: \.self) { act in
         Button(act.words) { Task { await model.act(act) } }.disabled(!model.may(act))
       }
@@ -175,12 +220,21 @@ struct OwnMacWindow: View {
     signature(seen)
     Section {
       Button("Set Back…", role: .destructive) { asks = .reset }
+        .disabled(model.details?.hasSetup == false)
       Button("Delete…", role: .destructive) { asks = .delete }
     } footer: {
       Text("Shut it down first. Both are done at this Mac alone.")
     }
-    .disabled(model.isBusy || (seen.state != .off && seen.state != .failed))
+    .disabled(
+      model.isBusy
+        || (seen.state != .off && seen.state != .failed
+          && !(seen.state == .notConfigured && model.details?.damaged == true))
+    )
   }
+}
+
+private func diskSize(_ bytes: Int) -> String {
+  "\((Double(bytes) / 1_000_000_000).formatted(.number.precision(.fractionLength(1)))) GB"
 }
 
 private struct CheckLine: View {
