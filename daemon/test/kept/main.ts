@@ -9,7 +9,8 @@ import {
   releasesIn,
 } from '../../../tools/src/released/folder.ts';
 import { makeInstallation, openInstallation } from './installation.ts';
-import { whatIsSaid } from './said.ts';
+import { saidWhileMade } from './more.ts';
+import { type Said, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 /**
@@ -63,8 +64,11 @@ async function tryAll(versions: readonly string[]): Promise<void> {
 async function speak(version: string, folder: string): Promise<void> {
   mkdirSync(folder, { recursive: true });
   await asTest(async (t) => {
+    // What is read is asked of the old installation, and what is done is done on one of today.
+    const said: Said[] = [];
+    await makeInstallation(t, '0.0.1', async (made) => void said.push(...(await saidWhileMade(made))));
     const { w } = await openInstallation(t, packedOf(version));
-    const said = await whatIsSaid(w);
+    said.push(...(await whatIsSaid(w)));
     said.forEach((s, i) => writeFileSync(join(folder, `${i}.json`), JSON.stringify(s)));
     say(`kept: ${said.length} answers and events in ${folder}`);
   });
