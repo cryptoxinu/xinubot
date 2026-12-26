@@ -390,7 +390,9 @@ test('approval_key.replace: one that stops half-way leaves the old key in force 
   await resume(mac, old);
 
   // Never used: after five minutes it is dropped.
+  g.clock.passes = 1;
   await phone.enrol(mac.offer({ approve: true }));
+  g.clock.passes = 0;
   const late = mac.approve?.keyId ?? '';
   await g.clock.advance(300_002);
   assert.equal(keys(p)[late], 'dropped');
@@ -398,9 +400,11 @@ test('approval_key.replace: one that stops half-way leaves the old key in force 
   await isTheirs(p, mac);
   await resume(mac, old);
 
-  // A Mac that never came at all goes as a whole.
+  // A Mac that never came at all goes as a whole, also when the time went on between two looks at the clock.
   const other = macOf(p);
+  g.clock.passes = 1;
   const { deviceId } = await phone.enrol(other.offer({ approve: true }));
+  g.clock.passes = 0;
   await g.clock.advance(300_002);
   const [row] = g.rows('SELECT state FROM devices WHERE id = ?', deviceId as string);
   assert.equal(row?.['state'], 'revoked');

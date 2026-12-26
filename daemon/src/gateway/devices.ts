@@ -228,9 +228,11 @@ export class Devices implements DeviceService {
     }
   }
 
-  /** Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. */
-  enrol(t: Tx, d: NewDevice): void {
-    const now = this.#h().clock.now();
+  /**
+   * Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. `now` is
+   * the same for its approval key: a key as old as its device came with it.
+   */
+  enrol(t: Tx, d: NewDevice, now: number): void {
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
          capabilities, last_seen_at, let_in_by, created_at, link_pub)
@@ -482,8 +484,8 @@ export class Devices implements DeviceService {
       owner?: string;
       offer?: string;
     },
+    now: number,
   ): void {
-    const now = this.#h().clock.now();
     const old = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'active'")
       .get([k.deviceId]);
@@ -521,7 +523,7 @@ export class Devices implements DeviceService {
           next ??= at - oldest;
           continue;
         }
-        // Written in one transaction with its device: the device is as old as the key.
+        // Written with the same time as its device, where it came with one.
         const isNew = this.find(t, deviceId)?.createdAt === at;
         if (isNew) this.revokeIn(t, deviceId, 'host');
         else this.dropIn(t, { deviceId, keyId, by: 'host' });

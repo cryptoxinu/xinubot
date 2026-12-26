@@ -61,16 +61,17 @@ export function mountDevices(p: Parts): void {
       if (existed ? there?.id !== deviceId || there.revoked : there !== null && !there.revoked) {
         throw new XinuError('conflict', 'the device changed meanwhile. Show a new offer');
       }
-      devices.enrol(t, {
+      const now = h().clock.now();
+      const device = {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
         ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag, letInBy: c.deviceId },
         ...linkKeyIn(offer),
-      });
+      };
+      devices.enrol(t, device, now);
       if (keyId !== undefined && offer.approvePub !== undefined) {
-        devices.addApprovalKey(t, {
-          ...{ deviceId, keyId, pub: offer.approvePub, state: 'pending' },
-          ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
-        });
+        const key = { deviceId, keyId, pub: offer.approvePub, state: 'pending' as const };
+        const signed = { owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) };
+        devices.addApprovalKey(t, { ...key, ...signed }, now);
       }
       devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
       offers.clearNote(t, deviceId);
