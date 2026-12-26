@@ -5,7 +5,7 @@ import type { Resolved } from '../paths/guard.ts';
 import { pathError } from '../paths/open.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
-import { type FileParts, bytes, isFree, readable, textAt } from './parts.ts';
+import { type FileParts, type InRun, bytes, isFree, readable, textAt } from './parts.ts';
 import { isDigest } from './read.ts';
 
 /** A read is free in the workspace and in the folders of the owner; anywhere else the owner is asked about it once. */
@@ -19,7 +19,11 @@ export function readEffect(p: FileParts, path: string, runId: string): Effect {
 }
 
 /** What a call may look at. For a path in no folder it must be the one that the owner was asked about. */
-export async function lookAt(p: FileParts, path: string, ctx: ToolContext): Promise<Resolved> {
+export async function lookAt(
+  p: FileParts,
+  path: string,
+  ctx: InRun & Pick<ToolContext, 'approved'>,
+): Promise<Resolved> {
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   if (!isFree(at) && ctx.approved?.target['path'] !== at.real)

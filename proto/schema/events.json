@@ -407,7 +407,11 @@
       "properties": {
         "viewId": { "$ref": "common.json#/$defs/ViewId" },
         "rev": { "type": "integer", "minimum": 1 },
-        "blocks": { "type": "array", "items": { "$ref": "views.json#/$defs/BlockId" } }
+        "blocks": { "type": "array", "items": { "$ref": "views.json#/$defs/BlockId" } },
+        "data": {
+          "description": "Only the rows of a source are newer. It is the same version of the view, and nobody has changed it.",
+          "type": "boolean"
+        }
       }
     },
     "ViewKept": {

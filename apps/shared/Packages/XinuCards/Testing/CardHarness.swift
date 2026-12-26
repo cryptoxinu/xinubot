@@ -227,6 +227,8 @@
     private var older: [ViewId: [Int: KitView]] = [:]
     public var kept: [ViewId: ViewCopy] = [:]
     public var changed: ViewLastChange?
+    /// The sources of its views that the daemon cannot read.
+    public var unread: [String]?
     /// False: a device that missed the news of a change, and hears of it only when it reads.
     public var tellsOfRevisions = true
     /// The device has dropped its copy, as words went out of the view.
@@ -320,7 +322,8 @@
       else {
         throw DaemonError.refused(ErrorBody(code: .notFound, message: "none", retryable: false))
       }
-      return ViewAnswer(view: view, cardId: "crd_01JZ0000000000000000000001", changed: changed)
+      return ViewAnswer(
+        view: view, cardId: "crd_01JZ0000000000000000000001", changed: changed, unread: unread)
     }
 
     public func keep(state: JSONObject, of view: ViewId) async {

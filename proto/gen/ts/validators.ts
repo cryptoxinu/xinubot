@@ -43475,7 +43475,7 @@ return errors === 0;
 }
 
 const checkViewChanged = validate1118;
-const schema361 = {"type":"object","additionalProperties":false,"required":["viewId","rev","blocks"],"properties":{"viewId":{"$ref":"#/$defs/ViewId"},"rev":{"type":"integer","minimum":1,"maximum":9007199254740991},"blocks":{"type":"array","items":{"$ref":"#/$defs/BlockId"}}}};
+const schema361 = {"type":"object","additionalProperties":false,"required":["viewId","rev","blocks"],"properties":{"viewId":{"$ref":"#/$defs/ViewId"},"rev":{"type":"integer","minimum":1,"maximum":9007199254740991},"blocks":{"type":"array","items":{"$ref":"#/$defs/BlockId"}},"data":{"type":"boolean"}}};
 
 function validate1118(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -43490,7 +43490,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "viewId") || (key0 === "rev")) || (key0 === "blocks"))){
+if(!((((key0 === "viewId") || (key0 === "rev")) || (key0 === "blocks")) || (key0 === "data"))){
 validate1118.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -43564,6 +43564,19 @@ var valid0 = _errs5 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.data !== undefined){
+const _errs8 = errors;
+if(typeof data.data !== "boolean"){
+validate1118.errors = [{instancePath:instancePath+"/data",schemaPath:"#/properties/data/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -62229,7 +62242,7 @@ return errors === 0;
 }
 
 const checkViewAnswer = validate1580;
-const schema483 = {"type":"object","additionalProperties":false,"required":["view","cardId"],"properties":{"view":{"$ref":"#/$defs/View"},"cardId":{"$ref":"#/$defs/CardId"},"state":{},"changed":{"$ref":"#/$defs/ViewLastChange"}}};
+const schema483 = {"type":"object","additionalProperties":false,"required":["view","cardId"],"properties":{"view":{"$ref":"#/$defs/View"},"cardId":{"$ref":"#/$defs/CardId"},"state":{},"changed":{"$ref":"#/$defs/ViewLastChange"},"unread":{"type":"array","items":{"type":"string","maxLength":40},"maxItems":8}}};
 const schema484 = {"type":"object","additionalProperties":false,"required":["at","line"],"properties":{"at":{"$ref":"#/$defs/Millis"},"line":{"type":"string","maxLength":400}}};
 
 function validate1583(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -62311,7 +62324,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "view") || (key0 === "cardId")) || (key0 === "state")) || (key0 === "changed"))){
+if(!(((((key0 === "view") || (key0 === "cardId")) || (key0 === "state")) || (key0 === "changed")) || (key0 === "unread"))){
 validate1580.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -62352,6 +62365,52 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.unread !== undefined){
+let data3 = data.unread;
+const _errs5 = errors;
+if(errors === _errs5){
+if(Array.isArray(data3)){
+if(data3.length > 8){
+validate1580.errors = [{instancePath:instancePath+"/unread",schemaPath:"#/properties/unread/maxItems",keyword:"maxItems",params:{limit: 8},message:"must NOT have more than 8 items"}];
+return false;
+}
+else {
+var valid1 = true;
+const len0 = data3.length;
+for(let i0=0; i0<len0; i0++){
+let data4 = data3[i0];
+const _errs7 = errors;
+if(errors === _errs7){
+if(typeof data4 === "string"){
+if(data4.length > 40){
+validate1580.errors = [{instancePath:instancePath+"/unread/" + i0,schemaPath:"#/properties/unread/items/maxLength",keyword:"maxLength",params:{limit: 40},message:"must NOT have more than 40 characters"}];
+return false;
+}
+}
+else {
+validate1580.errors = [{instancePath:instancePath+"/unread/" + i0,schemaPath:"#/properties/unread/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid1 = _errs7 === errors;
+if(!valid1){
+break;
+}
+}
+}
+}
+else {
+validate1580.errors = [{instancePath:instancePath+"/unread",schemaPath:"#/properties/unread/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+return false;
+}
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

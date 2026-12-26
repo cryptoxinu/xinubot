@@ -47,6 +47,16 @@ import XinuProtocol
     #expect(first.name == "The first" && first.rev == 4 && first.changedAt == 7)
   }
 
+  /// The rows of a tracker change many times a day. A list that jumps each time cannot be used.
+  @Test func newerRowsMoveNothingInTheList() async throws {
+    try await set(keptView(1, "One", changedAt: 1), keptView(2, "Two", changedAt: 2))
+    let rows = ViewChanged(viewId: id, rev: 4, blocks: ["last"], data: true)
+    try await store.apply([event(7, .viewChanged(rows))])
+    #expect(try await names == ["Two", "One"])
+    let last = try #require(try await store.keptViews()?.last)
+    #expect(last.rev == 4 && last.changedAt == 1)
+  }
+
   /// What the owner removed is not left behind on a device.
   @Test func whatIsRemovedTakesItsCopyAlong() async throws {
     try await set(keptView(1, "kept-secret"))

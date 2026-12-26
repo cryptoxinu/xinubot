@@ -209,7 +209,9 @@ extension Store {
       try heard(of: change.viewId, rev: change.rev, db)
       try Self.changeKept(db) { views in
         guard let place = views.firstIndex(where: { $0.id == change.viewId }) else { return }
-        (views[place].rev, views[place].changedAt) = (change.rev, event.at)
+        views[place].rev = change.rev
+        // Newer rows are no change of the view, so the list keeps its order (R-620).
+        if change.data != true { views[place].changedAt = event.at }
       }
     case .viewKept(let change):
       try Self.changeKept(db) { views in

@@ -51,6 +51,52 @@ import XinuSync
     #expect(reader.model.freshness == .fresh)
   }
 
+  private func withRows(rev: Int = 1, of name: Source.Name = .tracker, _ query: JSONObject = [:])
+    -> KitView
+  {
+    var view = Samples.shown(rev: rev)
+    view.sources = [Source(id: "runs", name: name, query: query)]
+    return view
+  }
+
+  /// Nobody tells of a new day or of a file that was saved, so the copy alone would stand as fresh.
+  @Test func aViewWithRowsOfASourceIsReadAnewWhenItIsOpened() async {
+    host.kept[id] = ViewCopy(view: withRows())
+    host.views[id] = withRows()
+    await reader.follow(1)
+    #expect(host.reads == 1 && reader.model.freshness == .fresh)
+    await reader.follow(1)
+    #expect(host.reads == 1, "it was read a moment ago")
+    reader.readsAgainAfter = .zero
+    await reader.follow(1)
+    #expect(host.reads == 2)
+    host.failure = TransportError.hostSilent
+    await reader.follow(1)
+    #expect(reader.model.freshness == .old(.cannotReach))
+  }
+
+  @Test(
+    arguments: [
+      (Source.Name.tracker, ["tracker": .string("runs")], "The tracker “runs” could not be read."),
+      (.file, ["file": .string("files/in/shops.csv")], "The file “shops.csv” could not be read."),
+      (.file, ["file": .string("a1b2c3")], "Its file could not be read."),
+      (.reminders, [:], "Your reminders could not be read."),
+      (.unknown("later"), [:], "What it shows could not be read."),
+    ] as [(Source.Name, JSONObject, String)])
+  func aSourceThatCannotBeReadIsNamed(_ name: Source.Name, _ query: JSONObject, _ words: String)
+    async
+  {
+    host.views[id] = withRows(of: name, query)
+    host.unread = ["runs"]
+    await reader.follow(1)
+    #expect(reader.model.freshness == .old(.because(words)))
+    #expect(reader.model.view.title == "Trains to Bergen", "all of it stands as it was")
+    host.unread = nil
+    reader.readsAgainAfter = .zero
+    await reader.follow(1)
+    #expect(reader.model.freshness == .fresh)
+  }
+
   @Test func withoutACopyItsWordsStandThere() async {
     host.failure = TransportError.hostSilent
     await reader.follow(1)

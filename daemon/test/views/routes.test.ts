@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
 import { botCards } from '../../src/tools/bot-cards.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
+import { LiveViews } from '../../src/views/live.ts';
 import { viewOperations } from '../../src/views/operations.ts';
 import { ViewRows } from '../../src/views/store.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -21,11 +22,10 @@ async function host(t: TestContext): Promise<Paired & { thread: string; send: Se
   const p = await paired(t, { realEngine: true });
   const { g } = p;
   const own = g.thread();
-  const operations = viewOperations({
-    host: () => g.host,
-    rows: () => new ViewRows({ clock: g.clock, blobs: () => g.host.port('blobs') }),
-    guide: '',
-  });
+  const rows = new ViewRows({ clock: g.clock, blobs: () => g.host.port('blobs') });
+  const own = { host: () => g.host, rows: () => rows };
+  const live = new LiveViews(own);
+  const operations = viewOperations({ ...own, live: () => live, guide: '' });
   let n = 0;
   const send: Send = async (op, args, threadId = own) => {
     const runId = `run_${String(++n).padStart(26, '0')}`;

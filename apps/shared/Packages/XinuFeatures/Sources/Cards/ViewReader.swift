@@ -26,6 +26,8 @@ final class ViewReader {
   /// The newest revision that anybody told of.
   @ObservationIgnored private var wanted: Int
   @ObservationIgnored private var shown = 0
+  /// When the daemon gave it last.
+  @ObservationIgnored private var readAt: ContinuousClock.Instant?
   @ObservationIgnored private var images: [Sha256: CGImage] = [:]
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var loading: Task<Void, Never>?
@@ -34,6 +36,8 @@ final class ViewReader {
   private static let tapTime: Millis = 24 * 60 * 60 * 1000
   /// How long the offer to undo a change stands (rule 20).
   @ObservationIgnored var undoTime: Duration = .seconds(30)
+  /// A view with rows of a source is read anew when it is opened, but not at every turn of a list.
+  @ObservationIgnored var readsAgainAfter: Duration = .seconds(60)
 
   /// The card and the page of a view have one reader.
   static func of(_ body: ViewCard, _ context: CardContext) -> ViewReader {
@@ -69,7 +73,7 @@ final class ViewReader {
       shown = kept.view.rev
       if shown < wanted { model.freshness = .old(.notRefreshed) }
     }
-    await load()
+    await load(again: isDue)
     for await latest in stage.host.revisions(of: id) {
       guard let latest else {
         // Words went out of it that may stand here, or the Mac came back from a backup with another one under this
@@ -86,6 +90,12 @@ final class ViewReader {
   }
 
   func read() { Task { await load(again: true) } }
+
+  /// The day may be another one, and nothing tells of a file that somebody saved.
+  private var isDue: Bool {
+    guard model.view.sources?.isEmpty == false else { return false }
+    return readAt.map { $0.duration(to: .now) >= readsAgainAfter } ?? true
+  }
 
   /// One after the other. The card and the page ask for the same revision, and one answer is enough for both.
   private func load(again: Bool = false) async {
@@ -110,7 +120,9 @@ final class ViewReader {
         model.take(answer.view)
       }
       shown = answer.view.rev
-      model.freshness = .fresh
+      readAt = .now
+      let unread = (answer.view.sources ?? []).filter { answer.unread?.contains($0.id) == true }
+      model.freshness = unread.first.map { .old(.because(Words.unread($0))) } ?? .fresh
       offerUndo(answer.changed)
     } catch is CancellationError {} catch {
       if shown == 0 { missing = Self.why(error) } else { model.freshness = .old(Self.why(error)) }
@@ -232,5 +244,30 @@ final class ViewReader {
       kCGImageSourceThumbnailMaxPixelSize: largestSide,
     ]
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+  }
+}
+
+extension Words {
+  /// Why a view stands as it was: one of its sources could not be read, and no half of it is newer (R-621).
+  static func unread(_ source: Source) -> String {
+    let named: (String) -> String? = { key in
+      if case .string(let name)? = source.query?[key], !name.isEmpty { name } else { nil }
+    }
+    switch source.name {
+    case .tracker:
+      guard let name = named("tracker") else { break }
+      return String(localized: "The tracker “\(name)” could not be read.")
+    case .file:
+      // One that was sent is named by its digest, which says nothing to anybody.
+      guard let path = named("file"), path.contains(".") else {
+        return String(localized: "Its file could not be read.")
+      }
+      let name = path.split(separator: "/").last.map(String.init) ?? path
+      return String(localized: "The file “\(name)” could not be read.")
+    case .reminders: return String(localized: "Your reminders could not be read.")
+    case .calendar: return String(localized: "Your calendar could not be read.")
+    default: break
+    }
+    return String(localized: "What it shows could not be read.")
   }
 }

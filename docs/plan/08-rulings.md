@@ -8311,6 +8311,38 @@ the walls: another space, a private tracker, a child without the tool, a query w
 *Tests:* `view.keep`, `view.versions`, `view.simpler`, `view.learn`, `view.tap` (over the wire), `purge.view`, and the kept
 installation, which has one kept view after a restart and after a restore.
 
+**R-620. A view is drawn anew from its sources, and that is no version.** Completes R-411, R-410 and R-418.
+
+1. **Told once, read when somebody looks.** When rows of a source change, the apps get one `view.changed`, and no more until
+   somebody has read the view. Nothing is read for it. The rows are read by code when an app opens the view or asks for
+   it, and when its bot reads it. There is no timer and no request to a model, so a view that nobody opens costs one event.
+2. **An opened view is read anew also when nobody told of a change:** the day may be another one, and nothing tells of a
+   file that somebody saved.
+3. **Newer rows are the same version.** The number of the revision goes up, so that no app takes old rows for the newest.
+   But the version stays the one it was, with its line, its time and whoever made it: the ten versions are those that the
+   bot and the owner have made, "Changed · Undo" stays, and a kept view does not jump in a list.
+4. **What the bot knew stays true.** A change for an earlier number of the same version is taken. A tap needs the newest
+   number, as the owner may have seen another amount.
+5. **The age is honest.** A view whose data all comes from sources is as old as its last reading. One that also has data
+   which the bot gave stays as old as that.
+6. **For whom it is read:** for its bot, in its space, with the walls of R-599. No run asks, so the tools of a run are not
+   looked at: what the run that made the view was not given never came into it. The marks of what is read go into the view,
+   and with a tap or a reading of the bot into the conversation.
+
+**R-621. A source of a view that cannot be read.** Completes R-599.
+
+1. **All or nothing.** When one source of a view is refused, is not there, takes longer than eight seconds or no longer has
+   what the view shows, all of the view stands as it was read last. No part of it is newer than another.
+2. **It says so:** from when it is, and which source could not be read. The bot is told the same when it reads the view.
+3. **Nobody is sent there again.** Until somebody looks at the view the next time, no change of a source tells the apps of
+   it. A look tries once. It asks nobody for a permission.
+4. **What the owner has forgotten goes.** A purge takes what came from a source out of the view and its versions, as it
+   does everywhere (R-600, 3). This rule keeps nothing that a purge takes.
+
+*Tests:* `view.sources` (one event for many changes, no request to a model, a change while the rows are read, the versions,
+one source that is shut, the age, the marks, and the started daemon, where a new row is told of within a second),
+`ViewReaderTests` and `KeptViewTests` in the apps.
+
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
 environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.

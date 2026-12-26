@@ -867,12 +867,14 @@ public struct ViewAnswer: Codable, Sendable, Equatable {
   public var cardId: CardId
   public var state: JSONValue?
   public var changed: ViewLastChange?
+  public var unread: [String]?
 
-  public init(view: KitView, cardId: CardId, state: JSONValue? = nil, changed: ViewLastChange? = nil) {
+  public init(view: KitView, cardId: CardId, state: JSONValue? = nil, changed: ViewLastChange? = nil, unread: [String]? = nil) {
     self.view = view
     self.cardId = cardId
     self.state = state
     self.changed = changed
+    self.unread = unread
   }
 }
 

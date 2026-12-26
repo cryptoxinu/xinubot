@@ -5,7 +5,7 @@ import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
 import type { ToolContext } from '../tools/types.ts';
-import { type DocFile, type PlainText, docFile, keptFile, textFile } from './files.ts';
+import { type DocFile, type PlainText, type ReadFor, docFile, keptFile, textFile } from './files.ts';
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
@@ -21,11 +21,13 @@ export type Answer = { known: Known } & (
   { path: string; answer: JsonObject; tag: string } | { fault: DocFault }
 );
 
+export type RowsFor = ReadFor & Pick<ToolContext, 'signal'>;
+
 /** Tables of workbooks and CSV files, worked out by code (L45). */
 export interface Workbooks {
   ask(path: string, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
   /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
-  rows(from: string | PlainText, o: WholeArgs & { separator?: Separator }, ctx: ToolContext): Promise<Whole>;
+  rows(from: string | PlainText, o: WholeArgs & { separator?: Separator }, ctx: RowsFor): Promise<Whole>;
 }
 export type Whole = { known: Known } & ({ tag: string; table: WholeTable } | { fault: DocFault });
 /** The text of Word files, decks and PDF files (L45). */
@@ -66,7 +68,7 @@ export class DocumentReader implements Workbooks, DocText {
   async rows(
     from: string | PlainText,
     o: WholeArgs & { separator?: Separator },
-    ctx: ToolContext,
+    ctx: RowsFor,
   ): Promise<Whole> {
     const got = await this.#answer(from, { op: 'rows', ...o }, ctx);
     return 'fault' in got
@@ -77,7 +79,7 @@ export class DocumentReader implements Workbooks, DocText {
     return this.#answer(path, { op: 'read', ...o }, ctx);
   }
 
-  async #answer(from: string | PlainText, ask: Ask, ctx: ToolContext): Promise<Answer> {
+  async #answer(from: string | PlainText, ask: Ask, ctx: RowsFor): Promise<Answer> {
     const file = typeof from === 'string' ? await docFile(this.#p.files(), from, ctx) : textFile(from);
     const second = await this.#second(ask, ctx);
     const { signal } = ctx;
@@ -106,7 +108,7 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** The other file that a lookup reads its table from. */
-  async #second(ask: Ask, ctx: ToolContext): Promise<DocFile | null> {
+  async #second(ask: Ask, ctx: ReadFor): Promise<DocFile | null> {
     const source = ask.op === 'query' ? ask.query.lookup?.source : undefined;
     if (source === undefined) return null;
     if (source.path === undefined || source.account !== undefined || source.fileId !== undefined)

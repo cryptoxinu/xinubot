@@ -642,11 +642,13 @@ public struct ViewChanged: Codable, Sendable, Equatable {
   public var viewId: ViewId
   public var rev: Int
   public var blocks: [BlockId]
+  public var data: Bool?
 
-  public init(viewId: ViewId, rev: Int, blocks: [BlockId]) {
+  public init(viewId: ViewId, rev: Int, blocks: [BlockId], data: Bool? = nil) {
     self.viewId = viewId
     self.rev = rev
     self.blocks = blocks
+    self.data = data
   }
 }
 

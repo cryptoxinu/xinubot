@@ -66,6 +66,18 @@ export function readRevision(r: Reader, id: string, rev: number): Revision | nul
   };
 }
 
+/** The revision of the version before the one that stands, or 0: every later one is this version, with newer rows (R-620). */
+export function versionBefore(r: Reader, view: Pick<StoredView, 'id' | 'rev'>): number {
+  const row = r
+    .prepare('SELECT max(rev) AS rev FROM view_revs WHERE view_id = ? AND rev < ?')
+    .get([view.id, view.rev]);
+  return Number(row?.['rev'] ?? 0);
+}
+
+/** Whether what was said of this revision is meant for the version that stands. */
+export const isOfVersion = (r: Reader, view: Pick<StoredView, 'id' | 'rev'>, rev: unknown): boolean =>
+  typeof rev === 'number' && rev <= view.rev && rev > versionBefore(r, view);
+
 /** The newest view that this bot made in a conversation, to name it to a bot that has named none. */
 export function newestOf(r: Reader, o: { bot: string; threadId: string }): string | null {
   const row = r
@@ -128,9 +140,31 @@ export class ViewRows {
       ...[before.untrusted || w.untrusted ? 'untrusted' : 'trusted', whole.id],
     ]);
     this.#revision(t, whole, { ...w, change: w.change ?? line });
-    this.prune(t, whole.id, whole.rev - KEPT_REVISIONS);
+    // Counted and not reckoned from the number: newer rows raise that too.
+    const old = t
+      .prepare('SELECT rev FROM view_revs WHERE view_id = ? ORDER BY rev DESC LIMIT 1 OFFSET ?')
+      .get([whole.id, KEPT_REVISIONS]);
+    if (old !== undefined) this.prune(t, whole.id, Number(old['rev']));
     const payload = { viewId: whole.id, rev: whole.rev, blocks };
     t.append({ type: 'view.changed', threadId: before.threadId, payload });
+  }
+
+  /**
+   * The same version with the rows that its sources have now (R-620). It takes the place of what stood there, so that no
+   * version of the owner goes for it.
+   */
+  redraw(t: Tx, before: StoredView, whole: View, w: { labels: Labels; untrusted: boolean }): void {
+    t.prepare('UPDATE views SET rev = ?, title = ?, body = ?, labels = ?, origin = ? WHERE id = ?').run([
+      ...[whole.rev, whole.title, JSON.stringify(whole)],
+      JSON.stringify(unionLabels(before.labels, w.labels)),
+      ...[before.untrusted || w.untrusted ? 'untrusted' : 'trusted', whole.id],
+    ]);
+    // The new references first, so that a file in both is never without one.
+    for (const sha of filesOf(whole)) this.#blobs().addRef(t, sha);
+    for (const sha of filesOf(before.whole)) this.#blobs().dropRef(t, sha);
+    t.prepare('UPDATE view_revs SET rev = ?, body = ? WHERE view_id = ? AND rev = ?').run([
+      ...[whole.rev, JSON.stringify(whole), whole.id, before.rev],
+    ]);
   }
 
   #revision(t: Tx, whole: View, { by, change = '' }: Written): void {

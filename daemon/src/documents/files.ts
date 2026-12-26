@@ -14,6 +14,9 @@ import type { ToolContext } from '../tools/types.ts';
 import { DocFault, LIMITS } from './limits.ts';
 import { type Source, Unread } from './parser-process.ts';
 
+/** What a file is read for: a call of a tool, or a view that is drawn anew. */
+export type ReadFor = Pick<ToolContext, 'runId' | 'threadId' | 'space' | 'blobs' | 'approved'>;
+
 /** What a reference to a file is kept under, and who finds it. */
 export interface Reference {
   /** `blob:<digest>`, `folder:<id>/<path>` or `files/<path>` of one conversation. */
@@ -110,7 +113,7 @@ export async function copyReal(
 }
 
 /** The document that a path or a digest names, as one conversation may see it (L45, rule 12). */
-export async function docFile(p: FileParts, path: string, ctx: ToolContext): Promise<DocFile> {
+export async function docFile(p: FileParts, path: string, ctx: ReadFor): Promise<DocFile> {
   if (isDigest(path)) return keptFile(p, path, ctx);
   const at = await lookAt(p, path, ctx);
   const name = nameOf(at);
@@ -139,7 +142,7 @@ export function keptFile(
   };
 }
 
-function referenceOf(p: FileParts, at: Resolved, tag: string, ctx: ToolContext): Reference | null {
+function referenceOf(p: FileParts, at: Resolved, tag: string, ctx: ReadFor): Reference | null {
   const { inWorkspace, folderId, real } = at;
   if (inWorkspace !== undefined) {
     // An attachment is the same file in every run and conversation of its space that has it.

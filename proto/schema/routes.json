@@ -555,7 +555,13 @@
           "description": "What stood in the controls when a tap last reached the host, by their ids.",
           "x-json": true
         },
-        "changed": { "$ref": "#/$defs/ViewLastChange" }
+        "changed": { "$ref": "#/$defs/ViewLastChange" },
+        "unread": {
+          "description": "The ids of those of its `sources` that could not be read now. All of the view stands as it was at its `asOf`.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 8
+        }
       }
     },
     "ViewLastChange": {

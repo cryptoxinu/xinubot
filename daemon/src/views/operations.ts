@@ -16,6 +16,7 @@ import { asksForKept, keptList, reach } from './kept-words.ts';
 import { examplesOf } from './learn.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
 import { filesOf, picturesFor } from './pictures.ts';
+import type { LiveViews } from './live.ts';
 import { type Fault, Report, type Typed } from './report.ts';
 import { type Sources, readSources } from './read-sources.ts';
 import { omit, textOf } from './rows.ts';
@@ -26,6 +27,7 @@ import {
   type ViewRows,
   askedAsPage,
   cardOf,
+  isOfVersion,
   newestOf,
   readRevision,
   readView,
@@ -52,6 +54,7 @@ const SEND_CARD_LINE = 'For numbers, plans, choices: help, then view.';
 export function viewOperations(p: {
   host: () => Host;
   rows: () => ViewRows;
+  live: () => LiveViews;
   guide: string;
 }): Record<'view' | 'page' | 'change' | 'help', SendOperation> {
   const views = new BotViews(p);
@@ -102,17 +105,19 @@ const CHANGE_AGAIN = 'Nothing was changed. Put this right and send the change on
 const NOT_CHANGED = 'Nothing was changed: the view stands as it was. Say what is new in words.';
 const ONE_DEVICE =
   'this conversation and the one that the view was made in are not seen by the same devices, so it is changed there and not from here';
+const UNREAD =
+  'The sources in `unread` could not be read now. All of the view stands as it was at `asOf`; say so if you use it.';
 const MOST_RUNS = 1000;
 
 class BotViews {
-  readonly #p: { host: () => Host; rows: () => ViewRows };
+  readonly #p: { host: () => Host; rows: () => ViewRows; live: () => LiveViews };
   /** The runs whose last view, or last change, was sent back. */
   readonly #sentBack = new Set<string>();
 
   /** What the cards of a run warn of: its page says it too. */
   readonly #warned = new Map<string, Json[]>();
 
-  constructor(p: { host: () => Host; rows: () => ViewRows }) {
+  constructor(p: { host: () => Host; rows: () => ViewRows; live: () => LiveViews }) {
     this.#p = p;
   }
 
@@ -159,11 +164,13 @@ class BotViews {
     if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
     const ops = opsOf(change);
-    if (ops === undefined) return saidOf(before, readBack(before.whole, askedToRead(change)));
+    if (ops === undefined) return this.#read(before, change);
     const elsewhere = before.threadId !== ctx.threadId;
     if (elsewhere && !store.readTx((r) => reach(r, before, ctx)).mayChange)
       return saidOf(before, { faults: [{ path: 'id', code: 'missing', says: ONE_DEVICE }] }, true);
-    if (change['rev'] !== before.rev) return this.#stale(before, change['rev']);
+    // Rows that have come from a source since are no other version, and a change says nothing of them.
+    if (!store.readTx((r) => isOfVersion(r, before, change['rev'])))
+      return this.#stale(before, change['rev']);
     const report = new Report(() => this.#sentBack.has(`change ${ctx.runId}`));
     const now = changed(before.whole, ops, report);
     if (now === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
@@ -199,6 +206,20 @@ class BotViews {
     });
     ctx.cards.update(before.cardId, made, read.labels, { elsewhere });
     return answer(whole);
+  }
+
+  /** The view as an app would get it now, with the rows that its sources have. */
+  async #read({ id, whole }: StoredView, change: JsonObject): Promise<ToolResult> {
+    const { store } = this.#p.host();
+    const { unread } = await this.#p.live().look(id);
+    const view = store.readTx((r) => readView(r, id));
+    if (view === null)
+      return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
+    const names = (whole.sources ?? []).filter((s) => unread.includes(s.id)).map((s) => s.id);
+    return saidOf(view, {
+      ...readBack(view.whole, askedToRead(change)),
+      ...(names.length === 0 ? {} : { unread: names, asOf: view.whole.asOf ?? null, unreadSays: UNREAD }),
+    });
   }
 
   /** What a change does not touch is asked about no second time. */
@@ -342,7 +363,7 @@ const withBlocks = (view: Json, more: Json[]): Json =>
   isObject(view) && Array.isArray(view['blocks']) ? { ...view, blocks: [...view['blocks'], ...more] } : view;
 
 /** The name that the sentences of code use: that of the list of bots, else the short one with a capital. */
-function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
+export function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
   const all = h.optional('botList')?.list(r) ?? [];
   const name = all.find((b) => b.slug === bot)?.name ?? bot;
   return name.replace(/^\p{Ll}/u, (c) => c.toUpperCase());

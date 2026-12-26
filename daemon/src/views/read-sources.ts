@@ -1,5 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { refusedTo } from '../bots/delegation/rights.ts';
+import type { RowsFor } from '../documents/reader.ts';
 import { readRun } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -25,8 +26,18 @@ export interface Sources {
 const NAMES = nodeOf('Source').properties?.['name']?.enum ?? [];
 const MOST_SOURCES = nodeOf('View').properties?.['sources']?.maxItems ?? 0;
 
-/** Reads the sources that a view names, for the bot whose call this is and in the space of its conversation. */
-export async function readSources(host: Host, view: Json, call: ToolContext): Promise<Sources> {
+export type Reading = RowsFor & Pick<ToolContext, 'bot' | 'clock'>;
+
+/**
+ * Reads the sources that a view names, for the bot whose call this is and in the space of its conversation. `again`: for
+ * a view that stands. No run asks then, and what the run that made it was not given never came into it (R-620).
+ */
+export async function readSources(
+  host: Host,
+  view: Json,
+  call: Reading,
+  { again = false }: { again?: boolean } = {},
+): Promise<Sources> {
   const answers = new Map<string, SourceAnswer>();
   let labels = NONE;
   const now = call.clock.now();
@@ -35,7 +46,7 @@ export async function readSources(host: Host, view: Json, call: ToolContext): Pr
   const c: SourceContext = { host, bot, space, now, zone, today: dayOf(now, zone).name, call };
   for (const { id, name, query } of named(view)) {
     if (answers.has(id)) continue;
-    const got = await readOne(name, query, c);
+    const got = await readOne(name, query, c, again);
     answers.set(id, got.answer);
     labels = unionLabels(labels, got.labels);
   }
@@ -59,6 +70,7 @@ async function readOne(
   name: string,
   query: JsonObject,
   c: SourceContext,
+  again: boolean,
 ): Promise<{ answer: SourceAnswer; labels: Labels }> {
   const { host, call } = c;
   const source = viewSources.get(name as SourceName);
@@ -69,8 +81,12 @@ async function readOne(
   });
   const fault = argsFault(source.schema, query);
   if (fault !== null) return refused(`${fault}. Its fields and an example: help with "sources"`);
-  const run = host.store.readTx((r) => readRun(r, call.runId));
-  const beyond = refusedTo(run, { ...source.right, effect: 'read' });
+  const beyond = again
+    ? null
+    : refusedTo(
+        host.store.readTx((r) => readRun(r, call.runId)),
+        { ...source.right, effect: 'read' },
+      );
   if (beyond !== null) return refused(beyond.text);
   let labels = NONE;
   try {

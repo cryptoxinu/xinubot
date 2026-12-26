@@ -1554,6 +1554,7 @@ export interface ViewChanged {
   viewId: ViewId;
   rev: number;
   blocks: BlockId[];
+  data?: boolean;
 }
 
 /** A view is kept, has another name or place, or is brought back. Without `view` it is kept no more. */
@@ -2392,6 +2393,7 @@ export interface ViewAnswer {
   cardId: CardId;
   state?: Json;
   changed?: ViewLastChange;
+  unread?: string[];
 }
 
 /** The last change, when the bot made it: the foot of the card offers to undo it. */

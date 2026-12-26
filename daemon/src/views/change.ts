@@ -100,7 +100,7 @@ function nameOfBlock({ block }: JsonObject): string | undefined {
 }
 
 /** Without what code has said of it, as code says it again. That it is about play money, a bot can never take back. */
-function asSent(base: View): View {
+export function asSent(base: View): View {
   const { fixed = [], ...rest } = base;
   const kept = fixed.filter((f) => f.kind === 'paper').map(({ kind }) => ({ kind }));
   return { ...rest, ...(kept.length === 0 ? {} : { fixed: kept }) };

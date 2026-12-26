@@ -31,12 +31,14 @@ export function registerOwnSources(): void {
     right: { tool: 'tracker', operation: 'query' },
     read: readTracker,
     changedOn: ['record.changed'],
+    touches: ({ tracker }, { space, collection }, view) => space === view.space && collection === tracker,
   });
   registerViewSource('reminders', {
     fields: { days: { type: 'integer', minimum: 1, maximum: 400 } },
     right: { tool: 'schedule', operation: 'list' },
     read: readReminders,
     changedOn: ['automation.changed'],
+    touches: (_, { bot }, view) => bot === view.bot,
   });
   registerViewSource('file', {
     fields: {

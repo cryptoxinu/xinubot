@@ -9,22 +9,25 @@ import { viewOperations } from './operations.ts';
 import { registerOwnSources } from './own-sources.ts';
 import { KeptViews } from './keep.ts';
 import { mountKept } from './kept-routes.ts';
+import { LiveViews } from './live.ts';
 import { answerView, mountViews } from './routes.ts';
 import { ViewRows } from './store.ts';
 
 /** Screens that bots compose (L90a): what `send_card` gains (R-407), the card and the routes of a view. */
 export function viewsModule(): DaemonModule {
   const guide = readFileSync(join(import.meta.dirname, 'guide.md'), 'utf8');
+  let live: LiveViews | null = null;
+  let undo: (() => void) | null = null;
   return {
     name: 'views',
     core: false,
     requires: ['blobs', 'engine', 'labels', 'redactor'],
     wire(h: Host) {
-      let rows: ViewRows | null = null;
-      const p = {
-        ...{ guide, host: () => h },
-        rows: () => (rows ??= new ViewRows({ clock: h.clock, blobs: () => h.port('blobs') })),
-      };
+      const rows = new ViewRows({ clock: h.clock, blobs: () => h.port('blobs') });
+      const own = { host: () => h, rows: () => rows };
+      const views = new LiveViews(own);
+      live = views;
+      const p = { ...own, guide, live: () => views };
       const kept = new KeptViews({ clock: h.clock, rows: p.rows });
       mountViews(p);
       mountKept(() => kept);
@@ -41,6 +44,17 @@ export function viewsModule(): DaemonModule {
       } as const;
       registerCardKind('view', { ...view, card });
       for (const [op, kind] of Object.entries(more)) registerCardKind(op, kind);
+    },
+    work(h, t) {
+      undo?.();
+      const off = h.store.onCommit((events) => (t.live() ? live?.saw(events) : undefined));
+      undo = off;
+      t.signal.addEventListener('abort', off, { once: true });
+      return Promise.resolve();
+    },
+    stop() {
+      undo?.();
+      return Promise.resolve();
     },
   };
 }
