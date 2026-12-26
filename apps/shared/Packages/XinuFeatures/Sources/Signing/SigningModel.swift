@@ -530,7 +530,7 @@ final class SigningModel {
     if case .refused = content { return nil }
     if isDone { return nil }
     if handsOver { return isReached ? nil : "This needs a connection to your Mac." }
-    if !workspace.canApprove { return "This device cannot approve. Pair it again to change that." }
+    if let why = workspace.approving.hint { return why }
     if !isReached { return "This needs a connection to your Mac." }
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
     if approval != nil, approval?.payloadText == nil {

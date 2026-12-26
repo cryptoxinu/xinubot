@@ -106,3 +106,57 @@ test('house.migration: a filled table of cards is the same after it was made ane
     assert.throws(() => add('C', 'thr_nobody', 'house'), /FOREIGN KEY/);
   });
 });
+
+test('house.migration: every account is the same after its table was made anew, and its kind is any that code knows', (t) => {
+  const shipped = shippedMigrations();
+  const mine = shipped.findIndex((m) => m.name.endsWith('_things_of_an_account.sql'));
+  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  const [columns, marks] = [
+    'id, space, kind, label, origin_url, tier, state, paused, identity_key, binding, generation, rev, config, created_at',
+    '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?',
+  ];
+  const id = (n: number): string => `acc_${String(n).padStart(26, '0')}`;
+  const accountsOf = (db: DatabaseSync): Record<string, unknown> => {
+    const [table] = all(db, "SELECT sql FROM sqlite_schema WHERE name = 'accounts'");
+    return {
+      rows: all(db, `SELECT ${columns} FROM accounts ORDER BY rowid`),
+      columns: all(db, 'PRAGMA table_xinfo(accounts)'),
+      indexes: all(db, "SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'accounts'"),
+      rules: String(table?.['sql'])
+        .replace('"accounts"', 'accounts')
+        .replace(/ CHECK \(kind IN \([^)]*\)\)/, '')
+        .replace(/\s+/g, ' '),
+    };
+  };
+  const before = old.raw((db) => {
+    const put = db.prepare(`INSERT INTO accounts (${columns}) VALUES (${marks})`);
+    const kinds = ['suite', 'mail', 'slack', 'site', 'site', 'mcp', 'provider', 'apple_notes'];
+    for (const [i, kind] of kinds.entries()) {
+      const n = (i * 5) % 8;
+      const where = kind === 'site' ? `https://${n}.example` : null;
+      const [state, key] = [i % 3 === 0 ? 'needs_sign_in' : 'ok', i % 2 === 0 ? null : `key-${n}`];
+      put.run(
+        ...([id(n), 'work', kind, `It's "${n}"`, where, i % 3, state, i % 2, key] as const),
+        ...([n + 1, n + 2, n + 3, JSON.stringify({ n }), 1_600_000_000_000 - n] as const),
+      );
+    }
+    assert.throws(() => put.run(...row(id(90), 'house_maker')), /CHECK/);
+    return accountsOf(db);
+  });
+  assert.equal((before['rows'] as unknown[]).length, 8);
+
+  tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) }).raw((db) => {
+    assert.deepEqual(accountsOf(db), before);
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+    assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    assert.deepEqual(all(db, "SELECT name FROM sqlite_schema WHERE sql LIKE '%REFERENCES accounts%'"), []);
+    const put = db.prepare(`INSERT INTO accounts (${columns}) VALUES (${marks})`);
+    put.run(...row(id(91), 'house_maker'));
+    put.run(...row(id(92), 'site', 'https://one.example'));
+    assert.throws(() => put.run(...row(id(93), 'site', 'https://one.example')), /UNIQUE/);
+    assert.throws(() => put.run(...row('acc_short', 'mail')), /CHECK/);
+  });
+});
+/** A plain account, in the order of the columns. */
+const row = (id: string, kind: string, origin: string | null = null) =>
+  [id, 'personal', kind, 'One', origin, null, 'ok', 0, null, 1, 1, 1, '{}', 1] as const;

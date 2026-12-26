@@ -91,6 +91,12 @@ import XinuVerify
     #expect(line(.signIn(lost)) == "Google signed Xinu Bot out. Sign in to carry on.")
     #expect(
       line(.signIn(SignInCard(accountId: "acc_1", reason: "expired"))) == "The sign-in expired.")
+    // What is believed now stands there in words, and its id nowhere.
+    let old = ProposalCard(proposalId: "prp_1", diff: "Beta", contradicts: "fct_1")
+    #expect(line(.proposal(old)) == nil)
+    let new = ProposalCard(
+      proposalId: "prp_1", diff: "Beta", contradicts: "fct_1", known: "Fennel Capital")
+    #expect(line(.proposal(new)) == "Now believed: Fennel Capital")
     for greeting in ["Hi Mara,", "Dear Dr Holt:", "Hello!"] {
       #expect(ActionWords.isGreeting(greeting), "\(greeting)")
     }
@@ -361,7 +367,11 @@ import XinuVerify
     // After it, one thing at a time, and each has a name and a button of its own.
     await demo.daemon.set { $0.hasAsked = true }
     await setUp.read(from: workspace)
-    #expect(!setUp.isUnfinished && setUp.next?.name == .access)
+    #expect(!setUp.isUnfinished && setUp.next?.name == .secondDevice)
+    #expect(SetUpWords(try #require(setUp.next)).title == "A second device that approves")
+    await demo.daemon.set { $0.twoCanApprove = true }
+    await setUp.read(from: workspace)
+    #expect(setUp.next?.name == .access)
     #expect(SetUpWords(try #require(setUp.next)).title == "What bots may do")
     await demo.daemon.set { $0.choices["full_access"] = .string("ask_first") }
     await setUp.read(from: workspace)
@@ -438,8 +448,10 @@ import XinuVerify
     let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)
     let open = try after(Samples.draft(state: .handedOff, handoff: handoff), status)
     #expect(open.1 == ["reported_sent", "not_sent"])
-    #expect(open.0?.line(thisDevice: "dev_1")?.contains("another device") == true)
-    #expect(open.0?.line(thisDevice: "dev_2")?.contains("this device") == true)
+    #expect(open.0?.title(at: now) == "Open in Messages on another device")
+    #expect(open.0?.title(at: now, place: "on My iPhone") == "Open in Messages on My iPhone")
+    #expect(open.0?.line(thisDevice: "dev_1")?.contains("there?") == true)
+    #expect(open.0?.line(thisDevice: "dev_2")?.contains("there") == false)
 
     let byHand = try after(Samples.draft(settles: Settles(handoffId: "hnd_1")), status)
     #expect(byHand.1 == ["reported_sent", "not_sent"])
