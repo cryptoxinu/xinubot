@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import disk, { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import disk, {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -171,6 +179,41 @@ test('access.rescue: nor by a folder of that name that went to the Trash before 
     'the new plan',
     'was never in the old one',
   ]);
+});
+
+test('access.copy_beside: a copy that fails takes nothing with it that it has not made', async (t) => {
+  const x = await full(t);
+  const mac = x.p.device('The Mac');
+  x.put('loose/a.txt', 'of the owner');
+  await x.addFolder(join(x.owner, 'loose'), 'read', { by: mac, label: 'Loose' });
+  x.put('papers/a.txt', 'of the owner');
+  x.put('papers/pack/a.txt', 'of the owner');
+  const { workspaces } = x.p.port('fileParts');
+  const w = await x.p.atWork({ mode: 'ask' });
+  const take = workspaces.take.bind(workspaces);
+  for (const [name, from, to, closes] of [
+    ['a file', x.path('a.txt'), 'one.txt', false],
+    ['a folder', x.path('pack'), 'two', false],
+    ['from a folder that is closed meanwhile', join(x.owner, 'loose/a.txt'), 'three.txt', true],
+  ] as const)
+    await t.test(name, async (t) => {
+      // Another call of the run writes there while this one is still at it.
+      t.mock.method(workspaces, 'take', (...given: Parameters<typeof take>) => {
+        take(...given);
+        mkdirSync(join(x.ws(w, to), '..'), { recursive: true });
+        writeFileSync(x.ws(w, to), 'of the bot');
+        if (closes) x.p.port('devices').dropApproval(mac.deviceId, mac.keyId, x.p.phone.deviceId);
+      });
+      const c = await x.call(w, 'files_write', { op: 'move', from, to });
+      assert.equal(c.isError, true, words(c));
+      assert.equal(text(x.ws(w, to)), 'of the bot');
+      assert.deepEqual(
+        readdirSync(x.ws(w)).filter((there) => there.startsWith('.')),
+        [],
+        'nothing of the copy is left',
+      );
+    });
+  await w.end();
 });
 
 test('access.opened_inside: a folder that the owner opened by itself stays where it is, whatever lies around it', async (t) => {
