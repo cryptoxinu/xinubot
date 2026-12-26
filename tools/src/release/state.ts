@@ -1,12 +1,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from '../git.ts';
-import { byVersion, MADE_FROM, type MadeFrom, SHIPPED, SOURCES, releasesIn } from '../released/folder.ts';
+import {
+  byVersion,
+  MADE_FROM,
+  type MadeFrom,
+  protocolIn,
+  SHIPPED,
+  SOURCES,
+  releasesIn,
+} from '../released/folder.ts';
 import { checkHistory } from '../released/history.ts';
 import type { KeptProtocol } from '../released/proto-diff.ts';
-import type { Checks, Facts, Run, UnderWay } from './facts.ts';
+import { type Checks, type Facts, NEEDED, type Run, type UnderWay } from './facts.ts';
 import { checkNotes, waiting } from './notes.ts';
-import { type Remote, type Seen, secretsNeeded, versionOf } from './remote.ts';
+import { type Remote, type Seen, type Wanted, secretsNeeded, versionOf } from './remote.ts';
 import { branchOf, tagOf } from './steps.ts';
 import { has, inTree, lines, silent } from './tree.ts';
 
@@ -14,10 +22,18 @@ export const MAIN = 'refs/remotes/origin/main';
 const WORKFLOWS = { ci: 'ci.yml', mac: 'mac.yml', prove: 'prove.yml' } as const;
 export const BUILD = 'release-mac.yml';
 export const PHONE = 'testflight.yml';
-/** What `run-name` of the workflow says, so that the run of one version is found among others. */
-export const titleOf = {
-  prove: (branch: string, commit: string): string => `prove ${branch} ${commit}`,
-  phone: (version: string): string => `testflight ${tagOf(version)}`,
+/** The runs that count, each by what starts it. */
+export const wanted = {
+  pushed: (branch: string, commit: string): Wanted => ({ by: ['push'], branch, commit }),
+  asked: (branch: string, commit: string): Wanted => ({ by: ['pull_request'], branch, commit }),
+  proof: (branch: string, commit: string): Wanted => ({ by: ['push', 'workflow_dispatch'], branch, commit }),
+  build: (version: string, commit: string): Wanted => ({
+    ...{ by: ['workflow_dispatch'], branch: tagOf(version), commit },
+  }),
+  /** It is started on `main`, and its `run-name` says for which version. */
+  phone: (version: string): Wanted => ({
+    ...{ by: ['workflow_dispatch'], branch: 'main', title: `testflight ${tagOf(version)}` },
+  }),
 };
 
 const refs = (repo: string, below: string): string[] =>
@@ -40,9 +56,8 @@ export function read(repo: string, remote: Remote): Facts {
         .map((version) => ({ kind, version })),
     );
     const underWay = beginning({ repo, remote, main, releases, tags, kept, begun });
-    const checks = (commit: string): Checks => runsOf(remote, commit, ['ci', 'mac']);
     return {
-      ...{ main, checks: checks(main) },
+      ...{ main, checks: runsOf(remote, wanted.pushed('main', main)) },
       used: [
         ...new Set([...tags, ...kept, ...begun.map((b) => b.version), ...releases.map((r) => r.version)]),
       ],
@@ -64,10 +79,10 @@ export function read(repo: string, remote: Remote): Facts {
   });
 }
 
-function runsOf(remote: Remote, commit: string, names: readonly ('ci' | 'mac')[]): Checks {
+function runsOf(remote: Remote, of: Wanted): Checks {
   const found: Checks = {};
-  for (const name of names) {
-    const run = remote.run(WORKFLOWS[name], { commit });
+  for (const name of NEEDED) {
+    const run = remote.run(WORKFLOWS[name], of);
     if (run !== undefined) found[name] = run;
   }
   return found;
@@ -93,15 +108,22 @@ function beginning(p: Place): UnderWay | undefined {
   const isRepair = !version.endsWith('.0');
   const kind = p.begun.find((b) => b.version === version)?.kind ?? (isRepair ? 'repair' : 'release');
   const branch = branchOf({ kind, version });
-  const pull = remote.pull(branch);
+  const newestPull = remote.pull(branch);
   const at = `refs/remotes/origin/${branch}`;
   const head = has(repo, ['rev-parse', '--verify', '--quiet', at])
     ? commitOf(repo, at)
-    : (pull?.merged ?? main);
+    : (newestPull?.merged ?? main);
+  // A number that nobody has kept is used again, and an older request of that name says nothing about the new branch.
+  const pull = newestPull?.state === 'closed' && newestPull.head !== head ? undefined : newestPull;
   const madeFrom = `releases/${version}/${MADE_FROM}`;
   const isKept = has(repo, ['cat-file', '-e', `${head}:${madeFrom}`]);
   // Until it is in main its branch is asked, and afterwards the commit that main got with it.
-  const asked = pull?.merged ?? head;
+  const runs =
+    pull?.merged !== undefined
+      ? wanted.pushed('main', pull.merged)
+      : kind === 'repair'
+        ? wanted.pushed(branch, head)
+        : wanted.asked(branch, head);
   const isOld =
     kind === 'release' &&
     isKept &&
@@ -111,17 +133,17 @@ function beginning(p: Place): UnderWay | undefined {
       // The release itself writes down which manifests it ships.
       ...[pull?.merged ?? main, '--', ...SOURCES, `:(exclude)${SHIPPED}`],
     ]);
-  const proved = remote.run(WORKFLOWS.prove, { title: titleOf.prove(branch, head) });
+  const proved = remote.run(WORKFLOWS.prove, wanted.proof(branch, head));
   const checks = {
-    ...runsOf(remote, asked, ['ci', 'mac']),
+    ...runsOf(remote, runs),
     ...(proved === undefined ? {} : { prove: proved }),
   };
   const its = { version, kind, head, isKept, isOld, checks, ...(pull === undefined ? {} : { pull }) };
   if (!p.tags.includes(version)) return its;
   const tag = commitOf(repo, `refs/tags/${tagOf(version)}`);
   const parts: Record<'build' | 'phone', Run | undefined> = {
-    build: remote.run(BUILD, { commit: tag }),
-    phone: remote.run(PHONE, { title: titleOf.phone(version) }),
+    build: remote.run(BUILD, wanted.build(version, tag)),
+    phone: remote.run(PHONE, wanted.phone(version)),
   };
   return {
     ...{ ...its, tag },
@@ -176,8 +198,6 @@ function against(p: {
 function isPhoneFirst(root: string, kept: readonly string[]): boolean {
   const [last] = kept;
   if (last === undefined) return false;
-  const wire = readFileSync(join(root, 'proto/src/wire.ts'), 'utf8');
-  const min = Number(/PROTOCOL: Readonly<ProtocolRange> = \{ min: (\d+)/.exec(wire)?.[1]);
   const was = JSON.parse(readFileSync(join(root, 'releases', last, 'proto.json'), 'utf8')) as KeptProtocol;
-  return min > was.protocol.min;
+  return protocolIn(root).min > was.protocol.min;
 }

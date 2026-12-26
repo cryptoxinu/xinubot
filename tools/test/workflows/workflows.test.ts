@@ -462,6 +462,8 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
       .split('\n')
       .map((f) => f.split('/')[0] ?? ''),
   );
+  // It comes with the first note, and a release is a request that changes nothing else.
+  here.add('releases');
   assert.deepEqual(
     [...here].filter((f) => !paths.includes(f) && !NOT_ON_A_MAC.includes(f)),
     [],
@@ -482,6 +484,7 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
   for (const file of [
     ...['scripts/install-mac.sh', 'cli/src/main.ts', 'recipes/bots/one.json', 'security/corpus/one.yaml'],
     ...['fakes/house/index.ts', 'docs/operations/loss-export-retirement.md'],
+    ...['releases/0.1.0/made-from.json', 'releases/next/one.md'],
   ])
     assert.equal(isChanged(file), true, file);
   for (const file of ['README.md', 'docs/plan/CHANGES.md', 'relay/README.md'])

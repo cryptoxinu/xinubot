@@ -1,9 +1,9 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readManifests } from '../../../daemon/src/access/manifest.ts';
 import { git } from '../git.ts';
 import { checkFiles } from '../released/check.ts';
-import { KEPT, MADE_FROM, type MadeFrom, SHIPPED } from '../released/folder.ts';
+import { filesOfRelease, INSTALLATION, KEPT, MADE_FROM, SHIPPED } from '../released/folder.ts';
 import type { UnderWay } from './facts.ts';
 import { NEXT, NOTES, type Note, waiting } from './notes.ts';
 import { branchOf } from './steps.ts';
@@ -44,14 +44,19 @@ export function keep(repo: string, now: UnderWay, made: string): void {
   const names = readdirSync(made).sort();
   if (names.join() !== [...KEPT, MADE_FROM].sort().join())
     throw new Error(`GitHub made ${names.join(', ')}, and that is not what a release leaves behind`);
-  const { commit } = JSON.parse(readFileSync(join(made, MADE_FROM), 'utf8')) as MadeFrom;
-  if (commit !== head) throw new Error('GitHub made it from another commit');
   inTree(repo, head, (root) => {
     const folder = join(root, 'releases', version);
     if (existsSync(folder)) throw new Error(`releases/${version} is there already, and it is made once`);
+    // The digests came with the files, so they prove nothing. All but the installation is worked out from the commit.
+    const files = filesOfRelease(root, head, readFileSync(join(made, INSTALLATION)));
+    for (const [name, bytes] of files)
+      if (!bytes.equals(readFileSync(join(made, name))))
+        throw new Error(
+          `${name} from GitHub is not what ${head.slice(0, 12)} gives, so nothing was taken. If this folder is behind main, update it first`,
+        );
     const notes = joined(root, kind);
     mkdirSync(folder, { recursive: true });
-    cpSync(made, folder, { recursive: true });
+    for (const [name, bytes] of files) writeFileSync(join(folder, name), bytes);
     writeFileSync(join(folder, NOTES), `${JSON.stringify(notes, null, 1)}\n`);
     for (const { file } of waiting(root)) rmSync(join(root, file));
     ships(root);
