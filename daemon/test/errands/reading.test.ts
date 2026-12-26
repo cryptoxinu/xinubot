@@ -11,7 +11,7 @@ import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
 import { outcomeOf } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
 import type { KeptField, PageMap } from '../../src/errands/types.ts';
-import { referenceIn, stepIn } from '../../src/errands/words.ts';
+import { referenceIn, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';
 
 test('fill.read_back: a mask of the page is the same value, and another value is not', () => {
@@ -106,6 +106,11 @@ test('controls.class: "Continue" is a step only where the page says that more fo
   assert.equal(at('Hooray', null), 'unknown');
   assert.deepEqual(stepIn('Step 2 of 4'), { at: 2, of: 4 });
   assert.equal(stepIn('Step 5 of 4'), null);
+  assert.deepEqual(stepSaid('Apply. Step 1 of 3. Full name'), { at: 1, of: 3 });
+  assert.deepEqual(stepSaid('Schritt 2 von 3 und noch einmal Schritt 2/3'), { at: 2, of: 3 });
+  // A date, a share and two counts at once say nothing of the form.
+  for (const text of ['Open until 1/3', '2 of 3 people like it', 'Step 1 of 3 and then step 2 of 3'])
+    assert.equal(stepSaid(text), null, text);
 });
 
 const pageAfter = (text: string, more: { facts?: object; map?: object } = {}) => ({

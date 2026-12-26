@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { errandRows } from '../../src/errands/purge.ts';
+import { noChrome } from '../support/chrome-lab.ts';
+import { ANSWERS, type ErrandDay, errandDay, says } from './support/day.ts';
+import { SITE } from './support/forms.ts';
+
+const skip = { skip: noChrome };
+const change =
+  (sql: string) =>
+  (d: ErrandDay): void =>
+    d.store.tx((t) => {
+      assert.equal(t.prepare(sql).run([]).changes, 1, sql);
+    });
+
+for (const [what, before] of [
+  ['a line has another value', change("UPDATE errand_lines SET value = 'Rob' WHERE value = 'Robin Lark'")],
+  ['a line has other words', change("UPDATE errands SET plan = replace(plan, 'Robin Lark', 'Rob')")],
+  [
+    'it goes to somebody else',
+    change(`UPDATE errands SET record = json_set(record, '$.receives[0]', 'https://other.example')`),
+  ],
+  [
+    'the owner has stopped the sheet',
+    change("UPDATE mandates SET state = 'stopped' WHERE id = (SELECT mandate_id FROM errands)"),
+  ],
+] as const)
+  test(`term.binding: nothing goes out when, after the signature, ${what}`, skip, async (t) => {
+    const d = await errandDay(t, (bot) => [
+      bot.open(`${SITE}/apply`),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Submit application', before),
+      says('It did not go out.'),
+    ]);
+    await d.ask(await d.thread(), `Apply at ${SITE}/apply for me`);
+    await d.fills(ANSWERS, true);
+    const run = d.run();
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.equal(d.web.hits('/apply/sent'), 0, d.story());
+    assert.deepEqual(d.releases(), ['fill done'], d.story());
+  });
+
+test(
+  'again.explicit: the same request goes out a second time only with "Send again", also after a purge',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => {
+      const turns = (purpose: string) => [
+        bot.open(`${SITE}/apply`, purpose),
+        bot.ask(),
+        bot.fill(),
+        bot.press('submit', 'Submit application'),
+        says('That is how it stands.'),
+      ];
+      return [...turns('Apply for the job'), ...turns('Hand in the papers'), ...turns('Once more')];
+    });
+    const thread = await d.thread();
+    const asks = async (again?: true): Promise<void> => {
+      assert.equal(await d.ask(thread, `Apply at ${SITE}/apply for me`), 'needs_owner', d.story());
+      await d.fills(ANSWERS, true, again);
+      const run = d.run();
+      await d.signs();
+      assert.equal(await d.ends(run), 'succeeded', d.story());
+    };
+    await asks();
+    const first = d.errand();
+    assert.equal(first['state'], 'accepted', d.story());
+    assert.deepEqual(d.card().earlier, []);
+
+    d.store.tx((x) => {
+      const place = errandRows.find((p) => p.table === 'errands') ?? assert.fail('no place');
+      if (typeof place.remove === 'string') return assert.fail('it is a function');
+      place.remove(x, [String(first['id'])], 'tmb_1', []);
+    });
+    const row = d.rows('SELECT address, purpose, record, app_key FROM errands')[0];
+    assert.deepEqual(row, { address: '', purpose: '', record: null, app_key: first['app_key'] });
+    assert.equal(d.rows('SELECT 1 FROM errand_lines').length, 0);
+
+    await asks();
+    assert.equal(d.web.hits('/apply/sent'), 1, d.story());
+    assert.deepEqual(
+      d.card().earlier.map((e) => [e.errandId, e.state]),
+      [[first['id'], 'accepted']],
+    );
+    await asks(true);
+    assert.equal(d.web.hits('/apply/sent'), 2, d.story());
+    assert.equal(d.errand()['state'], 'accepted', d.story());
+  },
+);
+
+test(
+  'booking.free: a visit that is said to cost nothing is reserved on one signature, and one with a deposit is the owner’s',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [
+      bot.open(`${SITE}/book`, 'Book a visit'),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Reserve'),
+      says('It is booked.'),
+      bot.open(`${SITE}/deposit`, 'Book the other visit'),
+      says('The last press is yours.'),
+    ]);
+    const thread = await d.thread();
+    await d.ask(thread, `Book a visit at ${SITE}/book for me`);
+    await d.fills({ 'Full name': { text: 'Robin Lark' } }, true);
+    const run = d.run();
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.equal(d.errand()['state'], 'accepted', d.story());
+    assert.equal(d.web.hits('/book/sent'), 1);
+    assert.equal(await d.ask(thread, `Book a visit at ${SITE}/deposit for me`), 'succeeded', d.story());
+    assert.equal(d.errand()['state'], 'handed_over', d.story());
+    assert.equal(d.web.hits('/deposit/sent'), 0);
+  },
+);
+
+test(
+  'sources.vault_absent: no line comes from the vault, and what it would fill is a question on the sheet',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [
+      bot.open(`${SITE}/book`, 'Book a visit'),
+      bot.does('plan', (x) => ({
+        lines: [{ field: x.page().map.fields[0]?.id ?? '', vault: { item: 'itm_1', field: 'name' } }],
+      })),
+      bot.ask(),
+    ]);
+    assert.equal(await d.ask(await d.thread(), `Book a visit at ${SITE}/book for me`), 'needs_owner');
+    assert.deepEqual(
+      d.card().gaps.map((g) => g.label),
+      ['Full name'],
+    );
+    assert.match(d.story(), /invalid_argument/);
+    assert.deepEqual(d.card().record?.lines ?? [], []);
+  },
+);

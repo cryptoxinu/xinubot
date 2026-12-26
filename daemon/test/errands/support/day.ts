@@ -32,7 +32,7 @@ export interface ErrandDay extends WholeDaemon {
   cardId(): string;
   answers(answer: JsonObject): Promise<JsonObject>;
   /** The owner fills in the gaps by the words on them, and ticks the box or not. */
-  fills(values: Record<string, Omit<ErrandValue, 'field'>>, submit?: boolean): Promise<void>;
+  fills(values: Record<string, Omit<ErrandValue, 'field'>>, submit?: boolean, again?: true): Promise<void>;
   signs(): Promise<void>;
   run(): string;
   errand(): Record<string, unknown>;
@@ -63,8 +63,10 @@ export class Bot {
     calls('errand', { op: 'open', address, purpose });
   ask = (): Turn => this.does('ask');
   fill = (): Turn => this.does('fill');
-  press = (op: 'step' | 'submit', label: string): Turn =>
+  /** `before`: what happens between the last look and the call. */
+  press = (op: 'step' | 'submit', label: string, before: (d: ErrandDay) => void = () => undefined): Turn =>
     this.does(op, (d) => {
+      before(d);
       const { map } = d.page();
       const c = map.controls.find((x) => x.label.includes(label)) ?? assert.fail(JSON.stringify(map));
       return { snapshotId: map.snapshotId, ref: c.ref };
@@ -124,7 +126,7 @@ export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Pro
   d.card = () => JSON.parse(String(row()['body'])) as ErrandCard;
   d.cardId = () => String(row()['id']);
   d.answers = (answer) => d.phone.change('POST', `/cards/${d.cardId()}/answer`, { answer });
-  d.fills = async (values, submit) => {
+  d.fills = async (values, submit, again) => {
     const { gaps, record } = d.card();
     const all = [...gaps, ...(record?.lines ?? [])];
     const given = Object.entries(values).map(([label, v]) => ({
@@ -136,6 +138,7 @@ export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Pro
     await d.answers({
       ...{ kind: 'edit', rev: record?.rev ?? 0, values: given },
       ...(submit === undefined ? {} : { submit }),
+      ...(again === undefined ? {} : { again }),
     });
   };
   d.signs = async () => {

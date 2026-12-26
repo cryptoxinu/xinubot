@@ -100,3 +100,12 @@ export function stepIn(text: string): { at: number; of: number } | null {
   const [at, of] = [Number(m?.[1]), Number(m?.[2])];
   return m !== null && at >= 1 && of <= 20 && at <= of ? { at, of } : null;
 }
+
+const STEP_SAID =
+  /(?<![\p{L}\p{N}])(?:step|page|schritt|seite|[ée]tape|paso|p[áa]gina)\s+(\d{1,2}\s*(?:of|von|de|sur|\/)\s*\d{1,2})(?![\p{L}\p{N}])/giu;
+/** The step that the words of a page name, with the word for it. Two different ones say nothing. */
+export function stepSaid(text: string): { at: number; of: number } | null {
+  const all = [...text.matchAll(STEP_SAID)].flatMap((m) => stepIn(m[1] ?? '') ?? []);
+  const [first] = all;
+  return first !== undefined && all.every((x) => x.at === first.at && x.of === first.of) ? first : null;
+}

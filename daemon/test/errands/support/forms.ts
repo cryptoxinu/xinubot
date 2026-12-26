@@ -76,6 +76,14 @@ export function laysForms(web: FixtureWeb): void {
     ),
   );
   at('/order/sent', THANKS);
+  for (const [name, says] of [
+    ['book', 'The visit is free of charge.'],
+    ['deposit', 'A deposit of 20 EUR is charged.'],
+  ] as const) {
+    const visit = `${field('Full name', 'who', 'autocomplete=name')}<p>${says}</p><button>Reserve</button>`;
+    at(`/${name}`, html('Visit', `<form method=post action="/${name}/sent">${visit}</form>`));
+    at(`/${name}/sent`, THANKS);
+  }
   // It changes a field by itself a moment after it was typed.
   at(
     '/resets',

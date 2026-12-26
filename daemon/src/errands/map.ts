@@ -5,7 +5,7 @@ import { plainWords } from '../browser/write-words.ts';
 import { classOf, obligationOf } from './controls.ts';
 import type { Control, Field, KeptPage, PageMap } from './types.ts';
 import { MOST_FIELDS, MOST_PAGES } from './types.ts';
-import { isOptInLabel, isTermsLabel, stepIn, wantsAccount } from './words.ts';
+import { isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
 
 const BY_TYPE: Readonly<Record<string, ErrandFieldKind>> = {
   ...{ email: 'email', tel: 'phone', url: 'url', number: 'number', range: 'number', date: 'date' },
@@ -116,7 +116,7 @@ export function mapOf(
   const open = facts.fields.filter((f) => f.isOff !== true);
   // Of a group that somebody sees, the button that is not to be seen is none of its choices.
   const seen = open.filter((f) => f.visible);
-  const step = facts.stepText === undefined ? null : stepIn(facts.stepText);
+  const step = stepIn(facts.stepText ?? '') ?? stepSaid(facts.text);
   const page = step?.at ?? o.page;
   const obligation = obligationOf(facts.payment, facts.controls);
   const fields = withoutTwins(
