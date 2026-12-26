@@ -23,7 +23,7 @@ export {
   onPolicyChange,
   onPolicyConfirm,
   registerAudience,
-  registerContactsGroup,
+  registerContactGroups,
   registerFacts,
   registerFloor,
   registerFolderPlace,

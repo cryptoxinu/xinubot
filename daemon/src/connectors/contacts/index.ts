@@ -5,6 +5,7 @@ import { ownerZone } from '../../engine/zone.ts';
 import { plain, wordsOf } from '../../voices/normalise.ts';
 import { AccountWork, type Under, type WorkParts, accountsOf, bindingIn } from '../shared/account-work.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { AddressGroups } from './groups.ts';
 import { phoneIn, regionOf } from './phones.ts';
 import type { ContactCard, ContactsBackend, ContactsConfig } from './types.ts';
 
@@ -43,9 +44,12 @@ export class ContactsConnector {
   readonly #p: ContactsParts;
   readonly #work: AccountWork;
   readonly #held = new Map<string, Held>();
+  /** Who is in which group, for the permissions of the owner. */
+  readonly groups: AddressGroups;
 
   constructor(p: ContactsParts) {
     [this.#p, this.#work] = [p, new AccountWork(p)];
+    this.groups = new AddressGroups({ ...p, contacts: this });
   }
 
   accounts(space: string): Account[] {
@@ -95,6 +99,7 @@ export class ContactsConnector {
   }
   /** Lets go of what is held, when an account goes or the daemon ends. */
   forget(id?: string): void {
+    this.groups.forget(id);
     if (id === undefined) this.#held.clear();
     else this.#held.delete(id);
   }

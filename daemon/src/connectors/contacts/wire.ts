@@ -4,7 +4,7 @@ import { mountEntities } from '../../gateway/routes/entities.ts';
 import type { Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { type People, StoredPeople } from '../../memory/people.ts';
-import { registerFacts } from '../../policy/index.ts';
+import { registerContactGroups, registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
 import { CONTACTS_TOOL, contactsTool } from '../../tools/contacts/index.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
@@ -40,6 +40,7 @@ export function wireContacts(
     ...{ clock, store, backends: { ...backends, dav }, mask },
     connections: () => h.port('connections'),
   });
+  registerContactGroups(contacts.groups);
   const people = new StoredPeople({
     ...{ clock, newId: idMaker(clock), own: ownAddresses },
     divided: whoIsIt({ proposals: () => h.optional('proposals'), choices: audiences }),
