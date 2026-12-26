@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
@@ -191,8 +191,10 @@ async function intoPlace(
   if (aside !== null) mkdirSync(join(aside, 'blobs'), { recursive: true, mode: 0o700 });
   /** What lies aside already went there before a kill, so what is here now is no longer what the owner had. */
   const goes = async (here: string, name: string): Promise<void> => {
-    if (aside !== null && existsSync(here) && !existsSync(join(aside, name)))
+    if (aside !== null && existsSync(here) && !existsSync(join(aside, name))) {
+      openToMove(here);
       await move(here, join(aside, name));
+    }
     rmSync(here, { recursive: true, force: true });
   };
   if (existsSync(from.database)) {
@@ -250,6 +252,15 @@ async function intoPlace(
   if (kind === 'restore' && existsSync(from.ledger))
     await move(from.ledger, join(root, 'ledger', 'revocations.jsonl'));
   for (const folder of [dir.blobs, join(root, 'ledger'), root]) flushFolder(folder);
+}
+
+/** A folder can go to another place only while its owner may write in it. Closed, it would stop each start here again. */
+function openToMove(path: string): void {
+  try {
+    if (lstatSync(path).isDirectory()) chmodSync(path, 0o700);
+  } catch {
+    // It is of another user of this Mac. The move says what is wrong.
+  }
 }
 
 /** What stays on this Mac whatever the time of the data: out of the folder that went aside, into the one in its place. */

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs, {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -93,6 +94,8 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   const stopped = async (step: number): Promise<number> => {
     const copy = join(dirname(tempRoot(t)), `copy-${step}`);
     cpSync(root, copy, { recursive: true });
+    // macOS moves no folder that its own user may not write in.
+    if (step === 0) chmodSync(join(copy, 'home'), 0o500);
     let seen = 0;
     watchFaults((point) => {
       if (!point.endsWith('_restore_file')) return;

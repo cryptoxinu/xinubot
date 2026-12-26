@@ -1,22 +1,28 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { Home } from '../../src/bots/home-repo.ts';
 import { awayAt } from '../../src/bots/put-away.ts';
 import type { Updates } from '../../src/update/service.ts';
 import type { TakeAgain } from '../../src/update/take-again.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 
-/** With what the build does with the bots that a way back brings to life again. */
-async function withBots(t: TestContext): Promise<BotsTest & { again: (slugs: string[]) => Promise<void> }> {
+const GB = 1024 ** 3;
+
+/** With what the build does with the bots that a way back brings to life again. `disk`: the room that they find. */
+async function withBots(
+  t: TestContext,
+  disk = { free: 100 * GB },
+): Promise<BotsTest & { again: (slugs: string[]) => Promise<void> }> {
   const kinds = new Map<string, TakeAgain>();
-  const b = await botsStart(t, undefined, undefined, () => [
-    fakeModule('update', {
-      wire(h) {
-        const onAgain = (kind: string, fn: TakeAgain): void => void kinds.set(kind, fn);
-        h.provide('updates', { onAgain } as unknown as Updates);
-      },
-    }),
-  ]);
+  const update = fakeModule('update', {
+    wire(h) {
+      const onAgain = (kind: string, fn: TakeAgain): void => void kinds.set(kind, fn);
+      h.provide('updates', { onAgain } as unknown as Updates);
+    },
+  });
+  const ships = { free: () => disk.free };
+  const b = await botsStart(t, undefined, undefined, () => [update], undefined, ships);
   for (const slug of ['ada', 'cook']) await b.made(slug);
   return Object.assign(b, {
     again: async (slugs: string[]) => {
@@ -57,4 +63,32 @@ test('R-542: the first bot of the older data stays, and the owner hears why', as
   assert.deepEqual([stateOf(b, 'primary'), stateOf(b, 'cook')], ['active', 'archived']);
   const told = b.cards('notice').map((c) => JSON.stringify(c.body));
   assert.equal(told.filter((c) => c.includes('bot_not_put_away')).length, 1);
+});
+
+test('R-542: a bot is put away again also where the disk has no room for an edit, as the others wait for it', async (t) => {
+  const disk = { free: 100 * GB };
+  const b = await withBots(t, disk);
+  disk.free = 4 * GB;
+  await assert.rejects(async () => archive(b, 'cook', true), /too little room/);
+  await b.again(['ada']);
+  assert.deepEqual([stateOf(b, 'ada'), stateOf(b, 'cook')], ['archived', 'active']);
+});
+
+test('R-542: a bot is put away also when its file cannot be written yet, and nobody is told twice', async (t) => {
+  const b = await withBots(t);
+  b.thread();
+  const home = b.port('homeRepo') as Home;
+  const show = home.show.bind(home);
+  home.show = () => {
+    throw new Error('the file is locked');
+  };
+  await b.again(['primary', 'ada']);
+  assert.equal(stateOf(b, 'ada'), 'archived');
+  assert.equal(
+    b.cards('notice').filter((c) => JSON.stringify(c.body).includes('bot_not_put_away')).length,
+    1,
+  );
+  home.show = show;
+  home.show();
+  assert.match(b.onDisk('bots/ada/BOT.yaml') ?? '', /^archived: true$/m);
 });

@@ -206,8 +206,8 @@ export async function policyStart(
     late?: (dir: DataDir) => DaemonModule[];
     /** Modules that need the folder and nothing of the tools. */
     beside?: (dir: DataDir) => DaemonModule[];
-    /** Which build this is, and the starters that it has. */
-    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf'>>;
+    /** Which build this is, the starters that it has, and the room that it finds. */
+    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf' | 'free'>>;
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
   } = {},

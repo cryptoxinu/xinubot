@@ -200,3 +200,21 @@ test('home.hand_work: a commit of ours that the owner has amended is theirs, als
   assert.ok(waits.includes(NOTE), waits.join());
   assert.deepEqual(git, ['commits']);
 });
+
+test('home.hand_work: a damaged text of the older data takes no other question along', async (t) => {
+  const g = await wentBack(t, {
+    async after({ h, write }) {
+      await h.edit({ path: SOUL, text: LINES.replace('five', 'FIVE') });
+      write(SOUL, LINES.replace('five', 'FIVE').replace('one', 'ONE'));
+      write(TWO, 'by hand\n');
+    },
+  });
+  const oid = gitIn(g.h.root, 'rev-parse', `main:${SOUL}`);
+  rmSync(join(g.h.root, '.git/objects', oid.slice(0, 2), oid.slice(2)));
+  assert.deepEqual(g.brings().waits, [SOUL, TWO]);
+  // Nobody knows any more which of its lines are the owner's, so the owner sees all of it.
+  assert.deepEqual(
+    g.asked().map(([, texts]) => texts),
+    [{ [SOUL]: LINES.replace('five', 'FIVE').replace('one', 'ONE'), [TWO]: 'by hand\n' }],
+  );
+});

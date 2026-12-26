@@ -75,6 +75,8 @@ export interface HomeChange {
   reverts?: string;
   /** The owner has signed the text of the proposal, and these files are what it showed. */
   signed?: KeptSignature;
+  /** A few hundred bytes that the owner's bots wait for: it is done also where the disk has no room for an edit. */
+  isOwed?: true;
 }
 export type Checked = { ok: true } | { ok: false; reason: string };
 /** `inForce`: what the file holds now, null for a new one. */
@@ -280,7 +282,7 @@ export class Home implements HomeRepo {
   }
 
   commitIn(t: Tx, c: HomeChange): CommitInfo {
-    if (!FREES.includes(c.verb) && !this.#o.room())
+    if (!FREES.includes(c.verb) && c.isOwed !== true && !this.#o.room())
       throw new XinuError('disk_low', 'the disk has too little room');
     const { objects } = this.#git;
     const head = headOf(t);

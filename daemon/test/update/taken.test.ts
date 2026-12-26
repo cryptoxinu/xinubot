@@ -213,6 +213,18 @@ test('R-542: what works by itself is off before a house is asked that does not a
     assert.match(again(), /dev_1/);
     // The house may be out of reach for days, and nothing in it works by itself.
     await resume();
+
+    // It still gives no answer, and what failed beside it has its second try within the minute all the same.
+    await d.phone.change('POST', '/pause', {});
+    asked = 0;
+    d.store.tx((tx) => putAgain(tx, { house: ['dev_1'], bots: ['travel'] }, 1));
+    updates.takeAgain();
+    await until('it was tried once more', () => asked === 1);
+    await assert.rejects(resume(), /"reason":"update_settles"/);
+    await d.waited(60_000);
+    await until('the bots rest', () => !again().includes('bots'));
+    assert.match(again(), /dev_1/);
+    await resume();
   } finally {
     house.resolve(undefined);
   }

@@ -68,6 +68,9 @@ test('what the job with the packages made comes in as the project and nothing el
   const tool = 'apps/ios/Tools/take-project.sh';
   const settings = 'apps/ios/Config/Identity.xcconfig';
   const project = 'apps/ios/XinuPhone.xcodeproj/project.pbxproj';
+  const scheme = 'apps/ios/XinuPhone.xcodeproj/xcshareddata/xcschemes/XinuPhone.xcscheme';
+  const FIRST = '// !$*UTF8*$!\n';
+  const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
   // How the tar of a Mac lists a hard link. The one of Linux says it in the first letter.
   const asOnMac = scratchDir(t);
   writeFileSync(
@@ -87,7 +90,7 @@ test('what the job with the packages made comes in as the project and nothing el
       mkdirSync(join(made, path, '..'), { recursive: true });
       writeFileSync(join(made, path), text);
     };
-    put(project, 'a project');
+    put(project, `${FIRST}a project`);
     put(settings, 'ours');
     const tar = join(scratchDir(t), 'project.tar');
     const packed = spawnSync('tar', ['-cPf', tar, ...makes(made, put)], { cwd: made, encoding: 'utf8' });
@@ -97,14 +100,20 @@ test('what the job with the packages made comes in as the project and nothing el
   };
   const both = ['apps/ios/XinuPhone.xcodeproj', 'apps/ios/Config'];
   const well = takes((_, put) => {
-    put('apps/ios/Config/XinuPhone-Info.plist', 'a list');
+    put(project, `${FIRST}a = "\\"b\\"\\n"; CCC = LDX; fileEncoding = 4;`);
+    for (const name of ['XinuPhone', 'XinuNotices']) {
+      put(`apps/ios/Config/${name}-Info.plist`, `${XML}a list`);
+      put(`apps/ios/Config/${name}.entitlements`, `${XML}a list`);
+    }
+    put('apps/ios/XinuPhone.xcodeproj/project.xcworkspace/contents.xcworkspacedata', `${XML}a workspace`);
+    put(scheme, `${XML}a scheme`);
     return both;
   });
   assert.equal(well.status, 0, well.stderr);
-  assert.equal(readFileSync(join(well.dir, project), 'utf8'), 'a project');
+  assert.match(readFileSync(join(well.dir, project), 'utf8'), /fileEncoding/);
   assert.ok(existsSync(join(well.dir, 'apps/ios/Config/XinuPhone-Info.plist')));
 
-  const other = /^error: the project holds a file for another place$/m;
+  const other = /^error: the project holds a file that it does not have$/m;
   const refused: [RegExp, Parameters<typeof takes>[0]][] = [
     [
       other,
@@ -121,24 +130,31 @@ test('what the job with the packages made comes in as the project and nothing el
       },
     ],
     [other, (dir) => [...both, join(dir, project)]],
-    [
-      /^error: the project holds a package$/m,
+    ...[
+      'Config/own/Package.swift',
+      'Config/package.swift',
+      'Config/Evil.swift',
+      'Config/identity.xcconfig.swift',
+      'XinuPhone.xcodeproj/xcshareddata/xcschemes/Other.xcscheme',
+      'XinuPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+    ].map((name): (typeof refused)[number] => [
+      other,
       (_, put) => {
-        put('apps/ios/Config/own/Package.swift', 'a package');
+        put(`apps/ios/${name}`, 'theirs');
+        return both;
+      },
+    ]),
+    [
+      /^error: the project holds a link$/m,
+      (dir) => {
+        symlinkSync('../Tools', join(dir, 'apps/ios/Config/XinuPhone.entitlements'));
         return both;
       },
     ],
     [
       /^error: the project holds a link$/m,
       (dir) => {
-        symlinkSync('../Tools', join(dir, 'apps/ios/Config/out'));
-        return both;
-      },
-    ],
-    [
-      /^error: the project holds a link$/m,
-      (dir) => {
-        linkSync(join(dir, project), join(dir, 'apps/ios/Config/again'));
+        linkSync(join(dir, project), join(dir, 'apps/ios/Config/XinuPhone.entitlements'));
         return both;
       },
     ],
@@ -159,10 +175,40 @@ test('what the job with the packages made comes in as the project and nothing el
       '"OTHER_LDFLAGS[sdk=iphoneos*]" = "-x";',
       'settings = {COMPILER_FLAGS = "-fplugin=x"; };',
       'SWIFT_LOAD_BINARY_MACROS = "x#X";',
+      // However it is spelled: Xcode asks for no "=" behind the name on the same line.
+      'OTHER_SWIFT_FLAGS\t= "-x";',
+      'OTHER_SWIFT_FLAGS /* ours */ = "-x";',
+      'OTHER_SWIFT_FLAGS\n = "-x";',
+      '<key>OTHER_SWIFT_FLAGS</key><string>-x</string>',
     ].map((line): (typeof refused)[number] => [
-      /project\.pbxproj:1:.*\nerror: the project starts a program that main does not have$/m,
+      /project\.pbxproj:2:.*\nerror: the project starts a program that main does not have$/m,
       (_, put) => {
-        put(project, line);
+        put(project, `${FIRST}${line}`);
+        return both;
+      },
+    ]),
+    [
+      /xcscheme:2:.*\nerror: the project starts a program that main does not have$/m,
+      (_, put) => {
+        put(scheme, `${XML}<PreActions></PreActions>`);
+        return both;
+      },
+    ],
+    ...(
+      [
+        [project, `${XML}<plist></plist>`],
+        [project, `${FIRST}{ isa = "PBXShell\\123criptBuildPhase"; };`],
+        [project, `${FIRST}{ isa = "PBXShell\\U0053criptBuildPhase"; };`],
+        [project, `${FIRST}{ isa = "PBXShell\\ScriptBuildPhase"; };`],
+        [scheme, `${XML}<Pre&#65;ctions></Pre&#65;ctions>`],
+        [scheme, `${XML}<!DOCTYPE a [<!ENTITY b "x">]>`],
+        [scheme, "<?xml version='1.0' encoding='UTF-7'?>+ADw-a"],
+        [scheme, '<\0a\0>\0'],
+      ] as const
+    ).map(([path, text]): (typeof refused)[number] => [
+      /^error: the project is written in another way$/m,
+      (_, put) => {
+        put(path, text);
         return both;
       },
     ]),

@@ -100,11 +100,10 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       );
       registerResumeGuard('update', (r) => {
         if (o.waits !== null) return { reason: 'update_waits', text: 'an update waits for your word' };
+        if (stateIn(r)?.state === 'installing')
+          return { reason: 'update_running', text: 'a new build is being put in place' };
         const text = updates.restHoldsUp(r);
-        if (text !== null) return { reason: 'update_settles', text };
-        return stateIn(r)?.state === 'installing'
-          ? { reason: 'update_running', text: 'a new build is being put in place' }
-          : null;
+        return text === null ? null : { reason: 'update_settles', text };
       });
       mountUpdate(
         () => updates,

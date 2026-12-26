@@ -7410,7 +7410,9 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     By then the databases have changed places, so nothing in the `home/` of the newer data may hold up the way back: a file
     or a folder that cannot be opened is named with those that cannot be used, a history that cannot be read makes the
     notice say that there may be more, and everything else is still asked about. Only a full disk stops it, as room comes
-    back. A name that differs from one of the older data in its letters alone is that file.
+    back. A name that differs from one of the older data in its letters alone is that file. Where the text that an edit was
+    made on is damaged, the whole edited text is asked for. A `home/` that is closed to its own user is opened before it goes
+    aside, as macOS moves no such folder. One that belongs to another user of the Mac still stops it until it is given back.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
     copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
@@ -7429,7 +7431,11 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     then the house and the vault. While something of the first three is not done, "Resume" is refused with the reason
     `update_settles`, and it is tried each minute. The refusal says which of the three it is and what helps, such as room on
     the disk, and after 10 minutes a notice says it once, which goes when it is done. It names no bot and no automation, as
-    these may belong to another space. The part that owns the kind does it. The house and the vault hold nothing up, not
+    these may belong to another space. It is refused in the same way while the older build runs and has not read yet that a
+    way back was taken, as nobody knows then what there is to put to rest. Putting a bot away again needs no free room, as
+    removing one does not: an update asks for less of it than an edit in `home/`. **The pause after a way back ends by the
+    owner's "Resume" alone.** It has a mark of its own, so a later update, good or not, leaves it as it is. The part that
+    owns the kind does it. The house and the vault hold nothing up, not
     even the next try, and are asked each hour, as a device can be out of reach. The newer build writes the list once more
     when it ends, so what the owner takes away between their signature and that moment is on it. What could not be read in
     the newer data is said in the notice.

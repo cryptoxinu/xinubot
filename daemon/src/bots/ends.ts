@@ -80,6 +80,8 @@ export class Ends {
     return this.#o.home().commitIn(t, {
       ...{ verb: reverts === undefined ? 'edit' : 'revert', actor, origin: actor.kind },
       files: [{ path: fileOf(slug), text: withRights(text, { rights, archived }) }],
+      // "Resume" waits for what a way back has to put away again (R-542).
+      ...(actor.kind === 'system' ? { isOwed: true as const } : {}),
       ...(reverts === undefined ? {} : { reverts }),
     });
   }

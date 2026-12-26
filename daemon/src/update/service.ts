@@ -17,7 +17,15 @@ import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
-import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, meta } from '../engine/rows.ts';
+import {
+  EXPECTED_BACK,
+  OF_AN_UPDATE,
+  PAUSED_BY,
+  WAY_BACK,
+  isPaused,
+  isPausedForUpdate,
+  meta,
+} from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -977,16 +985,29 @@ export class Updates {
 
   #isBack(back: BackJournal): void {
     const { root } = this.#p;
-    dropSnapshot(root);
     const { dataFrom, added = {}, went, taken = {}, unread = [] } = back;
+    // The bots wait for what comes below, and nothing here is worth that: `tidy` drops the copy, and the page shows what
+    // lies aside also without a note.
+    const mayFail = (does: () => void): void => {
+      try {
+        does();
+      } catch (e) {
+        this.#h.log.error('update.back_note', e);
+      }
+    };
+    mayFail(() => {
+      dropSnapshot(root);
+    });
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
     // The newer build may have fallen before a purge had gone through its database.
     const holds = isAside && this.files.owesPurge();
     if (isAside)
-      writeAside(root, {
-        ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
-        ...(holds ? { holdsPurged: true as const } : {}),
+      mayFail(() => {
+        writeAside(root, {
+          ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
+          ...(holds ? { holdsPurged: true as const } : {}),
+        });
       });
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
@@ -1006,7 +1027,7 @@ export class Updates {
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
       }
       // It always starts paused, and only the owner ends that.
-      this.#h.port('pauseSwitch').write(t, true, 'rollback');
+      this.#h.port('pauseSwitch').write(t, true, WAY_BACK);
     });
     this.files.keep(null);
     this.files.done('journal');
@@ -1037,7 +1058,10 @@ export class Updates {
   }
   /** What is still to be put to rest after a way back, in words for the owner. Null: nothing holds "Resume" up. */
   restHoldsUp(r: Reader): string | null {
-    return this.#again.holdsUp(r);
+    const held = this.#again.holdsUp(r);
+    if (held !== null) return held;
+    // Until this is read nobody knows what there is to put to rest.
+    return this.files.back() === null ? null : 'The way back is not finished yet. Try it again in a minute';
   }
 
   /** Each hour: the time of the build before is over, or a copy lies there that nothing needs. */

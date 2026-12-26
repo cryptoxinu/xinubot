@@ -105,8 +105,14 @@ function bring(o: Parameters<typeof bringHandWork>[0]): HandWork {
     }
     // Written in other letters, it is gone under the old name, and there under the new one.
     if (text === null && said.has(here)) continue;
+    const mine = orElse(() => textOf(fresh.objects, now.get(here)), undefined);
+    if (mine === undefined) {
+      unusable.add(path);
+      continue;
+    }
     said.add(here);
-    const [was, mine] = [textOf(old.objects, base.get(path)), textOf(fresh.objects, now.get(here))];
+    // Without the text that it was made on nobody knows which lines are the owner's, so all of it is asked for.
+    const was = orElse(() => textOf(old.objects, base.get(path)), null);
     const asked =
       was === mine || was === null || mine === null || text === null
         ? text

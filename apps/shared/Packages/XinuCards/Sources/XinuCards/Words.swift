@@ -138,6 +138,8 @@ public enum Words {
     where (body.isNotYoursYet || body.restsFirst) && !body.message.isEmpty
       && !MarkedText.hasMarks(body.message):
       body.message + "."
+    case DaemonError.refused(let body) where body.restsFirst:
+      "What you had switched off is being switched off again. Try again in a minute."
     case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body) where body.asksToReadRestore:
       "Your Mac came back from a backup. First read what that changed."

@@ -7,13 +7,15 @@ import type { JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { diskError } from '../../src/errors.ts';
+import { isOn } from '../../src/features/switches.ts';
+import { UpdateFiles } from '../../src/update/journal.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { isGood, metaOf, takesPhone, updating } from '../support/updating.ts';
+import { type Updating, isGood, metaOf, takesPhone, updating } from '../support/updating.ts';
 import { postTool, rested, says } from '../support/used-daemon.ts';
-import { inTwoHalves } from '../support/whole-daemon.ts';
+import { type WholeDaemon, inTwoHalves } from '../support/whole-daemon.ts';
 
 const POST: Turn = {
   events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'one' } } }, { stop: 'tool_calls' }],
@@ -314,4 +316,51 @@ test('R-542: what the owner switches off after they signed the way back, until t
   await n.phone.change('POST', '/features/trackers', { on: false });
   await n.stop();
   assert.deepEqual(written().taken?.features, ['trackers']);
+});
+
+/** The build of before runs again after a way back, of which its part for updates reads only once `turn` is over. */
+async function cameBack(u: Updating, turn: Promise<void>): Promise<WholeDaemon> {
+  await u.d.stop();
+  new UpdateFiles(u.d.root).writeBack({
+    ...{ v: 1, step: 'agreed', startedAt: 1, from: '1.1.0', to: '1.0.0', swaps: true, minEpoch: 1 },
+    taken: { features: ['trackers'] },
+  });
+  const n = await u.asBefore(turn);
+  takesPhone(n, u.d);
+  return n;
+}
+const resumed = (n: WholeDaemon): Promise<JsonObject> =>
+  n.phone.change('POST', '/resume', {
+    authority: n.phone.own({ kind: 'resume' }) as unknown as JsonObject,
+  });
+
+test('R-542: nothing goes on before the build of before has read what the owner had switched off', async (t) => {
+  const u = await updating(t, []);
+  await u.d.phone.change('POST', '/pause', {});
+  const turn = Promise.withResolvers<void>();
+  const n = await cameBack(u, turn.promise);
+  const uses = (): boolean => n.store.readTx((r) => isOn(r, 'trackers', 'primary'));
+  try {
+    await assert.rejects(resumed(n), /The way back is not finished yet.*"reason":"update_settles"/);
+    assert.equal(uses(), true);
+  } finally {
+    turn.resolve();
+  }
+  await until('it is switched off again', () => !uses() && metaOf(n, 'update_again') === undefined);
+  await resumed(n);
+  assert.equal(metaOf(n, 'paused'), '0');
+});
+
+test('R-542: after a way back only the owner lets the bots go on, and no later update that comes to nothing', async (t) => {
+  const u = await updating(t, []);
+  const n = await cameBack(u, Promise.resolve());
+  await until('it is back', () => String(metaOf(n, 'update_state')).includes('"went_back"'));
+  await until('it is switched off again', () => metaOf(n, 'update_again') === undefined);
+  assert.equal(metaOf(n, 'paused'), '1');
+  u.disk.free = 1000 ** 3;
+  await u.sign(n);
+  await until('refused', () => String(metaOf(n, 'update_state')).includes('"refused"'));
+  assert.equal(metaOf(n, 'paused'), '1');
+  await resumed(n);
+  assert.equal(metaOf(n, 'paused'), '0');
 });
