@@ -41,17 +41,17 @@ export const moneyView: ReadyView = {
       };
     return {
       view: {
-        ...{ title: 'Money', lead: String(first.block['id']) },
+        ...{ title: 'Money', lead: textOf(first.block['id']) },
         sources: parts.flatMap(({ source }) => (source === undefined ? [] : [source])),
         blocks: parts.map((p) => p.block),
       },
     };
   },
-  touches: ({ type, payload }, at) =>
-    type === 'record.changed' &&
-    'collection' in payload &&
-    payload.space === at.space &&
-    SHOWN.includes(payload.collection),
+  touches({ type, payload }, at) {
+    if (type !== 'record.changed') return false;
+    const { space, collection } = payload as JsonObject;
+    return space === at.space && SHOWN.includes(textOf(collection));
+  },
 };
 
 interface Part {

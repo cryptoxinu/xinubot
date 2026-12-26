@@ -1,4 +1,4 @@
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { Registry } from '../registry.ts';
 import type { EventRow } from '../store/index.ts';
@@ -25,7 +25,8 @@ export const registerReadyView = (name: string, view: ReadyView): void => readyV
 
 /** The ready view that is asked for, or none. */
 export function askedReady(given: unknown): { name: string; ready: ReadyView } | undefined {
-  const name = typeof given === 'object' && given !== null && 'ready' in given ? textOf(given.ready) : '';
+  const name =
+    typeof given === 'object' && given !== null && 'ready' in given ? textOf(given.ready as Json) : '';
   const ready = readyViews.get(name);
   return ready === undefined ? undefined : { name, ready };
 }

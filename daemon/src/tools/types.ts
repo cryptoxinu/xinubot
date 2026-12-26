@@ -77,7 +77,10 @@ export interface Tool {
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
-  /** Subject, target, account, risks. A tool without it cannot have an external effect. */
+  /**
+   * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that
+   * can never be done, with the row of `notYet` that says why.
+   */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
   /**
    * Arguments that only the call itself needs. They go from its step when it has ended, and from the step of the model once
