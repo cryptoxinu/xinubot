@@ -86,7 +86,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
           r
             .prepare(
               `SELECT body ->> 'prompt' AS prompt, body ->> 'answer' AS answer FROM cards
-               WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY id`,
+               WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY rowid`,
             )
             .all([runId]),
         )
@@ -178,7 +178,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       o.store().tx((t) => {
         const open = t
           .prepare(
-            "SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1",
           )
           .get([ctx.runId]);
         if (open !== undefined)
