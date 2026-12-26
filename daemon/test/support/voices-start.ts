@@ -3,11 +3,13 @@ import type { CardRecord, DraftCard, JsonObject } from '@xinu/proto';
 import { cardAnswers } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { DaemonModule } from '../../src/host.ts';
+import type { AddressRecord } from '../../src/web/address-record.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
 import { voicesModule } from '../../src/voices/module.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import { FixtureChannel } from '../fakes/fixture-channel.ts';
 import { rest } from './engine-start.ts';
+import { fakeModule } from './fake-start.ts';
 import { calls, says } from './loop-lab.ts';
 import { type MemoryTest, memoryStart } from './memory-start.ts';
 import { DEVICE } from './temp-store.ts';
@@ -48,6 +50,15 @@ const isWriting = (r: ModelRequest): boolean => {
 const wordsIn = (r: ModelRequest): string =>
   r.messages.flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : ''))).join('\n');
 
+/** Nobody has read a message here, unless a test brings a record of its own. */
+const nothingRead = (): DaemonModule =>
+  fakeModule('address-record', {
+    wire: (h) => {
+      const answers = () => Promise.resolve(new Set<string>());
+      h.provide('addressRecord', { answers } as unknown as AddressRecord);
+    },
+  });
+
 /** The daemon of `memoryStart` with the voices, invented channels and a scripted writer. */
 export async function voicesStart(t: TestContext, o: { modules?: DaemonModule[] } = {}): Promise<VoicesTest> {
   const channel = new FixtureChannel();
@@ -71,7 +82,10 @@ export async function voicesStart(t: TestContext, o: { modules?: DaemonModule[] 
     yield { type: 'stop' as const, ref: req.chain[0] ?? { provider: '', model: '' }, reason: 'end' as const };
   }
   const x = (await memoryStart(t, {
-    modules: [channel.module(), voicesModule(), ...(o.modules ?? [])],
+    modules: [
+      ...[channel.module(), voicesModule(), ...(o.modules ?? [])],
+      ...(o.modules?.some((m) => ['address-record', 'web'].includes(m.name)) === true ? [] : [nothingRead()]),
+    ],
     extend: (h) =>
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);

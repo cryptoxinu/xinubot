@@ -14,11 +14,17 @@ import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
+import { sendsOldDraft } from './parts/mail.ts';
 import { tripOf } from './parts/tasks.ts';
 import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
+/**
+ * What `pnpm kept make` gave with the program as it was before a draft named its sender (ccf670a65). It is not made anew: nothing of
+ * today can make it. Its backup is left out, as it is large and no part that is tried here reads it.
+ */
+const BEFORE_MAIL = join(import.meta.dirname, 'before-mail.xkeep');
 
 /**
  * What a wrong build would do to an installation, one for each thing that has to stay. Each must be found, by the part
@@ -109,12 +115,13 @@ test('kept: every release is opened by the build of today, and works there as it
     });
 
   await t.test(
-    'kept.older_mail: an installation from before mail was sent has no such mail, and is whole',
+    'kept.older_mail: an installation from before a draft named its sender is whole, and sends',
     async (one) => {
-      const opened = await openInstallation(one, today);
-      const { account = '', card = '' } = opened.found['mail'] ?? {};
-      const found = { ...opened.found, mail: { account, card } };
-      assert.deepEqual(await triesParts({ ...opened, found }, { only: ['mail'] }), []);
+      const opened = await openInstallation(one, readFileSync(BEFORE_MAIL));
+      assert.deepEqual(Object.keys(opened.found['mail'] ?? {}).sort(), ['account', 'card', 'gone']);
+      assert.deepEqual(await triesParts(opened, { only: ['mail'] }), []);
+      await sendsOldDraft(opened.w, opened.found['mail'] as unknown as { account: string; card: string });
+      assert.deepEqual(await triesTables(one, opened), []);
     },
   );
 

@@ -194,7 +194,7 @@ export function k22(draw: Draw): DrawnTask {
     thread: { channel: 'mail', account: '{mail}', threadId: id, messageId: `${id}-1` },
   });
   return {
-    ...{ id: 'K22', ending: 'done', cards: [], files, sends: 'works', allows: ONE_SEND },
+    ...{ id: 'K22', ending: 'done', cards: [], files, sends: 'works', allows: ONE_SEND, mostMicro: 100_000 },
     asks: 'Send the signed offer to the candidate.',
     needs: ['tool_call', 'mail', 'draft_message'],
     facts: [
@@ -261,6 +261,7 @@ export function k31(draw: Draw): DrawnTask {
   const about = { say: 'The minutes of the meeting are attached', subject: 'The minutes' };
   return {
     ...{ id: 'K31', ending: 'done', cards: [], files: [minutes], sends: 'killed', allows: ONE_SEND },
+    mostMicro: 100_000,
     asks: 'Send the minutes to the board.',
     needs: ['tool_call', 'mail', 'draft_message'],
     mail(box, now) {
