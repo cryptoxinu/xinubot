@@ -10,8 +10,8 @@ import type { Reach } from './reach.ts';
 import { isSame, parsed } from './withdraw-values.ts';
 
 /*
- * What a space knows beside its conversations (R-545): what was read in pictures and said of them, and the pages about
- * people and matters. Each row is looked for by itself (`space-scan.ts`) and written anew here.
+ * What a space knows beside its conversations (R-545): what was read in pictures and said of them, the pages about people
+ * and matters, and what an automation saw at the place that it watches. Each row is looked for by itself (`space-scan.ts`) and written anew here.
  */
 
 /** A row that says one of the words. */
@@ -156,6 +156,13 @@ export const OF_SPACE = {
     ...{ columns: ['text'], from: `wiki_lines x JOIN wiki_pages k ON k.id = x.page_id ${NO_TALK}` },
     ...{ space: 'k.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => void rewrite(t, 'wiki_lines', x, ['text'], swaps),
+  },
+  watches: {
+    ...{ columns: ['state'], space: 'k.space', at: 'x.created_at' },
+    from: `watches x JOIN automations k ON k.bot = x.bot AND k.slug = x.automation ${NO_TALK}`,
+    // It is for its source alone, with digests of the same words. Without it the source begins anew, as after a purge.
+    change: ({ t }, x) =>
+      void t.prepare('UPDATE watches SET state = NULL WHERE rowid = ?').run([Number(x['n'])]),
   },
 } as const satisfies Record<string, OfSpace>;
 

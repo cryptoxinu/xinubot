@@ -150,3 +150,32 @@ test('a page keeps an ordinary word that is a secret as well (R-545)', async (t)
     before,
   );
 });
+
+test('what an automation saw at the place that it watches goes as a whole, in this space alone (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')], { spaces: ['personal', 'work'] });
+  d.store.tx((tx) => {
+    const { db } = openOf(tx);
+    for (const [slug, space, text] of [
+      ['door', 'personal', `opens with ${VALUE}`],
+      ['gate', 'personal', 'is green'],
+      ['shop', 'work', `sells ${VALUE}`],
+    ] as const) {
+      // Switched off, so that nobody looks there meanwhile.
+      db.prepare(
+        `INSERT INTO automations (bot, slug, file_sha, version, enabled, priority, provenance, unread_count,
+           failure_count, budget_hits, holds, space, per_run_micro, per_day_micro, created_at)
+         VALUES ('primary', ?, 'x', 1, 0, 'normal', 'user', 0, 0, 0, '[]', ?, 0, 0, 0)`,
+      ).run([slug, space]);
+      db.prepare(
+        `INSERT INTO watches (bot, automation, member, source, arming, state, created_at)
+         VALUES ('primary', ?, 0, 'event', 'one', ?, 0)`,
+      ).run([slug, JSON.stringify({ n: 1, digest: 'of it', text })]);
+    }
+  });
+  await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
+  const texts = d
+    .rows('SELECT state FROM watches ORDER BY automation')
+    .map(({ state }) => (state === null ? null : (JSON.parse(String(state)) as { text: string }).text));
+  assert.deepEqual(texts, [null, 'is green', `sells ${VALUE}`]);
+});

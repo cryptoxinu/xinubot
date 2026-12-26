@@ -39,6 +39,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   wiki_pages: ['title', 'aliases'],
   wiki_sources: ['ref', 'title', 'text'],
   wiki_lines: ['text'],
+  watches: ['state'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
