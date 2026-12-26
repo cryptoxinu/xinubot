@@ -21,9 +21,29 @@ enum UpdateSurface: Surface {
 final class UpdateModel {
   private(set) var status: UpdateStatus?
   private(set) var problem: String?
+  private var taps = 0
   @ObservationIgnored private let stage: Stage
+  @ObservationIgnored private let clock: any Clock<Duration>
 
-  init(stage: Stage) { self.stage = stage }
+  init(stage: Stage, clock: any Clock<Duration> = ContinuousClock()) {
+    self.stage = stage
+    self.clock = clock
+  }
+
+  /// When it changes the page is read again at once: the Mac said something new, its link went or came, or the owner
+  /// did something here or can see the page again.
+  struct Moment: Equatable {
+    let news: Int
+    let link: LinkState
+    let taps: Int
+    let isSigning: Bool
+    let isInSight: Bool
+  }
+  var moment: Moment {
+    Moment(
+      news: stage.host.updates, link: stage.host.link, taps: taps, isSigning: stage.signing != nil,
+      isInSight: stage.host.isInSight)
+  }
 
   var look: UpdateLook {
     .now(status, stage.host.link, releases: Self.releases, isPhone: Compat.deviceWord == "phone")
@@ -42,15 +62,25 @@ final class UpdateModel {
     if let now = try? await stage.host.updateStatus() { status = now }
   }
 
-  /// Runs while the page is open.
+  /// Runs while the page is open, and begins again with each `moment`. What changes comes as an event. The looks in
+  /// between are for a Mac that is being updated and cannot tell, and for a word that got lost.
   func follow() async {
-    while !Task.isCancelled {
+    guard stage.host.isInSight else { return }
+    for looks in 1... {
       await read()
-      try? await Task.sleep(for: .seconds(3))
+      let mayMove = (look.isBusy || !stage.host.link.isLive) && looks < Self.quickLooks
+      guard (try? await clock.sleep(for: mayMove ? Self.quick : Self.slow)) != nil else { return }
     }
   }
 
+  private static let quick: Duration = .seconds(3)
+  /// Ten minutes, longer than an update takes. After that nobody waits before the page.
+  private static let quickLooks = 200
+  /// As seldom as an idle app may (rule 30 of L35).
+  private static let slow: Duration = .seconds(30)
+
   func take(_ step: UpdateLook.Step) async {
+    taps += 1
     switch step {
     case .install(let offer):
       await sign(
@@ -147,7 +177,7 @@ struct UpdateScreen: View {
     } message: { _ in
       Text("What came in between the update and your way back is then gone for good.")
     }
-    .task { await model.follow() }
+    .task(id: model.moment) { await model.follow() }
   }
 
   private func note(

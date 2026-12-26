@@ -21,7 +21,7 @@ struct InboxScreen: View {
   private static let undo: Duration = .seconds(5)
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 20)) { _ in
+    TimelineView(.periodic(from: .now, by: 30)) { _ in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           if model.workspace.link == .paused { paused }

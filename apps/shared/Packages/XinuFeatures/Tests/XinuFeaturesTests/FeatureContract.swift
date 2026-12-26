@@ -39,6 +39,30 @@ import XinuCards
     }
   }
 
+  /// Rule 30 of L35: what is drawn anew by the clock is drawn at most twice a minute. Seconds count only where the owner
+  /// waits for an end: a draft that goes in a moment, and the time that is left before a signature.
+  private static let countsSeconds: [String: Int] = [
+    "AfterSend.swift": 1, "SignedParts.swift": 1, "Composer.swift": 5,
+  ]
+
+  @Test func noPageIsDrawnAnewAllTheTime() throws {
+    var found = 0
+    for folder in [
+      "XinuFeatures/Sources", "XinuCards/Sources", "XinuRooms/Sources", "Look/Sources",
+    ] {
+      for file in try sources(folder) {
+        #expect(
+          !file.text.contains(".everyMinute") && !file.text.contains("Timer."), "\(file.name)")
+        for match in file.text.matches(of: /\.periodic\(([^)]*)by: ([^)]*)\)/) {
+          found += 1
+          let step = try #require(Int(match.2), "\(file.name): a number can be checked")
+          #expect(step >= 30 || Self.countsSeconds[file.name] == step, "\(file.name): \(step) s")
+        }
+      }
+    }
+    #expect(found >= Self.countsSeconds.count)
+  }
+
   @Test func nothingLoadsFromOutside() throws {
     for folder in ["XinuFeatures/Sources", "XinuCards/Sources", "Look/Sources"] {
       for file in try sources(folder) {

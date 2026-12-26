@@ -386,6 +386,25 @@ struct TransportTests {
     try await eventually("the dead one is let go") { net.open == 1 }
   }
 
+  /// Rule 30 of L35: the looks are for somebody who sits before the app.
+  @Test("link.opening: a line that rests is asked nothing, and is used again as it is")
+  func rests() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone, clock: FastClock())
+    _ = try await way.send(request("GET", "/bytes/1"))
+    let asked = { host.gateway.seen.requests.count { $0 == "GET /v1/hello" } }
+    way.woke()
+    try await eventually("it is asked again and again") { asked() >= 3 }
+    way.rested()
+    // One question may be under way.
+    try await Task.sleep(for: .milliseconds(200))
+    let before = asked()
+    try await Task.sleep(for: .seconds(1))
+    #expect(asked() == before, "four looks would have come")
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+  }
+
   @Test("link.opening: a line that only answers late is left without a loss of what is under way")
   func late() async throws {
     let host = try await host()

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuDemo
 import XinuProtocol
@@ -251,5 +252,81 @@ import XinuSync
     status.available = nil
     #expect(look().text?.hasPrefix("You went back from version 1.1.0. ") == true)
     #expect(look().tone == .good)
+  }
+
+  // MARK: Rule 30 of L35, while nobody touches it
+
+  /// Notes how long each wait would be, and lasts a thousandth of it.
+  private final class ShortClock: Clock {
+    private let noted = Mutex<[Duration]>([])
+    var waits: [Duration] { noted.withLock { $0 } }
+    let now = ContinuousClock.now
+    let minimumResolution = Duration.zero
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+      let time = now.duration(to: deadline)
+      noted.withLock { $0.append(time) }
+      try await Task.sleep(for: time / 1000)
+    }
+  }
+
+  @Test func aPageThatIsLeftOpenAsksSeldom() async throws {
+    let (demo, _, stage, _) = try await page { $0.available = Self.offer }
+    let clock = ShortClock()
+    let model = UpdateModel(stage: stage, clock: clock)
+    var following = Task { await model.follow() }
+    try await eventually("it looks now and then") { clock.waits.count >= 4 }
+    following.cancel()
+    await following.value
+    #expect(clock.waits.allSatisfy { $0 == .seconds(30) }, "\(clock.waits)")
+
+    // While one is put in, the Mac cannot tell how far it is.
+    await demo.daemon.turn {
+      $0.update.state = UpdateState(state: .installing, at: 1, version: "1.1.0")
+    }
+    let before = clock.waits.count
+    following = Task { await model.follow() }
+    try await eventually("it is asked for as long as an update takes") {
+      clock.waits.last == .seconds(30) && clock.waits.count > before + 190
+    }
+    following.cancel()
+    await following.value
+    #expect(clock.waits[before] == .seconds(3))
+  }
+
+  @Test func aPageThatNobodyCanSeeAsksForNothing() async throws {
+    let session = TestSession()
+    let demo = try await Demo(.empty, session: session, pace: .milliseconds(1))
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    try await eventually("the link is live") { workspace.link.isLive }
+    let clock = ShortClock()
+    let model = UpdateModel(
+      stage: Stage(host: workspace, catalog: Catalog(registrations)), clock: clock)
+    let before = model.moment
+    session.send(.hidden)
+    try await eventually("the window is put away") { !workspace.isInSight }
+    #expect(model.moment != before, "so the page stops what it did")
+    await model.follow()
+    #expect(clock.waits.isEmpty && model.status == nil)
+    session.send(.seen)
+    try await eventually("it is there again") { model.moment == before }
+  }
+
+  /// What the Mac says and what the owner does is on the page at once, without a look in between.
+  @Test func whatChangesIsReadAtOnce() async throws {
+    let (demo, workspace, stage, model) = try await page { $0.available = Self.offer }
+    let first = model.moment
+    _ = await demo.daemon.append(
+      .updateState(UpdateState(state: .checking, at: 1, version: "1.1.0")), in: nil)
+    try await eventually("a step of an update") { model.moment.news == first.news + 1 }
+    let notice = NoticeCard(code: "update_available", text: "Version 1.1.0", actions: [])
+    await demo.daemon.add(card: Samples().card(.notice(notice), id: "crd_update"))
+    try await eventually("a new version") { model.moment.news == first.news + 2 }
+
+    let before = model.moment
+    await model.take(.install(Self.offer))
+    let tapped = model.moment
+    try await sign(stage, workspace)
+    #expect(tapped != before && model.moment != tapped)
   }
 }

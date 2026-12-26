@@ -280,6 +280,17 @@ jobs:
         uses: ./.github/actions/pictures
         with:
           part: mac-client
+      # What the app uses while nobody touches it: figures for a person to read, and no gate, so nothing hangs on them.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 9
+        run: |
+          [ "$ALL_PICTURES" = 1 ] || { echo "only a branch that ends in -all-pictures measures"; exit 0; }
+          app="$RUNNER_TEMP/dd/Build/Products/Debug/Xinu Bot.app"
+          XINU_DEMO=scene.mac.work XINU_PLACE=bot.poppy apps/mac-client/Tools/measure.sh "$app" 60 200 >work.txt &
+          XINU_DEMO=scene.long XINU_PLACE=bot.poppy apps/mac-client/Tools/measure.sh "$app" 60 200 >long.txt &
+          wait
+          cat work.txt long.txt | tee -a "$GITHUB_STEP_SUMMARY"
       # The release as it is built for signing, without anything that only a debug build may hold. Last, so that the
       # pictures are safe when it is slow.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

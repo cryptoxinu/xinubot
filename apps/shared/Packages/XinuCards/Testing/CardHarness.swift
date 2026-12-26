@@ -352,6 +352,8 @@
     }
 
     public func updateStatus() async throws -> UpdateStatus { throw TransportError.hostSilent }
+    public let updates = 0
+    public let isInSight = true
 
     public func browse(_ url: URL) async -> Bool {
       browsed.append(url)

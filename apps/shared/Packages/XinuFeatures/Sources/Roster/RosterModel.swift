@@ -117,6 +117,11 @@ public final class RosterModel {
 
   // MARK: What a bot does
 
+  /// Some bot does something that can be watched. One that waits for the owner does not.
+  var isAtWork: Bool {
+    content.threads.contains { $0.run?.isActive == true && $0.run?.needs == nil }
+  }
+
   /// The number of things in "Needs you". Every place that shows a number shows this one.
   public var needsCount: Int { content.waiting.count }
   /// What a bot cannot go on without stands first, then what only waits. Of one kind the first to run out is on top.

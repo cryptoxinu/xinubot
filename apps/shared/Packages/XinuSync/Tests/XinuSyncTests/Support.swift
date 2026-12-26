@@ -47,7 +47,9 @@ final class HoldingClock: Clock {
     try Task.checkCancellation()
     let time = now.duration(to: deadline)
     let isHeld = next.withLock { next in
-      guard let length = next, time <= length, time > length / 2 else { return false }
+      guard tolerance == nil, let length = next, time <= length, time > length / 2 else {
+        return false
+      }
       next = nil
       return true
     }
@@ -65,12 +67,14 @@ final class NotingClock: Clock {
     func duration(to other: Instant) -> Duration { other.at - at }
     static func < (left: Instant, right: Instant) -> Bool { left.at < right.at }
   }
-  private let noted = Mutex<[Duration]>([])
-  var waits: [Duration] { noted.withLock { $0 } }
+  private let noted = Mutex<[(time: Duration, isLook: Bool)]>([])
+  var all: [Duration] { noted.withLock { $0.map(\.time) } }
+  /// Without the looks at a line that may have fallen silent, which are the only waits that can end a little later.
+  var waits: [Duration] { noted.withLock { $0.filter { !$0.isLook }.map(\.time) } }
   var now: Instant { Instant(at: .zero) }
   var minimumResolution: Duration { .zero }
   func sleep(until deadline: Instant, tolerance: Duration?) async throws {
-    noted.withLock { $0.append(deadline.at) }
+    noted.withLock { $0.append((deadline.at, tolerance != nil)) }
     try await Task.sleep(for: deadline.at / 1000)
   }
 }
@@ -88,10 +92,18 @@ func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], a
 /// Every sleep lasts until it is cancelled, so the timers that are set can be counted.
 final class StoppedClock: Clock {
   private let sleeping = Mutex<[Duration]>([])
+  private let looking = Mutex(0)
+  /// Without the looks at a line that may have fallen silent, as with `NotingClock`.
   var timers: [Duration] { sleeping.withLock { $0 } }
+  var looks: Int { looking.withLock { $0 } }
   var now: NotingClock.Instant { .init(at: .zero) }
   var minimumResolution: Duration { .zero }
   func sleep(until deadline: NotingClock.Instant, tolerance: Duration?) async throws {
+    if tolerance != nil {
+      looking.withLock { $0 += 1 }
+      defer { looking.withLock { $0 -= 1 } }
+      return try await Task.sleep(for: .seconds(3600))
+    }
     sleeping.withLock { $0.append(deadline.at) }
     defer {
       sleeping.withLock { all in

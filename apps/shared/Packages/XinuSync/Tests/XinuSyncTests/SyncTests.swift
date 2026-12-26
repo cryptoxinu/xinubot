@@ -225,10 +225,8 @@ import XinuVerify
       $0.broken = how
       $0.cut()
     }
-    // The engine also looks for silence every 5 seconds and for an idle owner after 60, on the second.
-    func pauses() -> [Duration] {
-      clock.waits.dropFirst(waits).filter { $0 != .seconds(5) && $0 != .seconds(60) }
-    }
+    // It also looks for an idle owner after 60 seconds.
+    func pauses() -> [Duration] { clock.waits.dropFirst(waits).filter { $0 != .seconds(60) } }
     try await eventually("it goes on trying") { pauses().count >= 9 }
     let all = pauses()
     try #require(all.count >= 9)
@@ -281,9 +279,8 @@ import XinuVerify
         return moreMessages > messages && moreRosters > rosters
       }
     }
-    // The engine also looks for silence every 5 seconds.
-    try await eventually("one for the lane and one for the key") {
-      clock.timers.count { $0 == longest } == 2 && clock.timers.count { $0 == .seconds(5) } == 1
+    try await eventually("one for the lane, one for the key and one for the line") {
+      clock.timers.count { $0 == longest } == 2 && clock.looks == 1
     }
     await workspace.pauseSync()
     try await eventually("a closed app waits for no lane") {

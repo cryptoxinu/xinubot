@@ -12,6 +12,8 @@ public final class News {
   public private(set) var devices = 0
   /// Reminders and other work that begins by itself.
   public private(set) var automations = 0
+  /// How far an update is, and a new version that can be had.
+  public private(set) var updates = 0
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -22,6 +24,11 @@ public final class News {
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .grantChanged, .proposalCreated, .proposalResolved, .homeChanged: rules += 1
       case .automationChanged: automations += 1
+      case .updateState: updates += 1
+      case .cardCreated(let new):
+        if case .notice(let notice) = new.card.body, notice.code == "update_available" {
+          updates += 1
+        }
       case .deviceChanged:
         devices += 1
         onDevices?()

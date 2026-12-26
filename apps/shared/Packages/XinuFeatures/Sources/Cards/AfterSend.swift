@@ -109,6 +109,9 @@ enum AfterSend: Equatable {
 
   // MARK: Its words
 
+  /// Its words change with each second.
+  var isCounting: Bool { if case .goes = self { true } else { false } }
+
   /// `place`: "on this Mac", or on the device that the owner calls so.
   func title(at now: Date, place: String? = nil) -> String {
     switch self {
@@ -137,7 +140,7 @@ enum AfterSend: Equatable {
   }
 }
 
-/// It counts the seconds, and says what is known.
+/// It counts the seconds until it goes, and then says what is known. That can stand there for days, and no clock runs.
 struct AfterSendLine: View {
   let state: AfterSend
   let stage: Stage
@@ -150,19 +153,27 @@ struct AfterSendLine: View {
   }
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 1)) { time in
-      VStack(alignment: .leading, spacing: Space.hair) {
-        Text(verbatim: state.title(at: max(time.date, now), place: place))
-          .font(Letters.message.medium).foregroundStyle(Tint.ink).monospacedDigit()
-        if let line = state.line(thisDevice: stage.host.thisDevice) {
-          Text(verbatim: line).font(Letters.second).foregroundStyle(Tint.text2)
-        }
+    Group {
+      if state.isCounting {
+        TimelineView(.periodic(from: .now, by: 1)) { words(at: max($0.date, now)) }
+      } else {
+        words(at: now)
       }
     }
     .accessibilityElement(children: .combine).accessibilityIdentifier("draft.after_send")
     .task(id: openOn) {
       guard let openOn else { return }
       place = await stage.place(of: openOn)
+    }
+  }
+
+  private func words(at time: Date) -> some View {
+    VStack(alignment: .leading, spacing: Space.hair) {
+      Text(verbatim: state.title(at: time, place: place))
+        .font(Letters.message.medium).foregroundStyle(Tint.ink).monospacedDigit()
+      if let line = state.line(thisDevice: stage.host.thisDevice) {
+        Text(verbatim: line).font(Letters.second).foregroundStyle(Tint.text2)
+      }
     }
   }
 }

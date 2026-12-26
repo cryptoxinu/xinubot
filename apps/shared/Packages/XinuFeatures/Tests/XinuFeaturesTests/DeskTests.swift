@@ -332,6 +332,40 @@ import XinuSync
   }
 }
 
+/// Rule 30 of L35: an app stands open all day, and what moves in it is for somebody who looks.
+@MainActor @Suite struct RestTests {
+  @Test func theBotsHoldStillWhileNobodyIsThere() async throws {
+    let session = TestSession()
+    let demo = try await Demo(.scene("one"), session: session, pace: .milliseconds(1))
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    let roster = RosterModel(workspace: workspace)
+    let following = Task { await roster.follow() }
+    defer { following.cancel() }
+    try await eventually("the list") { !roster.threads.isEmpty && !roster.isAtWork }
+    #expect(!WorkspaceView.isAtRest(workspace, roster), "the owner has just come")
+    session.send(.behind)
+    try await eventually("they went to another app") { WorkspaceView.isAtRest(workspace, roster) }
+
+    let talk = try #require(roster.threads.keys.first)
+    await demo.daemon.run(Samples.run, .running, in: talk)
+    try await eventually("a bot that works moves all the same") {
+      !WorkspaceView.isAtRest(workspace, roster)
+    }
+    await demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: talk)
+    try await eventually("one that waits can wait for days") {
+      WorkspaceView.isAtRest(workspace, roster)
+    }
+    session.send(.input)
+    try await eventually("a touch") { !WorkspaceView.isAtRest(workspace, roster) }
+
+    await demo.daemon.run(Samples.run, .running, in: talk)
+    try await eventually("it works again") { roster.isAtWork }
+    session.send(.hidden)
+    try await eventually("nobody can see it") { WorkspaceView.isAtRest(workspace, roster) }
+  }
+}
+
 @MainActor @Suite struct MacWordsTests {
   @Test func aComparisonIsCopiedAsATable() {
     let comparison = Comparison(

@@ -16,6 +16,10 @@ public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
   /// The daemon sends a ping every 15 seconds. When one is late, the line may be dead already.
   static let lateLimit: Duration = .seconds(16)
+  /// An app that nobody touches wakes no more often by itself (rule 30 of L35).
+  static let idleLimit: Duration = .seconds(30)
+  /// So much later is as good, and the system wakes once for several.
+  static let lookSlack: Duration = .seconds(1)
   private static let backfilledThreads = 20
   /// A Mac can take the stream and go away before its first word. Nobody would end that wait.
   static let openLimit: Duration = .seconds(20)
@@ -202,7 +206,9 @@ public actor SyncEngine {
     var clocks = 0
     var began = ContinuousClock.now
     var pauses = Pauses.connecting
+    // What was open before may be dead, also where nobody is in front.
     daemon.transport.woke()
+    if presence != .active { daemon.transport.rested() }
     while !Task.isCancelled {
       if failures == 0 { began = .now }
       var liveSince: ContinuousClock.Instant?
@@ -393,17 +399,26 @@ public actor SyncEngine {
     }
   }
 
+  /// It wakes when the line could be late or dead, and not to look at one that lives.
   private func watchForSilence(_ socket: any Socket) {
     watch?.cancel()
     watch = Task { [clock] in
       while !Task.isCancelled {
-        try? await clock.sleep(for: .seconds(5))
-        guard !Task.isCancelled else { return }
         let quiet = heard.duration(to: .now)
-        if quiet > Self.lateLimit { await house.say(.doubtful) }
-        if quiet > Self.quietLimit { socket.close() }
+        if quiet >= Self.quietLimit { return socket.close() }
+        let isWatched = presence == .active
+        if isWatched, quiet >= Self.lateLimit { await house.say(.doubtful) }
+        try? await clock.sleep(
+          for: Self.nextLook(after: quiet, isWatched: isWatched), tolerance: Self.lookSlack)
       }
     }
+  }
+
+  /// How long a line that has been quiet for so long needs no look. That a ping is late matters only to somebody who
+  /// sees the house.
+  static func nextLook(after quiet: Duration, isWatched: Bool) -> Duration {
+    if isWatched { return (quiet < lateLimit ? lateLimit : quietLimit) - quiet }
+    return max(quietLimit - quiet, idleLimit)
   }
 
   // MARK: Catching up
@@ -686,8 +701,15 @@ public actor SyncEngine {
   func set(presence: StreamPresence.Presence) async {
     guard presence != self.presence else { return }
     self.presence = presence
+    if let socket { watchForSilence(socket) }
+    if loop != nil { wakeOrRest() }
     if presence == .active { await house.say(.doubtful) }
     try? await tellPresence()
+  }
+
+  /// A line in front is asked every few seconds whether it lives, and one that nobody looks at is not.
+  private func wakeOrRest() {
+    if presence == .active { daemon.transport.woke() } else { daemon.transport.rested() }
   }
 
   private func tellPresence() async throws {

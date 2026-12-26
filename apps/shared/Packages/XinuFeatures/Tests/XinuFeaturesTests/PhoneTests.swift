@@ -434,6 +434,7 @@ import XinuVerify
     let goes = try after(
       Samples.draft(state: .prepared, action: action, undoUntil: until), status)
     #expect(goes.0 == .goes(action, at: until))
+    #expect(goes.0?.isCounting == true, "and nothing else runs a clock on the card")
     #expect(goes.0?.title(at: now) == "Goes in 10 s")
     #expect(goes.1 == ["undo"])
     // The time is over, and the Mac has not said yet that it went. "Undo" would be a promise.

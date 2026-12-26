@@ -76,6 +76,8 @@ public final class Client {
   @ObservationIgnored private var idling: Task<Void, Never>?
   /// Something of the windows can be seen.
   @ObservationIgnored private var isSeen = true
+  /// Of all apps this one has the keyboard.
+  @ObservationIgnored private var isInFront = false
   /// The app was open since its start, so the owner was asked.
   @ObservationIgnored private var wasOpen = false
   /// Behind the lock, on a Mac that writes nothing to its disk, with what the daemon has not got yet.
@@ -199,6 +201,7 @@ public final class Client {
     wasOpen = true
     phase = .open(workspace)
     workspace.onWatched = { [weak self] in self?.waitForTouch() }
+    workspace.isInSight = isSeen
     waitForTouch()
   }
 
@@ -477,10 +480,14 @@ public final class Client {
   private func windows(areSeen: Bool) {
     guard areSeen != isSeen else { return }
     isSeen = areSeen
-    if case .open(let workspace) = phase, workspace.isWatched { waitForTouch() }
+    guard case .open(let workspace) = phase else { return }
+    workspace.isInSight = areSeen
+    if workspace.isWatched { waitForTouch() }
   }
 
   func take(_ event: SessionEvent) async {
+    if event == .active { isInFront = true }
+    if [.inactive, .behind, .sleep].contains(event) { isInFront = false }
     switch event {
     case .inactive:
       // Face ID itself makes the app inactive for a moment.
@@ -516,8 +523,12 @@ public final class Client {
       await comeBack(asks: false)
       isCovered = false
     case .locked: await closeWorkspace()
-    case .hidden: windows(areSeen: false)
-    case .seen: windows(areSeen: true)
+    case .hidden:
+      windows(areSeen: false)
+      if case .open(let workspace) = phase { await workspace.left() }
+    case .seen:
+      windows(areSeen: true)
+      if isInFront, case .open(let workspace) = phase { await workspace.touched() }
     case .unlocked: break
     }
   }
