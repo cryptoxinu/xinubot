@@ -19,7 +19,15 @@ import {
 } from './registry.ts';
 import { allRows, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, SetupGuide, Suite } from './types.ts';
-import { leftAtService, lineOf, nameOf, removeByOf, staysAtService, whereToEnd } from './words.ts';
+import {
+  type WhyItStays,
+  leftAtService,
+  lineOf,
+  nameOf,
+  removeByOf,
+  staysAtService,
+  whereToEnd,
+} from './words.ts';
 
 /** So long the page says what may be left at the service. What nobody renews ends by itself in the meantime. */
 const LEFT_MS = 30 * 24 * 60 * 60_000;
@@ -98,6 +106,11 @@ export class Views {
     const d = known.descriptors.get(a.id) ?? descriptorNow(a) ?? descriptorNamed(c.service) ?? null;
     const parts = suite === undefined ? [] : partRows(r, a.id);
     const words = wordOf(a, a);
+    const stays: WhyItStays | null = known.staying.has(a.id)
+      ? 'others'
+      : hasNoEnd(a, suite ?? d)
+        ? 'no_way'
+        : null;
     const under = this.#attempts.shown(a.id);
     const by = under?.deviceId ?? this.#attempts.finishedBy(a.id);
     const on = by === null || by === deviceId ? undefined : this.#device(r, by);
@@ -139,9 +152,9 @@ export class Views {
       ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
         ? {}
         : noteOf(a)),
-      ...(words === 'removing' || !known.staying.has(a.id)
+      ...(words === 'removing' || stays === null
         ? {}
-        : { stays: staysAtService(nameOf(a), removeByOf(a)) }),
+        : { stays: staysAtService(nameOf(a), stays, removeByOf(a)) }),
       ...(suite === undefined
         ? {}
         : {
@@ -263,6 +276,9 @@ function canOf(all: readonly ConnectionDescriptor[], rows?: readonly Account[]):
   const those = all.filter((d) => has?.includes(d.id) ?? true);
   return { reads: those.flatMap((d) => d.can.reads), asks: those.flatMap((d) => d.can.asks) };
 }
+/** Something was given at the service, and it takes no request to end that. */
+const hasNoEnd = (a: Account, by: Pick<ConnectionDescriptor, 'revoke' | 'removeBy'> | null): boolean =>
+  stateOf(a).inForce > 0 && by !== null && by.removeBy !== undefined && by.revoke === undefined;
 function noteOf(a: Account): Pick<ConnectionView, 'note' | 'noteWhere'> {
   const removeBy = removeByOf(a);
   return {

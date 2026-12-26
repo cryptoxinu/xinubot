@@ -57,7 +57,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # What the owner gets has to find by meaning: the questions of lane L12, asked of this very app, signed by nobody.
+  # What the owner gets has to come up in a trial and in a rescue, which only a release can show (L86), and has to find by
+  # meaning: the questions of lane L12. Both are asked of this very app, signed by nobody.
   host_app_questions:
     if: startsWith(github.ref, 'refs/tags/mac-v')
     needs: host_app_build
@@ -75,6 +76,7 @@ jobs:
       - run: |
           tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/in/host-unsigned.tar"
           scripts/trial-sign.sh "$RUNNER_TEMP/Xinu Host.app"
+          node evals/update/built-app.ts "$RUNNER_TEMP/Xinu Host.app"
           node evals/memory/built-app.ts "$RUNNER_TEMP/Xinu Host.app"
 
   # Signs, notarises and staples. It installs no package, so nothing but this repository and Apple's tools sees a secret:

@@ -1,5 +1,6 @@
 import type { Address } from '../../src/gateway/loopback.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
+import type { PushOptions } from '../../src/gateway/push/module.ts';
 import type { ModuleEntry } from '../../src/host.ts';
 import type { Logger } from '../../src/log.ts';
 import { modules } from '../../src/modules.ts';
@@ -17,6 +18,7 @@ interface Options {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** The services that the build knows, in the place of its own list. */
   connections?: { directory?: unknown };
+  apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;
 }
