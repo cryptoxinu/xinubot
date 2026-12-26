@@ -56,7 +56,7 @@ async function play(
   const spent = (o.spent ?? 0) * 1_000_000;
   ledger.settle(ledger.reserve(spent), spent);
   const results = await playTasks({ spec, key: KEY, model: 'main', ledger, ids, seed: SEED, ...o });
-  return { results, ledger, asked: server.calls().filter((r) => r.method === 'POST') };
+  return { results, ledger, asked: server.requests.filter((r) => r.method === 'POST') };
 }
 
 test('tasks.live: a model behind the real adapter does the tasks, and is scored as the traces are', async (t) => {

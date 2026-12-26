@@ -24,7 +24,7 @@ import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
-import { USED } from '../usage.ts';
+import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
@@ -124,6 +124,20 @@ export const liveParts = (live: Live, asked: ModelRequest[]) => ({
   swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
   real: { ...live.model, dayMicro: live.ledger.capMicro },
 });
+/** How often the daemon had an answer judged, how long it was kept back for that, and what it took. */
+function judgedIn(d: WholeDaemon): NonNullable<Outcome['judged']> {
+  const told = d.lines
+    .filter((l) => l.includes('"runtime.judged"'))
+    .map((l) => parsed(l) as { isLate: boolean; waitedMs: number });
+  const [used] = d.rows(USED_TO_JUDGE);
+  return {
+    ...{ all: told.length, late: told.filter((x) => x.isLate).length },
+    waitedMs: told.reduce((n, x) => n + x.waitedMs, 0),
+    tokens: { input: Number(used?.['input']), output: Number(used?.['output']) },
+    costMicro: Number(used?.['cost_micro']),
+  };
+}
+
 /** Until the run rests, or for as long as a live one may take. */
 export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
@@ -232,6 +246,7 @@ export async function runTask(
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
+  if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) {
     const data = Buffer.from(text);
     const mediaType = MEDIA[extname(name)] ?? 'application/octet-stream';
@@ -295,6 +310,7 @@ export async function runTask(
       .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
       .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(await shownIn(d, runId)),
   };
