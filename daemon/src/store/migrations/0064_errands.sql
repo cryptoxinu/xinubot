@@ -9,7 +9,7 @@ CREATE TABLE errands (
   thread_id TEXT NOT NULL,
   card_id TEXT,
   app_key TEXT NOT NULL,
-  form_key TEXT NOT NULL,
+  form_digest TEXT NOT NULL,
   address TEXT NOT NULL,
   purpose TEXT NOT NULL,
   for_id TEXT,
@@ -41,7 +41,7 @@ CREATE TABLE errands (
   updated_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX errands_by_key ON errands (app_key, created_at);
-CREATE INDEX errands_by_form ON errands (form_key, created_at);
+CREATE INDEX errands_by_form ON errands (form_digest, created_at);
 CREATE INDEX errands_by_run ON errands (run_id);
 CREATE INDEX errands_by_space ON errands (space, created_at);
 CREATE INDEX errands_by_mandate ON errands (mandate_id) WHERE mandate_id IS NOT NULL;

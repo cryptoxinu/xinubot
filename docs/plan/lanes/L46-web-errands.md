@@ -113,7 +113,7 @@ type ErrandSource =
   | { kind: 'known' };              // for pages not yet seen: approved answers by rule 8, and nothing else
 interface Instruction { errandId: string; site: string; address: string; purpose: string; for?: RecordRef;
   by: { device: string; message?: string; card?: string }; at: number }     // written before any page is read
-interface FormMap { errandId: string; page: number; pagesKnown?: number; formKey: string; snapshotId: string;
+interface FormMap { errandId: string; page: number; pagesKnown?: number; formDigest: string; snapshotId: string;
   receives: string[];                                   // origins of the documents typed into and of the form's targets
   scripts: { count: number; origins: string[] };       // who else runs on the page; the first 8
   fields: FormField[]; skippedHidden: number;
@@ -129,7 +129,7 @@ interface FormField { id: FieldId; ref: string; label: string; help?: string; re
 interface SheetLine { field: FieldId; page: number; label: string; shown: string; source: ErrandSource;
   held: boolean; digest: string; state: 'planned' | 'typed' | 'read_back' | 'released' }
 interface ErrandRecord {                                // the errand record of R-154: one revision, never changed
-  errandId: string; rev: number; instruction: Instruction; formKey: string;
+  errandId: string; rev: number; instruction: Instruction; formDigest: string;
   receives: string[]; scripts: { count: number; origins: string[] };
   lines: SheetLine[]; consents: { field: FieldId; label: string; link?: string; termsDigest?: string }[];
   later: { known: boolean; files: { name: string; sha256: string }[]; pages: number };   // rule 14
@@ -170,7 +170,7 @@ label, kind, options?, maxChars?, draft?: string, last?: string}[], releases: Re
 | `again` | yes: an approval whose `despite` names the earlier press | A new try after an unconfirmed one |
 | `resume`, `start_again`, `edit`, `open_computer`, `keep_answer`, `close` | no | Rule 31; change a line before signing; open the view of L54 at the errand's tab; approve an answer for next time (L24's `owner_only`); give up |
 
-**Tables.** `errands` (id `ern_`): `space`, `bot`, `run_id`, `thread_id`, `app_key` (rule 2), `form_key`, `address`,
+**Tables.** `errands` (id `ern_`): `space`, `bot`, `run_id`, `thread_id`, `app_key` (rule 2), `form_digest`, `address`,
 `purpose`, `for?` (the three are content), `by`, `state`, `rev`, `term_id?`, `lease_id?`, `outcome?`, `reference?`,
 `follow_up_due?`, `proof`. `errand_lines`: `errand_id`, `rev`, `field`, `page`, `label`, `value` (both content),
 `source`, `state`. `errand_releases`: `errand_id`, `n`, `kind` (`fill`, `file`, `step`, `final`), `page`, `fields`,
@@ -213,7 +213,7 @@ While `browser` is off, `open` answers `tool_failed`.
 | 15 | **Only lines are typed.** `fill` sets standard fields by code. `operate` works one unusual control on its own field with gestures that submit nothing: no Enter in a single-line field, no click outside the widget. No operation takes text to type. While an errand holds a tab, `browser` operations on that tab are refused. No delay is added to look like a person. |
 | 16 | **Where typing goes.** Code types only into documents whose origin is in `receives`. That is the whole promise. What the site and the scripts it loads do with a value is theirs, and the sheet says so. |
 | 17 | **Read back.** After a field is set code reads it and compares through `Canonical` (dates, phone numbers, numbers, addresses, an option's value). `differs` and `unreadable` stop the next release. |
-| 18 | **A release is written down before it happens.** Attaching a file, pressing a `step` control and the final press are releases. Each gets a row of `errand_releases` with its fields and digests before the act, and goes through `Effects.dispatch` with its own intent, `errand:<id>:<n>`, as a send to the target `{kind: 'site', origin, formKey}`. Inside dispatch code builds the record again from the stored rows and the term is matched (L42 rule 25): in force, this digest, before `notAfter`, a step left by the record's count, and for the final press `submits` 1, used once. A release whose outcome is unknown stops the errand. |
+| 18 | **A release is written down before it happens.** Attaching a file, pressing a `step` control and the final press are releases. Each gets a row of `errand_releases` with its fields and digests before the act, and goes through `Effects.dispatch` with its own intent, `errand:<id>:<n>`, as a send to the target `{kind: 'site', origin, formDigest}`. Inside dispatch code builds the record again from the stored rows and the term is matched (L42 rule 25): in force, this digest, before `notAfter`, a step left by the record's count, and for the final press `submits` 1, used once. A release whose outcome is unknown stops the errand. |
 | 19 | **Pause, Stop, cancel.** They end the errand's pins. Nothing dispatched: `interrupted`. A release dispatched with no outcome: `unconfirmed`. A stopped sheet lets nothing more out, also for a press that was waiting. |
 
 ### One submission (L46a)

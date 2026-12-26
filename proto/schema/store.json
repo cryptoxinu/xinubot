@@ -2408,7 +2408,7 @@
         "thread_id": { "type": "text", "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "app_key": { "type": "text", "mark": "metadata" },
-        "form_key": { "type": "text", "mark": "metadata" },
+        "form_digest": { "type": "text", "mark": "metadata" },
         "address": { "type": "text", "mark": "content" },
         "purpose": { "type": "text", "mark": "content" },
         "for_id": { "type": "text", "optional": true, "mark": "content" },

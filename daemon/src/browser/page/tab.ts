@@ -1200,7 +1200,7 @@ export class Tab {
     const texts = said.map((d) => d.text);
     return {
       ...{ snapshotId: look.id, url: this.url, origin: this.origin, fields: fields.flat() },
-      sendsTo: unique(forms.map((f) => f.actionOrigin)),
+      sendsTo: unique(forms.map((f) => f.actionOrigin)).toSorted(),
       sendsAt: unique(
         known.flatMap(([, k]) => {
           const form = k.raw?.form;

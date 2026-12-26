@@ -120,7 +120,7 @@ export class ErrandTabs {
   }
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
     const { classed } = this.#p.store().readTx((r) => readErrand(r, e.id)).plan;
-    return mapOf(facts, { formKey: e.formKey, page, classed });
+    return mapOf(facts, { formDigest: e.formDigest, page, classed });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);

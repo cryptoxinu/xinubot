@@ -4,7 +4,7 @@ import type { ErrandFieldKind } from '@xinu/proto';
 import type { PaymentFacts } from '../../src/browser/classify.ts';
 import type { FormFacts } from '../../src/browser/types.ts';
 import type { Reader } from '../../src/engine/rows.ts';
-import { appKeyOf, canonicalAddress, formKeyOf } from '../../src/errands/app-key.ts';
+import { appKeyOf, canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
 import { compare } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
 import { mapOf } from '../../src/errands/map.ts';
@@ -55,11 +55,11 @@ test('again: one form has one key in every spelling of its address, and another 
   assert.equal(at, 'https://www.example.com/apply?a=1&b=2');
   assert.equal(canonicalAddress('https://www.example.com/apply?a=1&b=2&gclid=x'), at);
   assert.equal(canonicalAddress('https://robin:pw@www.example.com/apply'), null);
-  const formKey = formKeyOf(at);
-  const key = appKeyOf({ space: 'personal', formKey });
-  assert.equal(appKeyOf({ space: 'personal', formKey }), key);
-  assert.notEqual(appKeyOf({ space: 'work', formKey }), key);
-  assert.notEqual(appKeyOf({ space: 'personal', formKey, forId: 'rec_1' }), key);
+  const formDigest = formDigestOf(at);
+  const key = appKeyOf({ space: 'personal', formDigest });
+  assert.equal(appKeyOf({ space: 'personal', formDigest }), key);
+  assert.notEqual(appKeyOf({ space: 'work', formDigest }), key);
+  assert.notEqual(appKeyOf({ space: 'personal', formDigest, forId: 'rec_1' }), key);
   assert.doesNotMatch(key, /example/);
 });
 
@@ -143,7 +143,7 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
         ],
         payment: { fields: 0, frames: 0, amounts: 0, chargeWords: [], freeWords: [], unreadable: 0 },
       } as unknown as FormFacts,
-      { formKey: 'k', page: 1, classed: [] },
+      { formDigest: 'k', page: 1, classed: [] },
     ).wants;
   assert.equal(wants('Welcome back'), 'sign_in');
   assert.equal(wants('Step 1 of 2'), 'sign_in');

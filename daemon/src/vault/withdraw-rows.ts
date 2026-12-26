@@ -137,7 +137,7 @@ export class Rows {
     // The sheet of a form.
     if (next['record'] !== undefined) next['record'] = withoutDigests(body['record'], next['record']);
     // It names the digest of what was to be sent.
-    if (this.#blank.has(action)) return { ...next, digestInput: '' };
+    if (next['digestInput'] !== undefined && this.#blank.has(action)) return { ...next, digestInput: '' };
     const said = this.#said.get(id);
     if (!isObject(said) || typeof body['answer'] !== 'string') return next;
     const { answer, answerRanges } = said as unknown as QuestionCard;

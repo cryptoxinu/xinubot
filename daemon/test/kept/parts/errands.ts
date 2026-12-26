@@ -26,7 +26,7 @@ export const errands: Part = {
       ['waits', WAITS, 'waiting_owner'],
       ['lost', LOST, 'unconfirmed'],
     ] as const) {
-      const thread = await w.thread();
+      const thread = await w.thread('primary', 'work');
       await w.ask(thread, asksFor(address), 'needs_owner');
       const id = await fillsForm(w.d, thread);
       if (name !== 'waits') await signsForm(w.d, thread);
@@ -62,7 +62,7 @@ export const errands: Part = {
     await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer: { kind: 'close' } });
     assert.equal(formState(d, waits.id), 'closed');
     // The same request is known again, so it does not go out twice by mistake.
-    const next = await w.thread();
+    const next = await w.thread('primary', 'work');
     await w.ask(next, asksFor(LOST), 'needs_owner');
     assert.deepEqual(
       formCard(d, next).body.earlier.map((e) => e.errandId),

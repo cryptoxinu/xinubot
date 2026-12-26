@@ -136,7 +136,7 @@ const FIXTURES: Fixture[] = [
       { label: 'Name of the company', frameOrigin: SITE },
       { label: 'Money raised', frameOrigin: OTHER, maxLength: 12 },
     ],
-    about: { sendsTo: [SITE, OTHER], documents: [SITE, OTHER] },
+    about: { sendsTo: [OTHER, SITE], documents: [SITE, OTHER] },
     sends: ['Next'],
   },
   {

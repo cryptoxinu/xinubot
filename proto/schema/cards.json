@@ -1209,7 +1209,7 @@
         "errandId",
         "rev",
         "instruction",
-        "formKey",
+        "formDigest",
         "receives",
         "scripts",
         "lines",
@@ -1225,7 +1225,7 @@
         "errandId": { "$ref": "common.json#/$defs/ErrandId" },
         "rev": { "type": "integer", "minimum": 1 },
         "instruction": { "$ref": "#/$defs/ErrandInstruction" },
-        "formKey": { "type": "string", "maxLength": 64 },
+        "formDigest": { "type": "string", "maxLength": 64 },
         "receives": {
           "description": "The origins that text is typed into, or that the form sends to.",
           "type": "array",

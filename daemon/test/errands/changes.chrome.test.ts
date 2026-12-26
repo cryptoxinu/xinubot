@@ -47,7 +47,11 @@ async function holds(d: ErrandDay, why: 'fill' | 'owner_sign_in'): Promise<void>
 for (const why of ['fill', 'owner_sign_in'] as const) {
   let isRefused = Promise.resolve();
   test(`walk.held: a form is not sent while its page is held for a sign-in (${why})`, skip, async (t) => {
-    const d = await signedDay(t, '/apply', { before: (day) => (isRefused = holds(day, why)) });
+    const d = await signedDay(t, '/apply', {
+      before: (day) => {
+        isRefused = holds(day, why);
+      },
+    });
     await isRefused;
     assert.deepEqual(posts(d), [], d.story());
     assert.deepEqual(d.releases(), ['fill done'], d.story());
@@ -252,7 +256,7 @@ test('term.stopped: a sheet that is stopped between two fields has nothing more 
     body: `<h1>Request</h1><form method=post action="/told/sent"><label>Full name <input name=who required></label>
       <label>Email <input name=mail type=email required></label><label>Why do you want this? <input name=why required></label>
       <button>Submit application</button></form><script>const f = document.forms[0];
-        f.who.addEventListener('input', () => { const x = new XMLHttpRequest(); x.open('GET', '/told/now', false); x.send() });
+        f.who.addEventListener('input', () => { const x = new XMLHttpRequest(); x.open('GET', '/told/now', false); x.send() }, { once: true });
         f.why.addEventListener('input', () => fetch('/told/late'))</script>`,
   });
   d.web.set('www.example.com/told/now', () => {

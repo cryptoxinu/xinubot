@@ -124,7 +124,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
   const { said, count, digest } = moneyIn(pages);
   const scripts = [...new Set(pages.flatMap((x) => x.scripts.origins))];
   const record: ErrandRecord = {
-    ...{ v: 1 as const, errandId: e.id, rev, instruction: instructionOf(e, e.by), formKey: e.formKey },
+    ...{ v: 1 as const, errandId: e.id, rev, instruction: instructionOf(e, e.by), formDigest: e.formDigest },
     receives: [...new Set(pages.flatMap((x) => x.receives))].sort(),
     scripts: {
       count: Math.max(scripts.length, ...pages.map((x) => x.scripts.count)),

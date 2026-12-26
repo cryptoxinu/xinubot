@@ -88,7 +88,7 @@ function refusalOf(
   return undefined;
 }
 
-function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number }): Field {
+function fieldOf({ field: f, group }: Asked, o: { formDigest: string; page: number }): Field {
   const isGroup = f.group !== undefined;
   const label = cut(isGroup && (f.legend ?? '') !== '' ? (f.legend ?? '') : f.label, 2000);
   const kind = isGroup ? 'choice' : kindOf(f);
@@ -108,7 +108,7 @@ function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number 
   const isConsent = kind === 'check' && (isTermsLabel(label) || isOptInLabel(label));
   return {
     id: `f${sha256Hex(
-      canonicalJson([f.frameOrigin, o.formKey, o.page, plainLabel(label), kind, own ?? '']),
+      canonicalJson([f.frameOrigin, o.formDigest, o.page, plainLabel(label), kind, own ?? '']),
     ).slice(0, 20)}`,
     ...{ ref: f.ref, label, required, kind, origin: f.frameOrigin },
     ...(isGroup ? { refs: Object.fromEntries(group.map((g) => [g.choice ?? '', g.ref])) } : {}),
@@ -145,7 +145,7 @@ function withoutTwins(fields: readonly Field[]): Field[] {
 /** One page of the form as code reads it (rule 4). Nothing on it is believed, and all of it is shown as the page's word. */
 export function mapOf(
   facts: FormFacts,
-  o: { formKey: string; page: number; classed: readonly Classed[] },
+  o: { formDigest: string; page: number; classed: readonly Classed[] },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);
   // Of a group that somebody sees, the button that is not to be seen is none of its choices.
@@ -155,7 +155,7 @@ export function mapOf(
   const obligation = obligationOf(facts.payment, facts.controls, facts.money);
   const questions = questionsOf(seen);
   const fields = withoutTwins(
-    questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formKey: o.formKey, page })),
+    questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formDigest: o.formDigest, page })),
   );
   // What the owner said holds while the fields that stood beside the control are still there.
   const said = o.classed.filter(

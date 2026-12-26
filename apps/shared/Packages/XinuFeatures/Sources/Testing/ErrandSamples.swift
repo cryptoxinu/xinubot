@@ -17,7 +17,7 @@
           errandId: Self.errandId, site: "https://apply.example",
           address: "https://apply.example/founders", purpose: "Apply to the spring programme",
           device: "dev_01JZ0000000000000000000001", at: at(minutes: -4)),
-        formKey: sha256Hex("form"), receives: ["https://apply.example"],
+        formDigest: sha256Hex("form"), receives: ["https://apply.example"],
         scripts: ErrandScripts(count: 1, origins: ["https://count.example"]),
         lines: [
           ErrandLine(

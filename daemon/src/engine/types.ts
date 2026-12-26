@@ -673,7 +673,7 @@ export interface DesktopDestination {
 export interface SiteTarget {
   kind: 'site';
   origin: string;
-  formKey: string;
+  formDigest: string;
 }
 /** The columns of `accounts` that say which service a desktop account belongs to. */
 export interface AccountRef {

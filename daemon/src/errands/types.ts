@@ -171,7 +171,7 @@ export interface Errand {
   threadId: string;
   cardId?: string;
   appKey: string;
-  formKey: string;
+  formDigest: string;
   address: string;
   origin: string;
   purpose: string;

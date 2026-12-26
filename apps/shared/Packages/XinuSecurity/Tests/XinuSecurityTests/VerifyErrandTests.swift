@@ -12,7 +12,7 @@ private func record(_ change: (inout ErrandRecord) -> Void = { _ in }) -> Errand
     instruction: ErrandInstruction(
       errandId: "ern_1", site: "https://apply.example", address: "https://apply.example/a",
       purpose: "Apply", device: "dev_1", at: end - 86_400_000),
-    formKey: sha256Hex("form"), receives: ["https://apply.example"],
+    formDigest: sha256Hex("form"), receives: ["https://apply.example"],
     scripts: ErrandScripts(count: 0, origins: []),
     lines: [
       ErrandLine(

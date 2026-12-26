@@ -152,7 +152,7 @@ test('recovery.errand_release', async (t) => {
     await t.test(canLook ? 'the site can be asked' : 'it cannot', async (t) => {
       const x = await engineStart(t);
       x.service.canLook = canLook;
-      const target = { kind: 'site', origin: 'https://forms.example.com', formKey: 'form-1' };
+      const target = { kind: 'site', origin: 'https://forms.example.com', formDigest: 'form-1' };
       const release = (n: string, text: string) => ({
         ...{ target, binding: 0, text, intentId: `errand:ern_1:${n}` },
         stepId: x.e.newId('stp'),

@@ -20,8 +20,8 @@ export function canonicalAddress(address: string): string | null {
   return `${u.origin}${path === '' ? '/' : path}${query === '' ? '' : `?${query}`}`;
 }
 
-export const formKeyOf = (canonical: string): string => sha256Hex(`form ${canonical}`);
+export const formDigestOf = (canonical: string): string => sha256Hex(`form ${canonical}`);
 
 /** The same request, whatever words somebody finds for it. It names nothing, so it may stay after a purge. */
-export const appKeyOf = (o: { space: string; formKey: string; forId?: string }): string =>
-  sha256Hex(canonicalJson(['errand', o.space, o.formKey, o.forId ?? '']));
+export const appKeyOf = (o: { space: string; formDigest: string; forId?: string }): string =>
+  sha256Hex(canonicalJson(['errand', o.space, o.formDigest, o.forId ?? '']));

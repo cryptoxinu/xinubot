@@ -17,7 +17,7 @@ function errandOf(row: Row): Errand {
   const is = (k: string): string => String(row[k]);
   return {
     ...{ id: is('id'), space: is('space'), bot: is('bot'), runId: is('run_id'), threadId: is('thread_id') },
-    ...{ appKey: is('app_key'), formKey: is('form_key'), address: is('address'), origin: is('origin') },
+    ...{ appKey: is('app_key'), formDigest: is('form_digest'), address: is('address'), origin: is('origin') },
     ...{ purpose: is('purpose'), state: is('state') as ErrandState, step: is('step') as ErrandStep },
     ...{ rev: Number(row['rev']), by: parsed<NonNullable<Errand['by']>>(row['by']) ?? null },
     ...{ plan: JSON.parse(is('plan')) as Plan, proof: JSON.parse(is('proof')) as Errand['proof'] },
@@ -63,7 +63,7 @@ export function errandFor(r: Reader, id: string, who: { runId: string; bot: stri
 const json = (v: unknown): string | null => (v === undefined || v === null ? null : JSON.stringify(v));
 const columnsOf = (e: Errand): Record<string, SqlValue> => ({
   ...{ id: e.id, space: e.space, bot: e.bot, run_id: e.runId, thread_id: e.threadId },
-  ...{ card_id: e.cardId ?? null, app_key: e.appKey, form_key: e.formKey, address: e.address },
+  ...{ card_id: e.cardId ?? null, app_key: e.appKey, form_digest: e.formDigest, address: e.address },
   ...{ origin: e.origin, purpose: e.purpose, for_id: e.forId ?? null, by: json(e.by) },
   ...{ proposed_by: e.proposedBy ?? null, state: e.state, step: e.step, rev: e.rev },
   ...{ mandate_id: e.mandateId ?? null, pending_id: e.pendingId ?? null, signed_rev: e.signedRev ?? null },

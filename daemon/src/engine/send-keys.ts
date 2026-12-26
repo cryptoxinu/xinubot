@@ -13,7 +13,7 @@ const sorted = (list: readonly string[]): string[] => [...new Set(list)].sort();
 
 /** Where a message goes, without what may differ between two copies of it. */
 function destination(t: SendTarget | DesktopDestination | SiteTarget): JsonObject {
-  if ('kind' in t) return { tag: 'site', origin: t.origin, form: t.formKey };
+  if ('kind' in t) return { tag: 'site', origin: t.origin, form: t.formDigest };
   switch (t.channel) {
     case 'mail':
       return { account: t.account, to: sorted([...t.to, ...t.cc, ...t.bcc]) };

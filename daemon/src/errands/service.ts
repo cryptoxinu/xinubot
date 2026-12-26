@@ -229,7 +229,14 @@ export class Errands {
     if (record === undefined)
       throw new XinuError('approval_mismatch', 'the owner has signed nothing yet: use `ask`');
     const digest = digestOfRecord(record);
-    const at = { kind: 'site', origin: e.origin, formKey: e.formKey, errandId: e.id, rev: e.rev, digest };
+    const at = {
+      kind: 'site',
+      origin: e.origin,
+      formDigest: e.formDigest,
+      errandId: e.id,
+      rev: e.rev,
+      digest,
+    };
     const { lines, n } = p.store().readTx((r) => {
       const now = requireSigned(p, r, errandId, at);
       const page = linesNow(p, r, now).filter((l) => l.page === now.plan.at);
@@ -282,12 +289,27 @@ export class Errands {
    * answered as well, and `asks` says that the owner has to see one first (rule 14).
    */
   async fill(id: string, ctx: ToolContext): Promise<{ e: Errand; done: Filled; asks: boolean }> {
-    const p = this.#p;
     requireGoing(ctx);
-    const e = await this.#page(this.mine(id, ctx), ctx);
+    let isBegun = false;
+    const started = (): void => void (isBegun = true);
+    try {
+      const e = await this.#page(this.mine(id, ctx), ctx);
+      return await this.#fillAll(e, ctx, started);
+    } catch (error) {
+      if (isBegun || !(error instanceof XinuError)) throw error;
+      // The page was only read, or could not even be read: somebody may hold it.
+      throw new XinuError(error.code, error.message, { ...error.details, applied: false });
+    }
+  }
+  async #fillAll(
+    e: Errand,
+    ctx: ToolContext,
+    started: () => void,
+  ): Promise<{ e: Errand; done: Filled; asks: boolean }> {
+    const [p, { id }] = [this.#p, e];
     for (let round = 1; ; round++) {
       const lines = p.store().readTx((r) => linesNow(p, r, this.mine(id, ctx)));
-      const done = await fillPage(p, this.tabs, { e, lines, ctx, started: () => undefined });
+      const done = await fillPage(p, this.tabs, { e, lines, ctx, started });
       const more = p.store().tx((t) => {
         const now = readErrand(t, id);
         if (now.state !== 'running') return null;

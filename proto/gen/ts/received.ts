@@ -2286,7 +2286,7 @@ export interface ErrandRecord {
   errandId: ErrandId;
   rev: number;
   instruction: ErrandInstruction;
-  formKey: string;
+  formDigest: string;
   receives: string[];
   scripts: ErrandScripts;
   lines: ErrandLine[];

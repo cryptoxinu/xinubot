@@ -102,6 +102,10 @@ export function onSigned(p: ErrandParts, t: Tx): void {
     const signed = isSigned(t, e.pendingId ?? '');
     const { record } = e;
     if (signed === null || record === undefined || !hasTerm(t, record)) continue;
+    if (isLapsed(p, e)) {
+      wake(p, t, expire(p, t, e), 'discarded');
+      continue;
+    }
     const { mandateId, deviceId } = signed;
     if (deviceId !== null) learn(p, t, e, deviceId);
     set(p, t, e, 'running', 'working', {
@@ -195,7 +199,7 @@ export function requireSigned(
   const kept = linesOf(r, e.id, e.rev);
   if (kept.length !== made.values.size || kept.some((l) => made.values.get(l.field) !== l.value))
     no('the kept lines are not those that the owner signed: use `ask` again');
-  if (target['digest'] !== digest || target['formKey'] !== e.formKey || target['origin'] !== e.origin)
+  if (target['digest'] !== digest || target['formDigest'] !== e.formDigest || target['origin'] !== e.origin)
     no('this is for another sheet');
   if (spentOf(r, e) >= record.limit.microUsd) no('the amount that the owner has signed for is used up');
   return e;

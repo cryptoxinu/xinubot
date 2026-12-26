@@ -2428,7 +2428,7 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
   public var errandId: ErrandId
   public var rev: Int
   public var instruction: ErrandInstruction
-  public var formKey: String
+  public var formDigest: String
   public var receives: [String]
   public var scripts: ErrandScripts
   public var lines: [ErrandLine]
@@ -2443,12 +2443,12 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
   public var limit: ErrandLimit
   public var changes: [ErrandChange]?
 
-  public init(errandId: ErrandId, rev: Int, instruction: ErrandInstruction, formKey: String, receives: [String], scripts: ErrandScripts, lines: [ErrandLine], consents: [ErrandConsent], later: ErrandLater, releases: ErrandReleaseCount, obligation: ErrandObligation, puzzle: Bool, carries: ErrandCarries? = nil, money: ErrandMoney? = nil, again: ErrandAgain? = nil, limit: ErrandLimit, changes: [ErrandChange]? = nil) {
+  public init(errandId: ErrandId, rev: Int, instruction: ErrandInstruction, formDigest: String, receives: [String], scripts: ErrandScripts, lines: [ErrandLine], consents: [ErrandConsent], later: ErrandLater, releases: ErrandReleaseCount, obligation: ErrandObligation, puzzle: Bool, carries: ErrandCarries? = nil, money: ErrandMoney? = nil, again: ErrandAgain? = nil, limit: ErrandLimit, changes: [ErrandChange]? = nil) {
     self.v = 1
     self.errandId = errandId
     self.rev = rev
     self.instruction = instruction
-    self.formKey = formKey
+    self.formDigest = formDigest
     self.receives = receives
     self.scripts = scripts
     self.lines = lines
@@ -2465,7 +2465,7 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, errandId, rev, instruction, formKey, receives, scripts, lines, consents, later, releases, obligation, puzzle, carries, money, again, limit, changes
+    case v, errandId, rev, instruction, formDigest, receives, scripts, lines, consents, later, releases, obligation, puzzle, carries, money, again, limit, changes
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2475,7 +2475,7 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
     self.errandId = try values.decode(ErrandId.self, forKey: .errandId)
     self.rev = try values.decode(Int.self, forKey: .rev)
     self.instruction = try values.decode(ErrandInstruction.self, forKey: .instruction)
-    self.formKey = try values.decode(String.self, forKey: .formKey)
+    self.formDigest = try values.decode(String.self, forKey: .formDigest)
     self.receives = try values.decode([String].self, forKey: .receives)
     self.scripts = try values.decode(ErrandScripts.self, forKey: .scripts)
     self.lines = try values.decode([ErrandLine].self, forKey: .lines)

@@ -85,7 +85,7 @@ export function laysChanging(web: FixtureWeb): void {
   at(
     '/uploads',
     `<form method=post action="/uploads/sent">${FREE}<label>Full name <input name=who autocomplete=name required></label>
-      <label>Deck <input type=file accept=".pdf" id=deck></label><button>Submit application</button></form>
+      <label>Deck <input type=file accept=".pdf" id=deck required></label><button>Submit application</button></form>
       <script>deck.addEventListener('change', () => { if (deck.files.length === 0) return;
         fetch('/uploads/file', { method: 'POST', body: deck.files[0] }); deck.value = '' })</script>`,
   );

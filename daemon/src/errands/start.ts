@@ -3,7 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { appKeyOf, canonicalAddress, formKeyOf } from './app-key.ts';
+import { appKeyOf, canonicalAddress, formDigestOf } from './app-key.ts';
 import { drawCard } from './card.ts';
 import { namedBy } from './instruction.ts';
 import type { ErrandParts } from './parts.ts';
@@ -42,8 +42,8 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
   if (canonical === null || url?.protocol !== 'https:')
     throw new XinuError('invalid_argument', 'give the address of the form as https://…');
   if (a.for !== undefined) requireRow(t, who.space, a.for);
-  const formKey = formKeyOf(canonical);
-  const appKey = appKeyOf({ space: who.space, formKey, ...(a.for === undefined ? {} : { forId: a.for }) });
+  const formDigest = formDigestOf(canonical);
+  const appKey = appKeyOf({ space: who.space, formDigest, ...(a.for === undefined ? {} : { forId: a.for }) });
   const mine = errandsWhere(t, 'run_id = ? AND app_key = ? ORDER BY created_at DESC', [who.runId, appKey]);
   const there = mine.find((e) => !OVER.has(e.state) && e.state !== 'interrupted');
   if (there !== undefined) return there;
@@ -51,7 +51,7 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
   const by = namedBy(t, { runId: who.runId, origin: url.origin });
   const id = p.newId('ern');
   putErrand(t, {
-    ...{ id, ...who, appKey, formKey, address: a.address, origin: url.origin, purpose: a.purpose, by },
+    ...{ id, ...who, appKey, formDigest, address: a.address, origin: url.origin, purpose: a.purpose, by },
     ...(a.for === undefined ? {} : { forId: a.for }),
     ...(by === null ? { proposedBy: from ?? 'the bot itself' } : {}),
     ...{ state: by === null ? 'proposed' : 'planning', step: by === null ? 'proposed' : 'working' },

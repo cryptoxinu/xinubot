@@ -55,7 +55,7 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'chosen', 'entity', 'reworded', 'taken'],
   // Of a form on the web: sites, digests and pictures.
-  ...['after', 'before', 'file', 'formKey', 'origins', 'receives', 'termsDigest'],
+  ...['after', 'before', 'file', 'formDigest', 'origins', 'receives', 'termsDigest'],
   // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
   'task',
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.

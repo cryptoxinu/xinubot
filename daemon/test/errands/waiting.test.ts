@@ -48,7 +48,7 @@ async function isDead(d: WholeDaemon, phone: ScriptedDevice, thread: string): Pr
   const { id, body } = formCard(d, thread);
   assert.equal(body.offer, undefined, JSON.stringify(body));
   assert.deepEqual(await offers(phone), []);
-  const answer = { kind: 'edit', rev: body.record?.rev ?? 0, values: [], submit: true };
+  const answer = { kind: 'edit', rev: body.record?.rev ?? 1, values: [], submit: true };
   await assert.rejects(phone.change('POST', `/cards/${id}/answer`, { answer }), /conflict/);
 }
 
@@ -67,10 +67,10 @@ test('errand.waiting: a form that waited for a signature is over on another Mac,
   });
   const mac = newMac(t, { disk: old.disk, key: old.key, set: old.set });
   const d = await onNewMac(t, mac, []);
-  const forms = playedForms();
-  await plays(d, forms);
   const phone = await pairAgain(d, old.d.phone);
   await resume(phone);
+  const forms = playedForms();
+  await plays(d, forms);
   const { thread, id } = now as { thread: string; id: string };
   assert.equal(formState(d, id), 'interrupted');
   await isDead(d, phone, thread);
@@ -169,7 +169,14 @@ test('errand.lapsed: a sheet whose time is over is not signed, and nothing of it
 });
 
 test('errand.list: "What I sent" goes on page by page, also through forms of one moment, and none is on two', async (t) => {
-  const d = await formDay(t, ONE, TWO, LOST);
+  const now: { d?: FormDay } = {};
+  const d = (await wholeDaemon(
+    t,
+    // The bot asks for each of them, and none is signed.
+    [ONE, TWO, LOST].flatMap((a) => turnsFor(() => now.d ?? assert.fail(), a).slice(0, 2)),
+  )) as FormDay;
+  now.d = d;
+  await plays(d, playedForms());
   for (const address of [ONE, TWO, LOST]) await d.ask(await d.thread(), asksFor(address));
   // All of one moment, so that the time alone cannot say where the next page begins.
   d.store.tx((x) => x.prepare('UPDATE errands SET created_at = 1000').run([]));

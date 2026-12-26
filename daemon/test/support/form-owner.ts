@@ -13,7 +13,8 @@ const lastIn = (seen: Seen | undefined, name: string): string =>
   [
     ...JSON.stringify(seen?.blocks ?? [])
       .replaceAll('\\', '')
-      .matchAll(new RegExp(`"${name}":"([^"]+)"`, 'g')),
+      // Of an earlier form with the same request the tool names the time next, and of this one what it is about.
+      .matchAll(new RegExp(`"${name}":"([^"]+)"(?!,"at":)`, 'g')),
   ].at(-1)?.[1] ?? assert.fail(`the tool has not said ${name}`);
 const goes =
   (op: string, more: (seen: Seen) => JsonObject = () => ({})) =>
