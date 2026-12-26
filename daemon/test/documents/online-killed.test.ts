@@ -70,9 +70,9 @@ interface Place {
   /** What the bot has to tell the owner of taking it back. */
   back: RegExp;
   put(web: FixtureWeb): Promise<{
-    connect(d: WholeDaemon): Promise<unknown>;
+    connect: (d: WholeDaemon) => Promise<unknown>;
     /** How often something was written at the service, as that counts it, and whether all of it is right there. */
-    written(): { times: number; isRight: boolean };
+    written: () => { times: number; isRight: boolean };
   }>;
 }
 const BOOK = { id: 'book-of-prices', name: 'Prices.xlsx', type: XLSX, body: oneSheet(PRICES) };
