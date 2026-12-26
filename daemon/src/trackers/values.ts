@@ -253,17 +253,19 @@ export function orderOf(f: FieldDef, a: Json, b: Json): number | null {
   }
 }
 
+/** An amount in its smallest unit as the owner reads it: `-3.50 EUR`. */
+export function amountText(minor: bigint, currency: string): string {
+  const places = isCurrency(currency) ? digitsOf(currency) : 2;
+  const [whole = '0', part = ''] = format(scaled({ c: minor, e: 0 }, places)).split('.');
+  return `${whole}${places === 0 ? '' : `.${part.padEnd(places, '0')}`} ${currency}`;
+}
+
 /** A value in words for the owner. */
 export function shown(v: Json | undefined): string {
   if (v === null || v === undefined) return '(empty)';
   if (typeof v === 'string') return v;
-  if (isObject(v) && typeof v['minor'] === 'number' && typeof v['currency'] === 'string') {
-    const amount = parse(String(v['minor']));
-    const places = isCurrency(v['currency']) ? digitsOf(v['currency']) : 2;
-    const digits = amount === null ? '' : format(scaled(amount, places));
-    const [whole = '0', part = ''] = digits.split('.');
-    return `${whole}${places === 0 ? '' : `.${part.padEnd(places, '0')}`} ${v['currency']}`;
-  }
+  if (isObject(v) && Number.isSafeInteger(v['minor']) && typeof v['currency'] === 'string')
+    return amountText(BigInt(Number(v['minor'])), v['currency']);
   if (isObject(v) && typeof v['local'] === 'string')
     return `${v['local'].replace('T', ' ')} (${textOf(v['timeZone'])})`;
   return JSON.stringify(v);

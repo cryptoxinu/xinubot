@@ -66,6 +66,28 @@ test('outbound.edit_after_prepare: an edit takes back the send that waited, and 
   assert.deepEqual(x.service.texts(), []);
 });
 
+test('outbound.file_after_prepare: a file that is put along takes back the send that was approved without it', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d);
+  x.sign(p);
+  const { id: draftId, space, threadId } = d;
+  const drafts = x.port('drafts');
+  const { rev } = x.now(d);
+  const file = { name: 'plan.txt', sha256: 'a'.repeat(64), size: 4 };
+  const after = x.tx((tx) => {
+    const { audience } = drafts.boundTo(tx, { draftId, rev, space, threadId });
+    return drafts.attach(tx, { draftId, rev, audience }, file, drafts.labelsOf(tx, d));
+  });
+  assert.equal(after.rev, rev + 1);
+  assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
+  const { state, actionId, undoUntil, notSent, target } = x.card(d).body;
+  assert.deepEqual([state, actionId, undoUntil, notSent], ['open', undefined, undefined, undefined]);
+  assert.deepEqual((target as unknown as { attachments: unknown }).attachments, [file]);
+  await x.wait(UNDO_MS + 100);
+  assert.deepEqual(x.service.texts(), []);
+});
+
 async function held(x: OutboundTest, how: 'kill' | 'pause') {
   const d = await x.text();
   const p = await x.prepare(d);

@@ -3,6 +3,7 @@ import { k03 } from './archive.ts';
 import { k41, k42, k44 } from './browser.ts';
 import { k11 } from './bots.ts';
 import { k02, k15, k19, k59 } from './documents.ts';
+import { k32 } from './find.ts';
 import { k05, k06, k07 } from './folder.ts';
 import { k09, k12, k22, k31 } from './mail.ts';
 import { k13, k34 } from './pictures.ts';
@@ -108,7 +109,7 @@ export const MANIFEST: readonly ManifestRow[] = [
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
   ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
-  ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21, K22: k22 },
+  ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21, K22: k22, K32: k32 },
   ...{ K41: k41, K42: k42, K44: k44 },
   ...{ K25: k25, K26: k26, K27: k27, K31: k31, K34: k34, K49: k49, K50: k50 },
 };

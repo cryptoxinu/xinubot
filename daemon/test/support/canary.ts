@@ -149,6 +149,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_links: 'hl',
     house_groups: 'grp',
     doc_edits: 'dce',
+    find_picks: 'fpk',
   },
 };
 /** Columns that hold a stored file by name. */

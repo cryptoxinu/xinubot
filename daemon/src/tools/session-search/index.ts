@@ -56,13 +56,13 @@ interface AroundArgs {
 const THREADS = `WITH RECURSIVE inside (thread) AS (SELECT id FROM threads WHERE private_to IS NOT NULL
     UNION SELECT c.thread_id FROM inside i JOIN runs p ON p.thread_id = i.thread JOIN runs c ON c.parent_id = p.id)
   SELECT id, labels FROM threads WHERE bot = ? AND space = ? AND id NOT IN (SELECT thread FROM inside)`;
-function threadsOf(r: Reader, c: SpaceContext): Map<string, Labels> {
+export function threadsOf(r: Reader, c: SpaceContext): Map<string, Labels> {
   if (c.askedBy !== null) return new Map();
   const rows = r.prepare(THREADS).all([c.bot, c.space]);
   return new Map(rows.map((t) => [String(t['id']), JSON.parse(String(t['labels'])) as Labels]));
 }
-/** Nor is there anything that a device wrote which the owner has not called theirs (R-541). */
-const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
+/** Nor is there anything that a device wrote which the owner has not called theirs (R-541). Of a message `m`. */
+export const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
   AND NOT ${ANSWERS_FORGOTTEN}
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
 /** A bot said it where such a device had a word before, so it can hold that word. */

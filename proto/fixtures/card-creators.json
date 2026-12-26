@@ -7,6 +7,7 @@
   "view": ["bot", "engine"],
   "progress": ["bot"],
   "trip": ["bot"],
+  "files": ["bot"],
   "draft": ["engine"],
   "approval": ["engine"],
   "challenge": ["engine"],

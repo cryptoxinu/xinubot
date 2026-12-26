@@ -4,6 +4,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { sheetLinkRows } from '../../sheet-links/purge.ts';
@@ -371,6 +372,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
