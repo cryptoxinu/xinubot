@@ -1,0 +1,87 @@
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+import type { ContactTime } from './contact-times.ts';
+
+// Which mails and meetings wait to be read for a tracker, and which were.
+
+/** The same words that come again within this time are the same mail. */
+const SAME_MS = 2 * 24 * 60 * 60_000;
+const KEPT_MS = 90 * 24 * 60 * 60_000;
+/** A run that was given one has so long to read it. After that the next run is given it as well. */
+const LISTED_MS = 30 * 60_000;
+/** So many runs are given one that none has read. */
+const MOST_TRIES = 3;
+const MOST_WAITING = 200;
+
+/** Where it stands, and no word of it. */
+export type Waiting = Pick<ContactTime, 'kind' | 'ref' | 'accountId' | 'at'>;
+export interface Shelf {
+  space: string;
+  extractor: string;
+}
+
+/** Puts one down to be read, once. */
+export function putWaiting(t: Tx, s: Shelf, x: Waiting, now: number): void {
+  t.prepare(
+    `INSERT OR IGNORE INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at)
+     SELECT ?1, ?2, ?3, ?4, '', ?5, ?6, 'open', ?7 WHERE (
+       SELECT count(*) FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state = 'open') < ${MOST_WAITING}`,
+  ).run([s.space, s.extractor, x.ref, x.kind, x.accountId, x.at, now]);
+}
+
+/**
+ * Hands out the oldest of those that wait, so that what is newer has the last word. Nobody else has them meanwhile, and
+ * the same firing gets them again when it was cut off. `by`: the firing.
+ */
+export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now: number }): Waiting[] {
+  const free = [s.space, s.extractor, o.now - LISTED_MS, o.by];
+  const isFree =
+    "space = ?1 AND extractor = ?2 AND state = 'open' AND (ifnull(listed_at, 0) <= ?3 OR listed_by = ?4)";
+  t.prepare(`UPDATE extracted_items SET state = 'failed' WHERE ${isFree} AND tries >= ${MOST_TRIES}`).run(
+    free,
+  );
+  const all = t
+    .prepare(
+      `SELECT ref, kind, account_id, at FROM extracted_items WHERE ${isFree} ORDER BY at, ref LIMIT ${o.most}`,
+    )
+    .all(free);
+  const mark = t.prepare(
+    `UPDATE extracted_items SET tries = tries + 1, listed_at = ?, listed_by = ?
+     WHERE space = ? AND extractor = ? AND ref = ?`,
+  );
+  return all.map((row) => {
+    const ref = String(row['ref']);
+    mark.run([o.now, o.by, s.space, s.extractor, ref]);
+    return {
+      ...{ kind: row['kind'] === 'event' ? ('event' as const) : ('mail' as const), ref },
+      ...{ accountId: String(row['account_id']), at: Number(row['at']) },
+    };
+  });
+}
+
+/** Whether this item, or another one with the same words a short while ago, was read before. */
+export function wasRead(r: Reader, s: Shelf, w: { ref: string; content?: string; now: number }): boolean {
+  return (
+    r
+      .prepare(
+        `SELECT 1 AS n FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state <> 'open'
+           AND (ref = ?3 OR (content <> '' AND content = ?4 AND created_at > ?5)) LIMIT 1`,
+      )
+      .get([s.space, s.extractor, w.ref, w.content ?? '', w.now - SAME_MS]) !== undefined
+  );
+}
+
+/** No run is given it again. `content`: a digest of what stood there, when it was still there. */
+export function noteRead(
+  t: Tx,
+  s: Shelf,
+  x: Waiting & { content?: string },
+  o: { state: 'done' | 'nothing' | 'failed'; now: number },
+): void {
+  t.prepare(
+    `INSERT INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (space, extractor, ref)
+     DO UPDATE SET content = excluded.content, state = excluded.state, created_at = excluded.created_at`,
+  ).run([s.space, s.extractor, x.ref, x.kind, x.content ?? '', x.accountId, x.at, o.state, o.now]);
+  t.prepare('DELETE FROM extracted_items WHERE created_at < ?').run([o.now - KEPT_MS]);
+}

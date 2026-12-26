@@ -266,10 +266,12 @@ export class RecordStore {
         !isOwner(w.origin) &&
         !isKey &&
         (stands || (fromOutside && (theirs || (isProtected && !(row === null && way.given === true)))));
+      const because = w.because?.[field];
       if (waits)
         asks.push({
           ...{ field, before, after, origin: w.origin, labels: w.labels },
           evidence: own.length > 0 ? own : evidence,
+          ...(because === undefined ? {} : { because }),
         });
       else {
         take[field] = after;

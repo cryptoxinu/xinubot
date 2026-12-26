@@ -16,6 +16,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
   learn_findings: PASSING,
+  contact_times: 'when somebody was last in touch, and only the check before the pipeline writes it',
+  extracted_items: 'which mails were read for a tracker, and only that reading writes it',
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
 };

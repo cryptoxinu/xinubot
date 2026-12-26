@@ -70,6 +70,7 @@ export function askOwner(
           .split('\n')
           .map((l) => `+ ${l}`),
         `  From ${whereOf(a.evidence) || 'nowhere that was named'}`,
+        ...(a.because === undefined ? [] : [`  It says: “${short(a.because)}”`]),
         '',
       ].join('\n'),
     )

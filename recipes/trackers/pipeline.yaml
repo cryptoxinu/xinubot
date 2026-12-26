@@ -8,7 +8,8 @@ when:
   - finanzierungsrunde
 about: >-
   Whom the owner raises money from. contact is the name of the person, as the owner's people have it, or their address.
-  Leave out last_contact always: code writes it when a message to them has really gone out.
+  Leave out last_contact always: code writes it when a message to them has really gone out, when they write, and after a
+  meeting.
 fields:
   - { name: firm, type: text, also: [company, fund, firma, fonds] }
   - { name: contact, type: text, also: [person, name, partner, kontakt] }
@@ -28,6 +29,7 @@ views:
     columns: [firm, contact, stage, last_contact]
     where: []
     sort: [{ field: last_contact }]
-writers: [primary]
+# The bot that ships for this fills it from mails and meetings, whoever has begun the tracker.
+writers: [primary, fundraising]
 # A hand of the owner may put it right. Beside that only code writes it.
 owner_only: [last_contact]

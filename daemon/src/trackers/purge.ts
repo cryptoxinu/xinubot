@@ -98,4 +98,24 @@ export const trackerRows: RowPlace[] = [
     title: "'The columns of a tracker'",
     remove: "UPDATE collections SET schema = :marker, views = '[]' WHERE space || '/' || slug = :key",
   },
+  {
+    // When somebody was last heard from. It goes with the mail or the meeting, and with a row or a day that was made of
+    // it, as the day would be written there again.
+    ...{ name: 'contact_times.address', table: 'contact_times', kind: KIND, ids: 'ctm:' },
+    ...{ key: "x.space || '/' || x.kind || '/' || x.account_id || '/' || x.address", at: 'x.at' },
+    ...{ title: "'When somebody was last in touch'", shows: "''" },
+    goes: `SELECT 'ctm:' || c.space || '/' || c.kind || '/' || c.account_id || '/' || c.address AS ref
+           FROM contact_times c WHERE c.ref IN ${REFS} OR EXISTS (
+             SELECT 1 FROM record_history h, json_each(h.evidence) e WHERE e.value ->> 'ref' = c.ref
+               AND ('rch:' || h.id IN ${REFS} OR h.record_id IN ${REFS}))`,
+    remove:
+      "DELETE FROM contact_times WHERE space || '/' || kind || '/' || account_id || '/' || address = :key",
+  },
+  {
+    // That it was read stays known while its account is there, or it would be read once more.
+    ...{ name: 'extracted_items.content', table: 'extracted_items', kind: KIND, ids: 'xit:' },
+    ...{ key: "x.space || '/' || x.extractor || '/' || x.ref", at: 'x.at' },
+    ...{ title: "'Which mails were read for a tracker'", shows: "''" },
+    remove: "DELETE FROM extracted_items WHERE space || '/' || extractor || '/' || ref = :key",
+  },
 ];

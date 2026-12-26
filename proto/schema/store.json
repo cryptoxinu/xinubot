@@ -1596,6 +1596,35 @@
       },
       "primaryKey": ["run_id", "skill"]
     },
+    "contact_times": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "address": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["mail", "event"], "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "address", "kind", "account_id"]
+    },
+    "extracted_items": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "extractor": { "type": "text", "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["mail", "event"], "mark": "metadata" },
+        "content": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "state": { "type": "text", "values": ["open", "done", "nothing", "failed"], "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "listed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "listed_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "extractor", "ref"]
+    },
     "tasks": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
