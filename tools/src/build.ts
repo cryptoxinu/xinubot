@@ -15,6 +15,7 @@ interface Program {
 export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/tools/packages/npm-install.ts', out: 'npm-install.mjs' },
   { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
   { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },

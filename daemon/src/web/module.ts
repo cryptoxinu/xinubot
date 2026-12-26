@@ -9,6 +9,7 @@ import { Profiles } from '../models/profiles.ts';
 import { registerFacts } from '../policy/index.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
+import { PackageFetcher } from '../tools/packages/fetcher.ts';
 import type {} from '../tools/ports.ts';
 import { FETCH_TOOL, type FetchPage, fetchTool, pageForOwner } from '../tools/web/fetch-tool.ts';
 import { searchTool } from '../tools/web/search-tool.ts';
@@ -58,6 +59,8 @@ declare module '../host.ts' {
     robots: Robots;
     /** The places of `sources/origins.json`, for jobs that ship with us (L91b). */
     reviewedSources: ReviewedSources;
+    /** The one way for a package from its source to a job (CHANGES 423). */
+    packageFetcher: PackageFetcher;
   }
 }
 
@@ -147,6 +150,7 @@ export function webModule(o: WebOptions): DaemonModule {
       h.provide('addressRecord', addresses);
       h.provide('egressProxy', way);
       h.provide('guardedDialer', guarded);
+      h.provide('packageFetcher', new PackageFetcher({ http, clock }));
       h.provide('circuitBreaker', breaker);
       h.provide('refusedSearches', searches);
       h.provide('citations', citations);

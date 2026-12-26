@@ -6,6 +6,7 @@ import type { Redactor } from '../../ports.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
+import type { PackageFetcher } from '../packages/fetcher.ts';
 import type { Folder } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
 import { requireGoing } from '../limits.ts';
@@ -13,6 +14,8 @@ import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
 import { takeOutput } from './output.ts';
+import type { Coming } from '../packages/types.ts';
+import { type Installing, approvedIn, bring, comingWith, hadBefore } from './installs.ts';
 import type { ShellParser } from './parse.ts';
 import { type JobPlan, type RunArgs, planJob } from './plan.ts';
 import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
@@ -28,6 +31,8 @@ export interface ShellParts extends FileParts {
   /** Null until the grammar is loaded. */
   parser: () => ShellParser | null;
   redactor: () => Redactor;
+  /** Null in a daemon without a way to the web: then only what lies on the Mac already can be installed. */
+  packages: () => PackageFetcher | null;
   developer: string | null;
   /** The data folder of the daemon. */
   data: string;
@@ -39,6 +44,8 @@ export interface ShellParts extends FileParts {
 
 /** What a command prints is no word of the owner's. Without a network it is no text from outside either (R-535). */
 const OWN_OUTPUT: Labels = { ...NONE, untrusted: true, ownFiles: true };
+/** An install lays files of strangers into the workspace, and what it prints can be theirs. */
+const OF_PACKAGES: Labels = { ...NONE, untrusted: true };
 
 const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
   time: 'it took longer than its time; give more timeoutSeconds, or make it a smaller step',
@@ -86,15 +93,31 @@ export function shellTool(p: ShellParts): Tool {
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
     const { packages, argv } = plan.report;
-    const known =
-      packages.length > 0 && p.store().readTx((r) => packages.every((x) => wasInstalled(r, ctx.bot, x)));
+    const fetcher = p.packages();
+    const coming =
+      packages.length === 0 || fetcher === null
+        ? null
+        : await comingWith({ parts: p, parse: parser(), fetcher, developer: p.developer }, plan, ctx);
+    const isKnown = p
+      .store()
+      .readTx(
+        (r) =>
+          packages.every((x) => wasInstalled(r, ctx.bot, x)) &&
+          (coming?.packages.every((x) => hadBefore(r, ctx.bot, x)) ?? true),
+      );
     const target = {
       ...targetOf(plan),
+      ...(coming === null ? {} : { downloads: coming.packages as unknown as Json }),
+      ...noteOn(plan, coming),
       // Without it no grant fits: one can cover what this bot has installed before, and never a new package.
-      ...(known && argv !== null ? { argv } : {}),
+      ...(packages.length > 0 && isKnown && argv !== null ? { argv } : {}),
       ...(args.reason === undefined ? {} : { reason: args.reason }),
     };
-    return { ...common, target, subject: commandSubjects(target)[0] ?? null };
+    return {
+      ...{ ...common, target, subject: commandSubjects(target)[0] ?? null },
+      // Pinned by digest and out for seven days: it stays in the workspace of the bot, so full access answers it (R-163).
+      ...(coming !== null && coming.young.length === 0 ? { reach: 'own' as const } : {}),
+    };
   }
 
   async function job(args: RunArgs, ctx: ToolContext): Promise<ToolResult> {
@@ -124,21 +147,34 @@ export function shellTool(p: ShellParts): Tool {
     }
   }
 
+  /** What was approved, and nothing that the command says now, is fetched and laid beside the job. */
+  async function installingFor(folder: string, ctx: ToolContext): Promise<Installing> {
+    const approved = approvedIn(ctx.approved?.target ?? {});
+    if (approved.length === 0) return { readRoots: [], startRoots: [], env: {} };
+    const fetcher = p.packages();
+    if (fetcher === null)
+      throw new XinuError('tool_failed', 'packages cannot be fetched now. Nothing was run');
+    return await bring(fetcher, approved, folder, ctx);
+  }
+
   async function inFolder(
     o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean; closed: AbortSignal },
     ctx: ToolContext,
   ): Promise<ToolResult> {
     const { plan, args, root, folder, reads, closed } = o;
+    const isInstall = plan.report.packages.length > 0;
     // What only reads has a folder of its own for what programs drop, so that several can run at once.
     const own = join(folder, 'tmp');
     mkdirSync(own, { recursive: true, mode: 0o700 });
     const commandFile = join(folder, 'command');
     writeFileSync(commandFile, plan.command, { mode: 0o600 });
     const [files, tmp] = [join(root, 'files'), join(root, 'tmp')];
+    const installing = await installingFor(folder, ctx);
     const { opaque } = plan.report;
     const reach = {
       readFiles: [],
-      readRoots: reads ? [files, tmp] : [],
+      readRoots: [...(reads ? [files, tmp] : []), ...installing.readRoots],
+      startRoots: installing.startRoots,
       writeRoots: reads ? [own] : [files, tmp],
       noStart: plan.strange,
       noRead: opaque ? plan.strange : [],
@@ -154,7 +190,7 @@ export function shellTool(p: ShellParts): Tool {
     const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
     const before = reads ? null : p.workspaces.look(ctx.runId);
     // What it could read, it could write into any file, and print.
-    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, OWN_OUTPUT]);
+    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, isInstall ? OF_PACKAGES : OWN_OUTPUT]);
     let result: JobResult;
     let changed: string[] = [];
     requireGoing(ctx);
@@ -162,7 +198,7 @@ export function shellTool(p: ShellParts): Tool {
       result = await p.sandbox.run(
         {
           ...{ folder, commandFile, cwd: plan.cwd, reach },
-          env: jobEnvironment(reads ? own : tmp, p.developer),
+          env: withPrograms(jobEnvironment(reads ? own : tmp, p.developer), installing),
           limits: {
             ...JOB_LIMITS,
             ...(args.timeoutSeconds === undefined ? {} : { timeoutMs: args.timeoutSeconds * 1000 }),
@@ -192,7 +228,7 @@ export function shellTool(p: ShellParts): Tool {
 
   return {
     name: 'shell',
-    description: `Run a bash command (with ${interpreters(p.developer)}). It reads and writes your workspace, reads \`folders\` named by id, and has no network.`,
+    description: `Run a bash command (with ${interpreters(p.developer)}). It reads and writes your workspace, reads \`folders\` named by id, and has no network. \`npm install\` and \`pip3 install\` get their packages once the owner allows them.`,
     load: 'always',
     // It can hold a secret that no pattern knows. What the owner approved on a card still says it, and the note of the work
     // names what ran in the words of the model.
@@ -257,10 +293,26 @@ function targetOf(plan: JobPlan): JsonObject {
     packages: packages as unknown as Json,
     runs: plan.runs as unknown as Json,
     ...(skills.length === 0 ? {} : { skills }),
-    ...(packages.length === 0
-      ? {}
-      : { note: 'Commands have no network yet, so a package that is not on this Mac cannot be downloaded.' }),
   };
+}
+
+/** What the owner should know of the packages before they say yes. */
+function noteOn(plan: JobPlan, coming: Coming | null): { note?: string } {
+  if (plan.report.packages.length === 0) return {};
+  if (coming === null)
+    return { note: 'Commands have no network, so a package that is not on this Mac cannot be downloaded.' };
+  const { young } = coming;
+  return young.length === 0
+    ? {}
+    : { note: `Out for less than a week, so few have tried it: ${young.join(', ')}.` };
+}
+
+/** The programs that an install brings come first, and an install finds its files by them. */
+function withPrograms(
+  env: Record<string, string>,
+  { startRoots, env: more }: Installing,
+): Record<string, string> {
+  return { ...env, ...more, PATH: [...startRoots, env['PATH'] ?? ''].join(':') };
 }
 
 /** The skills that a started file came with, as their folders are called: the owner sees whose script it is. */
