@@ -7,6 +7,8 @@ import { threadUpdated } from '../runtime/session.ts';
 import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
 import { type Source, sourceId } from './items.ts';
 import type { Reach } from './reach.ts';
+import { rewriteDrafts } from './withdraw-drafts.ts';
+import { inThreads, isObject, isSame, parsed } from './withdraw-values.ts';
 
 /** Where the words stood, and what else of it is no more. */
 interface Changed {
@@ -22,11 +24,6 @@ interface RowsOf {
   since: number;
 }
 
-export const inThreads = 'IN (SELECT value FROM json_each(?1))';
-export const isObject = (v: Json | undefined): v is JsonObject =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-export const parsed = (v: unknown): Json => JSON.parse(String(v)) as Json;
-export const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
 /** On the card of an approval that is no more. */
 const WHY = 'Not done: a part of it went into your vault. Ask again if you still want it.';
@@ -45,6 +42,8 @@ export class Rows {
   readonly #owners: ReadonlySet<string>;
   readonly #blank: ReadonlyMap<string, boolean>;
   readonly #reworded = new Set<string>();
+  /** Messages of the owner with a file whose name had the words. */
+  readonly #renamed = new Map<string, MessageBlock[]>();
 
   constructor(t: Tx, w: Changed, o: RowsOf, reach: Reach) {
     [this.#t, this.#w, this.#o, this.#reach] = [t, w, o, reach];
@@ -60,6 +59,24 @@ export class Rows {
       const row = t.prepare(`SELECT ${column} AS said FROM ${table} WHERE id = ?`).get([sourceId(s)]);
       if (row !== undefined) this.#said.set(sourceId(s), parsed(row['said']));
     }
+    this.#attached();
+  }
+
+  /** The names of the files that the owner has sent. `first` writes their texts, and a name has no place in any. */
+  #attached(): void {
+    for (const m of this.#rows(
+      `SELECT id, thread_id, blocks FROM messages
+       WHERE thread_id ${inThreads} AND role = 'owner' AND source = 'owner' AND instr(blocks, '"attachment"') > 0`,
+    )) {
+      const [id, threadId] = [String(m['id']), String(m['thread_id'])];
+      const blocks = parsed(m['blocks']) as unknown as MessageBlock[];
+      const swaps = this.#reach.least(threadId);
+      const next = blocks.map((b) => (b.type === 'attachment' ? { ...b, name: swapped(b.name, swaps) } : b));
+      if (isSame(next, blocks)) continue;
+      this.#said.set(id, next as unknown as Json);
+      this.#renamed.set(id, next);
+      this.#reworded.add(threadId);
+    }
   }
 
   change(): { seqs: number[]; reworded: string[] } {
@@ -71,8 +88,10 @@ export class Rows {
     this.#views();
     this.#tasks();
     this.#taught();
+    rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
     this.#files();
+    this.#found();
     return { seqs, reworded: [...this.#reworded] };
   }
 
@@ -126,6 +145,7 @@ export class Rows {
   }
 
   #messages(): void {
+    for (const [id, blocks] of this.#renamed) this.#t.rewriteMessage(id, blocks);
     for (const m of this.#rows(
       `SELECT id, thread_id, blocks, created_at FROM messages
        WHERE thread_id ${inThreads} AND NOT (role = 'owner' AND source = 'owner')`,
@@ -262,6 +282,18 @@ export class Rows {
       const next = swapped(name, swaps);
       if (swapped(place, swaps) !== place) forgetFiles(this.#t, [id]);
       else if (next !== name) this.#t.prepare('UPDATE doc_files SET name = ? WHERE id = ?').run([next, id]);
+    }
+  }
+
+  /** What was looked for and found. A tap on its card, which is written anew above, says then that it is no longer known. */
+  #found(): void {
+    for (const f of this.#rows(
+      `SELECT id, thread_id, request, words, candidates, picked FROM find_picks WHERE thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(f['thread_id']), Infinity);
+      const said = [f['request'], ...['words', 'candidates', 'picked'].map((c) => parsed(f[c] ?? 'null'))];
+      if (!isSame(swapped(said as Json, swaps, { whole: 'all' }), said))
+        this.#t.prepare('DELETE FROM find_picks WHERE id = ?').run([String(f['id'])]);
     }
   }
 

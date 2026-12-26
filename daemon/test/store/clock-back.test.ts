@@ -7,6 +7,8 @@ import { idMaker } from '../../src/ids.ts';
 import { lastOfBot } from '../../src/memory/pass/turns.ts';
 import { doubtOf } from '../../src/policy/steps.ts';
 import { ordersTo, pointsAtHarm } from '../../src/runtime/harm.ts';
+import { askOwnerTool } from '../../src/tools/cards/ask-owner.ts';
+import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { saidBefore } from '../../src/vault/earlier.ts';
 import { announcedIn } from '../../src/vault/theirs.ts';
 import { DEVICE, NO_LABELS, type TempStore, tempStore, typed } from '../support/temp-store.ts';
@@ -104,6 +106,37 @@ test('clock_back.twice: an order that a later run has gone past is not done once
       [first, later],
     );
   });
+});
+
+test('clock_back.answer: a question gets its own answer, and not that of one before it', async (t) => {
+  const x = lab(t);
+  const { runId } = x.say('Clear out the folder.');
+  const ask = (prompt: string): string =>
+    x.s.store.tx((tx) =>
+      tx.putCard({
+        ...{ threadId: x.thread, runId, createdBy: 'bot', labels: NO_LABELS, kind: 'question' },
+        body: { prompt, options: ['Yes', 'No'], allowFreeText: false },
+      }),
+    );
+  const answer = (id: string, prompt: string, said: string): void =>
+    void x.s.store.tx((tx) =>
+      tx.updateCard(id, {
+        ...{ state: 'resolved', resolvedBy: DEVICE },
+        body: { prompt, options: ['Yes', 'No'], allowFreeText: false, answer: said },
+      }),
+    );
+  answer(ask('The old drafts?'), 'The old drafts?', 'Yes');
+  x.putBack();
+  answer(ask('The photos as well?'), 'The photos as well?', 'No');
+  const ctx = { runId, threadId: x.thread } as ToolContext;
+  const wait = { needs: 'question', expiresAt: 0 } as const;
+  const { content } = await (askOwnerTool({ store: () => x.s.store }).resume?.('ask', {}, ctx, {
+    ...{ stepId: x.s.newId('stp'), by: 'answer', wait },
+  }) as Promise<ToolResult>);
+  assert.equal(
+    (JSON.parse(String((content[0] as { text?: string }).text)) as { option?: string }).option,
+    'No',
+  );
 });
 
 test('clock_back.secret: the message before one is the one that came before it, and no other', (t) => {

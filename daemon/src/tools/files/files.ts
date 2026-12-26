@@ -166,10 +166,15 @@ export function filesTool(p: FileParts): Tool {
     notYet: {
       document: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot read this kind of document yet. A copy as .docx, .xlsx, .pptx, .csv or .pdf can be read.',
+        what: 'Xinu Bot cannot read this kind of document yet.',
+        nearest: 'A copy saved as .docx, .xlsx, .pptx, .csv or .pdf can be read.',
         lane: 'L45',
       },
-      sound: { kind: 'not_built', what: 'Xinu Bot cannot listen to sound or watch film yet.' },
+      sound: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot listen to sound or watch film yet.',
+        nearest: 'Paste what is said in it as text.',
+      },
     },
     run: (op, given, ctx) => readOnce(ctx, () => answered(op, given as Args, ctx)),
     facts(op, given, ctx) {

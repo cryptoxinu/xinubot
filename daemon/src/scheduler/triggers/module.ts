@@ -34,13 +34,13 @@ export function triggersModule(o: {
   let watcher: Watcher | null = null;
   let files: FileSource | null = null;
   let door: HookDoor | null = null;
-  let bots = (): Promise<unknown> => Promise.resolve();
+  let before = (): Promise<unknown> => Promise.resolve();
   return {
     name: 'triggers',
     core: false,
     requires: ['triggerHost', 'fire', 'roster', 'secretSource', 'secretCarrier'],
     wire(h) {
-      bots = () => h.need('bots');
+      before = () => Promise.all([h.need('bots'), h.need('scheduler')]);
       const store = () => h.store;
       const roster = () => h.port('roster');
       const mine = new Watcher(h.clock, { host: () => h.port('triggerHost'), fire: () => h.port('fire') });
@@ -86,8 +86,9 @@ export function triggersModule(o: {
       onSpaceOpened('triggers', () => mine.look());
     },
     async work(h, attempt) {
-      // Before it the bots are not there, and their work would look as if it were nobody's.
-      await bots();
+      // Before it the bots are not there, and their work would look as if it were nobody's. And what is found before the
+      // scheduler has begun would look as if it had been due while nobody was there, and wait as that does.
+      await before();
       if (attempt.signal.aborted) return;
       watcher?.begin();
       const openOrNot = (): void => void door?.set(h.store.readTx(hasHooks));

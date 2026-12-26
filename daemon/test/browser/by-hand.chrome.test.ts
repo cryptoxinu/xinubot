@@ -5,7 +5,7 @@ import type { OpenTab } from '../../src/browser/tabs.ts';
 import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { PUBLIC } from '../support/fake-network.ts';
-import { refusedWith, said, words } from '../support/core-tools.ts';
+import { said, words } from '../support/core-tools.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { type AtWork, until } from '../support/engine-start.ts';
 

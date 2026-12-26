@@ -2,6 +2,7 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
+import { endLegs } from './go-on.ts';
 import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
 import { writeOrigin } from './origin.ts';
@@ -109,6 +110,9 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     dropWordWaits(t, run.id);
   });
   tried(() => {
+    endLegs(e, t, run, ended);
+  });
+  tried(() => {
     tellAbove(e, t, ended);
   });
   tried(() => {
@@ -159,6 +163,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   });
   if (unread) queueNext(e, t, run.threadId);
   dropWordWaits(t, ended.id);
+  endLegs(e, t, run, ended);
   tellAbove(e, t, ended);
   linkHooks()?.ended(t, ended);
   for (const i of leftOver(ended, news)) tellThread(e, t, ended, i);

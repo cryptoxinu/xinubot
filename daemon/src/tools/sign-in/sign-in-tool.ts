@@ -3,6 +3,7 @@ import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { SignInResult } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
+import { NEEDS_CHROME, NO_SITES } from '../browser/not-yet.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 import { NONE } from '../labels.ts';
 
@@ -104,6 +105,7 @@ export function signInTool(p: SignInParts): Tool {
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
     },
+    notYet: { sites: NO_SITES, chrome: NEEDS_CHROME },
     summary: () => 'Signing in to a site',
     facts(_op, args) {
       const { account, site } = asked(args);
@@ -124,6 +126,7 @@ export function signInTool(p: SignInParts): Tool {
         throw new XinuError(
           'unsupported',
           'connections to sites are not in this build yet, so nobody can sign in',
+          { notYet: 'sites' },
         );
       const { space, runId } = ctx;
       const { account: given, site } = asked(args);

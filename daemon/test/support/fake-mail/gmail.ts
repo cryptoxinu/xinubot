@@ -6,6 +6,7 @@ import {
   type Query,
   hasFile,
   hasId,
+  isNamed,
   json,
   ownId,
   previewOf,
@@ -32,9 +33,12 @@ const isAway = (m: Mail): boolean => m.folder === 'bin' || m.folder === 'spam';
 const b64 = (data: Uint8Array | string): string => Buffer.from(data).toString('base64url');
 
 /** One question in the search language of Gmail, as far as anybody here asks one. */
-export function finds(q: string, m: Mail): boolean {
-  const parts = [...q.matchAll(/(-)?(?:([a-z]+):)?(?:"([^"]*)"|([^\s"]+))/g)];
-  return parts.every(([, not, op, inQuotes, bare]) => {
+export const finds = (q: string, m: Mail): boolean => each(q, m).every(Boolean);
+/** What each part of a question says of this mail. In `{a b}` one of them is enough. */
+function each(q: string, m: Mail): boolean[] {
+  const parts = [...q.matchAll(/(-)?(?:\{([^{}]*)\}|(?:([a-z]+):)?(?:"([^"]*)"|([^\s"{}]+)))/g)];
+  return parts.map(([, not, either, op, inQuotes, bare]) => {
+    if (either !== undefined) return each(either, m).some(Boolean) !== (not === '-');
     const v = (inQuotes ?? bare ?? '').toLowerCase();
     const is = ((): boolean => {
       switch (op) {
@@ -44,6 +48,8 @@ export function finds(q: string, m: Mail): boolean {
           return [...m.to, ...m.cc].some((x) => x.toLowerCase().includes(v));
         case 'subject':
           return m.subject.toLowerCase().includes(v);
+        case 'filename':
+          return isNamed(m, v);
         case 'after':
           return m.at >= timeOf(v);
         case 'before':
@@ -102,8 +108,12 @@ export class FakeGmail {
       return json({ size: data.length, data: b64(data) });
     }
     const m = box.find(/^\/messages\/([^/]+)$/.exec(path)?.[1] ?? '');
-    if (m !== undefined)
-      return json(this.#mail(box, m, q.get('format') ?? 'full', q.getAll('metadataHeaders')));
+    if (m !== undefined) {
+      const mail = this.#mail(box, m, q.get('format') ?? 'full', q.getAll('metadataHeaders'));
+      // Of the fields that somebody names, only the one with the bytes makes a difference here.
+      const fields = q.get('fields');
+      return json(fields === null || /\bdata\b/.test(fields) ? mail : withoutBytes(mail));
+    }
     const id = /^\/threads\/([^/]+)$/.exec(path)?.[1];
     const all = box.mails.filter((x) => x.thread === id);
     if (id === undefined || all.length === 0) return notFound();
@@ -253,6 +263,8 @@ export class FakeGmail {
     return { size: data.length, attachmentId };
   }
 }
+const withoutBytes = (o: JsonObject): JsonObject =>
+  JSON.parse(JSON.stringify(o, (k, v: unknown) => (k === 'data' ? undefined : v))) as JsonObject;
 function ofText(text: JsonObject, isMixed: boolean): string {
   if (isMixed) return 'multipart/mixed; boundary="b1"';
   const [own] = (text['headers'] ?? []) as { value: string }[];

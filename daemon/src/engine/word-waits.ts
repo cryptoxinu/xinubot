@@ -12,7 +12,7 @@ import type { Run } from './types.ts';
 /** The code of that notice. */
 export const WORD_WAITS = 'word_waits';
 const CARD = `SELECT id, state, body FROM cards WHERE kind = 'notice' AND run_id = ?
-  AND json_extract(body, '$.code') = '${WORD_WAITS}' ORDER BY id DESC LIMIT 1`;
+  AND json_extract(body, '$.code') = '${WORD_WAITS}' ORDER BY rowid DESC LIMIT 1`;
 
 /** Shows a card for each word that waits, one for a run, and lets go what the owner does not want to wait for. */
 export function lookAtWords(e: Engine): void {

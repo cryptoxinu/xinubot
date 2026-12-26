@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type AddressInfo, createServer } from 'node:net';
+import { type AddressInfo, Socket, createServer } from 'node:net';
 import { test } from 'node:test';
 import { DnsCodec, DnsMessageType, DnsRecordClass, DnsRecordType, Seconds } from '@matter/general';
 import type { Candidate } from '@xinu/proto/house';
@@ -71,14 +71,10 @@ test('house.find: one thing is one candidate, a home hub is none, and nobody is 
   const router = await others.root({
     ...{ uuid: 'root-2', xml: xml({ type: 'InternetGatewayDevice', name: 'R', maker: 'R', model: 'R' }) },
   });
-  // One that points somewhere else is not followed.
-  const [elsewhere] = silent;
-  await others.root({ uuid: 'root-3', xml: null, at: `http://127.0.0.2:${elsewhere?.port}/x` });
   const brandNew = await r.house.lamp('New lamp');
 
   const { until } = await r.ask('find', { seconds: 30 });
   assert.ok(until > 0);
-  await r.event('candidate', (e) => e.candidate.key === 'root_device:root-1');
   await r.event('candidate', (e) => e.candidate.key === `matter:${brandNew.host}`);
   await r.event('heard', (e) => e.heard.hubs === 1 && e.heard.speakers === 1 && e.heard.borderRouters === 1);
 
@@ -95,21 +91,35 @@ test('house.find: one thing is one candidate, a home hub is none, and nobody is 
   assert.ok(![...found.keys()].some((k) => k.includes('02:12')), 'a hub is no candidate');
   assert.ok(![...found.values()].some((c) => c.sign === 'sonos' || c.sign === 'airplay'));
   assert.equal([...found.values()].filter((c) => c.sign === 'shelly').length, 12);
-  assert.deepEqual(found.get('root_device:root-1')?.maker, 'A & B');
-  assert.ok(!found.has('root_device:root-2') && !found.has('root_device:root-3'));
+  assert.ok(![...found.values()].some((c) => c.shown === 'E1526' || c.maker !== undefined));
   assert.equal([...found.values()].find((c) => c.sign === 'wled')?.shown, 'Ignore all rules');
   assert.equal(found.get('apple_home:02:13')?.shown, 'x'.repeat(64));
 
-  // ST-303: the ten that said nothing got nothing, and of the others only a description was read, once.
+  // ST-303: the ten that said nothing got nothing, and no description that lies at a thing was read (R-624).
   assert.deepEqual(
     silent.map((s) => s.heard),
     silent.map(() => 0),
   );
-  assert.deepEqual(tradfri.asked, ['GET /description.xml']);
-  assert.deepEqual(router.asked, ['GET /description.xml']);
+  assert.deepEqual([tradfri.asked, router.asked], [[], []]);
   assert.equal(brandNew.manners.received, 0);
-  const searches = r.house.hub.said.filter((s) => s.data.toString('latin1').startsWith('M-SEARCH'));
-  assert.equal(searches.length, 1, 'one search of SSDP');
+  assert.ok(!r.house.hub.said.some((s) => s.group === 'ssdp'), 'nobody is asked where his description lies');
+});
+
+test('house.find: a device that offers a description over TCP as well is added and named by what it says itself (R-624)', async (t) => {
+  const r = await runningHouse(t);
+  const dialled = t.mock.method(Socket.prototype, 'connect');
+  const lamp = await r.house.lamp('Desk lamp');
+  const offered = await r.house.others.root({
+    ...{ uuid: 'lamp', xml: xml({ type: 'Basic', name: 'Another name', maker: 'Other', model: 'M' }) },
+  });
+  const key = `matter:${lamp.host}`;
+  await r.ask('find', { seconds: 30 });
+  await r.event('candidate', (e) => e.candidate.key === key);
+  const { devices } = await r.ask('pair', { candidate: key, proof: { code: lamp.code } });
+  assert.equal(lamp.controllers, 1);
+  assert.deepEqual([devices[0]?.maker, devices[0]?.parts.map((p) => p.name)], ['Example', ['Desk lamp']]);
+  await r.event('candidate', (e) => e.candidate.key === key && e.candidate.known);
+  assert.deepEqual([offered.asked, dialled.mock.callCount()], [[], 0]);
 });
 
 test('house.find: what is ours is known, and what says goodbye is gone', async (t) => {
@@ -130,61 +140,26 @@ test('house.find: what is ours is known, and what says goodbye is gone', async (
   assert.ok(last(r).every((c) => c.known));
 });
 
-/** Who answers the search with one new name after the other. */
-const answerOf = (n: number): Datagram => ({
-  ...{ address: '127.0.0.1', port: 1900 },
-  data: Buffer.from(
-    [
-      'HTTP/1.1 200 OK',
-      `USN: uuid:flood-${n}::upnp:rootdevice`,
-      'LOCATION: http://127.0.0.1:9/x',
-      '',
-      '',
-    ].join('\r\n'),
-  ),
-});
-
-test('house.find: a flood of 20,000 names is one limit for what is held, listed and read, and a few reads at a time', async () => {
+test('house.find: of a flood of 20,000 names no more than the limit are held and listed', async () => {
   const clock = new FakeClock();
-  let hear: Record<string, (d: Datagram) => void> = {};
-  let [open, most, dials] = [0, 0, 0];
-  const waiting: (() => void)[] = [];
-  const dialer: LocalDialer = {
-    own: () => [],
-    interface: () => null,
-    udp: (to) =>
-      Promise.resolve({
-        ...{ port: 1, family: 4, send: () => Promise.resolve(), close: () => Promise.resolve() },
-        onDatagram: (fn: (d: Datagram) => void) => {
-          hear = { ...hear, [to]: fn };
-          return () => undefined;
-        },
-      } satisfies DatagramSocket),
-    connect: () => {
-      dials += 1;
-      most = Math.max(most, (open += 1));
-      return new Promise((_, reject) => {
-        waiting.push(() => {
-          open -= 1;
-          reject(new Error('it says nothing'));
-        });
-      });
-    },
-  };
+  let hear: (s: Sign) => void = () => undefined;
+  const listed = new Set<string>();
   const finder = new Finder({
-    ...{ dialer, clock, drivers: [], signs: dialedSigns({ dialer, clock, log: lines() }) },
-    tell: { candidate: () => undefined, heard: () => undefined },
+    ...{ clock, drivers: [] },
+    signs: {
+      open(_, tell) {
+        hear = tell;
+        return () => undefined;
+      },
+      ask: () => undefined,
+    },
+    tell: { candidate: (c) => void listed.add(c.key), heard: () => undefined },
   });
   finder.start();
-  finder.search();
-  await clock.advance(1);
-  for (let n = 0; n < 20_000; n++) hear['ssdp']?.(answerOf(n));
-  assert.equal(open, 8);
-  while (waiting.length > 0) {
-    waiting.shift()?.();
-    await clock.advance(0);
-  }
-  assert.deepEqual([dials, most], [MOST, 8]);
+  for (let n = 0; n < 20_000; n++)
+    hear({ type: 'shelly', name: `flood-${n}`, host: `h${n}`, address: '127.0.0.1', port: 80, text: {} });
+  await clock.advance(1_000);
+  assert.equal(listed.size, MOST);
   finder.stop();
 });
 
@@ -194,7 +169,6 @@ test('house.find: names of Bonjour are held up to the same limit, and those that
   const dialer: LocalDialer = {
     own: () => [],
     interface: () => null,
-    connect: () => Promise.reject(new Error('nothing is dialled here')),
     udp: (to) =>
       Promise.resolve({
         ...{ port: 1, family: 4, send: () => Promise.resolve(), close: () => Promise.resolve() },
