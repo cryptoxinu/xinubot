@@ -1,6 +1,6 @@
 // The same lists as in `common-words.ts` for the other languages whose dates the daemon reads: German, Spanish, French,
 // Italian, Portuguese and Dutch. Shorter, with what stands most often beside something sensitive. Accents and endings are
-// the tokenizer's to take off.
+// the tokenizer's to take off. Written for this project, not taken from a published list.
 
 const DE = `
   alt anfang angebot anruf antwort arbeit arm auge augen auto bad bahn ball bank bauch baum bein beine berg bett bild blau

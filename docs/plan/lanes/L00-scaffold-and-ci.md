@@ -42,7 +42,7 @@ Only these. Do not load the rest of the plan.
 - `docs/plan/dependencies.md` and `docs/plan/optimisation-log.md` in the formats below, and the tracker test. The public
   `PROGRESS.md` and `CHANGES.md` exist: keep their format and fill in the L00 row.
 - `CONTRIBUTING.md` (clean-room rule, synthetic data, how to set up the hook) and a larger `.gitignore` that keeps every
-  entry it has today, `/docs/build/`, `/docs/research/` and `/STATE.md` among them.
+  entry it has today, those for local working notes among them.
 
 ## Out of scope
 | Do not add | Owner |
@@ -155,7 +155,7 @@ xcodebuild test -scheme "$PKG" -destination "$DEST" -derivedDataPath "$RUNNER_TE
 | 17 | Generated `.xcodeproj` folders are not committed. |
 | 18 | **Tests clean up.** `pnpm test` gives the run a new, empty `TMPDIR`, fails if anything is left in it, and removes it. |
 | 19 | **Tracker test.** The test reads `docs/plan/PROGRESS.md` and `05-build-plan.md`. Every phase table has the header above. Each spike of section 5 and each lane or slice of section 6 (`L09a`, `L09b`; never a bare `L09`) has exactly one row, and no other id has one. The status is `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked` or `dropped`. Session, resume commit and blocking reason are empty in the public copy. The phase gate table has phases 0 to 6. Every id has a brief in `lanes/`. A second test, `plan.prose`, fails on an em dash or an en dash in any file under `docs/plan/`, `spike-results/` included. |
-| 20 | `docs/build/` is never tracked. If `docs/build/PROGRESS.md` is missing, the session creates it as a copy of the public file, claims the L00 row there, and creates `docs/build/audits/`. |
+| 20 | The folder of local working notes is never tracked. If the live tracker is missing, the session creates it there as a copy of the public file and claims the L00 row. |
 | 21 | Spikes live outside the pnpm workspace with their own lock files. Lint, typecheck, tests and the licence check skip `spikes/`; the secret, leak and workflow checks cover it. |
 | 22 | CI logs contain no owner data. No step prints the environment. |
 | 23 | **Stubs of L35a.** `check-seams`, `check-parity` and the job `mac_client` print "nothing to check yet" and pass. Each fails as soon as `apps/mac-client/project.yml` exists, so the app cannot arrive with its checks still empty. |
@@ -193,7 +193,7 @@ outgoing history, and ask the owner to approve the push.
 | `workflows.guard_scripts` | integration | ST-51: the sentinel and token scripts against a stub server pass and fail as rule 15 says, and never print the value |
 | `deps.policy` | integration | ST-52: an install script, a range version and a one-day-old version are each refused, against a local fixture registry; a pinned program with a wrong digest does not run |
 | `plan.tracker` | unit | Rule 19 on the real files; a missing slice, an unknown status, a changed header and a filled session cell each fail on a fixture |
-| `plan.prose`, `plan.build_folder_ignored` | integration | Each dash fails on a fixture, one in `spike-results/` too; `git check-ignore` accepts `docs/build/PROGRESS.md`, and nothing under `docs/build/` is tracked |
+| `plan.prose`, `plan.build_folder_ignored` | integration | Each dash fails on a fixture, one in `spike-results/` too; `git check-ignore` accepts the live tracker, and nothing beside it is tracked |
 | `build.kind_is_constant` | unit | Setting environment variables does not change `BUILD_KIND` in a bundled script |
 | `parity.stub_guard` | unit | Rule 23: both stubs pass on the tree as it is and fail on a fixture tree with a Mac client spec |
 | `daemon.smoke`, `cli.smoke` | integration | The bundled script answers `--version` and exits 0 |
