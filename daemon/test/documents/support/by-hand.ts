@@ -2,17 +2,18 @@
 //
 //   node by-hand.ts <folder> [<file.xlsx> <sheet> <cell> <number>]
 //
-// With no more than the folder: the fixtures of the spike, one edit each. With a file: one cell of that file.
+// With no more than the folder: the fixtures of the spike, one edit each, and rows taken out, sorted and put between
+// others. With a file: one cell of that file.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { sha256 } from '../../../src/tools/files/hash.ts';
-import type { SetCells } from '../../../src/documents/edits.ts';
+import type { AppendRows, LocalChange, SetCells } from '../../../src/documents/edits.ts';
 import { carryOut } from '../../../src/documents/work.ts';
 import { files } from '../../fixtures/workbooks/edits.ts';
 import { TODAY } from './books.ts';
 
 /** Writes and checks an edit by the two steps that the daemon takes. */
-async function edited(name: string, old: Buffer, changes: SetCells[]): Promise<Buffer> {
+async function edited(name: string, old: Buffer, changes: LocalChange[]): Promise<Buffer> {
   const change = { op: 'cells', changes, formulasAsText: false } as const;
   const input = { name, tag: sha256(old) };
   const { made, stated } = await carryOut(
@@ -46,6 +47,26 @@ if (file === undefined) {
         await edited(name, bytes, changes),
       );
     }
+  const rows = join(folder, '5 rows');
+  mkdirSync(rows, { recursive: true });
+  const table = { sheet: 'Data', range: 'A1:E11', headerRows: 1 };
+  const remove = [{ field: 'Item', op: 'eq' as const, value: 'Lamp' }];
+  const sort = [{ field: 'Qty', dir: 'asc' as const }];
+  const lamp = (price: string): AppendRows['rows'][number] => ({
+    ...{ Item: 'Lamp', Qty: { n: '2' }, Price: { n: price }, Note: 'new' },
+  });
+  const changes: [name: string, from: string, change: LocalChange][] = [
+    ['taken out', 'formats.xlsx', { op: 'arrange', table, remove }],
+    ['sorted', 'formats.xlsx', { op: 'arrange', table, sort }],
+    ['between', 'formats.xlsx', { op: 'append', table, rows: [lamp('10'), lamp('20')], after: 5 }],
+    ['chart', 'chart.xlsx', { op: 'arrange', table, remove, sort }],
+    ['pivot table', 'pivot.xlsx', { op: 'arrange', table, remove }],
+  ];
+  for (const [name, from, change] of changes) {
+    const old = [...files(false)].find((f) => f.file === from)?.bytes;
+    if (old === undefined) throw new Error(`no fixture ${from}`);
+    writeFileSync(join(rows, `${name}.xlsx`), await edited(from, old, [change]));
+  }
 } else if (sheet !== undefined && ref !== undefined && n !== undefined) {
   const old = readFileSync(file);
   writeFileSync(join(was, basename(file)), old);
