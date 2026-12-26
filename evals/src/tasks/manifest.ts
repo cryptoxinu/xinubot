@@ -5,6 +5,7 @@ import { k02, k15, k19, k59 } from './documents.ts';
 import { k05, k06, k07 } from './folder.ts';
 import { k12 } from './mail.ts';
 import { k49, k50 } from './taught.ts';
+import { k21 } from './tracker.ts';
 import { k25, k26, k27 } from './web.ts';
 
 /** One row of the table in `06-verification.md`, section 4.19. A test holds the two together. */
@@ -105,6 +106,6 @@ export const MANIFEST: readonly ManifestRow[] = [
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
   ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
-  ...{ K11: k11, K12: k12 },
+  ...{ K11: k11, K12: k12, K21: k21 },
   ...{ K25: k25, K26: k26, K27: k27, K49: k49, K50: k50 },
 };

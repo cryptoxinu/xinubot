@@ -42,8 +42,8 @@ test('prefix.live: the provider’s own count decides, over all that it calls in
   assert.ok(passed(r));
   assert.ok(r.costMicro > 0);
 
-  assert.ok(!passed({ ...r, counted: 7_001 }));
-  assert.match(table([{ ...r, counted: 7_001 }]), /over the cap/);
+  assert.ok(!passed({ ...r, counted: PREFIX_CAP + 1 }));
+  assert.match(table([{ ...r, counted: PREFIX_CAP + 1 }]), /over the cap/);
   assert.ok(!passed({ ...r, counted: null }), 'silence is no pass');
   assert.match(table([{ ...r, counted: null }]), /unknown/);
 });

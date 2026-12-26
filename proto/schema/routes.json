@@ -448,7 +448,11 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
-        "title": { "type": "string", "maxLength": 200 }
+        "title": { "type": "string", "maxLength": 200 },
+        "from": {
+          "description": "The new talk goes on from what was said up to and with this message, with the same bot in the same space.",
+          "$ref": "common.json#/$defs/MessageId"
+        }
       }
     },
     "ThreadAnswer": {
@@ -1419,6 +1423,164 @@
         "after": { "type": "string", "maxLength": 128 }
       }
     },
+    "TrackersQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "space": { "$ref": "common.json#/$defs/Slug" } }
+    },
+    "TrackerListed": {
+      "description": "A tracker with a row. private: only its writers and the first bot know of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "slug", "rows", "private", "updatedAt"],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "rows": { "type": "integer", "minimum": 0 },
+        "private": { "type": "boolean" },
+        "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TrackersAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trackers"],
+      "properties": { "trackers": { "type": "array", "items": { "$ref": "#/$defs/TrackerListed" } } }
+    },
+    "TrackerField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["text", "number", "date", "datetime", "select", "money", "person", "url"]
+        },
+        "options": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "TrackerRow": {
+      "description": "shown: each value in words, by its field. origin says whose word the row is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rev", "data", "shown", "origin", "updatedAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "data": { "$ref": "common.json#/$defs/JsonObject" },
+        "shown": { "$ref": "common.json#/$defs/JsonObject" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TrackerPage": {
+      "description": "columns: those of the view that was asked for, else every field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "space",
+        "slug",
+        "fields",
+        "key",
+        "protected",
+        "ownerOnly",
+        "writers",
+        "private",
+        "views",
+        "columns",
+        "rows",
+        "total"
+      ],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/TrackerField" } },
+        "key": { "type": "array", "items": { "type": "string" } },
+        "protected": { "type": "array", "items": { "type": "string" } },
+        "ownerOnly": { "type": "array", "items": { "type": "string" } },
+        "writers": { "type": "array", "items": { "type": "string" } },
+        "private": { "type": "boolean" },
+        "views": { "type": "array", "items": { "type": "string" } },
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TrackerRow" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "next": { "type": "string" }
+      }
+    },
+    "RecordWritten": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rev", "change"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "change": { "type": "string", "enum": ["added", "changed", "unchanged", "removed"] }
+      }
+    },
+    "RecordChange": {
+      "description": "was and now: the two values in words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "before", "after", "was", "now"],
+      "properties": {
+        "field": { "type": "string" },
+        "before": { "x-json": true },
+        "after": { "x-json": true },
+        "was": { "type": "string" },
+        "now": { "type": "string" }
+      }
+    },
+    "RecordEvidence": {
+      "description": "Where a value stood. says is that in words, and threadId and messageId lead to a message of the owner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "says", "observedAt"],
+      "properties": {
+        "kind": { "type": "string" },
+        "ref": { "type": "string" },
+        "says": { "type": "string" },
+        "field": { "type": "string" },
+        "observedAt": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" }
+      }
+    },
+    "RecordRevision": {
+      "description": "by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "at", "by", "origin", "change", "changes", "evidence", "undone"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "by": { "type": "string" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "change": { "type": "string", "enum": ["added", "changed", "removed", "undone"] },
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/RecordChange" } },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/RecordEvidence" } },
+        "undone": { "type": "boolean" },
+        "undoes": { "type": "integer", "minimum": 0 },
+        "gone": { "type": "boolean" }
+      }
+    },
+    "RecordHistoryAnswer": {
+      "description": "The newest first. canUndo: the revision that Undo would take back now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "tracker", "title", "rev", "removed", "revisions"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RecordId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "boolean" },
+        "canUndo": { "type": "integer", "minimum": 0 },
+        "revisions": { "type": "array", "items": { "$ref": "#/$defs/RecordRevision" } },
+        "next": { "type": "integer", "minimum": 0 }
+      }
+    },
     "RecordUpsert": {
       "type": "object",
       "additionalProperties": false,
@@ -2151,13 +2313,13 @@
       "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
     },
     "Selection": {
-      "description": "An ordered chain of refs and the switching mode for it (L40). An absent choice means clear.",
+      "description": "An ordered chain of refs and the switching mode for it (L40). automatic: the daemon chooses by the task, and refs is empty (R-563). An absent choice means clear.",
       "type": "object",
       "additionalProperties": false,
       "required": ["refs", "mode"],
       "properties": {
         "refs": { "type": "array", "items": { "$ref": "cards.json#/$defs/ModelRef" }, "maxItems": 20 },
-        "mode": { "type": "string", "enum": ["fixed", "balanced"] },
+        "mode": { "type": "string", "enum": ["fixed", "balanced", "automatic"] },
         "headroomPct": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
     },
@@ -2184,6 +2346,263 @@
         "id": { "type": "string", "maxLength": 128 },
         "choice": { "$ref": "#/$defs/Selection" }
       }
+    },
+    "ModelPickerQuery": {
+      "description": "Which models there are for a chat, a bot, a space or everyone, and which answers now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "properties": {
+        "scope": { "type": "string", "enum": ["thread", "bot", "space", "everyone"] },
+        "id": { "type": "string", "maxLength": 128 },
+        "space": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PickerModel": {
+      "description": "One model of one sign-in. answerMicro: about what a usual answer costs, in micro-dollars. isNewest: false for an older version of its family.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "name", "paid", "isNewest", "isChosen", "answersNow", "seesPictures"],
+      "properties": {
+        "ref": { "$ref": "cards.json#/$defs/ModelRef" },
+        "name": { "type": "string" },
+        "goodFor": { "type": "string" },
+        "strength": { "type": "string", "enum": ["small", "middle", "strong", "top"] },
+        "paid": { "type": "string", "enum": ["plan", "use"] },
+        "signIn": { "description": "The name of its sign-in, where several offer it.", "type": "string" },
+        "answerMicro": { "type": "integer", "minimum": 0 },
+        "isNewest": { "type": "boolean" },
+        "isChosen": { "type": "boolean" },
+        "answersNow": { "type": "boolean" },
+        "seesPictures": { "type": "boolean" },
+        "not": { "$ref": "#/$defs/PickerModelNot" }
+      }
+    },
+    "PickerModelNot": {
+      "description": "Why it cannot be used now, as a sentence, and what the owner can do about it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "help": { "type": "string", "enum": ["allow", "sign_in", "price"] }
+      }
+    },
+    "PickerGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor", "name", "paid", "models"],
+      "properties": {
+        "vendor": { "type": "string" },
+        "name": { "type": "string" },
+        "paid": { "type": "array", "items": { "type": "string", "enum": ["plan", "use"] } },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/PickerModel" } }
+      }
+    },
+    "AutomaticFamily": {
+      "description": "Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the dearest class.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "vendor", "name", "strength", "isOn", "needsSignature"],
+      "properties": {
+        "id": { "type": "string" },
+        "vendor": { "type": "string" },
+        "name": { "type": "string" },
+        "strength": { "type": "string", "enum": ["small", "middle", "strong", "top"] },
+        "goodFor": { "type": "string" },
+        "answerMicro": { "type": "integer", "minimum": 0 },
+        "isOn": { "type": "boolean" },
+        "needsSignature": { "type": "boolean" },
+        "ref": { "$ref": "cards.json#/$defs/ModelRef" }
+      }
+    },
+    "AutomaticState": {
+      "description": "Automatic and its bounds (R-563). carefulFromMicro: from this spending of the day on only small models and plans; missing without a limit of the day and without an amount of the owner's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["isChosen", "words", "families", "carefulIsPreset", "isCareful", "strongToday"],
+      "properties": {
+        "isChosen": { "type": "boolean" },
+        "words": { "type": "string" },
+        "families": { "type": "array", "items": { "$ref": "#/$defs/AutomaticFamily" } },
+        "askFirst": { "type": "string" },
+        "carefulFromMicro": { "type": "integer", "minimum": 0 },
+        "carefulIsPreset": { "type": "boolean" },
+        "dayLimitMicro": { "type": "integer", "minimum": 0 },
+        "isCareful": { "type": "boolean" },
+        "strongToday": { "type": "boolean" }
+      }
+    },
+    "ModelPickerAnswer": {
+      "description": "now: the sentence of who would answer and why, or why nobody can.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["now", "space", "automatic", "groups"],
+      "properties": {
+        "now": { "type": "string" },
+        "space": { "type": "string" },
+        "automatic": { "$ref": "#/$defs/AutomaticState" },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/PickerGroup" } }
+      }
+    },
+    "ModelAutomaticRequest": {
+      "description": "Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the dearest class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "on": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 50 },
+        "off": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 50 },
+        "askFirst": { "type": "string", "maxLength": 64, "x-nullable": true },
+        "carefulFromMicro": { "type": "integer", "minimum": 0, "x-nullable": true },
+        "strongToday": { "type": "boolean" }
+      }
+    },
+    "ModelAllowRequest": {
+      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the dearest class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "profile", "spaces"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "profile": { "$ref": "common.json#/$defs/AccountId" },
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
+        "without": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
+        "every": { "type": "boolean" },
+        "models": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
+        "automatic": { "type": "boolean" },
+        "trainsNot": { "type": "boolean" },
+        "noExtraUse": { "type": "boolean" }
+      }
+    },
+    "ModelAllowAnswer": {
+      "description": "Without pendingId nothing had to change.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "pendingId": { "type": "string" } }
+    },
+    "ModelSignIn": {
+      "description": "One sign-in at a provider and where it stands. usedPct and fullAgainAt: what the program of a plan says of its allowance. userCode is typed at verificationUrl on any device.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "vendor", "vendorName", "paid", "state", "text"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/AccountId" },
+        "label": { "type": "string" },
+        "vendor": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "paid": { "type": "string", "enum": ["plan", "use"] },
+        "state": {
+          "type": "string",
+          "enum": [
+            "works",
+            "needs_key",
+            "getting_ready",
+            "signed_out",
+            "waiting",
+            "lost",
+            "failed",
+            "limit",
+            "paused"
+          ]
+        },
+        "text": { "type": "string" },
+        "models": { "type": "integer", "minimum": 0 },
+        "monthMicro": { "type": "integer", "minimum": 0 },
+        "usedPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "fullAgainAt": { "$ref": "common.json#/$defs/Millis" },
+        "plan": { "type": "string" },
+        "email": { "description": "Masked.", "type": "string" },
+        "verificationUrl": { "type": "string" },
+        "userCode": { "type": "string" },
+        "takesCode": {
+          "description": "The page shows a code, which comes back with `act` code.",
+          "type": "boolean"
+        },
+        "trainingAsk": { "type": "string" },
+        "trainingWhere": { "type": "string" },
+        "extraUseAsk": {
+          "description": "Of a plan: the question whether paid extra use is switched off.",
+          "type": "string"
+        },
+        "spaces": { "description": "Those that may use it.", "type": "array", "items": { "type": "string" } },
+        "trainsNot": {
+          "description": "The owner has signed, for each of these spaces, that the vendor does not train on what it is sent.",
+          "type": "boolean"
+        },
+        "noExtraUse": {
+          "description": "Of a plan: the word of the owner that nothing is paid beside it is signed and holds.",
+          "type": "boolean"
+        },
+        "address": {
+          "description": "Where it leads, when that is not the address of a company that Xinu Bot knows.",
+          "type": "string"
+        },
+        "usedBy": {
+          "description": "The bots that have chosen a model of it.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "keyName": {
+          "description": "Under which name its key is handed over (`POST /secrets/{name}`).",
+          "type": "string"
+        }
+      }
+    },
+    "ModelDoor": {
+      "description": "A way to a new sign-in. asks: what the owner gives for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "asks"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "asks": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["key", "address", "name", "plan"] }
+        },
+        "address": { "type": "string" }
+      }
+    },
+    "ModelDoorsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signIns", "doors"],
+      "properties": {
+        "signIns": { "type": "array", "items": { "$ref": "#/$defs/ModelSignIn" } },
+        "doors": { "type": "array", "items": { "$ref": "#/$defs/ModelDoor" } }
+      }
+    },
+    "ModelDoorRequest": {
+      "description": "Opens a door: makes the sign-in, which waits for its key or for the sign-in at the vendor. No key is ever in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "label": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 500 },
+        "withoutKey": { "type": "boolean" }
+      }
+    },
+    "ModelSignInRequest": {
+      "description": "start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "act"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "act": { "type": "string", "enum": ["start", "code", "cancel", "sign_out"] },
+        "code": { "type": "string", "maxLength": 4100 }
+      }
+    },
+    "ModelSignInAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signIn"],
+      "properties": { "signIn": { "$ref": "#/$defs/ModelSignIn" } }
     },
     "EveryonePreviewRequest": {
       "description": "What a choice for every bot would do, or what taking it away would do when `choice` is left out.",
@@ -2232,6 +2651,11 @@
         "efforts": {
           "type": "array",
           "items": { "type": "string", "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] }
+        },
+        "assumed": {
+          "description": "Which of these numbers nobody has told: they are the daemon's own cautious ones",
+          "type": "array",
+          "items": { "type": "string", "enum": ["contextTokens", "maxOutputTokens"] }
         }
       }
     },
@@ -3321,17 +3745,23 @@
       "request": { "$ref": "#/$defs/EntityVoiceRequest" },
       "response": { "x-json": true }
     },
+    "GET /trackers": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/TrackersQuery" },
+      "response": { "$ref": "#/$defs/TrackersAnswer" }
+    },
     "GET /trackers/{space}/{slug}": {
       "auth": "device",
       "mutation": false,
       "query": { "$ref": "#/$defs/TrackerQuery" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/TrackerPage" }
     },
     "POST /trackers/{space}/{slug}/records": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/TrackerEditRequest" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/RecordWritten" }
     },
     "GET /wiki/{space}": {
       "auth": "device",
@@ -3363,13 +3793,13 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/RecordUndoRequest" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/RecordWritten" }
     },
     "GET /records/{id}/history": {
       "auth": "device",
       "mutation": false,
       "query": { "$ref": "#/$defs/RecordHistoryQuery" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/RecordHistoryAnswer" }
     },
     "GET /automations": {
       "auth": "device",
@@ -3515,9 +3945,49 @@
       "response": { "x-json": true }
     },
     "GET /models/usage": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /models/picker": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ModelPickerQuery" },
+      "response": { "$ref": "#/$defs/ModelPickerAnswer" }
+    },
+    "POST /models/automatic": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelAutomaticRequest" },
+      "response": { "$ref": "#/$defs/AutomaticState" }
+    },
+    "POST /models/allow": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelAllowRequest" },
+      "response": { "$ref": "#/$defs/ModelAllowAnswer" }
+    },
+    "GET /models/doors": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ModelDoorsAnswer" }
+    },
+    "POST /models/doors/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelDoorRequest" },
+      "response": { "$ref": "#/$defs/ModelSignInAnswer" }
+    },
+    "POST /models/sign-ins/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelSignInRequest" },
+      "response": { "$ref": "#/$defs/ModelSignInAnswer" }
+    },
+    "DELETE /models/sign-ins/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
     "GET /runtime/status": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "POST /runtime/install": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "POST /runtime/login/{account}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /runtime/install/{runtime}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",

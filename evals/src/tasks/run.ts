@@ -169,6 +169,40 @@ export const leftBehind = (
       : JSON.stringify(asked.map((r) => [r.system, r.messages])),
 });
 
+/** A tracker as the owner has it: the file, and each row by hand on the phone. */
+async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>): Promise<void> {
+  for (const part of ['bots', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
+  d.store.tx((tx) => {
+    d.host.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'create', origin: 'owner', actor: { kind: 'system', job: 'world' } },
+      files: [{ path: `spaces/personal/trackers/${w.slug}.yaml`, text: w.text }],
+    });
+  });
+  for (const values of w.rows)
+    await d.phone.change('POST', `/trackers/personal/${w.slug}/records`, { op: { type: 'upsert', values } });
+}
+/** What is in it after the run, and whether the bot has looked at it once more after it wrote. */
+function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
+  const rows = d.rows(
+    `SELECT r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
+     WHERE r.collection = ? AND r.deleted_at IS NULL ORDER BY r.id`,
+    slug,
+  );
+  const did = d
+    .rows(
+      "SELECT operation FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done' ORDER BY n",
+      runId,
+    )
+    .map((s) => String(s['operation']));
+  return {
+    rows: rows.map((r) => ({
+      data: parsed(r['data']) as JsonObject,
+      evidence: (parsed(r['evidence']) as { kind: string }[]).map((e) => e.kind),
+    })),
+    readBack: did.lastIndexOf('query') > Math.max(did.lastIndexOf('upsert'), -1) && did.includes('upsert'),
+  };
+}
+
 /** The tables that a run showed, and what its tools gave the model. */
 export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
   const steps = d.rows(
@@ -250,6 +284,8 @@ export async function runTask(
   if (at !== undefined) await openFolder(d, at);
   if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
 
+  if (task.tracker !== undefined) await putTracker(d, task.tracker);
+
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
@@ -318,6 +354,7 @@ export async function runTask(
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
     ...(await shownIn(d, runId)),
   };
 }

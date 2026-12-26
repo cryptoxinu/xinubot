@@ -18,8 +18,9 @@
     let size: CGFloat?
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
     let place: String?
-    /// "computer", "computer.full", "comparison", "sign", "search" or "sidebar", with commas between them. Without a
-    /// pairing: "offer", the code of this Mac, or "digits-here", the number that Xinu Host on it shows too.
+    /// "computer", "computer.full", "comparison", "sign", "search", "sidebar" or "held.Big lamp", a thing of the rooms,
+    /// with commas between them. Without a pairing: "offer", the code of this Mac, or "digits-here", the number that
+    /// Xinu Host on it shows too.
     let layers: [Substring]
     let picture: WindowPicture?
 

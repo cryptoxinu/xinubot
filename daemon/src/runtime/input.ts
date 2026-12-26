@@ -5,6 +5,7 @@ import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
+import { HIDDEN } from '../memory/tombstones.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
@@ -30,6 +31,8 @@ import { shorter } from './notes.ts';
 type Reader = Pick<Tx, 'prepare'>;
 /** What a device wrote that was never the owner's is not told as the owner's words. */
 const FROM_OWNER = `NOT EXISTS (SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`;
+/** Words that were written to tell a run what it is asked. */
+const TASK = `m.role IN ('system', 'peer') AND m.source IN ('automation', 'bot')`;
 const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
 
@@ -287,14 +290,53 @@ export function ownMessage(
   const row = r
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
-  if (row === undefined || !FULL_VOICE.has(String(row['kind']))) return null;
-  const parts = messageParts(blocksOf(row));
+  const words = row === undefined ? null : ownWordsIn({ blocks: row['blocks'], kind: row['kind'] });
+  return words === null ? null : { id, seq: Number(first['seq']), words };
+}
+const FULL_VOICE = new Set(['phone', 'mac']);
+/** What a message says when all of it is the owner's own word: `kind` is that of the device that it came from. */
+export function ownWordsIn(message: { blocks: unknown; kind: unknown }): string | null {
+  if (!FULL_VOICE.has(String(message.kind))) return null;
+  const parts = messageParts(JSON.parse(String(message.blocks)) as MessageBlock[]);
   const said = saidIn(parts);
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;
-  return { id, seq: Number(first['seq']), words: said.map(({ text }) => text).join('\n') };
+  return said.map(({ text }) => text).join('\n');
 }
-const FULL_VOICE = new Set(['phone', 'mac']);
+
+/** What waits for the next answer in a thread, or has gone to this run already. */
+export interface SaidTo {
+  /** Of each message what the owner typed or spoke themselves, on a phone or a Mac, oldest first. */
+  own: string[];
+  /** What comes with them: `untrusted` as soon as one word of another hand or a file is there. */
+  labels: Labels;
+  hasPicture: boolean;
+}
+export function saidTo(r: Reader, threadId: string, runId?: string): SaidTo {
+  const rows = r
+    .prepare(
+      `SELECT m.role, m.blocks, m.origin, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.thread_id = ?1 AND m.role <> 'bot' AND ((m.role = 'owner' AND m.run_id IS NULL) OR m.run_id = ?2)
+         AND ${FROM_OWNER} ORDER BY m.id`,
+    )
+    .all([threadId, runId ?? null]);
+  const parts = rows.flatMap(ownersParts);
+  const own = rows.flatMap((row): string[] => {
+    if (row['role'] !== 'owner' || row['origin'] !== 'owner' || !FULL_VOICE.has(String(row['kind'])))
+      return [];
+    const texts = blocksOf(row).flatMap((b) => (b.type === 'text' ? [withoutStrange(b)] : []));
+    return texts.length === 0 ? [] : [texts.join('\n').trim()];
+  });
+  return { own, labels: labelsOfParts(parts), hasPicture: parts.some((p) => p.block.type === 'image') };
+}
+function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
+  let [text, at] = ['', 0];
+  for (const { start, end } of strangeIn(b)) {
+    text += b.text.slice(at, start);
+    at = end;
+  }
+  return text + b.text.slice(at);
+}
 
 /**
  * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next
@@ -369,16 +411,14 @@ export function taskOf(r: Reader, run: Run): Part[] {
   if (linked !== undefined) return linked;
   return r
     .prepare(
-      `SELECT blocks, origin FROM messages
-       WHERE run_id = ? AND thread_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot')
-       ORDER BY id`,
+      `SELECT m.blocks, m.origin FROM messages m
+       WHERE m.run_id = ? AND m.thread_id = ? AND ${TASK} ORDER BY m.id`,
     )
     .all([run.id, run.threadId])
-    .flatMap((m) => {
-      const untrusted = m['origin'] === 'untrusted' || m['origin'] === 'imported';
-      return messageParts(blocksOf(m), 'task', unionLabels(about, { ...NONE, untrusted }));
-    });
+    .flatMap((m) => taskParts(m, about));
 }
+const taskParts = (row: Record<string, unknown>, about: Labels): Part[] =>
+  messageParts(blocksOf(row), 'task', unionLabels(about, madeOutside(row['origin'])));
 
 /** What came after this time; with `wholeRuns`, a run that went on after it counts from its beginning. */
 interface Since {
@@ -386,15 +426,23 @@ interface Since {
   wholeRuns: boolean;
 }
 /** The newest messages that a purge has left are all that there is to tell of a conversation whose steps are gone. */
-const ROWS = 200;
+export const ROWS = 200;
 /**
  * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
  * may have. It leaves out what `leftOver` leaves out, what no model has read, and what a bot said after a word of a device
- * that was never the owner's.
+ * that was never the owner's. `forked`: for a talk that goes on from this one at `upTo`. Nothing after that comes along, nor what
+ * the owner has had forgotten since; what a run was asked by a program does, as the answer says nothing without it.
  */
 export function entriesFromRows(
   r: Reader,
-  o: { threadId: string; after: number; upTo: number; about: Labels; since?: Since },
+  o: {
+    threadId: string;
+    after: number;
+    upTo: number;
+    about: Labels;
+    since?: Since;
+    forked?: { most: number };
+  },
 ): Entry[] {
   const strangers = new Strangers(r);
   return r
@@ -403,25 +451,33 @@ export function entriesFromRows(
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot')
          AND (m.created_at >= ?4 OR (?5 AND ifnull(r.ended_at >= ?4, 1)))
-         AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL)
+         AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL
+           OR ?6 AND ${TASK} AND r.thread_id = m.thread_id)
+         AND (NOT ?6 OR e.seq <= ?3 AND m.id NOT IN (${HIDDEN}))
          AND ${FROM_OWNER}
          AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
            SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.status = 'done'
              AND s.started_at >= m.created_at))
-       ORDER BY e.seq DESC LIMIT ${ROWS}`,
+       ORDER BY e.seq DESC LIMIT ?7`,
     )
-    .all([o.threadId, o.after, o.upTo, o.since?.at ?? 0, o.since?.wholeRuns === true ? 1 : 0])
+    .all([
+      ...[o.threadId, o.after, o.upTo, o.since?.at ?? 0, o.since?.wholeRuns === true ? 1 : 0],
+      ...[o.forked === undefined ? 0 : 1, o.forked?.most ?? ROWS],
+    ])
     .reverse()
     .flatMap((m): Entry[] => {
       const isBot = m['role'] === 'bot';
+      const isOwners = m['role'] === 'owner';
       if (isBot && strangers.heardBy(String(m['run_id']), Number(m['created_at']), 'out')) return [];
       const parts = isBot
         ? blocksOf(m).flatMap((b) =>
             b.type === 'text' && b.text !== '' ? [textPart('bot', b.text, o.about)] : [],
           )
-        : ownersParts(m);
+        : isOwners
+          ? ownersParts(m)
+          : taskParts(m, o.about);
       if (parts.length === 0) return [];
-      if (!isBot && m['handled_by'] !== null) parts.push(answeredPart(r, String(m['run_id'])));
+      if (isOwners && m['handled_by'] !== null) parts.push(answeredPart(r, String(m['run_id'])));
       return [
         {
           ...{ role: isBot ? 'assistant' : 'user', parts },

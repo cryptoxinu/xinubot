@@ -163,6 +163,15 @@ import XinuSync
     #expect(house.host.acts.isEmpty)
   }
 
+  /// What a card opened stands under the tile of that card, and what the page opens next under a tile of the page.
+  @Test func anOpenedThingBelongsToTheTileThatOpenedIt() async throws {
+    let house = try await open()
+    house.model.open(house.id("Big lamp"), on: "card")
+    #expect(house.model.opened == house.id("Big lamp") && house.model.openedOn == "card")
+    house.model.tap(house.id("Front door"))
+    #expect(house.model.opened == house.id("Front door") && house.model.openedOn == nil)
+  }
+
   /// "Not known": the mark, no padlock and no ring, whatever is on its way.
   @Test func aLockThatDidNotConfirmIsNotKnown() async throws {
     var sample = SampleHouse.design()

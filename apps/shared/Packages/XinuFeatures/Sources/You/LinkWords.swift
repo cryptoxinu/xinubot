@@ -2,7 +2,9 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
+import XinuProtocol
 import XinuSync
+import XinuWords
 
 /// Why nothing is live, in one sentence, and what helps. Each state has its own.
 struct LinkWords {
@@ -18,15 +20,30 @@ struct LinkWords {
 
   /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
   /// way of saying it.
-  static func banner(_ link: LinkState) -> LinkWords? {
-    guard link == .paused else { return LinkWords(link) }
+  static func banner(_ link: LinkState, only: LinkRelay.Kind? = nil) -> LinkWords? {
+    guard link == .paused else { return LinkWords(link, only: only) }
     return Self(
       title: "Xinu Bot is paused", words: "Your bots do nothing until you let them work again.",
       symbol: "pause")
   }
 
-  /// Nil when the link is well.
-  init?(_ link: LinkState) {
+  /// With the owner's choice of one relay alone.
+  @MainActor init?(_ workspace: Workspace) {
+    self.init(workspace.link, only: workspace.connection.view?.only)
+  }
+
+  /// Nil when the link is well. `only`: the one relay that the owner lets carry, while there is another.
+  init?(_ link: LinkState, only: LinkRelay.Kind? = nil) {
+    if link.isLive || link == .revoked { return nil }
+    if link == .unreachable, let only {
+      self = Self(
+        title: only == .own ? "Our relay does not answer" : "iroh's free relay does not answer",
+        words: only == .own
+          ? "You chose it alone, so nothing else takes over. With Automatic the free relay does, until ours is back."
+          : "You chose it alone, so nothing else takes over. With Automatic our relay does, until it is back.",
+        symbol: "wifi.slash")
+      return
+    }
     switch link {
     case .live, .paused, .revoked: return nil
     case .connecting:
@@ -107,13 +124,24 @@ struct LinkHelp: View {
   let done: () -> Void
   /// Opens the page about updates.
   let update: () -> Void
+  @State private var problem: String?
   @Environment(Client.self) private var client: Client?
 
   var body: some View {
     switch workspace.link {
     case .daemonDown, .clock: retry(.main)
     case .hostSilent, .unreachable:
-      retry(.main)
+      if workspace.connection.view?.only != nil {
+        if let problem {
+          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
+            .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
+        }
+        Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
+          .disabled(workspace.connection.trying != nil)
+        retry(.pale)
+      } else {
+        retry(.main)
+      }
       // A Mac in its place has another address, and only its code leads there.
       WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
         .frame(minHeight: Size.touch)
@@ -126,6 +154,20 @@ struct LinkHelp: View {
         update()
       }
     default: EmptyView()
+    }
+  }
+
+  /// The other relay may take over from now on. It goes over the first one that leads to the Mac (R-355, point 4).
+  private func automatic() {
+    problem = nil
+    Task {
+      do {
+        try await workspace.connection.choose(.auto)
+        done()
+      } catch {
+        guard let view = workspace.connection.view else { return }
+        problem = WayWords(workspace, view).words(for: error)
+      }
     }
   }
 

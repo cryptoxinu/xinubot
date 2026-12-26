@@ -185,6 +185,8 @@ struct KeychainItem: Sendable {
   let service: String
   let account: String
   let group: String?
+  /// From when on it can be read.
+  var access = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
 
   private var query: [String: Any] {
     var query: [String: Any] = [
@@ -210,7 +212,7 @@ struct KeychainItem: Sendable {
   func write(_ data: Data) throws {
     let values: [String: Any] = [
       kSecValueData as String: data,
-      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+      kSecAttrAccessible as String: access,
     ]
     var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if status == errSecItemNotFound {
