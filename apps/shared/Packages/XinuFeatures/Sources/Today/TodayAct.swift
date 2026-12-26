@@ -43,7 +43,7 @@ struct TodayAct: Equatable {
       guard case .object(let answer)? = mutation.body["answer"],
         case .string(let item)? = answer["item"], answer["action"] == .string("dismiss")
       else { return nil }
-      (key, words, ends) = (.item(card: parts[2], item: item), "Put away", true)
+      (key, words, ends) = (.item(card: parts[2], item: item), "Dismissed", true)
     case ("POST", "attention", "less"):
       guard let item = word("itemId"), let wish = word("word") else { return nil }
       key = .like(item)

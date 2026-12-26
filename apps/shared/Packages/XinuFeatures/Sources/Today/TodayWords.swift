@@ -57,7 +57,7 @@ enum TodayWords {
     case .done: "Done"
     case ._1h: "In an hour"
     case .tomorrow: "Tomorrow"
-    case .dismiss: "Put away"
+    case .dismiss: "Dismiss"
     // A tap on the row does it.
     case .open, .unknown: nil
     }
@@ -67,7 +67,7 @@ enum TodayWords {
     switch action {
     case ._1h: "“\(row.title)” comes again in an hour."
     case .tomorrow: "“\(row.title)” comes again tomorrow."
-    case .dismiss: "“\(row.title)” is put away."
+    case .dismiss: "“\(row.title)” is dismissed."
     default: "“\(row.title)” is done."
     }
   }
