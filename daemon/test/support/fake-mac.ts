@@ -145,8 +145,13 @@ export class FakeMac implements MacMachine {
 export class FakeRoom implements MacAdmission {
   taken = 0;
   refuses: ErrorCode | null = null;
-  readonly needs: { memoryBytes: number; diskBytes: number; volumeFreeBytes?: number; isKept?: boolean }[] =
-    [];
+  readonly needs: {
+    memoryBytes: number;
+    diskBytes: number;
+    besideBytes: number;
+    volumeFreeBytes?: number;
+    isKept?: boolean;
+  }[] = [];
   /** What is free, in bytes. A need that does not fit with 8 GB beside it is refused. */
   freeBytes = Infinity;
 

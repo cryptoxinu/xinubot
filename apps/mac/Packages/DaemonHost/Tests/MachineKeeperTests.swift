@@ -34,6 +34,11 @@ final class Around: Sendable {
   let logins = Mutex<[String: String]>([:])
   /// In which sandbox each program was started.
   let boxes = Mutex<[MachineSandbox]>([])
+  /// Is called while the disk with the helper is made, and right before a program starts.
+  let whileKit = Mutex<(@Sendable () async -> Void)?>(nil)
+  let beforeLaunch = Mutex<(@Sendable () -> Void)?>(nil)
+  /// The process of the system that holds the live disk. It is there for as long as it stands in the table.
+  let machine = Mutex<Int32?>(nil)
   init(_ place: MachinePlace) { self.place = Mutex(place) }
 }
 
@@ -57,13 +62,24 @@ struct MachineBench {
     self.around = around
     var parts = MachineKeeper.Parts(
       program: "/bin/x", data: scratch.url, isOurs: { around.isOurs.withLock { $0 } }, run: run,
-      table: launcher.table, clock: clock, kit: { _ in around.kit.withLock { $0 } },
+      table: launcher.table, clock: clock,
+      kit: { _ in
+        await around.whileKit.withLock { $0 }?()
+        return around.kit.withLock { $0 }
+      },
       keepLogin: { space, password in around.logins.withLock { $0[space] = password } })
     parts.launcher = { [launcher] box in
       around.boxes.withLock { $0.append(box) }
+      around.beforeLaunch.withLock { $0 }?()
       return launcher
     }
     parts.place = { around.place.withLock { $0 } }
+    parts.machines = { [table = launcher.table] disk in
+      guard disk.deletingLastPathComponent().lastPathComponent == "live",
+        let pid = around.machine.withLock({ $0 }), table.rows.withLock({ $0[pid] != nil })
+      else { return [] }
+      return [pid]
+    }
     parts.soften = { _, own in
       let looks = around.softened.withLock {
         $0.append(own)
@@ -119,6 +135,14 @@ struct MachineBench {
     await until { one.channel.ended != nil }
     one.end(DaemonExit(code: code))
   }
+  /// The process of the system for the guest, which only force ends.
+  func hasMachine(_ pid: Int32 = 90) {
+    launcher.table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: [SIGKILL]) }
+    around.machine.withLock { $0 = pid }
+  }
+  var machineSignals: [Int32] {
+    launcher.table.signals.withLock { $0.filter { $0.pid == 90 }.map(\.signal) }
+  }
   var roles: [String] { run.records().all.map(\.role) }
 }
 
@@ -145,7 +169,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(b.roles == ["machine"])
     let box = MachineSandbox(
       work: .run(way: Disk.path(b.run.folder.appending(path: "web.sock"))),
-      folder: Disk.path(b.guest.root), kit: "/kit.cdr")
+      folder: Disk.path(b.guest.live), kit: "/kit.cdr")
     #expect(b.around.boxes.withLock { $0 } == [box])
     let order = Order.start(
       attempt: 1, folder: Disk.path(b.guest.root), size: GuestSize(memoryMb: 4096, cpus: 2),
@@ -301,7 +325,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
   @Test("a Pause is answered when the guest stands still, or is gone")
   func pause() async throws {
     let b = try MachineBench()
-    try await b.call(.vmPause, VmAttempt(attempt: 1))
+    try await b.call(.vmPause, VmAttempt(attempt: 9))
     for isGone in [false, true] {
       try await b.start(isGone ? 2 : 1)
       let attempt = isGone ? 2 : 1
@@ -361,6 +385,158 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
   }
 }
 
+/// Between the wish for a guest and its program lies the disk with the helper, and others are heard meanwhile.
+@Suite("stop.before_it_starts", .timeLimit(.minutes(1))) struct MachineAskedTests {
+  enum Comes: CaseIterable, Sendable { case stop, force, pause, end, anotherDaemon, mark }
+
+  @Test(
+    "whatever ends a guest ends also one whose program has not started", arguments: Comes.allCases)
+  func nothingStarts(_ comes: Comes) async throws {
+    let b = try MachineBench()
+    b.around.whileKit.withLock {
+      $0 = { [keeper = b.keeper, run = b.run] in
+        func call(_ method: HelperMethod, _ params: some Encodable & Sendable) async {
+          _ = try? await keeper.handle(method, jsonValue(params))
+        }
+        switch comes {
+        case .stop: await call(.vmStop, VmStopParams(attempt: 1, force: false))
+        case .force: await call(.vmStop, VmStopParams(attempt: 1, force: true))
+        case .pause: await call(.vmPause, VmAttempt(attempt: 1))
+        case .end: await keeper.left()
+        case .anotherDaemon:
+          await keeper.left()
+          keeper.met()
+        case .mark: try? run.markStopped()
+        }
+      }
+    }
+    #expect(await code { try await b.start() } == .conflict)
+    #expect(b.launcher.count == 0 && b.roles.isEmpty)
+    let status = try await b.status()
+    #expect(status.stage == .off)
+    guard [.stop, .force, .pause].contains(comes) else { return }
+    #expect(status.attempt == 1, "it has its answer")
+    b.around.whileKit.withLock { $0 = nil }
+    // The daemon asks again for the one that it has stopped since.
+    try await b.start()
+    #expect(b.launcher.count == 0)
+    try await b.start(2)
+    #expect(b.launcher.count == 1)
+  }
+
+  @Test("meanwhile it is seen, and a second one is none")
+  func isSeen() async throws {
+    let b = try MachineBench()
+    let seen = Mutex<[VmStatus?]>([])
+    let second = Mutex<ErrorCode?>(nil)
+    b.around.whileKit.withLock {
+      $0 = {
+        let status = try? await b.status()
+        seen.withLock { $0.append(status) }
+        let refused = await code { try await b.start(2) }
+        second.withLock { $0 = refused }
+      }
+    }
+    try await b.start()
+    let status = try #require(seen.withLock { $0.first } ?? nil)
+    #expect(status.attempt == 1 && status.stage == .started)
+    #expect(second.withLock { $0 } == .conflict && b.launcher.count == 1)
+  }
+
+  @Test("one that was stopped before anybody asked for it has its answer too")
+  func neverAskedFor() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    b.launcher.last.end(DaemonExit(code: 1))
+    try await b.reaches(.failed)
+    try await b.call(.vmStop, VmStopParams(attempt: 2, force: false))
+    let status = try await b.status()
+    #expect(status.attempt == 2 && status.stage == .off)
+  }
+
+  @Test("a Stop that begins while its program starts ends it before its first order")
+  func markedWhileItStarts() async throws {
+    let b = try MachineBench()
+    b.around.beforeLaunch.withLock { $0 = { [run = b.run] in try? run.markStopped() } }
+    #expect(await code { try await b.start() } == .conflict)
+    #expect(b.launcher.count == 1 && b.launcher.last.signals == [SIGKILL])
+    #expect(try await b.status().attempt == nil)
+  }
+
+  @Test("no size that this version does not know")
+  func size() async throws {
+    let b = try MachineBench()
+    for (memoryMb, cpus) in [(8193, 2), (4096, 5), (0, 2), (4096, 0), (-1, 2)] {
+      let params = VmStartParams(
+        space: "personal", attempt: 1,
+        size: .init(memoryMb: memoryMb, cpus: cpus, diskBytes: 1),
+        proxy: .init(username: "a", password: "b"))
+      #expect(await code { try await b.call(.vmStart, params) } == .invalidArgument)
+    }
+    #expect(b.launcher.count == 0)
+  }
+}
+
+/// The guest itself runs in a process of the system. While that one is there the disk is open and the memory is taken.
+@Suite("machine.of_the_system", .timeLimit(.minutes(1))) struct SystemMachineTests {
+  @Test("it is off once the process of the system has gone too")
+  func isWaitedFor() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    b.hasMachine()
+    try b.say(.off)
+    await b.leaves()
+    for look in 1...2 {
+      await until { b.clock.waits(1) }
+      #expect(try await b.status().stage != .off && b.machineSignals.isEmpty)
+      #expect(await code { try await b.start(2) } == .conflict)
+      // It goes by itself.
+      if look == 2 { b.launcher.table.rows.withLock { $0[90] = nil } }
+      b.clock.advance(1)
+    }
+    try await b.reaches(.off)
+    #expect(b.machineSignals.isEmpty && b.roles.isEmpty)
+  }
+
+  @Test("and by force when it does not go")
+  func isEnded() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    b.hasMachine()
+    try b.say(.off)
+    await b.leaves()
+    for _ in 1...MachineKeeper.machineLooks {
+      await until { b.clock.waits(1) }
+      #expect(b.machineSignals.isEmpty)
+      b.clock.advance(1)
+    }
+    await until { b.machineSignals == [SIGKILL] && b.clock.waits(1) }
+    b.clock.advance(1)
+    try await b.reaches(.off)
+  }
+
+  @Test("a stop by force gives it no time")
+  func byForce() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    b.hasMachine()
+    try await b.call(.vmStop, VmStopParams(attempt: 1, force: true))
+    await until { b.machineSignals == [SIGKILL] && b.clock.waits(1) }
+    b.clock.advance(1)
+    try await b.reaches(.off)
+  }
+
+  @Test("one that nobody can speak with any more is ended before another starts")
+  func orphan() async throws {
+    let b = try MachineBench()
+    b.hasMachine()
+    #expect(await code { try await b.start() } == .conflict)
+    #expect(b.machineSignals == [SIGKILL])
+    try await b.start()
+    #expect(b.launcher.count == 1)
+  }
+}
+
 @Suite("own_mac.place", .timeLimit(.minutes(1))) struct MachinePlaceTests {
   @Test("the facts are those of the guest and its volume")
   func facts() async throws {
@@ -412,7 +588,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     try scratch.write("disk.img", "x")
     let disk = scratch.url.appending(path: "disk.img")
     let before = getpriority(PRIO_PROCESS, 0)
-    #expect(!Softening.soften(disk: disk, own: 0))
+    #expect(!GuestProcess.soften(disk: disk, own: 0))
     let other = Process()
     other.executableURL = URL(filePath: "/bin/sleep")
     other.arguments = ["60"]
@@ -422,10 +598,13 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
       other.terminate()
       other.waitUntilExit()
     }
-    #expect(!Softening.soften(disk: disk, own: other.processIdentifier))
+    #expect(!GuestProcess.soften(disk: disk, own: other.processIdentifier))
     #expect(getpriority(PRIO_PROCESS, id_t(other.processIdentifier)) == before)
-    #expect(Softening.soften(disk: disk, own: 0))
-    #expect(getpriority(PRIO_PROCESS, id_t(other.processIdentifier)) == Softening.nice)
+    #expect(GuestProcess.soften(disk: disk, own: 0))
+    #expect(getpriority(PRIO_PROCESS, id_t(other.processIdentifier)) == GuestProcess.nice)
     #expect(getpriority(PRIO_PROCESS, 0) == before)
+    // Only the program of the framework is one that may be ended.
+    #expect(GuestProcess.machines(on: disk).isEmpty)
+    #expect(GuestProcess.machines(on: disk, program: "sleep") == [other.processIdentifier])
   }
 }

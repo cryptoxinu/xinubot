@@ -7,6 +7,8 @@ enum DownloadFault: Error, Equatable {
   case answer(Int)
   case address
   case write(Int32)
+  /// More than anybody has made room for.
+  case size
   /// Less came than was said.
   case short
 }
@@ -27,17 +29,19 @@ final class Download: NSObject, URLSessionDataDelegate {
   }
 
   private let source: URL
+  private let most: Int
   private let isAllowed: @Sendable (URL) -> Bool
   private let percent: @Sendable (Int) -> Void
   private let file: Int32
   private let state = Mutex(State())
 
   init(
-    _ source: URL, to place: URL, isAllowed: @escaping @Sendable (URL) -> Bool,
+    _ source: URL, to place: URL, most: Int, isAllowed: @escaping @Sendable (URL) -> Bool,
     percent: @escaping @Sendable (Int) -> Void
   ) throws {
     guard isAllowed(source) else { throw DownloadFault.address }
     self.source = source
+    self.most = most
     self.isAllowed = isAllowed
     self.percent = percent
     file = open(
@@ -110,6 +114,10 @@ final class Download: NSObject, URLSessionDataDelegate {
     let length = Int(clamping: response.expectedContentLength)
     let isGood = state.withLock { state -> Bool in
       if state.fault != nil { return false }
+      guard length <= most else {
+        state.fault = .size
+        return false
+      }
       switch code {
       case 200:
         // From the beginning, also when only the rest was asked for.
@@ -132,9 +140,14 @@ final class Download: NSObject, URLSessionDataDelegate {
   }
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-    var isFull = false
+    var isOver = false
     let now = state.withLock { state -> Int? in
       guard state.fault == nil else { return nil }
+      guard state.got + data.count <= most else {
+        state.fault = .size
+        isOver = true
+        return nil
+      }
       let written = data.withUnsafeBytes { bytes -> Bool in
         var sent = 0
         while sent < bytes.count {
@@ -148,13 +161,13 @@ final class Download: NSObject, URLSessionDataDelegate {
       }
       guard written else {
         state.fault = .write(errno)
-        isFull = true
+        isOver = true
         return nil
       }
       state.got += data.count
       return state.whole.map { min(state.got * 100 / $0, 100) }
     }
-    if isFull { dataTask.cancel() }
+    if isOver { dataTask.cancel() }
     if let now { percent(now) }
   }
 

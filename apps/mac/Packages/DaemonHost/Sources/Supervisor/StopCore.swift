@@ -47,13 +47,18 @@ public struct StopCore: Sendable {
   private let launchd: any Launchd
   private let table: any ProcessTable
   private let clock: any HostClock
+  /// The processes of the system in which the bot's Mac runs. They are in no record and in no folder of ours.
+  private let machines: @Sendable () -> [Int32]
 
   /// `app` is the folder of Xinu Host. A program of this account that runs from it, or from another copy, counts, recorded
-  /// or not. Only a recorded one is ever signalled.
+  /// or not. Only a recorded one is ever signalled, and whatever runs the bot's Mac.
   public init(
     run: RunFolder, labels: [String], app: String, launchd: any Launchd, table: any ProcessTable,
-    clock: any HostClock
+    clock: any HostClock, machines: (@Sendable () -> [Int32])? = nil
   ) {
+    let data = run.folder.deletingLastPathComponent()
+    self.machines =
+      machines ?? { DataRoot.machines(of: data).disks.flatMap { GuestProcess.machines(on: $0) } }
     self.run = run
     self.labels = labels
     self.app = app
@@ -111,7 +116,15 @@ public struct StopCore: Sendable {
     let all = merged(known, run.records())
     for pid in ours(all, part) { table.signal(pid, SIGKILL) }
     for _ in 0..<20 where !ours(all, part).isEmpty { try? await clock.sleep(seconds: Self.step) }
+    await endMachines()
     return all
+  }
+
+  /// The one of the system goes by itself once `xinu-vm` has gone. Nobody can speak with one that does not.
+  private func endMachines() async {
+    for _ in 0..<10 where !machines().isEmpty { try? await clock.sleep(seconds: Self.step) }
+    for pid in machines() { table.signal(pid, SIGKILL) }
+    for _ in 0..<20 where !machines().isEmpty { try? await clock.sleep(seconds: Self.step) }
   }
 
   /// Looks at everything once more. A record stays until nothing of its process is left, and while one is there, or one
@@ -134,6 +147,7 @@ public struct StopCore: Sendable {
     let written = run.records()
     let all = merged(known, written)
     if !all.isWhole { outcome.isUnclear = true }
+    if !machines().isEmpty { outcome.stillRuns = true }
     for record in part.of(all) {
       let remains = table.remains(of: record)
       if remains.state == .there { outcome.stillRuns = true }

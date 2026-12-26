@@ -41,6 +41,20 @@ import Testing
     #expect(progress.stage == .ready)
   }
 
+  /// An older helper is told to take the one of this build. Until it has, nobody works with it.
+  @Test func anotherHelperThanTheOneOnTheDiskIsNeverReady() {
+    var progress = GuestProgress(attempt: 7, kit: "2")
+    #expect(!progress.hasRightHelper, "nobody has spoken")
+    progress.hasRelayAnswered = true
+    for (helper, stage) in [("1", Stage.hello), ("2", .ready), ("3", .hello)] {
+      progress.word = GuestWord(
+        helper: helper, os: "27.0", isSignedIn: true, hasDesktop: true, now: 1)
+      #expect(progress.stage == stage && progress.hasRightHelper == (helper == "2"))
+    }
+    progress.forget()
+    #expect(progress.stage == .started && !progress.hasRelayAnswered)
+  }
+
   @Test func howItIsInsideIsReadWithItsLimits() {
     let inside = #"{"level":"warn","swap":5,"disk_free":7}"#
     func line(_ inside: String) -> String {
@@ -59,7 +73,13 @@ import Testing
     #expect(
       word(good)
         == GuestWord(helper: "1.2", os: "27.0.1", isSignedIn: true, hasDesktop: false, now: 7))
+    #expect(word(good.replacing(":7,", with: ":9007199254740992,")) != nil)
+    #expect(word(good.replacing(":7,", with: ":0,")) != nil)
     for bad in [
+      // The ends of the numbers: a sum with one of them would end `xinu-vm`, and the guest with it.
+      good.replacing(":7,", with: ":-9223372036854775808,"),
+      good.replacing(":7,", with: ":9223372036854775807,"),
+      good.replacing(":7,", with: ":9007199254740993,"), good.replacing(":7,", with: ":-1,"),
       "", "{}", good.replacing("27.0.1", with: "27; say hello"), good.replacing("1.2", with: ""),
       good.replacing("true", with: "1"), good.replacing("1.2", with: "1.2.3.4"),
       good.replacing("\"x\"", with: "\"" + String(repeating: "x", count: 1024) + "\""),

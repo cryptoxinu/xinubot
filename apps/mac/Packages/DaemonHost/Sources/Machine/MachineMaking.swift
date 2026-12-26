@@ -13,6 +13,17 @@ public struct MakingView: Sendable, Equatable {
   }
 }
 
+/// The place that a daemon keeps free for a making. It counts only while that same daemon speaks with us.
+public struct KeptPlace: Sendable, Equatable {
+  public let attempt: Int
+  public let daemon: Int
+
+  public init(attempt: Int, daemon: Int) {
+    self.attempt = attempt
+    self.daemon = daemon
+  }
+}
+
 public enum MakingEnd: Sendable, Equatable {
   case made(os: String)
   case not(MakingFault)
@@ -34,12 +45,14 @@ extension MachineKeeper {
   public var space: String? { parts.place().guest?.space }
 
   /// How far it is. Nil while nothing is made.
-  public var making: MakingView? { run?.making }
+  public var making: MakingView? {
+    asked?.isMaking == true ? MakingView(step: .image) : run?.making
+  }
 
   /// Asks Apple which macOS a guest would get, for the checks of the page. Only `xinu-vm` may ask that.
   public func lookForImage() async {
     if let image, isFresh(image.at) { return }
-    guard hasDaemon.withLock({ $0 }), !parts.run.isStopped,
+    guard daemon != nil, !parts.run.isStopped,
       let (process, record) = try? launch(as: .image, in: MachineSandbox(work: .look))
     else { return }
     if let line = try? JSONEncoder().encode(Order.look) { process.channel.send(line) }
@@ -57,62 +70,107 @@ extension MachineKeeper {
     parts.run.settle(record, parts.table)
   }
 
-  /// Makes the one guest for this space, and returns once it stands or nothing of it is left. `attempt`: the place that the
-  /// daemon has kept free for it.
-  public func make(space: String, attempt: Int, memoryMb: Int, cpus: Int) async throws -> MakingEnd
+  /// Makes the one guest for this space, and returns once it stands or nothing of it is left.
+  public func make(space: String, in kept: KeptPlace, memoryMb: Int, cpus: Int) async throws
+    -> MakingEnd
   {
     guard Self.isSpace(space) else {
       throw HelperFailure(.invalidArgument, "a space has a plain name")
     }
-    guard let disk = parts.place().disk else {
-      throw HelperFailure(.unsupported, "the volume of this Mac is not open")
+    let size = try Self.size(memoryMb, cpus)
+    guard kept.attempt != last?.attempt else {
+      throw HelperFailure(.conflict, "it was stopped before it began")
     }
+    let place = try placeForStart()
+    guard let disk = place.disk, place.guest == nil else {
+      throw HelperFailure(.conflict, "there is a Mac already")
+    }
+    let ask = Asked(attempt: kept.attempt, isMaking: true, daemon: kept.daemon)
+    asked = ask
+    defer { if asked == ask { asked = nil } }
     let vm = MachinePlace.vm(in: disk)
+    guard await clear(vm) else {
+      throw HelperFailure(.toolFailed, "what an earlier try has left could not be removed")
+    }
     try Self.prepare(vm)
     guard let kit = await parts.kit(vm) else {
       throw HelperFailure(.toolFailed, "the disk with its helper could not be made")
     }
-    guard try placeForStart().guest == nil else {
+    // Meanwhile a Stop, a Pause or the end of the daemon may have come.
+    guard try placeForStart(of: ask).guest == nil else {
       throw HelperFailure(.conflict, "there is a Mac already")
     }
-    try? GuestFolder.sweep(vm)
     let login = GuestLogin.new()
-    try parts.keepLogin(space, login.password)
     let files = GuestFolder(root: vm.appending(path: space, directoryHint: .isDirectory))
-    let (process, record) = try launch(
-      as: .machine,
-      in: MachineSandbox(work: .make, folder: Disk.path(files.root), kit: Disk.path(kit)))
+    let process: any RunningDaemon
+    let record: ProcessRecord
+    do {
+      // The folder comes first: whatever cuts this short, the next look finds it and takes the password away with it.
+      try files.reserve()
+      try parts.keepLogin(space, login.password)
+      (process, record) = try launch(
+        as: .machine,
+        in: MachineSandbox(work: .make, folder: Disk.path(files.root), kit: Disk.path(kit)))
+    } catch {
+      forget(files, space)
+      throw error as? HelperFailure ?? HelperFailure(.toolFailed, "its files could not be written")
+    }
+    asked = nil
     lastMade = nil
-    run = Run(attempt: attempt, process: process, stage: .making, making: .init(step: .image))
+    run = Run(attempt: kept.attempt, process: process, stage: .making, making: .init(step: .image))
     send(
       .make(
-        attempt: attempt, folder: Disk.path(files.root),
-        size: GuestSize(memoryMb: UInt64(max(memoryMb, 0)), cpus: cpus), kit: Disk.path(kit),
+        attempt: kept.attempt, folder: Disk.path(files.root), size: size, kit: Disk.path(kit),
         login: login))
     let softening = Task {
       // The process of the system that holds the disk is another one for the installer and for the first start.
-      while !Task.isCancelled, self.run?.attempt == attempt {
+      while !Task.isCancelled, self.run?.attempt == kept.attempt {
         _ = self.parts.soften(files.fresh.appending(path: GuestFolder.disk), process.pid)
         try? await self.parts.clock.sleep(seconds: Self.softenMakingEvery)
       }
     }
-    let task = Task { await follow(process, record) }
+    let disks = [files.fresh, files.live].map { $0.appending(path: GuestFolder.disk) }
+    let task = Task {
+      // It may have been ended by force before it could take its files away. One that stands is never touched.
+      await follow(process, record, on: disks) { if !files.isMade { forget(files, space) } }
+    }
     following = task
     await task.value
     softening.cancel()
-    // It may have been ended by force before it could take its files away.
-    let end = lastMade ?? .not(.closed)
-    if case .not = end {
-      if !files.isMade { try? files.delete() }
-      try? parts.keepLogin(space, nil)
+    // What stands on the disk counts, also when its program ended before it could say so.
+    if files.isMade { return .made(os: files.os ?? "") }
+    if case .not(let fault)? = lastMade { return .not(fault) }
+    return .not(.closed)
+  }
+
+  /// Nothing of it stays, no file and no password. What cannot be removed now is looked for again.
+  private func forget(_ files: GuestFolder, _ space: String) {
+    do { try files.delete() } catch { cleared = nil }
+    try? parts.keepLogin(space, nil)
+  }
+
+  /// A making that was cut short with this Mac has left up to 54 GB, and the next one would find no room beside them. So
+  /// they go before anybody looks how much is free, also those of the other space.
+  func clearLeftovers() async {
+    guard let disk = parts.place().disk, cleared != disk, (try? placeForChange()) != nil else {
+      return
     }
-    return end
+    isChanging = true
+    defer { isChanging = false }
+    if await clear(MachinePlace.vm(in: disk)) { cleared = disk }
+  }
+
+  private func clear(_ vm: URL) async -> Bool {
+    // Removing a large file takes its time, and nobody else waits for that.
+    let spaces = await Task.detached { try? GuestFolder.sweep(vm) }.value
+    for space in spaces ?? [] { try? parts.keepLogin(space, nil) }
+    return spaces != nil
   }
 
   /// The owner gives it up.
   public func stopMaking() {
-    guard let run, run.making != nil else { return }
-    stop(run.attempt, byForce: false)
+    if let asked, asked.isMaking { return stop(asked.attempt, byForce: false) }
+    if let run, run.making != nil { stop(run.attempt, byForce: false) }
   }
 
   /// Everything in the guest since it was set up is lost.

@@ -451,6 +451,48 @@ test('pace.held: every request with a good credential counts, whatever becomes o
   assert.deepEqual([asked.length, x.net.asked], [2, []]);
 });
 
+test('pace.sent: without encryption the address and the lines of a request count as much as its body', async (t) => {
+  const x = lab(t);
+  const got: Buffer[] = [];
+  const there = await listener(t, (s) => {
+    s.on('data', (b: Buffer) => {
+      got.push(b);
+      if (Buffer.concat(got).includes('the end'))
+        s.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+    });
+  });
+  x.net.names.set('site.example', [PUBLIC.a]);
+  x.net.places.set(PUBLIC.a, there.port);
+  let [all, word]: [number, PaceWord] = [0, 'goes'];
+  const pace = {
+    tries: (): PaceWord => 'goes',
+    sent: (bytes: number): PaceWord => {
+      all += bytes;
+      return word;
+    },
+  };
+  const mac = await x.proxy.issueToMachine({ space: 'work', pace });
+  const login = Buffer.from(`${mac.username}:${mac.password}`).toString('base64');
+  const ask = (method: string, body = ''): Socket => {
+    const s = connect({ path: x.socket });
+    t.after(() => s.destroy());
+    s.on('error', () => undefined);
+    s.write(
+      `${method} http://site.example/${'p'.repeat(3000)} HTTP/1.1\r\nHost: x\r\nX-More: ${'m'.repeat(5000)}\r\n` +
+        `Proxy-Authorization: Basic ${login}\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+    );
+    return s;
+  };
+  const answer = String((await once(ask('POST', `${'b'.repeat(2000)}the end`), 'data'))[0]);
+  assert.match(answer, /^HTTP\/1\.1 200 /);
+  await until('every byte was counted', () => all === Buffer.concat(got).length);
+  assert.ok(all > 10_000, `${all} bytes`);
+  // One without a body can be too much by its address alone.
+  word = 'over';
+  await once(ask('GET'), 'close');
+  assert.equal(x.lines().filter((l) => l['reason'] === 'pace').length, 1);
+});
+
 test('pace.held: the try that is too much is cut with the others', async (t) => {
   const x = lab(t);
   await site(t, x, 'site.example');

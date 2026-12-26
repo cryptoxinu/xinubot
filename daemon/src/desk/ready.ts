@@ -221,7 +221,8 @@ export class MacReady implements MacKeeper {
       .then((answer) => {
         this.#isAsking = false;
         this.#wait = answer.ok ? null : { code: answer.code, why: answer.why };
-        if (!answer.ok && answer.code === 'host_busy') this.#goBack();
+        // While memory is short every size waits. That says nothing about the one that was chosen.
+        if (!answer.ok && answer.code === 'host_busy' && !this.isShort) this.#goBack();
       })
       .catch((error: unknown) => {
         this.#isAsking = false;

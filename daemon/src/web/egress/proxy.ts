@@ -1,6 +1,13 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync } from 'node:fs';
-import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from 'node:http';
+import {
+  type ClientRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+  createServer,
+  request,
+} from 'node:http';
 import { type AddressInfo, type ListenOptions, type Socket, isIP } from 'node:net';
 import type { Duplex, Readable } from 'node:stream';
 import { sha256Hex } from '@xinu/proto/signing';
@@ -374,6 +381,25 @@ export class Proxy implements EgressProxy, MachineProxy {
     cut(c);
     this.#p.log.refuse({ client, credentialId, host: hostOf(given) ?? given, port }, PACE);
   }
+  /** The same for a request that is written anew: its address and its lines hold what the asker wants, as much as its body. */
+  #countsAll(
+    c: Issued,
+    to: Socket,
+    [body, out]: [Readable, ClientRequest],
+    { host, port }: { host: string; port: number },
+  ): void {
+    const { pace } = c;
+    if (pace === undefined) return;
+    let known = 0;
+    const look = (): void => {
+      const sent = to.bytesWritten - known;
+      known += sent;
+      if (sent > 0) this.#over(c, pace.sent(sent), host, port);
+    };
+    body.on('data', look);
+    out.once('finish', look);
+    to.once('close', look);
+  }
   /** Counts what goes out on `s`, which its reader takes at the same time. `sent`: so much has gone out already. */
   #counts(c: Issued, s: Readable, { host, port, sent }: { host: string; port: number; sent: number }): void {
     const { pace } = c;
@@ -439,7 +465,7 @@ export class Proxy implements EgressProxy, MachineProxy {
       });
       out.on('error', () => res.destroy());
       req.pipe(out);
-      this.#counts(c, req, { host: url.hostname, port, sent: 0 });
+      this.#countsAll(c, to, [req, out], { host: url.hostname, port });
     } catch (e) {
       res.writeHead(statusOf(e), { 'content-length': 0, connection: 'close' }).end();
       done();

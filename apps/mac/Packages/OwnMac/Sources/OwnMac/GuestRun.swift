@@ -21,6 +21,14 @@ import MacCore
   static let clockEvery: Double = 10 * 60
   static let callEvery: Double = 1
   static let callsAtEnd = 5
+  /// It speaks each minute. Whoever has said nothing for longer than this is called anew.
+  static let silence: Double = 90
+  static let silenceEvery: Double = 10
+  /// Of the helper's lines in ten seconds. It sends one when something changes, and whatever owns the guest can send more.
+  static let mostLines = 100
+  static let linesIn = 10_000
+  /// Between two reports that only the guest's own words have brought: Xinu Host has other work.
+  static let reportEvery: Double = 1
   /// To shut down in order.
   static let shutdown: Double = 60
 
@@ -68,8 +76,12 @@ import MacCore
   private var credential: ProxyCredential?
   private var relay: Relay?
   private var helper: LineChannel?
-  /// The read-only disk with the helper of this build is in the guest.
-  private var hasKit = false
+  /// The helper that speaks now was told that the way is open.
+  private var hasSaidWay = false
+  /// Seconds since a helper has spoken, while the guest is awake.
+  private var quiet: Double = 0
+  /// A report has just gone out, and the next one waits.
+  private var isHoldingBack = false
   /// The processors stand still, also when an order came in between.
   private var isStill = false
   /// One thing at a time is done with the machine.
@@ -82,8 +94,7 @@ import MacCore
       guard state == .empty else { return }
       self.way = way
       credential = proxy
-      progress = GuestProgress(attempt: attempt)
-      hasKit = kit != nil
+      progress = GuestProgress(attempt: attempt, kit: kit == nil ? nil : HelperKit.version)
       let files = GuestFolder(root: URL(filePath: folder, directoryHint: .isDirectory))
       return start(files.live, kit.map { URL(filePath: $0) }, size)
     }
@@ -125,6 +136,7 @@ import MacCore
       state = .running
       Task { await talk(with: made) }
       Task { await keepTime() }
+      Task { await listenForSilence() }
     }
   }
 
@@ -133,6 +145,8 @@ import MacCore
     closeWay()
     then { [self] in
       guard state == .running, let machine else { return }
+      // A wake that stood in the row before this has brought a credential since.
+      closeWay()
       do { try await machine.halt() } catch { return end(.failed) }
       isStill = true
       guard state == .running else { return }
@@ -153,6 +167,7 @@ import MacCore
       }
       closeWay()
       credential = proxy
+      (quiet, isHoldingBack) = (0, false)
       progress.woke()
       tell()
       sayTime()
@@ -218,23 +233,30 @@ import MacCore
     relay?.close()
     relay = nil
     credential = nil
+    hasSaidWay = false
   }
 
   /// Until the clock of the guest is right no program in it has a way out, as certificates are judged by it.
+  /// An older helper is about to give its place to another one, which is the one to ask.
   private func openWay() {
-    guard state == .running, let machine, let credential, relay == nil else { return }
-    let made = Relay(way: way, credential: credential) { [weak self] in
-      Task { @MainActor in self?.answered() }
+    guard state == .running, progress.hasRightHelper, let machine else { return }
+    if relay == nil, let credential {
+      let made = Relay(way: way, credential: credential) { [weak self] in
+        Task { @MainActor in self?.answered() }
+      }
+      relay = made
+      made.attach(to: machine)
     }
-    relay = made
-    made.attach(to: machine)
-    if let helper { send(HostWord(way: true), to: helper) }
+    guard relay != nil, !hasSaidWay, let helper else { return }
+    hasSaidWay = true
+    send(HostWord(way: true), to: helper)
   }
 
   private func answered() {
     // One that was closed meanwhile says nothing about the way that is open now.
-    guard let relay, relay.answered > 0 else { return }
+    guard let relay, relay.answered > 0, hasSaidWay, !progress.hasRelayAnswered else { return }
     progress.hasRelayAnswered = true
+    // At once: somebody waits for it, and it comes only once for each connection of the helper.
     tell()
   }
 
@@ -244,11 +266,41 @@ import MacCore
       if state != .resting, let end = await machine.call(port: LinkPort.helper) {
         let channel = LineChannel(descriptor: end, longest: GuestWord.longest)
         helper = channel
+        quiet = 0
         sayTime()
-        for await line in channel.lines { heard(line) }
+        await listen(to: channel)
         helper = nil
+        lost()
       }
       guard (try? await parts.clock.sleep(seconds: Self.callEvery)) != nil else { return }
+    }
+  }
+
+  private func listen(to channel: LineChannel) async {
+    var (count, since) = (0, parts.clock.millis())
+    for await line in channel.lines {
+      let now = parts.clock.millis()
+      if !(0..<Self.linesIn).contains(now - since) { (count, since) = (0, now) }
+      count += 1
+      guard count <= Self.mostLines else { return channel.close(.exit) }
+      heard(line)
+    }
+  }
+
+  /// Whatever the helper has said does not count without it. The next one has to say it again, and ask for the page.
+  private func lost() {
+    guard state == .running else { return }
+    hasSaidWay = false
+    progress.forget()
+    tellSoon()
+  }
+
+  private func listenForSilence() async {
+    while (try? await parts.clock.sleep(seconds: Self.silenceEvery)) != nil, state != .gone {
+      guard state == .running, let helper else { continue }
+      quiet += Self.silenceEvery
+      // It is called again then.
+      if quiet > Self.silence { helper.close(.exit) }
     }
   }
 
@@ -256,12 +308,13 @@ import MacCore
     guard state == .running, let word = GuestWord(line: line),
       abs(word.now - parts.clock.millis()) <= Self.clockMayBeOff
     else { return }
-    if hasKit, word.helper != HelperKit.version, let helper {
-      send(HostWord(kit: HelperKit.version), to: helper)
-    }
+    quiet = 0
     progress.word = word
+    if !progress.hasRightHelper, let kit = progress.kit, let helper {
+      send(HostWord(kit: kit), to: helper)
+    }
     openWay()
-    tell()
+    tellSoon()
   }
 
   private func keepTime() async {
@@ -277,6 +330,18 @@ import MacCore
   private func send(_ word: HostWord, to helper: LineChannel) {
     guard let line = try? JSONEncoder().encode(word) else { return }
     helper.send(line)
+  }
+
+  /// What the guest says and does may change with every line.
+  private func tellSoon() {
+    guard !isHoldingBack, state == .running, progress.report != told else { return }
+    tell()
+    isHoldingBack = true
+    Task {
+      try? await parts.clock.sleep(seconds: Self.reportEvery)
+      isHoldingBack = false
+      tellSoon()
+    }
   }
 
   private func tell() {

@@ -19,8 +19,8 @@ final class OwnMacModel {
   struct Parts {
     var look: @MainActor (_ choice: Choice, _ isThere: Bool) async throws -> MacSeen
     var ask: @MainActor (_ space: String, _ memoryMb: Int?) async throws -> MacAsked.State
-    /// Keeps a place free on this Mac while one is made, and gives its number. The daemon does it only for what is signed.
-    var reserve: @MainActor (_ choice: Choice) async throws -> Int
+    /// Keeps a place free on this Mac while one is made. The daemon does it only for what is signed.
+    var reserve: @MainActor (_ choice: Choice) async throws -> KeptPlace
     var start: @MainActor (_ space: String) async throws -> Void
     var shutDown: @MainActor () async throws -> Void
     /// The daemon looks anew.
@@ -29,14 +29,14 @@ final class OwnMacModel {
     /// Whose the Mac is that stands here.
     var space: @MainActor () async -> String?
     var image: @MainActor () async -> Void
-    var make: @MainActor (_ space: String, _ attempt: Int) async throws -> MakingEnd
+    var make: @MainActor (_ space: String, _ kept: KeptPlace) async throws -> MakingEnd
     var making: @MainActor () async -> MakingView?
     var stopMaking: @MainActor () async -> Void
     var reset: @MainActor () async throws -> Void
     var delete: @MainActor () async throws -> Void
   }
 
-  /// Making takes the smallest size, whatever is kept ready later. xinu-vm takes more when Apple's image needs more.
+  /// Making takes the smallest size, whatever is kept ready later. An image that needs more is not taken.
   nonisolated static let making = (memoryMb: 4096, cpus: 2)
 
   private(set) var seen: MacSeen?
@@ -73,6 +73,20 @@ final class OwnMacModel {
   var mayMake: Bool {
     there == nil && isCurrent && seen?.ok == true && !isBusy && progress == nil
   }
+  enum Act: Equatable { case start, wake, shutDown }
+  /// What can be done with the Mac that stands here, as it is now.
+  var acts: [Act] {
+    guard there != nil, let seen else { return [] }
+    switch seen.state {
+    case .resting: return [.wake, .shutDown]
+    case .awake, .starting: return [.shutDown]
+    case .off, .failed: return [.start]
+    default: return []
+    }
+  }
+  /// The checks are about a start. One that rests has passed them, and the daemon says it when it cannot wake.
+  func may(_ act: Act) -> Bool { !isBusy && (act != .start || seen?.ok == true) }
+
   /// This version makes none, whatever was signed.
   var isClosed: Bool {
     there == nil && seen?.checks.contains { $0.name == .version && !$0.ok } == true
@@ -147,24 +161,31 @@ final class OwnMacModel {
     let wanted = choice
     await wish {
       guard try await self.parts.confirm(.makeMac) else { return }
-      let attempt = try await self.parts.reserve(wanted)
+      let kept = try await self.parts.reserve(wanted)
       self.isMaking = true
       self.progress = MakingView(step: .image)
       defer {
         self.isMaking = false
         self.progress = nil
       }
-      let end = try await self.parts.make(wanted.space, attempt)
+      let end = try await self.parts.make(wanted.space, kept)
       if case .not(let fault) = end { self.trouble = Self.words(fault) }
       try await self.parts.changed()
     }
   }
   func stopMaking() async { await parts.stopMaking() }
 
-  func start() async {
+  func act(_ act: Act) async {
+    switch act {
+    // Somebody who asks for it wakes it, too.
+    case .start, .wake: await start()
+    case .shutDown: await shutDown()
+    }
+  }
+  private func start() async {
     await wish { if let space = self.there { try await self.parts.start(space) } }
   }
-  func shutDown() async { await wish { try await self.parts.shutDown() } }
+  private func shutDown() async { await wish { try await self.parts.shutDown() } }
 
   func reset() async {
     await wish {
@@ -210,7 +231,12 @@ final class OwnMacModel {
     case .closed: "It was stopped before it was done. Nothing of it was kept."
     case .shutDown:
       "The new Mac did not shut down after its setup. Nothing of it was kept, so try again."
-    case .files: "Its files could not be written."
+    case .files: "Its files could not be written. Nothing of it was kept."
+    case .full:
+      "The disk of this Mac is almost full. Nothing of it was kept. Make room on the disk and try again."
+    case .larger:
+      "The macOS that Apple offers needs more than this version of Xinu Bot gives. Update Xinu Bot first."
+    case .late: "It took far too long and was stopped. Nothing of it was kept, so try again."
     }
   }
 }
@@ -231,9 +257,13 @@ extension OwnMacModel.Parts {
         return answer.state
       },
       reserve: { choice in
+        // The place belongs to the daemon that is there now. Another one knows nothing of it.
+        guard let daemon = machine.daemon else {
+          throw HelperFailure(.conflict, "Xinu Bot is ending")
+        }
         let kept: VmAttempt = try await core.daemon().call(
           .daemonMacMake, MacAskParams(space: choice.space, memoryMb: choice.memoryMb))
-        return kept.attempt
+        return KeptPlace(attempt: kept.attempt, daemon: daemon)
       },
       start: { space in
         let _: VmAttempt = try await core.daemon().call(
@@ -245,10 +275,10 @@ extension OwnMacModel.Parts {
       changed: { let _: Done = try await core.daemon().call(.daemonMacChanged, Nothing()) },
       confirm: { try await service.confirm($0) }, space: { await machine.space },
       image: { await machine.lookForImage() },
-      make: { space, attempt in
+      make: { space, kept in
         let size = OwnMacModel.making
         return try await machine.make(
-          space: space, attempt: attempt, memoryMb: size.memoryMb, cpus: size.cpus)
+          space: space, in: kept, memoryMb: size.memoryMb, cpus: size.cpus)
       },
       making: { await machine.making }, stopMaking: { await machine.stopMaking() },
       reset: { try await machine.goBack() }, delete: { try await machine.delete() })

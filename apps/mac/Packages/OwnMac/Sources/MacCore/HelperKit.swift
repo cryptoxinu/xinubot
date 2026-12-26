@@ -66,4 +66,10 @@ public enum MakingFault: String, Error, CaseIterable, Codable, Sendable {
   case shutDown = "shut_down"
   /// A file could not be written, or a guest is there already.
   case files
+  /// Nothing is free any more where it lies.
+  case full
+  /// It needs more memory, cores or room than was kept free for it.
+  case larger
+  /// A step took longer than it ever should.
+  case late
 }

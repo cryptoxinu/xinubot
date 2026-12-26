@@ -114,8 +114,26 @@ import Testing
     #expect(await tries(box, "/bin/sh", ["-c", "/usr/bin/true"]) == (false, true))
   }
 
+  /// Here the data lies outside the home folder, as on a Mac with volumes of its own (R-561).
+  @Test("nor does it open the bot's data, another volume or a socket of another program")
+  func theOneThatMakesAndTheData() async throws {
+    try scratch.write("db/store.sqlite", "the store")
+    for box in [making, MachineSandbox(work: .look)] {
+      #expect(await tries(box, "/bin/cat", [path("db/store.sqlite")]) == (false, true))
+      #expect(await tries(box, "/usr/bin/touch", [path("db/new")]) == (false, true))
+      #expect(await tries(box, "/bin/cat", [path("vm/other.img")]) == (false, true))
+      #expect(await tries(box, "/bin/ls", ["/Volumes"]) == (false, true))
+    }
+    #expect(await tries(making, "/bin/cat", [path("vm/kit.cdr")]) == (true, true))
+    #expect(await tries(making, "/usr/bin/touch", [path("vm/kit.cdr")]) == (false, true))
+    let socket = path("r/gateway.sock")
+    let listener = try Listener(unix: socket)
+    #expect(await tries(making, "/usr/bin/nc", ["-w", "1", "-U", socket]) == (false, true))
+    withExtendedLifetime(listener) {}
+  }
+
   @Test("a name with a quote in it ends no rule") func names() {
     let box = MachineSandbox(work: .look, folder: "/x\") (allow default) (\"", kit: nil)
-    #expect(box.profile(program: "/bin/x").contains("/x\\\") (allow default) (\\\""))
+    #expect(box.profile(program: "/bin/x", data: "/y").contains("/x\\\") (allow default) (\\\""))
   }
 }

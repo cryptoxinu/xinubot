@@ -68,8 +68,7 @@ public struct GuestFolder: Sendable {
   /// Before a guest is made. What an earlier making has left is removed, and a guest that stands is never touched.
   public func begin() throws {
     guard !isMade else { throw CopyFault.system("begin", EEXIST) }
-    try makeFolder(root.deletingLastPathComponent())
-    try makeFolder(root)
+    try reserve()
     try clean()
     // Without the live set a copy belongs to nothing.
     for left in [live, copies] where exists(left) { try FileManager.default.removeItem(at: left) }
@@ -100,12 +99,41 @@ public struct GuestFolder: Sendable {
     try FileManager.default.removeItem(at: gone)
   }
 
-  /// What a delete that was cut short has left in the folder of the guests.
-  public static func sweep(_ vm: URL) throws {
-    let names =
-      (try? FileManager.default.contentsOfDirectory(atPath: vm.path(percentEncoded: false)))
-    for name in names ?? [] where name.hasPrefix(gone) {
-      try FileManager.default.removeItem(at: vm.appending(path: name))
+  /// The empty folder, before anything is made in it.
+  public func reserve() throws {
+    try makeFolder(root.deletingLastPathComponent())
+    try makeFolder(root)
+  }
+
+  /// What was cut short in the folder of the guests: a delete, a copy, or the making of a guest that never stood. Gives the
+  /// names of those guests. One that stands, or that somebody has damaged, is left alone.
+  @discardableResult
+  public static func sweep(_ vm: URL) throws -> [String] {
+    let path = vm.path(percentEncoded: false)
+    guard FileManager.default.fileExists(atPath: path) else { return [] }
+    var spaces: [String] = []
+    for name in try FileManager.default.contentsOfDirectory(atPath: path) {
+      let place = vm.appending(path: name, directoryHint: .isDirectory)
+      if name.hasPrefix(gone) {
+        try FileManager.default.removeItem(at: place)
+      } else if !name.hasPrefix(".") {
+        let guest = GuestFolder(root: place)
+        guard try guest.isUnfinished else {
+          try guest.clean()
+          continue
+        }
+        try guest.delete()
+        spaces.append(name)
+      }
+    }
+    return spaces
+  }
+
+  private var isUnfinished: Bool {
+    get throws {
+      try !exists(live)
+        && (exists(fresh) || exists(image)
+          || FileManager.default.contentsOfDirectory(atPath: path(root)).isEmpty)
     }
   }
 

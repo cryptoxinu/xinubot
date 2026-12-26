@@ -1,9 +1,9 @@
 import Darwin
 import Foundation
 
-/// Where `xinu-vm` runs (CHANGES 1082). It holds the end of a computer in which foreign programs run, so whoever breaks out
-/// of that finds this one guest and the proxy's socket, and nothing else of the account: no home folder, no Keychain, no
-/// network. The guest's processors run in a process of Apple's, which has a sandbox of its own that is not ours to change.
+/// Where `xinu-vm` runs (CHANGES 1082 and 1218). It holds the end of a computer in which foreign programs run, so whoever
+/// breaks out of that finds this one guest and the proxy's socket, and nothing else of the account: no home folder, no
+/// Keychain, no network. The guest's processors run in a process of Apple's, which has a sandbox of its own that is not ours to change.
 struct MachineSandbox: Sendable, Equatable {
   enum Work: Sendable, Equatable {
     /// A guest that stands. `way`: the socket of the daemon's proxy.
@@ -16,7 +16,7 @@ struct MachineSandbox: Sendable, Equatable {
   }
 
   let work: Work
-  /// The folder of the guest.
+  /// The folder in which it works. Of one that runs a guest that is the live set alone, without the copies.
   var folder: String?
   /// The disk with its helper.
   var kit: String?
@@ -31,14 +31,15 @@ struct MachineSandbox: Sendable, Equatable {
 
   func plan(program: String, data: URL) -> LaunchPlan {
     let program = SandboxText.real(program)
+    let text = profile(program: program, data: Disk.path(data))
     return LaunchPlan(
-      program: SandboxText.tool, arguments: ["-p", profile(program: program), program], data: data)
+      program: SandboxText.tool, arguments: ["-p", text, program], data: data)
   }
 
-  /// The last rule that fits wins.
-  func profile(program: String) -> String {
-    let own = (["(version 1)"] + (isRunning ? Self.closed : Self.open)).joined(separator: "\n")
-    return ([own] + rules(program: program)).joined(separator: "\n")
+  /// The last rule that fits wins. `data`: the folder in which everything of the bot lies.
+  func profile(program: String, data: String) -> String {
+    let own = isRunning ? Self.closed : Self.open + [Self.away(from: data)] + Self.sockets
+    return (["(version 1)"] + own + rules(program: program)).joined(separator: "\n")
   }
 
   private var isRunning: Bool { if case .run = work { true } else { false } }
@@ -56,6 +57,16 @@ struct MachineSandbox: Sendable, Equatable {
     "(allow network-outbound (remote ip4 \"*:443\") (remote ip6 \"*:443\"))",
     "(deny network-outbound (remote ip4 \"localhost:*\") (remote ip6 \"localhost:*\"))",
     "(deny network-inbound (local ip))",
+  ]
+  /// With volumes of its own the data lies outside the home folder (R-561), and other volumes are nobody's business here.
+  private static func away(from data: String) -> String {
+    let places = [SandboxText.real(data), DataVolume.base, "/Volumes"]
+    return "(deny file* \(SandboxText.each("subpath", places)))"
+  }
+  /// A Unix socket is a way to another program of this account, as that of the daemon is. This one tells the names of sites.
+  private static let sockets = [
+    "(deny network-outbound (subpath \"/\"))",
+    "(allow network-outbound (literal \"/private/var/run/mDNSResponder\"))",
   ]
 
   private func rules(program: String) -> [String] {

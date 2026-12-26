@@ -18,8 +18,15 @@ struct MachinePlace: Equatable {
   static func vm(in disk: URL) -> URL { disk.appending(path: "vm", directoryHint: .isDirectory) }
 
   /// The one that was made here. What a making has left that was cut short is none.
-  var guest: Guest? {
-    guard let folder = disk.map(Self.vm(in:)) else { return nil }
+  var guest: Guest? { spaces.first { $0.files.isMade } }
+
+  /// Where a guest may run: the one that stands, and one that is being made.
+  var disks: [URL] {
+    spaces.flatMap { [$0.files.live, $0.files.fresh] }.map { $0.appending(path: GuestFolder.disk) }
+  }
+
+  private var spaces: [Guest] {
+    guard let folder = disk.map(Self.vm(in:)) else { return [] }
     let names = (try? FileManager.default.contentsOfDirectory(atPath: Disk.path(folder))) ?? []
     return names.sorted().filter { !$0.hasPrefix(".") && $0.count <= 64 }
       .map { space in
@@ -27,7 +34,6 @@ struct MachinePlace: Equatable {
           space: space,
           files: GuestFolder(root: folder.appending(path: space, directoryHint: .isDirectory)))
       }
-      .first { $0.files.isMade }
   }
 }
 
@@ -59,20 +65,39 @@ enum Disk {
   }
 }
 
-/// The processors of the guest run in a process of the system, which takes no priority from ours. So it is found by the
-/// disk that it holds, and gives way to everything else on this Mac.
-enum Softening {
+/// The guest runs in a process of the system, which takes no priority from ours and is in none of our records. So it is
+/// found by the disk that it holds.
+enum GuestProcess {
   static let nice: Int32 = 5
+  /// The program of the framework that a guest runs in.
+  static let program = "com.apple.Virtualization.VirtualMachine"
 
-  /// False while no process but `own` holds the disk.
+  /// It gives way to everything else on this Mac. False while no process but `own` holds the disk.
   @Sendable static func soften(disk: URL, own: Int32) -> Bool {
+    let found = holders(of: disk).filter { $0 != own }
+    for pid in found { setpriority(PRIO_PROCESS, id_t(pid), nice) }
+    return !found.isEmpty
+  }
+
+  /// Those of the framework. Somebody who only reads the file is none, and is never signalled.
+  @Sendable static func machines(on disk: URL) -> [Int32] { machines(on: disk, program: program) }
+  static func machines(on disk: URL, program: String) -> [Int32] {
+    holders(of: disk).filter { name($0) == program }
+  }
+
+  private static func holders(of disk: URL) -> [Int32] {
     var pids = [Int32](repeating: 0, count: 64)
     let size = Int32(pids.count * MemoryLayout<Int32>.size)
     let bytes = proc_listpidspath(
       UInt32(PROC_UID_ONLY), getuid(), Disk.path(disk), 0, &pids, size)
-    let found = pids.prefix(Int(max(bytes, 0)) / MemoryLayout<Int32>.size)
-      .filter { $0 > 1 && $0 != own && $0 != getpid() }
-    for pid in found { setpriority(PRIO_PROCESS, id_t(pid), nice) }
-    return !found.isEmpty
+    return pids.prefix(Int(max(bytes, 0)) / MemoryLayout<Int32>.size)
+      .filter { $0 > 1 && $0 != getpid() }
+  }
+
+  private static func name(_ pid: Int32) -> String? {
+    var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(pid, &bytes, UInt32(bytes.count)) > 0 else { return nil }
+    let path = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    return path.split(separator: "/").last.map(String.init)
   }
 }

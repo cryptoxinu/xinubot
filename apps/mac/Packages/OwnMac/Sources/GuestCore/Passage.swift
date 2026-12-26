@@ -50,10 +50,12 @@ public final class Passage: Sendable {
     defer { close(end) }
     Wire.quiet(end)
     Wire.wait(end, seconds: 5)
-    let page = Data("GET http://prime.test/ HTTP/1.1\r\nHost: prime.test\r\n\r\n".utf8)
-    var first: UInt8 = 0
-    return Wire.with(loopback(port), { connect(end, $0, $1) }) == 0 && Wire.send(page, to: end)
-      && read(end, &first, 1) == 1
+    guard Wire.with(loopback(port), { connect(end, $0, $1) }) == 0,
+      Wire.send(ProbePage.request, to: end)
+    else { return false }
+    var (got, byte) = (Data(), UInt8(0))
+    while got.count < ProbePage.answer.count, read(end, &byte, 1) == 1 { got.append(byte) }
+    return got == ProbePage.answer
   }
 
   private static func loopback(_ port: UInt16) -> sockaddr_in {

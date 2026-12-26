@@ -41,7 +41,7 @@ import XinuProtocol
         },
         reserve: { [self] choice in
           done.append("reserve \(choice.space) \(choice.memoryMb.map(String.init) ?? "-")")
-          return 9
+          return KeptPlace(attempt: 9, daemon: 1)
         },
         start: { [self] in done.append("start \($0)") },
         shutDown: { [self] in done.append("shut down") },
@@ -52,8 +52,8 @@ import XinuProtocol
           return isConfirmed
         },
         space: { [self] in space }, image: { [self] in done.append("image") },
-        make: { [self] space, attempt in
-          done.append("make \(space) \(attempt)")
+        make: { [self] space, kept in
+          done.append("make \(space) \(kept.attempt)")
           await within()
           if case .made = end { self.space = space }
           return end
@@ -159,6 +159,34 @@ import XinuProtocol
     #expect(
       around.acts == ["confirm resetMac", "reset", "changed", "confirm deleteMac", "changed"])
     #expect(model.there == nil)
+  }
+
+  @Test("what can be done with it fits how it is, and one that rests can be woken")
+  func acts() async {
+    let model = around.model()
+    around.seen.state = .off
+    around.seen.ok = true
+    await model.look()
+    #expect(model.acts.isEmpty, "there is none")
+    around.space = "work"
+    let of: [(MacSeen.State, [OwnMacModel.Act])] = [
+      (.off, [.start]), (.failed, [.start]), (.starting, [.shutDown]), (.awake, [.shutDown]),
+      (.resting, [.wake, .shutDown]), (.stopping, []),
+    ]
+    for (state, acts) in of {
+      around.seen.state = state
+      await model.look()
+      #expect(model.acts == acts, "\(state)")
+    }
+    // The checks say that one is awake already, and they are about a start.
+    around.seen.ok = false
+    around.seen.state = .resting
+    await model.look()
+    #expect(model.may(.wake) && model.may(.shutDown) && !model.may(.start))
+    around.done = []
+    await model.act(.wake)
+    await model.act(.shutDown)
+    #expect(around.acts == ["start work", "shut down"])
   }
 
   @Test("a version that makes none says so, and starts no program that asks Apple")

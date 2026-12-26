@@ -4,6 +4,7 @@ import { IDLE_MS, MacLife, PAUSE_MS, REST_MS, WAKE_MS } from '../../src/desk/lif
 import { type AlwaysReady, MacReady } from '../../src/desk/ready.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeMac, FakeProxy, FakeRoom, SHUTS_DOWN_MS } from '../support/fake-mac.ts';
+import { readyFacts } from './facts.ts';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -22,6 +23,7 @@ function lab(wish: AlwaysReady | null = FOUR) {
   const kept = { failures: 0 };
   const x = {
     ...{ clock, mac, room, proxy, kept, wish, isPaused: false, mayGoOut: true, broken: 0, short: 0 },
+    isEnabled: true,
     memory: { level: 'calm' as 'calm' | 'tight' | 'short', quietMs: Infinity, freeBytes: 30 * GIB },
   };
   const log = { info: () => undefined, error: () => undefined };
@@ -29,6 +31,7 @@ function lab(wish: AlwaysReady | null = FOUR) {
     ...{ clock, log, admission: room, proxy, machine: mac, kept },
     ...{ isPaused: () => x.isPaused, onBroken: () => void x.broken++, keeper: () => ready },
     mayGoOut: () => Promise.resolve(x.mayGoOut),
+    isEnabled: () => x.isEnabled,
   });
   const ready: MacReady = new MacReady({
     ...{ clock, log, life: () => life, word: () => x.wish, isPaused: () => x.isPaused },
@@ -211,6 +214,42 @@ test('ready.tight: at `tight` it rests at once, or after the act in flight, and 
   assert.ok((await x.life.start('work')).ok);
 });
 
+test('ready.tight: one that gets ready while memory is short rests at once', async () => {
+  const x = lab();
+  await begin(x);
+  x.memory = { ...x.memory, level: 'tight', quietMs: 0 };
+  await x.ready.shortage('tight');
+  assert.deepEqual([orders(x), x.life.state], [['start'], 'starting']);
+  x.mac.reach('ready');
+  await x.clock.advance(SECOND);
+  assert.deepEqual([orders(x), x.life.state, x.proxy.open.size], [['start', 'rest'], 'resting', 0]);
+});
+
+test('ready.tight: one that has ended does not start while memory is short, though its place is still its own', async () => {
+  const x = lab();
+  await begin(x);
+  await desktop(x);
+  x.memory = { ...x.memory, level: 'tight', quietMs: 0 };
+  x.mac.guest = null;
+  await x.clock.advance(5 * MINUTE);
+  assert.deepEqual([orders(x), x.ready.waitsFor?.code, x.room.taken], [['start'], 'host_busy', 1]);
+  x.memory = { ...x.memory, level: 'calm', quietMs: Infinity };
+  await x.clock.advance(MINUTE);
+  await desktop(x);
+  assert.deepEqual([orders(x), sizes(x)], [['start', 'start'], [4.5]], 'it asked for no second place');
+});
+
+test('ready.signature: without it one that rests does not wake, and goes', async () => {
+  const x = lab();
+  await resting(x);
+  x.isEnabled = false;
+  x.mac.known = readyFacts({ isEnabled: false });
+  const no = await x.life.start('work');
+  assert.ok(!no.ok && no.code === 'policy_blocked');
+  await x.clock.advance(HOUR);
+  assert.deepEqual([orders(x), x.life.state, x.proxy.issued], [['start', 'rest', 'stop'], 'off', 1]);
+});
+
 test('ready.short: five minutes of `short` shut it down and give its place back, and with calm it starts again', async () => {
   const x = lab();
   await resting(x);
@@ -387,6 +426,22 @@ test('ready.size: without room for 8 GB it comes back with 4, says so, and tries
   x.memory.freeBytes = 13 * GIB;
   x.room.freeBytes = 17 * GIB;
   await x.clock.advance(24 * HOUR);
+  assert.deepEqual([x.life.attempt?.memoryMb, x.ready.isSmaller], [8192, false]);
+});
+
+test('ready.size: while memory is short the size that was chosen waits, and no smaller one takes its place', async () => {
+  const x = lab();
+  await resting(x);
+  x.memory = { ...x.memory, level: 'tight', quietMs: 0 };
+  x.room.refuses = 'host_busy';
+  x.wish = EIGHT;
+  x.ready.look();
+  await x.clock.advance(5 * MINUTE);
+  assert.deepEqual([x.mac.started, new Set(sizes(x).slice(1))], [1, new Set([8.5])]);
+  x.memory = { ...x.memory, level: 'calm', quietMs: Infinity };
+  x.room.refuses = null;
+  await x.clock.advance(MINUTE);
+  await desktop(x);
   assert.deepEqual([x.life.attempt?.memoryMb, x.ready.isSmaller], [8192, false]);
 });
 

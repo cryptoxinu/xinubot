@@ -1,4 +1,4 @@
-import { isSpace } from '../bots/names.ts';
+import { SPACES, isSpace } from '../bots/names.ts';
 import { withDeadline } from '../clock.ts';
 import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -9,11 +9,12 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { TERMS, ask, isAsked } from './ask.ts';
-import { healthRows, metaOf, putMeta, shortInside, wayLines } from './health.ts';
+import { daysBehind, healthRows, metaOf, putMeta, sawOs, shortInside, wayLines } from './health.ts';
 import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
+import type { MacFacts } from './precheck.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
@@ -52,6 +53,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
   let home: HomeSeen;
   let isStopped = false;
   let unhook = (): void => undefined;
+  let sawFacts: (facts: MacFacts) => void = () => undefined;
   let again: { cancel(): void } | null = null;
   /** Null: nobody has said yet. */
   let isThere: boolean | null = null;
@@ -60,6 +62,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
   const look = async (space = ANY_SPACE): Promise<void> => {
     try {
       const facts = await life.look(space);
+      sawFacts(facts);
       ready.look();
       const wasThere = isThere;
       isThere = facts.guestSpace !== null || facts.place === 'closed';
@@ -84,6 +87,8 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         ...{ clock: h.clock, kept: homeKept(store, h.clock) },
         ask: () => proxy.knowsHome(),
       });
+      const isEnabled = (space: string): boolean => store().readTx((r) => macWord(r, space)).isEnabled;
+      sawFacts = (facts) => sawOs(store(), h.clock, facts);
       life = new MacLife({
         ...{ clock: h.clock, log: h.log, proxy, mayGoOut: () => home.mayGoOut() },
         machine: new HostMac({
@@ -94,6 +99,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
         isPaused: () => store().readTx(isPaused),
+        isEnabled,
         keeper: () => ready,
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
       });
@@ -122,7 +128,11 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
       );
       h.extend('healthParts', (health) =>
         health.also(() =>
-          healthRows(life, ready, wayLines({ isHomeUnknown: home.isUnknown, isHeld: way.pace.isHeld })),
+          healthRows(life, ready, {
+            way: wayLines({ isHomeUnknown: home.isUnknown, isHeld: way.pace.isHeld }),
+            isWanted: SPACES.some(isEnabled),
+            daysBehind: store().readTx((r) => daysBehind(r, h.clock)),
+          }),
         ),
       );
       answer(h, () => ({ life, ready, letGoOn: way.letGoOn }), look);

@@ -148,6 +148,33 @@ import Testing
     #expect(throws: CopyFault.notWhole) { try new.finish() }
   }
 
+  /// A making that was cut short leaves up to 54 GB, and no guest that anybody could delete.
+  @Test func aSweepTakesWhatNeverStoodAndNothingElse() throws {
+    let vm = scratch.url.appending(path: "vm")
+    func guest(_ name: String) -> GuestFolder { GuestFolder(root: vm.appending(path: name)) }
+    #expect(try GuestFolder.sweep(vm).isEmpty, "there is no folder yet")
+    try guest("begun").begin()
+    try guest("loaded").reserve()
+    try Data("half of Apple's".utf8).write(to: guest("loaded").image)
+    try guest("reserved").reserve()
+    let (stands, damaged) = (guest("stands"), guest("damaged"))
+    try write("mine", to: stands.live)
+    try stands.take(.setup)
+    try Data("half".utf8).write(to: stands.image)
+    // A part of it is gone. That is for the owner to look at.
+    try write("mine", to: damaged.live)
+    try FileManager.default.removeItem(
+      at: damaged.live.appending(path: GuestFolder.startStorage))
+    #expect(try GuestFolder.sweep(vm).sorted() == ["begun", "loaded", "reserved"])
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: vm.path()).sorted()
+        == ["damaged", "stands"])
+    #expect(stands.kept == [.setup] && Self.read(stands.live) == "mine")
+    #expect(!FileManager.default.fileExists(atPath: stands.image.path()))
+    #expect(
+      FileManager.default.fileExists(atPath: damaged.live.appending(path: GuestFolder.disk).path()))
+  }
+
   @Test func aDeletedGuestIsNoneFromTheFirstStepOn() throws {
     struct Cut: Error {}
     let vm = scratch.url.appending(path: "vm")

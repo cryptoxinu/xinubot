@@ -148,6 +148,25 @@ void test('disk.machine: a machine on a volume of its own takes nothing from the
   await assert.rejects(ask(outside - 1, growth), codeIs('disk_low'));
 });
 
+void test('disk.machine: what is unpacked beside a new machine is taken from the start disk, and not from its volume', async (t) => {
+  const x = await lab(t, 40);
+  const [growth, beside] = [54e9, 9e9];
+  const all = growth + beside + MACHINE_DISK_FLOOR + MACHINE_DISK_SPARE;
+  const ask = (freeOutsideBytes: number, volumeFreeBytes?: number) => {
+    x.host = { loadPerCore: 0, memory: memory(40), freeDiskBytes: freeOutsideBytes, freeOutsideBytes };
+    return x.e.pieces.take('machine', {
+      ...{ memoryBytes: MOST_MEMORY_BYTES, diskBytes: growth, besideBytes: beside },
+      ...(volumeFreeBytes === undefined ? {} : { volumeFreeBytes }),
+    });
+  };
+  (await ask(all, growth))();
+  await assert.rejects(ask(all, growth - 1), codeIs('disk_low'));
+  await assert.rejects(ask(all - 1, growth), codeIs('disk_low'));
+  // The same without a volume of its own.
+  (await ask(all))();
+  await assert.rejects(ask(all - 1), codeIs('disk_low'));
+});
+
 void test('disk.machine: a machine that runs goes once when others need the disk, and nothing else does', async (t) => {
   const x = await lab(t, 40);
   x.host = { ...x.host, freeDiskBytes: 60 * GB, freeOutsideBytes: 130 * GB };

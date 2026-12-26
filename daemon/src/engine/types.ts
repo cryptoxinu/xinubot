@@ -633,10 +633,14 @@ export interface HostMemory {
 export type MemoryLevel = 'calm' | 'tight' | 'short';
 /** `machine`: a bot's own Mac. `reader`: a local model that reads. */
 export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
-/** `volumeFreeBytes`: what is free where the files of the part lie, when they have a volume of their own (R-561). */
+/**
+ * `diskBytes`: what its files may still take. `besideBytes`: what goes to the start disk for a while, wherever they lie.
+ * `volumeFreeBytes`: what is free where they lie, when they have a volume of their own (R-561).
+ */
 export interface Need {
   memoryBytes: number;
   diskBytes?: number;
+  besideBytes?: number;
   volumeFreeBytes?: number;
   /** It stays for good, as the owner chose (R-586, point 3): then it is not the one heavy job of this host. */
   isKept?: boolean;

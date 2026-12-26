@@ -33,7 +33,8 @@ import Testing
     #expect(Array(ports.doors.keys) == [3128])
     let ends = pair()
     ports.doors[3128]?(ends.host)
-    say("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\nhello", to: ends.guest)
+    let question = String(decoding: ProbePage.request, as: UTF8.self)
+    say(question + "hello", to: ends.guest)
     let end = try #require(proxy.next())
     let head = proxy.head(of: end)
     #expect(head.contains("Proxy-Authorization: Basic dTpw\r\n"))
@@ -47,15 +48,23 @@ import Testing
     close(end)
   }
 
-  @Test func aRefusalForTheCredentialIsNoAnswer() throws {
+  /// Only the proxy's own page says that the whole way works.
+  @Test(arguments: [
+    ("GET http://prime.test/ HTTP/1.1", "407 Proxy Authentication Required", 0),
+    ("GET http://prime.test/ HTTP/1.1", "503 Service Unavailable", 0),
+    ("GET http://example.org/ HTTP/1.1", "200 OK", 0),
+    ("CONNECT prime.test:443 HTTP/1.1", "200 OK", 0),
+    ("GET http://prime.test/ HTTP/1.1", "200 OK", 1),
+  ])
+  func whatSaysThatTheWayIsOpen(_ asked: String, _ said: String, _ answered: Int) throws {
     let guest = call()
-    say("GET http://prime.test/ HTTP/1.1\r\nHost: prime.test\r\n\r\n", to: guest)
+    say("\(asked)\r\nHost: x\r\n\r\n", to: guest)
     let end = try #require(proxy.next())
     _ = proxy.head(of: end)
-    say("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", to: end)
+    say("HTTP/1.1 \(said)\r\n\r\n", to: end)
     shutdown(end, SHUT_WR)
-    #expect(everything(from: guest).hasPrefix("HTTP/1.1 407"))
-    #expect(relay.answered == 0)
+    #expect(everything(from: guest).hasPrefix("HTTP/1.1 \(said)"))
+    #expect(relay.answered == answered)
     close(end)
     close(guest)
   }

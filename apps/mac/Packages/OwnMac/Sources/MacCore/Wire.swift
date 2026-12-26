@@ -9,6 +9,16 @@ public enum LinkPort {
   public static let helper: UInt32 = 3129
 }
 
+/// The one page that the daemon's proxy answers itself. The helper asks for it through the way that all programs of the guest
+/// use, and `xinu-vm` sees the answer go by: then the whole way works.
+public enum ProbePage {
+  public static let request = Data(
+    "GET http://prime.test/ HTTP/1.1\r\nHost: prime.test\r\n\r\n".utf8)
+  /// The first line of a request for it.
+  public static let line = Data("GET http://prime.test/ HTTP/1.1\r\n".utf8)
+  public static let answer = Data("HTTP/1.1 200".utf8)
+}
+
 /// What `xinu-vm` and the helper in the guest both do with the two ends of a connection. It blocks the thread it runs on.
 public enum Wire {
   /// Until one side has ended. Then the other learns that nothing comes any more.

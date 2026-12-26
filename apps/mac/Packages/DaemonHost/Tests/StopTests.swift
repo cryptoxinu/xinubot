@@ -8,12 +8,14 @@ import Testing
 
 private let all: Set<Int32> = [SIGTERM, SIGKILL]
 
-private struct StopBench {
+private final class StopBench: Sendable {
   let scratch: Scratch
   let run: RunFolder
   let table: StubTable
   let launchd = StubLaunchd()
   let clock = TestClock()
+  /// The processes of the system in which the bot's Mac runs, for as long as they stand in the table.
+  let machines = Mutex<[Int32]>([])
 
   init(_ rows: [Int32: StubTable.Row] = [:]) throws {
     scratch = try Scratch()
@@ -23,7 +25,10 @@ private struct StopBench {
   func core(_ table: (any ProcessTable)? = nil, _ clock: (any HostClock)? = nil) -> StopCore {
     StopCore(
       run: run, labels: ["our.job"], app: "/A.app", launchd: launchd, table: table ?? self.table,
-      clock: clock ?? self.clock)
+      clock: clock ?? self.clock,
+      machines: { [self] in
+        machines.withLock { $0 }.filter { pid in self.table.rows.withLock { $0[pid] != nil } }
+      })
   }
   func stop() async -> StopOutcome {
     let core = core()
@@ -96,6 +101,21 @@ private struct StopBench {
     #expect(await b.stop() == StopOutcome(stillRuns: true))
     #expect(b.run.records().all.count == 1)
     #expect(b.run.mark == .incomplete)
+  }
+
+  /// It is in none of our records and in no folder of ours, and holds the memory and the disk of the bot's Mac.
+  @Test func theProcessOfTheBotsMacEndsToo() async throws {
+    let cases: [(Set<Int32>, StopOutcome)] = [(all, .init()), ([], .init(stillRuns: true))]
+    for (obeys, outcome) in cases {
+      let b = try StopBench([
+        90: .init(start: 5, group: 90, obeys: obeys), 91: .init(start: 5, group: 91, obeys: all),
+      ])
+      b.machines.withLock { $0 = [90] }
+      #expect(await b.stop() == outcome)
+      #expect(b.table.signals.withLock { $0.map(\.pid) } == [90])
+      #expect(b.table.signals.withLock { $0.map(\.signal) } == [SIGKILL])
+      #expect(b.run.mark == (outcome.isStopped ? .stopped : .incomplete))
+    }
   }
 
   @Test func aRecordOfAnotherStartOfTheMacIsOver() async throws {

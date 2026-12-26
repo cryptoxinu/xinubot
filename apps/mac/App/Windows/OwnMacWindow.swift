@@ -159,12 +159,8 @@ struct OwnMacWindow: View {
     Section {
       LabeledContent("Works for", value: space == "work" ? "Work" : "Personal")
       LabeledContent("Now", value: seen.state.words)
-      switch seen.state {
-      case .awake, .resting, .starting:
-        Button("Shut Down") { Task { await model.shutDown() } }.disabled(model.isBusy)
-      case .off, .failed:
-        Button("Start") { Task { await model.start() } }.disabled(model.isBusy || !seen.ok)
-      default: EmptyView()
+      ForEach(model.acts, id: \.self) { act in
+        Button(act.words) { Task { await model.act(act) } }.disabled(!model.may(act))
       }
     }
     if seen.state == .off || seen.state == .failed {
@@ -225,6 +221,16 @@ extension MakingStep {
   func isBefore(_ other: MakingStep) -> Bool {
     let all = Self.allCases
     return all.firstIndex(of: self)! < all.firstIndex(of: other)!
+  }
+}
+
+extension OwnMacModel.Act {
+  var words: String {
+    switch self {
+    case .start: "Start"
+    case .wake: "Wake"
+    case .shutDown: "Shut Down"
+    }
   }
 }
 

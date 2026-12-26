@@ -11,12 +11,21 @@ import Testing
   var done: [String] = []
   var doors: [UInt32: @Sendable (Int32) -> Void] = [:]
   var canHalt = true
+  var whileHalting: (@MainActor () async -> Void)?
   /// It starts only when the test lets it.
   var isHeld = false
   var hasHelper = true
   var end: @MainActor (Bool) -> Void = { _ in }
+  private(set) var calls = 0
   private var guest: Int32 = -1
   private var got = Data()
+
+  /// The helper ends, or is replaced. The next call reaches another one, which has heard nothing yet.
+  func hangsUp() {
+    if guest >= 0 { close(guest) }
+    guest = -1
+    got = Data()
+  }
 
   func start() async throws {
     done.append("start")
@@ -24,14 +33,20 @@ import Testing
   }
   func halt() async throws {
     guard canHalt else { throw POSIXError(.EIO) }
+    await whileHalting?()
     done.append("halt")
   }
   func goOn() async throws { done.append("go on") }
   func listen(on port: UInt32, _ take: @escaping @Sendable (Int32) -> Void) { doors[port] = take }
   func call(port: UInt32) async -> Int32? {
+    var byte: UInt8 = 0
+    // The host has ended the last one.
+    _ = heard
+    if recv(guest, &byte, 1, MSG_DONTWAIT | MSG_PEEK) == 0 { hangsUp() }
     guard hasHelper, guest < 0, port == LinkPort.helper else { return nil }
     let ends = pair()
     guest = ends.guest
+    calls += 1
     return ends.host
   }
 
@@ -47,6 +62,7 @@ import Testing
       try? JSONDecoder().decode(HostWord.self, from: Data($0))
     }
   }
+  func says(raw text: String) { say(text, to: guest) }
   func says(_ word: GuestWord) throws {
     say(String(decoding: try JSONEncoder().encode(word), as: UTF8.self) + "\n", to: guest)
   }
@@ -100,19 +116,26 @@ import Testing
   var isOpen: Bool { machine.doors[LinkPort.relay] != nil }
 
   /// Asks for a page through the relay, as a program in the guest does, and gives the first lines as the proxy sees them.
-  func page(_ answer: String = "HTTP/1.1 200 OK\r\n\r\n") throws -> (head: String, got: String) {
+  func page(_ question: String = "CONNECT example.org:443 HTTP/1.1\r\n\r\n") throws -> (
+    head: String, got: String
+  ) {
     let ends = pair()
     defer { close(ends.guest) }
     // On a line of its own: the compiler falls over a macro whose result is called at once.
     let door = try #require(machine.doors[LinkPort.relay])
     door(ends.host)
-    say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: ends.guest)
+    say(question, to: ends.guest)
     guard let end = proxy.next(within: 300) else { return ("", everything(from: ends.guest)) }
     defer { close(end) }
     let head = proxy.head(of: end)
-    say(answer, to: end)
+    say("HTTP/1.1 200 OK\r\n\r\n", to: end)
     shutdown(end, SHUT_WR)
     return (head, everything(from: ends.guest))
+  }
+
+  /// As the helper asks, once it was told that the way is open.
+  func probe() throws -> (head: String, got: String) {
+    try page(String(decoding: ProbePage.request, as: UTF8.self))
   }
 
   /// To a guest that is ready.
@@ -121,7 +144,7 @@ import Testing
     await eventually { self.machine.heard.contains { $0.now != nil } }
     try machine.says(word())
     await eventually { self.isOpen }
-    _ = try page()
+    _ = try probe()
     await eventually { self.stage == .ready }
   }
 
@@ -153,8 +176,9 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     try lab.machine.says(lab.word(off: 300))
     await lab.eventually { lab.isOpen && lab.stage == .desktop }
     await lab.eventually { lab.machine.heard.contains(HostWord(way: true)) }
-    let page = try lab.page()
-    #expect(page.head.contains(login("first")))
+    #expect(try lab.page().head.contains(login("first")))
+    #expect(lab.stage == .desktop, "a page of the internet says nothing")
+    #expect(try lab.probe().head.contains(login("first")))
     await lab.eventually { lab.stage == .ready }
   }
 
@@ -177,7 +201,7 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     #expect(lab.stage == .started)
     try lab.machine.says(lab.word())
     await lab.eventually { lab.stage == .desktop }
-    #expect(try lab.page().head.contains(login("second")))
+    #expect(try lab.probe().head.contains(login("second")))
     await lab.eventually { lab.stage == .ready }
     let ends = pair()
     old?(ends.host)
@@ -280,13 +304,99 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     #expect(try lab.page().head.contains(login("first")))
   }
 
-  @Test func anotherHelperThanTheOneOnTheDiskIsToldOfIt() async throws {
-    try await lab.ready()
+  /// The one that is told so ends, and the other one calls again. Only that one is asked for the way.
+  @Test func anotherHelperThanTheOneOnTheDiskIsReplacedBeforeAnythingIsReady() async throws {
+    lab.start()
+    await lab.eventually { lab.machine.heard.contains { $0.now != nil } }
     #expect(lab.made == [["live", "kit.cdr"]])
-    #expect(!lab.machine.heard.contains { $0.kit != nil })
     try lab.machine.says(lab.word(helper: "0"))
     await lab.eventually { lab.machine.heard.contains(HostWord(kit: HelperKit.version)) }
-    #expect(lab.stage == .ready, "it works with the one that it has")
+    await lab.eventually { lab.stage == .hello }
+    #expect(!lab.isOpen && !lab.machine.heard.contains { $0.way != nil })
+    lab.machine.hangsUp()
+    await lab.inTime { lab.machine.calls == 2 }
+    try lab.machine.says(lab.word())
+    await lab.eventually { lab.machine.heard.contains(HostWord(way: true)) }
+    #expect(!lab.machine.heard.contains { $0.kit != nil })
+    _ = try lab.probe()
+    await lab.inTime { lab.stage == .ready }
+  }
+
+  @Test func withoutItsHelperItIsNotReadyAnyMoreAndTheNextOneShowsTheWayAnew() async throws {
+    try await lab.ready()
+    lab.machine.hangsUp()
+    await lab.inTime { lab.stage == .started }
+    await lab.inTime { lab.machine.calls == 2 }
+    try lab.machine.says(lab.word())
+    await lab.eventually { lab.machine.heard.contains(HostWord(way: true)) }
+    await lab.inTime { lab.stage == .desktop }
+    _ = try lab.probe()
+    await lab.inTime { lab.stage == .ready }
+  }
+
+  @Test func aHelperThatHasGoneSilentIsCalledAnew() async throws {
+    try await lab.ready()
+    func pass(_ seconds: Double) async {
+      for _ in 0..<Int(seconds / GuestRun.silenceEvery) {
+        await lab.eventually { lab.clock.waits(GuestRun.silenceEvery) }
+        lab.clock.advance(GuestRun.silenceEvery)
+        try? await Task.sleep(for: .milliseconds(5))
+      }
+    }
+    // It speaks each minute, so this is no silence.
+    await pass(60)
+    try lab.machine.says(lab.word())
+    try? await Task.sleep(for: .milliseconds(20))
+    await pass(60)
+    #expect(lab.stage == .ready)
+    // At rest it cannot speak.
+    lab.run.take(.rest(attempt: 5))
+    await lab.eventually { lab.isResting }
+    await pass(300)
+    #expect(lab.stage == .ready && lab.isResting)
+    lab.run.take(.wake(attempt: 5, proxy: ProxyCredential(username: "x", password: "p")))
+    await lab.eventually { !lab.isResting }
+    try lab.machine.says(lab.word())
+    await lab.eventually { lab.stage == .desktop }
+    await pass(GuestRun.silence + 2 * GuestRun.silenceEvery)
+    await lab.inTime { lab.stage == .started }
+  }
+
+  /// Xinu Host holds the Keychain and has other work than to hear a guest.
+  @Test func whoeverSpeaksWithoutEndIsHeardOnceASecondAndThenSentAway() async throws {
+    try await lab.ready()
+    let before = lab.reports.count
+    for swap in 1...50 {
+      var word = lab.word()
+      word.inside = Inside(level: .normal, swap: swap, diskFree: 1)
+      try lab.machine.says(word)
+    }
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(lab.reports.count <= before + 1)
+    await lab.inTime {
+      if case .stage(_, _, _, _, _, let inside)? = lab.reports.last {
+        inside?.swap == 50
+      } else {
+        false
+      }
+    }
+    #expect(lab.reports.count <= before + 2, "the last word counts, and none in between")
+    for _ in 0..<2 * GuestRun.mostLines { lab.machine.says(raw: "x\n") }
+    await lab.inTime { lab.stage == .started }
+  }
+
+  /// The wake stood in the row already when the rest came. It must not leave a way behind.
+  @Test func aRestAfterAWakeClosesTheWayAgain() async throws {
+    try await lab.ready()
+    // Until the processors stand still, its helper may speak.
+    lab.machine.whileHalting = { [lab] in
+      try? lab.machine.says(lab.word())
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    lab.run.take(.wake(attempt: 5, proxy: ProxyCredential(username: "late", password: "p")))
+    lab.run.take(.rest(attempt: 5))
+    await lab.eventually { lab.isResting }
+    #expect(try lab.page().head == "")
   }
 
   @Test func withoutTheDiskNobodyIsToldToTakeTheHelperFromIt() async throws {

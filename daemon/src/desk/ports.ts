@@ -9,6 +9,8 @@ export interface MacAdmission {
   take(need: {
     memoryBytes: number;
     diskBytes: number;
+    /** What it takes from the start disk beside its own volume. */
+    besideBytes: number;
     volumeFreeBytes?: number;
     /** The place stays taken for as long as the owner keeps the guest always ready. */
     isKept?: boolean;

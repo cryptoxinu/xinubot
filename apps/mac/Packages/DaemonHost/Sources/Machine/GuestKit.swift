@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import HelperCore
 import MacCore
+import Synchronization
 
 /// Makes the read-only disk from which the guest takes our helper (L60, rules 6 and 23): out of the program and the scripts
 /// that lie in the signed app, once for each build. Its name is the digest of what is on it.
@@ -15,6 +16,12 @@ public struct GuestKit: Sendable {
   let isOurs: @Sendable () -> Bool
   let temporary: URL
   let commands: any CommandRunner
+  private let made = Made()
+
+  /// The disk that this Xinu Host has made itself, with the digest of the whole file.
+  private final class Made: Sendable {
+    let disk = Mutex<(place: URL, digest: SHA256.Digest)?>(nil)
+  }
 
   static let files = [HelperKit.installer, "install.sh", "xinu.guest.plist"]
   private static let prefix = ".kit-"
@@ -39,8 +46,10 @@ public struct GuestKit: Sendable {
     }.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
     let name = "\(Self.prefix)\(digest).cdr"
     let place = vm.appending(path: name)
-    if !FileManager.default.fileExists(atPath: Disk.path(place)) {
-      guard await make(parts, place) else { return nil }
+    // The name says what should be on it, and only the file itself what is: one that nobody here has made is made anew.
+    if !isMade(place) {
+      guard await make(parts, place), let digest = Self.digest(of: place) else { return nil }
+      made.disk.withLock { $0 = (place, digest) }
     }
     // Of earlier builds. No guest runs while somebody asks for this.
     let names = (try? FileManager.default.contentsOfDirectory(atPath: Disk.path(vm))) ?? []
@@ -48,6 +57,14 @@ public struct GuestKit: Sendable {
       try? FileManager.default.removeItem(at: vm.appending(path: old))
     }
     return place
+  }
+
+  private func isMade(_ place: URL) -> Bool {
+    guard let known = made.disk.withLock({ $0 }), known.place == place else { return false }
+    return Self.digest(of: place) == known.digest
+  }
+  private static func digest(of file: URL) -> SHA256.Digest? {
+    (try? Data(contentsOf: file)).map { SHA256.hash(data: $0) }
   }
 
   private struct Part {

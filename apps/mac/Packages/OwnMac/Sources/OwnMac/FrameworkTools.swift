@@ -8,6 +8,8 @@ import Virtualization
 @MainActor public final class FrameworkTools: MakingTools {
   /// The length of the guest's disk, 50 GiB. It is a sparse file (R-222, L60 rule 5).
   static let diskBytes = 53_687_091_200
+  /// Of an image. The daemon keeps 27 GB free for it, and what it needs beyond that must not take the place of others.
+  static let mostBytes = 30_000_000_000
   /// Seconds before a download is taken up again, longer each time.
   private nonisolated static func pause(before attempt: Int) -> Double {
     min(pow(2, Double(attempt)), 60)
@@ -24,10 +26,11 @@ import Virtualization
       VZMacOSRestoreImage.fetchLatestSupported { result in
         done.resume(
           with: result.map { image in
-            guard image.isSupported, image.mostFeaturefulSupportedConfiguration != nil else {
+            guard image.isSupported, let need = image.mostFeaturefulSupportedConfiguration else {
               return nil
             }
-            return AppleImage(url: image.url, os: Self.words(image.operatingSystemVersion))
+            return AppleImage(
+              url: image.url, os: Self.words(image.operatingSystemVersion), needs: Self.least(need))
           })
       }
     }
@@ -35,7 +38,9 @@ import Virtualization
 
   public func fetch(_ image: AppleImage, to file: URL, _ percent: @escaping Percent) async throws {
     let last = Changes()
-    let download = try Download(image.url, to: file, isAllowed: AppleImage.isApples) { now in
+    let download = try Download(
+      image.url, to: file, most: Self.mostBytes, isAllowed: AppleImage.isApples
+    ) { now in
       if last.isNew(now) { Task { @MainActor in percent(now) } }
     }
     try await download.run { [clock] in try await clock.sleep(seconds: Self.pause(before: $0)) }
@@ -44,9 +49,14 @@ import Virtualization
   /// What the image needs, as plain values: the framework's own cannot go from one thread to another.
   private struct Needs: Sendable {
     let model: Data
-    let memoryMb: UInt64
-    let cpus: Int
+    let least: GuestSize
     let os: String
+  }
+
+  private nonisolated static func least(_ need: VZMacOSConfigurationRequirements) -> GuestSize {
+    GuestSize(
+      memoryMb: need.minimumSupportedMemorySize >> 20,
+      cpus: need.minimumSupportedCPUCount)
   }
 
   private func needs(of image: URL) async throws -> Needs {
@@ -60,8 +70,7 @@ import Virtualization
             return .success(
               Needs(
                 model: need.hardwareModel.dataRepresentation,
-                memoryMb: need.minimumSupportedMemorySize >> 20,
-                cpus: need.minimumSupportedCPUCount,
+                least: Self.least(need),
                 os: Self.words(image.operatingSystemVersion)))
           })
       }
@@ -76,6 +85,9 @@ import Virtualization
     guard let model = VZMacHardwareModel(dataRepresentation: needs.model) else {
       throw MakingFault.noImage
     }
+    guard needs.least.memoryMb <= size.memoryMb, needs.least.cpus <= size.cpus else {
+      throw MakingFault.larger
+    }
     let identity = MachineIdentity(
       model: needs.model, identity: VZMacMachineIdentifier().dataRepresentation, os: needs.os)
     try JSONEncoder().encode(identity)
@@ -85,9 +97,7 @@ import Virtualization
       options: [])
     try Self.makeDisk(set.appending(path: GuestFolder.disk))
     let made = try FrameworkMachine(
-      set: set, helper: nil,
-      size: GuestSize(
-        memoryMb: max(size.memoryMb, needs.memoryMb), cpus: max(size.cpus, needs.cpus)),
+      set: set, helper: nil, size: size,
       // How it ends the installer says.
       ended: { _ in })
     try await made.install(image, percent)
@@ -106,15 +116,15 @@ import Virtualization
 
   public func first(
     _ set: URL, kit: URL, size: GuestSize, login: GuestLogin,
-    ended: @escaping @MainActor () -> Void
+    ended: @escaping @MainActor (FirstEnd) -> Void
   ) throws -> any GuestMachine {
     let made = try FrameworkMachine(set: set, helper: kit, size: size, login: login) {
-      [weak self] _ in
+      [weak self] hasFailed in
       self?.window?.close()
       self?.window = nil
-      ended()
+      ended(hasFailed ? .failed : .off)
     }
-    window = SetUpWindow(screen: made.screen(), password: login.password, closed: ended)
+    window = SetUpWindow(screen: made.screen(), password: login.password) { ended(.closed) }
     return made
   }
 

@@ -15,7 +15,6 @@ public final class Relay: Sendable {
   static let mostOpen = 256
   /// For the first lines of a request.
   static let patience: Double = 10
-  private static let nobody = Data("HTTP/1.1 407".utf8)
 
   private struct State {
     var isClosed = false
@@ -30,7 +29,7 @@ public final class Relay: Sendable {
   private let heard: @Sendable () -> Void
   private let state = Mutex(State())
 
-  /// `heard` is called each time the proxy has answered.
+  /// `heard` is called each time the proxy has answered the helper's question for its own page.
   public init(
     way: String, credential: ProxyCredential, heard: @escaping @Sendable () -> Void = {}
   ) {
@@ -39,7 +38,7 @@ public final class Relay: Sendable {
     self.heard = heard
   }
 
-  /// How many connections the proxy has answered. One that it does not know the credential of is none.
+  /// How often it has answered that. A page of the internet says nothing here, nor does a refusal.
   public var answered: Int { state.withLock { $0.answered } }
 
   @MainActor public func attach(to ports: some GuestPorts) {
@@ -87,11 +86,12 @@ public final class Relay: Sendable {
       return true
     }
     guard isOpen, Wire.send(asked + rest, to: proxy) else { return proxy }
+    let isProbe = head.starts(with: ProbePage.line)
     let back = DispatchGroup()
     back.enter()
     Thread.detachNewThread { [self] in
       Wire.pump(from: proxy, to: guest) { start in
-        guard !start.starts(with: Self.nobody) else { return }
+        guard isProbe, start.starts(with: ProbePage.answer) else { return }
         state.withLock { $0.answered += 1 }
         heard()
       }

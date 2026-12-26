@@ -3010,9 +3010,12 @@ reach of another's.
    back to the state after set-up. Nothing resets by itself.
 4. **Purge** cannot search the disk of a guest. The card says so in one line, and that the guest with all its copies can be
    deleted at the Mac, in Xinu Host. A purge neither waits for that nor claims it.
-5. **Backups** leave the guest out (SEC-122). After a restore of the host the owner creates it again.
+5. **Backups** leave the guest out (SEC-122), and a restore touches neither it nor its password: one that stands on this Mac
+   goes on as it was, with what happened in it since the backup, and one that was taken over stays so until the owner sets it back
+   or deletes it. On a Mac that has none the owner makes it anew.
 6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
-   and the way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
+   counted from the day on which it was first seen to be older than the host's, as nobody tells when Apple brought out a version.
+   The way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
    room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
    inside it has to be proven.
 

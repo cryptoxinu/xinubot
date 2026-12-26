@@ -583,6 +583,10 @@ test('daemon.mac: without the module, and with a Xinu Host that runs no guest, e
 
 test('own_mac.volume: while its volume is closed nothing is started or made, and everything else works', async (t) => {
   const { d, vm } = await lab(t, MAKES);
+  vm.about = { ...EMPTY, place: 'closed' };
+  await d.mac.call('daemon.mac_changed', {});
+  // The setup made it, and nobody wants a Mac for the bot.
+  assert.deepEqual(await row(d), { component: 'mac', state: 'ready' });
   await allowed(d);
   for (const place of ['closed', 'not_made'] as const) {
     vm.about = { ...EMPTY, place };
@@ -604,6 +608,54 @@ test('own_mac.volume: while its volume is closed nothing is started or made, and
   await d.mac.call('daemon.mac_changed', {});
   assert.deepEqual([(await row(d))?.['state']], ['degraded']);
   await answers(d);
+});
+
+test('health.mac: its size, what it holds, its copies, its macOS, and why it was not there', async (t) => {
+  const x = await lab(t);
+  const { d, vm } = x;
+  vm.about = {
+    ...{ guestSpace: 'work', guestOs: '26.4', copies: ['setup', 'before_run'] },
+    ...{ liveHeld: 31.24e9, volume: { used: 33e9, free: 31e9 } },
+  };
+  await allowed(d);
+  await d.mac.call('daemon.mac_changed', {});
+  await awake(x);
+  const line = async (): Promise<string> => {
+    const seen = await row(d);
+    return `${seen?.['state'] as string}: ${seen?.['detail'] as string}`;
+  };
+  assert.equal(
+    await line(),
+    'ok: It is on. It has 4 GB of memory. It holds 31.2 GB of the disk, with a copy of how it was after the setup and ' +
+      'from before the last run. Its macOS is 26.4, older than the 27.0 of this Mac.',
+  );
+  /** So many days ago it was seen first that the macOS inside is older. */
+  const seen = (days: number): void =>
+    d.store.tx(
+      (tx) =>
+        void tx
+          .prepare("UPDATE meta SET value = json_set(value, '$.since', ?) WHERE key = 'own_mac_os_behind'")
+          .run([d.host.clock.now() - days * 24 * 60 * 60_000 - 1000]),
+    );
+  seen(59);
+  assert.match(await line(), /^ok: .* of this Mac for 59 days\.$/);
+  seen(60);
+  await d.mac.call('daemon.mac_changed', {});
+  assert.match(await line(), /^degraded: Its macOS is 60 days behind .* Nothing updates it, so make it anew/);
+
+  // It crashes.
+  vm.run = null;
+  await d.waited(11_000);
+  await until('it has ended', () => d.host.port('ownMac').state === 'off');
+  vm.about = { ...vm.about, guestOs: '27.0', copies: [] };
+  await d.mac.call('daemon.mac_changed', {});
+  assert.equal(
+    await line(),
+    'degraded: Why it was not there last time: it ended by itself. It holds 31.2 GB of the disk, without a copy to go ' +
+      'back to. Its macOS is 27.0.',
+  );
+  await awake(x);
+  assert.match(await line(), /^ok: It is on\. /);
 });
 
 test('purge.names_the_mac: the card says that the guest was not searched, and the purge ends with its volume closed', async (t) => {

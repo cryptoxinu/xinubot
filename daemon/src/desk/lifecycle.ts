@@ -14,7 +14,7 @@ import type {
   Stage,
 } from './ports.ts';
 import { type MacFacts, NO_HOME, precheck, standingChecks } from './precheck.ts';
-import { VOLUME_LEAST, roomFor } from './room.ts';
+import { MAKING_LEAST, VOLUME_LEAST, roomFor } from './room.ts';
 import { mostMemory, sizeFor } from './size.ts';
 import type { MacOp, MacPrecheck, MacSize } from './types.ts';
 
@@ -26,6 +26,8 @@ export const IDLE_MS = 10 * 60_000;
 export const REST_MS = 2 * 60_000;
 /** One that wakes and says nothing by then has ended. */
 export const WAKE_MS = 10_000;
+/** One that was ready and is not any more has so long to be ready again: its helper may just have been replaced. */
+export const BACK_MS = 60_000;
 /** How long a guest has to shut down by itself. */
 export const SHUTDOWN_MS = 60_000;
 /** What a Pause has (SEC-127). */
@@ -45,6 +47,8 @@ export interface MacParts {
   machine: MacMachine;
   kept: MacKept;
   isPaused(): boolean;
+  /** The owner's signature still says that this space has a Mac of its own. */
+  isEnabled?: (space: string) => boolean;
   /** False: for more than a day nobody could say by which address the internet sees this home (R-604). */
   mayGoOut?: () => Promise<boolean>;
   /** Null, or a keeper without a size: the guest runs in spare hours. */
@@ -88,6 +92,8 @@ interface Attempt {
 
 const refuse = (code: ErrorCode, why: string): Refusal => ({ ok: false, code, why });
 const HOMELESS: Refusal = refuse('tool_failed', `${NO_HOME[0]}; it needs ${NO_HOME[1]}`);
+const SHORT: Refusal = refuse('host_busy', 'the memory of this Mac is short');
+const NOT_SIGNED: Refusal = refuse('policy_blocked', 'switched off; it needs your signature');
 const GOING: Refusal = refuse('host_busy', 'it is shutting down; try again in a minute');
 const firstFault = (table: MacPrecheck): Refusal => {
   const fault = table.checks.find((c) => !c.ok);
@@ -122,6 +128,7 @@ export class MacLife {
   #isClosed = false;
   /** The place among the large parts that stays taken between two guests that are always ready. */
   #place: { memoryMb: number; giveBack: () => void } | null = null;
+  #lastFault: string | null = null;
 
   constructor(p: MacParts) {
     this.#p = p;
@@ -138,6 +145,11 @@ export class MacLife {
   /** What was seen last. Null: nobody has said yet. */
   get facts(): MacFacts | null {
     return this.#facts;
+  }
+
+  /** Why the last attempt came to nothing. Null: it was ready, or somebody wanted its end. */
+  get lastFault(): string | null {
+    return this.#lastFault;
   }
 
   /** The attempt that is there, with its size. */
@@ -229,7 +241,10 @@ export class MacLife {
       const made = this.#open(this.#newId(), space, 'making', size.memoryMb);
       made.giveBack = giveBack;
       // Until then nobody can tell a machine that has ended from one that has not begun.
-      this.#wait(made, READY_MS, () => !made.isSeen && this.#over(made));
+      // A place that nobody took is called off there too, so that no making begins in it later.
+      this.#wait(made, READY_MS, () => {
+        if (!made.isSeen) void this.#shutDown(made, false);
+      });
       return Promise.resolve({ ok: true as const, attempt: made.id });
     }).finally(() => (this.#asking = null));
     this.#asking = { space, answer };
@@ -351,6 +366,10 @@ export class MacLife {
     this.#p.kept.failures = 0;
   }
 
+  #isEnabled(space: string): boolean {
+    return this.#p.isEnabled?.(space) ?? true;
+  }
+
   #mayGoOut(): Promise<boolean> {
     return this.#p.mayGoOut?.() ?? Promise.resolve(true);
   }
@@ -381,7 +400,7 @@ export class MacLife {
         });
       } catch (error) {
         this.#p.log.error('desk.rest', error);
-        if (this.#now === of) await this.#fault(of);
+        if (this.#now === of) await this.#fault(of, 'it did not stand still when it should');
       }
     })();
     return of.halt;
@@ -392,7 +411,11 @@ export class MacLife {
     const { proxy, machine, log } = this.#p;
     if (space !== of.space) return refuse('policy_blocked', 'this Mac was made for another space');
     if (this.#p.isPaused()) return refuse('paused', 'everything is paused');
-    if (this.#keeper?.isShort === true) return refuse('host_busy', 'the memory of this Mac is short');
+    if (this.#keeper?.isShort === true) return SHORT;
+    if (!this.#isEnabled(space)) {
+      void this.#shutDown(of, false);
+      return NOT_SIGNED;
+    }
     const from = this.#cuts;
     const isCut = (): boolean => this.#cuts !== from || this.#now !== of || !isStill(of);
     await of.halt;
@@ -420,7 +443,7 @@ export class MacLife {
       log.error('desk.wake', error);
       // Whether it woke all the same is seen at the next looks.
       if (!isUnknown(error)) {
-        if (this.#now === of) await this.#fault(of);
+        if (this.#now === of) await this.#fault(of, 'it did not wake');
         return refuse('tool_failed', 'it did not wake');
       }
     }
@@ -503,7 +526,8 @@ export class MacLife {
       // It may have started all the same. It is looked for, and no second one is started beside it.
       if (!isUnknown(error)) {
         if (this.#now === made) this.#over(made);
-        return refuse('tool_failed', 'its program did not start');
+        this.#lastFault = 'its program did not start';
+        return refuse('tool_failed', this.#lastFault);
       }
     }
     return cut() ? this.#cutBy : { ok: true, attempt: made.id };
@@ -516,13 +540,15 @@ export class MacLife {
       return refuse('disk_low', 'its copies hold too much of the disk');
     const held = this.#place;
     if (op === 'start' && held?.memoryMb === size.memoryMb) {
+      // The place is still its own, and a boot takes much of what is free all the same.
+      if (this.#keeper?.isShort === true) return SHORT;
       this.#place = null;
       return { ok: true, giveBack: held.giveBack };
     }
     this.letGo();
     const { volume } = facts.disk;
     const place = await this.#p.admission.take({
-      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth },
+      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth, besideBytes: room.beside },
       isKept: op === 'start' && this.#keeper !== null,
       ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
     });
@@ -591,21 +617,31 @@ export class MacLife {
       of.state = 'awake';
       of.hasBeenReady = true;
       this.#p.kept.failures = 0;
+      this.#lastFault = null;
       this.#idle(of);
+      // It could not stand still while it was starting.
+      if (this.#keeper?.isShort === true) void this.leave(SHORT.why, 'rest');
+    } else if (said.stage !== 'ready' && said.isResting !== true && of.state === 'awake') {
+      this.#p.log.info('desk.not_ready_any_more', { attempt: of.id, stage: said.stage });
+      of.state = 'starting';
+      this.#wait(of, BACK_MS, () => void this.#fault(of, 'its helper did not come back'));
     }
     this.#keeper?.heard(said);
+    if (of.state !== 'stopping' && !this.#isEnabled(of.space)) return void this.leave(NOT_SIGNED.why);
     // A write that fails harms the disk of the guest, so it goes while there is still something left.
-    if (said.volumeFree !== undefined && said.volumeFree < VOLUME_LEAST && of.state !== 'making')
+    const least = of.state === 'making' ? MAKING_LEAST : VOLUME_LEAST;
+    if (said.volumeFree !== undefined && said.volumeFree < least)
       void this.leave('the volume of its disk is nearly full');
   }
 
   /** Nobody answers for it, so it gets no way out any more. Its place stays taken until somebody says that it is gone. */
   async #lost(of: Attempt): Promise<void> {
-    await this.#fault(of);
+    await this.#fault(of, 'Xinu Host gave no answer about it');
   }
 
   /** It is ended by force, and nobody had asked for that. */
-  async #fault(of: Attempt): Promise<void> {
+  async #fault(of: Attempt, why: string): Promise<void> {
+    this.#lastFault = why;
     this.#revoke(of);
     of.isFault = true;
     await this.#shutDown(of, true);
@@ -614,7 +650,7 @@ export class MacLife {
   async #tooLate(of: Attempt): Promise<void> {
     this.#p.log.info('desk.not_ready', { attempt: of.id });
     this.#failed();
-    await this.#fault(of);
+    await this.#fault(of, 'its desktop did not come up in time');
   }
 
   /** Who keeps it always ready counts by the hour instead. */
@@ -690,7 +726,9 @@ export class MacLife {
     if (of.giveBack !== null && keeper?.memoryMb === of.memoryMb && state !== 'making' && !this.#isClosed)
       this.#place = { memoryMb: of.memoryMb, giveBack: of.giveBack };
     else of.giveBack?.();
-    if (state === 'starting') this.#failed();
+    if (state !== 'stopping' && state !== 'making')
+      this.#lastFault = of.hasBeenReady ? 'it ended by itself' : 'it ended while it was starting';
+    if (state === 'starting' && !of.hasBeenReady) this.#failed();
     this.#p.log.info('desk.ended', { attempt: of.id, state });
     keeper?.ended(of.isFault || state !== 'stopping');
   }

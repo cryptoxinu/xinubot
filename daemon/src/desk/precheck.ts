@@ -177,7 +177,7 @@ function disk(op: MacOp, f: MacFacts): MacCheck {
 }
 
 /** Below 0: `a` is older. NaN when one of them is no version, and then no comparison holds. */
-function compareOs(a: string, b: string): number {
+export function compareOs(a: string, b: string): number {
   const parts = (v: string): number[] => (/^\d+(\.\d+){0,2}$/.test(v) ? v.split('.').map(Number) : [NaN]);
   const [x, y] = [parts(a), parts(b)];
   for (let i = 0; i < 3; i++) {

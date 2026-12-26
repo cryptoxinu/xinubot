@@ -14,9 +14,15 @@ extension MachineBench {
     launcher.last.far.send(try JSONEncoder().encode(report))
   }
   fileprivate func making(_ attempt: Int = 4) -> Task<MakingEnd, any Error> {
-    Task { [keeper] in
-      try await keeper.make(space: "personal", attempt: attempt, memoryMb: 4096, cpus: 2)
+    let kept = KeptPlace(attempt: attempt, daemon: keeper.daemon ?? 0)
+    return Task { [keeper] in
+      try await keeper.make(space: "personal", in: kept, memoryMb: 4096, cpus: 2)
     }
+  }
+  /// No file and no password of it is left.
+  fileprivate var isGone: Bool {
+    !FileManager.default.fileExists(atPath: Disk.path(guest.root))
+      && around.logins.withLock { $0.isEmpty }
   }
   fileprivate func begun(_ count: Int = 1) async {
     await until { [launcher] in launcher.count == count }
@@ -50,7 +56,7 @@ extension MachineBench {
     _ = try makeGuest("personal", in: b.scratch.url)
     try b.report(.made(attempt: 4, os: "27.0.0"))
     await b.leaves()
-    #expect(try await making.value == .made(os: "27.0.0"))
+    #expect(try await making.value == .made(os: "27.1"), "what stands on the disk counts")
     #expect(await b.keeper.making == nil && b.roles.isEmpty)
     #expect(await b.keeper.space == "personal")
     #expect(b.around.logins.withLock { $0.count } == 1)
@@ -70,10 +76,104 @@ extension MachineBench {
       if !isKilled { try b.report(.notMade(attempt: 4, fault: .download)) }
       await b.leaves()
       #expect(try await making.value == .not(isKilled ? .closed : .download))
-      #expect(!FileManager.default.fileExists(atPath: Disk.path(b.guest.root)))
-      #expect(b.around.logins.withLock { $0.isEmpty } && b.roles.isEmpty)
+      #expect(b.isGone && b.roles.isEmpty)
       #expect(try await b.status().stage == .failed)
     }
+  }
+
+  @Test("one that stands keeps its password, also when its program ended before it could say so")
+  func standsWithoutAWord() async throws {
+    let b = try MachineBench(hasGuest: false)
+    let making = b.making()
+    await b.begun()
+    _ = try makeGuest("personal", in: b.scratch.url)
+    b.launcher.last.end(DaemonExit(code: nil))
+    #expect(try await making.value == .made(os: "27.1"))
+    #expect(b.around.logins.withLock { $0["personal"] != nil } && b.guest.isMade)
+  }
+
+  @Test(
+    "its files stay until the process of the system has gone, and a start that fails leaves none")
+  func filesGoLast() async throws {
+    let b = try MachineBench(hasGuest: false)
+    let making = b.making()
+    await b.begun()
+    b.hasMachine()
+    await b.leaves()
+    await until { b.clock.waits(1) }
+    #expect(FileManager.default.fileExists(atPath: Disk.path(b.guest.root)))
+    b.launcher.table.rows.withLock { $0[90] = nil }
+    b.clock.advance(1)
+    #expect(try await making.value == .not(.closed) && b.isGone)
+    b.around.isOurs.withLock { $0 = false }
+    #expect(await code { _ = try await b.making(5).value } == .toolFailed)
+    #expect(b.launcher.count == 1 && b.isGone)
+  }
+
+  enum Comes: CaseIterable, Sendable { case stop, pause, owner, anotherDaemon }
+
+  @Test("whatever ends it ends it also before its program has started", arguments: Comes.allCases)
+  func nothingBegins(_ comes: Comes) async throws {
+    let b = try MachineBench(hasGuest: false)
+    let seen = Mutex<MakingView?>(nil)
+    b.around.whileKit.withLock {
+      $0 = {
+        let now = await b.keeper.making
+        seen.withLock { $0 = now }
+        switch comes {
+        case .stop: try? await b.call(.vmStop, VmStopParams(attempt: 4, force: false))
+        case .pause: try? await b.call(.vmPause, VmAttempt(attempt: 4))
+        case .owner: await b.keeper.stopMaking()
+        case .anotherDaemon:
+          await b.keeper.left()
+          b.keeper.met()
+        }
+      }
+    }
+    #expect(await code { _ = try await b.making().value } == .conflict)
+    #expect(seen.withLock { $0 } == MakingView(step: .image), "the page shows it")
+    #expect(b.launcher.count == 0 && b.isGone)
+    #expect(await b.keeper.making == nil)
+    guard comes != .anotherDaemon else { return }
+    let status = try await b.status()
+    #expect(status.attempt == 4 && status.stage == .off)
+    // The place that was kept is given back, so nothing is made in it any more.
+    b.around.whileKit.withLock { $0 = nil }
+    #expect(await code { _ = try await b.making().value } == .conflict)
+  }
+
+  @Test("a place that another daemon has kept is none")
+  func placeOfAnotherDaemon() async throws {
+    let b = try MachineBench(hasGuest: false)
+    let kept = KeptPlace(attempt: 4, daemon: try #require(b.keeper.daemon))
+    await b.keeper.left()
+    b.keeper.met()
+    #expect(
+      await code {
+        _ = try await b.keeper.make(space: "personal", in: kept, memoryMb: 4096, cpus: 2)
+      } == .conflict)
+    #expect(b.launcher.count == 0 && b.isGone)
+  }
+
+  @Test("what a power cut has left goes before anybody looks how much is free, in every space")
+  func leftovers() async throws {
+    let b = try MachineBench()
+    let left = GuestFolder(
+      root: b.scratch.url.appending(path: "vm/work", directoryHint: .isDirectory))
+    try left.begin()
+    try Data(count: 1 << 16).write(to: left.image)
+    b.around.logins.withLock { $0 = ["work": "left", "personal": "kept"] }
+    // While something runs nobody touches a file.
+    try await b.start()
+    _ = try await b.facts()
+    #expect(FileManager.default.fileExists(atPath: Disk.path(left.image)))
+    try b.say(.off)
+    await b.leaves()
+    try await b.reaches(.off)
+    let facts = try await b.facts()
+    #expect(!FileManager.default.fileExists(atPath: Disk.path(left.root)))
+    #expect(b.around.logins.withLock { $0 } == ["personal": "kept"])
+    #expect(b.guest.isMade && facts.guestSpace == "personal")
   }
 
   @Test("the owner, a Pause and the end of the daemon each end it")
@@ -111,12 +211,17 @@ extension MachineBench {
     // One that is started all the same ends at once, so nobody waits for it.
     b.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 0) }
     #expect(await code { _ = try await b.making().value } == .conflict)
+    let kept = KeptPlace(attempt: 1, daemon: 1)
     for name in ["", "..", "a/b", ".x", String(repeating: "a", count: 65)] {
       #expect(
         await code {
-          _ = try await b.keeper.make(space: name, attempt: 1, memoryMb: 4096, cpus: 2)
+          _ = try await b.keeper.make(space: name, in: kept, memoryMb: 4096, cpus: 2)
         } == .invalidArgument, "\(name)")
     }
+    #expect(
+      await code {
+        _ = try await b.keeper.make(space: "work", in: kept, memoryMb: 16384, cpus: 2)
+      } == .invalidArgument)
     let empty = try MachineBench(hasGuest: false)
     empty.around.kit.withLock { $0 = nil }
     #expect(await code { _ = try await empty.making().value } == .toolFailed)
@@ -225,9 +330,16 @@ extension MachineBench {
     #expect(try mount.resourceValues(forKeys: [.volumeNameKey]).volumeName == HelperKit.volume)
     _ = await SystemCommands(patience: 60).run(hdiutil, ["detach", "-force", Disk.path(mount)])
 
-    // The same build makes it once, and another one takes its place.
-    #expect(await kit(Counting(count: count)).disk(in: vm) == place)
-    #expect(count.value.withLock { $0 } == 1)
+    // One Xinu Host makes it once. A file of that name that it has not made itself says nothing.
+    let host = kit(Counting(count: count))
+    #expect(await host.disk(in: vm) == place)
+    #expect(await host.disk(in: vm) == place)
+    #expect(count.value.withLock { $0 } == 2)
+    let another = Data("another installer".utf8)
+    try another.write(to: place)
+    #expect(await host.disk(in: vm) == place)
+    #expect(try count.value.withLock { $0 } == 3 && Data(contentsOf: place) != another)
+    // Another build takes its place.
     try scratch.write("app/xinu-guest", "a newer program")
     let newer = try #require(await kit(Counting(count: count)).disk(in: vm))
     #expect(newer != place)

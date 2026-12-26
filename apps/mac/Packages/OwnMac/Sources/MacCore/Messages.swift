@@ -24,7 +24,7 @@ public enum Order: Codable, Equatable, Sendable {
   /// Asks Apple which macOS a guest would get, and starts nothing.
   case look
   /// Makes the guest in `folder`, from Apple's image to the copy `setup` (L60, rules 4 and 6). A `stop` or a `pause` ends it,
-  /// and then nothing of it is left.
+  /// and then Xinu Host takes away what there is of it.
   case make(attempt: Int, folder: String, size: GuestSize, kit: String, login: GuestLogin)
 }
 
@@ -70,7 +70,7 @@ public struct Inside: Codable, Equatable, Sendable {
 public struct HostWord: Codable, Equatable, Sendable {
   /// The right time in UTC milliseconds. The helper sets the clock of the guest and answers with its word.
   public var now: Int?
-  /// The way out is open. The helper asks for a page of the proxy itself, once, through its own port.
+  /// The way out is open. The helper asks for `ProbePage` through its own port, until it is answered.
   public var way: Bool?
   /// Shut down in order.
   public var stop: Bool?
@@ -88,6 +88,8 @@ public struct HostWord: Codable, Equatable, Sendable {
 /// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these six things.
 public struct GuestWord: Codable, Equatable, Sendable {
   public static let longest = 1024
+  /// A larger number loses digits on its way through JavaScript, and near the end of 64 bits a sum with it ends the program.
+  static let latest = 1 << 53
 
   public var helper: String
   public var os: String
@@ -108,7 +110,8 @@ public struct GuestWord: Codable, Equatable, Sendable {
   public init?(line: Data) {
     guard line.count <= Self.longest,
       let word = try? JSONDecoder().decode(GuestWord.self, from: line),
-      Self.isVersion(word.helper), Self.isVersion(word.os), word.inside?.isPossible ?? true
+      Self.isVersion(word.helper), Self.isVersion(word.os), (0...Self.latest).contains(word.now),
+      word.inside?.isPossible ?? true
     else { return nil }
     self = word
   }
@@ -137,24 +140,38 @@ public struct GuestWord: Codable, Equatable, Sendable {
 /// What is known of one attempt while it runs.
 public struct GuestProgress: Equatable, Sendable {
   public let attempt: Int
+  /// The version of the helper on the read-only disk of this start. Nil: there is no such disk.
+  public let kit: String?
   public var word: GuestWord?
   public var hasRelayAnswered = false
   public private(set) var isResting = false
 
-  public init(attempt: Int) { self.attempt = attempt }
+  public init(attempt: Int, kit: String? = nil) {
+    self.attempt = attempt
+    self.kit = kit
+  }
+
+  /// The helper that speaks is the one of this build. An older one is told to take the other from the disk, and a guest in
+  /// which that does not work is never ready.
+  public var hasRightHelper: Bool { word.map { kit == nil || $0.helper == kit } ?? false }
 
   public var stage: Stage {
     guard let word else { return .started }
-    guard word.isSignedIn, word.hasDesktop else { return .hello }
+    guard hasRightHelper, word.isSignedIn, word.hasDesktop else { return .hello }
     return hasRelayAnswered ? .ready : .desktop
   }
 
   /// The processors stand still. How far it was stays known.
   public mutating func rested() { isResting = true }
 
-  /// What was true before the rest is not known any more: its helper has to speak again, and the new relay to answer.
   public mutating func woke() {
     isResting = false
+    forget()
+  }
+
+  /// After a rest, and once its helper has gone, nothing is known any more: a helper has to speak again, and the relay to
+  /// answer it.
+  public mutating func forget() {
     word = nil
     hasRelayAnswered = false
   }

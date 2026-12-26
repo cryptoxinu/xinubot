@@ -151,8 +151,14 @@ private final class Host: Sendable {
 }
 
 @Suite("guest.passage") struct PassageTests {
-  @Test("every connection to the port goes to the host as it is, and back")
+  @Test("every connection to the port goes to the host as it is, and only its page is an answer")
   func passes() throws {
+    #expect(try asks(answer: "HTTP/1.1 200 OK"))
+    #expect(try !asks(answer: "HTTP/1.1 407 Proxy Authentication Required"))
+    #expect(try !asks(answer: "HTTP"))
+  }
+
+  private func asks(answer: String) throws -> Bool {
     let far = Mutex<[Int32]>([])
     let passage = Passage {
       let ends = pair()
@@ -160,18 +166,18 @@ private final class Host: Sendable {
       return ends.guest
     }
     let port = try #require(passage.stand(at: 0))
-    let answer = Thread {
+    let host = Thread {
       while far.withLock({ $0.isEmpty }) { usleep(1000) }
       let end = far.withLock { $0[0] }
       var chunk = [UInt8](repeating: 0, count: 4096)
       let count = read(end, &chunk, chunk.count)
       let isPage = String(decoding: chunk[..<max(count, 0)], as: UTF8.self)
         .hasPrefix("GET http://prime.test/ HTTP/1.1\r\n")
-      if isPage { say("HTTP/1.1 200 OK\r\n\r\n", to: end) }
+      if isPage { say("\(answer)\r\n\r\n", to: end) }
       close(end)
     }
-    answer.start()
-    #expect(Passage.ask(port: port))
+    host.start()
+    return Passage.ask(port: port)
   }
 
   @Test("while the host does not answer, a program is turned away at once")
