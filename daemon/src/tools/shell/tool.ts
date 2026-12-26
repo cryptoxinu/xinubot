@@ -42,6 +42,7 @@ const OWN_OUTPUT: Labels = { ...NONE, untrusted: true, ownFiles: true };
 
 const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
   time: 'it took longer than its time; give more timeoutSeconds, or make it a smaller step',
+  cpu: 'it used more processor time than it may',
   output: 'it wrote more than 10 MB of output; send it to a file',
   memory: 'it used more than 1 GB of memory',
   processes: 'it started more than 64 processes at once',

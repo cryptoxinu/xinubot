@@ -36,6 +36,11 @@ public final class AccessModel {
     if let new = try? await workspace.rules() { rules = new }
   }
 
+  /// Nobody knows what holds, and the Mac will not say it soon.
+  var isOutOfReach: Bool {
+    rules == nil && !workspace.link.isLive && workspace.link != .connecting
+  }
+
   // MARK: What stands
 
   /// Nil: the daemon of this Mac has no full access yet, or nobody knows.

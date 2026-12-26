@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { wasStopped } from '../../src/engine/links.ts';
 import type { Run } from '../../src/engine/types.ts';
-import { type DelegationTest, delegationLab, handoff, slowly, spawn } from '../support/delegation-lab.ts';
+import {
+  type DelegationTest,
+  consult,
+  delegationLab,
+  handoff,
+  slowly,
+  spawn,
+} from '../support/delegation-lab.ts';
 import { signed, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 
@@ -88,6 +95,48 @@ for (const [name, by] of [
       [['system', '"It", given to Research, has ended: outcome unknown.']],
     );
   });
+
+test('pause.of_an_update: a part that waits for the owner lives through it, and who waited for a bot at work hears that it was stopped', async (t) => {
+  const x = await delegationLab(t);
+  x.tx((tx) => {
+    const at = x.clock.now();
+    signed(tx, { kind: 'bot_permission', key: 'primary.tools.allow', value: ['board'], at });
+  });
+  const updated = async (): Promise<void> => {
+    const paused = x.e.pause('update');
+    await x.wait(2000);
+    await paused;
+    await x.e.resume('update');
+  };
+
+  // The one above it has ended, and its card is still open.
+  x.plays('primary', spawn('A', ['board']), says('Started.'), says('It is written.'));
+  x.plays('primary/child', calls({ name: 'board', args: { op: 'write', text: 'x' } }), says('Written.'));
+  const thread = x.chat();
+  await x.talk(thread, 'Split it.');
+  await soon(x, 'it asks', () => x.asks().length === 1);
+  const [child] = x.runs("link = 'spawn'");
+  assert.ok(child);
+  await soon(x, 'it waits', () => x.run(child.id).state === 'needs_owner');
+  await updated();
+  assert.equal(x.run(child.id).state, 'needs_owner');
+  x.decide(x.asks()[0]?.id ?? '', 'once');
+  await soon(x, 'it goes on', () => x.run(child.id).state === 'succeeded');
+  await x.quiet();
+  assert.equal(x.messages(thread).at(-1)?.text, 'It is written.');
+
+  // The other bot is at work, so it ends. The one that waits for it goes on.
+  x.plays('primary', consult('research', 'Slow?'), says('It was stopped.'));
+  x.plays('research/consult', slowly(MINUTE, says('Never heard.')));
+  const other = x.chat();
+  const asker = x.say(other, 'Ask research.');
+  await soon(x, 'it waits', () => x.run(asker).state === 'needs_owner');
+  await soon(x, 'the other one works', () => x.runs("link = 'consult'")[0]?.state === 'running');
+  await updated();
+  await soon(x, 'it goes on', () => x.run(asker).state === 'succeeded');
+  assert.equal(x.runs("link = 'consult'")[0]?.state, 'cancelled');
+  assert.equal(x.messages(other).at(-1)?.text, 'It was stopped.');
+});
 
 test('stop.all_of_a_thread: "stop" ends every piece of work that the chat has left, and names the tasks that go on', async (t) => {
   const x = await delegationLab(t);

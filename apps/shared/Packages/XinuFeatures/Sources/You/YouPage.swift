@@ -24,6 +24,9 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
+          PageCard(
+            "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
+          ) { go(.update) }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
@@ -41,6 +44,7 @@ struct YouPage: View {
   }
 
   private var access: String {
+    if roster.access.isOutOfReach { return "Not known right now" }
     if roster.access.rules == nil { return "One moment" }
     return roster.access.isFull(nil) ? "Full access" : "They ask first"
   }
@@ -58,7 +62,7 @@ struct YouPage: View {
     case .live: "Everything works."
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }

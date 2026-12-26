@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
+import { licenceTexts } from './licence-texts.ts';
 
 interface Program {
   entry: string;
@@ -14,6 +15,7 @@ interface Program {
 export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
   { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
   { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
@@ -65,7 +67,7 @@ export async function buildBundles(o: {
   programs?: readonly Program[];
 }): Promise<void> {
   const commit = currentCommit();
-  await Promise.all(
+  const built = await Promise.all(
     (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
         entryPoints: [join(ROOT, entry)],
@@ -75,6 +77,7 @@ export async function buildBundles(o: {
         format: 'esm',
         target: 'node26',
         logLevel: 'warning',
+        metafile: true,
         banner: { js: REQUIRE },
         // Only for drawing pages of a PDF, which nobody does here.
         external: ['@napi-rs/canvas'],
@@ -95,6 +98,12 @@ export async function buildBundles(o: {
     rmSync(to, { recursive: true, force: true });
     cpSync(from, to, { recursive: true });
   }
+  const licences = join(o.outDir, 'licences');
+  rmSync(licences, { recursive: true, force: true });
+  if (o.kind !== 'release') return;
+  mkdirSync(licences, { recursive: true });
+  const used = built.flatMap((b) => Object.keys(b.metafile.inputs));
+  writeFileSync(join(licences, 'packages.txt'), licenceTexts([...used, ...WASM, join(CMAPS, 'LICENSE')]));
 }
 
 if (isMain(import.meta.url)) {

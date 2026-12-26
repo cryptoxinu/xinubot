@@ -146,6 +146,51 @@
       "lane": "L07"
     },
     {
+      "rowId": "docs.read",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "read",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.describe",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "describe",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.sample",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "sample",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.query",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "query",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
+      "rowId": "sheets.find",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "find",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45a"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",

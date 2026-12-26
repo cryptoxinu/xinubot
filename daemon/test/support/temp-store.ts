@@ -11,9 +11,10 @@ import { type Logger, createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { FileBlobStore } from '../../src/store/blobs.ts';
 import { type DataDir, openDataDir } from '../../src/store/datadir.ts';
-import { type OpenedStore, type StoreOptions, openStore } from '../../src/store/index.ts';
+import type { OpenedStore, StoreOptions } from '../../src/store/index.ts';
 import { FakeClock } from './fake-clock.ts';
 import { GONE, onEnd } from './on-end.ts';
+import { readyStore } from './ready-store.ts';
 import { withoutHost } from './without-host.ts';
 
 /** A data folder that is gone when the test ends. */
@@ -61,7 +62,7 @@ export function tempStore(t: TestContext, o: Partial<StoreOptions> = {}): TempSt
   const lines: string[] = [];
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const newId = idMaker(clock);
-  const open = (): OpenedStore => withoutHost(openStore({ dir, clock, redactor, log, ...o }));
+  const open = (): OpenedStore => withoutHost(readyStore({ dir, clock, redactor, log, ...o }));
   let closed = false;
   const s: TempStore = {
     ...{ dir, clock, log, lines, newId, store: open() },

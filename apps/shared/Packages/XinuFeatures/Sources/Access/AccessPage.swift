@@ -22,8 +22,15 @@ struct AccessPage: View {
     } buttons: {
       buttons
     }
-    // The sheet is closed again, so what was signed may hold now.
-    .task(id: stage.signing?.id) { await access.load() }
+    // The sheet is closed again, so what was signed may hold now. Or the Mac is back.
+    .task(id: Moment(signing: stage.signing?.id, isLive: roster.workspace.link.isLive)) {
+      await access.load()
+    }
+  }
+
+  private struct Moment: Equatable {
+    let signing: SigningItem.ID?
+    let isLive: Bool
   }
 
   // MARK: Acts
@@ -87,7 +94,9 @@ struct AccessContent: View {
   // MARK: What holds
 
   private var title: Text {
-    guard access.rules != nil else { return Text("One moment") }
+    guard access.rules != nil else {
+      return Text(access.isOutOfReach ? "Not known right now" : "One moment")
+    }
     if let face {
       return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
     }
@@ -95,7 +104,9 @@ struct AccessContent: View {
   }
 
   private var line: Text? {
-    guard access.rules != nil else { return nil }
+    guard access.rules != nil else {
+      return access.isOutOfReach ? LinkWords(roster.workspace.link).map { Text($0.title) } : nil
+    }
     if isFull {
       return access.hasNews(bot)
         ? Text("This version can do more. What is new asks until you turn it on.")

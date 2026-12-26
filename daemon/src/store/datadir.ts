@@ -28,7 +28,7 @@ const FOLDERS = [
     'vm',
     'run',
   ],
-  ...['previous', 'backup', 'restore', 'logs', 'tmp'],
+  ...['previous', 'backup', 'restore', 'update', 'logs', 'tmp'],
 ] as const;
 
 /**

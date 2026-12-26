@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { descriptorOfRow } from '../../src/mcp/descriptors.ts';
-import { fakeServer, said } from '../fakes/mcp-server.ts';
+import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { refused } from '../support/connections-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { named, signInAt, tokensOf } from '../support/mcp-auth.ts';
@@ -9,6 +9,15 @@ import { type McpTest, inTime, mcpStart, withTool, words } from '../support/mcp-
 import { until } from '../support/model-lab.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
+
+/** The second server has its people sign in where the first one does. */
+function alsoAt(x: McpTest, desk: ReturnType<typeof signInAt>, one: FakeServer, two: FakeServer): void {
+  const body = { ...desk.resource, resource: two.url };
+  x.web.set(`${two.host}/.well-known/oauth-protected-resource/mcp`, () => ({
+    ...{ type: 'application/json', body: JSON.stringify(body) },
+  }));
+  two.instead = one.instead;
+}
 
 /** A server that wants a sign-in, up to its first signature. */
 async function lab(t: TestContext, o: Parameters<typeof signInAt>[2] = {}) {
@@ -127,6 +136,47 @@ test('auth.mcp: what a failed sign-in brought is ended, unless a server with the
   assert.equal((await x.view(first)).note, undefined);
 });
 
+for (const [how, program] of [
+  ['one program', 'https://app.example.com/program.json'],
+  ['a program each', undefined],
+] as const)
+  test(`remove.program: of two servers with one place to sign in and ${how}, one is removed`, async (t) => {
+    const x = await mcpStart(t);
+    x.thread();
+    const tools = [{ name: 'list_tasks' }];
+    const [one, two] = [fakeServer(x.web, { tools }), fakeServer(x.web, { host: 'b.example.com', tools })];
+    // Whoever ends one access of a program there ends all that this person gave to it.
+    const desk = signInAt(x, one, { more: { endsAll: true } });
+    alsoAt(x, desk, one, two);
+    if (program !== undefined) desk.auth.clients.set(program, null);
+    const add = async (url: string, name: string): Promise<string> => {
+      const config = { url, ...(program === undefined ? {} : { oauth: { clientId: program } }) };
+      const { id } = await x.put(config, { name });
+      await x.sign(id);
+      assert.equal((await x.signIn(id, desk.auth, sam)).status, 'connected');
+      await x.rest();
+      return id;
+    };
+    const [first, second] = [await add(one.url, 'tasks'), await add(two.url, 'notes')];
+    const isShared = program !== undefined;
+    const said = (await x.view(first)).stays;
+    if (isShared)
+      assert.match(said ?? '', /still exists at tasks, .*; to end it yourself: on the page of the/);
+    else assert.equal(said, undefined);
+
+    await x.route('DELETE /accounts/{id}', { params: { id: first } });
+    await until('it is gone', () => x.row(first)['id'] === undefined);
+    assert.equal(x.keychain.bundle(first), null);
+    assert.equal(desk.auth.alive(sam).length, isShared ? 2 : 1);
+    if (isShared) assert.equal(desk.auth.count.revocations, 0);
+    assert.equal((await x.check(second)).status, 'connected');
+
+    assert.equal((await x.view(second)).stays, undefined);
+    await x.route('DELETE /accounts/{id}', { params: { id: second } });
+    await until('it is gone', () => x.row(second)['id'] === undefined);
+    assert.equal(desk.auth.alive(sam).length, 0);
+  });
+
 test('auth.mcp: each server has its own access, also after a renewal and a restart', async (t) => {
   const x = await mcpStart(t);
   const tools = [{ name: 'list_tasks' }];
@@ -135,13 +185,7 @@ test('auth.mcp: each server has its own access, also after a renewal and a resta
   const desk = signInAt(x, one);
   const ids: string[] = [];
   for (const [s, name] of [[one, 'tasks'] as const, [two, 'notes'] as const]) {
-    if (s === two) {
-      const body = { ...desk.resource, resource: two.url };
-      x.web.set('b.example.com/.well-known/oauth-protected-resource/mcp', () => ({
-        ...{ type: 'application/json', body: JSON.stringify(body) },
-      }));
-      two.instead = one.instead;
-    }
+    if (s === two) alsoAt(x, desk, one, two);
     const { id } = await x.put({ url: s.url }, { name });
     await x.sign(id);
     await x.signIn(id, desk.auth, sam);
@@ -213,7 +257,7 @@ test('identity.unknown: whoever signs in again unnamed may be somebody else, so 
   await x.rest();
   await x.sign(id, withTool('list_tasks', { effect: 'read', setting: 'allow' }));
   // Here there is an access that a removal may leave at the service, so the owner is told where to end it.
-  assert.match(descriptorOfRow(x.hub, x.mcp(id).account)?.removeBy ?? '', /On the page of the service/);
+  assert.match(descriptorOfRow(x.hub, x.mcp(id).account)?.removeBy ?? '', /on the page of the service/);
   const w = await x.atWork();
   await x.answer(w, await x.call(w, 'mcp:tasks:make_task'), 'always');
   assert.match(words(await x.call(w, 'mcp:tasks:list_tasks')), /is done/);

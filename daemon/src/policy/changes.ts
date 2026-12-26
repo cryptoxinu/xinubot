@@ -538,6 +538,7 @@ export class PolicyChanges {
         ...(body.copiedBy === undefined
           ? {}
           : { copiedBy: body.copiedBy, editsCopied: body.editsCopied === true }),
+        ...(body.index === undefined ? {} : { index: body.index }),
         ...{ deviceId: body.deviceId, keyId: signed.keyId },
         policyVersion: policyVersion(t),
       },

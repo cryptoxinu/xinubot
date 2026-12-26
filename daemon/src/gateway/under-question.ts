@@ -99,6 +99,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /accounts/{id}/oauth/finish': 'refused',
   'POST /accounts/{id}/reauth': 'refused',
   'POST /accounts/{id}/pause': 'refused',
+  // The plan runtime: installing the vendor program and signing a plan in are owner-only setup, so a device in
+  // question waits for the owner's word, as the account routes above do (L39). `GET /runtime/status` only reads.
+  'POST /runtime/install': 'refused',
+  'POST /runtime/login/{account}': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -115,6 +119,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
+  // Which build runs, and with which data. What a way back has put aside is there once.
+  'POST /update/start': 'refused',
+  'POST /update/back': 'refused',
+  'POST /update/again': 'refused',
+  'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',

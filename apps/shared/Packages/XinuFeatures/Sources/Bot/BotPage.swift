@@ -66,6 +66,7 @@ struct BotPage: View {
   }
 
   private var mayDo: String {
+    if model.access.isOutOfReach { return "Not known right now" }
     if model.access.rules == nil { return "One moment" }
     return model.access.isFull(bot) ? "Full access" : "Asks first"
   }

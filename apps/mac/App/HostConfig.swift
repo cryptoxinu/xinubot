@@ -28,6 +28,9 @@ struct HostConfig: Sendable, Equatable {
   let clientId: String
   let agentLabel: String
   let offerService: String
+  /// The program of root that puts a new build in place, and where releases lie (L86).
+  let placeId: String
+  let repository: String
   let version: String
 
   /// Another port, for a Mac on which the usual one is taken: `defaults write <id of the app> Port -int <number>`.
@@ -61,12 +64,19 @@ struct HostConfig: Sendable, Equatable {
     clientId = text("XinuClientId")
     agentLabel = text("XinuAgentLabel")
     offerService = text("XinuOfferService")
+    placeId = text("XinuPlaceId")
+    repository = text("XinuRepository")
     version = text("CFBundleShortVersionString")
-    guard ![hostId, daemonId, clientId, agentLabel, offerService].contains("") else { return nil }
+    guard ![hostId, daemonId, clientId, agentLabel, offerService, placeId].contains("") else {
+      return nil
+    }
   }
 
   var host: SigningIdentity { .init(team: team, identifier: hostId) }
   var daemon: SigningIdentity { .init(team: team, identifier: daemonId) }
+  var place: SigningIdentity { .init(team: team, identifier: placeId) }
+  /// One for each installation, so that two on one Mac never share a journal.
+  var placeService: String { "\(placeId).\(getuid())" }
   var client: SigningIdentity { .init(team: team, identifier: clientId) }
 }
 

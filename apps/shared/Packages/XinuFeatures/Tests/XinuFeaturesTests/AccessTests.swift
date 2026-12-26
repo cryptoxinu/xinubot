@@ -104,6 +104,30 @@ import XinuSync
     #expect(try await access.askFirst(nil) == nil)
     #expect(!access.isFull(nil))
   }
+  /// While Xinu Bot does not come up at the Mac, it answers only what an update needs. Nothing is said to be off or missing
+  /// then: what was known stays, and what is not known is not made up.
+  @Test func aMacThatDoesNotComeUpHasNoAccessTurnedOff() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let known = AccessModel(workspace: workspace)
+    try await turnedOn(known, workspace)
+    #expect(!known.isOutOfReach)
+    await demo.daemon.turn {
+      $0.waitsForUpdate = true
+      $0.cut()
+    }
+    try await eventually("it waits") { workspace.link == .updateWaits }
+    await known.load()
+    #expect(known.isFull(nil) && known.manifest != nil && !known.isOutOfReach)
+    await #expect(throws: StillOn.self) { try await known.askFirst(nil) }
+
+    let fresh = AccessModel(workspace: workspace)
+    await fresh.load()
+    #expect(fresh.rules == nil && fresh.isOutOfReach)
+    await demo.daemon.turn { $0.waitsForUpdate = false }
+    try await eventually("live again") { workspace.link.isLive }
+    await fresh.load()
+    #expect(fresh.isFull(nil) && !fresh.isOutOfReach)
+  }
   private func turnedOn(_ access: AccessModel, _ workspace: Workspace) async throws {
     await access.load()
     let model = await sheet(try #require(try await access.turnOn(nil)), workspace)
@@ -258,7 +282,9 @@ import XinuSync
         diffDigest: sha256Hex(Samples.access), policyVersion: 3))
     expectAlike(
       "access-sheet",
-      VStack(alignment: .leading, spacing: 0) { OwnerPage(request: body, change: Samples.access) }
-        .padding(.horizontal, Space.page))
+      VStack(alignment: .leading, spacing: 0) {
+        OwnerPage(request: body, change: Samples.access, warning: nil)
+      }
+      .padding(.horizontal, Space.page))
   }
 }

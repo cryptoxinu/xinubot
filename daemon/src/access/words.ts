@@ -4,6 +4,8 @@ const TALK = 'Ask you things and show you cards, files and progress in your chat
 const VIEWS = 'Show you tables, charts and small screens it puts together, and change them';
 const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
+const DOCUMENTS =
+  'Read documents and tables you send or that lie in those folders, and work out figures from them';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -42,6 +44,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,
+  'docs.read': DOCUMENTS,
+  'sheets.describe': DOCUMENTS,
+  'sheets.sample': DOCUMENTS,
+  'sheets.query': DOCUMENTS,
+  'sheets.find': DOCUMENTS,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
