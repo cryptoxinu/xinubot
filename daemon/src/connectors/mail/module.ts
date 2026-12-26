@@ -161,6 +161,9 @@ export function mailModule(o: {
             .catch((e: unknown) => h.log.error('mail.read_address', e, { account: a.id }))
             .finally(() => reading.delete(a.id));
         },
+        waited() {
+          for (const name of ['message:mail', 'message:suite'] as const) h.optional('sourceChanged')?.(name);
+        },
       });
       // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
       const news = new MailSource({ clock, store, mail: connector });

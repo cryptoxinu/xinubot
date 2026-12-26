@@ -9,6 +9,7 @@ import {
 } from '../../src/connectors/shared/handles.ts';
 import { type PeopleContext, StoredPeople } from '../../src/memory/people.ts';
 import { handleOf } from '../../src/policy/case.ts';
+import { isAmong } from '../../src/voices/addresses.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 
 const peopleAt = (p: PolicyTest, own: string[] = []): StoredPeople =>
@@ -30,6 +31,14 @@ test('handles.local_part: capitals make no other address, and a dot or a tag bef
     ...['ann lee@firm.example', 'a@b@firm.example', '<ann@firm.example>', 'ann,bob@firm.example'],
     ...['ann@firm.example.', 'ann@[127.0.0.1]', `${'a'.repeat(65)}@firm.example`, 'ann@fi rm.example'],
     ...['ann\u200b@firm.example', 'ann@firm.example\r\nBcc: x@y.example'],
+    // An address of the web is no name of a host, and what its reader would undo or leave out is not left out here.
+    ...[
+      'ann@firm.example/evil.example',
+      'ann@firm.example\\evil',
+      'ann@firm.example?x',
+      'ann@firm.example#x',
+    ],
+    ...['ann@firm%2eexample', 'ann@firm.example:25'],
   ])
     assert.equal(mail(bad), null, JSON.stringify(bad));
 });
@@ -103,6 +112,26 @@ test('handles.known: only the owner and what was sent make somebody known, and o
   assert.equal(audience(), null, 'nobody has confirmed it');
   p.tx((x) => x.prepare('UPDATE entities SET audience_confirmed = 1 WHERE id = ?').run([id]));
   assert.equal(audience(), 'investors');
+});
+
+test('handles.known: a domain in its own letters and its plain name are one for everything here', async (t) => {
+  const p = await policyStart(t);
+  const forms = ['Info@M\u00fcnchen.example', 'info@xn--mnchen-3ya.example'] as const;
+  for (const form of forms) assert.equal(handleOf(form), forms[1]);
+  assert.ok(isAmong([forms[0]], forms[1]) && isAmong([forms[1]], forms[0]));
+  for (const [n, [written, asked]] of [forms, forms.toReversed()].entries()) {
+    const space = ['work', 'personal'][n] ?? '';
+    p.tx((x) =>
+      x
+        .prepare(
+          `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
+           VALUES (?, ?, 'person', 'The office', ?, 'investors', 1, 'owner', '{}', ?)`,
+        )
+        .run([p.newId('ent'), space, JSON.stringify([written]), p.clock.now()]),
+    );
+    const seen = p.read((r) => [isKnown(r, space, asked ?? ''), confirmedAudience(r, space, asked ?? '')]);
+    assert.deepEqual(seen, [true, 'investors'], `${written} asked as ${asked}`);
+  }
 });
 
 test('handles.known: an entry that somebody wrote with capitals is found, and an id keeps its own', async (t) => {

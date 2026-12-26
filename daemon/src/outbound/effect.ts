@@ -1,5 +1,6 @@
 import type { SendTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { findRow, signInOf } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type Action, EffectNotApplied, type EffectSpec } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -33,13 +34,11 @@ export function draftOfAction(r: Reader, drafts: Drafts, actionId: string): Draf
 export function accountRow(
   r: Reader,
   id: string,
-): { id: string; kind: AccountKind; label: string; binding: number; state: string } {
-  const row = r.prepare('SELECT id, kind, label, binding, state FROM accounts WHERE id = ?').get([id]);
-  if (row === undefined) throw new XinuError('needs_sign_in', 'this account is not connected any more');
+): { id: string; kind: AccountKind; label: string; binding: number; state: string; signIn: string } {
+  const row = findRow(r, id);
+  if (row === null) throw new XinuError('needs_sign_in', 'this account is not connected any more');
   const { kind, label, binding, state } = row;
-  return {
-    ...{ id, kind: String(kind), label: String(label), binding: Number(binding), state: String(state) },
-  };
+  return { ...{ id, kind, label, binding, state }, signIn: signInOf(r, row) };
 }
 
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */

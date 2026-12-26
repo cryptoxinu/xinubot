@@ -616,6 +616,25 @@ export class Imap implements MailBackend {
       return { ids, all: late.length <= limit };
     });
   }
+  moved(c: Credentials, date: number, isIt: (h: Head) => boolean): Promise<Whole | null> {
+    // A day more on both sides, as servers count days in a zone of their own.
+    const thatDay: Arg[] = ['SINCE', sinceDay(date), 'BEFORE', dayText(date + 2 * DAY), 'UNDELETED'];
+    return this.#at(c, async (s, boxes) => {
+      for (const box of readBoxes(boxes).filter((b) => b.role !== 'sent')) {
+        const at = await opened(s, box);
+        const uids = at === null || at.count === 0 ? [] : await s.search(thatDay);
+        const same: number[] = [];
+        // The time alone first, as whole heads of three days are much for a question right before the work.
+        for (let n = 0; n < uids.length; n += PIECE)
+          for (const f of await s.fetch(uids.slice(n, n + PIECE), ['UID', 'INTERNALDATE']))
+            if (dateOf(f) === date) same.push(uidOf(f));
+        if (at === null || same.length === 0) continue;
+        const found = (await this.#heads(s, box, at, same)).find((h) => !h.draft && !h.away && isIt(h));
+        if (found !== undefined) return this.#whole(s, boxes, placeIn(found.id));
+      }
+      return null;
+    });
+  }
 }
 
 const newest = (all: readonly Head[]): Head[] => all.toSorted((a, b) => b.date - a.date);

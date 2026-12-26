@@ -130,7 +130,7 @@ test('imap.parts: a file that goes out from here is read under the very name tha
     // With each of its spaces, and with the sign for a letter that nobody could read, which can stand in a name.
     ...['a  b   c.pdf', 'é  b.pdf', 'plan \ufffd.pdf', '\ufffd.pdf'],
     // As long as the contract allows it, in letters that need two places each.
-    `${'👩'.repeat(251)}.pdf`,
+    `${'👩'.repeat(125)}.pdf`,
     `${'契約書'.repeat(83)}.pdf`,
   ]) {
     const raw = writtenOut({

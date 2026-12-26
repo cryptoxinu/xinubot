@@ -285,13 +285,15 @@ Starting values in `recipes/voices/`, with `end_stop: mixed` and `capitals: stan
    line breaks and the signature block of the card when that is on. It signs only when these bytes are those of `text` in the
    answer, and their digest is that of `content.payloadSha256`. That one begins like the other is not enough.
 2. **The editor as it is.** To, Cc, Bcc, the subject and the files go along as they stand there, saved or not, with the sender
-   and the answered mail untouched. To, Cc and Bcc stand in the editor and on the sheet. After another sender or another
+   and the answered mail untouched. A file can be taken out there, in every kind of draft, and put back until it is sent or
+   saved; none is added. To, Cc and Bcc stand in the editor and on the sheet. After another sender or another
    signature block the owner reads it again.
 3. **After a `conflict`** the app takes over `rev`, target, signature block and warnings of the answer, keeps the owner's words,
    and waits for another tap on "Send". It never repeats a prepare by itself, and never signs what came in its place.
 4. **All warnings on the sheet:** `flags` with their `notes`, `warnings`, `mayHaveGone`, and each of `earlier`, whose ids go into
    `despite` of the approval. An earlier copy can be the draft itself, when older data have brought it back. One with
-   `count` stands for so many older ones; it goes into `despite` by its `id` like any other, and the sheet says the number.
+   `count` stands for so many older ones; it goes into `despite` by its `id` like any other, and the sheet says the number. One line
+   for each says when and to whom, and above them stands that this one may go as well.
 5. **Why no permission covers it** is shown: `noGrant` in the words of `words(draft.noGrant)`. Today no screen calls that.
 6. **After a switch was signed** the app asks again for the settings and the rows of the automations. The daemon takes
    `canSend: switched_off` off the open drafts of that account by itself, so "Send" is there without an edit.
