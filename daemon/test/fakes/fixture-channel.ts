@@ -119,11 +119,11 @@ export class FixtureChannel {
     } as SendTarget);
   }
 
-  /** Registers all of it, as a connector does in `wire`. */
-  module(): DaemonModule {
+  /** Registers it, as a connector does in `wire`. `kinds`: those that no real connector of this daemon brings. */
+  module(kinds = Object.keys(KINDS) as Kind[]): DaemonModule {
     return fakeModule('fixture-channel', {
       wire: () => {
-        for (const kind of Object.keys(KINDS) as Kind[]) {
+        for (const kind of kinds) {
           registerThreadSource(kind, {
             excerpt: (ref, most) => this.excerpt(ref, most),
             ownLast: (account, to) => this.ownLast(account, to),
@@ -138,6 +138,7 @@ export class FixtureChannel {
           });
           registerRepliedTo(kind, (target) => this.#writers(target as unknown as JsonObject));
         }
+        if (!kinds.includes('mail')) return;
         registerPeopleSource('mail', {
           top: (_, __, limit) => {
             this.asked.push('top');
