@@ -19,10 +19,14 @@ export function sheetLinksModule(): DaemonModule {
   return {
     name: 'sheet-links',
     core: false,
-    requires: ['trackers', 'workbooks'],
+    requires: ['trackers'],
     wire(h) {
       const follower = new Follower({
-        ...{ clock: h.clock, store: () => h.store, workbooks: () => h.port('workbooks') },
+        ...{ clock: h.clock, store: () => h.store },
+        async workbooks() {
+          const books = h.optional('workbooks');
+          return books === null || (await h.need('documents')) === 'off' ? null : books;
+        },
         writer: () => h.port('trackers').sheet,
         log: (error, at) => h.log.error('sheet_links.step', error, at),
       });

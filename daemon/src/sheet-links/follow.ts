@@ -74,10 +74,12 @@ export interface SheetLinks {
   ): { file: string; state: 'on' | 'held'; why?: string } | null;
 }
 
+type Books = Pick<Workbooks, 'look' | 'rowsAt'>;
 export interface FollowerParts {
   store: () => Store;
   clock: Clock;
-  workbooks: () => Pick<Workbooks, 'look' | 'rowsAt'>;
+  /** Null while the part that reads files is off. */
+  workbooks: () => Promise<Books | null>;
   writer: () => SheetWriter;
   log: (error: unknown, at: { collection: string }) => void;
 }
@@ -246,11 +248,13 @@ export class Follower implements SheetLinks {
    */
   async look(signal: AbortSignal): Promise<void> {
     const links = this.#p.store().readTx((r) => (isPaused(r) ? [] : linksIn(r, 'on', 'held')));
+    const books = links.length === 0 ? null : await this.#p.workbooks();
+    if (books === null) return;
     for (const link of links) {
       if (signal.aborted) return;
       if (isClosedSpace(link.space)) continue;
       try {
-        await this.#one(link, signal);
+        await this.#one(books, link, signal);
       } catch (e) {
         if (signal.aborted) return;
         this.#p.log(e, { collection: link.collection });
@@ -258,10 +262,10 @@ export class Follower implements SheetLinks {
     }
   }
 
-  async #one(link: Link, signal: AbortSignal): Promise<void> {
+  async #one(books: Books, link: Link, signal: AbortSignal): Promise<void> {
     const { space, collection, file } = link;
     const name = `${space}/${collection}`;
-    const found: Looked = this.#p.workbooks().look(space, file);
+    const found: Looked = books.look(space, file);
     // Its disk is not in the Mac. It goes on when that is back.
     if (found === 'away') return;
     if (found === 'gone' || found === 'closed') {
@@ -282,7 +286,7 @@ export class Follower implements SheetLinks {
         ? { table: link.table.ref }
         : { like: { sheet: link.table.sheet, columns: Object.keys(link.columns) } }),
     };
-    const got = await this.#p.workbooks().rowsAt(file, ask, { space, signal });
+    const got = await books.rowsAt(file, ask, { space, signal });
     if (got === null) return;
     if ('fault' in got) {
       if (got.fault.code !== 'conflict')
