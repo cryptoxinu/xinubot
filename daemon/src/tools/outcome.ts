@@ -2,7 +2,7 @@ import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { type Action, EffectNotApplied, saidOf } from '../engine/types.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
 import { NeverBegun, Stopped } from './limits.ts';
@@ -58,8 +58,19 @@ const refusedBy = (e: XinuError, more = ''): Outcome => {
   const row = e.details?.['notYet'];
   const message = `${e.message}${more}`;
   const thrown = { message, ...(typeof row === 'string' ? { row } : {}) };
-  return { ...refused(e.code, message), ...(e.code === 'unsupported' ? { thrown } : {}) };
+  return { ...quoted(e, refused(e.code, message)), ...(e.code === 'unsupported' ? { thrown } : {}) };
 };
+/** Words that name what somebody else has written are no words of ours, in whatever sentence they stand. */
+function quoted(e: XinuError, out: Outcome): Outcome {
+  if (!(e instanceof Quoted)) return out;
+  const { ours: _, ...rest } = out;
+  return { ...rest, ...bearing(e) };
+}
+/** Whose text the message of an error is. */
+export const bearing = (e: XinuError): Pick<ToolResult, 'origin' | 'labels'> =>
+  e instanceof Quoted
+    ? { origin: 'untrusted', ...(e.labels === undefined ? {} : { labels: e.labels }) }
+    : { origin: 'system' };
 export const stopped = (): Outcome => said('stopped by the owner');
 
 /** What the model may read about any failure. The message of a stranger's error can hold anything. */
@@ -100,7 +111,8 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   const because = typeof reason === 'string' ? { because: reason } : {};
   if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true, ...because } : {}) };
   if (known && !BROKE.has(e.code)) return failure(e);
-  return { ...unknown(known ? e.message : 'the tool failed'), ...because };
+  const out = unknown(known ? e.message : 'the tool failed');
+  return { ...(known ? quoted(e, out) : out), ...because };
 }
 
 /**

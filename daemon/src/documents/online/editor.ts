@@ -1,9 +1,9 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { notSwitched } from '../../connections/files/drives.ts';
 import { isInExcel } from '../../connections/files/excel.ts';
-import { Lost } from '../../connections/files/line.ts';
+import { Later, Lost, Stale } from '../../connections/files/line.ts';
 import { writtenBy } from '../../connections/files/steps.ts';
-import type { CloudAccount, CloudFiles, WhoCanOpen } from '../../connections/files/types.ts';
+import { type CloudAccount, type CloudFiles, type WhoCanOpen, wider } from '../../connections/files/types.ts';
 import type { NamedFile } from '../../connections/files/which.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError } from '../../errors.ts';
@@ -16,10 +16,10 @@ import { addsOnlyGiven } from '../../tools/files/given-addresses.ts';
 import { isFromOutside } from '../../tools/labels.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
-import { type Changed, type DocumentEditor, reachesOut, told as toldOf } from '../editor.ts';
+import { type Changed, type DocumentEditor, quoting, reachesOut, told as toldOf } from '../editor.ts';
 import type { CellChange, LocalChange } from '../edits.ts';
 import type { EditJournal, OnlineEdit } from '../journal.ts';
-import type { ParserProcess } from '../parser-process.ts';
+import { type ParserProcess, Unread } from '../parser-process.ts';
 import {
   AS_ASKED,
   IS_SIGNED,
@@ -33,7 +33,7 @@ import {
 import { Beside, type Copied, type PlannedCopy } from './beside.ts';
 import { type OnlineFile, type Snapshots, contentOf } from './source.ts';
 import type { Looked, OnlinePlan, Watched } from './steps.ts';
-import { checkSteps } from './trusted.ts';
+import { type Asked, checkSteps } from './trusted.ts';
 import { type Sight, untilSure, untilWritten } from './waiting.ts';
 import type { OnlineAnswer, OnlineAsk } from './work.ts';
 
@@ -90,11 +90,16 @@ export class OnlineEditor {
     return this.#p.journal.read(editId, threadId)?.online != null;
   }
 
-  /** Who can open the file of a target, asked at the service afresh. */
-  async access({ account, space, fileId, name }: JsonObject): Promise<StoreAccess> {
+  /** Who can open the file of a target, and the new one beside it, asked at the service afresh. */
+  async access({ account, space, fileId, name, newName }: JsonObject): Promise<StoreAccess> {
     if (typeof account !== 'string' || typeof space !== 'string' || typeof fileId !== 'string')
       throw new XinuError('invalid_argument', 'it names no file');
-    const access = await this.#cloud().access({ id: account, space }, fileId, this.#p.stopping);
+    const [cloud, at, { stopping }] = [this.#cloud(), { id: account, space }, this.#p];
+    const own = await cloud.access(at, fileId, stopping);
+    const access =
+      newName === undefined
+        ? own
+        : wider(own, await cloud.accessBeside(at, await cloud.meta(at, fileId, stopping), stopping));
     return { ref: typeof name === 'string' ? name : fileId, access, version: access };
   }
 
@@ -105,9 +110,20 @@ export class OnlineEditor {
   async run(ask: OnlineEditAsk, ctx: ToolContext): Promise<OnlineEdited> {
     const allowed = ctx.approved?.target;
     if (allowed === undefined) throw new XinuError('policy_blocked', 'this change was not allowed');
-    const planned = await this.plan(ask, ctx);
-    requireSame(planned, allowed);
-    return 'copy' in planned ? this.#copy(planned, ctx) : this.#inPlace(planned, ctx);
+    // What does not go out within seconds of the reading that it was planned on never does. It is planned anew, on the
+    // sheet as it is by then, and only as long as that comes to the same edit (rule 34).
+    for (let [stale, later] = [0, 0]; ;) {
+      const planned = await this.plan(ask, ctx);
+      requireSame(planned, allowed);
+      if ('copy' in planned) return this.#copy(planned, ctx);
+      try {
+        return await this.#inPlace(planned, ctx);
+      } catch (e) {
+        const isAgain =
+          e instanceof Stale ? ++stale < MOST_STALE : e instanceof Later && ++later < MOST_LATER;
+        if (!isAgain) throw e;
+      }
+    }
   }
 
   async #copy(planned: PlannedCopy, ctx: ToolContext): Promise<OnlineEdited> {
@@ -122,6 +138,8 @@ export class OnlineEditor {
     const { file, plan, labels, undoes } = planned;
     const { journal } = this.#p;
     const { account, fileId } = file.online;
+    const { book } = plan;
+    if (book === undefined) throw new XinuError('tool_failed', 'nobody knows on which rows this was planned');
     const id = journal.stage(
       {
         ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: 'in_place' },
@@ -138,24 +156,23 @@ export class OnlineEditor {
     FAULT: await faultAt('online_after_row');
     try {
       await this.#cloud().change(file.account, file.file, {
-        ...{ steps: plan.steps, runId: ctx.runId, signal: ctx.signal },
-        ...(plan.book === undefined ? {} : { book: plan.book }),
+        ...{ steps: plan.steps, book, runId: ctx.runId, signal: ctx.signal },
         mayGo: () => {
           requireGoing(ctx);
           journal.sent(id);
         },
       });
     } catch (e) {
-      if (e instanceof Lost) return await this.#afterLost(id, planned, ctx);
+      if (e instanceof Lost) return await this.#afterLost(id, planned, e, ctx);
       journal.drop(id);
       throw e;
     }
     FAULT: await faultAt('online_sent');
     // It is there, whatever becomes of the look. The answer says when nobody has seen it.
-    const look = (): Promise<Seen> => this.#look(file.account, fileId, plan.watched, ctx);
-    const now = await (plan.book === undefined
-      ? look().catch(() => null)
-      : untilWritten(this.#p.clock, ctx.signal, look, isThere));
+    const look = (): Promise<Seen> => this.#look(file.account, fileId, plan.watched, ctx, planned);
+    const now = await (isInExcel(file.file)
+      ? untilWritten(this.#p.clock, ctx.signal, look, isThere)
+      : look().catch(() => null));
     return this.#told(id, planned, now);
   }
 
@@ -171,7 +188,7 @@ export class OnlineEditor {
       const now = await this.#wait(online, online.sentAt, { runId: row.runId, signal: stopping });
       if (now === null) return 'unknown';
       if (now !== 'never') {
-        this.#end(row.id, online, now.what.looked);
+        this.#end(row.id, online, now.what);
         return 'applied';
       }
     }
@@ -211,7 +228,7 @@ export class OnlineEditor {
     // Who can open it is asked last, so that as little time as can be lies between this and the answer to the owner.
     const who = (): Promise<WhoCanOpen> => cloud.access(at.account, fileId, signal);
     // Whoever has rows taken out or moved sees which ones before it happens (rule 15b).
-    const isArranged = ask.op === 'online' && ask.changes.some((c) => c.op === 'arrange');
+    const isArranged = ask.op === 'online' && ask.changes.some(takesOrMoves);
     if ('copy' in got) {
       const { copy, why } = got;
       const name = await this.#beside.nameFor(cloud, file, ctx.approved?.target['newName'], signal);
@@ -225,7 +242,7 @@ export class OnlineEditor {
           guard: guardOf([account, fileId, 'copy', file.tag, copy.tag, name]),
         },
         copy: { ...copy, name, mediaType: this.#beside.typeOf(file) },
-        who: await who(),
+        who: wider(await who(), await cloud.accessBeside(at.account, file.file, signal)),
       };
     }
     const { plan } = got;
@@ -251,7 +268,13 @@ export class OnlineEditor {
     const isCopy = ask.op !== 'online' || ask.isCopy === true;
     const inPlace = async (): Promise<{ plan: OnlinePlan }> => {
       const got = await this.#ask(file, this.#baseOf(ask.baseTag, file), { do: 'plan', changes }, signal);
-      return { plan: planIn(got, { do: 'plan', changes }) };
+      return {
+        plan: planIn(
+          got,
+          { do: 'plan', changes },
+          { isSame: ask.baseTag === file.tag, isExcel: isInExcel(file.file) },
+        ),
+      };
     };
     if (file.file.nativeSheet) {
       const extra = extraIn(ask);
@@ -278,7 +301,11 @@ export class OnlineEditor {
     if (isCopy) return { copy, why: AS_ASKED };
     if (copy.isSigned && base === null) return { copy, why: IS_SIGNED };
     const got = await this.#ask(file, base, { do: 'plan', changes }, signal);
-    if (!('beside' in got)) return { plan: planIn(got, { do: 'plan', changes }) };
+    if (!('beside' in got)) {
+      const plan = planIn(got, { do: 'plan', changes }, { isSame: base === null, isExcel: true });
+      // The copy was read by whoever knows the names and the links of a workbook, too.
+      return { plan: { ...plan, sends: [...new Set([...plan.sends, ...waysOut(copy.told)])] } };
+    }
     // A copy of what the file was would lose what somebody has written since.
     if (base !== null) throw new XinuError('conflict', `${CHANGED}. Read it again; nothing was changed`);
     return { copy, why: `it was not changed in its place: ${got.beside}` };
@@ -302,7 +329,7 @@ export class OnlineEditor {
     if (online.made !== undefined)
       throw new XinuError(
         'invalid_argument',
-        `this edit made the file ${online.made.name} and left every other one as it was, so there is nothing to put back`,
+        'this edit made a new file and left every other one as it was, so there is nothing to put back',
       );
     if (state === 'undone') throw new XinuError('conflict', 'this edit is undone already');
     if (online.sentAt === null) throw new XinuError('conflict', 'this edit was never carried out');
@@ -319,7 +346,10 @@ export class OnlineEditor {
         notYet: 'history',
       });
     const ask = { do: 'back', watched } as const;
-    return planIn(await this.#ask(file, null, ask, signal), ask);
+    return planIn(await this.#ask(file, null, ask, signal), ask, {
+      isSame: false,
+      isExcel: isInExcel(file.file),
+    });
   }
 
   /** Words of the owner can hide in an address that somebody else made the bot put together. */
@@ -335,7 +365,11 @@ export class OnlineEditor {
     signal: AbortSignal,
   ): Promise<OnlineAnswer> {
     const files = { input: now, ...(base === null ? {} : { other: base }) };
-    const { answer } = await this.#p.parser.work(files, { work: { is: 'online', ask }, signal });
+    const { answer } = await this.#p.parser
+      .work(files, { work: { is: 'online', ask }, signal })
+      .catch(async (e: unknown) => {
+        throw e instanceof Unread ? await quoting(e, files) : e;
+      });
     return answer as unknown as OnlineAnswer;
   }
 
@@ -345,34 +379,48 @@ export class OnlineEditor {
     fileId: string,
     watched: Watched[],
     ctx: { runId: string; signal: AbortSignal },
+    planned?: PlannedInPlace,
   ): Promise<Seen> {
     const cloud = this.#cloud();
     const at = await cloud.locate(account.space, { account: account.id, fileId }, ctx.signal);
     const file = await contentOf(cloud, at.account, at.file, ctx);
-    const got = await this.#ask(file, null, { do: 'look', watched }, ctx.signal);
+    // Beside what the edit has left, all else of the sheet is held against what it was (rule 32).
+    const ask: OnlineAsk = {
+      ...{ do: 'look', watched },
+      ...(planned === undefined ? {} : { steps: planned.plan.steps }),
+    };
+    const got = await this.#ask(file, planned?.file ?? null, ask, ctx.signal);
     if (!('looked' in got) || got.looked.length !== watched.length)
       throw new XinuError('tool_failed', 'nobody has looked at it');
     this.#p.seen.put(file);
-    return { file, looked: got.looked };
+    return { file, looked: got.looked, strayed: got.strayed ?? [] };
   }
 
   #wait(
     e: Pick<OnlineEdit, 'account' | 'space' | 'fileId' | 'watched'>,
     sentAt: number,
     ctx: { runId: string; signal: AbortSignal },
+    planned?: PlannedInPlace,
   ): Promise<{ what: Seen } | 'never' | null> {
     return untilSure(this.#p.clock, sentAt, ctx.signal, async (): Promise<Sight<Seen>> => {
-      const now = await this.#look({ id: e.account, space: e.space }, e.fileId, e.watched, ctx);
-      if (now.looked.some((l) => l.state === 'after')) return { there: true, what: now };
+      const now = await this.#look({ id: e.account, space: e.space }, e.fileId, e.watched, ctx, planned);
+      if (now.strayed.length > 0 || now.looked.some((l) => l.state === 'after'))
+        return { there: true, what: now };
       return now.looked.every((l) => l.state === 'before') ? { there: false } : null;
     });
   }
 
-  async #afterLost(id: string, planned: PlannedInPlace, ctx: ToolContext): Promise<OnlineEdited> {
+  async #afterLost(
+    id: string,
+    planned: PlannedInPlace,
+    { isPart }: Lost,
+    ctx: ToolContext,
+  ): Promise<OnlineEdited> {
     const { journal } = this.#p;
     const online = journal.read(id, ctx.threadId)?.online;
-    const now = online?.sentAt == null ? null : await this.#wait(online, online.sentAt, ctx);
-    if (now === null) {
+    const now = online?.sentAt == null ? null : await this.#wait(online, online.sentAt, ctx, planned);
+    // The service has said that a part of it was done, so a sheet that does not show it proves nothing.
+    if (now === null || (now === 'never' && isPart)) {
       journal.letGo(id);
       throw new Lost();
     }
@@ -384,10 +432,16 @@ export class OnlineEditor {
     );
   }
 
-  #end(id: string, online: Pick<OnlineEdit, 'undoes'>, looked: readonly Looked[]): string[] {
-    const notWritten = looked.filter((l) => l.state !== 'after').map((l) => l.name);
-    this.#p.journal.seen(id, notWritten);
-    if (online.undoes !== undefined) this.#p.journal.undone(online.undoes, id);
+  #end(id: string, { undoes }: Pick<OnlineEdit, 'undoes'>, now: Seen | null): string[] {
+    const { journal } = this.#p;
+    const notWritten = (now?.looked ?? []).filter((l) => l.state !== 'after').map((l) => l.name);
+    const isStrayed = (now?.strayed ?? []).length > 0;
+    // Nobody can say which rows an undo would hit.
+    if (isStrayed) journal.cannotUndo(id);
+    journal.seen(id, notWritten);
+    // An undo that was done in part, or that nobody has seen, can be asked for again.
+    if (undoes !== undefined && now !== null && notWritten.length === 0 && !isStrayed)
+      journal.undone(undoes, id);
     return notWritten;
   }
 
@@ -395,18 +449,23 @@ export class OnlineEditor {
   async #told(id: string, planned: PlannedInPlace, now: Seen | null): Promise<OnlineEdited> {
     FAULT: await faultAt('online_before_end');
     const { file, plan, undoes } = planned;
-    const notWritten = this.#end(id, undoes === undefined ? {} : { undoes }, now?.looked ?? []);
-    const why = now === null ? NOT_READ : notWritten.length === 0 ? null : plan.book ? NOT_YET : WRITTEN_OVER;
+    const notWritten = this.#end(id, undoes === undefined ? {} : { undoes }, now);
+    const strayed = now?.strayed ?? [];
+    const isSome = notWritten.length > 0 && notWritten.length < plan.watched.length;
+    const why = whyPart(now === null, strayed.length > 0, notWritten.length > 0, isInExcel(file.file));
+    const canUndo = plan.canUndo && strayed.length === 0;
     const { cells } = plan.counts;
     const answer: JsonObject = {
       ...{ editId: id, state: why === null ? 'done' : 'partial', name: file.name, ...file.online },
       ...(now === null ? {} : { tag: now.file.tag }),
       ...(why === null ? {} : { why }),
       ...(notWritten.length === 0 ? {} : { notWritten: notWritten.slice(0, MOST_NAMED) }),
+      ...(isSome ? { written: (now?.looked ?? []).flatMap(whenThere).slice(0, MOST_NAMED) } : {}),
+      ...(strayed.length === 0 ? {} : { hit: strayed.slice(0, MOST_NAMED) }),
       counts: { cells },
       diff: plan.diff.slice(0, MOST_SHOWN) as unknown as Json,
       ...filled({ stale: plan.stale, sends: plan.sends, asText: plan.asText, notes: plan.notes }),
-      ...(plan.canUndo ? {} : { undo: HISTORY }),
+      ...(canUndo ? {} : { undo: HISTORY }),
     };
     return {
       ...{ answer, path: `${file.online.account}/${file.online.fileId}`, labels: planned.labels },
@@ -418,8 +477,30 @@ const NOWHERE: NamedFile = { fileId: '' };
 interface Seen {
   file: OnlineFile;
   looked: Looked[];
+  /** What the edit has hit beside its own places. */
+  strayed: string[];
 }
-const isThere = ({ looked }: Seen): boolean => looked.every((l) => l.state === 'after');
+const isThere = ({ looked, strayed }: Seen): boolean =>
+  strayed.length > 0 || looked.every((l) => l.state === 'after');
+const whenThere = ({ name, state }: Looked): string[] => (state === 'after' ? [name] : []);
+/** So often one edit is planned anew when others change the same rows, and when the service is busy. */
+const [MOST_STALE, MOST_LATER] = [3, 2];
+/** Rows that go or get another place. */
+const takesOrMoves = (c: CellChange): boolean =>
+  c.op === 'arrange' || (c.op === 'structure' && c.kind === 'delete_rows');
+/** What a check of the changed copy says of formulas and links that lead outside. */
+const waysOut = (told: JsonObject): string[] =>
+  [told['sends'], told['leadsOut']].flatMap((all) =>
+    Array.isArray(all) ? all.filter((x) => typeof x === 'string') : [],
+  );
+function whyPart(isUnread: boolean, isStrayed: boolean, isLess: boolean, isExcel: boolean): string | null {
+  if (isUnread) return NOT_READ;
+  if (isStrayed) return STRAYED;
+  if (!isLess) return null;
+  return isExcel ? NOT_YET : WRITTEN_OVER;
+}
+const STRAYED =
+  'somebody put rows in or took rows out in the very second in which it went out, so it came into other rows than those that it was meant for. `hit` names them with what they held. Tell the owner now which ones, and that the history of versions at the service has the file as it was; undo cannot bring this back';
 const NOT_READ =
   'the service has taken it, but the file could not be read again, so nobody has seen that it is there';
 const WRITTEN_OVER =
@@ -433,10 +514,10 @@ const filled = (o: Record<string, string[]>): JsonObject =>
 const guardOf = (what: Json): string => sha256(Buffer.from(JSON.stringify(what)));
 
 /** The plan in an answer, once its steps are those that were asked for. */
-function planIn(got: OnlineAnswer, ask: Exclude<OnlineAsk, { do: 'look' }>): OnlinePlan {
+function planIn(got: OnlineAnswer, ask: Exclude<OnlineAsk, { do: 'look' }>, asked: Asked): OnlinePlan {
   if (!('plan' in got)) throw new XinuError('tool_failed', 'no plan came of it');
   const { plan } = got;
-  return { ...plan, sends: [...new Set([...plan.sends, ...checkSteps(plan, ask)])] };
+  return { ...plan, sends: [...new Set([...plan.sends, ...checkSteps(plan, ask, asked)])] };
 }
 
 /** Whether nothing is lost for good. What an undo takes away is only what the edit had written itself. */

@@ -218,7 +218,7 @@
       "lane": "L48b"
     },
     {
-      "rowId": "docs.edit",
+      "rowId": "docs.edit_online",
       "kind": "operation",
       "tool": "doc",
       "operation": "edit",

@@ -122,6 +122,20 @@ test('online.shared: others who can open it are said on the card, and nothing go
   assert.deepEqual([x.s.at('C3'), x.sent()], [12, 1]);
 });
 
+test('online.shared: a sheet that is published to the web is one that others see', async (t) => {
+  const x = await lab(t);
+  x.s.file.isPublished = true;
+  const c = await x.edit(x.w, x.source, PIECES);
+  assert.match(asked(x, c), /Other people can open it/);
+  assert.equal(x.sent(), 0);
+  // Nobody can say it: then it asks, too.
+  x.s.file.isPublished = false;
+  x.drive.instead = (path) => (path.endsWith('/revisions') ? { status: 403, body: '{}' } : null);
+  assert.match(asked(x, await x.edit(x.w, x.source, PIECES)), /Nobody can say here who else can open it/);
+  x.drive.instead = () => null;
+  assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+});
+
 test('online.shared: what somebody writes there while the owner is asked stops the edit', async (t) => {
   const x = await lab(t, { isShared: true });
   const c = await x.edit(x.w, x.source, PIECES);

@@ -61,7 +61,8 @@ export const onlineSheets: Part = {
     assert.deepEqual([world.sheet.at('B2'), world.sheet.at('B3')], [5, 7], w.shown().slice(-600));
     const [made] = journalOf(w);
     assert.deepEqual([made?.['account'], made?.['fileId']], [account, source.fileId]);
-    const [grant] = world.auth.grants;
+    // The first one was for reading. The account goes on with the one that lets bots edit.
+    const grant = world.auth.grants.at(-1);
     assert.ok(grant !== undefined && made !== undefined);
     const { scopes, refresh, access } = grant;
     return {

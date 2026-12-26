@@ -10,7 +10,7 @@ const PICTURES = 'Look at pictures and scanned pages you send or that lie in tho
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const ONLINE =
-  'Change sheets online that only you can open, in the accounts where you let bots edit. Undo takes a change back';
+  'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -75,7 +75,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
-  'docs.edit': PAPERS,
+  'docs.edit_online': ONLINE,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
   'sheets.edit_online': ONLINE,

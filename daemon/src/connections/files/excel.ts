@@ -1,26 +1,17 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { tooBusy } from '../turns.ts';
-import { type Area, type Block, areasOf, partsOf } from './blocks.ts';
-import { type Line, Lost, notTaken } from './line.ts';
-import type { Holds, InBook, RowHolds, Step } from './steps.ts';
-import { type CloudFile, listOf, textOf } from './types.ts';
+import { retryAfter } from '../../web/http.ts';
+import { type Block, addressOf, areasOf, partsOf, refOf } from './blocks.ts';
+import { alike, typed } from './formulas.ts';
+import { type Line, Lost, notTaken, unreadable } from './line.ts';
+import { ANY_FORMULA, type Holds, type InBook, type RowHolds, type Step } from './steps.ts';
+import { type CloudFile, listOf, objectOf, textOf } from './types.ts';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SESSION = 'workbook-session-id';
 
-const letters = (n: number): string =>
-  (n > 26 ? letters(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + ((n - 1) % 26));
-const addressOf = ({ top, bottom, left, right }: Omit<Area, 'sheetId'>): string =>
-  `${letters(left)}${top}:${letters(right)}${bottom}`;
 const rowsOf = (row: number, count: number): string => `${row}:${row + count - 1}`;
 
-/** A file keeps the names of newer functions with a mark that nobody types. */
-const typed = (formula: string): string =>
-  formula
-    .split(/("(?:[^"]|"")*")/)
-    .map((part, i) => (i % 2 === 1 ? part : part.replaceAll(/_xl(?:fn|ws|pm|udf)\./gi, '')))
-    .join('');
 /**
  * Excel reads whatever is sent as if somebody typed it. The mark in front of a text is the one of Excel itself for "this
  * is a text", so nothing becomes a day, a number or a formula, and the mark is no part of the text (rule 31).
@@ -42,11 +33,15 @@ function valueOf(holds: Holds): Json {
   }
 }
 
-/** Whether a cell holds what it held. A formula counts as one, whatever it says: others put rows in, and it follows. */
-function isStill(holds: Holds, value: Json | undefined, formula: Json | undefined): boolean {
+/** Whether a cell holds what it held. */
+function isStill(
+  holds: Holds,
+  { value, formula }: { value: Json | undefined; formula: Json | undefined },
+): boolean {
   if (holds.startsWith('w:')) return true;
   const isFormula = typeof formula === 'string' && formula.startsWith('=') && formula !== value;
-  if (holds.startsWith('f:')) return isFormula;
+  if (holds === ANY_FORMULA) return isFormula;
+  if (holds.startsWith('f:')) return isFormula && alike(formula) === alike(holds.slice(2));
   if (isFormula) return false;
   const is = holds.slice(2);
   if (holds === '') return value === '' || value === null;
@@ -92,23 +87,39 @@ function requestOf(p: Part, sheet: string): { method: string; url: string; body:
   }
 }
 
-/** In the words of the one who planned: the sheet has changed, and nothing was sent. */
+/** Nothing was sent. It has not the name of the sheet, for that is text of whoever wrote the workbook. */
 const changedNow = (at: string): XinuError =>
   new XinuError(
     'conflict',
     `somebody has changed what this edit is about, at ${at}. Read the workbook again; nothing was changed`,
   );
+const MB = 1024 * 1024;
+/** One question for all of the rows, so that what it says is of one moment. */
 async function checkRows(
   line: Line,
   rows: readonly RowHolds[],
-  sheetOf: (id: number) => { name: string; url: string },
+  sheetOf: (id: number) => { url: string },
   headers: Record<string, string>,
 ): Promise<void> {
-  for (const a of areasOf(rows)) {
-    const { url: sheet, name } = sheetOf(a.sheetId);
-    const url = new URL(`${GRAPH}${sheet}/range(address='${addressOf(a)}')`);
-    url.searchParams.set('$select', 'values,formulas');
-    const { values, formulas } = await line.json(url, 'file', headers);
+  const areas = areasOf(rows);
+  if (areas.length === 0) return;
+  const said = await line.asks(
+    new URL(`${GRAPH}/$batch`),
+    {
+      requests: areas.map((a, i) => ({
+        ...{ id: String(i + 1), method: 'GET', headers },
+        url: `${sheetOf(a.sheetId).url}/range(address='${addressOf(a)}')?$select=values,formulas`,
+      })),
+    },
+    { about: 'file', maxBytes: 8 * MB },
+  );
+  const answers = new Map(listOf(said['responses']).map((r) => [textOf(r['id']), r]));
+  for (const [i, a] of areas.entries()) {
+    const one = answers.get(String(i + 1)) ?? {};
+    const status = Number(one['status']);
+    if (status === 429 || status === 503) throw laterBy(line, one);
+    if (status !== 200) throw unreadable();
+    const { values, formulas } = objectOf(one['body']);
     const at = (all: Json | undefined, row: number, column: number): Json | undefined => {
       const cells = Array.isArray(all) ? all[row - a.top] : undefined;
       return Array.isArray(cells) ? cells[column - a.left] : undefined;
@@ -117,22 +128,28 @@ async function checkRows(
       if (r.sheetId === a.sheetId && r.row >= a.top && r.row <= a.bottom)
         r.holds.forEach((holds, i) => {
           const column = r.left + i;
-          if (!isStill(holds, at(values, r.row, column), at(formulas, r.row, column)))
-            throw changedNow(`${name}!${letters(column)}${r.row}`);
+          const [value, formula] = [at(values, r.row, column), at(formulas, r.row, column)];
+          if (!isStill(holds, { value, formula })) throw changedNow(refOf(r.row, column));
         });
   }
 }
 
+/** One answer inside of a batch has a head of its own, in letters of any case. */
+function laterBy(line: Line, answer: JsonObject): Error {
+  const [, after] = Object.entries(objectOf(answer['headers'])).find(([k]) => /^retry-after$/i.test(k)) ?? [];
+  return line.later(retryAfter({ 'retry-after': String(after ?? '') }, 0) ?? undefined);
+}
+const isDone = (status: number): boolean => status >= 200 && status < 300;
 /** What the answers to one batch say. Each request waits for the one before it, so a no to the first is one to all. */
-function checkAnswers(said: JsonObject, count: number): void {
-  const answers = new Map(listOf(said['responses']).map((r) => [textOf(r['id']), Number(r['status'])]));
-  const [first = 0, ...rest] = Array.from({ length: count }, (_, i) => answers.get(String(i + 1)) ?? 0);
-  const isDone = (status: number): boolean => status >= 200 && status < 300;
-  if (isDone(first) && rest.every(isDone)) return;
-  if (first === 429 || first === 503) throw tooBusy();
+function checkAnswers(line: Line, said: JsonObject, count: number): void {
+  const answers = new Map(listOf(said['responses']).map((r) => [textOf(r['id']), r]));
+  const all = Array.from({ length: count }, (_, i) => Number(answers.get(String(i + 1))?.['status'] ?? 0));
+  const [first = 0] = all;
+  if (all.every(isDone)) return;
+  if (first === 429 || first === 503) throw laterBy(line, answers.get('1') ?? {});
   if (first >= 400 && first < 500) throw notTaken();
   // Some of it was done, or nobody knows: a look at the workbook says what.
-  throw new Lost();
+  throw new Lost(isDone(first));
 }
 
 /**
@@ -147,10 +164,10 @@ export async function changeWorkbook(
   const { steps, book, mayGo } = o;
   const workbook = `/me/drive/items/${fileId}/workbook`;
   const names = new Map(book.sheets.map((s) => [s.id, s.name]));
-  const sheetOf = (id: number): { name: string; url: string } => {
+  const sheetOf = (id: number): { url: string } => {
     const name = names.get(id);
     if (name === undefined) throw new XinuError('tool_failed', 'a step names no sheet of the workbook');
-    return { name, url: `${workbook}/worksheets/${encodeURIComponent(name)}` };
+    return { url: `${workbook}/worksheets/${encodeURIComponent(name)}` };
   };
   const requests = partsOf(steps).map((p) => requestOf(p, sheetOf(p.sheetId).url));
   const { body } = await line.tells(
@@ -161,6 +178,7 @@ export async function changeWorkbook(
   const headers = { [SESSION]: textOf(body['id']) };
   try {
     await checkRows(line, book.rows, sheetOf, headers);
+    const goes = line.fresh(mayGo);
     const said = await line.send(
       new URL(`${GRAPH}/$batch`),
       {
@@ -169,9 +187,9 @@ export async function changeWorkbook(
           ...(i === 0 ? {} : { dependsOn: [String(i)] }),
         })),
       },
-      { about: 'file', mayGo },
+      { about: 'file', mayGo: goes },
     );
-    checkAnswers(said, requests.length);
+    checkAnswers(line, said, requests.length);
   } finally {
     // The service ends a session by itself after some minutes, too.
     await line
