@@ -57,6 +57,8 @@ struct Ask: Decodable {
   var pictures: [String]?
   var sizes: [[Double]]?
   var languages: [String]?
+  /// careful, processor or quick.
+  var reader: String?
   var html: String?
   var open: Bool?
 }
@@ -110,12 +112,14 @@ func work(_ operation: String, _ folder: String) throws -> [String: Any] {
     for name in ask.pictures ?? [] {
       try autoreleasepool {
         pages.append(
-          try recognised(try loadedPicture(try given(name)), languages: ask.languages ?? []))
+          try recognised(
+            try loadedPicture(try given(name)), languages: ask.languages ?? [],
+            reader: ask.reader ?? "careful"))
       }
     }
     try keep(pages, (ask.name ?? "words") + ".json")
     return [:]
-  case "languages": return ["languages": try languagesHere()]
+  case "languages": return ["languages": try languagesHere(reader: ask.reader ?? "careful")]
   case "rebuild":
     try rebuilt(
       try (ask.pictures ?? []).map { try given($0) }, ask.sizes ?? [],

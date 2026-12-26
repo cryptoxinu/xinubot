@@ -59,7 +59,8 @@ for (const way of ['type3', 'type0'] as Way[])
     assert.ok(made.subarray(0, bytes.length).equals(bytes));
     const doc = await openPdf(made);
     for (let i = 0; i < 4; i++) {
-      const { text } = await doc.unit(i);
+      // On a page that is turned the reader ends the line behind each word.
+      const text = (await doc.unit(i)).text.replaceAll(/\s+/g, ' ');
       for (const { names } of SCANNED) assert.ok(text.includes(names.join(' ')), `page ${i + 1}: ${text}`);
     }
   });

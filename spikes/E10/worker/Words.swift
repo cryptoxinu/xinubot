@@ -1,16 +1,25 @@
 import CoreGraphics
+import CoreML
 import Foundation
 import Vision
 
 /// Lines with their four corners, from the upper left one clockwise, each from 0 to 1 with 0 at the top.
-func recognised(_ image: CGImage, languages: [String]) throws -> [[String: Any]] {
+/// `careful` is the reader of the product. `processor` is the same one, kept off every other part of the Mac, and `quick`
+/// the smaller one: both are for a virtual Mac, which has no such parts.
+func recognised(_ image: CGImage, languages: [String], reader: String) throws -> [[String: Any]] {
   let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
+  request.recognitionLevel = reader == "quick" ? .fast : .accurate
   request.usesLanguageCorrection = true
-  if languages.isEmpty {
-    request.automaticallyDetectsLanguage = true
-  } else {
+  if !languages.isEmpty {
     request.recognitionLanguages = languages
+  } else if reader != "quick" {
+    request.automaticallyDetectsLanguage = true
+  }
+  if reader == "processor" {
+    for (stage, devices) in try request.supportedComputeStageDevices {
+      let processor = devices.first { if case .cpu = $0 { true } else { false } }
+      if let processor { request.setComputeDevice(processor, for: stage) }
+    }
   }
   try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
   var lines: [[String: Any]] = []
@@ -23,8 +32,8 @@ func recognised(_ image: CGImage, languages: [String]) throws -> [[String: Any]]
   return lines
 }
 
-func languagesHere() throws -> [String] {
+func languagesHere(reader: String) throws -> [String] {
   let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
+  request.recognitionLevel = reader == "quick" ? .fast : .accurate
   return try request.supportedRecognitionLanguages()
 }

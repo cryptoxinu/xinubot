@@ -72,6 +72,8 @@ class Spike {
   readonly l: Library;
   readonly boxes: Record<'draw' | 'recognise' | 'print', Box>;
   readonly places = new Map<string, Buffer>();
+  /** The best reader of pictures that works on this Mac. */
+  reader: 'careful' | 'processor' | 'quick' = 'careful';
   constructor(w: Worker, l: Library, boxes: Spike['boxes']) {
     [this.w, this.l, this.boxes] = [w, l, boxes];
   }
@@ -163,7 +165,7 @@ class Spike {
     const files = Object.fromEntries(pages.map((_, i) => [`p-${i + 1}.png`, drawn.file(`p-${i + 1}.png`)]));
     const ran = await this.ok(
       'recognise',
-      { pictures: Object.keys(files), languages },
+      { pictures: Object.keys(files), languages, reader: this.reader },
       files,
       this.boxes.recognise,
     );
@@ -171,7 +173,7 @@ class Spike {
     return ran.json<Line[][]>('words.json');
   }
   /** A scan with recognised words behind its pictures, one time for each way to write them. */
-  async layer(scan: Buffer, way: Way | 'apple'): Promise<Round> {
+  async layer(scan: Buffer, way: Way | 'apple', known?: Line[][]): Promise<Round> {
     const cost: Facts[] = [];
     const count = SCANNED.length;
     let [made, lines]: [Buffer, Line[][]] = [Buffer.alloc(0), []];
@@ -180,7 +182,7 @@ class Spike {
       cost.push(ran.facts);
       made = ran.file('layer.pdf');
     } else {
-      lines = await this.words(scan, count, cost);
+      lines = known ?? (await this.words(scan, count, cost));
       made = await withWords(this.l, scan, new Map(lines.entries()), way);
     }
     this.places.set(`words-${way}.pdf`, made);
@@ -553,11 +555,17 @@ async function main(): Promise<number> {
     );
     const order: Box[] = [...BOXES, 'none'];
     if (order.indexOf(reads) > order.indexOf(s.boxes.draw)) s.boxes.draw = reads;
-    s.boxes.recognise = await settle('recognise', async (box) =>
-      (await s.ok('recognise', { pictures: ['a.jpeg'] }, { 'a.jpeg': jpegs[0] as Buffer }, box))
-        .file('words.json')
-        .toString('utf8'),
-    );
+    // A virtual Mac has no part that the careful reader waits for, so the next one is asked when that one fails.
+    for (const reader of ['careful', 'processor', 'quick'] as const) {
+      s.reader = reader;
+      const ask = { pictures: ['a.jpeg'], reader };
+      s.boxes.recognise = await settle(`recognise (${reader})`, async (box) =>
+        (await s.ok('recognise', ask, { 'a.jpeg': jpegs[0] as Buffer }, box))
+          .file('words.json')
+          .toString('utf8'),
+      );
+      if (boxes[`recognise (${reader}), none`] === 'works') break;
+    }
     s.boxes.print = await settle('print', async (box) => {
       const { checks } = await s.print(box, false);
       return JSON.stringify(checks);
@@ -568,9 +576,19 @@ async function main(): Promise<number> {
     Object.assign(result, {
       boxes,
       chosen: s.boxes,
-      languages: (await w.run('languages', {}, {}, 'none')).facts['languages'],
+      reader: s.reader,
+      languages: (await w.run('languages', { reader: s.reader }, {}, 'none')).facts['languages'],
     });
 
+    // Lines that stand where the fixture has them: they show the way to write them whatever this Mac can read.
+    const known = SCANNED.map(({ lines }) =>
+      lines.map((says, i): Line => {
+        const size = i === 0 ? 20 : 13;
+        const [x, y, width] = [60 / 595.28, (841.89 - 740 + i * 40) / 841.89, (says.length * size * 0.5) / 595.28];
+        const [top, right] = [y - size / 841.89, Math.min(0.98, x + width)];
+        return { text: says, corners: [[x, top], [right, top], [right, y], [x, y]], sure: 1 }; // prettier-ignore
+      }),
+    );
     const rows = async (at: string): Promise<Row[]> => [
       await row('pages of two files', 'pdf-lib writes; PDFKit and PDF.js read', at, () =>
         s.pages(text, scanB, '3-5, 1', '2', [
@@ -587,6 +605,10 @@ async function main(): Promise<number> {
           [scan, 1],
         ]),
       ),
+      await row('known words behind a scan, type 3', 'pdf-lib writes; PDFKit and PDF.js read', at, () =>
+        s.layer(scan, 'type3', known),
+      ),
+      await row('known words behind a scan, type 0', 'as above', at, () => s.layer(scan, 'type0', known)),
       await row('words behind a scan, type 3', 'Vision; pdf-lib writes; PDFKit and PDF.js read', at, () =>
         s.layer(scan, 'type3'),
       ),
@@ -609,6 +631,8 @@ async function main(): Promise<number> {
     const all = await rows(state);
 
     // Controls: without them a check that passes says nothing.
+    const attempt = async <T>(work: () => Promise<T>): Promise<T | string> =>
+      work().catch((e: unknown) => `fault ${String(e)}`.slice(0, 300));
     const wrong = await s.pages(scan, scanB, '2, 1', '3', [
       [scan, 1],
       [scan, 2],
@@ -631,8 +655,11 @@ async function main(): Promise<number> {
     if (base !== undefined) {
       for (const what of ['nothing', ...RESIDUES] as const) {
         if (what === 'a second place') {
-          const lines = await s.words(toScan, 1, []);
-          found[what] = plain(lines[0]?.map((x) => x.text).join(' ') ?? '').includes(secret);
+          const lines = await attempt(() => s.words(toScan, 1, []));
+          found[what] =
+            typeof lines === 'string'
+              ? lines
+              : plain(lines[0]?.map((x) => x.text).join(' ') ?? '').includes(secret);
         } else if (what === 'page 501') {
           const [blank, last] = [plainPng(60, 80), (await s.jpegs(toScan, 1))[0] as Buffer];
           const files = { 'b.png': blank, 'c.jpeg': last };
