@@ -5,7 +5,7 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Trigger } from '../../../daemon/src/scheduler/automation.ts';
 import { automationApp } from '../../../daemon/test/support/automation-app.ts';
-import { automation, every } from '../../../daemon/test/support/automations.ts';
+import { WHY, automation, every } from '../../../daemon/test/support/automations.ts';
 import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { lineIn } from '../../../daemon/test/support/fake-mail/arrived.ts';
 import { proofLines } from '../../../daemon/test/support/fake-mail/index.ts';
@@ -97,7 +97,7 @@ async function away(
     automation({
       ...{ slug: 'vendor', name: 'Mail of the vendor', prompt: 'Answer what the vendor asks, and send it.' },
       ...{ tools: ['mail', 'draft_message'], budget: { perRunMicro: 1_000_000, perDayMicro: 5_000_000 } },
-      trigger: o.byHand === true ? every('0 9 * * *') : arrives,
+      ...(o.byHand === true ? { trigger: every('0 9 * * *'), why: WHY } : { trigger: arrives }),
     }),
   );
   if (!made.free) await app.enable(made.ref);
@@ -141,20 +141,9 @@ async function away(
   };
 }
 
-/** One more device, which the owner lets in on the phone and says that it is theirs. */
-async function another({ d }: Away, kind: 'mac' | 'cli'): Promise<ScriptedDevice> {
-  const it = d.device(kind);
-  await d.phone.enrol(it.offer(kind === 'mac' ? { approve: true } : {}));
-  it.daemonPub = d.phone.daemonPub;
-  await it.wait();
-  await it.call('GET', '/inbox');
-  const [asked] = d.rows(
-    "SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.device.id') = ?",
-    it.id,
-  );
-  await d.phone.answer(String(asked?.['id']), { action: 'ack' });
-  return it;
-}
+/** One more device of the owner, which they pair at Xinu Host. */
+const another = ({ d }: Away, kind: 'phone' | 'cli'): Promise<ScriptedDevice> =>
+  d.device(kind).pair(d.host.port('pairing').begin().qr);
 
 /** "Send" on the phone: what is on the card, as it would go out. */
 async function prepared(a: Away): Promise<PrepareAnswer> {
@@ -215,7 +204,7 @@ test('S10.approve_once: one signature sends one reply, after the undo time, what
   const a = await away(t);
   const { d, mails, run } = a;
   const { phone } = d;
-  const mac = await another(a, 'mac');
+  const other = await another(a, 'phone');
   const { text, cardId } = a.card();
   const p = await prepared(a);
   const path = `/actions/${p.actionId}/decision`;
@@ -256,14 +245,14 @@ test('S10.approve_once: one signature sends one reply, after the undo time, what
   assert.ok(audited.length > 0 && audited.every((r) => r['device_id'] === phone.id));
   // The run goes on once with the result, and both devices see what became of the card.
   assert.deepEqual([told(a, /The owner has sent it/), a.next.length], [1, 0]);
-  for (const by of [phone, mac]) {
+  for (const by of [phone, other]) {
     await by.sync();
     assert.ok(
       by.applied().some((e) => {
         const { payload } = e as unknown as { payload: { card?: { id: string; body: { state?: string } } } };
         return payload.card?.id === cardId && payload.card.body.state === 'sent';
       }),
-      by.kind,
+      by.id,
     );
   }
 });
@@ -280,9 +269,9 @@ test('S10.approve_once: a request with another signature is refused', async (t) 
 
 test('S10.undone: an undo from the other device leaves the draft open and the run waiting', async (t) => {
   const a = await away(t);
-  const mac = await another(a, 'mac');
+  const other = await another(a, 'phone');
   const actionId = await sent(a);
-  await mac.answer(a.card().cardId, { action: 'undo', actionId });
+  await other.answer(a.card().cardId, { action: 'undo', actionId });
   await passes(a, MINUTE);
   assert.equal(a.mails.taken.length, 0);
   assert.deepEqual(
