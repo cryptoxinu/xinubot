@@ -89,7 +89,9 @@ both(
       const c = await x.alone('label', { ref, ...more });
       assert.equal(c.code, 'invalid_argument', JSON.stringify(more));
     }
-    assert.deepEqual([x.mails.asked.length, actions(x)], [n, []]);
+    // Whose mailbox it is may still be asked, after the tap that allowed it.
+    const met = x.mails.asked.slice(n).map((a) => a.path);
+    assert.deepEqual([met.filter((path) => /label|message|thread/i.test(path)), actions(x)], [[], []]);
   },
 );
 
@@ -367,4 +369,9 @@ test('imap.archive: a server that cannot move, or does not say where the mail is
   undo(x);
   await undone(x);
   assert.match(said(x, MAIL_BACK), /^1 mail stayed where it is/);
+
+  // Another way to say that the mail has left the inbox.
+  box.put({ subject: 'Dinner', at: x.clock.now() });
+  imap.instead.push({ when: /^UID MOVE/, say: '* VANISHED 2\r\n{tag} OK done\r\n' });
+  assert.equal(factsOf(await archives(c, 'Dinner'))['archived'], true);
 });
