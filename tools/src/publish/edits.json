@@ -838,5 +838,25 @@
     "path": "daemon/test/runtime/history.test.ts",
     "from": "// -- S1, S6: how a session",
     "to": "// -- How a session"
+  },
+  {
+    "path": "proto/schema/views.json",
+    "from": "written by the lane that owns the row",
+    "to": "written by the part that owns the row"
+  },
+  {
+    "path": "proto/schema/routes.json",
+    "from": "The lane that owns the card kind",
+    "to": "The part that owns the card kind"
+  },
+  {
+    "path": "proto/schema/routes.json",
+    "from": "the lane that owns the kind fixes",
+    "to": "the part that owns the kind fixes"
+  },
+  {
+    "path": "proto/src/gen-inventory.ts",
+    "from": "['Tool', 'Load', 'Lane',",
+    "to": "['Tool', 'Load', 'Part',"
   }
 ]
