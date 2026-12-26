@@ -1,15 +1,23 @@
 import type { HouseKind } from '@xinu/proto';
 import type { Candidate, Heard } from '@xinu/proto/house';
+import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import { shownText } from '../model.ts';
 import type { HouseDriver, Sign, SignSource, SignType } from '../ports.ts';
 import signTypes from '../signs.json' with { type: 'json' };
+import { readAddress } from './address.ts';
 
 const SIGNS: readonly SignType[] = signTypes;
 /** Announcements come in bundles, one for each type. A list is made once they have come. */
 const SETTLE_MS = 100;
 /** A house has a few dozen things. Who announces more than this wants something else. One limit for all that is held. */
 export const MOST = 500;
+
+/** Who is there answers within a fifth of a second. A second one with the same key has the same time. */
+const WHERE_MS = 1_000;
+/** A device that has just answered somebody else says nothing for a second. */
+const WHERE_TRIES = 2;
+const MOST_PLACES = 8;
 
 const PLAYS = ['airplay', 'cast', 'sonos'];
 /** What says nothing about the thing itself. */
@@ -60,6 +68,29 @@ export class Finder {
   candidate(key: string): Candidate | null {
     return this.#list().find((c) => c.key === key) ?? null;
   }
+  /**
+   * Where the thing with this key is now. Two addresses for one key are none: one of them is somebody else. `isKnown`:
+   * whether it was there before. Only then one time of listening is enough. At a new address the one that was there before
+   * may be silent for a moment, and whoever only has its name seems to be alone.
+   */
+  async where(
+    key: string,
+    isKnown: (address: string) => boolean = () => false,
+  ): Promise<{ address: string; port: number } | 'none' | 'twice'> {
+    const type = key.split(':')[0] ?? '';
+    const at = new Map<string, Spot>();
+    for (let i = 0; i < WHERE_TRIES; i++) {
+      const close = this.#source.hear(type, (s) => {
+        if (keyOf(s) !== key || at.size >= MOST_PLACES) return;
+        at.set(`${s.address} ${s.port} ${s.host}`, { address: s.address, port: s.port, host: s.host });
+      });
+      await pause(this.#o.clock, WHERE_MS);
+      close();
+      const one = onlyOne([...at.values()]);
+      if (one === 'twice' || (one !== 'none' && isKnown(one.address))) return one;
+    }
+    return onlyOne([...at.values()]);
+  }
   /** After an adding or a removal, what is ours is another list. */
   again(): void {
     this.#timer ??= this.#o.clock.setTimer(SETTLE_MS, () => {
@@ -107,14 +138,14 @@ export class Finder {
       const category = s.text['ci'] ?? '';
       const kind = HAP_KINDS[category];
       return {
-        ...{ ...base, key: `${s.type}:${s.text['id'] ?? s.name}`, shown: shownText(s.text['md'] ?? s.name) },
+        ...{ ...base, key: keyOf(s), shown: shownText(s.text['md'] ?? s.name) },
         ...(kind === undefined ? {} : { kind }),
         ...(category === HAP_BRIDGE ? { isBridge: true as const } : {}),
       };
     }
     return {
       ...base,
-      key: `${s.type}:${s.text['bridgeid'] ?? s.text['mac'] ?? s.name}`,
+      key: keyOf(s),
       shown: shownText(s.name),
     };
   }
@@ -145,5 +176,26 @@ export class Finder {
   }
 }
 
+/** From where a thing answered, and what it calls its host. */
+interface Spot {
+  address: string;
+  port: number;
+  host: string;
+}
+/**
+ * One device answers over both families, with the same name of its host and the same port. Whatever differs in one of
+ * these is a second device, and so are two addresses of one family. Only of one device IPv4 is preferred.
+ */
+function onlyOne(all: readonly Spot[]): { address: string; port: number } | 'none' | 'twice' {
+  if (new Set(all.map((x) => `${x.host.toLowerCase()} ${x.port}`)).size > 1) return 'twice';
+  const four = all.filter((x) => readAddress(x.address)?.family === 4);
+  const [first, ...more] = four.length > 0 ? four : all;
+  if (first === undefined) return 'none';
+  return more.length > 0 ? 'twice' : { address: first.address, port: first.port };
+}
+
+/** What a thing that no driver speaks to says of itself, beside its type. */
+const keyOf = ({ type, name, text }: Sign): string =>
+  `${type}:${(type === 'apple_home' ? text['id'] : (text['bridgeid'] ?? text['mac'])) ?? name}`;
 const isHub = (signs: readonly Sign[]): boolean =>
   signs.some((s) => s.type === 'thread_router') && signs.some((s) => s.type === 'airplay');
