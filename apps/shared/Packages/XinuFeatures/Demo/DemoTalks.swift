@@ -73,6 +73,7 @@
       await daemon.turn { [now] in
         $0.bots = Self.bots
         $0.facts = DemoMemory.facts(now: now)
+        $0.home = DemoHome.files(Self.bots, now: now)
       }
       await daemon.keep(Samples.fileData)
     }

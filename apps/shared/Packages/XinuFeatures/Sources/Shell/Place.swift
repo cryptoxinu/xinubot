@@ -24,6 +24,13 @@ public enum Place: Hashable, Sendable {
   case access(Slug?)
   /// What the bots know, or one of them.
   case memory(Slug?)
+  /// How the bots write in the owner's name, one voice, and who hears which.
+  case voices
+  case voice(Slug)
+  case audiences
+  /// A text of the owner's, and what changed below a path.
+  case file(String)
+  case history(String)
   /// Everything that holds only once the owner said yes.
   case suggestions
   /// What was written in talks that a backup did not have.
@@ -156,6 +163,11 @@ struct PhoneShell: View {
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case "suggestions": return .suggestions
+      case "voices": return .voices
+      case _ where name.hasPrefix("voice."): return .voice(String(name.dropFirst(6)))
+      case "audiences": return .audiences
+      case _ where name.hasPrefix("file."): return .file(String(name.dropFirst(5)))
+      case _ where name.hasPrefix("history."): return .history(String(name.dropFirst(8)))
       case "setup": return .setUp
       case "key": return .key
       case "limits": return .limits
@@ -176,7 +188,7 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "connection",
     /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>",
-    /// "memory", "memory.<slug>", "suggestions", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
+    /// "memory", "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
     /// sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -238,6 +250,13 @@ struct PlaceView: View {
     case .memory(let bot):
       MemoryPage(bot: bot, workspace: workspace, roster: roster, stage: stage, go: go).id(bot)
     case .suggestions: SuggestionsPage(roster: roster, stage: stage, go: go)
+    case .voices: VoicesPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .voice(let voice):
+      VoicePage(voice, workspace: workspace, roster: roster, stage: stage, go: go).id(voice)
+    case .audiences: AudiencesPage(workspace: workspace, stage: stage, go: go)
+    case .file(let path): FilePage(path, workspace: workspace, stage: stage, go: go).id(path)
+    case .history(let path):
+      HistoryPage(path: path, workspace: workspace, roster: roster, stage: stage, go: go).id(path)
     case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)
     }

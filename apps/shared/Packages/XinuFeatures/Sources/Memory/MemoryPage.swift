@@ -53,6 +53,7 @@ struct MemoryPage: View {
           ) { go(.suggestions) }
           .padding(.horizontal, Space.page).padding(.top, Space.l)
         }
+        if model.scope.bot == nil, !model.isSearching { yours }
         content
       }
       .padding(.top, Space.l)
@@ -66,6 +67,19 @@ struct MemoryPage: View {
       if model.isSearching { try? await Task.sleep(for: Self.pause) }
       if !Task.isCancelled { await model.find() }
     }
+  }
+
+  /// What the owner writes for all bots by hand.
+  private var yours: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: Space.s) {
+        Pill("About you", .pale, id: "memory.profile") { go(.file(HomePath.profile)) }
+        Pill("Always", .pale, id: "memory.standing") { go(.file(HomePath.standing)) }
+        Pill("Your voices", .pale, id: "memory.voices") { go(.voices) }
+      }
+      .padding(.horizontal, Space.page)
+    }
+    .scrollIndicators(.hidden).padding(.top, Space.l)
   }
 
   private var facts: [ProposalRecord] { roster.suggestions.all.filter { $0.kind == .fact } }

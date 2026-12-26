@@ -181,6 +181,8 @@
     private var memoryPages: [String: Data] = [:]
     /// What the bots know, newest first.
     public var facts: [FakeFact] = []
+    /// The owner's files.
+    public var home = FakeHome()
     /// Suggestions that no card shows, what each stands against, and how they were answered.
     public internal(set) var suggestions: [ProposalRecord] = []
     var believed: [ProposalId: String] = [:]
@@ -689,6 +691,10 @@
         if let data = memoryPages[path] { return data }
         guard number("places") == nil else { throw refusal(.notFound) }
         return try remembered { name in query?.queryItems?.first { $0.name == name }?.value }
+      case ("GET", "home", 2):
+        return try homePage(words[1]) { name in
+          query?.queryItems?.first { $0.name == name }?.value
+        }
       case ("GET", "views", 2):
         guard let answer = views[words[1]] else { throw refusal(.notFound) }
         return try json(answer)
@@ -859,6 +865,8 @@
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
       case ("memory", let name): if let done = try change(memory: name, fields) { return done }
+      case ("home", let name):
+        if let done = try change(home: name, fields, by: device) { return done }
       case ("actions", "resolve"):
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
