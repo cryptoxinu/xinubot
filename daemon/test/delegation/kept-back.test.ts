@@ -231,7 +231,7 @@ test('kept_back.clock_back: a yes counts from the moment it is given, and no old
   y.clock.set(-HOUR);
   assert.deepEqual(await goes(y, other, 'Go on.', FIND), ASKED, 'a newer yes, with an earlier time');
   assert.equal(y.runs('link IS NOT NULL').length, 1, 'it goes over with that yes');
-  assert.deepEqual(await goes(y, other, 'Go on.', FIND), SHOWN, 'and the yes holds');
+  assert.deepEqual(await goes(y, other, 'Go on.', FIND), NONE, 'and the yes holds, of which this chat knows');
 });
 
 test('kept_back.clock_back: an order after "Undo" is a yes again, also when the clock was put back in between', async (t) => {
