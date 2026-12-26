@@ -174,19 +174,56 @@ test('daemon.house_own: a removal that is tried again leaves what was signed aft
   assert.deepEqual(await services(d), ['house_maker.own_halden']);
 });
 
-test('daemon.house_own: the offer of a connector ends with it', async (t) => {
-  const called = 'Halden (api.example.com)';
-  const offer = call('tool_call', {
-    ...{ op: 'call', name: 'connections', operation: 'offer', args: { service: called } },
-  });
-  const { d, thread } = await asked(t, [says('It is described.'), offer, says('Tap the card.')]);
+const offer = (service: string): Turn =>
+  call('tool_call', { op: 'call', name: 'connections', operation: 'offer', args: { service } });
+const offersIn = (d: Daemon): unknown[] =>
+  d
+    .rows(
+      "SELECT state, body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = 'connect_offer' ORDER BY rowid",
+    )
+    .map((c) => [c['state'], c['text']]);
+const HALDEN_OFFER = 'Halden (api.example.com) can be connected to Personal.';
+
+test('daemon.house_own: the owner names their lamps and gets the offer with the host on it, which ends with the connector', async (t) => {
+  const { d, thread } = await asked(t, [
+    ...[says('It is described.'), offer('Halden'), says('Tap the card.')],
+  ]);
   await signs(d);
-  const offers = (): unknown[] =>
-    d.rows("SELECT state FROM cards WHERE body ->> '$.code' = 'connect_offer'").map((c) => c['state']);
-  assert.equal(await d.ask(thread, `Connect ${called}.`), 'succeeded', d.lines.slice(-8).join(''));
-  assert.deepEqual(offers(), ['open']);
+  assert.equal(await d.ask(thread, 'I have Halden lamps.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual(offersIn(d), [['open', HALDEN_OFFER]]);
   await d.phone.change('DELETE', '/accounts/house_maker.own_halden');
-  assert.deepEqual([keptIn(d), offers()], [[], ['superseded']]);
+  assert.deepEqual([keptIn(d), offersIn(d)], [[], [['superseded', HALDEN_OFFER]]]);
+});
+
+test('daemon.house_own: a connector that calls itself like another service is not found by that name', async (t) => {
+  const named = (slug: string, name: string): Turn =>
+    describe(but({ slug, name, origin: `https://${slug.slice(4)}.example.com` }));
+  const { d, thread } = await asked(t, [
+    ...[says('Described.'), named('own_g1', 'Google'), says('Described.')],
+    ...[named('own_g2', 'G\u043e\u043egle'), says('Described.'), offer('Google'), says('Tap the card.')],
+    ...[named('own_twin', 'Halden'), says('Described.'), offer('Halden'), says('Which one?')],
+  ]);
+  await signs(d);
+  const more = async (words: string): Promise<void> => {
+    assert.equal(await d.ask(thread, words), 'needs_owner', d.lines.slice(-8).join(''));
+    await signs(d);
+  };
+  const alsoCalled = async (): Promise<Record<string, string[]>> => {
+    const { services: all } = await app(d.phone).list();
+    const own = all.filter((s) => s.id.startsWith('house_maker.own'));
+    return Object.fromEntries(own.map((s) => [s.id.slice('house_maker.'.length), s.aliases]));
+  };
+  await more('Another maker.');
+  await more('And another one.');
+  assert.deepEqual(await alsoCalled(), { own_g1: [], own_g2: [], own_halden: ['Halden'] });
+  assert.equal(await d.ask(thread, 'Connect Google.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual(offersIn(d), [['open', 'Google can be connected to Personal.']]);
+
+  // Of two that have one name neither is found by it.
+  await more('One more of Halden.');
+  assert.deepEqual(await alsoCalled(), { own_g1: [], own_g2: [], own_halden: [], own_twin: [] });
+  assert.equal(await d.ask(thread, 'I have Halden lamps.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(offersIn(d).length, 1);
 });
 
 test('daemon.house_own: a file that the owner has put beside the copies stays, and is no connector', async (t) => {

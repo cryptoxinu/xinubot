@@ -92,7 +92,7 @@ export class Accounts {
   #ofBot(d: Description): ConnectionDescriptor {
     return {
       ...this.#descriptor({ ...d, name: calledOf(d) }),
-      isUntried: true,
+      ...{ bareName: d.name, isUntried: true },
       drop: (t) => this.#drop(t, d.slug),
     };
   }

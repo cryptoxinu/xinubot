@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bareNames } from '../../src/connections/bare-names.ts';
 import { type Nameable, isNamedIn, plainWords, serviceCalled } from '../../src/connections/names.ts';
 
 const service = (id: string, name: string, kinds: string[] = [], more: Partial<Nameable> = {}): Nameable => ({
@@ -99,4 +100,30 @@ test('offer.own_words: a name counts as a word of its own, also with an ending o
   assert.ok(!isNamedIn('connect my mail', google, ['calendar', 'files']));
   assert.ok(!isNamedIn('connect my mail', slack, slack.kinds));
   assert.equal(plainWords(' Straße  &  Café! '), 'strasse cafe');
+});
+
+test('offer.names: a connector of a bot is found by its bare name only where nothing else is, or looks, like it', () => {
+  const others = ALL.flatMap((s) => [s.name, ...s.aliases].map((name) => ({ id: s.id, name })));
+  const free = (...names: string[]): string[] => [
+    ...bareNames(
+      names.map((name, n) => ({ id: `own_${n}`, name })),
+      () => others,
+    ).values(),
+  ];
+  assert.deepEqual(free('Halden', 'Lumo Home'), ['Halden', 'Lumo Home']);
+  // The letters of others that are drawn like ours, a figure for a letter, and signs between them.
+  for (const name of [
+    'Google',
+    'G\u043e\u043egle',
+    'G00gle',
+    'Goo gle',
+    'S1ack',
+    'Google Mail Plus',
+    'Microsoft',
+  ])
+    assert.deepEqual(free(name), [], name);
+  // Words for a kind of service, and those that stand around every name.
+  for (const name of ['Mail', 'My files', 'Account', 'The App']) assert.deepEqual(free(name), [], name);
+  // Of two that pass for each other neither has it.
+  assert.deepEqual(free('Halden', 'Ha1den', 'Lumo'), ['Lumo']);
 });
