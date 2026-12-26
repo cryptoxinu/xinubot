@@ -29,7 +29,9 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
   closes it. That line shuts out Xinu Bot and nobody else. What other programs keep outside of home folders and leave open to
   every user of the Mac, Xinu Bot could read as well.
 - **From afar.** Xinu Bot's account must not be able to sign in by SSH. The setup stops while Remote Login is open to every
-  user, and changes nothing about it. If you share files or the screen of this Mac, keep that to your own account too.
+  user, and changes nothing about it. macOS offers a folder "Public" of every new user to others on the network when File
+  Sharing is on; the setup takes that away for this account. If you share files or the screen of this Mac, keep that to your
+  own account too.
 - **Crashes.** Xinu Host starts Xinu Bot again when it ends, hangs or takes too much memory. If that does not help, it
   sends a push to your phone.
 - Xinu Bot changes nothing about the other work. If memory is short all day, give the other work a little less: a virtual

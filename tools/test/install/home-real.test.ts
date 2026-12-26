@@ -136,12 +136,16 @@ test(
   'home-setup on a real Mac: made, used, attacked and taken away, and nothing else has changed',
   only,
   (t) => {
-    const l = lab(t, 'xinutrial');
-    // Whatever failed, the next test finds a clean Mac, and nothing keeps this one from ending.
+    const start = machine();
+    // Whatever failed, the next test finds a clean Mac, and nothing keeps this one from ending. It comes before the folder of
+    // the lab goes.
+    let isGone = false;
     t.after(() => {
+      if (isGone) return;
       spawnSync('sudo', ['-n', 'pkill', '-KILL', '-u', 'xinutrial']);
       l.run(['--remove'], { answer: 'xinutrial\n' });
     });
+    const l = lab(t, 'xinutrial');
 
     // What the script asks of an administrator is done in its own words, so they are tried as well.
     let r = l.run();
@@ -177,6 +181,8 @@ test(
     assert.notEqual(as(l, `touch '${l.made}/x'`).status, 0);
     assert.equal(as(l, `touch '${l.place}/kept'`).status, 0);
     assert.doesNotMatch(ask('id', '-Gn', 'xinutrial'), /\b(admin|staff)\b/);
+    // Nothing of it is offered on the network.
+    assert.doesNotMatch(ask('dscl', '.', '-readall', '/SharePoints', 'directory_path'), /xinutrial/);
 
     // Again: nothing is done twice.
     const users = machine().users;
@@ -249,7 +255,13 @@ test(
       !existsSync('/Library/Application Support/XinuHome') &&
         !existsSync(`/Library/LaunchDaemons/${l.label}.plist`),
     );
-    assert.ok(!machine().users.some((u) => u.startsWith('xinutrial')));
+    // The administrator made the group of SSH above, and the line on the home folders of others, which shows as a plus sign.
+    const plain = (m: ReturnType<typeof machine>): unknown => {
+      const groups = m.groups.filter((g) => !g.startsWith('com.apple.access_ssh'));
+      return JSON.parse(JSON.stringify({ ...m, groups, ssh: '' }).replaceAll(/([-rwxst]{9})\+/g, '$1'));
+    };
+    assert.deepEqual(plain(machine()), plain(start));
+    isGone = true;
   },
 );
 

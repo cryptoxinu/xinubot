@@ -26,6 +26,7 @@ LAUNCHCTL=/bin/launchctl
 MOUNT=/sbin/mount
 TMUTIL=/usr/bin/tmutil
 DSCL=/usr/bin/dscl
+SHARING=/usr/sbin/sharing
 MEMBER=/usr/bin/dsmemberutil
 PGREP=/usr/bin/pgrep
 PKILL=/usr/bin/pkill
@@ -263,6 +264,37 @@ same_user() {
     fail "there is a user $account that this script did not make. Nothing was changed. Take another name with --account"
   fi
 }
+# macOS offers the folder Public of every new user to others on the network, guests too, as soon as File Sharing is on. It
+# makes a group for that, and leaves the group behind when the user is deleted. Sets both for this user, or to nothing.
+share=
+share_group=
+look_share() {
+  local all one path id gap="the shared folders of this Mac could not be read. Nothing more was changed"
+  share=
+  share_group=
+  all=$("$DSCL" . -list /SharePoints) || fail "$gap"
+  while IFS= read -r one; do
+    [ -n "$one" ] || continue
+    path=$("$DSCL" . -read "/SharePoints/$one" directory_path) || fail "$gap"
+    [ "${path##* }" = "$home/Public" ] || continue
+    [ -z "$share" ] || fail "$home/Public is shared twice. Nothing more was changed"
+    share=$one
+  done <<<"$all"
+  [ -n "$share" ] || return 0
+  id=$("$DSCL" . -read "/SharePoints/$share" sharepoint_group_id) || fail "$gap"
+  id=${id##* }
+  [[ $id =~ ^[0-9A-F-]{36}$ ]] || return 0
+  all=$("$DSCL" . -search /Groups GeneratedUID "$id") || fail "$gap"
+  [ -n "$all" ] || return 0
+  share_group=${all%%[[:space:]]*}
+  [[ $share_group =~ ^com\.apple\.sharepoint\.group\.[0-9]+$ ]] ||
+    fail "the group $share_group of the shared folder of $account is not one that macOS made for it. Nothing more was changed"
+}
+# The group first: the folder leads to it.
+unshare() {
+  [ -z "$share_group" ] || as_root "Delete the group that macOS made for sharing its folder Public" "$DSCL" . -delete "/Groups/$share_group"
+  [ -z "$share" ] || as_root "Do not offer its folder Public to others on the network" "$SHARING" -r "$share"
+}
 # Whether a program runs. Only the two clear answers count.
 running() {
   local answer=0
@@ -322,6 +354,7 @@ if [ -n "$remove" ]; then
       fail "the home folder of $account is not at $home. Nothing was changed"
     fi
     ! loaded "gui/$number" || fail "the user $account is signed in. Sign it out first. Nothing was changed"
+    look_share
   elif [ -n "$(entry account-id)" ] && [[ $("$DSCL" . -search /Users GeneratedUID "$(entry account-id)") == *GeneratedUID* ]]; then
     fail "the user $account has another name now. Nothing was changed. Name it $account again"
   fi
@@ -426,6 +459,7 @@ if [ -n "$remove" ]; then
     fi
   fi
   if [ -n "$number" ]; then
+    unshare
     as_root "Delete the user $account and its home folder" "$SYSADMINCTL" -deleteUser "$account"
     if [ -z "$dry" ]; then
       look_user
@@ -534,6 +568,8 @@ fi
 as_account() { (cd / && "$SUDO" -u "$account" "$@"); }
 step "Close its home folder to everybody else" "$SUDO" -u "$account" /bin/chmod 700 "$home"
 if [ -z "$dry" ]; then
+  look_share
+  unshare
   open=
   for other in "$USERS"/*; do
     [ -d "$other" ] || continue

@@ -14,6 +14,9 @@ export interface FakeMac {
   /** Jobs that launchd knows. */
   jobs: string[];
   excluded: string[];
+  /** Folders that are offered on the network, each with the identity of its group, and those groups. */
+  shares: Record<string, { path: string; group: string }>;
+  groups: Record<string, string>;
   freeGb: number;
   fileVault: boolean;
   signedIn: boolean;
@@ -46,7 +49,24 @@ if (name === 'id') {
   if (a[1] === undefined) end(0, a[0] === '-un' ? 'admin' : '501');
   end(0, mac.users[a[1]].admin ? 'staff admin' : 'everyone');
 }
+if (name === 'sharing') {
+  delete mac.shares[a[1]];
+  save();
+}
 if (name === 'dscl') {
+  if (a[2] === '/SharePoints') end(0, Object.keys(mac.shares).map((s) => s + '\\n').join(''));
+  if (a[2].startsWith('/SharePoints/')) {
+    const { path, group } = mac.shares[a[2].slice(13)];
+    end(0, 'dsAttrTypeNative:' + a[3] + ': ' + (a[3] === 'directory_path' ? path : group));
+  }
+  if (a[1] === '-search' && a[2] === '/Groups') {
+    const found = Object.keys(mac.groups).find((g) => mac.groups[g] === a[4]);
+    end(0, found ? found + '\\t\\tGeneratedUID = (\\n    "' + a[4] + '"\\n)' : '');
+  }
+  if (a[1] === '-delete') {
+    delete mac.groups[a[2].replace('/Groups/', '')];
+    save();
+  }
   if (a[1] === '-list')
     end(0, ['root 0', ...Object.entries(mac.users).map(([n, u]) => n + '     ' + u.uid)].join('\\n') + '\\n');
   if (a[1] === '-search') {
@@ -83,9 +103,15 @@ if (name === 'sysadminctl') {
     const uid = Number(a[a.indexOf('-UID') + 1]);
     mac.users[who] = { uid, guid: '${OURS}', token: a.includes('-adminUser') };
     mkdirSync(users + '/' + who);
+    const group = String(Object.keys(mac.groups).length).padStart(36, 'B');
+    mac.shares[a[3] + "'s Public Folder"] = { path: users + '/' + who + '/Public', group };
+    mac.groups['com.apple.sharepoint.group.' + (Object.keys(mac.groups).length + 1)] = group;
   }
   if (a[0] === '-deleteUser') {
     delete mac.users[who];
+    // The group stays, as it does on a real Mac.
+    for (const s of Object.keys(mac.shares))
+      if (mac.shares[s].path === users + '/' + who + '/Public') delete mac.shares[s];
     rmSync(users + '/' + who, { recursive: true, force: true });
   }
   save();
@@ -186,6 +212,7 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
   };
   const empty: FakeMac = {
     ...{ users: {}, volumes: [], open: {}, jobs: [], excluded: [], running: [] },
+    ...{ shares: {}, groups: {} },
     ...{ freeGb: 200, fileVault: true, signedIn: false, ssh: 'some' },
   };
   write({ ...empty, ...o });
@@ -219,7 +246,14 @@ exec "$@"`,
   const tools = {
     ...{ DISKUTIL: 'diskutil', SYSADMINCTL: 'sysadminctl', FDESETUP: 'fdesetup' },
     ...{ LAUNCHCTL: 'launchctl', MOUNT: 'mount', PGREP: 'pgrep', PKILL: 'pkill' },
-    ...{ ID: 'id', DSCL: 'dscl', MEMBER: 'dsmemberutil', TMUTIL: 'tmutil', CHOWN: 'chown' },
+    ...{
+      SHARING: 'sharing',
+      ID: 'id',
+      DSCL: 'dscl',
+      MEMBER: 'dsmemberutil',
+      TMUTIL: 'tmutil',
+      CHOWN: 'chown',
+    },
   };
   for (const [variable, name] of Object.entries(tools))
     variables[variable] = program(

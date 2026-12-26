@@ -7271,7 +7271,8 @@ Host alone. Whether a signed app can open the volume that way is what E14 has to
 5. What was made is taken away by an identity that nothing else has: the UUID of the volume, the `GeneratedUID` and the number
    of the account. What is missing, doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
-   folder of another user or sign in by SSH. It changes neither by itself.
+   folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
+   for every new user is not offered for this one, and the group that macOS makes for it goes too.
 7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
 
 After a restart of the Mac somebody still has to sign in there: without it the disk is closed, for the bot and for all other

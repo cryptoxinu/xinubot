@@ -88,6 +88,8 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   assert.deepEqual(now.open, { [l.at(PLACE)]: volume.uuid });
   assert.equal(now.mountedWith, 'nobrowse,nosuid,nodev,nofollow');
   assert.deepEqual(now.jobs, [LABEL]);
+  // macOS offers a folder of each new user on the network.
+  assert.deepEqual([now.shares, now.groups], [{}, {}]);
   assert.deepEqual(now.excluded, [l.at(MADE, 'volume.key'), l.at(PLACE)]);
   assert.equal(readFileSync(l.at('install.log'), 'utf8'), `--account xinubot ${l.image}\n`);
   assert.match(r.text, /The key of the volume has no copy/);
@@ -154,6 +156,7 @@ test(
       assert.ok(down.status === 0 || down.text.includes('nothing of Xinu Bot was set up'), down.text);
       assert.ok(down.steps > 5, String(down.steps));
       assert.deepEqual([l.mac.volumes, l.mac.users, l.mac.jobs, l.mac.open], [[], {}, [], {}]);
+      assert.deepEqual([l.mac.shares, l.mac.groups], [{}, {}]);
       assert.deepEqual(
         files(l.at('Library')).filter((f) => !f.endsWith('XinuHome') && !f.endsWith('/xinubot')),
         EMPTY,
@@ -164,7 +167,12 @@ test(
 
 test('home-setup: --remove takes away what is on the list and nothing else, and asks first', mac, (t) => {
   const other = { uuid: '1'.repeat(36), name: 'Other', key: 'k', locked: false, options: [] };
-  const l = homeLab(t, { jobs: ['org.example.other'], volumes: [other], users: { other: USER } });
+  const theirs = {
+    shares: { "Other's Public Folder": { path: '/Library/Elsewhere/Public', group: 'C'.repeat(36) } },
+    groups: { 'com.apple.sharepoint.group.1': 'C'.repeat(36) },
+  };
+  const state = { jobs: ['org.example.other'], volumes: [other], users: { other: USER } };
+  const l = homeLab(t, { ...state, ...theirs });
   mkdirSync(l.at('Users/other'), { mode: 0o600 });
   assert.match(l.run(['--remove']).text, /nothing of Xinu Bot was set up/);
   writeFileSync(l.at('Library/LaunchDaemons/org.example.other.plist'), 'x');
@@ -194,6 +202,7 @@ test('home-setup: --remove takes away what is on the list and nothing else, and 
     [l.mac.volumes, Object.keys(l.mac.users), l.mac.jobs],
     [[other], ['other'], ['org.example.other']],
   );
+  assert.deepEqual({ shares: l.mac.shares, groups: l.mac.groups }, theirs);
   assert.deepEqual(files(l.at('Library')), [...EMPTY, 'LaunchDaemons/org.example.other.plist']);
   assert.deepEqual([files(l.at('Applications')), readdirSync(l.at('Users'))], [[], ['other']]);
 });
