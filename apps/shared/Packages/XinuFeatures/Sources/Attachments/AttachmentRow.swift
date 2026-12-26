@@ -120,7 +120,7 @@ extension ComposerState {
 
 /// A file that is on its way. One that takes too long can be asked for again, and each can be let go.
 private struct ReadingTile: View {
-  let reading: Reading
+  let reading: PickedReading
   let composer: ComposerState
 
   var body: some View {
