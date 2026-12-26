@@ -589,6 +589,14 @@ import XinuVerify
   }
 }
 
+extension SyncEngine {
+  /// Does nothing else until a test lets it go.
+  fileprivate func stand(until gate: DispatchSemaphore, _ begun: @Sendable () -> Void) {
+    begun()
+    gate.wait()
+  }
+}
+
 @MainActor @Suite struct OwnerStateTests {
   @Test func twoDevicesLoseNoText() async throws {
     let daemon = FakeDaemon()
@@ -777,6 +785,33 @@ import XinuVerify
     try await eventually("the last one counts") {
       await daemon.state["roster"]?.value == pinned("quill")
     }
+    await one.close()
+  }
+
+  /// Two changes of the list wait for the engine at once. One request goes, with the last of them (SS-13).
+  @Test func twoChangesAtOnceMakeOneRequest() async throws {
+    let daemon = FakeDaemon()
+    let one = try await Device(daemon, id: "dev_1").open()
+    func pinned(_ bot: String) -> JSONValue { .object(["pinned": .array([.string(bot)])]) }
+    await daemon.turn { $0.holds = "/state/roster" }
+    let gate = DispatchSemaphore(value: 0)
+    let isBusy = Mutex(false)
+    let busy = Task { await one.engine.stand(until: gate) { isBusy.withLock { $0 = true } } }
+    try await eventually("the engine stands") { isBusy.withLock { $0 } }
+    var puts: [Task<Void, Never>] = []
+    for bot in ["sage", "quill"] {
+      puts.append(Task { await one.ownerState.put(.roster, pinned(bot)) })
+      try await eventually("it waits for the engine") {
+        await one.ownerState.waiting[.roster] == pinned(bot)
+      }
+    }
+    gate.signal()
+    await busy.value
+    try await eventually("one is on its way") { await daemon.seen.contains { $0.method == "PUT" } }
+    await daemon.letGo()
+    for put in puts { await put.value }
+    #expect(await daemon.seen.count { $0.method == "PUT" } == 1)
+    #expect(await daemon.state["roster"]?.value == pinned("quill"))
     await one.close()
   }
 

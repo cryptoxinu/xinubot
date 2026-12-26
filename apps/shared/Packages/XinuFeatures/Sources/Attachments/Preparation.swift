@@ -32,6 +32,8 @@ enum Preparation {
     var copy: PickedFile?
     /// The file itself tells where it was taken. Its copy never does.
     var hasPlace = false
+    /// The system could not say whether it does, so it is taken to.
+    var isUnsure = false
     /// The file itself names the camera or its owner.
     var hasNotes = false
   }

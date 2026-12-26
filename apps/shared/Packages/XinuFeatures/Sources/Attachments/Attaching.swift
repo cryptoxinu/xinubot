@@ -124,14 +124,15 @@ extension ComposerState {
         try await know(
           PickedOriginal(
             original: try await keep(whole), copy: block, hasPlace: ready.hasPlace,
-            hasNotes: ready.hasNotes))
+            isUnsure: ready.isUnsure, hasNotes: ready.hasNotes))
       }
     } else {
       block = try await keep(whole)
       if ready.hasPlace || ready.hasNotes {
         try await know(
           PickedOriginal(
-            original: block, copy: nil, hasPlace: ready.hasPlace, hasNotes: ready.hasNotes))
+            original: block, copy: nil, hasPlace: ready.hasPlace, isUnsure: ready.isUnsure,
+            hasNotes: ready.hasNotes))
       }
     }
     if Task.isCancelled {
@@ -208,6 +209,9 @@ extension ComposerState {
 
   /// The original of this one tells where it was taken.
   func hasPlace(at index: Int) -> Bool { picked(at: index)?.hasPlace == true }
+
+  /// Nobody could look at whether it does.
+  func isUnsure(at index: Int) -> Bool { picked(at: index)?.isUnsure == true }
 
   /// The original of this one names the camera or its owner.
   func hasNotes(at index: Int) -> Bool { picked(at: index)?.hasNotes == true }

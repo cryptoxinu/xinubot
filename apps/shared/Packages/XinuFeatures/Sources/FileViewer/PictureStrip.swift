@@ -17,7 +17,7 @@ struct PictureStrip: View {
   var body: some View {
     Group {
       if files.count == 1 {
-        picture(0, height: Size.picture)
+        picture(0, height: Size.picture).id(files[0].blob)
       } else {
         // As wide as the pictures are, so that a few of them stand on the side of who sent them.
         ViewThatFits(in: .horizontal) {
@@ -38,7 +38,26 @@ struct PictureStrip: View {
   }
 
   private var row: some View {
-    ForEach(files.indices, id: \.self) { picture($0, height: Size.strip) }
+    ForEach(Self.tiles(files)) { picture($0.index, height: Size.strip) }
+  }
+
+  /// A tile keeps what it has drawn, so it belongs to its picture and not to a place in the row: one before it can go.
+  struct Tile: Identifiable, Equatable {
+    struct ID: Hashable {
+      let blob: Sha256
+      /// The same picture can be there more than once.
+      let turn: Int
+    }
+    let id: ID
+    let index: Int
+  }
+
+  static func tiles(_ files: [ShownFile]) -> [Tile] {
+    var turns: [Sha256: Int] = [:]
+    return files.enumerated().map { index, file in
+      defer { turns[file.blob, default: 0] += 1 }
+      return Tile(id: .init(blob: file.blob, turn: turns[file.blob, default: 0]), index: index)
+    }
   }
 
   private func picture(_ index: Int, height: CGFloat) -> some View {

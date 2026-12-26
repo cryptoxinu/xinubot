@@ -28,7 +28,8 @@ final class PictureViewer {
     opened = tapped
     rest = Task {
       for other in files.indices where places[other] == nil {
-        guard let data = try? await host.blob(files[other].blob),
+        // Nobody has asked for this one, so a large one waits until it is tapped.
+        guard let data = try? await host.unaskedBlob(files[other].blob),
           let url = try? await Self.copy(files[other], data, host)
         else { continue }
         guard !Task.isCancelled else { return Self.remove(url) }

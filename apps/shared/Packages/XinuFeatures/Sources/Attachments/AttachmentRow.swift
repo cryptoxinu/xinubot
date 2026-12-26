@@ -46,7 +46,7 @@ struct AttachmentTile: View {
           Toggle(isOn: original) {
             Label("Send original", systemImage: "camera.aperture")
             if composer.hasPlace(at: index) {
-              Text(Self.withPlace)
+              Text(composer.isUnsure(at: index) ? Self.maybePlace : Self.withPlace)
             } else if composer.hasNotes(at: index) {
               Text(Self.withNotes)
             }
@@ -80,9 +80,16 @@ struct AttachmentTile: View {
   }
 
   static let withPlace: LocalizedStringKey = "The place where it was taken goes along."
+  static let maybePlace: LocalizedStringKey =
+    "The place where it was taken may go along. It could not be checked."
   static let withNotes: LocalizedStringKey = "What the camera noted about itself goes along."
 
   private var state: Text {
+    if composer.goesWithPlace(at: index), composer.isUnsure(at: index) {
+      return isOriginal
+        ? Text("Original, perhaps with the place where it was taken")
+        : Text("Perhaps with the place where it was taken")
+    }
     if composer.goesWithPlace(at: index) {
       return isOriginal
         ? Text("Original, with the place where it was taken")
@@ -99,6 +106,15 @@ struct AttachmentTile: View {
   private var isOriginal: Bool { composer.isOriginal(at: index) }
   private var original: Binding<Bool> {
     Binding(get: { isOriginal }, set: { composer.send(original: $0, at: index) })
+  }
+}
+
+extension ComposerState {
+  /// What is said of the places that go along. That one does comes before that one may.
+  var placeNote: LocalizedStringKey? {
+    let telling = attachments.indices.filter(goesWithPlace)
+    guard !telling.isEmpty else { return nil }
+    return telling.allSatisfy(isUnsure) ? AttachmentTile.maybePlace : AttachmentTile.withPlace
   }
 }
 

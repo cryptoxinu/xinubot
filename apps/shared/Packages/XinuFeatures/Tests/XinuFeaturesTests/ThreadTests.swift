@@ -133,8 +133,10 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("sent") {
       await demo.daemon.messages.contains { $0.role == .owner && $0.deviceId != nil }
     }
+    let second = try JSONDecoder().decode(
+      JSONValue.self, from: JSONEncoder().encode(typed("Second")))
     try await eventually("kept on the other side") {
-      await demo.daemon.state["unsent:\(thread)"]?.value != .null
+      await demo.daemon.state["unsent:\(thread)"]?.value == second
     }
     #expect(model.text == "Second")
   }
@@ -351,6 +353,24 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.ranges == [TextSpan(start: 12, end: 15, kind: .pasted)])
     try await eventually("both are stored") {
       try await workspace.store.composer(id).text.text == "from before\nnew"
+    }
+  }
+
+  /// A file alone adds no words, so the words cannot tell that something came in (SS-23).
+  @Test func aFileFromBeforeIsSeenBeforeItGoes() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("poppy", workspace))
+    let data = Data("from before".utf8)
+    let file = try await workspace.attach(data, name: "lease.txt", mediaType: "text/plain")
+    try await workspace.store.add(file, in: id)
+    let model = ThreadModel(id, workspace: workspace)
+    model.text = "new"
+    await model.send()
+    #expect(try await workspace.store.outbox().isEmpty, "the owner did not see the file yet")
+    #expect(model.text == "new" && model.attachments == [file])
+    await model.send()
+    try await eventually("both go with the next tap") {
+      await demo.daemon.messages.contains { $0.role == .owner && $0.blocks.count == 2 }
     }
   }
 

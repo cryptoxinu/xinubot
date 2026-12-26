@@ -34,8 +34,8 @@ struct Composer: View {
       }
       if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
       if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
-      if composer.attachments.indices.contains(where: composer.goesWithPlace) {
-        note(Text(AttachmentTile.withPlace), id: "composer.place")
+      if let place = composer.placeNote {
+        note(Text(place), id: "composer.place")
       } else if composer.attachments.indices.contains(where: composer.goesWithNotes) {
         note(Text(AttachmentTile.withNotes), id: "composer.notes")
       }

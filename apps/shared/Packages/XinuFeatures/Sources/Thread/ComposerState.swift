@@ -247,11 +247,12 @@ final class ComposerState {
   }
 
   func send(to thread: ThreadId? = nil) async {
-    let seen = text
+    var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
+    let seen = typed
     await hydrate()
-    // Words from before came into the field just now. The owner has not seen them with these.
-    guard text == seen, let blocks = blocks() else { return }
-    let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
+    // Words or files from before came into the field just now. The owner has not seen them with these.
+    let kept = typed
+    guard kept == seen, let blocks = blocks() else { return }
     let (note, task) = (leftOut, about)
     about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))

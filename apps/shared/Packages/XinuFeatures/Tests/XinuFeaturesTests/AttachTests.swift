@@ -31,12 +31,14 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
   private func ready(
     _ data: Data, _ type: UTType, name: String = "IMG_1.HEIC"
   ) async -> Preparation.Ready {
-    await Preparation.of(PickedFile(data: data, name: name, type: type)) { data, name in
-      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try data.write(to: folder.appending(path: name))
-      return folder.appending(path: name)
-    }
+    await Preparation.of(PickedFile(data: data, name: name, type: type), lend: Self.lend)
+  }
+
+  @Sendable private static func lend(_ data: Data, _ name: String) throws -> URL {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try data.write(to: folder.appending(path: name))
+    return folder.appending(path: name)
   }
 
   private func prepared(
@@ -239,6 +241,27 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     let plain = await ready(
       try await DemoPictures.film(), .quickTimeMovie, name: "IMG_8.MOV")
     #expect(plain.copy == nil && !plain.hasPlace)
+  }
+
+  /// One that nobody could look at is taken to tell its place, and says that it was not checked (BR8-32).
+  @Test func aFilmThatCannotBeLookedAtSaysSo() async throws {
+    struct Trouble: Error {}
+    let film = try await DemoPictures.film()
+    let file = PickedFile(data: film, name: "IMG_8.MOV", type: .quickTimeMovie)
+    let full = await Preparation.of(file) { _, _ in throw Trouble() }
+    #expect(full.hasPlace && full.isUnsure && full.copy == nil)
+
+    // Neither the film nor its copy can be read, so no copy is offered as one without the place.
+    let unread = try #require(
+      await Film.ready(file, lend: Self.lend, looks: { _ in throw Trouble() }))
+    #expect(unread.hasPlace && unread.isUnsure && unread.copy == nil)
+    // Only the film cannot be read. The copy without its place can be, and goes instead.
+    let copied = try #require(
+      await Film.ready(file, lend: Self.lend) { film in
+        if film.url.lastPathComponent.hasPrefix("plain") { return false }
+        throw Trouble()
+      })
+    #expect(copied.hasPlace && copied.isUnsure && copied.copy != nil)
   }
 }
 

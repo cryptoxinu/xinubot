@@ -33,7 +33,7 @@ public actor OwnerState: OwnerStateStore {
   private let engine: SyncEngine
   private let clock: any Clock<Duration>
   private let typingPause: Duration
-  private var waiting: [StateKey: JSONValue] = [:]
+  private(set) var waiting: [StateKey: JSONValue] = [:]
   private var sending: Set<StateKey> = []
   /// Threads whose pause ended while an earlier put was on its way.
   private var late: Set<ThreadId> = []
@@ -85,8 +85,8 @@ public actor OwnerState: OwnerStateStore {
   }
 
   private func send(_ key: StateKey) async {
-    guard !sending.contains(key), await engine.isLive else { return }
-    sending.insert(key)
+    // Asked and marked in one step: while this waits for the engine another put of the same key can come by.
+    guard await engine.isLive, sending.insert(key).inserted else { return }
     defer { sending.remove(key) }
     while let value = waiting[key] {
       let rev = await get(key)?.rev ?? 0

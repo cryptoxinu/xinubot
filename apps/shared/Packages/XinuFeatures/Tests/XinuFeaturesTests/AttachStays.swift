@@ -328,6 +328,24 @@ import XinuSync
   }
 }
 
+/// A tile keeps the picture that it has drawn, so it must stay with that picture (BR8-33).
+@MainActor @Suite struct StripStays {
+  private func ids(_ blobs: [Sha256]) -> [PictureStrip.Tile.ID] {
+    PictureStrip.tiles(blobs.map { ShownFile(name: "\($0).jpg", blob: $0) }).map(\.id)
+  }
+
+  @Test func aTileGoesWithItsPicture() {
+    let before = ids(["a", "b", "c"])
+    let after = ids(["a", "c"])
+    #expect(after == [before[0], before[2]] && !after.contains(before[1]))
+    // The same picture twice is two tiles, and the first of them stays.
+    let twice = ids(["a", "b", "a"])
+    #expect(Set(twice).count == 3 && ids(["a", "b"]) == Array(twice.prefix(2)))
+    let files = ["c", "a"].map { ShownFile(name: "\($0).jpg", blob: $0) }
+    #expect(PictureStrip.tiles(files).map(\.index) == [0, 1])
+  }
+}
+
 /// A tap opens the picture at once, whatever becomes of the others.
 @MainActor @Suite struct ViewerOpens {
   private final class Host: StageHost {
@@ -335,6 +353,8 @@ import XinuSync
     let canApprove = true
     let here: Set<Sha256>
     let gate = Gate()
+    /// Those that were fetched without anybody having asked for them.
+    private(set) var unasked: [Sha256] = []
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     init(here: Set<Sha256>) { self.here = here }
 
@@ -344,7 +364,10 @@ import XinuSync
     func discard(_ item: String) async throws {}
     func browse(_ url: URL) async -> Bool { false }
     func ownFile(_ sha: Sha256) async -> Data? { here.contains(sha) ? Data(sha.utf8) : nil }
-    func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
+    func unaskedBlob(_ sha: Sha256) async throws -> Data {
+      unasked.append(sha)
+      return try await blob(sha)
+    }
     func blob(_ sha: Sha256) async throws -> Data {
       if !here.contains(sha) { await gate.pass() }
       return Data(sha.utf8)
@@ -369,6 +392,8 @@ import XinuSync
     try await eventually("the others came") {
       viewer.copies.map(\.lastPathComponent) == ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
     }
+    // A large one that nobody has tapped is not fetched whole (BR8-40).
+    #expect(host.unasked == ["a", "d"])
     let copies = viewer.copies
     viewer.opened = nil
     viewer.close()
