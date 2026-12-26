@@ -32,17 +32,20 @@ struct SetUpWords {
 
   init(_ row: SetupRow) {
     let isDone = row.state == .done
+    // By the word on the wire: a daemon can have rows that this app has no name for yet.
     (title, symbol) =
-      switch row.name {
-      case .host: (isDone ? "Your Mac is ready" : "Get your Mac ready", "display")
-      case .pair: (isDone ? "This device is paired" : "Pair this device", "iphone")
-      case .limits: ("What it may cost", "dollarsign.circle")
-      case .modelKey: ("Who thinks for your bots", "brain")
-      case .ask: ("Your first question", "bubble.left")
-      case .backup: ("A backup", "externaldrive")
-      case .accounts: ("Your accounts", "person.crop.circle")
-      case .voices: ("How you write", "text.quote")
-      case .unknown(let name): (name.replacing("_", with: " ").firstUpper, "circle")
+      switch row.name.rawValue {
+      case "host": (isDone ? "Your Mac is ready" : "Get your Mac ready", "display")
+      case "pair": (isDone ? "This device is paired" : "Pair this device", "iphone")
+      case "limits": ("What it may cost", "dollarsign.circle")
+      case "model_key": ("Who thinks for your bots", "brain")
+      case "ask": ("Your first question", "bubble.left")
+      case "access": ("What your bots may do", "hand.raised")
+      case "permissions": ("What macOS allows", "lock.shield")
+      case "backup": ("A backup", "externaldrive")
+      case "accounts": ("Your accounts", "person.crop.circle")
+      case "voices": ("How you write", "text.quote")
+      case let name: (name.replacing("_", with: " ").firstUpper, "circle")
       }
   }
 }

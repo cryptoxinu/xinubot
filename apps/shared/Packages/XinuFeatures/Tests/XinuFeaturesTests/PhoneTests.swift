@@ -490,6 +490,20 @@ import XinuVerify
     #expect(setUp.next?.name == .ask)
   }
 
+  /// One that this app has no name for is said as the daemon calls it.
+  @Test(arguments: [
+    ("host", "Get your Mac ready"), ("pair", "Pair this device"), ("limits", "What it may cost"),
+    ("model_key", "Who thinks for your bots"), ("ask", "Your first question"),
+    ("access", "What your bots may do"), ("permissions", "What macOS allows"),
+    ("backup", "A backup"), ("accounts", "Your accounts"), ("voices", "How you write"),
+    ("new_row", "New row"),
+  ])
+  func everyRowHasItsWords(name: String, title: String) {
+    let words = SetUpWords(SetupRow(name: .init(rawValue: name), state: .next))
+    #expect(words.title == title)
+    #expect((words.symbol == "circle") == (name == "new_row"))
+  }
+
   /// The row "Your first question" is done with a finished answer, and the page stops opening by itself.
   @Test func theFirstAnswerEndsIt() async throws {
     let (demo, workspace) = try await open(.fresh)

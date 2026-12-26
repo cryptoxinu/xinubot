@@ -2097,7 +2097,10 @@ The clear part of a push says "Xinu Bot" and "Open the app to see it", and nothi
 is in the field `x`, a box that only this pairing opens: `{v: 1, id, epk, nonce, box}`. `epk` is a P-256 key made for
 this push. The key of the box is HKDF-SHA256 over the ECDH secret with `pushKey`, salt `epk`, info
 `xinu-push-v1|<deviceId>`; the box is AES-256-GCM with the push's id as its associated data. Inside is `PushBody`. The
-kind `withdraw` comes as a background push with `ids` and takes notices away that were answered elsewhere. The
+kind `withdraw` comes as a background push with `ids` and takes notices away that were answered elsewhere. A read
+mark takes only the notices of the answers up to its `seq`. An app that is connected takes them away by itself, on
+`state.changed`, `card.seen`, `card.updated` and `purge.applied`, and looks through those on the screen when it
+connects; of what was forgotten, and of a card that ended while its push went out, it gets the push as well. The
 notification extension puts the words of the box in place only when the owner switched them on for this device. A box
 that does not open leaves the clear text. Vectors: `proto/vectors/push-v1.json`. Addresses that a notice may name:
 `xinubot://thread/<id>`, `xinubot://thread/<id>/card/<id>`, `xinubot://device/<id>`, `xinubot://mac`,

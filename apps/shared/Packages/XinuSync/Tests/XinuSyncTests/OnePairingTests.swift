@@ -82,7 +82,11 @@ import XinuVerify
   @Test func aMacWithoutTheProofGetsANewDevice() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()
-    let old = try #require(phone.identity)
+    var old = try #require(phone.identity)
+    // How far the log of the first Mac was read, and that something in it was not right.
+    (old.auditN, old.auditHash, old.auditEpoch) = (900, "of the first Mac", 1)
+    (old.auditNote, old.knownDevices) = (.changed, [old.deviceId])
+    phone.identities.save(.paired(old))
     let oldKey = try phone.vault.signers(old.keys).device.keyId
     // Another one was restored there, and it knows other devices.
     let stranger = FakeDaemon(host: "c.example.net")
@@ -107,7 +111,9 @@ import XinuVerify
     #expect(await other.rePairs.isEmpty)
     let new = try #require(phone.identity)
     #expect(try phone.vault.signers(new.keys).device.keyId != oldKey)
-    #expect(new.auditN == nil && new.knownDevices?.contains(old.deviceId) != true)
+    // It may have looked into the log of the new one already.
+    #expect(new.auditN != 900 && new.auditHash != old.auditHash && new.auditNote == nil)
+    #expect(new.knownDevices?.contains(old.deviceId) != true)
     #expect(await other.ledgers.allSatisfy(\.isEmpty))
     try await eventually("the words are kept") { workspace.kept.count == 3 }
     let words = workspace.kept.flatMap(\.blocks).compactMap {
