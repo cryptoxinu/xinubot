@@ -253,14 +253,19 @@ export function ownMessage(
   const row = r
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
-  if (row === undefined || !FULL_VOICE.has(String(row['kind']))) return null;
-  const parts = messageParts(blocksOf(row));
+  const words = row === undefined ? null : ownWordsIn({ blocks: row['blocks'], kind: row['kind'] });
+  return words === null ? null : { id, seq: Number(first['seq']), words };
+}
+const FULL_VOICE = new Set(['phone', 'mac']);
+/** What a message says when all of it is the owner's own word: `kind` is that of the device that it came from. */
+export function ownWordsIn(message: { blocks: unknown; kind: unknown }): string | null {
+  if (!FULL_VOICE.has(String(message.kind))) return null;
+  const parts = messageParts(JSON.parse(String(message.blocks)) as MessageBlock[]);
   const said = saidIn(parts);
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;
-  return { id, seq: Number(first['seq']), words: said.map(({ text }) => text).join('\n') };
+  return said.map(({ text }) => text).join('\n');
 }
-const FULL_VOICE = new Set(['phone', 'mac']);
 
 /**
  * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next

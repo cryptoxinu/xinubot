@@ -11,6 +11,7 @@ import { openText } from './plain/text.ts';
 import { openSlides } from './pptx/read.ts';
 import { type FindArgs, type SampleArgs, find, sample } from './query/look.ts';
 import { runQuery } from './query/run.ts';
+import { type WholeArgs, wholeTable } from './query/whole.ts';
 import { type Doc, type ReadArgs, readDoc } from './text.ts';
 import type { FileFacts, SheetQuery } from './types.ts';
 import { type Book, openWorkbook } from './xlsx/workbook.ts';
@@ -25,6 +26,8 @@ export type Ask =
   | ({ op: 'sample' } & SampleArgs & Parted)
   | ({ op: 'query'; query: SheetQuery } & Parted)
   | ({ op: 'find' } & FindArgs & Parted)
+  /** Every row of a table, for code. No model is given it. */
+  | ({ op: 'rows' } & WholeArgs & Parted)
   | ({ op: 'read' } & ReadArgs)
   /** Nothing but the entries for the search. */
   | { op: 'index' };
@@ -172,6 +175,8 @@ async function answer(
       return { answer: json(await runQuery(book, tag, ask.query)) };
     case 'find':
       return { answer: json(await find(book, ask)) };
+    case 'rows':
+      return { answer: json(await wholeTable(book, ask)) };
     case 'read':
       throw new DocFault(
         'unsupported',

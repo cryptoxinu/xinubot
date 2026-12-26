@@ -22,7 +22,8 @@ import {
 import { treeDigest } from './tree.ts';
 
 /** Above so many files, folder contents counted, the owner signs each time (contracts, section 11). */
-const BULK = 20;
+/** Above so many at once the owner is asked (contracts, section 11). */
+export const BULK = 20;
 const MAX_CONTENT = 1_000_000;
 
 const path: Json = { type: 'string', minLength: 1, maxLength: 4096 };
