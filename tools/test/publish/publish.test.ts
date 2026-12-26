@@ -113,6 +113,12 @@ test('publish.tree: the plan stays out, edits are applied once, and one without 
   assert.ok(toRead.some((r) => r.file === 'a.ts' && r.text.includes('not there')));
 });
 
+test('publish.bytes: a file in an older encoding stays as it is, byte for byte', () => {
+  const content = Buffer.from('Closing Date\xa0,Fund (R-101)\n', 'latin1');
+  const { files } = cleanEdition([{ path: 'banks.csv', mode: '100644', content }], PHRASES, []);
+  assert.deepEqual(files.find((f) => f.path === 'banks.csv')?.content, content);
+});
+
 test('publish.pages: a page for outsiders stands word for word in the place of one of the same path', () => {
   const { files } = cleanEdition(
     [

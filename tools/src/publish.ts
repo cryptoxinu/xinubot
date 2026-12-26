@@ -3,6 +3,7 @@
  * <file>]`. It writes that folder and a list beside it, `<folder>-to-read.md`, of the places that a person must read. It
  * sends nothing anywhere. `tools/src/publish/README.md` says how the result is checked.
  */
+import { isUtf8 } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
@@ -103,7 +104,8 @@ export function cleanEdition(
   const paths = new Set([...taken, ...pages].map((s) => s.path));
   const used = new Set<Edit>();
   const files = taken.map((s) => {
-    if (!isText(s.content) || s.mode === '120000') return s;
+    // A file in an older encoding would lose its letters on the way through a string.
+    if (!isText(s.content) || !isUtf8(s.content) || s.mode === '120000') return s;
     let text = s.content.toString('utf8');
     for (const e of edits.filter((x) => x.path === s.path)) {
       const at = text.split(e.from).length - 1;
