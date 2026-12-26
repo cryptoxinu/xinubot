@@ -25,7 +25,7 @@ import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
-import { KINDS, isSecretField } from './kinds.ts';
+import { KINDS, isSecretField, type Kind } from './kinds.ts';
 import type { Typed } from './left-out.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { sealsFor } from './rekey.ts';

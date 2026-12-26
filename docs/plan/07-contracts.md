@@ -1940,7 +1940,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `writeRecord(..., said?)` | L24 | The id of the owner's own message. Checked in the same transaction; any other caller gets `policy_blocked` (R-510) |
 | `private`, `when`, `also` | L24 | Keys of a tracker's schema file: private to its writers and the primary bot; the words a template is for; other names of a field's column |
 | `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
-| Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 40 the house (R-527). Two at one number are refused at the start |
+| Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 40 the house (R-527), 50 a lost phone (the vault, entry 762). Two at one number are refused at the start |
 | Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them |
 | `wiki_pages.kind` | L38 | `person`, `company`, `project`. `trip` is not built (R-512); section 2 reads so |
 | `POST /wiki/{space}/pages` | L38a | Body `clientOpId`, `name`; or `pageId` with `kind`, with `alias` or with `domain`. Answers `{pageId, kind}`. Replaces the body of section 4 |

@@ -106,10 +106,10 @@ const lastLine = (x: VaultLab): string =>
 
 test('question.line: the chat says that its password lies beside the one of the owner, and never that it replaced it', async (t) => {
   const { x, thread } = await given(t);
-  assert.match(lastLine(x), /I kept your new password for [^\"]+ beside the one you had\./);
+  assert.match(lastLine(x), /I kept your new password for [^"]+ beside the one you had\./);
   assert.doesNotMatch(lastLine(x), /was replaced/);
   await x.say(thread, login(LATER));
-  assert.match(lastLine(x), /Your password for [^\"]+ was replaced\./);
+  assert.match(lastLine(x), /Your password for [^"]+ was replaced\./);
 });
 
 test('question.value_undo: Undo of a new password does not mind what that device gave after it', async (t) => {
@@ -133,7 +133,7 @@ async function pasted(t: TestContext) {
   const blocks = [{ type: 'text', text: login(THEIRS), inputKind: 'pasted' }];
   const { messageId } = await mac.send(thread, '', { blocks });
   const use = () =>
-    x.phone.change('POST', `/vault/items/${only(x).id}/use`, { messageId: String(messageId) });
+    x.phone.change('POST', `/vault/items/${only(x).id}/use`, { messageId: messageId as string });
   return { x, mac, use };
 }
 

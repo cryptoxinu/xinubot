@@ -410,7 +410,7 @@ export function vaultModule(): DaemonModule {
         },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
-      registerTurnHandler('vault', 5, lostAnswer);
+      registerTurnHandler('vault', 50, lostAnswer);
       onBotRemoved((t, { slug }) => {
         if (withoutBot(t, slug, { clock: h.clock, audit: h.port('audit') })) later(0);
       });
