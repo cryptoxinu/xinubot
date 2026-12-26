@@ -104,7 +104,7 @@ export async function docFile(p: FileParts, path: string, ctx: ToolContext): Pro
   return {
     name,
     copy: (to) => copyReal(at.real, name, to),
-    knownOf: (tag) => knownOf(p, at, tag, ctx),
+    knownOf: (tag) => knownOf(p, at, tag, ctx.runId),
     reference: (tag) => referenceOf(p, at, tag, ctx),
   };
 }

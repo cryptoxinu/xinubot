@@ -14,18 +14,32 @@ export interface KnownFile {
 /** Where they differ, the one that is trusted least counts. */
 const LEAST_TRUSTED: readonly Origin[] = ['untrusted', 'imported', 'agent', 'system', 'owner'];
 
-/** The conversations of its space that every device sees, and those that only its own device sees, if it is one of them. */
-const SEEN = `EXISTS (SELECT 1 FROM threads mine WHERE mine.id = ?2 AND mine.space = t.space
-  AND (t.private_to IS NULL OR t.private_to = mine.private_to))`;
+/** `t` is a conversation that every device sees, or one of the device that alone sees `thread`. Both are SQL. */
+const seenFrom = (thread: string): string =>
+  `(t.private_to IS NULL OR t.private_to = (SELECT p.private_to FROM threads p WHERE p.id = ${thread}))`;
+const SEEN = `t.space = (SELECT space FROM threads WHERE id = ?2) AND ${seenFrom('?2')}`;
+/** A device that is not the owner's, or not known to be, sends no file of the owner. */
 const RECORDS = `
-  SELECT m.origin, NULL AS labels, t.space FROM file_refs f JOIN messages m ON m.id = f.message_id
-    JOIN threads t ON t.id = f.thread_id WHERE f.sha256 = ?1 AND ${SEEN}
+  SELECT iif(d.is_owners = 0, 'untrusted', m.origin) AS origin, NULL AS labels, t.space
+    FROM file_refs f JOIN messages m ON m.id = f.message_id JOIN threads t ON t.id = f.thread_id
+      LEFT JOIN devices d ON d.id = m.device_id
+    WHERE f.sha256 = ?1 AND ${SEEN}
   UNION ALL
   SELECT NULL, c.labels, t.space FROM cards c JOIN threads t ON t.id = c.thread_id
     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1 AND ${SEEN}
   UNION ALL
   SELECT x.origin, x.labels, t.space FROM file_records x JOIN threads t ON t.id = x.thread_id
     WHERE x.sha256 = ?1 AND ${SEEN}`;
+/** SQL: the file is here, and this space has it, or for a private `thread` what that one sees. Null: no such thread. */
+export function isKnownIn(sha256: string, space: string, thread: string): string {
+  const seen = `t.space = ${space} AND ${seenFrom(thread)}`;
+  return `(EXISTS (SELECT 1 FROM blobs WHERE sha256 = ${sha256}) AND (
+    EXISTS (SELECT 1 FROM file_refs f JOIN threads t ON t.id = f.thread_id WHERE f.sha256 = ${sha256} AND ${seen})
+    OR EXISTS (SELECT 1 FROM cards c JOIN threads t ON t.id = c.thread_id
+      WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ${sha256} AND ${seen})
+    OR EXISTS (SELECT 1 FROM file_records x JOIN threads t ON t.id = x.thread_id
+      WHERE x.sha256 = ${sha256} AND ${seen})))`;
+}
 
 /**
  * What a conversation knows of these bytes, from the messages, the cards and the steps of its own space. Null: it does

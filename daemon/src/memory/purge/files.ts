@@ -21,8 +21,8 @@ import { type Finder, LEAST, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
 const REFS = '(SELECT value FROM json_each(?1))';
-/** Asked of the uploads too: the row says whose it was only for who brought the bytes first. */
-const NO_UPLOAD = `(origin <> 'owner' AND sha256 NOT IN (${UPLOADED}))`;
+/** An upload that no message has yet, whoever brought the same bytes first. */
+const UNSENT = `(refs = 0 AND sha256 IN (${UPLOADED}))`;
 /** The text of a file, or null for one that holds something else or is too long. */
 function textOf(bytes: Uint8Array): string | null {
   if (bytes.length > LARGEST || bytes.subarray(0, 8000).includes(0)) return null;
@@ -48,7 +48,7 @@ export async function searchBlobs(
   const rows = read((r) =>
     r
       .prepare(
-        `SELECT sha256, created_at, (refs = 0 AND ${NO_UPLOAD}) OR sha256 IN (
+        `SELECT sha256, created_at, (refs = 0 AND origin <> 'owner' AND NOT ${UNSENT}) OR sha256 IN (
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
@@ -105,7 +105,7 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
       .all(args)
       .map((x) => String(x['sha']));
   const alone = all(
-    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
+    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
        SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
        UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
     [ids, JSON.stringify(ofRows)],
@@ -175,8 +175,8 @@ export function removeBlobs(
   for (const sha of beside) letGoIn(t, sha);
   const left = t
     .prepare(
-      `SELECT sha256 FROM blobs WHERE refs = 0 AND (sha256 IN (SELECT value FROM json_each(?))
-         OR ${NO_UPLOAD} AND (let_go_at >= created_at OR media_type = 'application/json'))`,
+      `SELECT sha256 FROM blobs WHERE refs = 0 AND NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?))
+         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json'))`,
     )
     .all([JSON.stringify(beside)]);
   const alone = new Set(left.map((x) => String(x['sha256'])));

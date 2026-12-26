@@ -47,7 +47,7 @@ interface Bytes {
 async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Bytes> {
   const at = readable(p, path, ctx.runId);
   const { data, modifiedAt } = await readWhole(at.real);
-  return { name: nameOf(at), data, modifiedAt, known: knownOf(p, at, sha256(data), ctx) };
+  return { name: nameOf(at), data, modifiedAt, known: knownOf(p, at, sha256(data), ctx.runId) };
 }
 
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {

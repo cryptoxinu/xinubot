@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { noteUpload } from '../../src/gateway/files.ts';
 import { COVERED } from '../../src/memory/purge/accounts.ts';
 import { wordsOfSkill } from '../../src/memory/purge/skill-words.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
@@ -131,6 +132,7 @@ test('purge.account: a file that the owner has sent too stays, whoever had it fi
       const labels = { spaces: [], private: true, untrusted: true, privateSources: [`${ACCOUNT}/t7`] };
       const both = Buffer.from('The plan of the house.');
       const only = Buffer.from('The plan of the shed.');
+      const unsent = Buffer.from('The plan of the garden.');
       const put = (data: Buffer, origin: 'owner' | 'untrusted'): string => {
         const about = { mediaType: 'text/plain', origin, labels: origin === 'owner' ? NO_LABELS : labels };
         return x.tx((tx) => x.port('blobs').putIn(tx, data, about)).sha256;
@@ -138,16 +140,16 @@ test('purge.account: a file that the owner has sent too stays, whoever had it fi
       const post: Tool = {
         ...{ ...mail, name: 'fixture_post', description: 'Brings the plans.' },
         run() {
-          const files = [both, only].map((data) => put(data, 'untrusted'));
+          const files = [both, only, unsent].map((data) => put(data, 'untrusted'));
           return Promise.resolve({
-            ...{ content: [{ type: 'text', text: 'Two plans.' }], origin: 'untrusted', labels, files },
+            ...{ content: [{ type: 'text', text: 'Three plans.' }], origin: 'untrusted', labels, files },
           });
         },
       };
       const { x } = await begun(t, [post]);
       const call = calls({ name: 'fixture_post', args: { op: 'newest', account: ACCOUNT } });
       const brought = x.chat();
-      const brings = (): Promise<string> => x.tell(brought, 'Get the plans.', call, says('Two plans.'));
+      const brings = (): Promise<string> => x.tell(brought, 'Get the plans.', call, says('Three plans.'));
       const mine = x.chat();
       const sends = (): Promise<string> =>
         x.tell(mine, [
@@ -161,9 +163,14 @@ test('purge.account: a file that the owner has sent too stays, whoever had it fi
         x.store.readTx((r) => knownFile(r, sha256(data), thread));
       assert.deepEqual(known(only, brought)?.labels.privateSources, [`${ACCOUNT}/t7`]);
 
+      // The owner has sent this one up as well, and its message is still to come.
+      const upload = { deviceId: DEVICE, sha256: put(unsent, 'owner'), mediaType: 'text/plain' };
+      x.tx((tx) => {
+        noteUpload(tx, { ...upload, at: x.clock.now() });
+      });
       await forgetAll(x);
       const there = (data: Buffer): boolean => existsSync(join(x.dir.blobs, sha256(data)));
-      assert.deepEqual([there(both), there(only)], [true, false]);
+      assert.deepEqual([there(both), there(only), there(unsent)], [true, false, true]);
       const left = known(both, mine);
       assert.deepEqual([left?.origin, left?.labels.privateSources], ['owner', []]);
       assert.equal(known(only, brought), null);

@@ -78,7 +78,7 @@ async function requireQuiet(p: FileParts, from: Resolved, ctx: ToolContext): Pro
   for (const real of filesUnder(from.real)) {
     const { data } = await readWhole(real);
     const at = p.guard.zoneOf(real, ctx.runId);
-    if (!knownOf(p, at, sha256(data), ctx).labels.untrusted) continue;
+    if (!knownOf(p, at, sha256(data), ctx.runId).labels.untrusted) continue;
     refuseLoads(nameOf(at), data);
   }
 }
@@ -112,7 +112,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   if (m.to.inWorkspace !== undefined)
     for (const real of filesUnder(m.from.real)) {
       const digest = sha256((await readWhole(real)).data);
-      const known = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx);
+      const known = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
       const relPath = join(m.to.inWorkspace, real.slice(m.from.real.length));
       p.workspaces.note(ctx.runId, { relPath, sha256: digest, ...known });
     }

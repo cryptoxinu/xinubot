@@ -1,7 +1,7 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Workspace } from '../../engine/workspace.ts';
-import { type KnownFile, knownFile } from '../../store/file-records.ts';
+import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
@@ -68,19 +68,16 @@ export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
   privateSources: [at.folderId === undefined ? 'host-files' : `folder:${at.folderId}`],
 });
 
-/** Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). */
-export function knownOf(p: FileParts, at: Resolved, digest: string, run: InRun): Known {
-  if (at.inWorkspace !== undefined) {
-    const { sha256, origin, labels } = p.workspaces.labelsOf(run.runId, at.inWorkspace);
-    // It was changed between the two looks, so nothing is known of what was read.
-    if (sha256 === digest) return { origin, labels };
-    return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
-  }
-  const known = p.store().readTx((r) => knownFile(r, digest, run.threadId));
-  const labels = labelsOutside(at);
-  return known === null || !['owner', 'system'].includes(known.origin)
-    ? { origin: 'untrusted', labels }
-    : { origin: known.origin, labels: { ...labels, untrusted: false } };
+/**
+ * Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). A file
+ * on the Mac is what it is: that the owner has sent the same bytes once says nothing of who put them there (R-583).
+ */
+export function knownOf(p: FileParts, at: Resolved, digest: string, runId: string): Known {
+  if (at.inWorkspace === undefined) return { origin: 'untrusted', labels: labelsOutside(at) };
+  const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
+  // It was changed between the two looks, so nothing is known of what was read.
+  if (sha256 === digest) return { origin, labels };
+  return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
 }
 
 export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);

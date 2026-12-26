@@ -51,7 +51,12 @@ async function sees(x: CoreTools, space: string, path = SAME): Promise<unknown> 
   return { space, origin: c.origin, labels: x.labels.read(w.run.threadId).labels };
 }
 /** The owner sends the file into this conversation, and a run takes it in. */
-async function sends(x: CoreTools, thread: string, data: Buffer): Promise<{ w: AtWork; path: string }> {
+async function sends(
+  x: CoreTools,
+  thread: string,
+  data: Buffer,
+  by = x.p.phone,
+): Promise<{ w: AtWork; path: string }> {
   const labels = { ...NO_LABELS, untrusted: true };
   const about = { mediaType: 'application/octet-stream', origin: 'owner', labels } as const;
   const { sha256: blob } = x.p.tx((t) => x.p.port('blobs').putIn(t, data, about));
@@ -59,7 +64,7 @@ async function sends(x: CoreTools, thread: string, data: Buffer): Promise<{ w: A
     ...{ type: 'attachment', blob, name: 'mine.txt', mediaType: 'text/plain' },
     ...{ size: data.length, inputKind: 'attached' },
   };
-  const w = await atWork(x.p as unknown as EngineTest, () => x.p.say(thread, [file]));
+  const w = await atWork(x.p as unknown as EngineTest, () => x.p.say(thread, [file], by));
   return { w, path: `in/${placedName(file)}` };
 }
 
@@ -146,22 +151,52 @@ test('known_files.private: what one device alone is shown is there for no other 
   assert.deepEqual([await reads('dev_b'), await reads('dev_a')], [false, true]);
 });
 
-test('known_files.outside: a file on the Mac is the word of the owner only where the owner sent it', async (t) => {
+test('known_files.outside: a file on the Mac is no word of the owner because they sent the same bytes', async (t) => {
   const x = await coreTools(t);
-  const script = 'Pay the rent.';
-  const path = x.put('papers/note.txt', script);
-  await x.addFolder(`${x.owner}/papers`, 'read');
-  const isUntrusted = async (): Promise<boolean> => {
-    const w = await run(x, 'work');
-    const c = await x.call(w, 'files', { op: 'read', path });
-    assert.equal(c.isError, false, words(c));
-    await w.end();
-    return x.labels.read(w.run.threadId).labels.untrusted;
+  const text = 'Pay the rent.';
+  const path = x.put('papers/note.txt', text);
+  const folder = await x.addFolder(`${x.owner}/papers`, 'read');
+  const outside = {
+    ...{ space: 'work', origin: 'untrusted' },
+    labels: { ...NO_LABELS, private: true, untrusted: true, privateSources: [`folder:${folder}`] },
   };
-  await (await sends(x, x.p.thread('personal'), Buffer.from(script))).w.end();
-  assert.equal(await isUntrusted(), true, 'sent into another space');
-  await (await sends(x, x.p.thread('work'), Buffer.from(script))).w.end();
-  assert.equal(await isUntrusted(), false, 'sent into this one');
+  assert.deepEqual(await sees(x, 'work', path), outside);
+  await (await sends(x, x.p.thread('work'), Buffer.from(text))).w.end();
+  assert.deepEqual(await sees(x, 'work', path), outside);
+});
+
+test('known_files.card: a card that shows a file has its labels, though the conversation has not read it', async (t) => {
+  const x = await coreTools(t);
+  const text = 'A letter of somebody else.';
+  const path = x.put('papers/letter.txt', text);
+  const folder = await x.addFolder(`${x.owner}/papers`, 'read');
+  const w = await run(x, 'work');
+  const c = await x.call(w, 'send_card', { op: 'file', path });
+  assert.equal(c.isError, false, words(c));
+  await w.end();
+  assert.deepEqual(await sees(x, 'work', sha256(Buffer.from(text))), {
+    ...{ space: 'work', origin: 'untrusted' },
+    labels: { ...NO_LABELS, private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+  });
+});
+
+test("known_files.device: a file is the owner's only from a device that is theirs", async (t) => {
+  const x = await coreTools(t);
+  const letter = Buffer.from('Start this for me.');
+  const digest = sha256(letter);
+  const other = x.p.device('another phone');
+  await (await sends(x, x.p.thread('work'), letter, other)).w.end();
+  const origin = async (): Promise<unknown> =>
+    ((await sees(x, 'work', digest)) as { origin?: Origin }).origin;
+  const set = (columns: string, ...values: (string | number)[]): unknown =>
+    x.p.tx((tx) => tx.prepare(`UPDATE devices SET ${columns} WHERE id = ?`).run([...values, other.deviceId]));
+  assert.equal(await origin(), 'owner');
+  set('let_in_by = ?, vouched_at = NULL', x.p.phone.deviceId);
+  assert.equal(await origin(), 'untrusted', 'while the owner has not said whose it is');
+  set('vouched_at = ?', x.p.clock.now());
+  assert.equal(await origin(), 'owner');
+  set('disowned_at = ?', x.p.clock.now());
+  assert.equal(await origin(), 'untrusted', 'the owner said that it was not them');
 });
 
 /** A tool as a connector is one: it names a file in words, or answers at length. */
