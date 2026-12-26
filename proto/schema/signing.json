@@ -97,6 +97,20 @@
       "required": ["kind", "digest"],
       "properties": { "kind": { "const": "errand" }, "digest": { "type": "string", "maxLength": 64 } }
     },
+    "CalendarSubject": {
+      "description": "One calendar, for those who saw it when it was signed. readers: everybody beside the owner. Whoever sees no more than busy times has that behind the name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "calendar", "name", "audience", "readers"],
+      "properties": {
+        "kind": { "const": "calendar" },
+        "account": { "type": "string", "maxLength": 128 },
+        "calendar": { "type": "string", "maxLength": 1024 },
+        "name": { "type": "string", "maxLength": 200 },
+        "audience": { "type": "string", "enum": ["only_owner", "shared", "unknown"] },
+        "readers": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 200 }
+      }
+    },
     "PeopleClass": {
       "description": "Any one of these people.",
       "type": "object",
@@ -148,6 +162,7 @@
         { "$ref": "#/$defs/PackagesSubject" },
         { "$ref": "#/$defs/RecipientsSubject" },
         { "$ref": "#/$defs/ErrandSubject" },
+        { "$ref": "#/$defs/CalendarSubject" },
         { "$ref": "#/$defs/PeopleClass" },
         { "$ref": "#/$defs/DomainClass" },
         { "$ref": "#/$defs/ContactsGroupClass" },
@@ -171,7 +186,8 @@
         "bulk_trash",
         "bulk_move",
         "errand",
-        "new_bot"
+        "new_bot",
+        "shared_calendar"
       ]
     },
     "GrantErrand": {

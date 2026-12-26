@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { Book } from '../../../daemon/test/support/fake-calendar/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FakeSheet, Typed } from '../../../daemon/test/support/fake-sheets.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
@@ -87,6 +88,11 @@ export interface Outcome {
     rows: { data: JsonObject; evidence: string[] }[];
     /** It was looked at after the last change of it. */
     readBack: boolean;
+  };
+  /** Of a task with a calendar: its events as they are now, and everybody whom the service wrote to about one. */
+  calendar?: {
+    events: { id: string; title: string; start: string; end: string; zone: string }[];
+    told: string[];
   };
   /** Of a task with a sheet online: what is typed in each of its pages, formulas as formulas. */
   sheet?: {
@@ -180,6 +186,8 @@ export interface DrawnTask {
   world?(web: FixtureWeb): void;
   /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
   mail?(box: MailBox, now: number): void;
+  /** The owner's calendar is connected and may be changed, and this puts the events in it. A trace names it `{calendar}`. */
+  calendar?(book: Book): void;
   /** The owner's files at Google are connected, bots may edit there, and this sheet is one of them. */
   sheet?: SharedSheet;
   /**

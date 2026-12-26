@@ -33,6 +33,12 @@ export class Quoted extends XinuError {
   }
 }
 
+/** The same error with more that is known of it. One that quotes somebody still does. */
+export function withMore(e: XinuError, more: JsonObject): XinuError {
+  const next = new XinuError(e.code, e.message, { ...e.details, ...more });
+  return e instanceof Quoted ? new Quoted(next, e.labels) : next;
+}
+
 /** For what moves things at home: a request that was held up on its way is refused, and not done minutes later (R-537). */
 export function mustBeInTime(until: number | undefined, now: number): void {
   if (until !== undefined && now > until) throw new XinuError('house_too_late', 'it came too late');

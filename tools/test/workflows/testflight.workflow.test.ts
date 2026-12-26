@@ -122,6 +122,13 @@ test('what the job with the packages made comes in as the project and nothing el
     ],
     [other, (dir) => [...both, join(dir, project)]],
     [
+      /^error: the project holds a package$/m,
+      (_, put) => {
+        put('apps/ios/Config/own/Package.swift', 'a package');
+        return both;
+      },
+    ],
+    [
       /^error: the project holds a link$/m,
       (dir) => {
         symlinkSync('../Tools', join(dir, 'apps/ios/Config/out'));
@@ -147,6 +154,11 @@ test('what the job with the packages made comes in as the project and nothing el
       '{ isa = PBXBuildRule; script = "true"; };',
       'SWIFT_EXEC = "$(SRCROOT)/Config/swiftc";',
       '"CC" = clang;',
+      '{ isa = XCRemoteSwiftPackageReference; repositoryURL = "https://example.org/x"; };',
+      'OTHER_SWIFT_FLAGS = "-load-plugin-library x.dylib";',
+      '"OTHER_LDFLAGS[sdk=iphoneos*]" = "-x";',
+      'settings = {COMPILER_FLAGS = "-fplugin=x"; };',
+      'SWIFT_LOAD_BINARY_MACROS = "x#X";',
     ].map((line): (typeof refused)[number] => [
       /project\.pbxproj:1:.*\nerror: the project starts a program that main does not have$/m,
       (_, put) => {

@@ -47,7 +47,8 @@ async function main(): Promise<void> {
   stream.once('close', end);
   process.once('SIGTERM', end);
   const news = new HomeNews(clock);
-  const secrets = secretsOver(inherited(SECRETS_FD), new WaysOut(), news);
+  const ways = new WaysOut();
+  const secrets = secretsOver(inherited(SECRETS_FD), ways, news);
 
   const real = async (): Promise<MatterDialer> => {
     const place = await firstPlace(news);
@@ -61,7 +62,7 @@ async function main(): Promise<void> {
       log.error('house.socket_failed', e);
       end();
     };
-    return homeDialer({ log, clock, place, home: news.home, broken });
+    return homeDialer({ log, clock, place, home: news.home, ways, broken });
   };
   const dialer = hub === undefined ? await real() : loopbackDialer({ log, clock, hub: Number(hub) });
   const things = new Things({ dir, clock });

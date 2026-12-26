@@ -40,6 +40,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   wiki_sources: ['ref', 'title', 'text'],
   wiki_lines: ['text'],
   watches: ['state'],
+  // A place in what a service sends, and beside a notice how an event was before.
+  cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
@@ -81,6 +83,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },
+  sheet_links: { file_id: 'the id by which a service knows a sheet, and no words of anybody' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
   blob_notes: { taken_at: 'the time at which a picture was taken' },
   chunks: {
@@ -105,7 +108,6 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   tombstones: { reason: 'one of a few words of ours, and never what somebody said' },
   wishes: { tool: TOOL, operation: TOOL },
-  cursors: { position: 'a place in what a service sends' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
   house_seen: { key: DEVICE },

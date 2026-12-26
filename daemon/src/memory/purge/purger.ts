@@ -31,6 +31,7 @@ import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { letGoOfPeople } from '../people.ts';
 import { accountsIn, cameFrom, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
 import { copiesOf } from './copies.ts';
 import {
@@ -839,6 +840,7 @@ export class DataPurger implements Purger {
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
       letGoOfThreads(t, accountsIn(refs));
+      letGoOfPeople(t, accountsIn(refs));
       clearState(t, refs);
       const proof = this.#p.revocations()?.proof(id);
       t.append({

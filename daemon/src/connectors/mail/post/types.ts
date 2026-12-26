@@ -23,6 +23,8 @@ export interface Taken {
  * refused it or nothing of it can have gone out; any other error means that nobody knows (rules 27, 29 and 30).
  */
 export interface Poster {
+  /** Whether the service takes a mail of so many bytes (`bytesOut`). Without it nobody knows of a limit. */
+  takes?(bytes: number): boolean;
   post(c: Credentials, s: Submission, signal: AbortSignal): Promise<Taken>;
 }
 /** What is done before anything leaves. Whatever fails there is proof that nothing has. */

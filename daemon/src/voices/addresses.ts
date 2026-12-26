@@ -28,8 +28,12 @@ function withoutPair(local: string, behind: string): string {
   const signs = AROUND.exec(local)?.[0] ?? '';
   // A sentence can end before the signs do: `**Write to sam@firm.example.**`.
   const next = behind.replace(/^[.,;:!?-]{1,5}/, '');
-  for (let n = signs.length; n > 0; n -= 1)
-    if (next.startsWith(closing(signs.slice(0, n)))) return local.slice(n);
+  for (let n = signs.length; n > 0; n -= 1) {
+    const end = closing(signs.slice(0, n));
+    // One with a letter right behind it begins something instead: `~sam@firm.example,~tom@firm.example`.
+    if (next.startsWith(end) && !/^[\p{L}\p{N}\p{M}\p{Cf}@]/u.test(next.slice(end.length)))
+      return local.slice(n);
+  }
   return local;
 }
 /** Every mail address in a text, whole: "max@firm.example" names nobody at "x@firm.example". */

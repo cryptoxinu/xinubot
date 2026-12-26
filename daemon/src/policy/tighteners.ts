@@ -1,6 +1,7 @@
 import type { Case } from './case.ts';
 import type { Errand } from './errand.ts';
 import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
+import { isOfFew } from './calendar-limits.ts';
 import { disclosureOf } from './disclosure.ts';
 import { changesFiles, freeRule } from './free-list.ts';
 import type { AccessAnswer } from './kinds.ts';
@@ -39,7 +40,7 @@ export function tightenersOf(
   // With private content in the context the disclosure asks already.
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
   const isOwn = access?.goes === 'own';
-  const isFree = freeRule(c) !== null || (isOwn && access.asks === undefined && staysOwn(c));
+  const isFree = freeRule(c) !== null || (isOwn && access.asks === undefined && staysOwn(c) && isOfFew(c));
   const disclosure = disclosureOf(c);
   // Whether the owner's yes for this task is there is asked in one place, before any grant is looked for (R-540).
   if (errand !== null) {

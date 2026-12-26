@@ -1,5 +1,5 @@
 import type { CanSend, JsonObject, MailFrom, MailTarget, Receipt, SendTarget } from '@xinu/proto';
-import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
+import { findRow, rootOf, signInOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -14,11 +14,12 @@ import type { BlobStore, Store } from '../../store/index.ts';
 import { asSent } from './as-sent.ts';
 import { enteredIn } from './imap/index.ts';
 import { configOf, fromIn, mailRow, reasonIn } from './index.ts';
-import { type Letter, type LetterFile, markOf, writtenOut } from './letter.ts';
+import { type Letter, type LetterFile, bytesOut, markOf, writtenOut } from './letter.ts';
 import { wayOut } from './post/smtp.ts';
 import { type Poster, type Taken, beforeIt } from './post/types.ts';
 import { isOn } from './switches.ts';
 import type { MailBackend } from './types.ts';
+import { noteAddress } from './whose.ts';
 
 // What becomes of a mail that the owner has approved (rules 26 to 30): written out of the action and of nothing else, handed
 // over once, and found again by its own mark alone.
@@ -57,7 +58,7 @@ export class MailSender implements Sender {
   async send(a: Action, key: string, _: unknown, signal: AbortSignal): Promise<Receipt> {
     const { clock } = this.#p;
     const text = await beforeIt(() => bytesOf(a));
-    const { row, slot, binding } = await beforeIt(() => this.#rowOf(a));
+    const { row, slot, binding, signIn } = await beforeIt(() => this.#rowOf(a));
     const backend = configOf(row).backend;
     const got: { letter?: Letter; taken?: Taken } = {};
     let isHanded = false;
@@ -66,7 +67,7 @@ export class MailSender implements Sender {
         ...([row.id, row.space] as const),
         async (c, s) => {
           const target = a.target as unknown as MailTarget;
-          const letter = await beforeIt(() => this.#letter(c, row, target, { key, text }));
+          const letter = await beforeIt(() => this.#letter(c, { row, signIn }, target, { key, text }));
           got.letter = letter;
           // Whatever was approved and looked at before: the last word is the owner's switch. The poster asks it once more.
           await beforeIt(() => this.#mustBeOn(row.id));
@@ -118,14 +119,18 @@ export class MailSender implements Sender {
     return { level: 'read_back', ref, at: this.#p.clock.now() };
   }
 
-  async canSend(target: SendTarget): Promise<CanSend> {
+  async canSend(target: SendTarget, text?: Uint8Array): Promise<CanSend> {
     const { row, on } = this.#p.store().readTx((r) => {
       const a = mailRow(r, target.account);
       return { row: a, on: isOn(r, a.id, 'sends') };
     });
     if (!maySend(row)) return 'out_of_scope';
     if (!on) return 'switched_off';
-    if (configOf(row).backend !== 'imap') return 'ok';
+    const { backend } = configOf(row);
+    // Once the owner has said yes it is too late to say so.
+    if (target.channel === 'mail' && this.#p.posters[backend].takes?.(bytesOut(target, text)) === false)
+      return 'too_large';
+    if (backend !== 'imap') return 'ok';
     const host = await this.#p
       .connections()
       .use(row.id, row.space, (c) => Promise.resolve(enteredIn(c).host));
@@ -135,27 +140,27 @@ export class MailSender implements Sender {
   /** As it would leave now: from whom, and with a subject and names in which nothing is changed any more (R-627). */
   async liveTarget(target: SendTarget): Promise<SendTarget> {
     if (target.channel !== 'mail') return target;
-    const { row, binding } = this.#p.store().readTx((r) => {
+    const { row, binding, signIn } = this.#p.store().readTx((r) => {
       const a = mailRow(r, target.account);
-      return { row: a, binding: rootOf(r, a).binding };
+      return { row: a, binding: rootOf(r, a).binding, signIn: signInOf(r, a) };
     });
     const from = await this.#p
       .connections()
       .use(
         ...([row.id, row.space] as const),
-        (c) => this.#fromOf(c, row),
+        (c) => this.#fromOf(c, { row, signIn }),
         ...([this.#stop.signal, binding] as const),
       );
     return asSent({ ...target, from });
   }
 
-  #rowOf(a: Action): { row: Account; slot: number; binding: number } {
+  #rowOf(a: Action): { row: Account; slot: number; binding: number; signIn: string } {
     return this.#p.store().readTx((r) => {
       const row = mailRow(r, a.account ?? '', a.space);
       if (row.binding !== a.binding)
         throw new XinuError('superseded', 'somebody else may have signed in since');
       const root = rootOf(r, row);
-      return { row, slot: stateOf(root).inForce, binding: root.binding };
+      return { row, slot: stateOf(root).inForce, binding: root.binding, signIn: signInOf(r, row) };
     });
   }
   mayLeave(r: Reader, a: Pick<Action, 'account'>): void {
@@ -175,12 +180,12 @@ export class MailSender implements Sender {
 
   async #letter(
     c: Credentials,
-    row: Account,
+    of: { row: Account; signIn: string },
     target: MailTarget,
     { key, text }: Pick<Letter, 'key' | 'text'>,
   ): Promise<Letter> {
-    const { backend } = configOf(row);
-    const from = await this.#fromOf(c, row);
+    const { backend } = configOf(of.row);
+    const from = await this.#fromOf(c, of);
     if (target.from === undefined || !sameJson(target.from, from))
       throw new XinuError('approval_mismatch', 'it would go from another address than was approved');
     const { to, cc, bcc, subject, replyTo } = target;
@@ -201,10 +206,14 @@ export class MailSender implements Sender {
   }
   /**
    * Whose mail it is, as the service says it now to the very credentials that send. Our own note of it is not asked: the owner
-   * can have chosen another address or name there under the same sign-in, and the note would only agree with itself.
+   * can have chosen another address or name there under the same sign-in, and the note would only agree with itself. What it
+   * says is noted, so that another address ends what was switched on for the one of before, whoever finds it out.
    */
-  async #fromOf(c: Credentials, row: Account): Promise<MailFrom> {
-    return fromIn(await this.#p.backends[configOf(row).backend].profile(c));
+  async #fromOf(c: Credentials, { row, signIn }: { row: Account; signIn: string }): Promise<MailFrom> {
+    const profile = await this.#p.backends[configOf(row).backend].profile(c);
+    const from = fromIn(profile);
+    noteAddress(this.#p, row.id, profile, signIn);
+    return from;
   }
   /** The bytes that were approved: the store checks them against their digest before it gives the first. */
   async #fileOf({ name, sha256, size }: MailTarget['attachments'][number]): Promise<LetterFile> {

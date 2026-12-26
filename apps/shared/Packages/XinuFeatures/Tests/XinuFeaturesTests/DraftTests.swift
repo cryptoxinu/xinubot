@@ -70,6 +70,11 @@ import XinuProtocol
         == CardAnswerBody(
           action: "join",
           ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
+    #expect(
+      twin.apart
+        == CardAnswerBody(
+          action: "apart",
+          ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
     body.samePerson?.known = ""
     #expect(try model(body).twin?.question == "Is mara@post.example the Mara Lind you know?")
   }
@@ -161,7 +166,9 @@ import XinuProtocol
       return words
     }
     #expect(copied(Samples.textMessage(byHand: .copy)) == "Running ten minutes late, sorry.")
-    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff] {
+    for why in [
+      CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff, .tooLarge,
+    ] {
       #expect(copied(Samples.draft("Hello.", canSend: why)) == "Hello.", "\(why)")
       #expect(byHand(Samples.draft(canSend: why)).first?.style == .main)
     }

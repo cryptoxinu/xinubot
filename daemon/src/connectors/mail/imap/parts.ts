@@ -1,4 +1,4 @@
-import { type HeaderLine, decodedAs, decodedWords, isText, typedLine } from '../headers.ts';
+import { type HeaderLine, decodedAs, decodedWords, fileNameOf, isText } from '../headers.ts';
 import type { Value } from './wire.ts';
 
 // What a mail is made of, as the server tells it (BODYSTRUCTURE), and how its parts are written.
@@ -87,7 +87,7 @@ export function partsOf(structure: Value | undefined): Part[] {
     const given = Array.isArray(said) ? paramOf(paramsIn(said[1]), 'filename') : '';
     out.push({
       ...{ section: section === '' ? '1' : section, type },
-      name: typedLine(given === '' ? paramOf(params, 'name') : given, 255),
+      name: fileNameOf(given === '' ? paramOf(params, 'name') : given),
       charset: params.get('charset'),
       ...{ encoding: wordIn(v[5]).toLowerCase(), octets: Number(v[6] ?? 0) || 0 },
       isAttached: how === 'attachment',

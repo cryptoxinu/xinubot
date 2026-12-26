@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CanSend, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { XinuError } from '../../src/errors.ts';
+import { waysOf } from '../../src/outbound/senders.ts';
+import type { StoredDrafts } from '../../src/voices/drafts.ts';
 import { retarget } from '../../src/voices/retarget.ts';
+import type { Draft } from '../../src/voices/types.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   type OutboundTest,
@@ -26,6 +30,7 @@ test('prepare.refused: what cannot go now is said, the card leads on, and the wo
     ['permission_missing', 'permission_missing'],
     ['copy_only', 'unsupported'],
     ['reply_window', 'unsupported'],
+    ['too_large', 'too_large'],
   ];
   for (const [n, [can, code]] of cases.entries()) {
     x.channel.can = can;
@@ -45,6 +50,43 @@ test('prepare.refused: what cannot go now is said, the card leads on, and the wo
   x.tx((tx) => tx.prepare("UPDATE accounts SET state = 'ok'").run());
   assert.equal(await codeOf(x.prepare(d, { text: '  \n ' })), 'invalid_argument');
   await x.send(d);
+  assert.deepEqual(x.service.texts(), [MINE]);
+});
+
+test('prepare.refused: that it was switched off is said no more once the owner has switched it on', async (t) => {
+  const x = await outboundStart(t);
+  const isOff = async (d: Draft): Promise<void> => {
+    x.channel.can = 'switched_off';
+    assert.equal(await codeOf(x.prepare(d)), 'policy_blocked');
+    x.channel.can = 'ok';
+  };
+  // It was over when they switched it on, so nobody has told it.
+  const d = await x.text();
+  await isOff(d);
+  assert.equal(x.card(d).body.canSend, 'switched_off');
+  x.tx((tx) => {
+    tx.prepare('UPDATE drafts SET edited_at = 0 WHERE id = ?').run([d.id]);
+    (x.port('drafts') as unknown as StoredDrafts).expire(tx);
+  });
+  const again = await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
+  assert.deepEqual([x.card(again).body.state, x.card(again).body.canSend], ['open', undefined]);
+
+  // The answer that it is off comes after they have switched it on: the sender says so in the transaction itself.
+  let isOn = false;
+  const ways = waysOf('apple_messages') ?? assert.fail('nobody sends it');
+  ways.mayLeave = () => {
+    if (!isOn) throw new XinuError('policy_blocked', 'it is switched off');
+  };
+  const late = await x.text({ brief: 'another thing' });
+  await isOff(late);
+  assert.equal(x.card(late).body.canSend, 'switched_off', 'it is off');
+  await x.tap(late, { action: 'edit', rev: x.now(late).rev, text: MINE });
+  isOn = true;
+  x.channel.can = 'switched_off';
+  assert.equal(await codeOf(x.prepare(late)), 'conflict');
+  assert.equal(x.card(late).body.canSend, undefined);
+  x.channel.can = 'ok';
+  await x.send(x.now(late));
   assert.deepEqual(x.service.texts(), [MINE]);
 });
 

@@ -73,7 +73,7 @@ public actor Supervisor {
     public var isOurs: @Sendable () -> Bool
     public var launcher: any DaemonLaunching
     /// Serves the channel until it ends. It calls the closure once the daemon has greeted the helper.
-    public var serve: @Sendable (LineChannel, @escaping @Sendable () -> Void) async -> Void
+    public var serve: @Sendable (any RunningDaemon, @escaping @Sendable () -> Void) async -> Void
     /// Asks the daemon for an orderly end.
     public var askToEnd: @Sendable () async -> Void
     public var notify: @Sendable (_ code: String, _ text: String) async -> Void
@@ -89,7 +89,7 @@ public actor Supervisor {
 
     public init(
       isOurs: @escaping @Sendable () -> Bool, launcher: any DaemonLaunching,
-      serve: @escaping @Sendable (LineChannel, @escaping @Sendable () -> Void) async -> Void,
+      serve: @escaping @Sendable (any RunningDaemon, @escaping @Sendable () -> Void) async -> Void,
       askToEnd: @escaping @Sendable () async -> Void,
       notify: @escaping @Sendable (String, String) async -> Void,
       isRecorded: @escaping @Sendable () -> Bool,
@@ -341,7 +341,7 @@ public actor Supervisor {
     if record == nil { daemon.signal(SIGKILL) }
     let serve = parts.serve
     let served = Task {
-      await serve(daemon.channel) { Task { await self.greeted(daemon.pid) } }
+      await serve(daemon) { Task { await self.greeted(daemon.pid) } }
       // Without its channel it must end by itself. If it hangs, it is ended.
       await self.end(daemon, patience: Self.orderly)
     }

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DraftCard, PrepareAnswer } from '@xinu/proto';
+import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { epochChanged } from '../../src/engine/module.ts';
 import { ownerZone } from '../../src/engine/zone.ts';
+import type { StoredDrafts } from '../../src/voices/drafts.ts';
 import { grantMaySend } from '../../src/voices/grant-may-send.ts';
 import { MAY_HAVE_GONE, endDrafts } from '../../src/voices/restored.ts';
 import { rest } from '../support/engine-start.ts';
 import {
+  MIRA,
   type OutboundTest,
   NORA,
   UNDO_MS,
@@ -19,6 +21,7 @@ import type { Draft } from '../../src/voices/types.ts';
 
 const notices = (x: OutboundTest, code: string): number =>
   x.openCards('notice').filter((c) => c.body['code'] === code).length;
+const KIM = 'kim@other.example';
 /** The owner's answer on the notice, signed as the route takes it. */
 const settle = (x: OutboundTest, actionId: string, to: 'confirmed' | 'failed'): void =>
   x.tx((tx) => x.port('actionStates').resolve(tx, actionId, to, 'owner'));
@@ -403,16 +406,18 @@ test('outbound.restored: every draft that waited in the backup says that it may 
   const thread = x.chat();
   const plain = await x.text({ brief: 'nobody has touched it' }, { thread });
   const late = await x.text({ brief: 'it had expired' });
+  x.tx((tx) => {
+    tx.prepare('UPDATE drafts SET edited_at = 1000 WHERE id = ?').run([late.id]);
+    assert.equal((x.port('drafts') as unknown as StoredDrafts).expire(tx), 1);
+  });
   // How a try from before went, on each of them.
   const tried = { notSent: 'It was not sent. An old word.', canSend: 'switched_off' };
   const context = `json_set(context, '$.notSent', '${tried.notSent}', '$.canSend', '${tried.canSend}')`;
-  const shows = [idle, plain].map((one) => x.card(one));
+  const shows = [idle, plain, late].map((one) => x.card(one));
   x.tx((tx) => {
     tx.prepare(`UPDATE drafts SET context = ${context}`).run();
     for (const { id, body } of shows)
       tx.updateCard(id, { body: { ...body, ...tried, grantMaySend: true } as DraftCard });
-    tx.prepare("UPDATE drafts SET state = 'expired' WHERE id = ?").run([late.id]);
-    tx.updateCard(x.now(late).cardId, { state: 'expired' });
   });
   const all = [d, idle, plain, late];
   // As the transaction of a restore does it (L34).
@@ -426,7 +431,8 @@ test('outbound.restored: every draft that waited in the backup says that it may 
     ['expired', 'expired'],
   );
   const says = (one: Draft): string | undefined => x.card(one).body.mayHaveGone;
-  for (const one of [d, idle, plain]) {
+  // Also the one that had expired by then, whose card the owner still has.
+  for (const one of all) {
     const { body } = x.card(one);
     assert.deepEqual([body.state, body.rev], ['expired', x.now(one).rev]);
     assert.deepEqual([body.notSent, body.canSend], [undefined, undefined]);
@@ -502,6 +508,117 @@ test('outbound.restored: the same words to the same person in a new draft ask as
   x.sign(q, { despite: [old.id] });
   await x.wait(UNDO_MS);
   assert.equal(x.states(same)[0], 'sent');
+});
+
+/** What a restore and a way back do to the drafts, and to their cards. */
+const setBack = (x: OutboundTest): void =>
+  x.tx((tx) => {
+    epochChanged(tx);
+    const open = tx.prepare("SELECT id FROM cards WHERE kind = 'draft' AND state = 'open'").all([]);
+    endDrafts(tx);
+    for (const { id } of open) tx.updateCard(String(id), { state: 'expired' });
+  });
+const dupRules = (p: PrepareAnswer): string[] =>
+  (p.rules as { ruleId: string }[]).map((r) => r.ruleId).filter((r) => r.startsWith('dup.'));
+
+test('outbound.was: what a draft was when older data brought it back asks for good, whatever is made of it since', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const words = x.shown(d);
+  const { editedAt } = x.now(d);
+  await x.wait(1000);
+  setBack(x);
+
+  /** The same words to the same person, in a chat that knows nothing of the first one. */
+  let n = 0;
+  const same = async (text = words, to: string = MIRA) => {
+    const one = await x.mail({ brief: `once more ${(n += 1)}`, recipients: [{ handle: to }] });
+    const p = await x.prepare(one, { text });
+    await x.tap(one, { action: 'discard', rev: x.now(one).rev });
+    return p;
+  };
+  const asks = async (what: string): Promise<void> => {
+    const p = await same();
+    assert.deepEqual(p.earlier, [{ id: d.id, state: 'expired', at: editedAt, to: MIRA }], what);
+    assert.deepEqual(dupRules(p), ['dup.unresolved'], what);
+  };
+  await asks('as it was');
+  const tap = (answer: JsonObject) => x.tap(d, { ...answer, rev: x.now(d).rev });
+  await tap({ action: 'reopen' });
+  await asks('opened again');
+  await tap({ action: 'edit', text: 'Other words altogether.' });
+  await asks('with other words');
+  await tap({ action: 'signature', on: false });
+  await asks('without its signature');
+  const target = x.now(d).target as unknown as JsonObject;
+  await tap({ action: 'edit', text: words, target: { ...target, to: [KIM] } });
+  await asks('to somebody else');
+  setBack(x);
+  setBack(x);
+  await asks('set back twice more');
+
+  // What it has become is a second message, which can have gone as well.
+  const bare = await x.mail({ brief: 'to Kim', recipients: [{ handle: KIM }] });
+  await x.tap(bare, { action: 'signature', rev: 1, on: false });
+  const toKim = await x.prepare(x.now(bare), { text: words });
+  assert.deepEqual(
+    toKim.earlier.map((e) => [e.id, e.to]),
+    [[`${d.id}:1`, KIM]],
+  );
+
+  // The draft itself goes to Kim. It names what it was at both times, and the first message still asks.
+  await tap({ action: 'reopen' });
+  const p = await x.prepare(x.now(d));
+  assert.deepEqual(p.earlier.map((e) => e.id).toSorted(), [d.id, `${d.id}:1`]);
+  assert.deepEqual(dupRules(p).toSorted(), ['dup.other_target', 'dup.unresolved']);
+  assert.throws(() => x.sign(p, { despite: [d.id] }), 'each of them has to be named');
+  x.sign(p, { despite: p.earlier.map((e) => e.id) });
+  await x.wait(UNDO_MS);
+  assert.equal(x.states(d)[0], 'sent');
+  await asks('and after it was sent as another message');
+
+  // With its content the evidence goes, too.
+  x.tx((tx) => x.port('drafts').purge(tx, d.id, 'tmb_1'));
+  assert.deepEqual((await same()).earlier, []);
+});
+
+test('outbound.was: a rewrite by the bot takes nothing away of what its draft was', async (t) => {
+  const x = await outboundStart(t);
+  const thread = x.chat();
+  const d = await x.text({ brief: 'the first words' }, { thread });
+  const words = x.shown(d);
+  setBack(x);
+  await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
+  const other = 'The plan is on hold, and you will hear from me next week.';
+  x.writes(other);
+  const replaces = { draftId: d.id, rev: x.now(d).rev };
+  const anew = await x.text({ brief: 'the next words', replaces }, { thread });
+  const second = x.card(anew).body.text;
+  assert.deepEqual([anew.id, second.includes(other)], [d.id, true]);
+  setBack(x);
+  const ids = async (text: string): Promise<string[]> =>
+    (await x.prepare(await x.text({ brief: 'once more' }), { text })).earlier.map((e) => e.id);
+  assert.deepEqual([await ids(words), await ids(second)], [[d.id], [`${d.id}:1`]]);
+});
+
+test('outbound.was: a yes to one person says nothing of what the draft was for another', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail({ recipients: [{ handle: KIM }] });
+  const words = x.shown(d);
+  // It was for Kim in the first backup, and in the next one it had its yes for Mira.
+  setBack(x);
+  await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
+  const target = x.now(d).target as unknown as JsonObject;
+  await x.tap(d, { action: 'edit', rev: x.now(d).rev, text: words, target: { ...target, to: [MIRA] } });
+  const p = await x.prepare(x.now(d));
+  x.sign(p, { despite: p.earlier.map((e) => e.id) });
+  setBack(x);
+  const ids = async (handle: string): Promise<string[]> => {
+    const one = await x.mail({ brief: `once more for ${handle}`, recipients: [{ handle }] });
+    return (await x.prepare(one, { text: words })).earlier.map((e) => e.id);
+  };
+  // What had its yes is named by its send, and not a second time by the draft.
+  assert.deepEqual([await ids(KIM), await ids(MIRA)], [[d.id], [p.actionId]]);
 });
 
 test('outbound.lost_card: a send whose card a restore has closed gets one on which it can be settled', async (t) => {
