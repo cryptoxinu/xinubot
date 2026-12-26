@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { folderOf } from '../../src/bots/recipe.ts';
 import { starter, starters } from '../../src/bots/starters.ts';
 import { valuesIn } from '../../src/vault/file-text.ts';
+import { isListed } from '../../src/vault/listed.ts';
 import { recognise } from '../../src/vault/recognise.ts';
 
 const none = { isKept: () => false };
@@ -104,18 +105,41 @@ test('documents.entries: the number of a line in a list is no code, and that of 
     'another program uses the data (entry 1135)',
     'Everything is asked again (CHANGES entry 1032)',
     'the rules under entry 1048',
+    'nothing is kept (`CHANGES.md`, entry 471), and code takes the one it can',
     'the log entry 5120 tells more',
     'it closes the sockets with code 4401 within a second',
     'a range that shares no version gets the error frame and the close code 4426',
     'the account keeps it, the top folder is 0700',
+    'the account has a folder of mode 0750',
+    'the connection closed with code 4408',
     'the code is right for the vectors of RFC 6238',
   ])
     for (const text of ways(said, '').slice(0, 3)) {
       assert.deepEqual(found(text), [], text);
       assert.deepEqual(inFile(NOTE, text), [], text);
     }
-  // What closes is a gate here.
-  assert.deepEqual(found('the gate closes with code 4401'), ['4401']);
+  // In doubt it is taken: what closes is a gate, the entries are doors, and the figures are of a card.
+  for (const [said, value] of [
+    ['the gate closes with code 4401', '4401'],
+    ['the gate closes with code 4401, the connection to the camera is bad', '4401'],
+    ['the connection to my bank closed, code 4401', '4401'],
+    ['the door code for both entries 4821', '4821'],
+    ['the door code of the entries 4821 and 4822', '4821'],
+    ['see entry 4821 for the door', '4821'],
+    ['the door at the back, see entry no. 4821', '4821'],
+    ['My card PIN is 0427, it is also in the file on my desk', '0427'],
+    ['My card PIN is 0700, it is also in the file on my desk', '0700'],
+    ['The PIN of my bank account is 0700, the folder is on my desk', '0700'],
+    ['My bank account PIN is in the folder 0700', '0700'],
+  ] as const) {
+    const start = said.indexOf(value);
+    for (const kind of ['code', 'bank'] as const)
+      assert.equal(isListed(said, { start, end: start + value.length, kind }), false, `${kind}: ${said}`);
+    assert.ok(
+      found(said).some((v) => v.includes(value)),
+      said,
+    );
+  }
 });
 
 /** The plan of this repository: tables, codes, ids and names of keys, and no secret but its examples. */
