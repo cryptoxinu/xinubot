@@ -23,6 +23,16 @@ function splitAt(raw: string): { lines: [string, string][]; body: string } {
 }
 export const lineIn = (lines: Arrived['lines'], name: string): string | undefined =>
   lines.find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1];
+/** The name in its own letters, which can stand there in numbered pieces. */
+function nameIn(line: string): string {
+  const pieces = [...line.matchAll(/filename\*(?:(\d+)\*)?=(?:utf-8'')?([^\s;]+)/g)];
+  if (pieces.length > 1)
+    assert.deepEqual(
+      pieces.map((p) => Number(p[1])),
+      pieces.map((_, i) => i),
+    );
+  return decodeURIComponent(pieces.map((p) => p[2]).join(''));
+}
 /** In this test alone: it reads what the program writes, without any code of the program. */
 export function arrived(raw: string): Arrived {
   const { lines, body } = splitAt(raw);
@@ -37,9 +47,7 @@ export function arrived(raw: string): Arrived {
     ...{ lines, raw },
     text: Buffer.from(first?.body ?? '', 'base64').toString(),
     files: rest.map((p) => ({
-      name: decodeURIComponent(
-        /filename\*=utf-8''(\S+)/.exec(lineIn(p.lines, 'content-disposition') ?? '')?.[1] ?? '',
-      ),
+      name: nameIn(lineIn(p.lines, 'content-disposition') ?? ''),
       type: lineIn(p.lines, 'content-type') ?? '',
       data: Buffer.from(p.body, 'base64'),
     })),
