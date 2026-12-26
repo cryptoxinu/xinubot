@@ -28,6 +28,19 @@
     "note": "Booking pages and bookings."
   },
   {
+    "id": "calendly",
+    "name": "Calendly",
+    "aliases": [],
+    "group": "other",
+    "origin": "https://mcp.calendly.com",
+    "path": "/",
+    "kind": "closed",
+    "tools": [],
+    "recorded": "2026-12-26",
+    "source": "https://developer.calendly.com/docs/mcp/calendly-mcp-server",
+    "note": "Calendly signs in only programs with a public web address, which Xinu Bot does not have. Today: once your mail is connected, a bot can read what Calendly mails you about bookings."
+  },
+  {
     "id": "clickup",
     "name": "ClickUp",
     "aliases": ["click up"],
@@ -40,6 +53,19 @@
     "registration": "dynamic",
     "source": "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server",
     "note": "Tasks and projects of a team."
+  },
+  {
+    "id": "dropbox",
+    "name": "Dropbox",
+    "aliases": ["drop box"],
+    "group": "files",
+    "origin": "https://mcp.dropbox.com",
+    "path": "/mcp",
+    "kind": "closed",
+    "tools": [],
+    "recorded": "2026-12-26",
+    "source": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+    "note": "Dropbox lets in only programs that it has approved. Today: if Dropbox keeps its folder on your Mac, open that folder to your bots."
   },
   {
     "id": "evernote",
@@ -56,6 +82,19 @@
     "note": "Notes and notebooks."
   },
   {
+    "id": "figma",
+    "name": "Figma",
+    "aliases": [],
+    "group": "other",
+    "origin": "https://mcp.figma.com",
+    "path": "/mcp",
+    "kind": "closed",
+    "tools": [],
+    "recorded": "2026-12-26",
+    "source": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+    "note": "Figma lets in only programs that it has approved. Today: export the design as a picture and send it to a bot in the chat."
+  },
+  {
     "id": "fireflies",
     "name": "Fireflies",
     "aliases": ["fireflies.ai"],
@@ -68,6 +107,21 @@
     "registration": "dynamic",
     "source": "https://docs.fireflies.ai/getting-started/mcp-configuration",
     "note": "Transcripts of your calls."
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "aliases": ["git hub"],
+    "group": "other",
+    "origin": "https://api.githubcopilot.com",
+    "path": "/mcp/",
+    "kind": "key",
+    "key": {
+      "header": "Authorization",
+      "page": "https://github.com/settings/personal-access-tokens"
+    },
+    "source": "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server",
+    "note": "Code, issues and pull requests."
   },
   {
     "id": "granola",
@@ -236,6 +290,19 @@
     "registration": "dynamic",
     "source": "https://developer.todoist.com/",
     "note": "Tasks and projects."
+  },
+  {
+    "id": "vercel",
+    "name": "Vercel",
+    "aliases": [],
+    "group": "other",
+    "origin": "https://mcp.vercel.com",
+    "path": "/",
+    "kind": "closed",
+    "tools": [],
+    "recorded": "2026-12-26",
+    "source": "https://vercel.com/docs/agent-resources/vercel-mcp",
+    "note": "Vercel lets in only programs that it has approved. Today: once your mail is connected, a bot can read what Vercel mails you about your projects."
   },
   {
     "id": "webflow",

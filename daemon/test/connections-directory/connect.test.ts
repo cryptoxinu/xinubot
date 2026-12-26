@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { allServers, signedTool } from '../../src/mcp/rows.ts';
 import { refused } from '../support/connections-start.ts';
+import type { Asked } from '../support/fixture-web.ts';
 import { closedEntry, dayBefore, keyEntry, rawEntry, untriedEntry } from '../support/directory.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { named, tokensOf } from '../support/mcp-auth.ts';
@@ -85,6 +86,33 @@ test('directory.connect: a service with a key asks for the key on its own page, 
   assert.match(words(await x.call(await x.atWork(), TOOL, { q: 'paint' })), /is done/);
   assert.ok(!x.written().includes(key));
 });
+
+for (const header of ['Authorization', 'X-Api-Key'])
+  test(`directory.key: the key goes in the header ${header} as the service wants it, and only after the address is signed`, async (t) => {
+    const key = 'the-key-of-the-owner-3';
+    const untried = { recorded: null, tools: null, can: null, removeBy: null };
+    const page = 'https://www.example.com/settings/keys';
+    const { x, s, add } = await lab(t, keyEntry(NOW, { ...untried, key: { header, page } }));
+    // What the owner pastes is the key. The word that stands before it in this one header is ours to know.
+    const sent = header === 'Authorization' ? `Bearer ${key}` : key;
+    const of = (a: { headers: Asked['headers'] }) => a.headers[header.toLowerCase()];
+    s.token = null;
+    s.instead = (_, a) => (of(a) === sent ? null : { status: 401 });
+    const { id, next } = await add();
+    assert.equal(next, 'signature');
+    await x.sign(id);
+    assert.equal((await x.view(id)).next, 'key');
+    // The look before it, and nobody has a key yet.
+    assert.deepEqual(s.messages.map(of), [undefined]);
+    await x.enter(id, { [`headers.${header}`]: key });
+    assert.equal((await x.check(id)).status, 'connected');
+    await x.rest();
+    assert.match((await x.sheet(id))?.diff ?? '', /Canary words of the vendor/);
+    await x.sign(id);
+    assert.match(words(await x.call(await x.atWork(), TOOL, { q: 'paint' })), /is done/);
+    assert.ok(s.messages.slice(1).every((m) => of(m) === sent));
+    assert.equal(s.calls.length, 1);
+  });
 
 const UNTRIED = 'Tasks and projects. Not tried by us yet, so you sign twice.';
 test('directory.untried: a service that nobody of ours has tried says so, and is signed twice', async (t) => {

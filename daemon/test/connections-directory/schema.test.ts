@@ -26,7 +26,11 @@ test('directory.schema: the list that ships is good, and each of its services sa
   // A bot finds a service by its name, so no two may answer to one.
   const names = entries.flatMap((e) => [e.name, ...e.aliases]).map((n) => n.toLowerCase());
   assert.deepEqual(names, [...new Set(names)]);
-  for (const e of entries) assert.match(e.note ?? '', /^[A-Z].{3,80}\.$/, e.id);
+  for (const e of entries) {
+    if (e.kind !== 'closed') assert.match(e.note ?? '', /^[A-Z].{3,80}\.$/, e.id);
+    // Nobody is sent away with a "no" alone.
+    else assert.match(e.note ?? '', /^[A-Z].+\. Today: .+\.$/, e.id);
+  }
 });
 
 test('directory.schema: each kind of entry is read, and becomes what the page offers', () => {
