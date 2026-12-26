@@ -22,6 +22,8 @@ export interface Wanted {
 
 /** GitHub, as far as a release needs it. The tests have a stand-in of it. */
 export interface Remote {
+  /** Whose repository it is. A request from anywhere else names somebody else. */
+  readonly owner: string;
   /** The newest run of this workflow that is the one that is meant. */
   run(workflow: string, wanted: Wanted): Run | undefined;
   releases(): Seen[];
@@ -64,11 +66,13 @@ export class GitHubRemote implements Remote {
   readonly #gh: Gh;
   readonly #at: string;
   readonly #repository: string;
+  readonly owner: string;
 
   constructor(gh: Gh, repository: string) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error(`"${repository}" is no repository`);
     this.#gh = gh;
     this.#repository = repository;
+    this.owner = repository.split('/')[0] ?? '';
     this.#at = `repos/${repository}`;
   }
 
@@ -129,8 +133,7 @@ export class GitHubRemote implements Remote {
   }
 
   pull(branch: string): Pull | undefined {
-    const [owner = ''] = this.#repository.split('/');
-    const head = encodeURIComponent(`${owner}:${branch}`);
+    const head = encodeURIComponent(`${this.owner}:${branch}`);
     const [seen] = this.#get<
       {
         number: number;

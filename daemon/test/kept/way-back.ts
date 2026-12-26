@@ -6,6 +6,7 @@ import type { TestContext } from 'node:test';
 import type { Json, JsonObject, UpdateSeen, UpdateStatus } from '@xinu/proto';
 import { openKeep } from '../../../tools/src/released/xkeep.ts';
 import { FOR_UNDO, TABLES_OUT } from '../../src/backup/set.ts';
+import { EXPECTED_BACK } from '../../src/engine/rows.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { HELD } from '../../src/update/folders.ts';
@@ -16,7 +17,8 @@ import { REPOSITORY, Shelf } from '../support/update-lab.ts';
 import { provesWith } from '../support/update-proof.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { OFF_MS, type Opened, openFolder, readBeside, secretsOf } from './beside.ts';
-import { type Fault, triesParts } from './tries.ts';
+import { limitsBeforeSigned } from './parts/limits.ts';
+import { type Fault, doesBetween, triesParts } from './tries.ts';
 import { ready, signsAgain } from './world.ts';
 
 /**
@@ -56,7 +58,8 @@ const OUT = Object.entries(TABLES_OUT).filter(([name]) => !FOR_UNDO.includes(nam
 /** What the update itself writes behind its copy, while it hands over. All else that differs is a loss. */
 const OF_THE_UPDATE: Readonly<Record<string, string>> = {
   events: "type NOT IN ('update.state', 'health.changed')",
-  meta: "key <> 'update_state'",
+  // The time that the devices are told is written anew while the copy is made, and a slow machine gets that far.
+  meta: `key NOT IN ('update_state', '${EXPECTED_BACK}')`,
 };
 const digestOf = (of: string | Buffer): string => createHash('sha256').update(of).digest('hex');
 const textOf = (row: unknown): string =>
@@ -190,7 +193,10 @@ export async function uses(t: TestContext, folder: string): Promise<Fault[]> {
   const { d } = w;
   await isIn(d, 'good');
   await ready(d);
-  const faults = await triesParts({ w, found }, { version, only: USES });
+  const faults = [
+    ...(await triesParts({ w, found }, { version, only: USES })),
+    ...(await doesBetween({ w, found }, version)),
+  ];
   const { previous } = await statusOf(d);
   if (previous?.dataFrom === undefined) throw new Error(`no way back: ${JSON.stringify(previous)}`);
   const { dataFrom } = previous;
@@ -233,6 +239,7 @@ export async function returns(t: TestContext, folder: string): Promise<Opened & 
     authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
   });
   await ready(d);
+  await limitsBeforeSigned(w, found);
   await signsAgain(d);
   return { ...{ w, found, differs } };
 }
