@@ -39,7 +39,7 @@ const can = {
   reads: ['what its tools bring'],
   asks: ['changes anything with a tool, unless you said "Always" for that tool'],
 };
-const REMOVE_BY = 'On the page of the service, under connected apps or API keys';
+const REMOVE_BY = 'on the page of the service, under connected apps or API keys';
 
 /** What the rows of all servers have in common, whichever way they were added. */
 function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signIn'> {

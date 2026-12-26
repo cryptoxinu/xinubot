@@ -1,5 +1,6 @@
 export { COMMON_MORE, FILLER_MORE } from './common-words-more.ts';
 
+// Origin: the lists here and in `common-words-more.ts` were written for this project, not taken from a published list.
 const words = (text: string): string[] => text.trim().split(/\s+/);
 
 const ENGLISH = `

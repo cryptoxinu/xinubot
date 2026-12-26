@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XinuProtocol
 import XinuSigning
@@ -118,8 +119,12 @@ public struct PairingCode: Codable, Sendable, Equatable {
   public let link: LinkPlace?
   public let daemonKeyHash: String
   public let code: String
+  /// The signing key of Xinu Host, compressed. Xinu Host writes it here itself; no daemon has a say in it.
+  public let hostSign: String?
 
-  public init(v: Int = 1, _ place: HostPlace, daemonKeyHash: String, code: String) {
+  public init(
+    v: Int = 1, _ place: HostPlace, daemonKeyHash: String, code: String, hostSign: String? = nil
+  ) {
     self.v = v
     switch place {
     case .name(let name): (host, link) = (name, nil)
@@ -127,6 +132,7 @@ public struct PairingCode: Codable, Sendable, Equatable {
     }
     self.daemonKeyHash = daemonKeyHash
     self.code = code
+    self.hostSign = hostSign
   }
 
   public var place: HostPlace? {
@@ -141,9 +147,17 @@ public struct PairingCode: Codable, Sendable, Equatable {
   public init?(scanned text: String) {
     guard text.utf8.count <= 1024,
       let code = try? JSONDecoder().decode(PairingCode.self, from: Data(text.utf8)),
-      code.v == 1, bytes(ofBase64url: code.code)?.count == 16, code.place?.isSound == true
+      code.v == 1, bytes(ofBase64url: code.code)?.count == 16, code.place?.isSound == true,
+      code.hostSign == nil || code.hostSignPub != nil
     else { return nil }
     self = code
+  }
+
+  /// The key in the form that every other key has.
+  public var hostSignPub: String? {
+    hostSign.flatMap(bytes(ofBase64url:)).flatMap {
+      try? P256.Signing.PublicKey(compressedRepresentation: $0)
+    }.map { base64url($0.x963Representation) }
   }
 
   /// The hash travels as hexadecimal or as base64url.

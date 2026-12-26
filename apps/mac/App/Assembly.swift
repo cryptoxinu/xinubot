@@ -1,13 +1,18 @@
+import AppKit
 import Backup
 import DaemonHost
 import Foundation
 import HelperCore
+import Placer
+import ServiceManagement
 
 /// Puts the app together from its real parts. A lane that owns a namespace adds its handler here.
 struct Assembly {
   let model: HostModel
   /// Held for as long as the app runs.
   let offers: OfferService?
+  /// Changes the build, and judges one that was just put in place.
+  let builds: BuildSwitch
   let config: HostConfig
 
   /// What lies outside the app: the Keychain, the data folder and the Mac.
@@ -20,6 +25,11 @@ struct Assembly {
     var launchd: any Launchd = SystemLaunchd()
     /// Nil for a service without a name.
     var offerService: String?
+    var placer: any Placing = NoPlacer()
+    /// Whether macOS starts this app at login: the login item is allowed, and launchd has its job.
+    var startsAtLogin: @Sendable () async -> Bool = { false }
+    /// Ends this app, whose build is about to be another one.
+    var leave: @Sendable () async -> Void = {}
 
     init(vault: any SecretVault, storage: any StateStorage) {
       self.vault = vault
@@ -30,6 +40,18 @@ struct Assembly {
         vault: KeychainVault(service: config.hostId),
         storage: KeychainVault(service: "\(config.hostId).state"))
       offerService = config.offerService
+      placer =
+        PlacerClient(
+          service: config.placeService, requirement: config.place.requirement, clock: SystemClock())
+        ?? NoPlacer()
+      startsAtLogin = { [launchd] in
+        guard SMAppService.agent(plistName: HostConfig.agentFile).status == .enabled else {
+          return false
+        }
+        // Launchd that does not answer now is asked again by the one who puts the build in place.
+        return await launchd.isLoaded(config.agentLabel) != false
+      }
+      leave = { await MainActor.run { NSApp.terminate(nil) } }
     }
   }
 
@@ -68,19 +90,26 @@ struct Assembly {
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, state: state,
         secrets: secrets, commands: commands, run: run, table: SystemProcesses(), clock: clock))
+    let desk = UpdateDesk(
+      .init(
+        state: state, placer: outside.placer, clock: clock, version: config.version,
+        bundleId: config.hostId, repository: config.repository,
+        staging: data.appending(path: "update/staging"),
+        startsAtLogin: outside.startsAtLogin))
     let service = HelperService(
       .init(
         state: state, secrets: secrets, mac: mac, sleep: SystemSleepBlock(),
         notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
         appVersion: config.version, posture: { monitor.postureRows() },
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
-        admit: { await link.admit($0) }, place: { try link.place() }))
+        updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
+        signer: EnclaveHostSigner(vault: outside.vault)))
     let log = DaemonLog(folder: data.appending(path: "logs"))
-    let plan = { @Sendable in
+    let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
         // With the link in the build no port of this Mac is open any more (R-351).
-        address: link.isBuilt ? nil : monitor.addressForStart())
+        address: link.isBuilt ? nil : monitor.addressForStart(), rescues: rescues)
     }
     let restore = RestoreFiles(data: data)
     let aside = Aside(data: data, service: service, memory: outside.place)
@@ -96,8 +125,15 @@ struct Assembly {
             path: path(bundle.bundleURL), files: files, config: config, code: code)
         }, notices: notices, labels: [config.agentLabel],
         restore: .init(
-          isUnderWay: { restore.isUnderWay }, staysDown: { restore.reasonToStay() },
-          beforeStart: { aside.reasonNotToStart() }), link: link))
+          isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
+          staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
+        link: link))
+    builds = BuildSwitch(
+      core: core, placer: outside.placer, clock: clock, version: config.version,
+      wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },
+      leave: outside.leave)
+    let builds = builds
+    desk.changes { change in Task { await builds.make(change) } }
     let watch = DaemonWatch(
       .init(
         core: core, bell: AlarmBell(state: state, secrets: secrets, clock: clock),

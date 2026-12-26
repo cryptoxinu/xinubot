@@ -4,13 +4,14 @@ import { createInterface } from 'node:readline';
 import type { Duplex } from 'node:stream';
 import type { LinkPlace } from '@xinu/proto';
 import { FakeHelper } from './fake-helper.ts';
+import { freePort } from './program.ts';
 
 /**
- * The real daemon with a Mac that says yes, for the tests of the apps: `node mac-server.ts --data <folder> --port <n>`.
- * For each line `pair` on the input it prints the text of a new QR code. With `--asks` its model asks the owner for an
- * approval with each message, on a port of its own. For a line `house` a simulated house starts beside it, and the code
- * of its desk lamp is printed, for `door` that of its front door. `door locks`, `door sticks`, `door stays` and
- * `door opens` go to that door, and are printed when they are done.
+ * The real daemon with a Mac that says yes, for the tests of the apps: `node mac-server.ts --data <folder>`, on the port
+ * of `--port <n>` or on a free one. For each line `pair` on the input it prints the text of a new QR code. With `--asks`
+ * its model asks the owner for an approval with each message, on a port of its own. For a line `house` a simulated house
+ * starts beside it, and the code of its desk lamp is printed, for `door` that of its front door. `door locks`,
+ * `door sticks`, `door stays` and `door opens` go to that door, and are printed when they are done.
  *
  * With `--link` the word `pair` is followed by the place that the code names, as JSON, and each list of who may call
  * over the link is printed too, after the word `admit`.
@@ -19,6 +20,7 @@ if (process.argv.includes('--asks')) await import('./asking-server.ts');
 const MAIN = join(import.meta.dirname, '../../src/main.ts');
 const isLinked = process.argv.includes('--link');
 const args = process.argv.slice(2).filter((a) => a !== '--link');
+if (!args.includes('--port')) args.push('--port', String(await freePort()));
 const daemon = spawn(process.execPath, [MAIN, ...args], {
   stdio: ['ignore', 'ignore', 'inherit', 'pipe'],
   env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'] },

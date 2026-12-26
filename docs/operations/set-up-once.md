@@ -32,9 +32,16 @@ nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
    firewall is on.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
-3. **Install as administrator.** From your administrator account, install Xinu Host with `scripts/install-mac.sh`, and
-   Google Chrome from its maker into the folder Applications. The installer asks for the administrator password. That is
-   on purpose: Xinu Bot's own user cannot replace the app.
+3. **Install as administrator.** From your administrator account, install Xinu Host with
+   `scripts/install-mac.sh --account <Xinu Bot's user> <disk image>`, and Google Chrome from its maker into the folder
+   Applications. The installer asks for the administrator password. That is on purpose: Xinu Bot's own user cannot replace
+   the app.
+   - Take `Xinu-Host.dmg` and `release.json` from the same release and keep them side by side. The installer checks both
+     before it replaces anything. For that it needs a checkout of this repository with the names of the builder in
+     `apps/mac/Config/Identity.local.xcconfig`, and `gh` from Homebrew, signed in to GitHub.
+   - With `--account` it also installs the small program that puts later versions in place when you allow them in an app.
+   - Never copy a newer version over the app in its folder, with `ditto` or `cp -R`. The installer lays a new one in its
+     place.
 4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through two things:
    - starting by itself when this user signs in;
    - the permissions it lists, one "Grant" click each.
@@ -75,6 +82,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version comes out | Quit Xinu Host, then install the new one as in step 3 |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. Installed without `--account`: quit Xinu Host, then install the new one as in step 3 |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
 | You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

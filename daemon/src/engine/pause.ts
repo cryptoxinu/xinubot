@@ -5,7 +5,7 @@ import { noteUnchecked } from './health.ts';
 import { GRACE_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { requireResumable } from './registry.ts';
-import { EXPECTED_BACK, isPaused, meta, readAction } from './rows.ts';
+import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, meta, readAction } from './rows.ts';
 import type { PauseSwitch as PauseParts } from './types.ts';
 
 const setPaused = (t: Tx, value: '0' | '1'): void =>
@@ -20,6 +20,13 @@ function setExpectedBack(t: Tx, at: number | null, now: number): void {
       String(at),
       now,
     ]);
+}
+
+/** Who paused last. What paused the system by itself lets go only of its own pause. */
+function setPausedBy(t: Tx, by: string | null, now: number): void {
+  t.prepare('DELETE FROM meta WHERE key = ?').run([PAUSED_BY]);
+  if (by !== null)
+    t.prepare('INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)').run([PAUSED_BY, by, now]);
 }
 
 /** How long a barrier stands on the word of `begin` alone, when no switch is written after it. */
@@ -62,6 +69,8 @@ export class PauseSwitch implements PauseParts {
     if (on) e.paused = true;
     const turns = isPaused(t) !== on;
     if (turns && !on) requireResumable(t);
+    // An update pauses a system that may stand already: that pause stays the owner's.
+    if (turns || (on && !OF_AN_UPDATE.has(by))) setPausedBy(t, on ? by : null, now);
     if (!turns && (back === null || meta(t, EXPECTED_BACK) === String(back))) return;
     setExpectedBack(t, back, now);
     if (turns) {

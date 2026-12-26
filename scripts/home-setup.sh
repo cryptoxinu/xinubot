@@ -452,6 +452,8 @@ if [ $# -gt 0 ]; then
   [ -f "${2:-"$(dirname "$1")/release.json"}" ] || fail "release.json has to lie beside the image"
   [ -x "$installer" ] && [ -x "$here/verify-release.sh" ] || fail "install-mac.sh and verify-release.sh have to lie beside this script"
   grep -q -- '--account <name>' "$installer" || fail "the install-mac.sh beside this script is too old for it"
+  # Before anything is made. install-mac.sh checks the copy that it installs once more.
+  "$here/verify-release.sh" "$@" || fail "this is not a release of Xinu Bot. Nothing was changed"
 fi
 for part in "$LIBRARY" "$LIBRARY/Application Support" "$LIBRARY/LaunchDaemons"; do held "$part"; done
 for part in "$base" "$folder"; do [ ! -e "$part" ] || held "$part"; done

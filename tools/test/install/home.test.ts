@@ -349,6 +349,10 @@ test('home-setup: it begins only where it can end well', mac, (t) => {
   for (const args of [[account, '-x'], [account, 'A b'], [account], [wrong], [a, a, a], [remove, x]])
     stops(l, args, /home-setup/);
   stops(l, [l.at('none.dmg')], /no such image/);
+  const good = readFileSync(l.at('scripts/verify-release.sh'), 'utf8');
+  writeFileSync(l.at('scripts/verify-release.sh'), `#!/bin/bash\n[ "$1" != '${l.image}' ]\n`);
+  stops(l, [l.image], /not a release of Xinu Bot/);
+  writeFileSync(l.at('scripts/verify-release.sh'), good);
   chmodSync(l.at('Library/Application Support'), 0o775);
   stops(l, [], /others than root may change/);
   chmodSync(l.at('Library/Application Support'), 0o755);

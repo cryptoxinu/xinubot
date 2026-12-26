@@ -173,6 +173,8 @@ export function helperModule(o: {
   shutdown: () => void;
   /** Every part of the daemon and how it is, for the health window of Xinu Host. */
   parts: () => Health[];
+  /** Its small database knows no phone, so what Xinu Host knows of them stays (R-542). */
+  rescues?: boolean;
 }): DaemonModule {
   let dates: DateList;
   let health: HealthResult | null = null;
@@ -180,6 +182,7 @@ export function helperModule(o: {
   let daily: { cancel(): void } | null = null;
   let next: { cancel(): void } | null = null;
   let stopped = false;
+  const others: (() => HealthComponent[])[] = [];
   const refresh = async (client: HostClient): Promise<HealthResult> => {
     try {
       health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
@@ -224,7 +227,6 @@ export function helperModule(o: {
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
-      const others: (() => HealthComponent[])[] = [];
       const healthParts: HealthParts = {
         also: (rows) => void others.push(rows),
         components: () => [
@@ -272,7 +274,8 @@ export function helperModule(o: {
       const alarms = alarmDevices(h, client);
       const see = async (): Promise<void> => {
         await refresh(client).catch((e: unknown) => h.log.error('helper.health', e));
-        if (!stopped) await alarms().catch((e: unknown) => h.log.error('helper.alarms', e));
+        if (!stopped && o.rescues !== true)
+          await alarms().catch((e: unknown) => h.log.error('helper.alarms', e));
       };
       const look = async (): Promise<void> => {
         await see();
@@ -340,7 +343,8 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
-    components.push(...o.others().filter((row) => row.component === 'link'));
+    // By the row `update` Xinu Host judges a build that it has just put in place (L86).
+    components.push(...o.others().filter(({ component: c }) => c === 'link' || c === 'update'));
     const { paused, atWork } = read;
     return { serving: port !== null, port: port ?? 0, paused, epoch, counts, atWork, components };
   });
