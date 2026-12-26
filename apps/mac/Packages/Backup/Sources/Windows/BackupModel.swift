@@ -26,7 +26,11 @@ public final class BackupModel {
   nonisolated static let shownFor: Double = 900
   static let asked = 3
 
-  private(set) var stage = Stage.checking
+  private(set) var stage = Stage.checking {
+    didSet { if stage != oldValue { turns += 1 } }
+  }
+  /// How often the page has changed. Who waited for something goes on only while it is the same page.
+  @ObservationIgnored private var turns = 0
   private(set) var place: BackupPlace?
   /// Nil while the daemon does not answer.
   private(set) var status: BackupStatus?
@@ -194,10 +198,11 @@ public final class BackupModel {
   func confirmChoice() async {
     guard case .confirm(let choice) = stage else { return }
     fault = nil
+    let turn = turns
     do {
       guard
         try await parts.service.confirm(.backUp(to: choice.name, newKey: choice.isNewKey)),
-        stage == .confirm(choice)
+        turn == turns
       else { return }
       chosen = choice.root
       if choice.isNewKey { return show(.make()) }
@@ -242,23 +247,33 @@ public final class BackupModel {
     } catch { fault = sentence(error) }
   }
 
-  /// The owner has said yes to this folder, and to a new key when it is one.
+  /// The owner has said yes to this folder, and to a new key when it is one. The disk may take a while. Whoever left the
+  /// page meanwhile, or was told that the key on it was not used, has changed nothing.
   private func keep(_ bundle: KeyBundle) async throws {
     guard let chosen else { return }
-    let place = try await parts.disk.ask {
-      try FileManager.default.createDirectory(
-        at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-      return try BackupPlace(chosen).owing(true)
+    let turn = turns
+    let place: BackupPlace
+    do {
+      place = try await parts.disk.ask {
+        try FileManager.default.createDirectory(
+          at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return try BackupPlace(chosen).owing(true)
+      }
+    } catch {
+      guard turn == turns else { return }
+      throw error
     }
+    guard turn == turns else { return }
     if try parts.service.secrets.backupKey() != bundle {
       // First, as a new key in the place of before is news too, should this end in between.
       if let before = parts.memory.load() { parts.memory.save(before.owing(true)) }
       try parts.service.secrets.keepBackupKey(bundle)
     }
     parts.memory.save(place)
-    try parts.service.switches.turnOnBackup()
+    // From here the paper counts, whatever comes next.
     forget()
-    (self.place, stage) = (place, .kept)
+    (self.place, stage, fault) = (place, .kept, nil)
+    try parts.service.switches.turnOnBackup()
     if let daemon = try? parts.control.daemon() { try await tell(daemon, place, bundle) }
     await look()
   }

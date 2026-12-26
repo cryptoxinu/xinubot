@@ -3,9 +3,9 @@ import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject, MailTarget } from '../../../proto/gen/ts/index.ts';
-import type { Host } from '../../../daemon/src/host.ts';
-import type { Decision } from '../../../daemon/src/policy/types.ts';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
 import { textTokens } from '../../../daemon/src/prompt/estimate.ts';
+import { FixtureChannel } from '../../../daemon/test/fakes/fixture-channel.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
@@ -14,7 +14,6 @@ import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { asSend, factsOf, fakeTool, words } from '../../../daemon/test/support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
-import { draftMessage } from './draft-message.ts';
 
 const call = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
@@ -25,6 +24,19 @@ const INVESTOR = 'ines@investor.example';
 const OLDER = 'The launch is on 4 March.';
 const NEWER = 'The launch was announced for 18 March.';
 const search = call('memory', { op: 'search', query: 'launch date' });
+
+/** A mailbox that nothing leaves, beside the voices as they ship. */
+const withMail = (m: DaemonModule): DaemonModule => {
+  if (m.name !== 'voices') return m;
+  const mail = new FixtureChannel().module();
+  return { ...m, wire: (h) => void (mail.wire(h), m.wire(h)) };
+};
+/** The model that writes has no other date than the one that the tool gives it. */
+const isToWriter = (request: string): boolean => /^BRIEF /m.test(request);
+const writes = (request: string): Turn => {
+  const [, date = 'no day'] = /The launch is on (\d+ March)/.exec(request) ?? [];
+  return says(JSON.stringify({ text: `We launch on ${date}.`, missing: [] }));
+};
 
 /** The days of what was read: from memory by the bot itself, and by code in the answer of the other one. */
 const daysOf = (text: string, pattern: RegExp): string[] =>
@@ -39,7 +51,6 @@ async function world(
   answers: { fundraising: ((text: string) => Turn)[]; comms: ((record: string) => Turn)[] },
 ): Promise<{
   d: WholeDaemon;
-  judged: Decision[];
   sent: JsonObject[];
   ask: (words: string) => Promise<string>;
 }> {
@@ -51,13 +62,7 @@ async function world(
     ...{ channel: 'mail', account, to: [INVESTOR], cc: [], bcc: [], attachments: [] },
     subject: 'Our update',
   };
-  const judged: Decision[] = [];
   const sent: JsonObject[] = [];
-  let host: Host | null = null;
-  const draft = draftMessage({
-    ...{ target, judged },
-    host: () => host ?? assert.fail('it has not started'),
-  });
   const mailer = fakeTool(
     'mailer',
     {
@@ -83,14 +88,14 @@ async function world(
   const d = await wholeDaemon(
     t,
     (seen) => {
+      if (isToWriter(textOf(seen))) return writes(textOf(seen));
       const isComms = seen.head.some((h) => h.body.includes('You keep the record of what was announced.'));
       return isComms ? comms.shift()?.(record) : fundraising.shift()?.(textOf(seen));
     },
-    { spaces: ['work'], tools: [draft, mailer] },
+    { spaces: ['work'], tools: [mailer], swap: withMail },
   );
-  host = d.host;
   asSend('mailer', 'send');
-  for (const part of ['bots', 'memory', 'delegation'])
+  for (const part of ['bots', 'memory', 'delegation', 'voices'])
     assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
   const now = Date.now();
   utimesSync(record, new Date(now - 2 * DAY), new Date(now - 2 * DAY));
@@ -111,6 +116,10 @@ async function world(
     ).run([account, at]);
     // The owner approved it. What a bot sent by itself would make nobody known (R-163).
     d.host.port('contactsSent').record(tx, account, INVESTOR, at, 'owner');
+    tx.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
+       VALUES ('ent_00000000000000000000000001', 'work', 'person', 'Ines Varga', ?, 'investor', 1, 'owner', '{}', ?)`,
+    ).run([JSON.stringify([INVESTOR]), at]);
     const allowed = ['draft_message', 'mailer'];
     signed(tx, { kind: 'bot_permission', key: 'fundraising.tools.allow', value: allowed, at });
   });
@@ -121,7 +130,7 @@ async function world(
     authority: { ...d.phone.own({ ...item, folderId: String(waits?.['id']) }) },
   });
   return {
-    ...{ d, judged, sent },
+    ...{ d, sent },
     async ask(words) {
       const made = await d.phone.change('POST', '/threads', { bot: 'fundraising', space: 'work' });
       const { runId } = await d.phone.send((made['thread'] as { id: string }).id, words);
@@ -136,7 +145,7 @@ const asksComms = call('consult_bot', {
 });
 
 test('S8: one bot asks another one, takes the newer date, says that they differed, and leaves one draft', async (t) => {
-  const { d, judged, ask } = await world(t, {
+  const { d, ask } = await world(t, {
     fundraising: [
       () => search,
       () => asksComms,
@@ -149,7 +158,10 @@ test('S8: one bot asks another one, takes the newer date, says that they differe
             .at(-1) ?? '';
         assert.ok(own !== '' && theirs !== '', text);
         const date = theirs > own ? '18 March' : '4 March';
-        return call('draft_message', { op: 'draft', text: `Dear Ines, we launch on ${date}.` });
+        return call('draft_message', {
+          ...{ op: 'draft', channel: 'mail', recipients: [{ handle: INVESTOR }], subject: 'Our update' },
+          ...{ brief: 'Tell Ines when we launch.', points: [`The launch is on ${date}.`] },
+        });
       },
       () =>
         says('The draft is ready. Work-comms says 18 March and my own notes said 4 March; I took the newer.'),
@@ -179,12 +191,12 @@ test('S8: one bot asks another one, takes the newer date, says that they differe
   const drafts = d.rows("SELECT body FROM cards WHERE kind = 'draft'");
   assert.equal(drafts.length, 1);
   const draft = JSON.parse(String(drafts[0]?.['body'])) as DraftCard;
-  assert.equal(draft.text, 'Dear Ines, we launch on 18 March.');
+  assert.match(draft.text, /^Hi Ines,\s+We launch on 18 March\./);
   assert.equal(draft.voice, 'work-investor');
-  assert.deepEqual(draft.flags, []);
+  // They are known, and all of it is of this space. What the other bot had read came from outside, and the card says so.
   assert.deepEqual(
-    judged.map((j) => [j.floor, j.rules.filter((r) => r.ruleId.startsWith('floor.'))]),
-    [[false, []]],
+    (['first_contact', 'cross_space', 'tainted'] as const).map((flag) => draft.flags.includes(flag)),
+    [false, false, true],
   );
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question')"), []);
   assert.deepEqual(d.rows('SELECT id FROM actions'), [], 'nothing went outside');
@@ -207,6 +219,12 @@ test('S8: one bot asks another one, takes the newer date, says that they differe
   );
   const requests = d.script.seen.map(textOf);
   assert.match(requests.find((r) => r.includes('Do you know?')) ?? '', /policy_blocked[^"]*depth/);
+  // Who writes the message is told what it is to say, and nothing of the notes that said another day.
+  const toWriter = requests.filter(isToWriter);
+  assert.ok(
+    toWriter.length > 0 &&
+      toWriter.every((r) => r.includes('The launch is on 18 March.') && !r.includes(OLDER)),
+  );
   // The answer is data with a size of its own, in the block that code writes.
   const block =
     /<peer bot="work-comms"[^]*?<\/peer>/.exec((requests.at(-1) ?? '').replaceAll('\\"', '"'))?.[0] ?? '';

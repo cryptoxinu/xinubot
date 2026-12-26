@@ -49,6 +49,9 @@ public struct Aside: Sendable {
   /// Of this Mac and not of its Xinu Bot, or worth nothing.
   static let stays: Set = [
     "restore", "logs", "run", "runtimes", "vm", "previous", "tmp", "backup",
+    // What macOS keeps at the top of a volume, as the data folder may be one. Most of it only root can move.
+    ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100",
+    ".metadata_never_index",
   ]
   private static let report = "report.json"
   private static let database = "xinu.db"

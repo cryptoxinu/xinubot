@@ -25,7 +25,7 @@
       }
     },
     "draft_message": {
-      "load": "always",
+      "load": "deferred",
       "lane": "L13a",
       "labels": [],
       "operations": { "draft": { "effect": "internal_write" }, "send": { "effect": "external_effect" } }
@@ -171,14 +171,22 @@
         "describe": { "effect": "read" },
         "sample": { "effect": "read" },
         "query": { "effect": "read" },
-        "find": { "effect": "read" }
+        "find": { "effect": "read" },
+        "edit": { "effect": "by_zone" },
+        "create": { "effect": "by_zone" },
+        "undo": { "effect": "by_zone" }
       }
     },
     "doc": {
       "load": "deferred",
       "lane": "L45a",
       "labels": ["per_result"],
-      "operations": { "read": { "effect": "read" } }
+      "operations": {
+        "read": { "effect": "read" },
+        "edit": { "effect": "by_zone" },
+        "create": { "effect": "by_zone" },
+        "pdf": { "effect": "by_zone" }
+      }
     },
     "tracker": {
       "load": "deferred",

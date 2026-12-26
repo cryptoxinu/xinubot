@@ -132,8 +132,44 @@ import XinuVerify
     await second.close()
   }
 
-  @Test("a first Mac that still answers is named, and paused once")
-  func twoMacs() async throws {
+  @Test("what came back is told right after pairing, before anything goes on")
+  func readFirst() async throws {
+    defer { clean() }
+    let phone = Phone([mac, new], folder: folder)
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    var identity = try #require(phone.identity)
+    identity.auditN = 20
+    phone.identities.save(.paired(identity))
+    await new.restore(from: mac.backup)
+    let view = RestoreView(
+      id: 2, kind: .restore, setAt: 1, restoredAt: 2, auditN: 13, seen: false, paused: true,
+      unconfirmed: 0, lost: 0, signIn: [], grants: [], automations: [], settings: [])
+    await new.cameBack(view)
+    let pairing = try await scan(new, phone)
+    #expect(await !new.seen.contains { $0.path == "/restore" }, "nobody asks before the yes")
+    await pairing.answer(match: true)
+    guard case .open(let second) = phone.client.phase else {
+      Issue.record("not open: \(phone.client.phase)")
+      return
+    }
+    try await eventually("live") { second.link.isLive }
+    #expect(try await second.restore() == view)
+    #expect(second.entriesLost(by: view) == 7)
+    await #expect(throws: DaemonError.self) {
+      try await second.submit(
+        .resume(OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: "")), reason: "Go on")
+    }
+    #expect(await new.restored?.paused == true)
+    await second.close()
+  }
+
+  /// After a lost answer nobody knows whether the pause still stands: another device can have ended it.
+  @Test(
+    "a first Mac that still answers is named, and is paused when the page says so",
+    arguments: [false, true])
+  func twoMacs(isResumed: Bool) async throws {
     defer { clean() }
     await mac.add(thread: plainThread())
     let phone = Phone([mac, new], folder: folder)
@@ -148,12 +184,13 @@ import XinuVerify
     await pairing.pauseEarlier()
     #expect(pairing.earlier == .unsure && pairing.earlier.isUnpaused)
     #expect(await mac.pauses == 1, "it took it, and nobody heard so")
+    if isResumed { await mac.turn { $0.settings.isPaused = false } }
     await pairing.pauseEarlier()
     #expect(pairing.earlier == .paused)
-    #expect(await mac.pauses == 1)
+    #expect(await mac.settings.isPaused)
+    #expect(await mac.pauses == (isResumed ? 2 : 1), "one that stands already changes nothing")
     await pairing.pauseEarlier()
-    let pauses = await mac.seen.filter { $0.path == "/pause" }.map(\.body)
-    #expect(pauses.count == 2 && Set(pauses).count == 1, "the same order, so it counts once")
+    #expect(await mac.seen.count { $0.path == "/pause" } == 2)
     #expect(await !new.seen.contains { $0.path == "/pause" })
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
@@ -252,10 +289,12 @@ import XinuVerify
     if isPaused {
       await earlier.pause()
       #expect(earlier.state == .unsure && again.identity?.earlier != nil)
+      await mac.turn { $0.settings.isPaused = false }
       await earlier.pause()
       #expect(earlier.state == .paused)
+      #expect(await mac.settings.isPaused, "it goes on nowhere while nobody asks it any more")
       let pauses = await mac.seen.filter { $0.path == "/pause" }
-      #expect(pauses.count == 2 && Set(pauses.map(\.body)).count == 1)
+      #expect(pauses.count == 2)
       #expect(pauses.allSatisfy { $0.device == old }, "it speaks as the device that this Mac knows")
     } else {
       earlier.leaveOn()

@@ -27,3 +27,15 @@ test('decimal: a cell has the 15 digits a spreadsheet keeps; a longer whole numb
   assert.equal(D.cellDigits('123456789012345678'), null);
   assert.equal(D.cellDigits('abc'), undefined);
 });
+
+test('decimal: whole tens, whose places are below nothing, are written with their zeros', () => {
+  for (const [c, e, text] of [
+    [5n, -1, '50'],
+    [1n, -2, '100'],
+    [-12n, -3, '-12000'],
+    [100n, 1, '10'],
+    [0n, -2, '0'],
+    [5n, 1, '0.5'],
+  ] as const)
+    assert.equal(D.format({ c, e }), text);
+});

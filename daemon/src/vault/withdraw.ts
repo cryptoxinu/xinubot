@@ -92,6 +92,8 @@ export interface WithdrawParts {
 export interface Withdrawn {
   /** The events that say something else now. */
   seqs: number[];
+  /** The conversations, cards and views that a device can have with the old words, on its screen or among its notices. */
+  reworded: string[];
   threads: readonly string[];
   /** The first time that the words may have been read. */
   from: number;
@@ -481,12 +483,12 @@ export class Withdrawals {
       blobs().dropNow(t, payload);
     }
     const said = [...(o.source === null ? [] : [o.source]), ...o.others];
-    const seqs = new Rows(t, w, { said, since: o.since }, reach).change();
+    const { seqs, reworded } = new Rows(t, w, { said, since: o.since }, reach).change();
     t.prepare(
       "UPDATE recall_log SET query = '', items = '[]' WHERE id IN (SELECT value FROM json_each(?))",
     ).run([JSON.stringify(stands.searches)]);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
-    return { seqs, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
+    return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }
 }
 

@@ -39,7 +39,7 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  doc_files: NAMES,
+  ...{ doc_files: NAMES, doc_edits: NAMES },
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
@@ -222,11 +222,15 @@ export async function writtenBy(
   const hits = new Map<string, HomeHit>();
   const texts = new Set(units.flatMap((u) => u.gone));
   const put = (ref: string, path: string, blobId: string, words: string, found: string[] = []): void => {
-    const hit = hits.get(ref) ?? { ref, path, preview: preview(words), versions: [], lines: [] };
+    const hit = hits.get(ref) ?? {
+      ...{ ref, path, preview: preview(words), versions: [], lines: [], blocks: [], all: [] },
+      ...{ needsTick: true, along: [] },
+    };
+    const lines = [...new Set([...hit.lines, ...found])];
     hits.set(ref, {
       ...hit,
       versions: [...hit.versions, blobId],
-      lines: [...new Set([...hit.lines, ...found])],
+      ...{ lines, all: lines },
     });
   };
   for await (const { path, blobId, text } of home.versions()) {

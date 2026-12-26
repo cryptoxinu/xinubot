@@ -7,20 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  sentinel:
-    if: startsWith(github.ref, 'refs/tags/mac-v')
-    environment: release
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - env:
-          XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
-        run: node tools/src/guard.ts sentinel
-
   # Builds and tests without any secret, and without the names of the builder: they are secrets too, and signing puts
   # them into the app.
   host_app_build:
@@ -47,10 +33,15 @@ jobs:
         with:
           version: ${{ steps.version.outputs.version }}
           build: ${{ github.run_number }}
+      - run: |
+          node tools/src/install-kit.ts "$RUNNER_TEMP/kit/Xinu Install"
+          tar -C "$RUNNER_TEMP/kit" -cf "$RUNNER_TEMP/install-kit.tar" 'Xinu Install'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-unsigned
-          path: ${{ runner.temp }}/host-unsigned.tar
+          path: |
+            ${{ runner.temp }}/host-unsigned.tar
+            ${{ runner.temp }}/install-kit.tar
           if-no-files-found: error
           retention-days: 1
 
@@ -85,12 +76,18 @@ jobs:
     needs: [host_app_build, host_app_questions]
     environment: release
     runs-on: xcode-27
-    timeout-minutes: 40
+    # Apple looks at three things, one after the other.
+    timeout-minutes: 90
     permissions:
       contents: read
       id-token: write
       attestations: write
     steps:
+      # Is this the room that the owner filled? The job that signs looks itself, so a run waits for one approval and not for two.
+      - env:
+          XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
+        run: |
+          [[ $XINU_SENTINEL =~ ^[0-9a-f]{64}$ ]] || { echo '::error::the environment "release" has no secrets'; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -127,7 +124,7 @@ jobs:
           printf %s "$NOTARY_KEY" > "$work/notary.p8"
           password=$(openssl rand -hex 24)
           security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -t 3600 "$keychain"
+          security set-keychain-settings -t 7200 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           security import "$work/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign \
             >/dev/null
@@ -169,17 +166,32 @@ jobs:
           mkdir -p "$out" "$work/image"
           ditto "$app" "$work/image/Xinu Host.app"
           ln -s /Applications "$work/image/Applications"
+          # An image of a folder that macOS can check by itself, wherever it lies.
+          sealed() {
+            hdiutil create -quiet -fs APFS -volname "$1" -srcfolder "$2" "$3"
+            step "signing $(basename "$3")" codesign --sign "$XINU_SIGN_IDENTITY" --timestamp "$3"
+            notarise "$3"
+            step "stapling $(basename "$3")" xcrun stapler staple "$3"
+          }
           image="$out/Xinu-Host.dmg"
-          hdiutil create -quiet -fs APFS -volname 'Xinu Host' -srcfolder "$work/image" "$image"
-          step 'signing the image' codesign --sign "$XINU_SIGN_IDENTITY" --timestamp "$image"
-          notarise "$image"
-          step 'stapling the image' xcrun stapler staple "$image"
+          sealed 'Xinu Host' "$work/image" "$image"
           node tools/src/host-app.ts entry "$app" "$image" > "$out/release.json" 2> "$work/said" \
             || { echo "::error::failed: release.json"; exit 1; }
+          # What the owner installs with, and gives an administrator's password to. So macOS says who made it before anything
+          # in it runs. Whoever has the app can read the names in it as well.
+          tar -C "$work" -xf "$RUNNER_TEMP/in/install-kit.tar"
+          mkdir -p "$work/Xinu Install/apps/mac/Config"
+          cp apps/mac/Config/Identity.local.xcconfig "$work/Xinu Install/apps/mac/Config/"
+          # Apple takes no program that another maker signed without its hardened runtime.
+          step 'signing gh' codesign --force --sign "$XINU_SIGN_IDENTITY" --options runtime --timestamp \
+            "$work/Xinu Install/bin/gh"
+          sealed 'Xinu Install' "$work/Xinu Install" "$out/Xinu-Install.dmg"
       - id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/out/Xinu-Host.dmg
+          subject-path: |
+            ${{ runner.temp }}/out/Xinu-Host.dmg
+            ${{ runner.temp }}/out/Xinu-Install.dmg
       # An installed Xinu Host checks the provenance of the next build without a login, so it lies beside the image.
       - env:
           PROOF: ${{ steps.attest.outputs.bundle-path }}
@@ -218,10 +230,10 @@ jobs:
     steps:
       - run: echo "nothing to build yet"
 
+  # It gets the environment `release` with the first thing that it signs (L35a). Until then it would ask the owner for nothing.
   mac_client:
     if: startsWith(github.ref, 'refs/tags/mac-v')
     needs: mac_client_build
-    environment: release
     runs-on: xcode-27
     timeout-minutes: 40
     steps:

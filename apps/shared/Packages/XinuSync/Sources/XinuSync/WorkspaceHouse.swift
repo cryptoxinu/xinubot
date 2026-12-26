@@ -113,7 +113,7 @@ extension Workspace {
         unsent: HouseError.notSent)
     } catch let error as DaemonError {
       throw error.body.map { HouseError.refused($0.code) } ?? HouseError.noWord
-    } catch is TransportError {
+    } catch is NoWord {
       throw HouseError.noWord
     }
   }
