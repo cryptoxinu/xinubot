@@ -316,9 +316,17 @@
 
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
-      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]
+      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open],
+      opens: NoticePlace? = nil
     ) -> CardRecord.Body {
-      .notice(NoticeCard(code: code, text: text, actions: actions))
+      .notice(NoticeCard(code: code, text: text, actions: actions, opens: opens))
+    }
+
+    /// A bot offers to connect a service that the owner has named.
+    public static func connectOffer(_ values: JSONObject) -> CardRecord.Body {
+      notice(
+        "Google can be connected to Work.", code: "connect_offer", [.open],
+        opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
     // MARK: Fixtures
