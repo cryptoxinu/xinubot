@@ -58,7 +58,10 @@ export class HouseNetwork extends Network {
 
   async createUdpSocket(o: UdpSocketOptions): Promise<UdpSocket> {
     const family = o.type === 'udp4' ? 4 : 6;
-    if (!this.#dialer.own().some((a) => readAddress(a)?.family === family))
+    const own = this.#dialer.own().map((a) => readAddress(a)?.family);
+    // Without the older kind matter.js goes on. Without the newer one it does not start, so a home where that is turned off
+    // has a socket for it that reaches nobody.
+    if (!own.includes(family) && (family === 4 || own.length === 0))
       throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
     if (o.listeningPort === MDNS_PORT)
       return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns', this.#on());

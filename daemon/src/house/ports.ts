@@ -83,6 +83,7 @@ export interface LocalStream {
  */
 export interface LocalDialer {
   connect(address: string, port: number, o: { signal: AbortSignal }): Promise<LocalStream>;
+  /** For IPv6 in a home that has none of it: a socket that reaches nobody. */
   udp(to: 'mdns' | 'ssdp' | 'home', o?: { family?: 4 | 6; port?: number }): Promise<DatagramSocket>;
   /** The addresses at which a device of the home reaches us. */
   own(): readonly string[];

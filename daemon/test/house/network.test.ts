@@ -20,3 +20,10 @@ test('house.network: a device that gives a link-local address alone is reached t
   // Nothing was tried under a name that the system does not know.
   assert.ok(!r.log.said.some((l) => l.includes('house.dial_refused')));
 });
+
+test('house.network: a home where IPv6 is turned off adds a device all the same', async (t) => {
+  const r = await runningHouse(t, { dialer: (d) => ({ ...d, own: () => ['127.0.0.1'] }) });
+  const lamp = await r.house.lamp('Lamp');
+  assert.equal((await r.ask('pair', { proof: { code: lamp.code } })).devices.length, 1);
+  assert.equal(lamp.controllers, 1);
+});
