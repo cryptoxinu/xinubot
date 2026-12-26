@@ -7,6 +7,7 @@ import { automationApp } from '../support/automation-app.ts';
 import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { letIn } from '../support/strangers.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const MINUTE = 60_000;
@@ -88,8 +89,9 @@ test('reminders.said: found by its words and cancelled, and what is not sure goe
 
 test('reminders.said: a device that the owner has not called theirs yet has no such way', async (t) => {
   const { x, thread } = await start(t, [says('I cannot do that yet.')]);
-  x.host.store.tx((w) => void w.prepare('UPDATE devices SET is_owners = 0 WHERE id = ?').run([x.phone.id]));
-  await x.ask(thread, 'Remind me in 20 minutes to water the plants');
+  const second = await letIn(x, x.phone, 'phone');
+  const { runId } = await second.send(thread, 'Remind me in 20 minutes to water the plants');
+  assert.equal(await x.settled(String(runId)), 'succeeded');
   assert.equal(x.script.seen.length, 1, 'the model hears it, with all that holds there');
   assert.equal(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length, 0);
 });
