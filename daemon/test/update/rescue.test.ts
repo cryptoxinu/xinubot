@@ -195,13 +195,18 @@ function restore(mac: UpdateMac): void {
   mac.change("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'epoch'");
 }
 
+/** The copy from before an update, which stays beside the data for the way back. */
+function leaveCopy(mac: UpdateMac, database: Buffer): void {
+  const copy = join(mac.root, 'previous', 'snapshot');
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, 'xinu.db'), database, { mode: 0o600 });
+}
+
 test('R-542: after a restore no older list lets in the devices from before it', async (t) => {
   const mac = await paired(t);
   const secret = await gives(mac);
   assert.ok(!readFileSync(join(mac.root, 'run', 'door.json'), 'utf8').includes(secret));
-  const copy = join(mac.root, 'previous', 'snapshot');
-  mkdirSync(copy, { recursive: true });
-  copyFileSync(join(mac.root, 'xinu.db'), join(copy, 'xinu.db'));
+  leaveCopy(mac, readFileSync(join(mac.root, 'xinu.db')));
   await mac.inRescue();
   assert.equal((await mac.status()).state?.state, 'rescue', 'the control');
   await mac.down();
@@ -232,6 +237,7 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
     phone.approve = newKey();
     return (await mac.daemon.helper.call('daemon.pairing_begin', {})).qr;
   };
+  const before = readFileSync(join(mac.root, 'xinu.db'));
   restore(mac);
 
   // The daemon falls while the digits are compared: nobody is paired, and it says why nothing goes on.
@@ -241,6 +247,8 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
   });
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   await mac.down();
+  // The copy from before the update still knows it, and that trust has ended.
+  leaveCopy(mac, before);
   await mac.inRescue();
   await assert.rejects(mac.status());
   const nonce = phone.nonce();
@@ -250,6 +258,7 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
   ])
     assert.equal((a.body['details'] as { reason?: string }).reason, 'update_waits');
   await mac.down();
+  rmSync(join(mac.root, 'previous'), { recursive: true });
 
   // It falls after both have said yes. The phone comes in, and that is not yet its first word to the daemon.
   await mac.up();
