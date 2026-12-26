@@ -281,6 +281,38 @@ test('session_search.whose: a quotation is the message that it names, and one of
   assert.deepEqual(texts(hits, 'snippet'), ['owner: Where should we meet?\nbot: At the Numbat Arms.']);
 });
 
+test('session_search.near: the messages beside one are read from it on, however long the talk is', async (t) => {
+  const x = await memoryStart(t);
+  const thread = x.chat();
+  for (const n of [1, 2, 3]) await x.tell(thread, `Numbat ${n}`, says(`Quokka ${n}`));
+  const middle = { messageId: x.messages(thread)[2]?.id ?? '', before: 1, after: 2 };
+  const asked: string[] = [];
+  const readTx = x.store.readTx.bind(x.store);
+  x.store.readTx = (fn) =>
+    readTx((r) =>
+      fn({
+        prepare(sql) {
+          asked.push(sql);
+          return r.prepare(sql);
+        },
+      }),
+    );
+  const { value } = await call(x, thread, 'session_search', 'around', middle);
+  assert.deepEqual(texts(value['messages'], 'text'), ['Quokka 1', 'Numbat 2', 'Quokka 2', 'Numbat 3']);
+
+  const beside = asked.filter((sql) => /ORDER BY m\.n/.test(sql));
+  assert.equal(beside.length, 2);
+  for (const sql of beside) {
+    const plan = readTx((r) => r.prepare(`EXPLAIN QUERY PLAN ${sql}`).all());
+    const steps = plan.map((p) => String(p['detail']));
+    assert.ok(
+      steps.some((d) => /^SEARCH m USING INTEGER PRIMARY KEY/.test(d)),
+      steps.join('\n'),
+    );
+    assert.ok(!steps.some((d) => d.includes('FOR ORDER BY')), steps.join('\n'));
+  }
+});
+
 test('memory.search says of a dose that is not settled that it is not, with each side that this bot may know', async (t) => {
   const x = await memoryStart(t);
   x.bot('ada');

@@ -136,10 +136,11 @@ export function sessionSearch(o: SessionSearchParts): Tool {
       const one = r.prepare(`SELECT m.* FROM messages m WHERE m.id = ? AND ${SEEN}`).get([a.messageId]);
       if (one === undefined || !labels.has(String(one['thread_id'])) || isTheirs(strangers, one))
         throw new XinuError('not_found', 'no such message', { field: 'messageId' });
+      // `+`: by number from this message on, so that a few rows are enough. The index of the thread would sort all of it.
       const beside = (sign: '<' | '>', count: number): Row[] =>
         r
           .prepare(
-            `SELECT m.* FROM messages m WHERE m.thread_id = ? AND m.n ${sign} ? AND ${SEEN}
+            `SELECT m.* FROM messages m WHERE +m.thread_id = ? AND m.n ${sign} ? AND ${SEEN}
              ORDER BY m.n ${sign === '<' ? 'DESC' : 'ASC'} LIMIT ?`,
           )
           .all([one['thread_id'] ?? null, one['n'] ?? null, count])
