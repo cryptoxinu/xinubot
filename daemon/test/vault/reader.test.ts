@@ -141,7 +141,11 @@ test('hold: the site where somebody signs in is told, and nothing that stands be
     ])
       assert.deepEqual(back(plain), [], `${how}: ${plain}`);
     for (const word of ['peppermint', 'robin peppermint', 'with peppermint']) {
-      const said = back(`sign in to https://shop.example.com ${word}`).join();
+      // Without what code finds by itself, as a word that it does not know.
+      const text = `sign in to https://shop.example.com ${word}`;
+      const said = held(text, [], how)
+        .map((p) => text.slice(p.start, p.end))
+        .join();
       assert.ok(said.includes('peppermint') && !said.includes('shop'), `${how}: ${word}: ${said}`);
     }
     for (const part of ['?key=peppermint', '/peppermint'])
