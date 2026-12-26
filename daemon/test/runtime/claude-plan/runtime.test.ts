@@ -4,6 +4,7 @@
  * truth — a fresh session is handed the conversation once as a record and a purged thread is never resumed (ruling 1);
  * a live session is reused within a run; admission, init checks, the plan limit and redaction hold.
  */
+import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
