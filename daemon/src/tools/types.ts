@@ -28,6 +28,11 @@ export type ActionFacts = Omit<
 export interface Operation {
   schema: JSONSchema;
   effect: EffectOf;
+  /**
+   * The widest that a call of it reaches, for the manifest of full access (R-196). Without it: `own` for what only reads
+   * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
+   */
+  reach?: 'own' | 'others';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */
@@ -157,11 +162,14 @@ export interface ToolResult {
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */
   notYet?: string;
+  /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
+  files?: string[];
 }
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: CardKind, body: CardBody): string;
+  /** `also`: what the content of the card brings with it, beside what the conversation has read. */
+  create(kind: CardKind, body: CardBody, also?: Labels): string;
   update(id: string, body: CardBody): void;
 }
 /** A body, or what makes one inside the transaction of the card, together with rows of its own. */

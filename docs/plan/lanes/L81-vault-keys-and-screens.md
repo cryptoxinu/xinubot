@@ -118,11 +118,12 @@ forms": three segments, one sentence under them that changes with the segment, a
 5. A `cli` device and a device without a sensor have no vault key: they list titles and hints and show no value.
 
 ### L81a: the list and an item
-6. "Vault" is reached from "You" on iPhone and from the foot of the sidebar on Mac, with back, search and "Add". It
-   is one list on both, grouped by kind, headed "Bots may use" over the choices, with search over titles, sites and
-   kinds. A row holds the item's face, title, hint and the choice as one word. "Sending forms" is the last group, with
-   one row, "Can bots submit forms for you?", that opens a screen of its own. A card's date and limits stand on the
-   item, never in the list.
+6. "Vault" is reached from "You" on iPhone and from the foot of the sidebar on Mac, with back, search and "Add". It is
+   one list on both, grouped by kind, headed "Bots may use" over the choices, with search over titles, sites and kinds.
+   A row holds the item's face, title, hint and the choice as one word. "Sending forms" is the last group, with one
+   row, "Can bots submit forms for you?", that opens a screen of its own. "Add" asks for the kind and its fields. An
+   identity document has the plain field `expiry`; the form offers it and never insists. A card's date and limits stand
+   on the item, never in the list.
 7. The list and an item are drawn from the mirror: titles, kinds, places, hints, the choice, the last use. No value
    and no envelope is in the mirror.
 8. An item shows its face and fields, secret ones as dots; a card's date; the sentence of rule 18 and the three pills;
@@ -192,8 +193,10 @@ forms": three segments, one sentence under them that changes with the segment, a
 30. After a restore every item is there and none is released without the device: the old host's wraps open nothing.
     One card lists the items that were on "Always"; one Face ID wraps them for the new host and signs their choices
     again. Until then they behave as "Ask me".
-31. With no device left, Xinu Host takes the recovery key from paper, opens the owner key in the helper's memory for
-    at most 30 minutes, wraps it for the first device that pairs, and overwrites it.
+31. With no device left, Xinu Host takes the recovery key from paper, opens the owner key in the helper's memory for at
+    most 30 minutes, wraps it for the first device that pairs, and overwrites it. In a hosted installation nobody types
+    it at the host. The new phone, on which the recovery key was typed for the proof, opens the recovery wrap itself,
+    wraps the owner key for its own key and signs `vault_setup`.
 32. A revoked device loses its wrap in the same step that revokes its keys, and the host refuses it envelopes.
 33. "Change the vault's key", on the page for a lost device: one Face ID makes a new owner key, wraps every item's
     key for it, signs `vault_rekey`, and the helper drops the old wraps when all items are done. A stop in the

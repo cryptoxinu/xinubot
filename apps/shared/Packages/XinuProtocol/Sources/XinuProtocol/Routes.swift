@@ -565,10 +565,12 @@ public struct StreamHello: Codable, Sendable, Equatable {
 public struct StreamPresence: Codable, Sendable, Equatable {
   public var presence: Presence
   public var timeZone: String
+  public var kit: Int?
 
-  public init(presence: Presence, timeZone: String) {
+  public init(presence: Presence, timeZone: String, kit: Int? = nil) {
     self.presence = presence
     self.timeZone = timeZone
+    self.kit = kit
   }
 
   public enum Presence: OpenEnum {
@@ -1000,12 +1002,14 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case limits
     case modelKey
     case ask
+    case access
+    case permissions
     case backup
     case accounts
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .access, .permissions, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1014,6 +1018,8 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case "limits": self = .limits
       case "model_key": self = .modelKey
       case "ask": self = .ask
+      case "access": self = .access
+      case "permissions": self = .permissions
       case "backup": self = .backup
       case "accounts": self = .accounts
       case "voices": self = .voices
@@ -1028,6 +1034,8 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case .limits: "limits"
       case .modelKey: "model_key"
       case .ask: "ask"
+      case .access: "access"
+      case .permissions: "permissions"
       case .backup: "backup"
       case .accounts: "accounts"
       case .voices: "voices"

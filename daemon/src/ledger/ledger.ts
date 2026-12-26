@@ -5,6 +5,7 @@ import { reasonOf } from '../backup/destination.ts';
 import { Said } from '../backup/health.ts';
 import { RUNS_AFTER_REBUILD, noteRemovesNothing, placeOf } from '../backup/known.ts';
 import type { SealedPlace } from '../backup/place.ts';
+import type { PurgeLine } from '../backup/retention.ts';
 import type { LedgerSide } from '../backup/service.ts';
 import { defineFaultPoints, fault, faultAt } from '../engine/fault.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -216,7 +217,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   lines(): LedgerLine[] {
     return [...this.#file.lines()];
   }
-  purges(): { n: number; id: string; at: number }[] {
+  purges(): PurgeLine[] {
     return this.#file.purges();
   }
   revoked(deviceId: string, keyId: string): boolean {
@@ -436,6 +437,9 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   /** Of a restore without the ledger: who may still know of a purge (S2). */
   awaited(r: Reader): string[] {
     return this.#clients.awaited(r, (id) => this.#file.names(id));
+  }
+  lacks(): boolean {
+    return this.#p.store().readTx((r) => this.awaited(r)).length > 0;
   }
   pending(deviceId: string): boolean {
     return this.#p.store().readTx((r) => this.#clients.pending(r, deviceId));

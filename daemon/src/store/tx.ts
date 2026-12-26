@@ -87,11 +87,14 @@ export const cleaned = (o: Open, v: Json, whose: Whose = {}): Json =>
 
 export function unionLabels(a: Labels, b: Labels): Labels {
   const both = (x: string[], y: string[]): string[] => [...new Set([...x, ...y])].sort();
+  const ownFiles = (a.untrusted || b.untrusted) && [a, b].every((l) => !l.untrusted || l.ownFiles === true);
   return {
     spaces: both(a.spaces, b.spaces),
     private: a.private || b.private,
     untrusted: a.untrusted || b.untrusted,
     privateSources: both(a.privateSources, b.privateSources),
+    // Whoever says nothing of it has read something from outside.
+    ...(ownFiles ? { ownFiles } : {}),
   };
 }
 
@@ -108,7 +111,8 @@ export function requireLabels(l: Labels): Labels {
     !lists(l.spaces) ||
     !lists(l.privateSources) ||
     typeof l.private !== 'boolean' ||
-    typeof l.untrusted !== 'boolean'
+    typeof l.untrusted !== 'boolean' ||
+    !['undefined', 'boolean'].includes(typeof l.ownFiles)
   ) {
     fail('invalid_argument', 'labels are required');
   }
@@ -124,6 +128,7 @@ const OWN_ROWS = new Set([
   'messages',
   'messages_fts',
   'file_refs',
+  'file_records',
   'cards',
   'owner_state',
   'client_ops',
@@ -131,9 +136,12 @@ const OWN_ROWS = new Set([
 ]);
 /** The columns of those tables that another module may change. */
 const SHARED_COLUMNS: Readonly<Record<string, readonly string[]>> = { messages: ['run_id'] };
+/** A step or a session that another module takes away takes its records with it. Only a migration makes a trigger. */
+const OF_HOLDER = /^file_records_of_/;
 export const MODULE_ACCESS: Access = {
-  mayWrite: (table, column) => {
+  mayWrite: (table, column, by) => {
     if (!OWN_ROWS.has(table)) return !/^(sqlite_|messages_fts)/.test(table);
+    if (table === 'file_records') return by !== null && OF_HOLDER.test(by);
     return column !== null && SHARED_COLUMNS[table]?.includes(column) === true;
   },
   mayRead: (table) => table !== 'owner_state',

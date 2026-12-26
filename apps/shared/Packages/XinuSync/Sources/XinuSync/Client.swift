@@ -118,7 +118,8 @@ public final class Client {
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
-      transport: transport, clock: clock, now: now,
+      transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
+      clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
@@ -130,6 +131,22 @@ public final class Client {
     leftAt = nil
     phase = .open(workspace)
     await workspace.open()
+  }
+
+  /// The device key went along to the restored Mac, so it still speaks to the earlier one.
+  private func watch(_ earlier: EarlierPairing, by keys: KeyRef) -> EarlierMacWatch? {
+    guard now().millis - earlier.since < EarlierMacWatch.limit else {
+      note(keys) { $0.earlier = nil }
+      return nil
+    }
+    guard let transport = transport(earlier.place, earlier.linkSecret),
+      let signer = try? platform.keys.signers(keys).device
+    else { return nil }
+    return EarlierMacWatch(
+      daemon: Daemon(
+        transport: transport, signer: signer, deviceId: earlier.deviceId,
+        daemonPub: earlier.daemonPub, epoch: earlier.epoch, now: now)
+    ) { [weak self] in self?.note(keys) { $0.earlier = nil } }
   }
 
   /// Without a way what is here can still be read, and the owner is asked to pair again.
@@ -210,7 +227,7 @@ public final class Client {
     let revoked = Mutex(false)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
-      transport: transport, clock: clock, now: now,
+      transport: transport, earlier: nil, clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })

@@ -97,6 +97,7 @@ public actor OwnerState: OwnerStateStore {
         refusals[key] = nil
         if waiting[key] == value { waiting[key] = nil }
         try await store.applyState([entry(key, answer)], stateSeq: nil)
+        if case .read(let thread) = key { await engine.withdrawRead([thread]) }
       } catch DaemonError.refused(let body) where body.isForNow {
         later(key) { await $0.send(key) }
         return
