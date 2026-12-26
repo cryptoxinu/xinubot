@@ -21,6 +21,7 @@ public let registrations: [Registration] = [
   .card(ReminderModule.self),
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),
+  .notices(ApprovalNotices.self),
   .surface(UpdateSurface.self),
   .part(SignInPart.self),
   .part(ConnectorPart.self),

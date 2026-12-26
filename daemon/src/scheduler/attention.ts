@@ -1,8 +1,8 @@
-import type { AttentionItem } from '../attention/types.ts';
 import type { Behind, Work } from '../attention/gate.ts';
 import { forgetOld } from '../attention/log.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
+import type { AttentionItem } from '../gateway/push/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { AutomationId } from './automation.ts';
 import { inForce } from './holds.ts';

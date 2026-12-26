@@ -92,9 +92,10 @@ struct SigningPage: View {
           now: workspace.now)
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
-    case .owner(let body, let change, let connector):
+    case .limits(let limits): LimitsToSign(limits: limits)
+    case .owner(let body, let change, let words, let connector):
       OwnerPage(
-        request: body, change: change, connector: connector,
+        request: body, change: change, words: words, connector: connector,
         warning: OwnerWords.warning(body, now: workspace.now()))
     case .mandate(let sheets):
       MandatePage(model: model, sheets: sheets, bots: bots, now: workspace.now())
@@ -342,12 +343,32 @@ private struct RenewalPage: View {
   }
 }
 
+/// Several amounts at once. Each is a request of its own, and one Face ID signs all of them.
+private struct LimitsToSign: View {
+  let limits: [OwnerLimit]
+
+  var body: some View {
+    SheetQuestion(question: "Allow these amounts?")
+    Text("Your bots stop when one of them is reached.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Facts {
+      ForEach(limits, id: \.limit) { limit in
+        SignedFact(
+          SpendingLimit(key: limit.limit).title(Words.space), Money.words(limit.ceilingMicro))
+      }
+    }
+    .padding(.top, Space.l)
+  }
+}
+
 private struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
+  let words: [String]
   let connector: ChangeText?
   /// What it costs.
   let warning: String?
+  @State private var showsText = false
 
   var body: some View {
     if let connector {
@@ -355,9 +376,29 @@ private struct OwnerPage: View {
     } else {
       SheetQuestion(question: OwnerWords.title(request) + "?")
     }
-    Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    if words.isEmpty {
+      Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    } else {
+      VStack(alignment: .leading, spacing: Space.s) {
+        ForEach(words, id: \.self) { line in
+          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+            .foregroundStyle(Tint.ink)
+        }
+      }
+      .padding(.top, Space.s)
+      if change != nil {
+        QuietAction(
+          to: Text(showsText ? "Hide what is written" : "Show exactly what is written"),
+          id: "signing.exact"
+        ) { showsText.toggle() }
+        .frame(minHeight: Size.touch).padding(.top, Space.s)
+      }
+    }
     if let warning { SheetWarning("\(warning)") }
-    if connector == nil, let change { DiffView(diff: change).padding(.top, Space.s) }
+    // Without words of ours the text itself is all there is to read.
+    if connector == nil, let change, showsText || words.isEmpty {
+      DiffView(diff: change).padding(.top, Space.s)
+    }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
@@ -385,12 +426,13 @@ struct SigningFoot: View {
   var body: some View {
     VStack(spacing: Space.tight) {
       notes
-      if case .refused = model.content {
-        Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
-      } else if let note = model.note {
-        Text(note).font(Letters.message).foregroundStyle(Tint.ink)
-          .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
+      if let note = model.note {
+        Text(verbatim: note).font(Letters.message).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).padding(.bottom, Space.s)
+          .accessibilityIdentifier("signing.note")
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .refused = model.content {
+        Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else {
         if isTaskFirst {
           // The whole act is read here, and what is allowed for the task on the page after it.
@@ -475,7 +517,7 @@ struct SigningFoot: View {
         // Sheets of what a bot does alone go on waiting. Only on their card does "Not now" end them.
         SheetWord(isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
-          SheetWord("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+          SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
       }
     }
@@ -500,8 +542,9 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .owner(let body, _, _): return OwnerWords.act(body)
     case .mandate(let sheets): return MandateWords.act(sheets.map(\.offer))
+    case .limits: return "Allow these amounts"
+    case .owner(let body, _, _, _): return OwnerWords.act(body)
     case .loading, .refused: return "One moment"
     }
   }

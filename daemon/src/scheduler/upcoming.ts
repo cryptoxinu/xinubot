@@ -68,7 +68,7 @@ export function upcoming(
 
 /** Which device says a firing itself, so that it gets no push for it (R-449). */
 export interface HeldFirings {
-  speaks(deviceId: string, firingId: string, rev: string): boolean;
+  speaks(deviceId: string, firing: { firingId: string; text: string; dueAt: number }): boolean;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -76,11 +76,11 @@ declare module '../host.ts' {
   }
 }
 export const heldFirings = (read: <T>(fn: (r: Reader) => T) => T): HeldFirings => ({
-  speaks: (deviceId, firingId, rev) =>
+  speaks: (deviceId, { firingId, text, dueAt }) =>
     read((r) =>
       r
         .prepare('SELECT 1 AS n FROM held_firings WHERE device_id = ? AND firing_id = ? AND rev = ?')
-        .get([deviceId, firingId, rev]),
+        .get([deviceId, firingId, revOf(text, dueAt)]),
     ) !== undefined,
 });
 /** All that a device holds now, in the place of what it held. */

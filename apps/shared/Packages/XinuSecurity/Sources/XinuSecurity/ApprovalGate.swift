@@ -130,8 +130,14 @@ public struct ApprovalGate: Sendable {
   }
 
   public func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
-    let signed = try await sign([.owner(body)], reason: reason)[0]
-    return OwnerSigned(body: signed.body, keyId: signed.keyId, signature: signed.signature)
+    try await sign([body], reason: reason)[0]
+  }
+
+  /// One prompt for all of them.
+  public func sign(_ bodies: [OwnerBody], reason: String) async throws -> [OwnerSigned] {
+    try await sign(bodies.map(SignedBody.owner), reason: reason).map {
+      OwnerSigned(body: $0.body, keyId: $0.keyId, signature: $0.signature)
+    }
   }
 
   /// The device fills in who signs and when. The rest stays as the daemon made it.

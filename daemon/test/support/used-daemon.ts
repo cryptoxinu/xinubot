@@ -58,7 +58,7 @@ export async function usedDaemon(
   t: TestContext,
   /** Before the set is made, and after it while the daemon still runs. */
   o: {
-    before?: (d: WholeDaemon) => void | Promise<void>;
+    before?: (d: WholeDaemon, stolen: ScriptedDevice) => void | Promise<void>;
     /** Once the set is there, before the second phone is revoked. */
     made?: (d: WholeDaemon, disk: string, key: KeyBundle) => Promise<void>;
     after?: (d: WholeDaemon) => Promise<void>;
@@ -88,7 +88,7 @@ export async function usedDaemon(
   await d.settled(await d.approve(), 'needs_owner');
   const stolen = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
   await d.ask(thread, 'And once more.');
-  await o.before?.(d);
+  await o.before?.(d, stolen);
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   const [set = ''] = (await rested(d)).sets.map((s) => s.name);
   await d.host.port('backupService').idle();

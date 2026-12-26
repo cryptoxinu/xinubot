@@ -1,8 +1,8 @@
 import type { Reader } from '../engine/rows.ts';
 import type { Period } from '../engine/zone.ts';
+import type { AttentionChannel, AttentionItem } from '../gateway/push/types.ts';
 import type { Logger } from '../log.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { AttentionChannel, AttentionItem } from './types.ts';
 
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 

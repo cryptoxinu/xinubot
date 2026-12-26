@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import type { JsonObject, RouteId, SignedKind } from '@xinu/proto';
+import type { JsonObject, PushBody, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
 import type { KeyBundle } from '../../../src/backup/recovery-key.ts';
@@ -420,6 +420,8 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
       [...heldIn(join(of.dir.root, 'backup'))].map(([f, held]) => f + held.toString('latin1')).join('\n'),
     ),
     read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
+    read('push', 'to Apple', JSON.stringify(of.apple.got)),
+    read('push', 'opened by the app', JSON.stringify(await openedPushes(of))),
     read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
     read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),
     ...(await answers(of)).map(({ id, answer }) => ({
@@ -428,6 +430,10 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     })),
   ];
 }
+
+/** What the app of this installation makes of its pushes. */
+const openedPushes = (of: Installation): Promise<PushBody[]> =>
+  Promise.all(of.apple.got.map((p) => of.box.open(of.phone.id, p.payload)));
 
 /** Everything that an owner can read of their own daemon. */
 export async function answers(of: Installation): Promise<{ id: RouteId; answer: Answer }[]> {

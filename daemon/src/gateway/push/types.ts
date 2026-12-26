@@ -1,5 +1,23 @@
+import type { PushBody } from '@xinu/proto';
+
 /** How loudly a notice arrives, in the words of the phone's system. */
 export type PushLevel = 'passive' | 'active' | 'time_sensitive';
+
+/** What a notice says, and what a tap on it opens. It goes out sealed for one device. */
+export type PushMessage = Omit<PushBody, 'badge' | 'ids'>;
+
+export interface PushOptions {
+  level: PushLevel;
+  /** The end of the card. After it the notice is of no use, and Apple drops it. */
+  expiresAt: number;
+  /** The notice on the device that this one takes the place of. */
+  replaces?: string;
+}
+
+export interface PushSender {
+  /** Resolves when Apple took it, or when it is of no use any more. It never throws for a device that is gone. */
+  send(deviceId: string, m: PushMessage, o: PushOptions): Promise<void>;
+}
 
 /** Something that could speak, with ids and no text (R-437). */
 export interface AttentionItem {
@@ -34,8 +52,11 @@ export interface Attention {
   install(gate: PushGate): void;
 }
 
-declare module '../host.ts' {
+declare module '../../host.ts' {
   interface PortMap {
+    push: PushSender;
     attention: Attention;
+    /** `look`: a phone gave its address, so it is time to see whether there is a push key. */
+    pushStatus: { trouble(): string | null; look(): void };
   }
 }

@@ -23,6 +23,7 @@ import { putOwnerState } from '../state.ts';
 import { PAGE_BYTES } from '../sync.ts';
 
 const HISTORY = 100;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
@@ -103,7 +104,13 @@ export function mountReads(p: Parts): void {
   mount<RouteInput, Inbox>('GET /inbox', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      const cards = t.prepare("SELECT * FROM cards WHERE state = 'open' ORDER BY created_at, id").all();
+      // An archived thread asks for nothing.
+      const cards = t
+        .prepare(
+          `SELECT cards.* FROM cards JOIN threads ON threads.id = cards.thread_id
+           WHERE state = 'open' AND archived_at IS NULL ORDER BY cards.created_at, cards.id`,
+        )
+        .all();
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
         ...{ counts, badge, items: h().optional('inboxItems')?.(t, seen) ?? [] },
@@ -119,12 +126,19 @@ export function mountReads(p: Parts): void {
       await p.owners.forRead(module);
       return h().port('budget');
     },
-    handle: (_t, { query }, c, budget) => ok(asJson((budget as Budget).report(c.deviceId, query))),
+    handle(_t, { query }, c, budget) {
+      const week = h().clock.now() - WEEK_MS;
+      const askedMost = h().optional('policy')?.askedMost(week) ?? null;
+      const report = (budget as Budget).report(c.deviceId, query);
+      return ok(asJson({ ...report, ...(askedMost === null ? {} : { askedMost }) }));
+    },
   });
 
   mount<RouteInput, HealthAnswer>('GET /health', {
     handle() {
       const parts = p.owners.now('healthParts');
+      const trouble = h().optional('pushStatus')?.trouble() ?? null;
+      const push = trouble === null ? [] : [{ component: 'push.key', state: 'degraded', detail: trouble }];
       const own = parts?.components() ?? [];
       const modules = h()
         .health()
@@ -142,7 +156,7 @@ export function mountReads(p: Parts): void {
           .join(', '),
       };
       return ok({
-        components: [...modules, intake, ...own],
+        components: [...modules, ...push, intake, ...own],
         dates: parts?.dates() ?? [],
       });
     },

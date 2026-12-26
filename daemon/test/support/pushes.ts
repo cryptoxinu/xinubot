@@ -1,18 +1,11 @@
 import type { CardRecord, RunStateChanged } from '@xinu/proto';
-import type { AttentionItem, PushGate, PushLevel } from '../../src/attention/types.ts';
+import { levelOf } from '../../src/gateway/push/gate.ts';
+import type { AttentionItem, PushGate, PushLevel } from '../../src/gateway/push/types.ts';
+import { itemOfCard } from '../../src/gateway/push/words.ts';
 import type { Host } from '../../src/host.ts';
 import type { EventRow } from '../../src/store/index.ts';
 
-const NEEDS = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder']);
-const WORTH = new Set(['held_summary', 'away_report', 'budget_reached']);
-const levelOf = (i: AttentionItem, isOurs: boolean): PushLevel | null =>
-  NEEDS.has(i.kind) || (i.kind === 'notice' && i.class === 'audit_broken')
-    ? 'time_sensitive'
-    : i.kind === 'result' || isOurs || (i.kind === 'notice' && WORTH.has(i.class ?? ''))
-      ? 'active'
-      : null;
-
-/** Stands for the pushes of L09b: asks the gate about every open card and every run that is over, and keeps what goes out. */
+/** The sender of pushes without a phone and without Apple: asks the gate about every open card and every run that is over, and keeps what goes out. */
 export class FakePushes {
   readonly sent: { kind: string; subject: string }[] = [];
   readonly held: string[] = [];
@@ -48,22 +41,21 @@ export class FakePushes {
     const p = e.payload as unknown;
     if (e.type === 'card.created') {
       const { card } = p as { card: CardRecord };
-      const item = { id: card.id, kind: card.kind, subject: `card:${card.id}` };
-      const what = card.kind === 'notice' ? { class: card.body.code } : {};
-      this.#offer(h, { ...item, ...what }, card.runId === undefined && card.kind !== 'notice');
+      const item = h.store.readTx((r) => itemOfCard(r, card));
+      this.#offer(h, item, item.class ?? card.kind);
     }
     if (e.type !== 'run.state') return;
     const { runId, state } = p as RunStateChanged;
     const source = h.store.readTx((r) => r.prepare('SELECT source FROM runs WHERE id = ?').get([runId]));
-    if (state === 'succeeded' && source?.['source'] === 'automation')
-      this.#offer(h, { id: runId, kind: 'result', subject: `run:${runId}` }, false);
+    if (state !== 'succeeded' || source?.['source'] !== 'automation') return;
+    const run = { id: runId, kind: 'result', subject: `run:${runId}` };
+    this.#offer(h, { ...{ bot: 'primary', space: 'personal', asked: false }, ...run }, run.kind);
   }
-  #offer(h: Host, i: Pick<AttentionItem, 'id' | 'kind' | 'subject' | 'class'>, isOurs: boolean): void {
-    const item = { ...{ bot: 'primary', space: 'personal', asked: false }, ...i };
-    const wanted = levelOf(item, isOurs);
+  #offer(h: Host, item: AttentionItem, kind: string): void {
+    const wanted = levelOf(item);
     if (wanted === null || this.#gate === null) return;
     const said = this.#gate(item, wanted, h.clock.now());
-    if (said.as === 'send') this.sent.push({ kind: i.class ?? i.kind, subject: i.subject });
-    if (said.as === 'hold') this.held.push(i.subject);
+    if (said.as === 'send') this.sent.push({ kind, subject: item.subject });
+    if (said.as === 'hold') this.held.push(item.subject);
   }
 }

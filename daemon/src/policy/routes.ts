@@ -27,6 +27,7 @@ import { policyVersion } from './earlier.ts';
 import { checkGrant, readGrant, renewedSince } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
+import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
 import { noteRule } from './rule-log.ts';
 import {
@@ -69,7 +70,7 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput, Json>('GET /policy', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok(policyOf(t, o.changes, o.clock.now(), (id) => seen.shows('proposalId', id)));
+      return ok(policyOf(t, o.changes, o.clock.now(), seen));
     },
   });
 
@@ -261,8 +262,9 @@ function countsNow(r: Reader, row: Row, now: number): { counts: boolean; why?: s
 const WHY: Readonly<Record<string, string>> = {
   ...{ false: 'unsigned', old: 'not_the_newest', unheard: 'not_confirmed' },
 };
+const ELSEWHERE = 'A permission for one task, in a talk that is only on another device.';
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: string) => boolean): Json {
+function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): Json {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
     const why = i.waits === true ? 'not_confirmed' : (WHY[String(trust)] ?? 'signer_or_restore');
@@ -270,9 +272,8 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: str
       id,
       kind,
       key,
-      value,
-      since,
-      revision,
+      ...{ value, words: itemWords(kind, key, value) },
+      ...{ since, revision },
       ...(isBroken(r, i) ? { counts: false, why } : { counts: true }),
     };
   });
@@ -288,7 +289,10 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: str
       },
       ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
       ...countsNow(r, g, now),
-      body: JSON.parse(String(g['body'])) as Json,
+      // One for a task of a talk that is private to another device can be seen and ended here, and says nothing of it.
+      ...(g['run_id'] === null || seen.shows('runId', String(g['run_id']))
+        ? { body: JSON.parse(String(g['body'])) as Json }
+        : { words: ELSEWHERE }),
     }));
   const denials = r
     .prepare('SELECT id, tool, operation, subject, bot, created_at FROM denials ORDER BY created_at, id')
@@ -311,7 +315,8 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: str
     }));
   const all = {
     ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
-    ...{ items, grants, denials, folders, pending: changes.waiting(r, sees) },
+    ...{ items, grants, denials, folders },
+    pending: changes.waiting(r, (id) => seen.shows('proposalId', id)),
   };
   return JSON.parse(canonicalJson(all)) as Json;
 }

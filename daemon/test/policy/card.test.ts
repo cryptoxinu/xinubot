@@ -187,16 +187,16 @@ test('usage.asked', async (t) => {
     p.known(p.mail, 'sam@known.example');
     const { ctx } = await p.atWork();
     const { action } = await p.propose(ctx, send(reply(p.mail), 'One'));
-    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1 });
+    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1, bot: 'primary', words: 'fixture send, send' });
     p.decide(action?.id ?? '', 'always');
     await p.send(ctx, action?.id ?? '');
     // The grant answers these, so nobody is asked.
     for (const text of ['Two', 'Three']) await p.act(ctx, send(reply(p.mail), text));
     assert.equal(p.service.done.length, 3);
-    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1 });
+    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1, bot: 'primary', words: 'fixture send, send' });
     // Judged and never put on a card.
     for (let i = 0; i < 3; i++) await p.judge(ctx, send(post(p.slack, 'C-new')));
-    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1 });
+    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1, bot: 'primary', words: 'fixture send, send' });
     assert.equal(p.port('policy').askedMost(p.clock.now() + 1), null);
   });
 
@@ -209,7 +209,9 @@ test('usage.asked', async (t) => {
     p.tx((t) => p.labels.add(t, w.run.threadId, TAINTED, 'stp_1'));
     const sent = await settled(() => p.send(w.ctx, action?.id ?? ''));
     assert.equal(reasonOf(sent), 'needs_approval');
-    assert.deepEqual(most(p), { ruleId: 'tight.untrusted', count: 1 });
+    assert.deepEqual(most(p), {
+      ...{ ruleId: 'tight.untrusted', count: 1, bot: 'primary', words: 'fixture send, send' },
+    });
   });
 
   await t.test('one that waits behind a summary counts when it is shown', async (t) => {
@@ -217,7 +219,7 @@ test('usage.asked', async (t) => {
     p.known(p.mail, 'sam@known.example');
     const { ctx } = await p.atWork();
     for (let i = 0; i < 12; i++) await p.propose(ctx, send(reply(p.mail, `th-${i}`), `Text ${i}`));
-    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 10 });
+    assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 10, bot: 'primary', words: 'fixture send, send' });
   });
 });
 

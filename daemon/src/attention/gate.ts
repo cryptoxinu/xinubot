@@ -1,8 +1,14 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import type {
+  AttentionChannel,
+  AttentionItem,
+  GateAnswer,
+  PushGate,
+  PushLevel,
+} from '../gateway/push/types.ts';
 import { type Decision, Decisions } from './log.ts';
 import { quietUntil } from './quiet.ts';
-import type { AttentionChannel, AttentionItem, GateAnswer, PushGate, PushLevel } from './types.ts';
 
 /** So many of a day may speak that nobody waits for (contracts, section 11). */
 export const DAILY_CAP = 8;

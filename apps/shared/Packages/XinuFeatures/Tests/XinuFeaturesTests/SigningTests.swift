@@ -421,11 +421,11 @@ import XinuVerify
     await demo.daemon.turn { $0.unreachable = nil }
     try await eventually("the link is back") { workspace.link.isLive }
     await model.linkChanged()
-    guard case .owner(_, let change?, _) = model.content else {
+    guard case .owner(_, let change?, _, _) = model.content else {
       Issue.record("it does not show the change")
       return
     }
-    #expect(change == Samples.diff)
+    #expect(change == Samples.ruleDiff)
   }
 
   @Test func automationsAreNamedWithTheirDigests() {

@@ -92,7 +92,7 @@ public struct CardStatus: Sendable, Equatable {
   public var isWaiting: Bool {
     switch outbox {
     case .queued, .sending, .accepted, .held: true
-    case .refused, .expired, nil: false
+    case .refused, .expired, .kept, nil: false
     }
   }
 }
@@ -171,6 +171,8 @@ public enum SigningRequest: Sendable {
   case owner(OwnerBody)
   /// Sheets of what a bot may do alone.
   case mandate([VerifiedOffer])
+  /// Several amounts of money, each a request of its own, with one look at the face for all.
+  case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }
@@ -218,7 +220,7 @@ public struct CardContext {
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
 
   /// The card on a screen of its own, where all of it is shown.
-  public func open() { stage.opened = card.id }
+  public func open() { stage.open(card.id) }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

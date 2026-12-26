@@ -74,6 +74,19 @@ extension Store {
 
   public func observeOutbox() -> AsyncStream<[OutboxItem]> { stream { try XinuStore.outbox($0) } }
 
+  /// The devices that a card asks about, with what became of that card.
+  public func observeAskedDevices() -> AsyncStream<[DeviceId: CardState]> {
+    stream { db in
+      let rows: [CardRecord] = try rows(
+        db, "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, 'shownTo') ORDER BY id")
+      return rows.reduce(into: [:]) { all, card in
+        if case .notice(let notice) = card.body, let device = notice.device {
+          all[device.id] = card.state
+        }
+      }
+    }
+  }
+
   public func observeInbox() -> AsyncStream<InboxChanged?> {
     stream { db in
       try String.fetchOne(db, sql: "SELECT inbox FROM link").map {
@@ -105,14 +118,14 @@ extension Store {
       // An archived thread asks for nothing.
       let shown = Set(content.threads.map(\.id))
       content.waiting = try rows(
-        db, "SELECT json FROM cards WHERE state = 'open' AND kind IN (\(needsOwner)) ORDER BY id"
+        db, "SELECT json FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
       )
       .filter { (card: CardRecord) in shown.contains(card.threadId) }
       content.earlier = try rows(
         db,
         """
         SELECT json FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
-        AND kind IN (\(needsOwner)) ORDER BY id DESC LIMIT 20
+        AND \(asked) ORDER BY id DESC LIMIT 20
         """
       ).filter { (card: CardRecord) in shown.contains(card.threadId) }
       return content
@@ -293,9 +306,19 @@ private func content(
   return content
 }
 
-/// The kinds of cards that wait for the owner. Everything that counts them counts these.
-private let needsOwner =
-  "'approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal', 'mandate', 'reminder'"
+/// What the owner is asked. A list of what was asked before has these.
+private let asked =
+  """
+  kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal', 'mandate',
+    'reminder')
+  """
+/// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
+/// what was done and can be taken back, and a digest only when something in it asks.
+private let waits = """
+  (\(asked) OR (kind = 'notice' AND json ->> '$.body.code' NOT IN ('files_changed', 'reminder_made'))
+    OR (kind = 'digest' AND EXISTS (
+      SELECT 1 FROM json_each(json, '$.body.items') WHERE value ->> '$.asksOwner')))
+  """
 
 private func actionId(_ card: CardRecord) -> ActionId? {
   switch card.body {
@@ -320,7 +343,7 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
     db,
     sql: """
       SELECT count(*) FROM cards WHERE thread_id = ? AND state = 'open'
-        AND kind IN (\(needsOwner))
+        AND \(waits)
       """, arguments: [thread.id])
   return ThreadSummary(
     thread: thread, last: last, run: try run(thread.id, db),

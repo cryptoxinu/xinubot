@@ -160,16 +160,19 @@
     public static func draft(
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
-      earlier: [EarlierCopy] = []
+      earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
-          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, target: target,
+          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, actionId: action,
+          target: target,
           recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
           text: text, withSignature: true, voice: "personal", voiceVersion: 2,
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
-          canSend: canSend, earlier: earlier))
+          undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
+          earlier: earlier))
     }
 
     public func action(
@@ -197,6 +200,13 @@
         nonce: String(repeating: "A", count: 22))
     }
 
+    private static func evening(_ time: String) -> JSONValue {
+      .object([
+        "kind": .string("timed"), "local": .string("2027-05-14T\(time)"),
+        "timeZone": .string("Europe/Oslo"),
+      ])
+    }
+
     /// An action that may be allowed for longer.
     public func approval(
       _ id: ActionId = "act_01JZ0000000000000000000001", covers: [GrantSwitch] = [.tainted],
@@ -205,7 +215,11 @@
       let payload = "Dinner with Mara\nFriday, 14 May, 19:30 to 21:30\nPension Alder, garden room"
       let content = action(
         tool: "calendar", operation: "create",
-        target: ["account": .string("me@example.com"), "calendar": .string("Home")],
+        target: [
+          "account": .string("me@example.com"), "calendar": .string("Home"),
+          "title": .string("Dinner with Mara"), "start": Self.evening("19:30"),
+          "end": Self.evening("21:30"),
+        ],
         payload: payload)
       return approval(
         id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
@@ -266,7 +280,12 @@
         diffDigest: change.diffDigest, policyVersion: 3))
     /// The same change as the daemon lists it.
     public static let change = PolicyNow.Change(
-      pendingId: "prp_1", diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
+      pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
+      words: ruleWords)
+    public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
+    public static let ruleWords = [
+      "Poppy may create events in your personal calendar without asking"
+    ]
 
     public static let diff = """
       - Prefers a window seat

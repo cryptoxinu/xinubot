@@ -2035,6 +2035,55 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "PushSealed": {
+      "description": "What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "epk", "nonce", "box"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": { "type": "string", "maxLength": 64 },
+        "epk": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 32 },
+        "box": { "type": "string" }
+      }
+    },
+    "PushBody": {
+      "description": "What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "title", "body", "url"],
+      "properties": {
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "url": { "type": "string" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "badge": { "type": "integer", "minimum": 0 },
+        "ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CancelRequest": {
+      "description": "knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "knownSeq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CancelAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "stopped"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "stopped": { "type": "boolean" },
+        "reason": { "type": "string", "enum": ["newer_message"] }
+      }
+    },
     "VaultPutBackRequest": {
       "description": "Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is.",
       "type": "object",
@@ -2627,8 +2676,8 @@
     "POST /runs/{id}/cancel": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
-      "response": { "x-json": true }
+      "request": { "$ref": "#/$defs/CancelRequest" },
+      "response": { "$ref": "#/$defs/CancelAnswer" }
     },
     "POST /cards/{id}/answer": {
       "auth": "device",
