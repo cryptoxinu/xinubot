@@ -22,13 +22,25 @@ test('claude-plan.lockdown: everything of Claude Code’s own is switched off', 
   assert.equal(o.model, 'claude-sonnet-5-6', 'the bot’s chosen model is carried to the SDK options');
   assert.deepEqual(o.settingSources, [], 'no user/project/local settings are read');
   assert.equal(o.strictMcpConfig, true);
-  assert.deepEqual(o.disallowedTools, BUILTIN_TOOLS, 'every built-in is removed from context');
+  assert.deepEqual(
+    o.tools,
+    [],
+    'the built-in allow-list is empty, so none of Claude Code’s own tools loads (N18)',
+  );
+  assert.deepEqual(o.disallowedTools, BUILTIN_TOOLS, 'every known built-in is also named in the deny list');
   assert.deepEqual(o.allowedTools, [], 'nothing is pre-approved; every call falls through the gate');
   assert.deepEqual(o.hooks, {}, 'no hooks');
   assert.deepEqual(o.agents, {}, 'no sub-agents');
   assert.equal(o.permissionMode, 'default');
   assert.equal(o.includePartialMessages, true);
   assert.deepEqual(Object.keys(o.mcpServers), ['xinu'], 'only Xinu’s server is offered');
+});
+
+test('claude-plan.lockdown: §5.1 the built-ins are kept out — Bash and the rest are denied, the allow-list is empty', () => {
+  const o = lockdown(spec(), base);
+  assert.deepEqual(o.tools, [], 'no built-in may load, whatever a later SDK adds');
+  for (const name of ['Bash', 'Read', 'Write', 'WebFetch', 'Workflow', 'Monitor'])
+    assert.ok(BUILTIN_TOOLS.includes(name), `${name} is named in the deny-list backstop`);
 });
 
 test('claude-plan.lockdown: the custom system prompt replaces the built-in one, and an empty one is refused', () => {
@@ -73,6 +85,20 @@ test('claude-plan.lockdown: a dirty base env with a key that would bill a key is
       `${k} must be refused`,
     );
   }
+});
+
+test('claude-plan.lockdown: LN-22 attachments are off and slash commands are switched off', () => {
+  const o = lockdown(spec(), base);
+  assert.equal(
+    o.env['CLAUDE_CODE_DISABLE_ATTACHMENTS'],
+    '1',
+    'the program does not expand an `@path` the owner (or a tool answer) names into a file read',
+  );
+  assert.deepEqual(
+    o.extraArgs,
+    { 'disable-slash-commands': null },
+    'the program runs no `/command` it finds in a message',
+  );
 });
 
 test('claude-plan.lockdown: the executable is passed only when given', () => {
