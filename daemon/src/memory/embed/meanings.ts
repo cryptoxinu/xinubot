@@ -80,7 +80,7 @@ export class Meanings implements Similar {
     const of = question;
     const near = texts.map((t) => {
       const v = this.#known.get(t);
-      if (v !== undefined) return likeness(cosine(of, v));
+      if (v !== undefined) return Math.min(1, Math.max(0, cosine(of, v)));
       if (!this.#refused.has(t)) this.#missing.add(t);
       return null;
     });
@@ -146,6 +146,3 @@ export class Meanings implements Similar {
     }
   }
 }
-
-/** The numbers of the model on the scale of the port, where 0.55 is the same wish. */
-export const likeness = (cos: number): number => Math.min(1, Math.max(0, cos));

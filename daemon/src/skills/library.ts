@@ -30,7 +30,7 @@ import {
   settingsOf,
   whyOff,
 } from './settings.ts';
-import { type Similar, nearness, sentencesOf } from './similar.ts';
+import { type Similar, nearness, textsOf } from './similar.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillOrigin, SkillRef, SkillSource } from './types.ts';
 import { noteUse, usesOf } from './uses.ts';
 
@@ -230,8 +230,7 @@ export class Library implements SkillLibrary {
       this.#sources.flatMap((s) => (s === this.own ? bots : bots.slice(0, 1)).map((bot) => s.list(bot))),
     );
     const on = lists.flat().filter((s) => s.onlyByName !== true && this.#why(s, settings) === null);
-    const texts = on.map((s) => sentencesOf(findable(s, settings)));
-    similar.know([...new Set(texts.flatMap((t) => [...t.to, ...t.against]))], o);
+    similar.know(textsOf(on.map((s) => findable(s, settings))), o);
   }
 
   async resolve(bot: string, space: string, name: string): Promise<ListedSkill> {

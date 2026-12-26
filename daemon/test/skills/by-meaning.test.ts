@@ -34,7 +34,8 @@ test('similar: memory lends its model of meaning, and without it a message goes 
 
   assert.ok(!(await x.tell(x.chat(), WISH)).includes(HINT), 'the model sleeps');
   x.woken();
-  await x.wait(1);
+  // Right after a message nothing is made, so that the next one never waits.
+  await x.wait(3_000);
   assert.ok((await x.tell(x.chat(), WISH)).includes(HINT));
   assert.ok(!(await x.tell(x.chat(), 'Tell me a joke.')).includes(HINT));
 

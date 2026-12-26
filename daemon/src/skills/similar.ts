@@ -1,6 +1,7 @@
 import { withDeadline } from '../clock.ts';
 import type { Clock } from '../ports.ts';
-import { type Findable, type Nearness } from './find.ts';
+import { EVERYDAY } from './everyday.ts';
+import type { Findable, Near } from './find.ts';
 
 /**
  * Tells how near other texts are in meaning to what the owner said, by a model on this Mac. Nobody has to provide it:
@@ -8,9 +9,9 @@ import { type Findable, type Nearness } from './find.ts';
  */
 export interface Similar {
   /**
-   * For each text a number from 0, nothing in common, to 1, the same wish. From 0.55 on it counts as the same wish, so
-   * whoever provides this brings the numbers of its model to that scale. Null for a text that it does not know yet, and
-   * in the place of all when it cannot tell now.
+   * For each text a number from 0, nothing in common, to 1, the same: the cosine of the two vectors. What counts as near
+   * is fitted to the model that ships (`WEIGHTS` in `find.ts`). Null for a text that it does not know yet, and in the
+   * place of all when it cannot tell now.
    */
   near(
     said: string,
@@ -33,37 +34,38 @@ declare module '../host.ts' {
 export const SIMILAR_MS = 50;
 
 /**
- * The sentences that tell what a skill is for, and what it is not for. Of one that a stranger wrote only the owner's own
- * line counts: its author chose its name, and could choose one that is near to everything.
+ * What a skill is for, in one text, and each sentence of what it is not for. Of one that a stranger wrote only the owner's
+ * own line counts: its author chose its name, and could choose one that is near to everything.
  */
-export function sentencesOf({ name, about, ownersLine: line }: Findable): {
-  to: string[];
-  against: readonly string[];
-} {
-  if (line !== undefined) return { to: line === '' ? [] : [line], against: [] };
-  return {
-    to: [about.title || name.replaceAll('-', ' '), about.description, ...about.when],
-    against: about.notFor,
-  };
+function sentencesOf({ name, about, ownersLine }: Findable): { to: string; against: readonly string[] } {
+  if (ownersLine !== undefined) return { to: ownersLine, against: [] };
+  const all = [about.title || name.replaceAll('-', ' '), about.description, ...about.when];
+  const whole = all.map((x) => x.trim().replace(/\.$/, '')).filter((x) => x !== '');
+  return { to: whole.join('. '), against: about.notFor };
 }
 
-/**
- * How near each skill is, and how near what it is not for; null when nobody can tell in time, and for a skill of which not
- * every sentence is known yet.
- */
+/** All that a message is compared with when these are the skills. */
+export function textsOf(skills: readonly Findable[]): string[] {
+  const own = skills.map(sentencesOf).flatMap((s) => (s.to === '' ? [] : [s.to, ...s.against]));
+  return own.length === 0 ? [] : [...new Set([...EVERYDAY, ...own])];
+}
+
+/** So many everyday sentences are held against a message, those that are nearest to it. */
+const NEAREST = 3;
+
+/** How near the message is to each skill, and to everyday talk; null when nobody can tell in time. */
 export async function nearness(
   o: { similar: Similar | null; clock: Clock; failed: (e: unknown) => void },
   said: string,
   skills: readonly Findable[],
-): Promise<(Nearness | null)[] | null> {
+): Promise<Near | null> {
   if (o.similar === null) return null;
-  const texts = skills.map(sentencesOf);
-  const all = texts.flatMap((t) => [...t.to, ...t.against]);
-  if (all.length === 0) return null;
+  const texts = textsOf(skills);
+  if (texts.length === 0) return null;
   const stop = new AbortController();
   let near: readonly (number | null)[] | null;
   try {
-    const asked = Promise.try(() => o.similar?.near(said, all, stop.signal) ?? null);
+    const asked = Promise.try(() => o.similar?.near(said, texts, stop.signal) ?? null);
     near = await withDeadline(o.clock, SIMILAR_MS, asked, () => new Late());
   } catch (e) {
     if (!(e instanceof Late)) o.failed(e);
@@ -71,18 +73,24 @@ export async function nearness(
   } finally {
     stop.abort();
   }
-  if (near === null || near.length !== all.length || !near.every((n) => n === null || Number.isFinite(n)))
+  if (near === null || near.length !== texts.length || !near.every((n) => n === null || Number.isFinite(n)))
     return null;
   const numbers = near;
-  let at = 0;
-  /** Null when one of them is not known: half of what a skill says could be the half that it is not for. */
-  const most = (n: number): number | null => {
-    const part = numbers.slice(at, (at += n));
-    return part.reduce<number | null>((m, x) => (m === null || x === null ? null : Math.max(m, x)), 0);
+  const by = new Map(texts.map((t, i) => [t, numbers[i] ?? null]));
+  const known = (all: readonly string[]): number[] => all.flatMap((t) => by.get(t) ?? []);
+  const everyday = known(EVERYDAY).sort((a, b) => b - a);
+  // Until these are there, nobody can say how much is enough.
+  if (everyday.length < EVERYDAY.length / 2) return null;
+  return {
+    everyday: everyday.slice(0, NEAREST).reduce((sum, n) => sum + n, 0) / NEAREST,
+    skills: skills.map(sentencesOf).map((s) => {
+      const [to] = known([s.to]);
+      const against = known(s.against);
+      // Half of what a skill says could be the half that it is not for.
+      return to === undefined || against.length < s.against.length
+        ? null
+        : { to, against: Math.max(0, ...against) };
+    }),
   };
-  return texts.map((t) => {
-    const [to, against] = [most(t.to.length), most(t.against.length)];
-    return t.to.length === 0 || to === null || against === null ? null : { to, against };
-  });
 }
 class Late extends Error {}

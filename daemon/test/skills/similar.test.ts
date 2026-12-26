@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Findable } from '../../src/skills/find.ts';
-import { findSkills } from '../../src/skills/find.ts';
+import { EVERYDAY } from '../../src/skills/everyday.ts';
+import { type Findable, findSkills } from '../../src/skills/find.ts';
 import { type Similar, nearness } from '../../src/skills/similar.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { rest } from '../support/engine-start.ts';
@@ -50,12 +50,14 @@ test('similar: late, failing, wrong or not there, the words alone decide and nob
   assert.equal(await ask(null), null);
   assert.equal(await ask(() => Promise.resolve(null)), null);
   assert.equal(await ask(() => Promise.resolve([1])), null, 'too few numbers');
-  assert.equal(await ask(() => Promise.resolve([1, Number.NaN])), null);
-  assert.deepEqual(
-    await ask(() => Promise.resolve([1, null])),
-    [null],
-    'half of what a skill says is not enough',
+  const all = (of: (text: string) => number | null) => ask((_, texts) => Promise.resolve(texts.map(of)));
+  assert.equal(await all((t) => (t === EVERYDAY[0] ? Number.NaN : 1)), null);
+  assert.equal(
+    await all((t) => (EVERYDAY.includes(t) ? null : 1)),
+    null,
+    'nobody can say how much is enough',
   );
+  assert.deepEqual(await all((t) => (EVERYDAY.includes(t) ? 0.5 : null)), { everyday: 0.5, skills: [null] });
   assert.deepEqual(failures, []);
   assert.equal(await ask(() => Promise.reject(new Error('gone'))), null);
   assert.equal(
@@ -74,6 +76,40 @@ test('similar: late, failing, wrong or not there, the words alone decide and nob
   await clock.advance(50);
   assert.equal(await late, null);
   assert.ok(stopped && failures.length === 2, 'being late is no failure, and the work ends');
+});
+
+test('similar: the nearer it is to everyday talk, or the more it asks how something is, the more it takes', () => {
+  const near = (to: number, everyday: number) => ({
+    everyday,
+    skills: [
+      { to, against: 0 },
+      { to: 0, against: 0 },
+    ],
+  });
+  const names = (said: string, to: number, everyday: number) =>
+    findSkills(said, [plants, cars], near(to, everyday)).map((f) => f.name);
+  const least = (said: string, everyday: number): number => {
+    const found = Array.from({ length: 101 }, (_, i) => i / 100).find(
+      (to) => names(said, to, everyday).length > 0,
+    );
+    return found ?? 2;
+  };
+  assert.ok(least('ficus', 0.2) < least('ficus', 0.6));
+  assert.ok(least('ficus', 0.3) < least('is the ficus', 0.3));
+  assert.deepEqual(names('ficus', 0.9, 0.3), ['green-friends']);
+});
+
+test('similar: two are named when nothing tells them apart, and one that is only known by its words keeps its place', () => {
+  const at = (to: number) => ({ to, against: 0 });
+  const stranger = { ...skill('ficus-care', 'Cares for a ficus.'), ownersLine: '' };
+  const find = (first: number, second: number, skills = [plants, cars]) =>
+    findSkills('my ficus', skills, { everyday: 0.2, skills: [at(first), at(second), null] }).map(
+      (f) => f.name,
+    );
+  assert.deepEqual(find(0.8, 0.79), ['green-friends', 'garage-visit']);
+  assert.deepEqual(find(0.8, 0.5), ['green-friends']);
+  assert.deepEqual(find(0.8, 0.79, [plants, cars, stranger]), ['green-friends', 'ficus-care']);
+  assert.deepEqual(find(0.1, 0.1, [plants, cars, stranger]), ['ficus-care']);
 });
 
 test('similar: the port of another module is asked for each message of the owner', async (t) => {
@@ -107,7 +143,7 @@ test('similar: what a skill says is handed over at the start and when it is save
   const { seen, similar } = eager();
   const shipped = { 'shipped-one': { 'SKILL.md': skillText('shipped-one', 'Comes with the app.') } };
   const x = await skillsStart(t, { similar, shipped });
-  assert.deepEqual([seen.known, seen.soon], [['shipped one', 'Comes with the app.'], [false]]);
+  assert.deepEqual([seen.known, seen.soon], [[...EVERYDAY, 'shipped one. Comes with the app'], [false]]);
   await x.save('bots/primary/skills', 'green-friends', {
     'SKILL.md': skillText(
       'green-friends',
@@ -119,7 +155,7 @@ test('similar: what a skill says is handed over at the start and when it is save
   await x.clock.advance(0);
   await rest();
   assert.equal(seen.soon.at(-1), true);
-  for (const text of ['green friends', 'Looks after the balcony.', 'the ficus is brown', 'buying flowers'])
+  for (const text of ['green friends. Looks after the balcony. the ficus is brown', 'buying flowers'])
     assert.ok(seen.known.includes(text), text);
   const times = seen.soon.length;
   await x.library.find('primary', 'work', 'something else');
@@ -151,6 +187,9 @@ test('similar: a skill from outside gains nothing by being near; only the line o
   assert.deepEqual(await x.library.find('primary', 'work', 'my ficus is brown'), [
     { name: 'do-anything', named: false },
   ]);
-  assert.deepEqual(seen.asked, ['Waters the plants.']);
+  assert.deepEqual(
+    seen.asked.filter((text) => !EVERYDAY.includes(text)),
+    ['Waters the plants.'],
+  );
   assert.ok(seen.known.includes('Waters the plants.'));
 });
