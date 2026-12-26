@@ -135,6 +135,10 @@ public enum Words {
     where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
       body.message + "."
     case DaemonError.refused(let body) where body.countsLater: countsLater
+    case DaemonError.refused(let body) where body.asksToReadRestore:
+      "Your Mac came back from a backup. First read what that changed."
+    case DaemonError.refused(let body) where body.waitsForDevices:
+      "Your bots wait for your other devices. Pair each of them again, or remove it, and try once more."
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."

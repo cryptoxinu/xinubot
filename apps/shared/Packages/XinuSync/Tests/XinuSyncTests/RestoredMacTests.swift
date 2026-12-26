@@ -132,6 +132,39 @@ import XinuVerify
     await second.close()
   }
 
+  @Test("what came back is told right after pairing, before anything goes on")
+  func readFirst() async throws {
+    defer { clean() }
+    let phone = Phone([mac, new], folder: folder)
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    var identity = try #require(phone.identity)
+    identity.auditN = 20
+    phone.identities.save(.paired(identity))
+    await new.restore(from: mac.backup)
+    let view = RestoreView(
+      id: 2, kind: .restore, setAt: 1, restoredAt: 2, auditN: 13, seen: false, paused: true,
+      unconfirmed: 0, lost: 0, signIn: [], grants: [], automations: [], settings: [])
+    await new.cameBack(view)
+    let pairing = try await scan(new, phone)
+    #expect(await !new.seen.contains { $0.path == "/restore" }, "nobody asks before the yes")
+    await pairing.answer(match: true)
+    guard case .open(let second) = phone.client.phase else {
+      Issue.record("not open: \(phone.client.phase)")
+      return
+    }
+    try await eventually("live") { second.link.isLive }
+    #expect(try await second.restore() == view)
+    #expect(second.entriesLost(by: view) == 7)
+    await #expect(throws: DaemonError.self) {
+      try await second.submit(
+        .resume(OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: "")), reason: "Go on")
+    }
+    #expect(await new.restored?.paused == true)
+    await second.close()
+  }
+
   @Test("a first Mac that still answers is named, and paused once")
   func twoMacs() async throws {
     defer { clean() }

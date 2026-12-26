@@ -24,7 +24,15 @@ export interface NewMac {
 
 export function newMac(
   t: TestContext,
-  o: { disk: string; key: KeyBundle; set: string; minEpoch?: number; startedAt?: number },
+  o: {
+    disk: string;
+    key: KeyBundle;
+    set: string;
+    minEpoch?: number;
+    startedAt?: number;
+    /** Files that the owner has let go in Xinu Host. */
+    without?: string[];
+  },
 ): NewMac {
   const root = join(tempRoot(t), 'new');
   mkdirSync(join(root, 'restore'), { recursive: true, mode: 0o700 });
@@ -32,6 +40,7 @@ export function newMac(
   files.write({
     ...{ v: 1, kind: 'restore', set: o.set, minEpoch: o.minEpoch ?? 1, step: 'begun' },
     startedAt: o.startedAt ?? Date.now(),
+    ...(o.without === undefined ? {} : { without: o.without }),
   });
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   return {

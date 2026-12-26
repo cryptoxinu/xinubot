@@ -99,6 +99,8 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// It came back from a backup. While nobody has read this, no resume is taken.
+    public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -155,6 +157,8 @@
     }
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
+    /// It has no key that fits the proof of these.
+    public var cannotCheck: Set<String> = []
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
@@ -232,6 +236,11 @@
       epoch += 1
       needsLedger.insert(device)
       cut()
+    }
+
+    /// What a restore left for the owner. A device that pairs later hears of the pause from its first snapshot too.
+    public func cameBack(_ view: RestoreView) {
+      (restored, settings.isPaused) = (view, view.paused)
     }
 
     /// What a backup holds.
@@ -630,7 +639,11 @@
       case ("POST", "sync", 2):
         ledgers.append(try read(LedgerRequest.self, body).entries)
         needsLedger.remove(device)
-        return try json(LedgerAnswer(applied: ledgers.last?.map(\.id) ?? [], open: []))
+        let ids = ledgers.last?.map(\.id) ?? []
+        return try json(
+          LedgerAnswer(
+            applied: ids.filter { !cannotCheck.contains($0) },
+            open: ids.filter(cannotCheck.contains)))
       case ("GET", "state", _):
         let entries = state.values.filter { $0.stateSeq > number("after") ?? 0 }
           .sorted { $0.stateSeq < $1.stateSeq }
@@ -645,6 +658,7 @@
         return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
           note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."
@@ -824,6 +838,11 @@
         for grant in grants { try renew(grant, device) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
+      case ("restore", "seen"):
+        let request = try read(RestoreSeenRequest.self, body)
+        guard let restored else { throw refusal(.notFound) }
+        guard restored.id == request.restore else { throw refusal(.conflict) }
+        self.restored?.seen = true
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))

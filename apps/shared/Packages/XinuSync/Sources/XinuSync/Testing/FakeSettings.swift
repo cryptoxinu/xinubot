@@ -202,11 +202,16 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
+        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         _ = try owner(fields, [.resume], device)
+        if restored?.seen == false {
+          throw refusal(.conflict, ["reason": .string("restore_unread")])
+        }
         guard settings.isPaused else { break }
         settings.isPaused = false
+        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("limits", "raise"):
         guard case .limit(let body) = try owner(fields, [.limit], device) else { break }

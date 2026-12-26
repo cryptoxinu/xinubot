@@ -78,6 +78,8 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
+  /// The last entry of the log that this device had seen when it was paired or started.
+  @ObservationIgnored let auditSeen: Int?
   /// Nil when the daemon has it.
   @ObservationIgnored private let secret: Secret?
   @ObservationIgnored let clock: any Clock<Duration>
@@ -111,6 +113,7 @@ public final class Workspace {
     arrivals = identity.arrivals ?? [:]
     session = platform.session
     links = platform.links
+    auditSeen = identity.auditN
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
@@ -617,7 +620,7 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
-  private func read<T: Decodable>(_ path: String) async throws -> T {
+  func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
     else { throw DaemonError.unreadable }

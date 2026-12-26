@@ -6,11 +6,12 @@ import { EXPECTED_BACK } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { formerKeys } from '../gateway/meta.ts';
+import { forgetBundles } from '../connections/leftover.ts';
 import type { Grants } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { unheardIn } from '../ledger/clients.ts';
+import { hearAgain, unheardIn } from '../ledger/clients.ts';
 import { afterRestore } from '../link/choice.ts';
 import { emptyCache } from '../store/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
@@ -50,7 +51,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       ...{ expired, unconfirmed, grantsSuspended: grants, devicesRevoked: devices.length },
       draftsExpired: expireDrafts(t),
       automationsHeld: holdAutomations(t, at, zone),
-      accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null),
+      accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null, at),
     };
     closeCards(t);
     t.prepare('DELETE FROM cursors').run();
@@ -70,16 +71,20 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       // another restore can itself have waited for some.
       const unheard = unheardIn(t);
       waitFor(t, f.ledgerCopy === 'missing' ? [...devices, ...unheard] : unheard, at);
+      hearAgain(t, at);
     }
-    noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at }, did);
+    const facts = { epoch, setAt: f.setAt, auditN: f.auditHead.n };
+    const files = { lost: f.lost.map((l) => l.plain), lostBefore: f.lostBefore };
+    noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at, ...facts, ...files }, did);
     p.audit.append(t, {
       kind: 'restore',
       body: { how: j.kind, set: j.set, setAt: f.setAt, from: f.auditHead.n, epoch },
     });
     t.append({ type: 'system.paused', payload: { by: 'restore' } });
-    tellOnce(t, 'restore_report', at, at);
+    // What a way back changed is said by the update.
+    if (j.kind === 'restore') tellOnce(t, 'restore_report', at, at);
     // The owner has read of these before they let the restore go on without them.
-    const lacks = [...f.lost.map((l) => l.plain), ...f.lostBefore];
+    const lacks = [...files.lost, ...files.lostBefore];
     noteTold(t, Object.fromEntries(lacks.map((name) => [name, 'lost' as const])), at);
   });
 }
@@ -155,7 +160,7 @@ function endAccounts(t: Tx): string[] {
  * After a rollback the secrets are as they were a moment ago, and the rows are older. So what L33 noted decides (rule
  * 42), and nothing here ends anything at a service.
  */
-function settleAccounts(t: Tx, notes: AccountNote[] | null): string[] {
+function settleAccounts(t: Tx, notes: AccountNote[] | null, at: number): string[] {
   const set = (id: string, path: string, value: string | number): void =>
     void t
       .prepare('UPDATE accounts SET config = json_set(config, ?, json(?)) WHERE id = ?')
@@ -187,5 +192,18 @@ function settleAccounts(t: Tx, notes: AccountNote[] | null): string[] {
       set(id, '$.connection.localOnly', 'true');
     }
   }
-  return notes.filter((n) => n.state === 'needs_sign_in' && n.suite === undefined).map((n) => n.id);
+  const here = new Set(rows.map((row) => String(row['id'])));
+  const since = notes.filter((n) => !here.has(n.id));
+  // A part has no bundle of its own: with its suite it goes too, and of one that stays the bundle stays.
+  forgetBundles(
+    t,
+    since.filter((n) => n.suite === undefined).map((n) => n.id),
+    at,
+  );
+  const isNew = new Set(since.map((n) => n.id));
+  const mustSignIn = (n: AccountNote): boolean =>
+    isNew.has(n.id)
+      ? n.state !== 'removing' && (n.suite === undefined || !isNew.has(n.suite))
+      : n.state === 'needs_sign_in' && n.suite === undefined;
+  return notes.filter(mustSignIn).map((n) => n.id);
 }

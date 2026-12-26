@@ -638,6 +638,14 @@ import XinuVerify
     #expect(verifySignature(try proofText(line), line.proof.sig, daemon.publicKey))
     await daemon.restore(for: "dev_1")
     try await eventually("told") { await daemon.ledgers == [[line]] }
+    #expect(try await workspace.openLedger().isEmpty)
+    // A Mac that lacks the key for it changes nothing, and the owner can read which it is until it is checked.
+    await daemon.turn { $0.cannotCheck = ["dev_2"] }
+    await daemon.restore(for: "dev_1")
+    try await eventually("open") { try await workspace.openLedger() == [line] }
+    await daemon.turn { $0.cannotCheck = [] }
+    await daemon.restore(for: "dev_1")
+    try await eventually("checked") { try await workspace.openLedger().isEmpty }
     await workspace.close()
   }
 
