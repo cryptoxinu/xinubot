@@ -7253,8 +7253,9 @@ or the answer of a tool can say "connect your mail to go on", and a model may re
 2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
    question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
 3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
-4. Words on a command line are not enough, since any program could have written them (R-264). The policy asks for a yes
-   there as for every write, and after it the bot says to go on in the app.
+4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
+   the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes
+   no card either: it names no service.
 5. The card names what was read in words of code ("a web search", "a page of example.org"). No title and no address of
    the outside text stands on it.
 
