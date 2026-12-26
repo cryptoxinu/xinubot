@@ -185,7 +185,11 @@ test('home-setup: --remove takes away what is on the list and nothing else, and 
     assert.ok(r.text.includes('letter') && r.text.includes(l.at(HOME)), r.text);
     assert.deepEqual(all(l), before);
   }
-  assert.equal(l.run(['--remove'], YES).status, 0);
+  // A program of the account that launchd did not start is ended too.
+  l.change((m) => (m.running = [m.users['xinubot']?.uid ?? 0]));
+  const r = l.run(['--remove'], YES);
+  assert.equal(r.status, 0, r.text);
+  assert.deepEqual(l.mac.running, []);
   assert.deepEqual(
     [l.mac.volumes, Object.keys(l.mac.users), l.mac.jobs],
     [[other], ['other'], ['org.example.other']],

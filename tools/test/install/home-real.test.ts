@@ -137,7 +137,11 @@ test(
   only,
   (t) => {
     const l = lab(t, 'xinutrial');
-    t.after(() => void l.run(['--remove'], { answer: 'xinutrial\n' }));
+    // Whatever failed, the next test finds a clean Mac, and nothing keeps this one from ending.
+    t.after(() => {
+      spawnSync('sudo', ['-n', 'pkill', '-KILL', '-u', 'xinutrial']);
+      l.run(['--remove'], { answer: 'xinutrial\n' });
+    });
 
     // What the script asks of an administrator is done in its own words, so they are tried as well.
     let r = l.run();
@@ -204,6 +208,7 @@ test(
       ['-n', '-u', 'xinutrial', '/bin/sh', '-c', `cd /; HOME=/Users/$(id -un); ${swap}`],
       { stdio: 'ignore' },
     );
+    bad.unref();
     for (let n = 0; n < 3; n++) {
       root('diskutil', 'unmount', 'force', volume.APFSVolumeUUID);
       r = l.run();
@@ -239,7 +244,6 @@ test(
     r = l.run(['--remove'], { answer: 'xinutrial\n' });
     t.diagnostic(r.text);
     assert.equal(r.status, 0, r.text);
-    bad.kill();
     assert.ok(!volumes().some((v) => v.APFSVolumeUUID === volume.APFSVolumeUUID));
     assert.ok(
       !existsSync('/Library/Application Support/XinuHome') &&

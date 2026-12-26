@@ -32,7 +32,7 @@ export const OURS = '11111111-2222-3333-4444-555555555555';
 /** One program for all of them. The first word says which one it is. */
 const TOOLS = `
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { basename } from 'node:path';
 const [name, file, users, ...a] = process.argv.slice(2);
 const mac = JSON.parse(readFileSync(file, 'utf8'));
@@ -68,6 +68,10 @@ if (name === 'pgrep') {
   const known = a.includes('-x') ? [] : mac.running.filter((n) => String(n) === a.at(-1));
   end(known.length > 0 ? 0 : 1, a[0] === '-q' ? '' : '99 something');
 }
+if (name === 'pkill') {
+  mac.running = mac.running.filter((n) => String(n) !== a.at(-1));
+  save();
+}
 if (name === 'fdesetup') end(mac.fileVault ? 0 : 1, String(mac.fileVault));
 if (name === 'sysadminctl') {
   const who = a[1];
@@ -95,10 +99,8 @@ if (name === 'launchctl') {
     if (target.startsWith('gui/')) end(mac.signedIn ? 0 : 113);
     end(known ? 0 : 113);
   }
-  if (a[0] === 'bootout' && target.startsWith('user/')) {
-    mac.running = [];
-    save();
-  }
+  // What came from elsewhere than launchd runs on.
+  if (a[0] === 'bootout' && target.startsWith('user/')) end(0);
   if (a[0] === 'bootout' && !known) end(3);
   if (a[0] === 'bootstrap' && known) end(5);
   if (a[0] === 'kickstart' && !known) end(113);
@@ -119,6 +121,8 @@ if (name === 'mount') {
   if (v === undefined || v.locked || !existsSync(place) || lstatSync(place).isSymbolicLink()) end(1);
   if (mac.open[place] !== undefined) end(1);
   mac.open[place] = v.uuid;
+  // The folder that only root can write is covered by the volume.
+  chmodSync(place, 0o755);
   mac.mountedWith = a[3];
   save();
 }
@@ -133,6 +137,7 @@ if (name === 'diskutil') {
     // macOS locks a volume when it closes it.
     of(a[1]).locked = true;
     rmSync(place + '/.metadata_never_index', { force: true });
+    if (existsSync(place)) chmodSync(place, 0o555);
     save();
   }
   const system = { Name: 'Data', APFSVolumeUUID: '0'.repeat(36), CapacityInUse: 5 };
@@ -213,7 +218,7 @@ exec "$@"`,
   };
   const tools = {
     ...{ DISKUTIL: 'diskutil', SYSADMINCTL: 'sysadminctl', FDESETUP: 'fdesetup' },
-    ...{ LAUNCHCTL: 'launchctl', MOUNT: 'mount', PGREP: 'pgrep' },
+    ...{ LAUNCHCTL: 'launchctl', MOUNT: 'mount', PGREP: 'pgrep', PKILL: 'pkill' },
     ...{ ID: 'id', DSCL: 'dscl', MEMBER: 'dsmemberutil', TMUTIL: 'tmutil', CHOWN: 'chown' },
   };
   for (const [variable, name] of Object.entries(tools))
@@ -241,7 +246,7 @@ touch '${at('Library/LaunchDaemons')}/org.example.place.'"$(sed -n 's/^uid.//p' 
     })
     .replace(/^ROOT=.*$/m, `ROOT=${String(process.getuid?.())}`)
     // Nothing here needs time.
-    .replaceAll('sleep 2', 'true')
+    .replaceAll(/sleep [12]$/gm, 'true')
     .replace('[ "$n" -le 30 ]', '[ "$n" -le 2 ]')
     .replace('[ "$n" -le 40 ]', '[ "$n" -le 1 ]');
   writeFileSync(at('scripts/home-setup.sh'), script, { mode: 0o755 });
@@ -261,8 +266,10 @@ touch '${at('Library/LaunchDaemons')}/org.example.place.'"$(sed -n 's/^uid.//p' 
     /** The Mac was switched off and on: what was on the volume cannot be seen, nothing is open, and launchd runs the jobs. */
     restart(label: string) {
       const mac = read();
-      for (const place of Object.keys(mac.open))
+      for (const place of Object.keys(mac.open)) {
         rmSync(join(place, '.metadata_never_index'), { force: true });
+        chmodSync(place, 0o555);
+      }
       write({ ...mac, open: {}, volumes: mac.volumes.map((v) => ({ ...v, locked: true })) });
       const plist = readFileSync(at('Library/LaunchDaemons', `${label}.plist`), 'utf8');
       return spawnSync(/<array><string>(.*?)<\/string>/.exec(plist)?.[1] ?? '').status;

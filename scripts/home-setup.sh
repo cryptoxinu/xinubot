@@ -28,6 +28,7 @@ TMUTIL=/usr/bin/tmutil
 DSCL=/usr/bin/dscl
 MEMBER=/usr/bin/dsmemberutil
 PGREP=/usr/bin/pgrep
+PKILL=/usr/bin/pkill
 CHOWN=/usr/sbin/chown
 ID=/usr/bin/id
 LIBRARY=/Library
@@ -387,11 +388,15 @@ if [ -n "$remove" ]; then
   # -- The changes
 
   if [ -n "$number" ] && running -U "$number"; then
-    as_root "End what still runs for $account" "$LAUNCHCTL" bootout "user/$number"
-    for n in 1 2 3 4 5 6 7 8 9 10; do
-      running -U "$number" || break
-      [ "$n" -lt 10 ] || [ -n "$dry" ] || fail "programs of $account go on running: $("$PGREP" -lU "$number" | tr '\n' ' '). Run this again"
-      [ -n "$dry" ] || sleep "$n"
+    say "End what still runs for $account"
+    n=0
+    while [ -z "$dry" ] && running -U "$number"; do
+      [ "$n" -lt 15 ] || fail "programs of $account go on running: $("$PGREP" -lU "$number" | tr '\n' ' '). Run this again"
+      n=$((n + 1))
+      # launchd ends what it started for the user, and not what came from elsewhere. Only what runs afterwards counts.
+      # shellcheck disable=SC2016
+      "$SUDO" /bin/sh -c '"$1" bootout "user/$3" 2>/dev/null; "$2" -KILL -U "$3"; exit 0' sh "$LAUNCHCTL" "$PKILL" "$number"
+      sleep 1
     done
   fi
   if [ "${#placers[@]}" -gt 0 ]; then
