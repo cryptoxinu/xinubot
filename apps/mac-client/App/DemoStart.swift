@@ -14,6 +14,10 @@
     let trouble: Demo.Trouble
     let pace: Duration
     let isDark: Bool?
+    /// Faces that move all the time would keep a test waiting for a quiet window.
+    let isStill: Bool
+    /// As the owner asks for it in the settings of the system.
+    let wantsContrast: Bool
     /// Changes the size of everything in the window once it stands, as a factor: "1.4".
     let size: CGFloat?
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
@@ -31,6 +35,8 @@
         scenario: scenario, trouble: Demo.Trouble(environment["XINU_TROUBLE"] ?? ""),
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
         isDark: environment["XINU_DARK"].map { $0 == "1" },
+        isStill: environment["XINU_STILL"] == "1",
+        wantsContrast: environment["XINU_CONTRAST"] == "1",
         size: environment["XINU_TEXT"].flatMap(Double.init).map { CGFloat($0) },
         place: environment["XINU_PLACE"],
         layers: (environment["XINU_LAYER"] ?? "").split(separator: ","),
@@ -48,7 +54,8 @@
         AppView(
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
-        .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
+        .preferredColorScheme(start.wantsContrast ? nil : start.isDark.map { $0 ? .dark : .light })
+        .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.inventedCode, start.picture == nil ? nil : Demo.inventedCode)
         .task { await arrange() }
       } else {
@@ -60,6 +67,11 @@
     }
 
     private func arrange() async {
+      if start.wantsContrast {
+        NSApp.appearance = NSAppearance(
+          named: start.isDark == true
+            ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
+      }
       await wait { desk.spot != nil || [.empty, .unpaired].contains(start.scenario) }
       let pairs = [["offer"], ["digits-here"]].contains(start.layers)
       if pairs { await demo?.pair(upTo: String(start.layers[0])) }

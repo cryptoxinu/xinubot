@@ -34,6 +34,7 @@ public struct HoverStyle: ButtonStyle {
     let isOpen: Bool
     @State private var isOver = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isBehind) private var isBehind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -42,7 +43,9 @@ public struct HoverStyle: ButtonStyle {
         .background(ground, in: outline)
         .contentShape(outline)
         .focusShape(outline)
-        .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
+        .opacity(
+          isEnabled || isBehind ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled
+        )
         .onHover { isOver = $0 }
         .animation(Motion.unless(reduceMotion), value: isOver)
         .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
@@ -53,6 +56,18 @@ public struct HoverStyle: ButtonStyle {
       guard isOver, isEnabled else { return .clear }
       return shape == .round ? Tint.fill : Tint.fillSoft
     }
+  }
+}
+
+extension EnvironmentValues {
+  /// Something lies over this part of the window. It keeps its look, though none of its buttons does anything.
+  @Entry var isBehind = false
+}
+
+extension View {
+  /// Nothing in here gets a key, and VoiceOver passes over it. The pointer is kept away by what lies over it.
+  public func outOfReach(_ isBehind: Bool) -> some View {
+    disabled(isBehind).accessibilityHidden(isBehind).environment(\.isBehind, isBehind)
   }
 }
 

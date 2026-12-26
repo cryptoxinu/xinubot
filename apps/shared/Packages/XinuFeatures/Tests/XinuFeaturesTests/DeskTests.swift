@@ -296,6 +296,24 @@ import XinuSync
     #expect(!desk.isFull && desk.wantsSidebar && !desk.isSearching)
   }
 
+  /// What something lies over gets no key, and VoiceOver passes over it.
+  @Test func whatIsCoveredIsOutOfReach() async throws {
+    let desk = try await desk()
+    desk.width = 1280
+    desk.togglePanel(Desk.computer)
+    #expect(!desk.isTalkBehind && !desk.isSidebarBehind, "it stands beside the talk")
+    desk.width = 600
+    #expect(desk.isTalkBehind && !desk.isSidebarBehind, "it needs the room of the talk")
+    desk.width = 1280
+    desk.fill(true)
+    #expect(desk.isTalkBehind && desk.isSidebarBehind, "the computer covers the window")
+    desk.closePanel()
+    desk.closePanel()
+    #expect(!desk.isTalkBehind && !desk.isSidebarBehind)
+    desk.isSigning = true
+    #expect(desk.isTalkBehind && desk.isSidebarBehind)
+  }
+
   @Test func theArrowsWalkThroughTheBotsAndStopAtTheEnds() async throws {
     let desk = try await desk()
     desk.step(-1)

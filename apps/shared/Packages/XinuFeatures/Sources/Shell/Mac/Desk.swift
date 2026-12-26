@@ -240,6 +240,10 @@ public final class Desk {
 
   var panelCoversTalk: Bool { plan(for: smallestMain).coversTalk }
 
+  /// What lies behind a decision to sign, or behind a panel that needs its room, is out of reach.
+  var isTalkBehind: Bool { isSigning || panel != nil && (isFull || panelCoversTalk) }
+  var isSidebarBehind: Bool { isSigning || isTakenOver }
+
   private var panelWidth: DeskPlan.Panel? {
     guard let panel else { return nil }
     let place: SurfacePlace? =

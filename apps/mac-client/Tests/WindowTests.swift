@@ -109,10 +109,10 @@ final class TestWindow {
     try await settle(.milliseconds(50))
   }
 
-  private var isRead = false
+  private(set) var isRead = false
 
   /// SwiftUI names its elements only where assistive technology asks for them.
-  private func read(_ on: Bool) {
+  func read(_ on: Bool) {
     isRead = on
     NSApplication.shared.perform(
       Selector(("accessibilitySetValue:forAttribute:")), with: on as NSNumber,

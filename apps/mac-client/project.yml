@@ -87,6 +87,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Contents/MacOS/Xinu Bot
         BUNDLE_LOADER: $(TEST_HOST)
+  # The look of the system at the pages, in an app of its own. It takes the screen and the keyboard, so it never runs by itself.
+  XinuMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests]
+    dependencies: [target: XinuMac]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: XinuMac
 packages:
   XinuPlatform:
     path: ../shared/Packages/XinuPlatform
@@ -110,3 +121,10 @@ schemes:
         XinuMacTests: [test]
     test:
       targets: [XinuMacTests]
+  XinuMacAccess:
+    build:
+      targets:
+        XinuMac: all
+        XinuMacUITests: [test]
+    test:
+      targets: [XinuMacUITests]

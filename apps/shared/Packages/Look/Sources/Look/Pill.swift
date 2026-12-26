@@ -105,6 +105,7 @@ struct PillStyle: ButtonStyle {
   let kind: PillKind
   let size: PillSize
   @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.isBehind) private var isBehind
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeBody(configuration: Configuration) -> some View {
@@ -114,7 +115,7 @@ struct PillStyle: ButtonStyle {
       .padding(.horizontal, size.side).padding(.vertical, Space.tight)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size.height)
       .background(kind.ground, in: .rect(cornerRadius: size.height / 2))
-      .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
+      .opacity(isEnabled || isBehind ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()
   }

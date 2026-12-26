@@ -117,7 +117,6 @@ struct Composer: View {
           maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
           onChange: composer.edited, onSubmit: send, onFiles: take
         )
-        .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
           if composer.text.isEmpty {
             Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
