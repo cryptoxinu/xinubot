@@ -48,7 +48,9 @@ export function houseProfile(g: Given): string {
     `(allow file-read-metadata ${each('path-ancestors', [program, dir, ...files, ...SETTINGS, ...libraries])} (literal "/etc") (literal "/var") (literal "/tmp"))`,
     `(allow file-read* file-write-data ${each('literal', DEVICES)})`,
     `(allow file-read* file-write* file-link ${each('subpath', [dir])})`,
-    '(deny file-write-flags file-write-acl file-write-setugid file-mknod file-clone)',
+    '(deny file-write-mode file-write-flags file-write-acl file-write-setugid file-mknod file-clone)',
+    // The serial number of this Mac.
+    '(deny iokit-get-properties)',
     // Nothing that was written into `house/` becomes code.
     '(deny file-map-executable)',
     `(allow file-map-executable ${each('literal', [program])} ${each('subpath', [...SYSTEM, ...libraries])})`,

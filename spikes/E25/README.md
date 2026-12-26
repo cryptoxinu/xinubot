@@ -13,6 +13,6 @@ machines against simulated devices; no real device is spoken to. Node, pnpm and 
 | `server-look.sh` | At the server, any time: reads the routing table, asks and sends nothing |
 | `server-sitting.sh` | At the server, only in the sitting with the owner: the question "Local Network", and whether its answer holds |
 
-    node lan.ts [--sandbox]
+    node lan.ts [--families 4,6]
     node cost.ts [--nodes 10,40] [--still 60] [--busy 60] [--sandbox] [--heap 96]
     node sandbox.ts

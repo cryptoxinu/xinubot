@@ -85,6 +85,7 @@ function compare(inside: Said, outside: Said): void {
   for (const name of new Set([...Object.keys(outside), ...Object.keys(inside)])) {
     const [i = 'nothing', o = 'nothing'] = [inside[name], outside[name]];
     const kind = name.split(':')[0];
+    if (kind === 'end') continue;
     const verdict =
       kind === 'known' ? 'as it is'
       : kind === 'may' ? (i === 'ok' ? 'works' : o === 'ok' ? 'BROKEN BY THE PROFILE' : 'fails outside too')
@@ -141,6 +142,8 @@ for (const [what, rule] of [
   ['a network', '(allow network-outbound (remote udp "192.0.2.0/24:*"))'],
   ['a range of ports', '(allow network-outbound (remote udp "*:1024-65535"))'],
   ['one port, refused', '(deny network-outbound (remote udp "*:443"))'],
+  ['the mode of a file, refused', '(deny file-write-mode)'],
+  ['what the hardware says of itself, refused', '(deny iokit-get-properties)'],
 ] as const) {
   const r = run(SANDBOX, ['-p', `(version 1)\n(allow default)\n${rule}`, '/usr/bin/true']);
   say(`a rule with ${what}`, { taken: r.status === 0, says: r.stderr.trim().split('\n')[0]?.slice(0, 160) ?? '' });

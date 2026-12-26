@@ -21,6 +21,9 @@ const v4 = rows('inet');
 const way = v4.find((r) => r[0] === 'default' && physical(r[3]));
 const [router, on] = [way?.[1], way?.[3]];
 const hardware = router && / at ([0-9a-f:]{11,17}) on /.exec(run('/usr/sbin/arp', '-n', router))?.[1];
+// Why there is none, without the address.
+const neighbour = router ? run('/usr/sbin/arp', '-n', router) : '';
+const says = hardware ? (/^(0?0|0?2)(:0?0){5}$/.test(hardware) ? 'zeros' : 'an address') : /incomplete/.test(neighbour) ? 'no answer yet' : / at /.test(neighbour) ? 'something else' : 'no row';
 const config = on ? run('/sbin/ifconfig', on) : '';
 const subnet = /inet (\S+) netmask (\S+)/.exec(config);
 const net = subnet && [subnet[1].split('.').map((b, i) => Number(b) & Number(`0x${subnet[2].slice(2 + 2 * i, 4 + 2 * i)}`)).join('.'), subnet[2]];
@@ -48,7 +51,7 @@ if (hardware && net && folder) {
   writeFileSync(last, mark, { mode: 0o600 });
 }
 console.log(`E25 mark ${JSON.stringify({
-  physicalDefault: Boolean(way), routerHardwareAddress: Boolean(hardware), subnet: Boolean(net),
+  physicalDefault: Boolean(way), routerHardwareAddress: Boolean(hardware), theNeighbourIs: says, subnet: Boolean(net),
   prefixesOnTheLink: direct.length, prefixesThroughADevice: through.length, thatCountForThread: counts.length, takenByTheSystem: taken, kind: kind ? (/wi-?fi/i.test(kind) ? 'wifi' : 'ethernet') : 'not known',
   tunnelRoutes: tunnels.length, tunnelTakesAll: tunnels.some((r) => /^(default|0\/1|0.0.0.0\/1|128.0\/1)$/.test(r[0])),
   asTheLastRun: same,

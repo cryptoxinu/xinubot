@@ -10,10 +10,11 @@ import { memorySecrets, pause, programIn, round, say, startHouse, until } from '
 
 /**
  * The house process as a release starts it, on a real interface of this computer, with simulated lamps in a program
- * beside it: found by Bonjour's own group, added, switched, and back after a kill. With --sandbox the process is in its profile, without any loopback.
+ * beside it: found by Bonjour's own group, added, switched, and back after a kill. Not in the profile: that one
+ * refuses every address of this computer, and the lamps have no other. `cost.ts` runs Matter inside it.
  */
 const { values } = parseArgs({
-  options: { sandbox: { type: 'boolean', default: false }, families: { type: 'string', default: '4,6' } },
+  options: { families: { type: 'string', default: '4,6' } },
 });
 const families = values.families.split(',').map(Number) as (4 | 6)[];
 const here = import.meta.dirname;
@@ -50,11 +51,10 @@ const start = () =>
   startHouse({
     ...{ program: programIn(root), dir, args: [], secrets },
     home: () => placeHere(undefined, families),
-    ...(values.sandbox ? { sandbox: { loopback: false } } : {}),
   });
 const secrets = memorySecrets();
 let r = await start();
-say('on a real interface: started', { readyMs: round(r.readyMs), sandbox: values.sandbox, families: values.families });
+say('on a real interface: started', { readyMs: round(r.readyMs), families: values.families });
 try {
   lamps.stdin?.write('3\n');
   await until('the lamps are there', () => codes.length === 3, 30_000);

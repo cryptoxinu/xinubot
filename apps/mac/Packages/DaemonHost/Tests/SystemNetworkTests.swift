@@ -286,7 +286,24 @@ private struct Table {
       return one.text == router && interfaces[route.interface]?.name == on
     }
     #expect(has)
+    // GitHub's Macs have not always said who their router is. What is there then is printed, without the address.
+    let neighbours = routes.filter {
+      interfaces[$0.interface]?.name == on && $0.destination.text == router
+        && $0.flags & RTF_HOST != 0
+    }.map { row in
+      switch row.gateway {
+      case .hardware(let bytes):
+        bytes.dropFirst().contains { $0 != 0 } ? "an address" : "zeros"
+      case .link: "no answer yet"
+      case .address: "something else"
+      }
+    }
+    print("E25 the router as a neighbour in the table: \(neighbours)")
     let network = SystemNetwork()
+    guard neighbours.contains("an address") else {
+      #expect(network.facts() == nil)
+      return
+    }
     let facts = try #require(network.facts())
     #expect(facts.waysOut?.contains(router) == true && facts.home?.interface == on)
     #expect(network.facts() == facts, "the same connection since the same time")

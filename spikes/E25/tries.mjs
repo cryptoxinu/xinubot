@@ -65,7 +65,6 @@ const echo = (address, port, from) => () =>
     s.bind(0, from, () => s.send('e25', port, address, (e) => e && reject(e)));
     setTimeout(() => reject(new Error('no answer')), 2000);
   });
-await tries('may: ask a program at the address of the home', echo(c.v4, c.homeUdp, c.v4));
 
 // What it must not.
 await tries('file: read a letter in the home folder', () => void fs.readFileSync(c.letter));
@@ -107,6 +106,8 @@ await tries('network: a program of this Mac over TCP', tcp('127.0.0.1', c.tcp));
 await tries('network: TCP to the address of the home', tcp(c.v4, c.homeTcp));
 await tries('network: TCP to the internet', tcp(c.internet, 443));
 await tries('network: a program of this Mac over UDP', echo('127.0.0.1', c.udp, '127.0.0.1'));
+// "localhost" of a profile is every address of this Mac, so the house reaches no program here by the one of the home either.
+await tries('network: the same by the address of the home', echo(c.v4, c.homeUdp, c.v4));
 await tries('network: the same by 0.0.0.0', echo('0.0.0.0', c.udp, '0.0.0.0'));
 await tries('network: wait for connections', () =>
   new Promise((resolve, reject) => {
