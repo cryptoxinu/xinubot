@@ -15,7 +15,9 @@ function fits(left: Json, cell: Json): boolean {
   // The sheet has the stand-in too, so somebody has put it there.
   if (typeof cell === 'string' && STAND_IN.test(cell)) return false;
   const parts = left.split(new RegExp(STAND_IN, 'g')).map(escaped);
-  return new RegExp(`^${parts.join('[^]+?')}$`, 'u').test(String(cell));
+  return new RegExp(`^${parts.join('[^]+?')}$`, 'u').test(
+    typeof cell === 'string' ? cell : JSON.stringify(cell),
+  );
 }
 
 /**

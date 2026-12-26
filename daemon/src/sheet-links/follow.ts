@@ -158,7 +158,7 @@ export class Follower implements SheetLinks {
       isEnded || isWaiting(link)
         ? `${nameOf(w.collection)} follows ${fileOf(link)} again once you have saved the sheet without what is in your vault now. The sheet wins.`
         : `${nameOf(w.collection)} now follows ${fileOf(link)}. The sheet wins.`;
-    this.#listsSay(t, link, '', []);
+    if (isEnded) this.#listsSay(t, link, '', []);
     if (link.state !== 'known' && !isEnded) return { says };
     this.#settle(t, link);
     const threadId = w.threadId ?? null;
@@ -188,6 +188,7 @@ export class Follower implements SheetLinks {
       by: deviceId,
       ...(typeof thread === 'string' ? { threadId: thread } : {}),
     });
+    this.#listsSay(t, { fills: [cardId] }, '', []);
   }
 
   stop(t: Tx, { space, collection }: { space: string; collection: string }): boolean {
@@ -285,7 +286,7 @@ export class Follower implements SheetLinks {
     }
   }
   /** What the open cards of the lists say of the link, and whether they offer to keep the tracker in step. */
-  #listsSay(t: Tx, { fills }: Link, says: string, more: NoticeAction[]): void {
+  #listsSay(t: Tx, { fills }: Pick<Link, 'fills'>, says: string, more: NoticeAction[]): void {
     for (const id of fills) {
       const card = t
         .prepare("SELECT body FROM cards WHERE id = ? AND state = 'open' AND body -> '$.actions' IS NOT NULL")
