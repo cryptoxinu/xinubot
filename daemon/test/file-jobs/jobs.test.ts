@@ -494,7 +494,12 @@ test('publish.once: a crash at each step between the check and the end leaves th
   ] as const)
     await t.test(point, async (t) => {
       const x = await jobLab(t);
-      t.after(() => watchFaults(null));
+      const timers = watchTimers(t);
+      t.after(() => {
+        watchFaults(null);
+        // The job that stands still for the crash would keep this process alive until its longest time is over.
+        for (const timer of timers.open) timer.cancel();
+      });
       const w = await x.p.atWork();
       const reached = Promise.withResolvers<void>();
       watchFaults((p) => {
@@ -620,24 +625,25 @@ test('idle.zero: with no job nothing is asked, no timer waits and no process is 
   await new Promise((done) => setTimeout(done, 1500));
   assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timers.set], [calls, jobs, set]);
 });
+type Timer = ReturnType<typeof systemClock.setTimer>;
 /** The timers of the clock that the module has, and which of them still wait. */
-function watchTimers(t: TestContext): { set: number; open: Set<object> } {
-  const all = { set: 0, open: new Set<object>() };
+function watchTimers(t: TestContext): { set: number; open: Set<Timer> } {
+  const all = { set: 0, open: new Set<Timer>() };
   const own = systemClock.setTimer.bind(systemClock);
   t.mock.method(systemClock, 'setTimer', (ms: number, fn: () => void) => {
     all.set += 1;
-    const one = {};
-    all.open.add(one);
     const timer = own(ms, () => {
       all.open.delete(one);
       fn();
     });
-    return {
+    const one: Timer = {
       cancel: () => {
         all.open.delete(one);
         timer.cancel();
       },
     };
+    all.open.add(one);
+    return one;
   });
   return all;
 }
