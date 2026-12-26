@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MODEL_ROLES, ownModels, readBot, withRights, writeBot } from '../../src/bots/bot-file.ts';
+import {
+  MODEL_ROLES,
+  type OwnChoice,
+  ownModels,
+  readBot,
+  withRights,
+  writeBot,
+} from '../../src/bots/bot-file.ts';
 import { filesOf } from '../../src/bots/folder-text.ts';
 import { diffOf } from '../../src/bots/git/lines.ts';
 import { kindOf, requireLength } from '../../src/bots/home-paths.ts';
@@ -224,7 +231,7 @@ test('bot-file.models: a role is written, changed and taken away, and every othe
 });
 
 test('bot-file.models: a bot may leave its model to Automatic, and has one of its own again', () => {
-  const left = { refs: [], balanced: null, automatic: true } as const;
+  const left: OwnChoice = { refs: [], balanced: null, automatic: true };
   const text =
     "name: A\n# The owner's own words stay.\nmodel:\n  primary: cloud/big\n  fallback: [other/one]\n";
   const written = withModels(text, 'primary', left);

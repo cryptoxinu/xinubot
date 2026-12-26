@@ -11,7 +11,7 @@ const allow = (d: WholeDaemon, more: Record<string, boolean | string[]>): Promis
   d.phone.change('POST', '/models/allow', { profile: ITS_ID, spaces: ['personal'], ...more });
 
 test('picker: every model of every sign-in in its group, what it costs, who answers now, and why one cannot', async (t) => {
-  const d = await wholeDaemon(t, [], { signIns: [{ ...THREE, others: [...THREE.others] }] });
+  const d = await wholeDaemon(t, [], { signIns: [THREE] });
   await d.host.need('bots');
   const id = await d.thread();
   const before = await picker(d, `scope=thread&id=${id}`);

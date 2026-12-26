@@ -14,12 +14,11 @@ import {
 import { itemsInForce } from '../../src/policy/signed-items.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { contextPolicy } from '../../src/runtime/provider-check.ts';
-import { dataDir } from '../../src/store/datadir.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { until } from '../support/engine-start.ts';
 import { PlanProbe, type Step, answers, resultOk } from '../support/plan-daemon.ts';
 import { accountId } from '../support/sign-in.ts';
-import { cardAbout, pairAtHost } from '../support/strangers.ts';
+import { letIn, pairAtHost } from '../support/strangers.ts';
 import { ITS_ID, doors, picker, threeModels } from '../support/three-models.ts';
 import { SECOND, fixed, main, says, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -189,8 +188,10 @@ test('doors.plan: what the program of a plan says is what the page shows, and no
     [begun.state, begun.verificationUrl, begun.userCode],
     ['waiting', waiting.verificationUrl, waiting.userCode],
   );
-  // Every table, those too that only the store reads.
-  const db = new DatabaseSync(dataDir(d.root).database, { readOnly: true, timeout: 5_000 });
+  // Every table, those too that only the store reads. The daemon keeps its own file locked.
+  const copy = join(d.root, 'copy-of-the-test.db');
+  await d.store.snapshotInto(copy);
+  const db = new DatabaseSync(copy, { readOnly: true });
   const kept = db
     .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'")
     .all();
@@ -279,13 +280,10 @@ test('doors.once: a repeat, a second tap, two taps at once and a crash in the mi
     taps.map((x) => x.id),
     [first.id, first.id],
   );
+  const mac = await letIn(d, d.phone);
+  // It is not known to be the owner's. One that was paired at the Mac itself waits for nothing.
+  await assert.rejects(mac.change('POST', '/models/doors/claude-plan', {}), { code: 'policy_blocked' });
   const other = await pairAtHost(d);
-  await assert.rejects(
-    other.change('POST', '/models/doors/claude-plan', {}),
-    'it is not known to be the owner’s',
-  );
-  await d.thread();
-  await d.phone.answer(cardAbout(d, other), { action: 'ack' });
   await Promise.all([open(d, 'claude-plan'), other.change('POST', '/models/doors/claude-plan', {})]);
   assert.deepEqual(plans(d), [first.id], 'two devices at once');
   // The daemon ends between the account and the sign-in, and the owner taps once more.
