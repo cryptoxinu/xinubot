@@ -119,6 +119,8 @@ exit [lindex [wait] 3]
 const HELPER = 'xinuadmin';
 /** A folder beside the home folders that belongs to nobody. */
 const OTHER = 'xinuother';
+/** GitHub asks no administrator for a password. This one is asked, as on every other Mac. */
+const RULE = '/private/etc/sudoers.d/zz-xinu-home-real';
 
 function lab(t: TestContext, account: string) {
   // Where the other administrator can go too, which is not so in the folder for temporary files of this account.
@@ -250,6 +252,7 @@ test(
       }
       root('/usr/sbin/sysadminctl', '-deleteUser', HELPER);
       root('rm', '-rf', `/Users/${OTHER}`);
+      root('rm', '-f', RULE);
     });
     const l = lab(t, 'xinutrial');
     const add = [
@@ -263,6 +266,10 @@ test(
       '-',
     ];
     assert.equal(l.type([mine], add).status, 0);
+    const write = 'umask 337; echo "$1 ALL=(ALL) PASSWD: ALL" > "$2" && visudo -c >&2';
+    root('/bin/sh', '-c', write, 'sh', HELPER, RULE);
+    const free = ['-n', '-H', '-u', HELPER, '/usr/bin/sudo', '-n', 'true'];
+    assert.notEqual(spawnSync('sudo', free).status, 0, 'sudo asks this administrator for no password');
     // Closed to every user by its mode, and open to the group "everyone" that the account gets.
     root('install', '-d', '-o', 'root', '-g', 'everyone', '-m', '750', `/Users/${OTHER}`);
 
@@ -287,7 +294,7 @@ test(
     const [first, second, third, fourth] = [
       `Your own password, the one of ${HELPER}:`,
       'User password:',
-      'Enter password for Xinu Admin :',
+      `Enter password for ${HELPER} :`,
       'Enter password for Xinu Bot (xinutrial) :',
     ];
     const told = (text: string) => [...text.matchAll(/^ {2}\d+\. (.*)$/gm)].length;
@@ -405,7 +412,7 @@ test(
 
     // It also leaves something that would start in the next account of its name.
     assert.equal(as(l, `echo '0 0 1 1 * true' | crontab - && echo true | at now + 5 days`).status, 0);
-    assert.match(machine().timed.join(' '), /tabs\/xinutrial .*|jobs\//);
+    assert.match(machine().timed.join(' '), /jobs\/\S+ .*tabs\/xinutrial/);
 
     // Another name, and still ours.
     root('diskutil', 'rename', volume.APFSVolumeUUID, 'Renamed');
