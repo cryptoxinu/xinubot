@@ -58,6 +58,11 @@ const measure = object(
   },
   ['fn', 'as'],
 );
+/** A number of rules for the order of rows, the first one first. */
+const sort = list(
+  object({ field: name(), dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field', 'dir']),
+  5,
+);
 const query = object(
   {
     table,
@@ -104,11 +109,6 @@ const cell: Json = {
     ]),
   ],
 };
-/** A number of rules for the order of rows, the first one first. */
-const sort = list(
-  object({ field: name(), dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field', 'dir']),
-  5,
-);
 /**
  * `set` has a sheet and cells, `append` a table and rows, `arrange` a table with `remove`, `sort` or both. `changesOf` holds
  * them to it: a model follows one flat shape better.

@@ -183,9 +183,8 @@ group('second: LibreOffice opens our workbooks, works them out and finds what we
     const old = csv('Item,Day,Sum,Note\nTea,2026-01-05,"1,000.50",\nBread,2026-01-06,"3.00","a, b"\n');
     const name = 'list.csv';
     const row = { Item: 'Käse "alt"', Day: { date: '2026-01-07' }, Sum: n('2500.25') };
-    const sheets = [
-      { ...COSTS, columns: COSTS.columns.slice(0, 5), rows: COSTS.rows.map((r) => r.slice(0, 5)) },
-    ];
+    const columns = ['Item', 'Due', 'Months', 'Rate', 'Amount'].map((title) => ({ name: title }));
+    const sheets = [{ name: 'Costs', columns, rows: COSTS.rows.map((r) => r.slice(0, 5)) }];
     const all = new Map([
       [
         'cell.csv',

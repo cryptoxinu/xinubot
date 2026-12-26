@@ -219,7 +219,8 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
           [null, 'Milk', 1],
         ],
       ]),
-      ...([{ sort: [{ field: 'Qty', dir: 'asc' }] }, /"Region" is written once for several rows/] as const),
+      { sort: [{ field: 'Qty', dir: 'asc' }] },
+      /"Region" is written once for several rows/,
     ],
   ];
   for (const [says, old, how, reason] of cases)
