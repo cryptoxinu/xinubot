@@ -353,6 +353,15 @@
       "lane": "L20a"
     },
     {
+      "rowId": "find.search",
+      "kind": "operation",
+      "tool": "find_file",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L47a"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",

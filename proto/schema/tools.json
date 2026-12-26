@@ -101,6 +101,12 @@
         "forget_request": { "effect": "internal_write" }
       }
     },
+    "find_file": {
+      "load": "deferred",
+      "lane": "L47a",
+      "labels": ["per_result", "private"],
+      "operations": { "search": { "effect": "read" } }
+    },
     "session_search": {
       "load": "always",
       "lane": "L12",

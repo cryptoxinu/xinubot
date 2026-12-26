@@ -56,6 +56,7 @@ const ON: OnRow[] = [
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),
+  op('find.search', 'find_file.search', 'read', 'L47a'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
