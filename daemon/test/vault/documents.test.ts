@@ -74,6 +74,54 @@ test('documents.starters: no file that ships with the bots holds a find', () => 
   }
 });
 
+test('documents.entries: the number of a line in a list is no code, and that of a building is one', () => {
+  const ways = (said: string, value: string): string[] => [
+    said,
+    `# House\n\n${said}.\n\nBins on Tuesday.\n`,
+    `| What | Told |\n|---|---|\n| Kim | ${said} |\n`,
+    `| What | Value |\n|---|---|\n| Entry | ${value} |\n`,
+  ];
+  const found = (text: string): string[] => recognise(text).map((f) => text.slice(f.start, f.end));
+  for (const said of [
+    'the entry code is 4821',
+    'entry: 4821',
+    'building entry 4821',
+    'the entry is 4821',
+    'door entry 4821',
+    'the flat at the back (entry 4821)',
+    'we get in from entry 4821',
+  ])
+    for (const text of ways(said, '4821')) {
+      assert.deepEqual(found(text), ['4821'], text);
+      assert.deepEqual(inFile(NOTE, text), ['4821'], text);
+    }
+  for (const said of [
+    'see entry 1048',
+    'See entry no. 1048 for more',
+    'nobody provides it (`CHANGES.md`, entry 1030)',
+    'the hint beside the message (entries 938 and 1036)',
+    'the lines of the three nearest (entry 1036, 1134)',
+    'another program uses the data (entry 1135)',
+    'Everything is asked again (CHANGES entry 1032)',
+    'the rules under entry 1048',
+    'the log entry 5120 tells more',
+    'it closes the sockets with code 4401 within a second',
+    'a range that shares no version gets the error frame and the close code 4426',
+    'the account keeps it, the top folder is 0700',
+    'the code is right for the vectors of RFC 6238',
+  ])
+    for (const text of ways(said, '').slice(0, 3)) {
+      assert.deepEqual(found(text), [], text);
+      assert.deepEqual(inFile(NOTE, text), [], text);
+    }
+  // What closes is a gate here, and what has the number is an account.
+  for (const [text, value] of [
+    ['the gate closes with code 4401', '4401'],
+    ['my account number is 07004821', '07004821'],
+  ] as const)
+    assert.deepEqual(found(text), [value], text);
+});
+
 /** The plan of this repository: tables, codes, ids and names of keys, and no secret but its examples. */
 test('documents.manuals: the briefs of this repository can be notes', () => {
   const lanes = join(import.meta.dirname, '../../../docs/plan/lanes');
