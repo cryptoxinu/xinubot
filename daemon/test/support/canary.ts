@@ -83,6 +83,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
   doc_files: { kind: 'xlsx' },
   doc_edits: { kind: 'new', state: 'settled' },
+  file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -136,6 +137,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_groups: 'grp',
     doc_files: 'dfl',
     doc_edits: 'dce',
+    file_jobs: 'fjb',
   },
 };
 /** Columns that hold a stored file by name. */

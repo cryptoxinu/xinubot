@@ -7,6 +7,7 @@ import { BUILD_KIND } from './build-info.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
+import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -98,6 +99,8 @@ export const modules = (o: {
     { module: skillsModule({ folder: o.dir.root }) },
     // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
+    ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },

@@ -31,16 +31,16 @@ export const stillSaid = (which: string): string => `
   SELECT 1 AS n FROM messages m JOIN threads t ON t.id = m.thread_id, json_each(m.blocks) b
   WHERE ${which} AND b.value ->> 'blob' = ?1 AND t.space = ?2 AND ${OWN} = ?3 LIMIT 1`;
 
-/** The messages beside an edit: those of its conversation, or all where that has none. */
+/** The messages beside such a row: those of its conversation, or all where that has none. */
 const NEAR = `(m.thread_id = e.thread_id OR NOT EXISTS (SELECT 1 FROM messages o WHERE o.thread_id = e.thread_id))`;
 /**
- * The edits that go with these messages and conversations: those of their runs. A run without any message, as one that a
+ * The rows of this table that go with these messages and conversations: those of their runs. A run without any message, as one that a
  * schedule has started, goes with the last message of its conversation, and with the last one of all where that has none.
  */
-const EDITS_THAT_GO = `
-  SELECT id AS ref FROM doc_edits WHERE thread_id IN ${REFS}
+export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs'): string => `
+  SELECT id AS ref FROM ${table} WHERE thread_id IN ${REFS}
     OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS} OR thread_id IN ${REFS})
-  UNION SELECT e.id FROM doc_edits e
+  UNION SELECT e.id FROM ${table} e
   WHERE NOT EXISTS (SELECT 1 FROM messages WHERE run_id = e.run_id)
     AND EXISTS (SELECT 1 FROM messages m WHERE (m.id IN ${REFS} OR m.thread_id IN ${REFS}) AND ${NEAR})
     AND NOT EXISTS (
@@ -67,7 +67,7 @@ export const documentRows: RowPlace[] = [
   {
     // The lines of an edit say what stood in a file of the owner, before it and after it.
     ...{ name: 'doc_edits.path doc_edits.diff doc_edits.earlier', table: 'doc_edits', kind: 'document' },
-    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: EDITS_THAT_GO },
+    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: ofRunsThatGo('doc_edits') },
     remove: 'DELETE FROM doc_edits WHERE id = :key',
   },
 ];

@@ -61,6 +61,8 @@ public typealias DocFileId = String
 
 public typealias DocEditId = String
 
+public typealias FileJobId = String
+
 public typealias RoomId = String
 
 public typealias HouseLinkId = String
@@ -348,6 +350,7 @@ public enum ErrorCode: OpenEnum {
   case invalidFile
   case tooLarge
   case needsApp
+  case routeUnavailable
   case clientTooOld
   case daemonTooOld
   case houseAway
@@ -361,7 +364,7 @@ public enum ErrorCode: OpenEnum {
   case needsDevice
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .routeUnavailable, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -412,6 +415,7 @@ public enum ErrorCode: OpenEnum {
     case "invalid_file": self = .invalidFile
     case "too_large": self = .tooLarge
     case "needs_app": self = .needsApp
+    case "route_unavailable": self = .routeUnavailable
     case "client_too_old": self = .clientTooOld
     case "daemon_too_old": self = .daemonTooOld
     case "house_away": self = .houseAway
@@ -476,6 +480,7 @@ public enum ErrorCode: OpenEnum {
     case .invalidFile: "invalid_file"
     case .tooLarge: "too_large"
     case .needsApp: "needs_app"
+    case .routeUnavailable: "route_unavailable"
     case .clientTooOld: "client_too_old"
     case .daemonTooOld: "daemon_too_old"
     case .houseAway: "house_away"

@@ -26,9 +26,20 @@ declare module '../host.ts' {
   interface PortMap {
     workbooks: Workbooks;
     docText: DocText;
+    /** For jobs that change or make files and publish the result themselves (L50). */
+    documentWork: DocumentWork;
     /** Bytes of new and changed documents, for code that publishes them itself. */
     formats: Formats;
   }
+}
+
+/** The process that reads and writes documents, and the keeper of what bots have changed. */
+export interface DocumentWork {
+  work: ParserProcess['work'];
+  /** Whether a bot has changed the file with this digest, so that no old signature may stand beside it (R-548). */
+  isAltered: (tag: string) => boolean;
+  /** Writes checked bytes to a place of the owner, under a new name and with a version to go back to. */
+  editor: DocumentEditor;
 }
 
 /** Who reads what, for the words beside an attachment. */
@@ -142,6 +153,11 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       reader = made;
       h.provide('workbooks', made);
       h.provide('docText', made);
+      h.provide('documentWork', {
+        work: (files, how) => parser.work(files, how),
+        isAltered: (tag) => journal.isAltered(tag),
+        editor,
+      });
       h.provide('formats', {
         build: (file, how) => editor.build(file, how),
         read: (path, args, ctx) => made.read(path, args, ctx),

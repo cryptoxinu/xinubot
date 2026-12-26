@@ -192,15 +192,32 @@ function destination(l: Library, pdf: PDFDocument, dest: PDFObject): PDFArray | 
 
 const many = (n: number, one: string, more: string): string => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 
-/**
- * A new file of pages of one PDF, and of another one behind them if asked. Nothing of the pages that were not asked for
- * is in it, also not where a link or a field has led to them.
- */
-export async function pagesOf(
+/** Some pages of one file, for a new one. `turn`: clockwise, on top of the turn that they have. */
+export interface PagesPart {
+  bytes: Buffer;
+  pages: string | undefined;
+  turn?: number;
+  /** Before each note about this file. */
+  says: string;
+}
+export const pagesOf = (
   bytes: Buffer,
   o: { keep?: string; add?: string } & PagesAsk,
   other?: Buffer,
-): Promise<ChangedPdf> {
+): Promise<ChangedPdf> =>
+  pagesFrom(
+    [
+      { bytes, pages: o.keep, says: '' },
+      ...(other === undefined ? [] : [{ bytes: other, pages: o.add, says: 'Of the second file: ' }]),
+    ],
+    o,
+  );
+
+/**
+ * A new file of pages of one PDF or several, part behind part. Nothing of the pages that were not asked for is in it, also
+ * not where a link or a field has led to them.
+ */
+export async function pagesFrom(parts: readonly PagesPart[], o: PagesAsk): Promise<ChangedPdf> {
   const l = await library();
   const next = await l.PDFDocument.create({ updateMetadata: false });
   const notes: string[] = [];
@@ -208,10 +225,7 @@ export async function pagesOf(
   const doubts: (Doubt & { isOfOther: boolean })[] = [];
   const layers = new Layers(l, next);
   let [out, lost, files] = [0, 0, 0];
-  for (const [file, wanted] of [
-    [bytes, o.keep],
-    ...(other === undefined ? [] : ([[other, o.add]] as const)),
-  ] as const) {
+  for (const [part, { bytes: file, pages: wanted, turn = 0, says }] of parts.entries()) {
     const from = await loaded(l, file, false);
     const signatures = signaturesIn(l, from, file);
     const count = from.getPageCount();
@@ -220,8 +234,8 @@ export async function pagesOf(
     const hasFields = (from.catalog.getAcroForm()?.getAllFields().length ?? 0) > 0;
     const off = await signaturesOff(l, from, file, numbers, o);
     takenOut.push(...off.takenOut);
-    doubts.push(...off.doubts.map((d) => ({ ...d, isOfOther: file !== bytes })));
-    notes.push(...(file === bytes ? off.notes : off.notes.map((n) => `Of the second file: ${n}`)));
+    doubts.push(...off.doubts.map((d) => ({ ...d, isOfOther: part > 0 })));
+    notes.push(...off.notes.map((n) => `${says}${n}`));
     if (isSigned(signatures)) {
       dropSignatures(l, from);
       if (signatures.others === 0 && !off.notes.some((n) => n.startsWith(OF_DIGITAL)))
@@ -238,6 +252,7 @@ export async function pagesOf(
     layers.unpack(copies.map((p) => p.node));
     for (const [i, page] of copies.entries()) {
       const n = numbers[i] as number;
+      if (turn > 0) page.setRotation(l.degrees((page.getRotation().angle + turn) % 360));
       next.addPage(page);
       if (!at.has(n)) at.set(n, page);
     }

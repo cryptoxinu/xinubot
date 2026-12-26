@@ -346,6 +346,19 @@
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
       }
     },
+    "FileJobChanged": {
+      "description": "A job on files of the owner (L50) has another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "state"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "state": {
+          "type": "string",
+          "enum": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"]
+        }
+      }
+    },
     "RecordChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -497,6 +510,7 @@
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },

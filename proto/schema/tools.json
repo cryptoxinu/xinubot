@@ -188,6 +188,17 @@
         "pdf": { "effect": "by_zone" }
       }
     },
+    "file_job": {
+      "load": "deferred",
+      "lane": "L50a",
+      "labels": ["per_result"],
+      "operations": {
+        "start": { "effect": "internal_write" },
+        "status": { "effect": "read" },
+        "cancel": { "effect": "internal_write" },
+        "save": { "effect": "by_zone" }
+      }
+    },
     "tracker": {
       "load": "deferred",
       "lane": "L24",

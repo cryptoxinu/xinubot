@@ -68,6 +68,8 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
     why: 'changes of files that are not ours, with their earlier versions, for a short time',
     blob: 'earlier',
   },
+  // The files that came of them lie with their cards.
+  file_jobs: { why: 'work on files that is over, kept for a short time' },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
@@ -84,6 +86,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'home/': 'in',
   'ledger/revocations.jsonl': 'alone',
   'workspaces/<run>/': { out: 'scratch of a run' },
+  'work/file-jobs/<job>/': { out: 'scratch of a job' },
   'quarantine/': { out: 'downloads nobody trusts' },
   // The owner was promised them for 30 days. A restore ends the offer of Undo.
   'kept/<row>/': { out: 'copies of what went to the Trash, for a short time' },

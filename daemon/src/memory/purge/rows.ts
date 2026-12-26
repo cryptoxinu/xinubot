@@ -4,6 +4,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { fileJobRows } from '../../file-jobs/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -345,6 +346,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...fileJobRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
     ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },

@@ -176,6 +176,12 @@
       "maxLength": 30,
       "examples": ["dce_01JZ0000000000000000000000"]
     },
+    "FileJobId": {
+      "type": "string",
+      "pattern": "^fjb_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fjb_01JZ0000000000000000000000"]
+    },
     "RoomId": {
       "type": "string",
       "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -330,6 +336,7 @@
         "invalid_file",
         "too_large",
         "needs_app",
+        "route_unavailable",
         "client_too_old",
         "daemon_too_old",
         "house_away",

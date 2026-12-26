@@ -196,6 +196,169 @@ public struct FilePublishParams: Codable, Sendable, Equatable {
   }
 }
 
+/// One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone.
+public struct DocsStartParams: Codable, Sendable, Equatable {
+  public var jobId: FileJobId
+  public var step: String
+  public var op: Op
+  public var files: [String]
+  public var pages: [DocsPage]?
+  public var dpi: Int?
+  public var edge: Int?
+  public var form: Form?
+  public var languages: [String]?
+
+  public init(jobId: FileJobId, step: String, op: Op, files: [String], pages: [DocsPage]? = nil, dpi: Int? = nil, edge: Int? = nil, form: Form? = nil, languages: [String]? = nil) {
+    self.jobId = jobId
+    self.step = step
+    self.op = op
+    self.files = files
+    self.pages = pages
+    self.dpi = dpi
+    self.edge = edge
+    self.form = form
+    self.languages = languages
+  }
+
+  public enum Op: OpenEnum {
+    case render
+    case read
+    case ocr
+    case print
+    case unknown(String)
+
+    public static let known: [Self] = [.render, .read, .ocr, .print]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "render": self = .render
+      case "read": self = .read
+      case "ocr": self = .ocr
+      case "print": self = .print
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .render: "render"
+      case .read: "read"
+      case .ocr: "ocr"
+      case .print: "print"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Form: OpenEnum {
+    case raw
+    case png
+    case unknown(String)
+
+    public static let known: [Self] = [.raw, .png]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "raw": self = .raw
+      case "png": self = .png
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .raw: "raw"
+      case .png: "png"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct DocsPage: Codable, Sendable, Equatable {
+  public var file: Int
+  public var page: Int
+  public var turn: Int?
+
+  public init(file: Int, page: Int, turn: Int? = nil) {
+    self.file = file
+    self.page = page
+    self.turn = turn
+  }
+}
+
+public struct DocsJobParams: Codable, Sendable, Equatable {
+  public var jobId: FileJobId
+
+  public init(jobId: FileJobId) {
+    self.jobId = jobId
+  }
+}
+
+public struct DocsStarted: Codable, Sendable, Equatable {
+  public var started: Bool
+
+  public init(started: Bool) {
+    self.started = started
+  }
+}
+
+/// Of the newest step of the job, kept for 24 hours. done: pages that are ready. gone: nobody here knows of it. code and message: why it failed, in words that name nothing of the file.
+public struct DocsStatus: Codable, Sendable, Equatable {
+  public var step: String?
+  public var state: State
+  public var done: Int
+  public var code: ErrorCode?
+  public var message: String?
+
+  public init(step: String? = nil, state: State, done: Int, code: ErrorCode? = nil, message: String? = nil) {
+    self.step = step
+    self.state = state
+    self.done = done
+    self.code = code
+    self.message = message
+  }
+
+  public enum State: OpenEnum {
+    case running
+    case done
+    case failed
+    case gone
+    case unknown(String)
+
+    public static let known: [Self] = [.running, .done, .failed, .gone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "running": self = .running
+      case "done": self = .done
+      case "failed": self = .failed
+      case "gone": self = .gone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .running: "running"
+      case .done: "done"
+      case .failed: "failed"
+      case .gone: "gone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// ended: no worker of this job is left.
+public struct DocsCancelled: Codable, Sendable, Equatable {
+  public var ended: Bool
+
+  public init(ended: Bool) {
+    self.ended = ended
+  }
+}
+
 public struct KeepAwakeParams: Codable, Sendable, Equatable {
   public var on: Bool
   public var reason: Reason
@@ -2660,6 +2823,9 @@ public struct BackupKeepParams: Codable, Sendable, Equatable {
 
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
+  case docsStart = "docs.start"
+  case docsStatus = "docs.status"
+  case docsCancel = "docs.cancel"
   case systemSessionState = "system.session_state"
   case systemFilePlace = "system.file_place"
   case systemFilePublish = "system.file_publish"

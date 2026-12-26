@@ -118,6 +118,92 @@
         "replaces": { "type": "boolean" }
       }
     },
+    "DocsStartParams": {
+      "description": "One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "step", "op", "files"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "step": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "maxLength": 40,
+          "examples": ["render-1"]
+        },
+        "op": { "type": "string", "enum": ["render", "read", "ocr", "print"] },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}(/[a-z0-9-]{1,40}\\.png)?$",
+            "maxLength": 90,
+            "examples": ["input-1"]
+          },
+          "maxItems": 500
+        },
+        "pages": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DocsPage" },
+          "maxItems": 500
+        },
+        "dpi": { "type": "integer", "minimum": 36, "maximum": 300 },
+        "edge": { "type": "integer", "minimum": 64, "maximum": 4096 },
+        "form": { "type": "string", "enum": ["raw", "png"] },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(-[A-Za-z]{2,4})?$",
+            "maxLength": 8,
+            "examples": ["de-DE"]
+          },
+          "maxItems": 8
+        }
+      }
+    },
+    "DocsPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "page"],
+      "properties": {
+        "file": { "type": "integer", "minimum": 0, "maximum": 499 },
+        "page": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "turn": { "type": "integer", "minimum": 0, "maximum": 270 }
+      }
+    },
+    "DocsJobParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId"],
+      "properties": { "jobId": { "$ref": "common.json#/$defs/FileJobId" } }
+    },
+    "DocsStarted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started"],
+      "properties": { "started": { "type": "boolean" } }
+    },
+    "DocsStatus": {
+      "description": "Of the newest step of the job, kept for 24 hours. done: pages that are ready. gone: nobody here knows of it. code and message: why it failed, in words that name nothing of the file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "done"],
+      "properties": {
+        "step": { "type": "string", "maxLength": 40 },
+        "state": { "type": "string", "enum": ["running", "done", "failed", "gone"] },
+        "done": { "type": "integer", "minimum": 0 },
+        "code": { "$ref": "common.json#/$defs/ErrorCode" },
+        "message": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocsCancelled": {
+      "description": "ended: no worker of this job is left.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ended"],
+      "properties": { "ended": { "type": "boolean" } }
+    },
     "KeepAwakeParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1625,6 +1711,24 @@
       "changes": false,
       "params": { "$ref": "#/$defs/HealthParams" },
       "result": { "$ref": "#/$defs/HealthResult" }
+    },
+    "docs.start": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/DocsStartParams" },
+      "result": { "$ref": "#/$defs/DocsStarted" }
+    },
+    "docs.status": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/DocsJobParams" },
+      "result": { "$ref": "#/$defs/DocsStatus" }
+    },
+    "docs.cancel": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/DocsJobParams" },
+      "result": { "$ref": "#/$defs/DocsCancelled" }
     },
     "system.session_state": {
       "from": "daemon",

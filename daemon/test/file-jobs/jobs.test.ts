@@ -1,0 +1,589 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { openPdf } from '../../src/documents/pdf/read.ts';
+import { withWords } from '../../src/documents/pdf/words.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
+import type { JobParts } from '../../src/file-jobs/job.ts';
+import { compare } from '../../src/file-jobs/kinds/compare.ts';
+import { ocr } from '../../src/file-jobs/kinds/ocr.ts';
+import { pages } from '../../src/file-jobs/kinds/pages.ts';
+import { toImages } from '../../src/file-jobs/kinds/to-images.ts';
+import { ROUTES, SAME_BYTES } from '../../src/file-jobs/routes.ts';
+import type { JobWork, Made } from '../../src/file-jobs/types.ts';
+import { sha256 } from '../../src/tools/files/hash.ts';
+import { words } from '../support/core-tools.ts';
+import { until } from '../support/model-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { asks } from '../documents/support/hands.ts';
+import { signedForm, signer } from '../documents/support/signed.ts';
+import { line } from './support/desk.ts';
+import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
+import { scanPdf, textPdf } from './support/pdfs.ts';
+
+const PAGES = (...take: JsonObject[]): JsonObject => ({ kind: 'pdf.pages', take });
+const FIRST = { input: 1, pages: '1' };
+
+const textsOf = async (bytes: Buffer): Promise<string[]> => {
+  const doc = await openPdf(bytes);
+  const out: string[] = [];
+  for (let i = 0; i < doc.count; i++) out.push((await doc.unit(i)).text.trim());
+  return out;
+};
+const outputs = (answer: JsonObject): { blob: string; name: string; pages?: number; sha256: string }[] =>
+  (answer['outputs'] ?? []) as never;
+/** Nothing came out of it: no file, no card, and no folder is left. */
+function nothingOut(x: JobLab, before: number): void {
+  assert.equal(x.blobs(), before, 'a file is in the store');
+  assert.deepEqual(x.shown(), []);
+  assert.deepEqual(readdirSync(join(x.desk.root, 'work/file-jobs')), []);
+  for (const row of x.rows())
+    assert.deepEqual((JSON.parse(String(row['outputs'])) as { files: [] }).files, []);
+}
+
+/** A lease with the name of the tenant in the field for it. */
+const signed = (): Promise<Buffer> =>
+  asks(['Rent', 'Signature of tenant'], { q0: '900', q1: 'Robin Example' });
+
+describe('pdf.pages', () => {
+  it('takes pages of two files in the order given, and the new file is on one card with its checks', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const [a, b] = [await textPdf(['one', 'two', 'three']), await scanPdf([10, 20, 30])];
+    const c = await x.job(
+      w,
+      [a, b],
+      PAGES({ input: 2, pages: '3, 1' }, { input: 1, pages: '2-', rotate: 90 }),
+    );
+    const answer = answerOf(c);
+    assert.equal(answer['state'], 'done', words(c));
+    assert.deepEqual(failedIn(c), []);
+    const [file, ...others] = outputs(answer);
+    assert.deepEqual([file?.pages, others], [4, []]);
+    const bytes = await x.bytes(file?.blob ?? '');
+    assert.equal(sha256(bytes), file?.sha256);
+    assert.deepEqual(await textsOf(bytes), ['', '', 'two', 'three']);
+    assert.deepEqual(
+      x.shown().map((s) => s.blob),
+      [file?.blob],
+    );
+    // Asked for again it is the same file on the same card.
+    const again = await x.call(w, 'file_job', { op: 'status', jobId: answer['jobId'] ?? '' });
+    assert.deepEqual(answerOf(again), answer);
+    assert.equal(x.shown().length, 1);
+    assert.deepEqual(readdirSync(join(x.desk.root, 'work/file-jobs')), []);
+    // The inputs are as they were.
+    assert.deepEqual([readFileSync(x.ws(w, 'a.pdf')), readFileSync(x.ws(w, 'b.pdf'))], [a, b]);
+  });
+
+  /** The writer that this test breaks: it takes other pages than it was asked for and says that all is well. */
+  const wrongly = (take: string): JobParts['kinds'] => ({
+    'pdf.pages': (job) =>
+      pages({
+        ...job,
+        write: async () => {
+          const [first, second] = take.split('/');
+          const change = {
+            op: 'take' as const,
+            take: [
+              { input: 0, pages: first ?? '' },
+              { input: 1, pages: second ?? '' },
+            ],
+          };
+          return { ...(await job.write(change)), problem: null, answer: {} };
+        },
+      }),
+  });
+  for (const [what, take, failed] of [
+    ['in the wrong order', '2,1/1-2', ['pictures']],
+    ['with a dropped page', '1/1-2', ['page count', 'words', 'pictures']],
+    ['with a page twice', '1-2/1,1', ['pictures']],
+  ] as const)
+    it(`pages.wrong_scan: two scans joined ${what} are not given out`, async (t) => {
+      const x = await jobLab(t, { kinds: wrongly(take) ?? {} });
+      const w = await x.p.atWork();
+      const files = [await scanPdf([10, 20]), await scanPdf([30, 40])];
+      const before = x.blobs();
+      const c = await x.job(w, files, PAGES({ input: 1, pages: '1-2' }, { input: 2, pages: '1-2' }));
+      assert.equal(answerOf(c)['state'], 'declined', words(c));
+      assert.deepEqual(failedIn(c), failed);
+      assert.equal(c.isError, true);
+      nothingOut(x, before);
+    });
+
+  it('names the files and pages that are not there, and what is no PDF, before anything is made', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const a = await textPdf(['one']);
+    const far = answerOf(await x.job(w, [a], PAGES({ input: 1, pages: '4' })));
+    assert.deepEqual([far['state'], far['code']], ['failed', 'not_found']);
+    const text = await x.job(w, [Buffer.from('no pdf at all')], PAGES(FIRST));
+    assert.match(words(text), /is no PDF/);
+    const gone = await x.call(w, 'file_job', {
+      op: 'start',
+      inputs: [{ path: 'no.pdf' }],
+      options: PAGES(FIRST),
+    });
+    assert.equal(gone.isError, true);
+    assert.equal(x.rows().length, 1, 'only the first one began');
+    assert.deepEqual(readdirSync(join(x.desk.root, 'work/file-jobs')), []);
+  });
+
+  it('takes any pages of a signed file, and says that the signatures are still there', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const c = await x.job(w, [await signed()], PAGES(FIRST));
+    assert.equal(answerOf(c)['state'], 'done', words(c));
+    assert.match(words(c), /The signatures on page 1 of the old file are still there/);
+  });
+  it('beside a page that a bot has changed the signature goes, and nothing but its place may look otherwise', async (t) => {
+    // The bot has changed the first file, which the documents know by its digest.
+    const altered = await textPdf(['a page of a bot']);
+    const x = await jobLab(t, {
+      kinds: {
+        'pdf.pages': (job) =>
+          pages({ ...job, write: (c) => job.write(c.op === 'take' ? { ...c, isAltered: true } : c) }),
+      },
+    });
+    const w = await x.p.atWork();
+    const both = PAGES({ input: 1, pages: '1' }, { input: 2, pages: '1', rotate: 90 });
+    const c = await x.job(w, [altered, await signed()], both);
+    assert.equal(answerOf(c)['state'], 'done', words(c));
+    assert.match(words(c), /the old signature is not in it, and it has to be signed again/);
+    const [file] = outputs(answerOf(c));
+    assert.doesNotMatch((await textsOf(await x.bytes(file?.blob ?? ''))).join(' '), /Robin Example/);
+  });
+});
+
+describe('pdf.ocr', () => {
+  const scan = (): Promise<Buffer> => scanPdf([10, 'typed words', 20, 30]);
+  const found = (x: JobLab): void => {
+    x.desk.words = (_, page) =>
+      page === 4 ? [] : [line(`Rechnung ${page} für Müller`), line('Summe 1.200,10', 1)];
+  };
+  it('ocr.unchanged: words come behind the pages that had none, all else stays, and a reader is told of them', async (t) => {
+    const x = await jobLab(t);
+    found(x);
+    const w = await x.p.atWork();
+    const old = await scan();
+    const c = await x.job(w, [old], { kind: 'pdf.ocr' });
+    const answer = answerOf(c);
+    assert.equal(answer['state'], 'done', words(c));
+    assert.match(words(c), /No words were found on: 4\./);
+    const [file] = outputs(answer);
+    const bytes = await x.bytes(file?.blob ?? '');
+    assert.ok(bytes.subarray(0, old.length).equals(old), 'the old file stands in it, byte for byte');
+    const texts = await textsOf(bytes);
+    assert.match(texts[0] ?? '', /Rechnung 1 für Müller/);
+    assert.equal(texts[1], 'typed words');
+    assert.match(texts[2] ?? '', /Rechnung 3 für Müller/);
+    assert.equal(texts[3], '');
+    const read = await x.call(w, 'doc', {
+      op: 'read',
+      source: { path: file?.blob ?? '' },
+      part: 'page',
+      n: 1,
+    });
+    assert.match(words(read), /A program has read the words of 1 page off a picture.*: 1\./, words(read));
+    // The languages are those of the owner's word, and the words are looked for once.
+    assert.deepEqual(
+      x.desk.of('docs.start').filter((s) => (s.params as JsonObject)['op'] === 'ocr').length,
+      1,
+    );
+  });
+  it('a page that was left without its words, and one that looks otherwise, are not given out', async (t) => {
+    const lost: JobParts['kinds'] = {
+      'pdf.ocr': (job) =>
+        ocr({
+          ...job,
+          write: async (c) => {
+            assert.ok(c.op === 'words');
+            return { ...(await job.write({ ...c, pages: c.pages.slice(1) })), problem: null };
+          },
+        }),
+    };
+    const x = await jobLab(t, { kinds: lost });
+    found(x);
+    const w = await x.p.atWork();
+    const before = x.blobs();
+    const c = await x.job(w, [await scan()], { kind: 'pdf.ocr' });
+    assert.deepEqual([answerOf(c)['state'], failedIn(c)], ['declined', ['every page has words']]);
+    nothingOut(x, before);
+  });
+  it('a file with words on every page, and one that is digitally signed, are left alone with the reason', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const all = answerOf(await x.job(w, [await textPdf(['one'])], { kind: 'pdf.ocr' }));
+    assert.deepEqual([all['state'], all['code']], ['failed', 'invalid_argument']);
+    const none = answerOf(await x.job(w, [await scanPdf([1])], { kind: 'pdf.ocr' }));
+    assert.deepEqual([none['state'], none['code']], ['failed', 'not_found']);
+    const file = await signedForm(signer(t), { as: 'person' });
+    await assert.rejects(withWords(file, [{ page: 0, lines: [line('more')] }]), { code: 'needs_app' });
+  });
+});
+
+describe('pdf.to_images', () => {
+  it('gives one picture for each page, in the size asked for', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const c = await x.job(w, [await scanPdf([1, 2, 3], 90)], {
+      kind: 'pdf.to_images',
+      pages: '1, 3',
+      maxEdge: 640,
+    });
+    const answer = answerOf(c);
+    assert.equal(answer['state'], 'done', words(c));
+    const files = outputs(answer);
+    assert.deepEqual(
+      files.map((f) => f.name),
+      ['a page 1.png', 'a page 3.png'],
+    );
+    const bytes = await x.bytes(files[0]?.blob ?? '');
+    assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [640, 452], 'it lies on its side');
+    assert.equal(x.shown().length, 2);
+  });
+  it('one of another size, a missing one and too many are refused', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const before = x.blobs();
+    const file = await scanPdf([1, 2]);
+    const options = { kind: 'pdf.to_images', pages: '1-2', maxEdge: 640 };
+    x.desk.after = (ask, folder) => {
+      if (ask.form === 'png')
+        writeFileSync(join(folder, 'p-2.png'), readFileSync(join(folder, 'p-1.png')).subarray(0, 30));
+    };
+    assert.deepEqual(failedIn(await x.job(w, [file], options)), []);
+    x.desk.after = (ask, folder) => {
+      if (ask.form === 'png') writeFileSync(join(folder, 'p-2.png'), Buffer.from('nothing'));
+    };
+    assert.deepEqual(failedIn(await x.job(w, [file], options)), ['size']);
+    const many = answerOf(
+      await x.job(w, [await scanPdf(Array.from({ length: 21 }, (_, i) => i))], { ...options, pages: '1-' }),
+    );
+    assert.deepEqual([many['state'], many['code']], ['failed', 'too_large']);
+    assert.ok(x.blobs() >= before);
+  });
+});
+
+describe('pdf.compare', () => {
+  const PAPER = [
+    'The lease begins on 1 May',
+    'The rent is 900 euros a month',
+    'Pets are allowed',
+    'House rules',
+  ];
+  const report = (c: Awaited<ReturnType<JobLab['job']>>): JsonObject => answerOf(c)['report'] as JsonObject;
+  it('a file and itself: nothing', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const file = await scanPdf([...PAPER, 7, 8]);
+    const before = x.blobs();
+    const c = await x.job(w, [file, file], { kind: 'pdf.compare' });
+    assert.deepEqual(report(c), {
+      pages: { was: 6, now: 6 },
+      unchanged: 6,
+      added: [],
+      removed: [],
+      changed: [],
+    });
+    nothingOut(x, before);
+  });
+  it('finds each planted change, with the lines and both pictures', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const next = [
+      PAPER[0] ?? '',
+      'The rent is 950 euros a month',
+      'House rules',
+      'A page that is new here',
+      9,
+      8,
+    ];
+    const c = await x.job(w, [await scanPdf([...PAPER, 7, 8]), await scanPdf(next)], { kind: 'pdf.compare' });
+    const { added, removed, changed, unchanged } = report(c) as {
+      added: number[];
+      removed: number[];
+      unchanged: number;
+      changed: {
+        was: number;
+        now: number;
+        how: string;
+        gone?: string[];
+        new?: string[];
+        pictures: string[];
+      }[];
+    };
+    assert.deepEqual([added, removed, unchanged], [[4], [3], 3], words(c));
+    assert.deepEqual(
+      changed.map(({ was, now, how, gone, new: fresh }) => [was, now, how, gone, fresh]),
+      [
+        [2, 2, 'text', ['The rent is 900 euros a month'], ['The rent is 950 euros a month']],
+        [5, 5, 'look', undefined, undefined],
+      ],
+    );
+    const pictures = changed.flatMap((p) => p.pictures);
+    assert.equal(new Set(pictures).size, 4);
+    assert.deepEqual(
+      c.content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])),
+      pictures,
+    );
+    assert.deepEqual(outputs(answerOf(c)), [], 'it makes no file');
+    assert.deepEqual(x.shown(), []);
+  });
+});
+
+test('declined.nothing_out: a failed check and one that did not answer leave nothing, for every kind', async (t) => {
+  const file = await scanPdf([1, 2]);
+  const real = { 'pdf.pages': pages, 'pdf.ocr': ocr, 'pdf.to_images': toImages, 'pdf.compare': compare };
+  const ways: [string, (m: Made, name: string) => Made][] = [
+    [
+      'failed',
+      (m, name) => ({ ...m, checks: m.checks.map((c) => (c.name === name ? { ...c, ok: false } : c)) }),
+    ],
+    ['missing', (m, name) => ({ ...m, checks: m.checks.filter((c) => c.name !== name) })],
+  ];
+  const asked: Record<string, [JsonObject, number]> = {
+    'pdf.pages': [PAGES(FIRST), 1],
+    'pdf.ocr': [{ kind: 'pdf.ocr' }, 1],
+    'pdf.to_images': [{ kind: 'pdf.to_images', pages: '1', maxEdge: 100 }, 1],
+    'pdf.compare': [{ kind: 'pdf.compare' }, 2],
+  };
+  const now = { spoil: (m: Made): Made => m };
+  const kinds = Object.fromEntries(
+    Object.entries(real).map(([k, fn]) => [
+      k,
+      async (job: JobWork) => now.spoil(await (fn as (j: JobWork) => Promise<Made>)(job)),
+    ]),
+  ) as JobParts['kinds'];
+  const x = await jobLab(t, { kinds: kinds ?? {} });
+  x.desk.words = () => [line('found')];
+  const w = await x.p.atWork();
+  const before = x.blobs();
+  for (const row of ROUTES)
+    for (const name of row.checks)
+      for (const [way, spoil] of ways) {
+        now.spoil = (m) => spoil(m, name);
+        const [options, count] = asked[row.kind] ?? assert.fail(row.kind);
+        const c = await x.job(
+          w,
+          Array.from({ length: count }, () => file),
+          options,
+        );
+        assert.deepEqual(
+          [answerOf(c)['state'], failedIn(c)],
+          ['declined', [name]],
+          `${row.kind}: ${name} ${way}`,
+        );
+      }
+  nothingOut(x, before);
+});
+
+test('check.other_process: writer and checker are processes of their own, and bytes changed after the check stay in', async (t) => {
+  const x = await jobLab(t);
+  t.after(() => watchFaults(null));
+  const w = await x.p.atWork();
+  const file = await textPdf(['one', 'two']);
+  assert.equal(answerOf(await x.job(w, [file], PAGES(FIRST)))['state'], 'done');
+  // One counts the pages, one writes and one checks; the second reader is on the other side of the channel.
+  assert.equal(x.runner.jobs.length, 3);
+  assert.equal(new Set(x.runner.jobs.map((j) => j.folder)).size, 3);
+  const steps = x.desk.of('docs.start').map((s) => s.params as { op: string; files: string[] });
+  assert.ok(steps.some((s) => s.op === 'read' && s.files.includes('made')));
+  assert.ok(steps.some((s) => s.op === 'render' && s.files.includes('made')));
+
+  const [cards, before] = [x.shown().length, x.blobs()];
+  watchFaults((point) => {
+    if (point !== 'job_checked') return;
+    const place = join(x.desk.root, 'work/file-jobs');
+    for (const id of readdirSync(place)) writeFileSync(join(place, id, 'made'), '%PDF-1.7 another one');
+  });
+  const c = await x.job(w, [file], PAGES(FIRST));
+  assert.deepEqual([answerOf(c)['state'], failedIn(c)], ['declined', [SAME_BYTES]]);
+  assert.deepEqual([x.shown().length, x.blobs()], [cards, before]);
+});
+
+test('publish.once: a crash at each step between the check and the end leaves the checked file or nothing', async (t) => {
+  for (const [point, state] of [
+    ['job_made', 'failed'],
+    ['job_checked', 'failed'],
+    ['job_giving', 'unknown'],
+    ['job_kept', 'unknown'],
+    ['job_given', 'done'],
+  ] as const)
+    await t.test(point, async (t) => {
+      const x = await jobLab(t);
+      t.after(() => watchFaults(null));
+      const w = await x.p.atWork();
+      const reached = Promise.withResolvers<void>();
+      watchFaults((p) => {
+        if (p !== point) return;
+        reached.resolve();
+        // The process is gone here, so nothing behind this point ever runs.
+        return new Promise(() => undefined);
+      });
+      void x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)).catch(() => undefined);
+      await reached.promise;
+      watchFaults(null);
+      await x.p.crash();
+      assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+      const [row] = x.rows();
+      assert.equal(row?.['state'], state);
+      const { files } = JSON.parse(String(row?.['outputs'])) as { files: { sha256: string; blob: string }[] };
+      assert.equal(files.length, state === 'done' ? 1 : 0);
+      for (const f of files) assert.equal(sha256(await x.bytes(f.blob)), f.sha256);
+      assert.equal(x.p.cards('notice').length, state === 'unknown' ? 1 : 0, 'the owner is told once');
+      await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
+      const again = answerOf(await x.job(await x.p.atWork(), [await textPdf(['one'])], PAGES(FIRST)));
+      assert.equal(again['state'], 'done', 'the next job runs');
+    });
+});
+
+test('save: the checked bytes go to a new place of the owner, judged at that moment, and nothing is written over', async (t) => {
+  const x = await jobLab(t);
+  const w = await x.p.atWork();
+  await x.addFolder(x.owner, 'write');
+  const c = answerOf(await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)));
+  const [file] = outputs(c);
+  const to = join(x.owner, 'first page.pdf');
+  const saved = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to });
+  assert.notEqual(saved.isError, true, words(saved));
+  assert.equal(sha256(readFileSync(to)), file?.sha256);
+  const again = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to });
+  assert.equal(again.isError, true);
+  assert.equal(sha256(readFileSync(to)), file?.sha256);
+  // A folder that the owner has opened for reading alone: nobody writes there without a yes.
+  const other = join(x.owner, '..', 'nowhere.pdf');
+  const outside = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to: other });
+  assert.ok(!existsSync(other));
+  assert.ok(outside.isError === true || outside.wait !== undefined, words(outside));
+});
+
+describe('stop.fence', () => {
+  it('nothing more is asked for and nothing is given out, and the job is cancelled once the worker has ended', async (t) => {
+    const x = await jobLab(t, { holdMs: 50 });
+    x.desk.isStuck = true;
+    const w = await x.p.atWork();
+    const before = x.blobs();
+    const started = answerOf(await x.job(w, [await scanPdf([1])], PAGES(FIRST)));
+    assert.equal(started['state'], 'running');
+    await until('the worker is asked', () => x.desk.of('docs.start').length === 1);
+    const at = performance.now();
+    const c = answerOf(await x.call(w, 'file_job', { op: 'cancel', jobId: started['jobId'] ?? '' }));
+    assert.equal(c['state'], 'cancelled');
+    assert.ok(performance.now() - at < 2000);
+    const states = x.p.events('filejob.changed').map((e) => e['state']);
+    assert.deepEqual(states, ['queued', 'running', 'stopping', 'cancelled']);
+    const calls = x.desk.calls.filter((k) => k.at > at && k.method !== 'docs.cancel');
+    assert.deepEqual(calls, []);
+    nothingOut(x, before);
+  });
+  it('one that waits behind another ends at once, and the other goes on', async (t) => {
+    const x = await jobLab(t, { holdMs: 20 });
+    x.desk.stepMs = 200;
+    const w = await x.p.atWork();
+    const file = await textPdf(['one', 'two']);
+    const [a, b] = [
+      answerOf(await x.job(w, [file], PAGES(FIRST))),
+      answerOf(await x.job(w, [file], PAGES(FIRST))),
+    ];
+    assert.equal(b['state'], 'queued');
+    const c = answerOf(await x.call(w, 'file_job', { op: 'cancel', jobId: b['jobId'] ?? '' }));
+    assert.equal(c['state'], 'cancelled');
+    await until('the first is done', () => x.jobs.rows.read(String(a['jobId']))?.state === 'done');
+  });
+  it('the end of its run and the pause stop it as well', async (t) => {
+    const x = await jobLab(t, { holdMs: 20 });
+    x.desk.isStuck = true;
+    const w = await x.p.atWork();
+    const file = await textPdf(['one', 'two']);
+    const first = String(answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId']);
+    x.p.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'owner' } }));
+    await until('it is over', () => x.jobs.rows.read(first)?.state === 'cancelled');
+    const second = String(answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId']);
+    const { id: runId, threadId } = w.run;
+    x.p.tx((tx) => tx.append({ type: 'run.state', threadId, payload: { runId, state: 'cancelled' } }));
+    await until('it is over', () => x.jobs.rows.read(second)?.state === 'cancelled');
+  });
+});
+
+test('untrusted.library_only: a file of a stranger is read by the library, and what comes of it is of a stranger too', async (t) => {
+  const x = await jobLab(t);
+  const w = await x.p.atWork();
+  const labels = { ...NO_LABELS, untrusted: true };
+  const c = await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST), { origin: 'untrusted', labels });
+  const answer = answerOf(c);
+  assert.deepEqual([answer['state'], answer['route']], ['done', 'library']);
+  assert.deepEqual([c.labels?.untrusted, c.origin], [true, 'untrusted']);
+  const blob = x.p.read((r) =>
+    r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([outputs(answer)[0]?.blob ?? '']),
+  );
+  assert.equal(blob?.['origin'], 'untrusted');
+  assert.match(String(blob?.['labels']), /"untrusted":true/);
+  for (const { method } of x.desk.calls) assert.match(method, /^(?:docs\.|system\.session_state$)/);
+});
+
+test('idle.zero: with no job nothing is asked, no timer waits and no process is there', async (t) => {
+  const x = await jobLab(t);
+  const w = await x.p.atWork();
+  await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST));
+  const [calls, jobs, timers] = [x.desk.calls.length, x.runner.jobs.length, timersNow()];
+  assert.equal(timers, 0);
+  await x.p.clock.advance(60 * 60 * 1000);
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timersNow()], [calls, jobs, 0]);
+});
+const timersNow = (): number => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+
+describe('job.says_why', () => {
+  const start = async (x: JobLab, more: JsonObject) => {
+    const w = await x.p.atWork();
+    await x.placed(w, 'a.pdf', await textPdf(['one']), { origin: 'owner' });
+    return x.call(w, 'file_job', {
+      op: 'start',
+      inputs: [{ path: 'a.pdf' }],
+      options: PAGES(FIRST),
+      ...more,
+    });
+  };
+  for (const [what, more, kind, says] of [
+    ['a kind of L50b', { options: { kind: 'pdf.to_word' } }, 'not_built', /Word file yet/],
+    ['a program of a vendor', { app: 'acrobat' }, 'not_allowed', /Adobe allows no program/],
+  ] as const)
+    it(`${what}: the row says it, no job is there and the Mac is asked nothing`, async (t) => {
+      const x = await jobLab(t);
+      const c = await start(x, more);
+      assert.equal(c.unsupported?.kind, kind, words(c));
+      assert.match(words(c), says);
+      if (kind === 'not_built') assert.equal(c.unsupported?.lane, 'L50b');
+      assert.deepEqual([x.rows(), x.desk.calls], [[], []]);
+    });
+  it('a locked Mac: the one thing that the owner has to do', async (t) => {
+    const x = await jobLab(t);
+    x.desk.locked = true;
+    const c = await start(x, {});
+    assert.equal(c.unsupported?.kind, 'needs_you', words(c));
+    assert.match(words(c), /Unlock the Mac/);
+    assert.deepEqual([x.rows(), x.desk.calls.map((k) => k.method)], [[], ['system.session_state']]);
+  });
+});
+
+test('job.no_polling: a call holds while the job runs, and one that is longer than a call needs few of them', async (t) => {
+  const x = await jobLab(t);
+  x.desk.stepMs = 900;
+  const w = await x.p.atWork();
+  const c = await x.job(w, [await scanPdf([1, 2, 3])], PAGES({ input: 1, pages: '1-3' }));
+  assert.equal(answerOf(c)['state'], 'done', 'one call and its result');
+  // A job that is longer than a call is told so, and the next call holds again.
+  const y = await jobLab(t, { holdMs: 700 });
+  y.desk.stepMs = 500;
+  const v = await y.p.atWork();
+  let now = answerOf(await y.job(v, [await scanPdf([1, 2])], PAGES({ input: 1, pages: '1-2' })));
+  let calls = 1;
+  for (; now['state'] !== 'done' && calls < 9; calls++)
+    now = answerOf(await y.call(v, 'file_job', { op: 'status', jobId: now['jobId'] ?? '' }));
+  assert.equal(now['state'], 'done');
+  assert.ok(calls >= 2 && calls <= 5, `${calls} calls`);
+  assert.equal(y.shown().length, 1);
+});

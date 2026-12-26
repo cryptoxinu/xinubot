@@ -80,6 +80,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       : []),
     ...(ask.op === 'make' ? ['', ...contentOf(ask.file)] : []),
     ...(ask.op === 'pages' ? pagesOf(ask) : []),
+    ...(ask.op === 'given' ? ask.says : []),
     ...(addresses.length === 0
       ? []
       : ['', 'Addresses in it:', ...addresses.slice(0, 50).map((x) => `- ${shownAs(x)}`)]),

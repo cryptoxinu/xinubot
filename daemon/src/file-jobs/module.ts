@@ -1,0 +1,93 @@
+import type { RunState } from '@xinu/proto';
+import type { DaemonModule } from '../host.ts';
+import { registerSystemJob } from '../engine/module.ts';
+import { isActive } from '../engine/rows.ts';
+import { idMaker } from '../ids.ts';
+import { registerFacts, registerStoreAccess, registerSubjectRule } from '../policy/index.ts';
+import type { EventRow } from '../store/index.ts';
+import { folderSubjects } from '../tools/files/files-write.ts';
+import type { FileParts } from '../tools/files/parts.ts';
+import { accessIn } from '../tools/files/place.ts';
+import { registerLinks } from '../web/address-record.ts';
+import { DocsWorker } from './docs.ts';
+import { FileJobs, type JobParts } from './job.ts';
+import { fileJobTool } from './tool.ts';
+
+declare module '../host.ts' {
+  interface PortMap {
+    fileJobs: FileJobs;
+  }
+}
+
+export interface FileJobsOptions {
+  /** The data folder. */
+  folder: string;
+  /** For tests: the version of macOS, how long a call holds, and another way to do a kind. */
+  version?: string;
+  holdMs?: number;
+  kinds?: JobParts['kinds'];
+}
+
+/** Work on whole PDFs, done by libraries in closed processes and checked by readers that share nothing with the writer (L50a). */
+export function fileJobsModule(o: FileJobsOptions): DaemonModule {
+  let jobs: FileJobs | null = null;
+
+  function saw(events: readonly EventRow[]): void {
+    for (const e of events) {
+      if (e.type === 'system.paused') jobs?.stopAll();
+      if (e.type !== 'run.state') continue;
+      const { runId, state } = e.payload as { runId: string; state: RunState };
+      // Nobody is left who would take the result.
+      if (!isActive(state)) jobs?.stopRun(runId);
+    }
+  }
+
+  return {
+    name: 'file-jobs',
+    core: false,
+    requires: ['toolRegistry', 'fileParts', 'documentWork', 'helper'],
+    wire(h) {
+      let files: FileParts | null = null;
+      h.extend('fileParts', (p) => (files = p));
+      const parts = (): FileParts => files ?? h.port('fileParts');
+      const made = new FileJobs({
+        ...{ data: o.folder, store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock },
+        ...{ log: () => h.log, newId: () => newId('fjb') },
+        docs: new DocsWorker(() => h.port('helper'), h.clock),
+        documents: () => h.port('documentWork'),
+        ...(o.kinds === undefined ? {} : { kinds: o.kinds }),
+      });
+      const newId = idMaker(h.clock);
+      jobs = made;
+      h.provide('fileJobs', made);
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          fileJobTool({
+            ...{ jobs: () => made, files: parts, helper: () => h.port('helper'), store: () => h.store },
+            editor: () => h.port('documentWork').editor,
+            ...(o.version === undefined ? {} : { version: o.version }),
+            ...(o.holdMs === undefined ? {} : { holdMs: o.holdMs }),
+          }),
+        ),
+      );
+      registerFacts('file_job', '*', []);
+      registerSubjectRule('file_job', '*', null, folderSubjects);
+      registerStoreAccess('file_job', (target) => accessIn(parts())(target));
+      // Changed lines of a file of others may name an address. It opens no page, and nobody vouches for it.
+      registerLinks('file_job', () => [], { opens: false });
+      registerSystemJob('file_jobs.upkeep', 'daily@04:20', () => {
+        made.rows.tidy(h.clock.now());
+        return Promise.resolve();
+      });
+    },
+    async work(h, t) {
+      // After the commit, as a job that is stopped writes its own row.
+      const undo = h.store.onCommit((events) => (t.live() ? queueMicrotask(() => saw(events)) : undefined));
+      t.signal.addEventListener('abort', undo, { once: true });
+      await jobs?.recover();
+    },
+    async stop() {
+      await jobs?.close();
+    },
+  };
+}

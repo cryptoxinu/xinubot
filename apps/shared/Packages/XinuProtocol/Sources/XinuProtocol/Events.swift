@@ -520,6 +520,59 @@ public struct AutomationChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// A job on files of the owner (L50) has another state.
+public struct FileJobChanged: Codable, Sendable, Equatable {
+  public var jobId: FileJobId
+  public var state: State
+
+  public init(jobId: FileJobId, state: State) {
+    self.jobId = jobId
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case queued
+    case running
+    case review
+    case stopping
+    case done
+    case declined
+    case failed
+    case cancelled
+    case unknown(String)
+
+    public static let known: [Self] = [.queued, .running, .review, .stopping, .done, .declined, .failed, .cancelled]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "queued": self = .queued
+      case "running": self = .running
+      case "review": self = .review
+      case "stopping": self = .stopping
+      case "done": self = .done
+      case "declined": self = .declined
+      case "failed": self = .failed
+      case "cancelled": self = .cancelled
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .queued: "queued"
+      case .running: "running"
+      case .review: "review"
+      case .stopping: "stopping"
+      case .done: "done"
+      case .declined: "declined"
+      case .failed: "failed"
+      case .cancelled: "cancelled"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct RecordChanged: Codable, Sendable, Equatable {
   public var space: Slug
   public var collection: Slug
@@ -754,6 +807,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
+    case filejobChanged(FileJobChanged)
     case recordChanged(RecordChanged)
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
@@ -801,6 +855,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
+      case .filejobChanged: "filejob.changed"
       case .recordChanged: "record.changed"
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
@@ -869,6 +924,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
+    case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
@@ -924,6 +980,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
+    case .filejobChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)

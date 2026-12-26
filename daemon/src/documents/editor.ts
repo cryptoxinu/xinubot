@@ -74,6 +74,17 @@ export type EditAsk =
       to: string;
     }
   | { op: 'make'; file: NewFile; to: string }
+  /** Bytes that were made and checked elsewhere (L50) and lie in the store. `says`: how, for whoever is asked. */
+  | {
+      op: 'given';
+      to: string;
+      tag: string;
+      kind: 'pdf' | 'png';
+      labels: Labels;
+      origin: Origin;
+      isAltered: boolean;
+      says: string[];
+    }
   | { op: 'undo'; editId: string };
 
 /** All that a change would do, worked out and checked before anybody is asked. Nothing is written by it. */
@@ -279,6 +290,14 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const p = this.#p.files();
     const context = p.labels(ctx.threadId);
     if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
+    if (ask.op === 'given') {
+      const { to, tag, kind, origin, isAltered } = ask;
+      const at = this.#newPlace(to, kind, ctx);
+      return this.#placed(ask, ctx, {
+        ...{ kind: 'new', at, beforeTag: null, origin, isAltered, lines: [], ownFlag: false, pictures: [] },
+        ...{ labels: joined([context, ask.labels]), next: await this.#earlier(tag, ctx, notThere), tag, told: {} },
+      });
+    }
     if (ask.op === 'make') {
       const { file, to } = ask;
       const at = this.#newPlace(to, file.kind, ctx);
@@ -427,14 +446,14 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     });
   }
 
-  async #earlier(tag: string, ctx: ToolContext): Promise<Buffer> {
+  async #earlier(tag: string, ctx: ToolContext, isGone = notKept): Promise<Buffer> {
     try {
       const all = Buffer.concat(await Array.fromAsync(ctx.blobs.open(tag)));
       if (sha256(all) === tag) return all;
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
     }
-    throw notKept();
+    throw isGone();
   }
 
   async #placed(
@@ -718,6 +737,7 @@ const built = ({ made, tag, answer }: Written): Built => ({
 
 const notKept = (): XinuError =>
   new XinuError('not_found', 'the version before this edit is not kept any more');
+const notThere = (): XinuError => new XinuError('not_found', 'this file is not kept any more. Make it again');
 const changedSince = (): XinuError =>
   new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
 /** The words of a file that was not read, and of one that was, for whoever has asked. */
@@ -727,7 +747,7 @@ function told(e: unknown): never {
   throw e;
 }
 
-function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' }>, isUntrusted: boolean): Change {
+function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' | 'given' }>, isUntrusted: boolean): Change {
   switch (ask.op) {
     case 'cells': {
       const { changes, separator, onSigned } = ask;

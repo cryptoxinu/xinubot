@@ -49,6 +49,7 @@ const GOES: Record<string, Record<string, string>> = {
   'the documents (L45a and L45b, their own rows in the list of L12)': {
     ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
   },
+  'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
