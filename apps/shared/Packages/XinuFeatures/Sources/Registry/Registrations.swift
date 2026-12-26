@@ -8,6 +8,7 @@ public let registrations: [Registration] = [
   .card(DraftModule.self),
   .card(ApprovalModule.self),
   .card(FileModule.self),
+  .card(FilesModule.self),
   .card(ProgressModule.self),
   .card(TableModule.self),
   .card(TripModule.self),

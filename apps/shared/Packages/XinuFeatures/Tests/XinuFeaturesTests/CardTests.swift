@@ -36,6 +36,7 @@ import XinuSync
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
+  @Test func files() { #expect(check(FilesModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
     let body = CardRecord.Body.unknown("hologram", .object(["title": .string("Approve")]))
@@ -357,6 +358,33 @@ import XinuSync
     #expect(flight.until == "2027-05-03T16:25")
     let none = LocalTime.both(.string("soon"), .null)
     #expect(none.start == nil && none.until == nil)
+  }
+}
+
+@MainActor @Suite struct FoundFiles {
+  private func card(_ body: CardRecord.Body) throws -> FilesCard {
+    try FilesModule.model(Samples().card(body))
+  }
+
+  @Test func aTapNamesOneFileOfThisCardAndNothingElse() throws {
+    let actions = FilesModule.actions(try card(Samples.files()), CardStatus())
+    #expect(actions.map(\.id) == ["pick.1-1", "pick.1-1-1", "pick.1-2", "more", "none"])
+    guard case .answer(let tap) = actions[1].effect else { return #expect(Bool(false)) }
+    #expect(tap.answer == .object(["action": .string("pick"), "candidate": .string("1-1-1")]))
+  }
+
+  @Test func nothingIsLeftToTapOnceOneIsChosenOrNoneWasFound() throws {
+    for body in [Samples.files(chosen: "1-1"), Samples.files(isEmpty: true)] {
+      #expect(FilesModule.actions(try card(body), CardStatus()).isEmpty)
+    }
+  }
+
+  @Test func aPlaceThatDidNotAnswerIsNamed() throws {
+    let lines = FilesModule.silent(try card(Samples.files(isEmpty: true)))
+    #expect(lines.contains("Your cloud files did not answer in time."))
+    #expect(lines.contains("Your space Work was not searched."))
+    #expect(lines.count == 2)
+    #expect(FilesModule.title(try card(Samples.files(isEmpty: true))).contains("did not find"))
   }
 }
 

@@ -27,6 +27,7 @@ public enum Words {
     case .modelPicker: "Model"
     case .mandate: "Work without asking"
     case .reminder: "Reminder"
+    case .files: "Found files"
     case .house: "House"
     case .view: "Overview"
     case .unknown:

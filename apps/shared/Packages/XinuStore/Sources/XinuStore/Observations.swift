@@ -434,9 +434,11 @@ private let asked =
     'reminder')
   """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
-/// what was done and can be taken back, and a digest only when something in it asks.
+/// what was done and can be taken back, a digest only when something in it asks, and found files only when a run
+/// waits for the choice.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made'))
+    OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items') WHERE value ->> '$.asksOwner')))
   """

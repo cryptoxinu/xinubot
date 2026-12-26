@@ -47,6 +47,7 @@ enum NeedWords {
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .file(let file): return file.name
+    case .files(let files): return FilesModule.title(files)
     case .notice(let notice): return notice.text
     case .proposal(let proposal): return proposal.oneLine ?? "Is this change right?"
     case .digest(let digest):
@@ -71,6 +72,7 @@ enum NeedWords {
           + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
+    case .files(let files): return files.request
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }
         ?? SignInModule.words(account.reason)
