@@ -390,6 +390,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              WHERE run_id IN ${RUNS}`,
     remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
   },
+  // What a source has kept for its next look. Without it that one begins anew.
+  {
+    ...{ name: 'watches.state', table: 'watches', kind: 'log', ids: 'wat:', at: 'x.created_at' },
+    key: "x.bot || '/' || x.automation || '/' || x.member",
+    remove: "UPDATE watches SET state = NULL WHERE bot || '/' || automation || '/' || member = :key",
+  },
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },
     ...{ key: 'x.id', at: 'x.created_at' },

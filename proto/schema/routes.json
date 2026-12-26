@@ -1843,7 +1843,39 @@
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
         "waiting": { "description": "A version that waits for a signature.", "$ref": "#/$defs/AutomationSheet" },
-        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" }
+        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" },
+        "hooks": {
+          "description": "The hooks that start it while it is switched on. One without a key takes no call yet.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/HookView" },
+          "maxItems": 5
+        }
+      }
+    },
+    "HookView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hook", "hasKey"],
+      "properties": {
+        "hook": { "$ref": "common.json#/$defs/Slug" },
+        "hasKey": { "type": "boolean" }
+      }
+    },
+    "HookKey": {
+      "description": "Told once. The key is the text itself, and signs `timestamp.delivery.body`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hook", "key", "address", "headers"],
+      "properties": {
+        "hook": { "$ref": "common.json#/$defs/Slug" },
+        "key": { "type": "string" },
+        "address": { "type": "string" },
+        "headers": {
+          "description": "The names of the headers for the time, the delivery and the signature, in this order.",
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 3
+        }
       }
     },
     "AutomationsAnswer": {
@@ -3830,6 +3862,13 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "POST /automations/{bot}/{slug}/hooks/{hook}/key": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HookKey" }
     },
     "POST /reminders": {
       "auth": "device",

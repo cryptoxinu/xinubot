@@ -30,11 +30,15 @@ export interface Firing {
   labels: Labels;
   /** Now, when absent. */
   dueAt?: number;
+  /** It is over before it began, for this reason: it gets its row and no work. */
+  over?: string;
 }
-export type Fired = 'created' | 'folded' | 'repeat';
+export type Fired = 'created' | 'folded' | 'repeat' | 'skipped';
 
 /** So many firings one occurrence stands for (rule 11). */
 const MOST_FOLDED = 20;
+/** So long after a member of a group fired the others wait, for one follow-up together (rule 35). */
+const GROUP_WINDOW_MS = 60_000;
 export const STATE_STREAM = 'state';
 export const stateAccount = ({ bot, slug }: AutomationId): string => `aut:${bot}/${slug}`;
 
@@ -44,15 +48,27 @@ const isThere = (r: Reader, id: AutomationId, key: string): boolean =>
     .get([id.bot, id.slug, key]) !== undefined;
 
 /** The one that waits for its turn and has room for another firing. One of a later time stands for itself. */
-function waiting(r: Reader, id: AutomationId, now: number): string | null {
+function waiting(r: Reader, id: AutomationId, until: number): string | null {
   const row = r
     .prepare(
       `SELECT id, (SELECT count(*) FROM occurrences f WHERE f.folded_into = o.id) AS n FROM occurrences o
        WHERE bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND due_at <= ?
        ORDER BY due_at DESC, id DESC LIMIT 1`,
     )
-    .get([id.bot, id.slug, now]);
+    .get([id.bot, id.slug, until]);
   return row === undefined || Number(row['n']) + 1 >= MOST_FOLDED ? null : String(row['id']);
+}
+
+/** The end of the window that a firing of this group has opened, or null. Only one that began at once opens one. */
+function windowEnd(r: Reader, id: AutomationId, now: number): number | null {
+  const opened = r
+    .prepare(
+      `SELECT max(created_at) AS at FROM occurrences
+       WHERE bot = ? AND automation = ? AND created_at > ? AND created_at <= ? AND due_at <= created_at
+         AND state NOT IN ('coalesced', 'skipped') AND substr(trigger_key, 1, 2) <> 'n:'`,
+    )
+    .get([id.bot, id.slug, now - GROUP_WINDOW_MS, now])?.['at'];
+  return typeof opened === 'number' ? opened + GROUP_WINDOW_MS : null;
 }
 
 interface Entry {
@@ -91,12 +107,26 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
   return own;
 }
 
-/** Rules 9 and 11, in the transaction of whoever noticed it. `alone`: it stands for itself, whatever waits. */
-export function fire(p: Parts, t: Tx, id: AutomationId, f: Firing, { alone = false } = {}): Fired {
+/**
+ * Rules 9 and 11, in the transaction of whoever noticed it. `alone`: it stands for itself, whatever waits. `inGroup`: what
+ * follows the first within its window waits for the end of that.
+ */
+export function fire(
+  p: Parts,
+  t: Tx,
+  id: AutomationId,
+  f: Firing,
+  { alone = false, inGroup = false } = {},
+): Fired {
   if (isThere(t, id, f.key)) return 'repeat';
   const now = p.clock.now();
-  const dueAt = f.dueAt ?? now;
-  const into = alone || dueAt > now ? null : waiting(t, id, now);
+  if (f.over !== undefined) {
+    insert(p, t, id, { key: f.key, dueAt: f.dueAt ?? now, state: 'skipped', reason: f.over, firing: f });
+    return 'skipped';
+  }
+  const end = inGroup ? windowEnd(t, id, now) : null;
+  const dueAt = end ?? f.dueAt ?? now;
+  const into = alone || (end === null && dueAt > now) ? null : waiting(t, id, end ?? now);
   insert(p, t, id, {
     ...{ key: f.key, dueAt, firing: f, state: into === null ? 'due' : 'coalesced' },
     ...(into === null ? {} : { into, reason: 'folded' }),

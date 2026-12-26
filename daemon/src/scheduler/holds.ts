@@ -20,6 +20,7 @@ import { threadFor } from './delivery.ts';
 import { nextFiring } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
+import { findTrigger } from './registries.ts';
 import {
   type Hold,
   type HoldCause,
@@ -177,8 +178,10 @@ export class StoredHolds implements Holds {
   fromNow(t: Tx, s: Stored, reason: string): void {
     skipWaiting(this.#p, t, s, reason);
     const a = inForce(this.#p, t, s);
-    if (a === null || !isTimed(a.trigger)) return;
-    setNext(t, s, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+    if (a === null) return;
+    if (isTimed(a.trigger)) setNext(t, s, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
+    // A source begins again with what comes now: nobody knows what it has seen since the backup.
+    else findTrigger(a.trigger.kind)?.arm(t, s, a.trigger, a);
   }
 
   #those(t: Tx, on: On): Stored[] {

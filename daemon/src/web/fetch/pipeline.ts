@@ -48,6 +48,8 @@ export interface Page {
   publishedAt?: string;
   author?: string;
   note?: string;
+  /** The places that were asked for. */
+  parts?: string[];
   card?: { site: string; icon?: string; picture?: string };
 }
 export type Fetched =
@@ -66,6 +68,8 @@ export interface FetchOrder {
   runId?: string;
   signal: AbortSignal;
   maxAgeMs?: number;
+  /** The places of the page that are wanted by themselves, as a CSS selector. */
+  select?: string;
   /** The one listed reader, when it may be asked for this space. */
   reader?: (url: string, signal: AbortSignal) => Promise<{ title: string; text: string } | null>;
 }
@@ -113,7 +117,11 @@ export class PageFetcher {
     try {
       const url = openable(o.url);
       const { cache, clock } = this.#p;
-      const key: CacheKey = { kind: 'fetch', space: o.space, url: url.href };
+      const key: CacheKey = {
+        ...{ kind: 'fetch', space: o.space, url: url.href },
+        // The text is the same, but the places are not kept with it.
+        ...(o.select === undefined ? {} : { select: o.select }),
+      };
       const kept = await cache.get<Kept>(key, o.maxAgeMs);
       if (kept !== null) {
         if ('gone' in kept.value) throw gone(kept.value.gone);
@@ -221,7 +229,11 @@ export class PageFetcher {
       const text = visible(decoded(body, charset));
       return { page: { finalUrl, title: '', via: 'local', ...keptOf(text) }, ttl };
     }
-    const job = { kind, url: finalUrl, ...(charset === undefined ? {} : { charset }) };
+    const job = {
+      ...{ kind, url: finalUrl },
+      ...(charset === undefined ? {} : { charset }),
+      ...(o.select === undefined ? {} : { select: o.select }),
+    };
     const read = await this.#p.extractor.read(o.runId ?? 'owner', job, body);
     const { title, site, icon, picture, scripts, payers, pagesLeft, publishedAt, author } = read;
     const { text, note: cut } = keptOf(read.text);
@@ -236,6 +248,7 @@ export class PageFetcher {
       text: read.edge === undefined ? text : `${text}\n\n## At the edge of the page\n\n${read.edge}`.trim(),
       ...(publishedAt === undefined ? {} : { publishedAt }),
       ...(author === undefined ? {} : { author }),
+      ...(read.parts === undefined ? {} : { parts: read.parts }),
     };
     const noted = (...more: string[]): Page => {
       const notes = [...(cut === undefined ? [] : [cut]), ...more, ...notesOf(read)];
@@ -248,6 +261,8 @@ export class PageFetcher {
         ttl,
       };
     }
+    // What was wanted is there, however little stands around it.
+    if (read.parts !== undefined && read.parts.length > 0) return { page: noted(), ttl };
     // With scripts, addresses alone say nothing of whether the text is there.
     const size = scripts === 0 ? text.length : withoutAddresses(text).length;
     if (size >= ENOUGH) {

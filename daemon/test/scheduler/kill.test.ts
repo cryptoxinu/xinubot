@@ -4,7 +4,8 @@ import { faultPoints, watchFaults } from '../../src/engine/fault.ts';
 import type { Occurrence } from '../../src/scheduler/rows.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
-import { HOUR, MINUTE, type SchedulerLab, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import { HOUR, MINUTE, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import { dieAt } from '../support/triggers-lab.ts';
 
 const KILLS = 100;
 /** So many of its points one firing of both comes by, from the clock until each is settled. */
@@ -12,26 +13,6 @@ const POINTS = 18;
 const HALF_HOURLY = every('*/30 * * * *');
 /** Each point of the scheduler, and those of the engine when it takes up a run and ends it. */
 const isNear = (point: string): boolean => /_occ_|_terminal_|_lease_/.test(point);
-
-/**
- * Lets the process die at the nth point from now: its database is closed under it, in the middle of a transaction too, so
- * nothing that it does after that is written. Says where that was.
- */
-function dieAt(lab: SchedulerLab, nth: number): { where: () => string | null } {
-  let where: string | null = null;
-  let left = nth;
-  watchFaults((point) => {
-    if (where !== null || !isNear(point) || --left > 0) return;
-    where = point;
-    const { f } = lab.b;
-    const abandon = f.abandon.bind(f);
-    f.abandon();
-    // It is gone, so the crash that follows has nothing to put away.
-    f.abandon = () => void (f.abandon = abandon);
-    throw new Error(`killed at ${point}`);
-  });
-  return { where: () => where };
-}
 
 test('occurrence.at_most_once: a hundred kills, and each firing is done once and none is lost', async (t) => {
   t.after(() => watchFaults(null));
@@ -61,7 +42,7 @@ test('occurrence.at_most_once: a hundred kills, and each firing is done once and
   let kills = 0;
   for (let round = 0; kills < KILLS; round++) {
     assert.ok(round < 3 * KILLS, 'it dies whenever something is done');
-    const death = dieAt(lab, 1 + (round % POINTS));
+    const death = dieAt(lab, 1 + (round % POINTS), isNear);
     for (let i = 0; i < 6 && death.where() === null; i++) await lab.pass(6 * MINUTE).catch(() => undefined);
     const where = death.where();
     watchFaults(null);

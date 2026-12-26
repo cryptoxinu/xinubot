@@ -146,6 +146,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/{bot}/{slug}/state': 'named',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
+  // Whoever holds it can start that work from any program on this Mac.
+  'POST /automations/{bot}/{slug}/hooks/{hook}/key': 'refused',
   'POST /reminders': 'refused',
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.

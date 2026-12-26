@@ -158,7 +158,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`, `file_no?` (the number that the disk gives to the folder: what is closed, or open for reading only, stays closed in an open folder when the owner gives it another name or place there). `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `kept_files` | `id`, `run_id`, `folder_id`, `kind` (`change`, `move`, `made`: it came out of a workspace, `trash`), `path`, `moved_to?` (of a move), `temporary?` (the file beside it, while the two change places; of `trash` the copy beside its old place while Undo brings it back, under a name of which half is by chance, so that nothing else is ever taken for it), `old_blob?` (none: the bot made the file), `new_digest` (of everything that was moved, for the other kinds), `made_folders` (the folders that a move made, with the number of each on the disk: Undo takes them away again when they are still the same and empty), `put_aside?` (where Undo has put a folder that stood in the place of this one), `bytes` (what the copy of something in the Trash takes), `thing_id?` (the number on the disk of what was moved or went to the Trash, and when it was made: Undo leaves another thing that stands there since), `card_id?` (the `notice` with Undo), `not_after` (30 days, and a night that counted since), `state` (`kept`, `written`, `crossed`: stopped while it wrote and changed by somebody since, `undo`, `undone`, `left`), `asked_at?` (one press of Undo), `back_card?` (the notice that says how it went), `why?` (why a file is not back). The row and the reference to the old bytes are written before the file is. A change that the owner said yes to has a row too, unless the file is new or there is no room. All versions together have at most 2 GB: the oldest runs make room once they are older than 7 days, and otherwise the change asks. The old bytes are content, so a purge drops them (L42a). A copy of what went to the Trash lies in `kept/<id>-<created_at>/` of the data folder, a name that never comes twice (no id does either), and one act of up to 1 GB keeps one (L42b) |
 | `outside_files` | `place` (the digest of the path), `folder_id`, `within` (json: the digests of the folders it lies in, for a folder that is opened again has another id), `sha256` (of the bytes), `created_at`. Files in folders of the owner that a bot saved out of the web, a mail or an attachment: they stay text from outside for whoever reads them later (R-535). Digests only (L42b) |
-| `cursors` | `account_id` (an account id, `aut:<bot>/<slug>` for a watcher's saved state, or `kept_back`), `stream`, `position` (where "new item" detection has reached) |
+| `watches` | `bot`, `automation`, `member` (the place in a group, 0 for one alone), `source` (who looks: `message:mail`, `tracker`, `bot`), `account_id?`, `arming` (another one each time it is switched on, so that an answer from before counts no more), `state?` (json: what its source wants back at the next look), `next_at?` (none: its source says when), `failures`, `created_at`; primary key (`bot`, `automation`, `member`). The row goes with its automation (L19b) |
+| `cursors` | `account_id` (an account id, `aut:<bot>/<slug>` for what a script saved, or `kept_back`), `stream`, `position` (where "new item" detection has reached) |
 | `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
 | `doc_edits` | `id`, `thread_id`, `run_id`, `action_id?`, `kind` (`in_place`, `copy`, `new`), `path`, `before_tag?`, `after_tag` (digests of the bytes), `diff` (json: at most 200 lines), `labels` (json), `own_flag` (this edit or one before it asks for a full calculation), `is_altered` (a bot has changed or written what the file holds; false for pages that were only taken out of a file, so that an old signature is not set beside changed pages, R-548), `state` (`staged`, `settled`, `conflict`, `overwritten`, `undone`), `earlier?` (the bytes before, of a file in a workspace; those of a folder lie with `kept_files`), `undone_by?`, `not_after` (30 days), `created_at`: one change of a document by a bot, written down before the file is (L45b) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
@@ -237,7 +238,7 @@ content stays until it has.
 | Conversation | `threads.title`, `events.payload`, `messages.blocks`, `client_ops.response`, `cards.body`, `.fallback`, `drafts.target`, `.text_blob`, `.claims`, `.lint`, `.context`, `owner_state.value`, `sessions.prefix_blob`, `.observation_blob`, the bytes behind `blobs` |
 | Devices | `devices.continuity` |
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
-| Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
+| Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position`, `watches.state` |
 | Policy and access | `grants.subject`, `.body`, `.errand`, `mandates.purpose`, `.source`, `.reach`, `.body`, `mandate_drafts.draft`, `.source`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `rule_changes.before`, `.after`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body`, `kept_files.path`, `.moved_to`, `.temporary`, `.old_blob`, `.made_folders`, `.put_aside` |
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.diff_blob`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `.recipients`, `recall_log.query`, `.items`, `taught.wish`, `task_runs.plan` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
@@ -323,7 +324,7 @@ the first table (R-080). R-065 and R-081 list the account and later routes. Muta
 | `GET /pair/status` | Signed with the key the device claimed the code with. Answers `pairing_pending` until the owner has matched the six digits at the Mac and on the new device, then the device id and `epoch`. A device that showed an offer (R-097) polls here too, signed with the offered key; once enrolled, the answer carries `hostTag`, which it checks against its secret before it pins the daemon's key. To a Mac that was dialled (R-519) the answer also gives `link`, the place of the host, which it pins at the same moment. While an offer of a device that is known already is under way, the answer is `pairing_pending` |
 | `POST /hello` | `{nonce, protocol: {min, max}}` with the versions the client speaks; the daemon returns `{daemonPub, protocol, refused?, signature}`, signed over the nonce, its own range and `refused`. The client sends nothing private until this checks against the pinned key, in every installation and whoever carries the bytes. Rate-limited. `refused` is `client_too_old` or `daemon_too_old` when the ranges share no version (R-334). The key is proven all the same, and the connection still takes the deny of an action, `/pause`, the cancel of a run or a task, the revocations of a grant, a device or an approval key, the pause of an account and `/sync/ledger`. The form of these, of the greeting and of a socket's first frame never changes. Any other request on it is answered with that code |
 | `POST /pair/successor` | `{nonce}`: whether this is the restored daemon of a device that asks, as section 14 says |
-| `POST /hooks/{hook}` | Webhook trigger. It carries a per-hook HMAC signature, a timestamp and a delivery id, and is reachable on loopback only, or by a way in that the owner runs (R-351) |
+| `POST /hooks/{hook}` | Webhook trigger. It has a listener of its own on loopback, at the port of the daemon and one, open only while a hook is switched on; the gateway and the link answer `unsupported`. A way in that the owner runs may lead there (R-351). Headers `X-Xinu-Timestamp` (UTC seconds, 300 around ours), `X-Xinu-Delivery` (1 to 128 of `A-Z a-z 0-9 _ -`), `X-Xinu-Signature` (`v1=` and the hex HMAC-SHA256 over `timestamp.delivery.body`, with the text of the key as the key); body at most 256 KB. 202 `{occurrenceId}`, the same again for a repeated delivery; 401 for whatever is not accepted; 413, 429 (30 a minute), 503 while nothing is taken |
 
 Pairing states: code issued, claimed, waiting for the six-digit match, enrolled, revoked. A revocation closes the
 device's live sockets.
@@ -398,6 +399,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /restore`, `POST /restore/seen` | What the last restore changed: its epoch as `id`, the time of the set, `auditN` (the last entry of the audit log that came back), `seen`, `paused`, how many messages may have gone out (`unconfirmed`) and how many files did not come back (`lost`), and what waits for the owner (sign-ins, standing grants, automations with the hold `restore`, signed settings that lapsed). `{restore}` says that the owner has read it; not from a command line. Neither is for a device that the owner is still asked about (R-564) |
 | `POST /automations/enable` **K** | Approve and enable one or more automations with one signature that names each version and digest: a new version, a recipe's automations, or ones to start again. With `purpose: 'enable'` it ends the holds `owner`, `budget`, `failures` and `restore`; with `purpose: 'restore'`, from the sheet after a restore, it ends `restore` alone and changes nothing else (R-132). `account:<id>` ends when that connection works again, and `unread` when the owner opens the automation's thread or card, both without a signature (R-120) |
 | `POST /automations/{bot}/{slug}/run` | Run the approved version now, under the same check as a firing: approved digest, no hold |
+| `POST /automations/{bot}/{slug}/hooks/{hook}/key` **T** | Makes the key of a hook and tells it once, with the address and the names of the headers. The one before counts for nothing from then on. `hooks` in the view of an automation says which have a key |
 | `POST /reminders` | `{bot, text, at?, every?, tz?, until?, space?}`. A reminder in the owner's own words, with no model call. Needs only the device |
 | `POST /reminders/{bot}/{slug}/state` | `done`, `snooze` (`until`: 10m, 1h, tomorrow, or a time), `edit`, `remove` or `undo`. Needs only the device |
 | `GET /reminders/upcoming` | The firings a device may hold for the time the host cannot be reached: `firingId`, `rev`, the instant, the text |
@@ -946,6 +948,10 @@ interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Ar
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
   search(q: string, o: SearchOpts): Promise<SearchResult[]> }
+// A page for the owner outside a run. `whole`: all of its text, for code that compares it. `select`: a CSS selector, whose
+// places come back as `parts`; none there is an empty list.
+port fetchPage: (space: string, url: string, by: 'owner', signal?: AbortSignal, maxAgeMs?: number,
+  how?: { whole?: true; select?: string }) => Promise<FetchItem>;
 // Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
 // reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
 interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
@@ -1005,8 +1011,29 @@ registerJob(name: string, run: (i: JobInput, params: JsonObject, signal: AbortSi
   before?(t: Tx, o: Occurrence, params): 'fire' | 'skip' | { moveTo: number };              // in the transaction that tells
   ended?(t: Tx, o: Occurrence, params, cardId: string | null): void; onTime?: true; endsItself?: true }): void;
 registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
-registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId): void; arm(t: Tx, s: Stored, trigger): void;
-  disarm(t: Tx, s: Stored, trigger): void; describe(trigger): string; firedBy: string; immediate?: true }): void;
+registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId, at: { r: Reader; a: Automation }): void;
+  arm(t: Tx, s: Stored, trigger, a: Automation): void; disarm(t: Tx, s: Stored, trigger): void;
+  describe(trigger, at: { owner: string; r?: Reader }): string; firedBy: string; immediate?: true;
+  recheck?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }): void;
+interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: Labels }     // `events` in the place of the rest
+// scheduler/triggers/   who looks for what starts one (L19b). A connection registers one source in `wire` for each kind of
+//              account: message:<accounts.kind>, calendar:<accounts.kind>, registered:<name>, tracker, event:web, event:file,
+//              file, bot, time, webhook:<hook>. Everything else is one engine: when to look, one transaction for state and firings, holds,
+//              failures, labels, groups and circles.
+registerTriggerSource(name: SourceName, source: TriggerSource): void;
+interface TriggerSource { everyMinutes(w: Watch): number | null;            // null: only at nextAt and after sourceChanged
+  check?(r: Reader, w: Watch): void; begin?(r: Reader, w: Watch): Json;     // begin: what was there before starts nothing
+  nextAt?(w: Watch, state: Json): number | null;
+  poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
+  recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;   // at once, in a transaction
+  confirm?(w: Watch, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }   // before the work, may ask its
+                                                  // service for 30 s; throws or late: nothing starts, asked again for a day
+// A registered source is given its connection as `source.params.account`: it holds, signs, labels and is judged by its space.
+interface Watch extends AutomationId { member: number; trigger: Trigger; space: string; a: Automation }
+interface Look { firings: FoundFiring[]; state: Json; more?: true }         // more: asked again at once
+type FoundFiring = Parameters<Fire>[2] & { byRun?: string };                // the run of ours behind it, against circles
+port sourceChanged: (name: SourceName) => void;                             // look now; also from inside a transaction
 interface JobOutput { result: 'nothing' | 'report'; text?: string; card?: CardContent; cards?: CardContent[];
   state?: Json; wake?: { context: string }; labels?: Labels }      // wake: one run of a model, inside its budget
 type Fire = (t: Tx, id: AutomationId, f: { key: string; event?: JsonObject; labels: Labels; dueAt?: number })
@@ -1248,7 +1275,8 @@ claim in `drafts.claims` (R-125).
 the phone the owner last used, R-120), `once` (`at`), `message` (`account`,
 `filter`), `calendar` (`account`, `before` or `after`, `offset`), `tracker` (`space`, `collection`, `when`; it hands the
 automation the current rows), `file` (`path`), `webhook` (`hook`), `event_source` (`source`, `extract`, `state`,
-`filter?`, `cooldown`), `bot` (`bot`, `event`), `group` (`any[]`). Advancing a cursor and creating its occurrence are
+`filter?`, `cooldown`), `bot` (`bot`, `event`), `group` (`any[]`). A `path` is `{folderId, relPath}`; the tool `schedule`
+takes the whole path from a bot and writes it so. Advancing a cursor and creating its occurrence are
 one transaction (R-084).
 
 ## 11. Defaults

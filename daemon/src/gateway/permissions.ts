@@ -112,6 +112,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /automations/{bot}/{slug}/state': 'write',
   'POST /automations/enable': 'key',
   'POST /automations/{bot}/{slug}/run': 'write',
+  'POST /automations/{bot}/{slug}/hooks/{hook}/key': 'write',
   'POST /reminders': 'write',
   'POST /reminders/{bot}/{slug}/state': 'write',
   'GET /reminders/upcoming': 'read',

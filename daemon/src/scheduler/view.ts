@@ -13,6 +13,7 @@ import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
 import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
+import { hooksOf } from './triggers/hooks.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
@@ -40,19 +41,21 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
   const isOn = a !== null && s.enabled && s.holds.length === 0;
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
   const again = a !== null && s.approvedVersion !== null ? mayNot(p, r, versions, s) : {};
+  const hooks = hooksOf(r, s);
   return {
     ...{ bot: s.bot, slug: s.slug, name: shown.name, space: s.space, version: s.version },
     ...(s.approvedVersion === null ? {} : { approvedVersion: s.approvedVersion }),
     ...{ enabled: s.enabled, holds: s.holds, provenance: s.provenance, priority: s.priority },
     ...(s.holds.length === 0 ? {} : { holdWords: s.holds.map((h) => holdWords(h.cause)) }),
     ...{ notify: shown.delivery.notify, form: cost.form, cost, unread: s.unread },
-    ...{ when: whenOf(shown, owner), next: isOn ? nextOf(p, s, a, owner) : [] },
+    ...{ when: whenOf(r, shown, owner), next: isOn ? nextOf(p, s, a, owner) : [] },
     ...(s.authority === null ? {} : { why: s.authority.by }),
     ...(limit === null ? {} : { waitsFor: LIMITS[limit] }),
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
     ...lastOf(r, s),
     ...(waiting === null ? {} : { waiting: waiting.sheet }),
     ...again,
+    ...(hooks.length === 0 ? {} : { hooks }),
   };
 }
 const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {
@@ -64,9 +67,9 @@ const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {
     throw e;
   }
 };
-const whenOf = (a: Automation, owner: string): string => {
+const whenOf = (r: Reader, a: Automation, owner: string): string => {
   try {
-    return whenWords(a.trigger, owner);
+    return whenWords(a.trigger, owner, r);
   } catch (e) {
     if (e instanceof XinuError) return 'when something happens that this version does not know';
     throw e;
