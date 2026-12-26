@@ -48,7 +48,7 @@ struct LeadWords {
     case .columns(let columns):
       return columns.blocks.compactMap { model.view.block($0) }
         .compactMap { words($0, model, clock) }.first
-    default: return nil
+    default: return block.asList.flatMap { row($0, model, clock) }
     }
   }
 

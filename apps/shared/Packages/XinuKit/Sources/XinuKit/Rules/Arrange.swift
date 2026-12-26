@@ -29,7 +29,7 @@ extension Rules {
     var places = Places(ids)
     let named = order.compactMap { places.next($0) }
     var now = Array(ids.indices)
-    for (at, one) in zip(named.sorted(), named) { now[at] = one }
+    for (at, one) in Swift.zip(named.sorted(), named) { now[at] = one }
     return now
   }
 
@@ -100,7 +100,7 @@ extension Rules {
     let seats = places.map { drawing.shapes[$0] }
     let now = refilled(seats.map { $0.id ?? $0.title ?? "" }, order)
     var drawing = drawing
-    for (place, one) in zip(places, now) {
+    for (place, one) in Swift.zip(places, now) {
       drawing.shapes[place].id = seats[one].id
       drawing.shapes[place].title = seats[one].title
       drawing.shapes[place].pick = seats[one].pick
@@ -112,7 +112,7 @@ extension Rules {
   private static func arranged(_ tree: TreeBlock, _ order: [String]) -> TreeBlock {
     let ids = tree.nodes.map(\.id)
     let now = refilled(ids, order)
-    let names = Dictionary(zip(ids, now.map { ids[$0] })) { first, _ in first }
+    let names = Dictionary(Swift.zip(ids, now.map { ids[$0] })) { first, _ in first }
     var after = tree
     for (place, one) in now.enumerated() {
       var node = tree.nodes[one]
@@ -140,7 +140,7 @@ extension Rules {
   }
 
   private static func boardOrder(_ board: BoardBlock, _ lanes: [[String]]) -> [String] {
-    zip(board.lanes.enumerated(), lanes).flatMap { lane, tokens in
+    Swift.zip(board.lanes.enumerated(), lanes).flatMap { lane, tokens in
       [mark(of: lane.element, lane.offset)] + tokens
     }
   }

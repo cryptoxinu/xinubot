@@ -1,7 +1,8 @@
 import XinuProtocol
 
-/// A part that this app has no drawing for says what it holds as a list. One that has no words is left out, and a
-/// screen says that something cannot be shown yet only where it would be empty without it.
+/// A part that this app cannot draw says what it holds as a list: one of a newer version, and one with too little in it
+/// for a drawing. One that has no words is left out, and a screen says that something cannot be shown yet only where it
+/// would be empty without it.
 extension KitView {
   var inPlainWords: KitView {
     var gone: Set<BlockId> = []
@@ -43,25 +44,45 @@ extension KitView {
 }
 
 extension Block {
-  private static let undrawn: Set<String> = ["map", "board", "tree", "drawing", "timer"]
-
   /// The block itself where it is drawn, and nothing where it has no words.
   var inPlainWords: Block? {
-    let list: ListBlock
     switch self {
-    case .map(let map): list = map.plain
-    case .board(let board): list = board.plain
-    case .tree(let tree): list = tree.plain
-    case .drawing(let drawing): list = drawing.plain
-    case .timer(let timer): list = timer.plain
-    case .unknown(_, let raw): list = Self.plain(raw)
     // The host had such a part and sends only that it is not there.
-    case .leftOut(let block) where block.why == .notYet && Self.undrawn.contains(block.was):
+    case .leftOut(let block) where block.why == .notYet && Self.drawnSince.contains(block.was):
       return nil
-    default: return self
+    default:
+      guard !isDrawn, let list = asList else { return self }
+      // Under its title alone it would say that nothing is there yet.
+      return list.rows.isEmpty && (list.title == nil || holdsSomething) ? nil : .list(list)
     }
-    // Under its title alone it would say that nothing is there yet.
-    return list.rows.isEmpty && (list.title == nil || holdsSomething) ? nil : .list(list)
+  }
+
+  /// Kinds that a host from before says it cannot show.
+  private static let drawnSince: Set<String> = ["map", "board", "tree", "drawing", "timer"]
+
+  private var isDrawn: Bool {
+    switch self {
+    case .map(let map): map.stops.count { $0.spot != nil } > 1
+    case .board(let board): !board.lanes.isEmpty
+    case .tree(let tree): !tree.nodes.isEmpty
+    case .drawing(let drawing):
+      drawing.shapes.contains { DrawingShape.Kind.known.contains($0.kind) }
+    case .unknown: false
+    default: true
+    }
+  }
+
+  /// The words of a drawing, row by row: for the largest letters, for "Copy", and for a tile.
+  var asList: ListBlock? {
+    switch self {
+    case .map(let map): map.plain
+    case .board(let board): board.plain
+    case .tree(let tree): tree.plain
+    case .drawing(let drawing): drawing.plain
+    case .timer(let timer): timer.plain
+    case .unknown(_, let raw): Self.plain(raw)
+    default: nil
+    }
   }
 
   /// Whether there is anything in a part that has no words for it.
@@ -95,7 +116,7 @@ extension Block {
 }
 
 extension MapBlock {
-  fileprivate var plain: ListBlock {
+  var plain: ListBlock {
     let lead: ListBlock.Lead? =
       stops.contains { $0.state != nil }
       ? .state : stops.contains { $0.at != nil } ? .time : route == true ? .number : nil
@@ -108,7 +129,7 @@ extension MapBlock {
 }
 
 extension BoardBlock {
-  fileprivate var plain: ListBlock {
+  var plain: ListBlock {
     let tokens = lanes.flatMap(\.tokens)
     let lead: ListBlock.Lead? =
       tokens.contains { $0.emoji != nil }
@@ -128,7 +149,7 @@ extension BoardBlock {
 
 extension TreeBlock {
   /// The two of a pair with their score, round by round; in any other tree each one and where it leads.
-  fileprivate var plain: ListBlock {
+  var plain: ListBlock {
     let names = Dictionary(nodes.map { ($0.id, $0.title) }) { first, _ in first }
     let rows = nodes.compactMap { node -> ListRow? in
       let sides = node.sides ?? []
@@ -153,7 +174,7 @@ extension TreeBlock {
 
 extension DrawingBlock {
   /// Who sits where, or what else has a name in it.
-  fileprivate var plain: ListBlock {
+  var plain: ListBlock {
     let seats = shapes.filter { $0.kind == .seat && $0.title != nil }
     let named = seats.isEmpty ? shapes : seats
     return ListBlock(
@@ -170,7 +191,7 @@ extension TimerBlock {
   private static let minute = 60
 
   /// How long it is, or when it ends. Nothing runs down.
-  fileprivate var plain: ListBlock {
+  var plain: ListBlock {
     let isWhole = (seconds ?? 0) % Self.minute == 0
     let length = seconds.map { Value.number(Double(isWhole ? $0 / Self.minute : $0)) }
     return ListBlock(
@@ -181,7 +202,7 @@ extension TimerBlock {
 }
 
 extension Value {
-  fileprivate init?(_ scalar: Scalar) {
+  init?(_ scalar: Scalar) {
     switch scalar {
     case .number(let number): self = .number(number)
     case .text(let text): self = .text(text)
@@ -189,7 +210,7 @@ extension Value {
     }
   }
 
-  fileprivate var plainWords: String? {
+  var plainWords: String? {
     switch self {
     case .number(let number): Written.written(Rules.sayNumber(number), in: .current)
     case .text(let text): text

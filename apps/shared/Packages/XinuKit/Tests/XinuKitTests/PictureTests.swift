@@ -28,6 +28,18 @@ import Testing
     check(8, .page, Size.target == Size.touch ? 353 : 520, size: .accessibility2, name: "large")
   }
 
+  @Test func aCardWithAMap() { check(4, .card, 334, name: "card-map") }
+
+  @Test func aPageWithARoom() {
+    check(5, .page, Size.target == Size.touch ? 353 : 940, name: "page-room")
+  }
+
+  @Test func aPageWithLanes() {
+    check(6, .page, Size.target == Size.touch ? 353 : 940, name: "page-lanes")
+  }
+
+  @Test func aCardWithATimer() { check(7, .card, 334, name: "card-timer") }
+
   @Test(.enabled(if: Size.target == Size.pointer)) func aPanelWithATable() {
     check(13, .panel, 600, name: "panel-table")
   }

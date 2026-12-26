@@ -102,6 +102,26 @@ public final class KitModel {
   /// Opens the fields of an entry that is there already.
   func edit(_ form: BlockId) { openForms.insert(form) }
 
+  /// Where the things of a board, a plan or a tree stand after a finger has moved them.
+  func arrange(_ block: BlockId, as order: [String]) {
+    move(to: state.merging([Rules.key(block, .order): .array(order.map { .string($0) })]) { $1 })
+  }
+
+  /// All of it as the bot had it.
+  func putBack(_ block: BlockId) {
+    var state = state
+    state[Rules.key(block, .order)] = nil
+    move(to: state)
+  }
+
+  /// Whether the kit offers the way back. Where the view has an act for it, that one is enough.
+  func canPutBack(_ block: BlockId) -> Bool {
+    guard state[Rules.key(block, .order)] != nil else { return false }
+    return !(view.actions ?? []).contains {
+      $0.does.onDevice?.op == .reset && $0.does.onDevice?.block == block
+    }
+  }
+
   /// Which tab is up.
   func openTab(_ tabs: TabsBlock) -> Int {
     guard let open = ruling[tabs.id] else { return 0 }

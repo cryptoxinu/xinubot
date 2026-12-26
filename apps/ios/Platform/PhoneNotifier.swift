@@ -91,8 +91,10 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
       atMost: Self.answerLimit)
   }
 
-  /// The app is in front and shows the same thing itself.
+  /// The app is in front and shows the same thing itself. Only a timer rings all the same: its view may be elsewhere.
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-  ) async -> UNNotificationPresentationOptions { [] }
+  ) async -> UNNotificationPresentationOptions {
+    notification.request.identifier.hasPrefix(Notice.timers) ? [.banner, .list, .sound] : []
+  }
 }

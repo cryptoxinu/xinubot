@@ -11,7 +11,7 @@ public struct KitLetters: Sendable {
   let line: CGFloat
   var tracking: CGFloat = 0
 
-  private static func make(
+  static func make(
     _ style: Font.TextStyle, _ phone: (CGFloat, CGFloat), mac: (CGFloat, CGFloat)? = nil,
     tracking: CGFloat = 0, _ change: (Font) -> Font = { $0 }
   ) -> KitLetters {

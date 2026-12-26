@@ -79,6 +79,16 @@ import XinuProtocol
       case .choice(let choice): model.set(choice.id, to: .array([.string("o1")]))
       case .picker(let picker): model.set(picker.id, to: .string("o1"))
       case .chart(let chart): model.reading[chart.id] = 5
+      case .board(let board):
+        // One that is there goes to the last lane, and one that is not is passed over.
+        let thing = board.lanes.lazy.flatMap(\.tokens).first.map { $0.id ?? $0.title }
+        model.arrange(
+          board.id, as: Rules.moved(thing ?? "gone", in: board, to: board.lanes.count - 1, at: 9))
+      case .tree(let tree):
+        model.arrange(tree.id, as: Rules.swapped(tree.nodes.map(\.id), 0, 1) + ["gone"])
+      case .drawing(let drawing):
+        let seats = drawing.shapes.filter { $0.kind == .seat }.map { $0.id ?? $0.title ?? "" }
+        model.arrange(drawing.id, as: Array(seats.reversed()))
       default: break
       }
     }

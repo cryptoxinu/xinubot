@@ -78,6 +78,7 @@ struct ShownView: View {
     .animation(Motion.unless(reduceMotion, Motion.settle), value: reader.model.view.rev)
     .animation(Motion.unless(reduceMotion), value: reader.model.changed)
     .environment(\.kitPictures, reader.pictures)
+    .environment(\.kitTimers, context.stage.timers)
     .modifier(PictureViewer(shown: $picture, stage: context.stage))
     .onChange(of: model.state) { reader.keep($1) }
     .task(id: Moment(rev: sent.rev, isKept: kept?.view(sent.viewId) != nil)) {
@@ -110,6 +111,27 @@ struct ShownView: View {
       }
     }
   }
+}
+
+extension Stage {
+  /// The timers of all views. A card and its page show the same one, and it goes on when neither is seen.
+  var timers: KitTimers {
+    lasting("kit.timers") {
+      let timers = KitTimers(StageBell(host: host))
+      Task { await timers.recover() }
+      return timers
+    }
+  }
+}
+
+private struct StageBell: KitBell {
+  let host: any StageHost
+
+  func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {
+    await host.ring(id, title: title, body: body, at: date)
+  }
+  func silence(_ ids: [String]) async { await host.silence(ids) }
+  func waiting() async -> [String] { await host.ringing() }
 }
 
 /// The view is on the other computer, and that does not give it. Its words came with the card.

@@ -25,10 +25,18 @@ extension KitModel {
     return Rules.Card.rows
   }
 
+  /// The view with these rows in it, also where they are the words of a drawing.
+  private func holding(_ block: Block) -> KitView {
+    guard case .list = block, view.block(block.id)?.asList != nil else { return view }
+    var view = view
+    view.blocks = view.blocks.map { $0.id == block.id ? block : $0 }
+    return view
+  }
+
   /// The rows that a card has room for. What happens at a time is never shown with a hole: the next ones stand in the
   /// order of the day, also where one after them is the one that matters.
   private func cut(_ block: Block, _ clock: Clock) -> [CutGroup] {
-    var (view, state) = (view, ruling)
+    var (view, state) = (holding(block), ruling)
     switch block {
     case .calendar(let calendar) where calendar.kind == .day:
       state[Rules.key(block.id, .sort)] = .string("at")
@@ -47,7 +55,7 @@ extension KitModel {
 
   /// Sorted, filtered, shuffled and, in a card, cut.
   func parts(of block: Block, in form: KitForm, _ clock: Clock) -> [KitPart] {
-    let order = Rules.standing(view, block, state: ruling)
+    let order = Rules.standing(holding(block), block, state: ruling)
     let totals = Set(order.filter { $0.row["isTotal"] == .bool(true) }.map(\.index))
     let counted = order.filter { !totals.contains($0.index) }
     let numbers = Dictionary(uniqueKeysWithValues: counted.enumerated().map { ($1.index, $0 + 1) })
@@ -63,7 +71,9 @@ extension KitModel {
   }
 
   /// What a filter leaves out though nobody can tell whether it fits.
-  func unshown(_ block: Block) -> String? { Rules.sayUnshown(view, block, state: ruling) }
+  func unshown(_ block: Block) -> String? {
+    Rules.sayUnshown(holding(block), block, state: ruling)
+  }
 
   /// Every row, in its group.
   private static func whole(_ rows: [(index: Int, row: KitRow)]) -> [CutGroup] {

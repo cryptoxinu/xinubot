@@ -100,30 +100,43 @@ import XinuProtocol
     #expect(books.rows.map(\.detail) == ["Austen", nil])
   }
 
-  @Test func whatIsNotDrawnYetIsReadAsAList() {
-    func list(_ number: Int, _ id: BlockId) -> ListBlock {
-      guard case .list(let list)? = Drawn.id(number).model().view.block(id) else {
-        return ListBlock(id: id, rows: [])
-      }
-      return list
+  /// The words of a drawing, for the largest letters, for "Copy" and for a tile.
+  @Test func aDrawingHasItsWordsAsAList() throws {
+    func list(_ number: Int, _ id: BlockId) throws -> ListBlock {
+      try #require(Drawn.id(number).model().view.block(id)?.asList)
     }
-    func rows(_ number: Int, _ id: BlockId) -> [XinuProtocol.ListRow] { list(number, id).rows }
-    let room = list(5, "room")
-    #expect(rows(4, "map").map(\.title).prefix(2) == ["Airport", "Rondo"])
-    #expect(rows(4, "map").map(\.state).prefix(3) == [.done, .now, nil])
+    let room = try list(5, "room")
+    let stops = try list(4, "map").rows
+    #expect(stops.map(\.title).prefix(2) == ["Airport", "Rondo"])
+    #expect(stops.map(\.state).prefix(3) == [.done, .now, nil])
     #expect(room.rows.count == 8 && room.detail(room.rows[1]) == "Kim has the birthday")
-    #expect(rows(6, "tiers").map(\.group).prefix(3) == ["S", "S", "A"])
-    #expect(rows(7, "fold").map(\.title) == ["until the third fold"])
+    #expect(try list(6, "tiers").rows.map(\.group).prefix(3) == ["S", "S", "A"])
+    #expect(try list(7, "fold").rows.map(\.title) == ["until the third fold"])
     let cup = Drawn.all.lazy.map { $0.model().view }.compactMap { $0.block("cup") }.first
-    guard case .list(let pairs)? = cup else { return #expect(Bool(false)) }
+    let pairs = try #require(cup?.asList)
     #expect(pairs.rows.first?.title == "Kim – Tam" && pairs.rows.first?.end == .text("3 – 1"))
     #expect(pairs.detail(pairs.rows[5]) == "Today at 12:30 · The next match")
     let timers = [(720, "12 min"), (4500, "1 h 15"), (45, "45 s")]
     for (seconds, said) in timers {
-      let timer = Block.timer(TimerBlock(id: "t", label: "Eggs", seconds: seconds))
-      guard case .list(let list)? = timer.inPlainWords else { return #expect(Bool(false)) }
+      let list = TimerBlock(id: "t", label: "Eggs", seconds: seconds).plain
       #expect(list.rows[0].end?.amount(unit: list.unit, Drawn.clock) == said)
     }
+  }
+
+  /// What is drawn stays what it is. A map with one place is no map, and its words are there.
+  @Test func onlyWhatCannotBeDrawnBecomesAList() {
+    let kept = [(4, "map"), (5, "room"), (6, "tiers"), (7, "fold")]
+    for (number, id) in kept {
+      let drawn = Drawn.id(number)
+      #expect(drawn.model().view.block(id) == drawn.view.block(id), "\(id)")
+    }
+    let map = MapBlock(
+      id: "m", stops: [Stop(title: "Here", lat: 1, lon: 1), Stop(title: "Somewhere")])
+    guard case .list(let list)? = Block.map(map).inPlainWords else {
+      return #expect(Bool(false))
+    }
+    #expect(list.rows.map(\.title) == ["Here", "Somewhere"])
+    #expect(Block.board(BoardBlock(id: "b", lanes: [])).inPlainWords == nil)
   }
 
   /// The host names a part that the apps do not draw. Its sentence is an apology, so it goes; a fault stays.

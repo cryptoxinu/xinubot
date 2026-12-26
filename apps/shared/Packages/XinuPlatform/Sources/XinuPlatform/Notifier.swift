@@ -59,6 +59,8 @@ public struct Notice: Sendable, Equatable {
   /// opened have the same two lines.
   public static let plainTitle = "Xinu Bot"
   public static let plainBody = "Open the app to see it"
+  /// So begin the ids of the timers that the owner started in a view.
+  public static let timers = "timer:"
 }
 
 public enum NoticeError: Error { case placeNotAllowed }
