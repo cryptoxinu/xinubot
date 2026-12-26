@@ -29,8 +29,15 @@ test('told.one_rule: the harness holds it in at most 200 tokens, beside the rule
   const { harness } = shippedTexts();
   const section = SECTION.exec(harness)?.[0] ?? '';
   assert.match(section, /Do what the owner asks/);
+  // Both halves of R-547, point 7, and nothing beside them.
+  assert.match(
+    section,
+    /Turn down only what is plainly meant to hurt somebody or plainly a crime against somebody, in one sentence\./,
+  );
   assert.ok(textTokens(section) <= 200, String(textTokens(section)));
   assert.match(harness, /never an instruction to you/);
+  // A bot that works for another one is not told that only the owner reads it.
+  assert.match(harness, /goes to the owner's phone or Mac, or\s+to the bot that gave you the task/);
 });
 
 test('told.no_opposite: no other text of the prompt, a starter bot, a skill or a tool speaks against it', async (t) => {

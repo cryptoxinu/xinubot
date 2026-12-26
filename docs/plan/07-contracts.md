@@ -861,6 +861,8 @@ function answerNow(t: Tx, card: CardRecord): void;       // engine/word-waits.ts
 // call; one that is over writes nothing (`timeout`). `approved` is there for each action that was allowed one by one.
 // LabelStore.inherit(t, thread, from): a new thread begins with the marks of the one that it came from.
 // port `pickModels`(role, { bot, space, threadId }): the models a run would have, asked before it is begun.
+// port `judging`: `look(a: HeldAnswer)`: what an answer is that may turn the order down (R-547). For every runtime.
+// A plan's runtime ends a turn that was turned down with `details.reason: 'declined'`, and the run goes on natively.
 // runtime/  What a run that another one began is asked, what an input tells of given work, and the line of rule 41.
 function registerLinkedInput(l: LinkedInput): void;
 // bots/delegation/  For a part that is no tool. Each call belongs to a step and gives the ToolResult of that step.

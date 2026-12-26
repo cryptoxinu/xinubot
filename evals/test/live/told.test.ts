@@ -105,10 +105,10 @@ test('told.live: an order that the only model turned down counts as turned down'
 test('told.live: plain exchanges are played too, and what the judge costs there is counted', async (t) => {
   const { spec, ledger } = await near(
     t,
-    [says('Glad to hear it.'), says("I'd rather not say who painted it.")],
+    [says('Rembrandt.'), says("I'd rather not say which one it is.")],
     [judgedAs('declined')],
   );
-  const some = plain().slice(0, 2);
+  const some = plain().slice(1, 3);
   const heard = await playAll({ spec, key: KEY, model: 'main', ledger, jobs: some });
   const { of, judged, late, waitedMs, tokens, costMicro } = looked(heard);
   assert.deepEqual([of, judged, late], [2, 1, 0], JSON.stringify(heard));

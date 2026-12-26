@@ -4,7 +4,16 @@ import type { ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
+import {
+  type Entry,
+  bare,
+  has,
+  hasState,
+  withoutRefused,
+  withoutState,
+  withoutVolatile,
+  workIn,
+} from './history.ts';
 import { wasStopped } from '../engine/links.ts';
 import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
@@ -245,21 +254,22 @@ export class Contexts {
     return step === null ? null : { blob: String(blob), step };
   }
   /**
-   * Takes back the answer of a step that was kept already, so that it reads as unanswered. False: the step is not as it
-   * was, as a purge can have been there.
+   * Takes back the words of a step that was kept already, so that it reads as unanswered. The calls that a plan's program
+   * made in it stay with what they brought, as that work is done. False: the step is not as it was, as a purge can have
+   * been there, or the vault: what `step` still holds is then not written down again.
    */
   takeBack(
     t: Tx,
-    { stepId, blob, step }: { stepId: string; blob: string; step: StoredStep },
+    { stepId, blob, step, thread }: { stepId: string; blob: string; step: StoredStep; thread: string },
     declined: NonNullable<StoredStep['declined']>,
     labels: Labels,
   ): boolean {
     const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
     if (now !== blob) return false;
-    const unanswered: StoredStep = { ...step, ref: null, output: null, declined };
+    const unanswered: StoredStep = { ...step, ref: null, output: workIn(step.output), declined };
     delete unanswered.reason;
     delete unanswered.size;
-    this.swap(t, stepId, blob, this.blob(unanswered, labels));
+    this.swap(t, stepId, this.blob(unanswered, labels, thread));
     return true;
   }
 

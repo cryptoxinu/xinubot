@@ -342,13 +342,14 @@ export async function wholeDaemon(
       },
       store: () => {
         store = quickStore({ dir, clock, redactor, log });
-        // The models of this test are elsewhere than those of the test before.
+        // The models of this test are elsewhere than those of the test before. A plan has no address.
         if (o.root !== undefined)
           store.tx((tx) => {
             for (const { slug, wire } of [{ slug: 'fake', wire: 'anthropic' as const }, ...more])
               tx.prepare(
                 `UPDATE accounts SET config = json_set(config, '$.provider.baseUrl', ?)
-                 WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?`,
+                 WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?
+                   AND json_extract(config, '$.provider.kind') IS NOT 'plan_login'`,
               ).run([server.baseUrl(wire), slug]);
           });
         return store;

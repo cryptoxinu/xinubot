@@ -88,10 +88,10 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'told',
     'vault',
   ]);
+  const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
+  assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
   // The orders of L42e, and the cheap model that judges them.
   const [told] = estimate(toldLoad());
   assert.ok((told?.dollars ?? 9) > 0.5 && (told?.dollars ?? 9) < 5, String(told?.dollars));
-  const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
-  assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
 });

@@ -15,10 +15,10 @@ import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
-import type { Contexts, DeclinedBy, EndReason, StoredStep, Verdict } from './context.ts';
+import type { Contexts, DeclinedBy, EndReason, StoredStep } from './context.ts';
 import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
 import { BudgetGate } from './budget-gate.ts';
-import { mayDecline } from './refusal-signs.ts';
+import { Curtain, type Held, REFUSED, heldStep } from './held.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -76,23 +76,6 @@ export type Answer =
       estimate: number;
     };
 
-/**
- * An answer that may turn the order down. The step reads as unanswered until one of the two is called, so that after a
- * crash between them the step is made again, and nobody reads a refusal that was never judged.
- */
-export interface Held {
-  by: DeclinedBy;
-  stepId: string;
-  /** What of it was not shown yet. */
-  shows: RuntimeEvent[];
-  /** It counts as it is. `also` runs in the same transaction, here and below. */
-  keep(also?: (t: Tx) => void): void;
-  /** Its words are dropped. */
-  drop(verdict: Verdict | null, also: (t: Tx) => void): void;
-  /** The same after `keep`, in a transaction of the caller. False: the step is not as it was left. */
-  takeBack(t: Tx, verdict: Verdict): boolean;
-}
-
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   let gate = gates.get(ctx.budget);
@@ -101,9 +84,6 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   gate.refusal = null;
   return gate;
 }
-
-/** What the owner reads in the place of an answer that the provider ended as refused. */
-export const REFUSED = 'The model declined to answer this.';
 
 /** Puts an answer together from its pieces, in the order in which its blocks began. */
 class Pieces {
@@ -134,32 +114,6 @@ class Pieces {
     );
     const says = content.some((b) => b.type === 'tool_call' || (b.type === 'text' && b.text.trim() !== ''));
     return says ? content : null;
-  }
-}
-
-type Told = Extract<RuntimeEvent, { type: 'text' }>;
-/** More than this is seldom a refusal, and an answer that is long has to be read while it comes. */
-const BRIEF = 600;
-/**
- * What the owner sees of an answer that may still turn out as a refusal. Pieces pass at once, but for as long as the
- * answer is short and its words may be one; and no block is told of as finished before the whole of it counts.
- */
-class Curtain {
-  readonly #texts = new Map<number, string>();
-  #held: Told[] = [];
-
-  pass(e: Told): Told[] {
-    this.#texts.set(e.index, (this.#texts.get(e.index) ?? '') + e.text);
-    this.#held.push(e.done ? { ...e, held: true } : e);
-    return this.isDown() ? [] : this.lift();
-  }
-  isDown(): boolean {
-    const text = [...this.#texts.values()].join('\n');
-    return text.length <= BRIEF && mayDecline(text);
-  }
-  /** What it kept back. */
-  lift(): Told[] {
-    return this.#held.splice(0);
   }
 }
 
@@ -195,9 +149,11 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const { step, entries } = kept as { step: StoredStep; entries: Entry[] };
   const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + tokensOf(entries);
 
-  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
+  /** Answers with the blob that the step holds now. */
+  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): string => {
     const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels, run.threadId);
     ctx.endStep(stepId, { status }, (t) => p.contexts.swap(t, stepId, next));
+    return next.sha256;
   };
   const failed = (
     error: ErrorBody,
@@ -310,39 +266,16 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const by = q.holds?.(output, end.reason) ?? null;
   const shows = curtain?.lift() ?? [];
   if (by === null) yield* shows;
-  close('done', by === null ? whole : {});
+  const blob = close('done', by === null ? whole : {});
   FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
   p.log().info('runtime.answer', {
     ...{ run: run.id, step: stepId, provider: end.ref.provider, model: end.ref.model },
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
-  /** Puts the step in its new form, wherever the transaction comes from. */
-  const swap = (more: Partial<StoredStep>, within: (fn: (t: Tx) => void) => void): void => {
-    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
-    within((t) => p.contexts.swap(t, stepId, blob, next));
-    blob = next.sha256;
-  };
-  const committed =
-    (also?: (t: Tx) => void) =>
-    (fn: (t: Tx) => void): void =>
-      ctx.commit((t) => {
-        fn(t);
-        also?.(t);
-      });
-  const dropped = (kind: DeclinedBy, verdict: Verdict | null) => ({ declined: { by: kind, verdict } });
-  const held = (kind: DeclinedBy): Held => ({
-    ...{ by: kind, stepId, shows },
-    keep: (also) => swap(whole, committed(also)),
-    drop: (verdict, also) => swap(dropped(kind, verdict), committed(also)),
-    takeBack: (t, verdict) => {
-      const { labels } = p.labels.read(run.threadId);
-      return p.contexts.takeBack(t, { stepId, blob, step }, dropped(kind, verdict).declined, labels);
-    },
-  });
   return {
     ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
-    ...(by === null ? {} : { held: held(by) }),
+    ...(by === null ? {} : { held: heldStep(p, ctx, { by, stepId, shows, blob, step, whole }) }),
   };
 }

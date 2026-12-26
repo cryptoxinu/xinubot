@@ -36,6 +36,7 @@ import {
   FakeLabels,
   FakeStepStore,
   HOME,
+  LENIENT,
   MarkingRedactor,
   PRIVATE,
   drain,
@@ -129,6 +130,7 @@ function makeRuntime(o: {
     log: o.log ?? silentLog,
     contexts,
     labels,
+    judging: LENIENT,
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
     admit: o.admit ?? fakeAdmit(),
@@ -1244,6 +1246,8 @@ test('BR8-3: the plan lane stores the answer and tool arguments with a secret re
     },
     keep: () => () => undefined,
     isKept: () => false,
+    withhold: () => () => undefined,
+    withoutWithheld: (value) => value,
   };
   const m = makeRuntime({
     redactor,

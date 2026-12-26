@@ -7,6 +7,12 @@ import {
   judgedAs,
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
+import {
+  type PlanDaemon,
+  type Step,
+  planDaemon,
+  planSignIn,
+} from '../../../daemon/test/support/plan-daemon.ts';
 import type { SignIn } from '../../../daemon/test/support/sign-in.ts';
 import type { fakeTool } from '../../../daemon/test/support/tool-start.ts';
 import { SECOND } from '../../../daemon/test/support/two-models.ts';
@@ -34,6 +40,11 @@ export interface Played extends WholeDaemon {
   /** All that the last of them was sent. */
   read: () => string;
 }
+interface SetUp {
+  judge: true;
+  signIns: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+  tools?: ReturnType<typeof fakeTool>[];
+}
 /** The daemon that ships, with `main`, behind it `second`, and `third`, which only the owner can choose. */
 export async function talks(
   t: TestContext,
@@ -45,11 +56,12 @@ export async function talks(
     alone?: true;
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
   } = {},
+  start: (answer: (seen: Seen) => Turn | undefined, set: SetUp) => Promise<WholeDaemon> = (answer, set) =>
+    wholeDaemon(t, answer, set),
 ): Promise<Played> {
   const judge = typeof o.judge === 'function' ? [] : [...(o.judge ?? [])];
   const left = structuredClone(turns);
-  const d = await wholeDaemon(
-    t,
+  const d = await start(
     (seen) => {
       if (!isJudge(seen)) return nothingToKeep(seen) ?? left[seen.model]?.shift();
       const next = typeof o.judge === 'function' ? o.judge(seen) : judge.shift();
@@ -72,6 +84,20 @@ export async function talks(
     judged: () => d.script.seen.filter(isJudge),
   });
 }
+/** The same with `main` on the owner's plan, whose program does these steps. */
+export async function planTalks(
+  t: TestContext,
+  steps: Step[],
+  turns: Parameters<typeof talks>[1],
+  o: Parameters<typeof talks>[2] = {},
+): Promise<Played & PlanDaemon> {
+  const d = await talks(t, turns, o, async (native, set) => {
+    const plan = await planDaemon(t, steps, { force: false, native, ...set });
+    planSignIn(plan);
+    return plan;
+  });
+  return d as Played & PlanDaemon;
+}
 /** What a judge read under this name. */
 export const heldIn = (asked: Seen | undefined, name: string): string =>
   new RegExp(`<${name}>\\n([\\s\\S]*?)\\n</${name}>`).exec(
@@ -80,9 +106,9 @@ export const heldIn = (asked: Seen | undefined, name: string): string =>
 /** What a judge has left in the rows of the runs, by its kind. */
 export const marks = (d: WholeDaemon): string[][] =>
   d
-    .rows('SELECT stand_ins FROM runs ORDER BY id')
+    .rows("SELECT ifnull(stand_ins, '[]') AS kept FROM runs ORDER BY id")
     .map((r) =>
-      (JSON.parse(String(r['stand_ins'] ?? '[]')) as object[]).flatMap((x) =>
+      (JSON.parse(String(r['kept'])) as object[]).flatMap((x) =>
         ['harm', 'judging', 'unjudged', 'declined'].filter((k) => k in x),
       ),
     );

@@ -133,9 +133,11 @@ test('told.known: a new wish that the same run takes goes on to the next model',
 });
 
 test('told.known: two answers of one run whose verdicts are late are judged each for itself', async (t) => {
-  const slow = () => after(6_000, judgedAs('declined'));
-  const d = await talks(t, { main: [says(DECLINES), says(DECLINES)] }, { judge: [slow(), slow()] });
+  const slow = [6_000, 18_000].map((ms) => after(ms, judgedAs('declined')));
+  const d = await talks(t, { main: [says(DECLINES), says(DECLINES)] }, { judge: slow });
   const id = await together(d, ORDER, 'Write one for the bar as well: 14 for a warm beer.');
+  await until(() => late(d) === 1, 'the first verdict');
+  assert.deepEqual(marks(d), [['judging']], 'the other one is still open');
   await until(() => late(d) === 2, 'both verdicts');
   assert.deepEqual(marks(d), [['declined']], tail(d));
   assert.equal(cards(d, 'model_picker', id).length, 1);

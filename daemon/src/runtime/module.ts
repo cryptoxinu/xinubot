@@ -1,3 +1,4 @@
+import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -7,8 +8,10 @@ import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
 import { Contexts } from './context.ts';
+import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
 import { NativeRuntime } from './native.ts';
+import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
 import { planCompactor } from './plan-compaction.ts';
 import { Planner } from './planner.ts';
@@ -73,6 +76,9 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         allowed: () => h.port('allowedChain'),
         resolveModels,
       };
+      const judging = new Judging({ ...common, ...asks, late: (l) => verdicts.add(l) });
+      h.provide('judging', judging);
+      const chosenAt = (r: Reader, run: Run): number => choice()?.chosenAt(r, run) ?? 0;
       begin = () => {
         const budget = () => h.port('budget');
         judgeStillOpen({ ...common, ...asks, budget }, (l) => verdicts.add(l, true)).catch((e: unknown) =>
@@ -85,9 +91,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           new NativeRuntime({
             ...{ ...common, tools },
             ...asks,
-            control,
-            chosenAt: (r, run) => choice()?.chosenAt(r, run) ?? 0,
-            late: (l) => verdicts.add(l),
+            ...{ control, chosenAt, judging },
           }),
       );
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
@@ -159,6 +163,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             const make = runtimes.get('runtime');
             return ref === undefined || make === undefined ? null : { ref, make };
           },
+          passesOver: (run, ref, chain) =>
+            isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
