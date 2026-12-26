@@ -7298,6 +7298,17 @@ L42e builds and measures it; every lane holds it.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
 
+**R-578. A device that is removed takes its powers with it at once.** The audit of the engine saw that a run which a lost
+phone had begun went on under "run everything".
+
+1. What it began goes on, and so does every run below that, but neither the mode `run_everything` nor full access counts
+   for them any more, whoever signed those. What then needs a yes asks the owner's other devices (`device_gone`).
+2. The page that removes a device names the runs that it began, says that they ask from now on, and offers "Also stop what
+   it began". That is chosen beforehand when the owner says that the device is lost.
+3. "This was not me" stops them always (R-541).
+
+Test: `policy.device_gone`.
+
 **R-580. A file that something starts by itself asks every time, with full access or without.** The audit of L42b saw
 that a permission for a folder let a bot write a git hook or a `.command` there, and nobody was asked.
 
