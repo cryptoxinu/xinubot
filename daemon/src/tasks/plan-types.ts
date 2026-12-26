@@ -10,11 +10,30 @@ export const NOT_CHECKED = [
   ...(['budget', 'no_answer'] as const),
 ];
 export type NotChecked = (typeof NOT_CHECKED)[number];
+export const WHY_NOT: Readonly<Record<NotChecked, string>> = {
+  ...{ blocked: 'it was blocked', sign_in: 'it needs a sign-in', by_hand: 'it goes only by hand' },
+  ...{
+    timed_out: 'it took too long',
+    page_changed: 'the page has changed',
+    nothing_found: 'nothing was found',
+  },
+  ...{ busy: 'it was busy', budget: 'the limit was reached', no_answer: 'there was no answer' },
+};
 export interface SourceRow {
   id: string;
   state: SourceState;
   why?: NotChecked;
   rows: number;
+}
+/** A step that is over. One that is still open has no row. */
+export interface StepRow {
+  /** By its words (`stepIds`). */
+  id: string;
+  state: 'done' | 'closed' | 'unknown';
+  /** Of one that is closed. */
+  why?: NotChecked;
+  /** Of one of which nobody knows: the action that may have done it. */
+  action?: string;
 }
 export interface RuleRow {
   id: string;

@@ -5,6 +5,9 @@ import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
+import { type StepRow, WHY_NOT } from './plan-types.ts';
+import type { Reached } from './rules/progress.ts';
+import { stepIds } from './teach/keep-parts.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -41,7 +44,11 @@ function valuesLeftOut(task: TaskJson, out: readonly InputValue[], isNamed: bool
  * The task that a message names or a run works on, as it stands beside the message: the owner's rules whole, the steps
  * as short as it takes, and a value whole or not at all. Whether it is asked for, only the message says.
  */
-export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>, most: number): string {
+export function blockOf(
+  task: TaskJson,
+  run: Pick<TaskRun, 'inputs' | 'missing' | 'reached'>,
+  most: number,
+): string {
   const { rules, steps } = task;
   interface Shown {
     /** Of each step. */
@@ -53,6 +60,7 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
     /** What is left out or missing is called by its name, and not only counted. */
     isNamed?: boolean;
   }
+  const so = run.reached === undefined ? null : soFar(task, run.reached);
   const longest = run.inputs.toSorted((a, b) => textTokens(valueLine(b)) - textTokens(valueLine(a)));
   const text = ({ words = 0, rules: shown = rules, hasPlaces = false, out = 0, isNamed = true }: Shown) => {
     const without = longest.slice(0, out);
@@ -70,6 +78,7 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
               .map((s) => `${s.n}. ${s.text.split(/\s+/).slice(0, words).join(' ')}`.trim())
               .join('; ')}`,
           ]),
+      ...(so === null ? [] : [so]),
       ...shown.map(ruleLine),
       ...leftOut(task, [
         ...(hasPlaces || task.sources.length === 0 ? [] : ['the places']),
@@ -102,6 +111,22 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
   const kept: TaskRule[] = [];
   for (const rule of rules) if (isRoom({ ...base, rules: [...kept, rule] })) kept.push(rule);
   return text({ ...base, rules: kept });
+}
+/** Where the steps are when a later stretch of the work begins, by the record and not by what a model wrote down. */
+function soFar({ steps }: TaskJson, { steps: over }: Reached): string | null {
+  const ids = stepIds(steps);
+  const at = (state: StepRow['state']): string[] =>
+    steps.flatMap(({ n }, i) => {
+      const row = over.find((x) => x.id === ids[i] && x.state === state);
+      return row === undefined ? [] : [row.why === undefined ? String(n) : `${n} (${WHY_NOT[row.why]})`];
+    });
+  const parts = [
+    ['done', at('done')],
+    ['tried and not possible', at('closed')],
+    ['perhaps done, nobody knows', at('unknown')],
+  ] as const;
+  const said = parts.flatMap(([what, ns]) => (ns.length === 0 ? [] : [`${what}: ${ns.join(', ')}`]));
+  return said.length === 0 ? null : `Steps so far, by the record: ${said.join('; ')}.`;
 }
 const leftOut = (task: TaskJson, what: string[]): string[] =>
   what.length === 0 ? [] : [`${listed(what)}: load the skill ${task.name} and read them before you begin.`];
