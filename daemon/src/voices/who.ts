@@ -79,8 +79,7 @@ export function whoGets(
     });
   const found = q.to.map((n): Found => {
     const given = n.handle === undefined ? null : parted(n.handle);
-    const byHandle = (h: string): Person | undefined =>
-      people.find((p) => isAmong(p.handles, h));
+    const byHandle = (h: string): Person | undefined => people.find((p) => isAmong(p.handles, h));
     if (n.entity?.startsWith('ent_') === true) {
       const person = people.find((p) => p.id === n.entity);
       if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');

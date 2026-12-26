@@ -51,6 +51,8 @@ export interface Teaching {
   bot: string;
   at: number;
   items: { kind: 'rule' | 'procedure' | 'task' | 'standing'; start: number; end: number }[];
+  /** Of the second reading: work that was done, and that the owner may want the same way again. */
+  isEnd?: true;
 }
 /** What L38b hears: the owner's own words, the addresses in them and what came with the message. */
 export interface OwnerWords {
@@ -306,6 +308,7 @@ export class Capture {
           ...{ runId, key: `${what}:${last?.id ?? ''}${n === 0 ? '' : `:${n}`}`, labels: g.labels },
           ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
           ...{ previous: n === 0 ? turn.previous : '', words, shown: turn.shown },
+          isEnd: what === 'session',
         },
         this.#stop.signal,
       ).catch((e: unknown): { items: null; why: string } => {
@@ -397,6 +400,19 @@ export class Capture {
       links: [...new Set(m.words.match(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/giu) ?? [])],
       attachments: m.blocks.flatMap((b) => (b.type === 'attachment' ? [b.blob] : [])),
     });
+  }
+
+  /** Of a talk that is over: words that asked for work which may come again. Whoever keeps tasks decides on it. */
+  #doneIn(t: Tx, g: Group, m: Said, decisions: readonly Decision[]): void {
+    const from = offsetOf(g, m);
+    const items = decisions.flatMap((d) =>
+      d.do === 'teach' && d.kind === 'procedure' && d.start >= from && d.end <= from + m.words.length
+        ? [{ kind: d.kind, start: d.start - from, end: d.end - from }]
+        : [],
+    );
+    if (items.length === 0) return;
+    const { threadId, space, bot } = g;
+    this.#p.sinks.teaching?.(t, { messageId: m.id, threadId, space, bot, at: m.at, items, isEnd: true });
   }
 
   #promised(t: Tx, g: Group, results: readonly Result[]): void {
@@ -652,6 +668,7 @@ export class Capture {
           m,
           done.results.filter((x) => x.messageId === m.id),
         );
+      for (const m of group.messages) this.#doneIn(t, group, m, decisions);
       this.#promised(t, group, done.results);
       return done.results;
     });

@@ -21,7 +21,7 @@ const does = (op: string, more: JsonObject = {}): Turn => ({
 });
 
 const editsIn = ({ d }: World): Record<string, unknown>[] =>
-  d.rows('SELECT kind, before_tag, after_tag, is_altered, state FROM doc_edits');
+  d.rows('SELECT kind, before_tag, after_tag, is_altered, state FROM doc_edits WHERE online IS NULL');
 
 /** A table that a bot has changed: it is known what it was before and after, and that a bot did it. */
 export const sheets: Part = {

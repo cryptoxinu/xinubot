@@ -101,8 +101,12 @@ private final class RemindersOfTheMac: Sendable {
     #expect(mac.state.withLock { $0.held } == [["one", "two"]])
     let bodies = demo.notifier.state.withLock { $0.scheduled.map(\.notice.body) }
     #expect(!bodies.contains("Water the plants"), "no words before the owner switched them on")
+    // The app also has a notice of its own waiting there, for a Mac that goes quiet.
+    let reminders = demo.notifier.state.withLock {
+      $0.scheduled.map(\.notice).filter { $0.id.hasPrefix(FiringNotice.prefix) }
+    }
     #expect(
-      demo.notifier.state.withLock { $0.scheduled.allSatisfy(\.notice.comesOverApp) },
+      reminders.count == 2 && reminders.allSatisfy(\.comesOverApp),
       "the app may stand open on a Mac with nobody before it")
     try workspace.show(previews: true)
     mac.set([("one", "Water the plants", soon), ("three", nil, soon + 60)])

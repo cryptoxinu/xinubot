@@ -6,11 +6,18 @@
  */
 
 export type LoginField = 'username' | 'password' | 'code';
-export type LoginWhy = 'wrong_page' | 'unsafe_page' | 'no_form';
+export type LoginWhy = 'wrong_page' | 'unsafe_page' | 'no_form' | 'new_account';
+/** What a field for a code is called. The page gets it as text, and so does the look at a page that the owner types in. */
+export const CODE_WORDS =
+  /\b(?:t?otp|2 ?fa|mfa|m?tan)\b|one ?time|(?:verification|security|sms|auth(?:entication|enticator)?|login|confirmation|bestätigungs|sicherheits) ?code|code de (?:vérification|sécurité)|código de (?:verificación|seguridad)/;
 export interface LoginAsk {
   origin: string;
   /** Null: the first look at a later step, whose path is its own. */
   path: string | null;
+  /** `CODE_WORDS`. */
+  code: string;
+  /** Nothing says yet that this is a form to sign in, so the page has to. */
+  isFirst: boolean;
   /** Null only looks. `names`: those of the look before, which have to be the same. */
   type: { step: LoginField; names: string[]; values: Partial<Record<LoginField, string>> } | null;
 }
@@ -21,7 +28,9 @@ export interface LoginRead {
   /** How the site calls its fields for itself: for the recorded steps, and told to nobody. */
   names: string[];
   why: LoginWhy | null;
-  /** The form was sent. */
+  /** Which values the page has a field for that somebody can fill in. */
+  fields: LoginField[];
+  /** The form was sent, or nobody can say that it was not. */
   sent: boolean;
 }
 
@@ -86,7 +95,9 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
   };
   const list = (x: unknown): El[] => Array.prototype.slice.call(x) as El[];
   const inDoc = (s: string): El[] => list(own(w.Document.prototype, 'querySelectorAll', doc, s));
-  const said: LoginRead = { path: w.location.pathname, step: null, names: [], why: null, sent: false };
+  const said: LoginRead = {
+    ...{ path: w.location.pathname, step: null, names: [], fields: [], why: null, sent: false },
+  };
   const isTheirs = (): boolean => w.origin === ask.origin && w.location.origin === ask.origin;
   if (!isTheirs() || (ask.path !== null && w.location.pathname !== ask.path))
     return { ...said, why: 'wrong_page' };
@@ -141,11 +152,8 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
       .join(' | ')
       .toLowerCase();
   const token = (e: El): string => (e.getAttribute('autocomplete') ?? '').toLowerCase();
-  const isCode = (e: El): boolean =>
-    token(e).includes('one-time-code') ||
-    /\b(?:t?otp|2 ?fa|mfa|m?tan)\b|one ?time|(?:verification|security|sms|auth(?:entication|enticator)?|login|confirmation|bestätigungs|sicherheits) ?code|code de (?:vérification|sécurité)|código de (?:verificación|seguridad)/.test(
-      wordsOf(e),
-    );
+  const codeWords = new RegExp(ask.code);
+  const isCode = (e: El): boolean => token(e).includes('one-time-code') || codeWords.test(wordsOf(e));
   const isWho = (e: El): boolean =>
     /\b(?:username|email)\b/.test(token(e)) ||
     e.type === 'email' ||
@@ -174,7 +182,9 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
   const look = (): Found => {
     const none = (why: LoginWhy | null): Found => ({ step: null, fields: [], form: null, button: null, why });
     const inputs = all('input');
-    const secrets = inputs.filter((e) => e.type === 'password' && !isCode(e));
+    // One sign of a code, whether the site hides it or not.
+    const isBox = (e: El): boolean => e.maxLength === 1 && (isText(e) || e.type === 'password');
+    const secrets = inputs.filter((e) => e.type === 'password' && !isCode(e) && !isBox(e));
     const shown = secrets.slice(0, 20).filter(isSafe);
     if (shown.length > 1) return none('unsafe_page');
     const [password] = shown;
@@ -182,7 +192,7 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
     let fields: Found['fields'];
     if (password !== undefined) {
       // A page for a new account or a new password is the owner's own (rule 16 of L52).
-      if (token(password).includes('new-password')) return none('no_form');
+      if (token(password).includes('new-password')) return none('new_account');
       step = 'password';
       const before = inputs
         .filter((e) => isText(e) && e.form === password.form && follows(e, password) && !isCode(e))
@@ -194,7 +204,7 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
         { is: 'password', el: password },
       ];
     } else {
-      const usable = inputs.filter((e) => (isText(e) || isCode(e)) && !e.readOnly);
+      const usable = inputs.filter((e) => (isText(e) || isCode(e) || isBox(e)) && !e.readOnly);
       const single = usable.filter((e) => e.maxLength === 1 && isSafe(e));
       const codes = usable.filter((e) => isCode(e) && e.maxLength !== 1 && isSafe(e));
       if (single.length >= 4 && single.length <= 8) {
@@ -225,16 +235,46 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
       /^(?:sign ?in|log ?in|log ?on|next|continue|submit|verify|confirm|anmelden|einloggen|weiter|bestätigen|se connecter|connexion|suivant|continuer|valider|iniciar sesi[oó]n|acceder|entrar|siguiente|continuar|verificar)\b/i.test(
         textOf(e),
       );
-    const buttons = all('button, input[type=submit], [role=button]').filter((e) => isDrawn(e) && !isOther(e));
-    const fits = buttons.filter((e) => (form === null ? goes(e) : e.form === form && e.type === 'submit'));
+    const drawn = all('button, input[type=submit], [role=button]').filter(isDrawn);
+    const buttons = drawn.filter((e) => !isOther(e));
+    const isOfForm = (e: El): boolean => e.form === form && e.type === 'submit';
+    const fits = buttons.filter((e) => (form === null ? goes(e) : isOfForm(e)));
+    // What sends this form is another thing than to sign in. Enter would press it all the same.
+    if (fits.length === 0 && form !== null && drawn.some(isOfForm)) return none('new_account');
     const button = fits.find((e) => follows(last, e)) ?? fits[0] ?? null;
     if (button === null && form === null) return none('no_form');
     if (button !== null && !isOwnTarget(button, 'formaction')) return none('no_form');
+
+    // What a person would read around it. Of all headings before the field the last one is about it.
+    const heading = all('h1, h2, h3, legend, [role=heading]')
+      .filter((e) => isDrawn(e) && follows(e, last))
+      .at(-1);
+    const near = [heading === undefined ? '' : textOf(heading), button === null ? '' : textOf(button)];
+    const ofForm = ['id', 'name', 'class', 'action', 'aria-label'].map((n) =>
+      form === null ? '' : ((own(w.Element.prototype, 'getAttribute', form, n) as string | null) ?? ''),
+    );
+    const title = own(w.Document.prototype, 'title', doc) as string;
+    const signsIn =
+      /sign[ _-]?in|log[ _-]?[io]n|\bsso\b|\b(?:sign|log)s? (?:you )?in\b|session|anmeld|einlogg|connexion|connecte|identifi|inici(?:ar|o de) sesi[oó]n|acced|acceso|\bentrar\b/i;
+    const isNew =
+      /\b(?:new|create|choose|set|pick|register|registration|join)\b|sign[ -]?up|registrier|erstell|\bneue[sn]?\b|wählen|festleg|cré(?:er|ez)|choisi|nouveau|inscri|\bcrea\b|crear|nuev[oa]|elig[ei]|regístr/i;
+    const isList = /newsletter|subscri|abonn|suscr|mailing/i;
+    if (step !== 'code') {
+      if ([...near, ...ofForm].some((s) => isList.test(s))) return none('no_form');
+      const words = [...near, ...(password === undefined ? [] : [wordsOf(password)])];
+      if (words.some((s) => isNew.test(s) && !signsIn.test(s))) return none('new_account');
+      const isKnown = password !== undefined && token(password).includes('current-password');
+      const said = [...near, ...ofForm, title, w.location.pathname];
+      if (ask.isFirst && !isKnown && !said.some((s) => signsIn.test(s))) return none('no_form');
+    }
     return { step, fields, form, button, why: null };
   };
 
   const found = look();
-  Object.assign(said, { step: found.step, names: found.fields.map((f) => nameOf(f.el)), why: found.why });
+  Object.assign(said, {
+    ...{ step: found.step, names: found.fields.map((f) => nameOf(f.el)), why: found.why },
+    fields: found.fields.map((f) => f.is).filter((f, i, of) => of.indexOf(f) === i),
+  });
   const { type } = ask;
   if (type === null || found.why !== null) return said;
   if (type.step !== found.step || JSON.stringify(type.names) !== JSON.stringify(said.names))
@@ -259,13 +299,32 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
     return { ...said, why };
   };
   if (!typed.some(({ el }) => el === found.fields.at(-1)?.el)) return stop('no_form');
-  for (const { el, value } of typed) {
-    el.focus();
-    put(el, value);
+  // Whatever breaks before the form is sent is no form that was sent. A part of the page can throw in our own calls.
+  try {
+    for (const { el, value } of typed) {
+      el.focus();
+      put(el, value);
+    }
+  } catch {
+    return stop('unsafe_page');
   }
+  /**
+   * Chrome writes what stands in a field, and what a form has sent, into the file of its session, but not of a form with a
+   * field for a password. So a code goes as one.
+   */
+  const keepOutOfFiles = (): void => {
+    if (found.step !== 'code') return;
+    const type = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'type');
+    for (const { el } of typed) type?.set?.call(el, 'password');
+  };
   // The page has heard of it and may have changed. Nothing is sent before all of it was looked at once more.
   for (let n = 0; ; n++) {
-    const now = look();
+    let now: Found;
+    try {
+      now = look();
+    } catch {
+      return stop('unsafe_page');
+    }
     const isSame =
       now.why === null &&
       now.step === found.step &&
@@ -277,10 +336,12 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
       typed.every(({ el, value }) => el.type !== 'password' || el.value === value);
     if (!isSame) return stop('unsafe_page');
     if (now.button === null) {
+      keepOutOfFiles();
       own(w.HTMLFormElement.prototype, 'requestSubmit', now.form);
       return { ...said, sent: true };
     }
     if (!now.button.disabled && now.button.getAttribute('aria-disabled') !== 'true') {
+      keepOutOfFiles();
       now.button.click();
       return { ...said, sent: true };
     }
@@ -342,23 +403,4 @@ export function clearLogin(): boolean {
       e.dispatchEvent(new w.Event(name, { bubbles: true, composed: true }));
   }
   return all.every((e) => e.value === '');
-}
-
-/** Whether one of these stands anywhere on the page where somebody could read it. */
-export function showsAny(secrets: readonly string[]): boolean {
-  const w = globalThis as unknown as World;
-  const find = Object.getOwnPropertyDescriptor(w.Document.prototype, 'querySelectorAll')?.value as (
-    s: string,
-  ) => ArrayLike<El>;
-  const list = (s: string): El[] => Array.prototype.slice.call(find.call(w.document, s)) as El[];
-  const told = [
-    w.location.href,
-    ...list('html, title').map((e) => (e as unknown as { textContent: string }).textContent),
-    ...list('body').map((e) => e.innerText),
-    ...list('input, textarea').map((e) => e.value),
-    ...list('[title], [alt], [aria-label], [placeholder]').flatMap((e) =>
-      ['title', 'alt', 'aria-label', 'placeholder'].map((n) => e.getAttribute(n) ?? ''),
-    ),
-  ].join('\n');
-  return secrets.some((s) => told.includes(s) || told.includes(encodeURIComponent(s)));
 }

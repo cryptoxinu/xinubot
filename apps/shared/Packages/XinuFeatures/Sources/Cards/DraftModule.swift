@@ -204,7 +204,7 @@ struct DraftNotes: View {
     draft.samePerson == nil ? draft.flags : draft.flags.filter { $0 != .samePerson }
   }
 
-  /// In the daemon's own words: that a backup brought it back and it may have gone since, why a message that the owner had
+  /// In the daemon's own words: that older data brought it back and it may have gone since, why a message that the owner had
   /// sent is here again, and which signs in it are not what they look like.
   static func saidByMac(_ draft: DraftCard) -> [String] {
     [draft.mayHaveGone, draft.notSent].compactMap(\.self) + (draft.warnings ?? [])

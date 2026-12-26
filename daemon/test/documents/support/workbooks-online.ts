@@ -35,7 +35,7 @@ export interface ExcelLab extends OnlineLab {
 /** A workbook of Sam in the drive of their organisation, by an account where bots may edit. */
 export async function excelLab(
   t: TestContext,
-  o: { proof?: Proof; sheets?: SheetMade[]; others?: Stored['others'] } = {},
+  o: { proof?: Proof; sheets?: SheetMade[]; names?: string; others?: Stored['others'] } = {},
 ): Promise<ExcelLab> {
   const x = await onlineTools(t);
   // A few edits of a workbook ask more often than an account may in one minute.
@@ -44,13 +44,15 @@ export async function excelLab(
   const account = x.account('microsoft', { use: 'read_write' });
   const file = x.one.add({
     ...{ id: 'stock!one', name: 'Stock.xlsx', type: XLSX, others: o.others ?? [] },
-    body: makeBook({ sheets: o.sheets ?? STOCK }),
+    body: makeBook({ sheets: o.sheets ?? STOCK, ...(o.names === undefined ? {} : { names: o.names }) }),
   });
   const cloudAccount = { id: account, space: 'work' };
   const { proof = 'holds' } = o;
   if (proof !== 'none') x.cloud.noteProof(cloudAccount, proof);
+  const book = await excel.of(file);
+  if (o.names !== undefined) book.names = o.names;
   return Object.assign(x, {
-    ...{ excel, file, cloudAccount, book: await excel.of(file), w: await x.p.atWork({ mode: 'ask' }) },
+    ...{ excel, file, cloudAccount, book, w: await x.p.atWork({ mode: 'ask' }) },
     source: { fileId: 'stock!one', account },
   });
 }

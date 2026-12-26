@@ -86,6 +86,7 @@ export function whoOpens(body: JsonObject): WhoCanOpen {
 /** The owner's OneDrive, by Microsoft Graph. What others have shared stands in their drives and is not in it. */
 export const microsoftDrive: Drive = {
   id: 'microsoft_files',
+  by: 'Microsoft',
   suite: 'microsoft',
   reads: 'the files in your OneDrive',
   scope: 'Files.Read',
@@ -128,10 +129,9 @@ export const microsoftDrive: Drive = {
     await line.bytes(at, o, { bare: true });
   },
 
-  async change(line, file, { book, ...o }) {
-    if (!isInExcel(file) || book === undefined)
-      throw new XinuError('unsupported', 'this file is not changed in its place');
-    await changeWorkbook(line, file.fileId, { ...o, book });
+  async change(line, file, o) {
+    if (!isInExcel(file)) throw new XinuError('unsupported', 'this file is not changed in its place');
+    await changeWorkbook(line, file.fileId, o);
   },
 
   async beside(line, file, name) {

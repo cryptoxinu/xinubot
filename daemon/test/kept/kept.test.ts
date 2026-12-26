@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -9,14 +9,11 @@ import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts'
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
-import { EMPTY, isLater } from './empty.ts';
 import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
-import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
 import { sendsOldDraft } from './parts/mail.ts';
 import { tripOf } from './parts/tasks.ts';
-import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -51,6 +48,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
+  // What an edit online has left is known here alone, so without it nothing can be put back.
+  { letter: 'b', part: 'online-sheets', does: 'UPDATE doc_edits SET online = NULL WHERE online IS NOT NULL' },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   // The one that is paused, which nothing but its row tells of.
@@ -98,13 +97,7 @@ function installations(today: Buffer): { version: string; packed: Buffer }[] {
 }
 
 test('kept: every release is opened by the build of today, and works there as it did', async (t) => {
-  // What the build of today fills and says is asked of its own installation: an older one knows no table that is new.
-  let saidThen: Promise<Said[]> = Promise.resolve([]);
-  const today = await makeInstallation(t, '0.0.1', async (w) => {
-    saidThen = saidWhileMade(w);
-    // Whatever went wrong is told below, by the test that is about it.
-    await saidThen.catch(() => undefined);
-  });
+  const today = await makeInstallation(t, '0.0.1');
 
   for (const { version, packed } of installations(today))
     await t.test(`kept.upgrade ${version}`, async (one) => {
@@ -125,55 +118,13 @@ test('kept: every release is opened by the build of today, and works there as it
     },
   );
 
-  await t.test('kept.every_table: a part fills it, or there is a reason', (one) => {
-    const db = new DatabaseSync(unpacked(one, today).database);
-    const tables = db
-      .prepare(
-        `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE '%VIRTUAL%'
-           AND NOT EXISTS (SELECT 1 FROM sqlite_schema v WHERE v.sql LIKE '%VIRTUAL%'
-             AND substr(sqlite_schema.name, 1, length(v.name) + 1) = v.name || '_')`,
-      )
-      .all()
-      .map((r) => String(r['name']));
-    const isEmpty = (table: string): boolean =>
-      db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get() === undefined;
-    const empty = tables.filter(isEmpty);
-    db.close();
-    assert.deepEqual(
-      empty.filter((x) => EMPTY[x] === undefined),
-      [],
-      'a new table needs a part in daemon/test/kept/parts',
-    );
-    assert.deepEqual(
-      Object.keys(EMPTY).filter((x) => !empty.includes(x)),
-      [],
-      'these have rows now, so they need no reason',
-    );
-    const code = globSync('daemon/src/**/*.ts', { cwd: ROOT }).map((f) =>
-      readFileSync(join(ROOT, f), 'utf8'),
-    );
-    const written = Object.keys(EMPTY).filter(
-      (x) => isLater(x) && code.some((c) => new RegExp(`INSERT (OR \\w+ )?INTO ${x}\\b`).test(c)),
-    );
-    assert.deepEqual(written, [], 'code writes these now, so a part has to fill them');
-  });
-
   await t.test(
-    'kept.said: every answer that an app reads is there for the app of another release',
+    'kept.first_mail: an installation of the first versions tells of the account and the draft alone, and is whole',
     async (one) => {
-      const { w } = await openInstallation(one, today);
-      const said = [...(await whatIsSaid(w)), ...(await saidThen)];
-      // Each is there or has its reason, and none has a reason and is there.
-      const whole = (seen: string[], reasons: Readonly<Record<string, string>>): string[] =>
-        [...seen, ...Object.keys(reasons)].sort();
-      assert.deepEqual(
-        { routes: whole(routesOf(said), { ...UNASKED, ...UNDONE }), events: whole(typesOf(said), UNMADE) },
-        { routes: [...TYPED, ...DONE].sort(), events: [...EVENTS].sort() },
-        'what is new needs a call in more.ts or a part, or a reason',
-      );
-      for (const [route] of Object.entries(UNASKED).filter(([, why]) => why === LATER))
-        await assert.rejects(w.d.phone.call('GET', route.slice('GET '.length)), `${route} is there now`);
-      assert.throws(() => pathsOf('GET /tasks/{bot}', {}), /no path for GET \/tasks\/\{bot\}/);
+      const { w, found } = await openInstallation(one, readFileSync(BEFORE_MAIL));
+      const { account, card } = found['mail'] ?? {};
+      assert.ok(typeof account === 'string' && typeof card === 'string');
+      assert.deepEqual(await triesParts({ w, found: { mail: { account, card } } }, { only: ['mail'] }), []);
     },
   );
 

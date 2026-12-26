@@ -113,7 +113,7 @@
       "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
     },
     "EarlierCopy": {
-      "description": "An action or a hand-off that may have gone or was sent.",
+      "description": "An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "state", "at"],

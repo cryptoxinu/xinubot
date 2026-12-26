@@ -59,15 +59,21 @@ test('released.long_values: a page that lies there alone and begins within an id
   const repo = scratchRepo(t);
   const end = OURS.slice(OURS.indexOf('T0'));
   const theirs = THEIRS.slice(THEIRS.indexOf('C'));
-  const found = (...pages: string[]): string[] => {
+  const foundAt = (number: number, ...pages: string[]): string[] => {
     const log = Buffer.concat([
       Buffer.from('377f0682', 'hex'),
-      ...pages.flatMap((page) => [Buffer.from([0, 0, 0, 7]), Buffer.from(page)]),
+      ...pages.flatMap((page) => [Buffer.from([0, 0, 0, number]), Buffer.from(page)]),
     ]);
     repo.write('releases/1.0.0/installation.xkeep', packed(t, { 'a.db-wal': log }));
     return scanTree(repo.dir).map((f) => f.rule);
   };
+  const found = (...pages: string[]): string[] => foundAt(7, ...pages);
   assert.deepEqual(found(OURS, end), []);
+  // The number of the next page ends in a sign that can be read, or in a letter that makes an account of what is left.
+  assert.deepEqual(foundAt(0x3a, OURS, end), []);
+  assert.deepEqual(foundAt(0x41, end.slice(1)), ['account-id'], 'nothing says that it is ours');
+  assert.deepEqual(foundAt(0x41, OURS, end.slice(1)), []);
+  assert.deepEqual(foundAt(0x3a, OURS, theirs), ['account-id']);
   assert.deepEqual(found(end), ['account-id'], 'nothing says that it is ours');
   assert.deepEqual(found(OURS, theirs), ['account-id']);
 });

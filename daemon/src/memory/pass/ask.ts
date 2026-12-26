@@ -69,6 +69,8 @@ export interface Asked {
   words: string;
   today: string;
   shown: readonly Fact[];
+  /** The talk is over, and all of it is read once more. */
+  isEnd?: boolean;
 }
 export interface AskParts {
   clock: Clock;
@@ -111,6 +113,11 @@ const SYSTEM = `${readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').t
 
 Known words for \`predicate\`: ${PREDICATES.map((p) => p.slug).join(', ')}.`;
 
+/** Only when a talk is over: right after a turn nobody knows yet whether the owner was content. */
+const AT_END = `This talk is over. Here \`procedure\` is also a job of several places or several steps that the owner had the
+assistant do and that they are likely to want done the same way again. \`span\` is then the owner's words that asked for
+it. A question, one look at one thing and a job that can only come once are none.`;
+
 const weekday = (day: string): string =>
   Temporal.PlainDate.from(day).toLocaleString('en', { weekday: 'long' });
 
@@ -144,7 +151,7 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
       {
         ...{ threadId: q.threadId, chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT },
         ...{ cacheTtl: 'long', attempts: gate },
-        system: [{ text: SYSTEM, cacheMark: true }],
+        system: [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])],
         messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
         output: OUTPUT,
       },
