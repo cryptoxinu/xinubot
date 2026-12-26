@@ -105,7 +105,9 @@ type ErrandSource =
   | { kind: 'figure'; metric: string; unit: string; period: string; rev: number }
   | { kind: 'file'; name: string; sha256: string; bytes: number }
   | { kind: 'owner'; field: FieldId; digest: string }                        // the owner's own words on this card
-  | { kind: 'option'; field: FieldId; value: string }                        // the option's value, not its text
+  | { kind: 'draft'; field: FieldId; digest: string }                        // the bot's words, until the owner signs
+  | { kind: 'terms'; field: FieldId }                                        // a box that the page wants ticked
+  | { kind: 'option'; field: FieldId; value: string; bot?: boolean }         // the option's value, not its text
   | { kind: 'default'; field: FieldId; digest: string }                      // what the page had set, shown as such
   | { kind: 'blank'; field: FieldId }                                        // left empty on purpose
   | { kind: 'known' };              // for pages not yet seen: approved answers by rule 8, and nothing else
@@ -133,6 +135,8 @@ interface ErrandRecord {                                // the errand record of 
   later: { known: boolean; files: { name: string; sha256: string }[]; pages: number };   // rule 14
   releases: { steps: number; submit: boolean };         // pages it may send on; submit: the owner ticked the box
   obligation: 'none' | 'unknown' | 'payment'; puzzle: boolean; again?: string;   // again: the earlier errand, rule 25
+  carries: { to: string[]; names: string[] };           // how and where it goes, and what the page sends along itself
+  money?: { said: string[]; count: number; digest: string };                      // what the pages say of money
   limit: { microUsd: number; until: number };           // 0.50 dollars and 24 hours at most
   changes?: { what: string; from?: string; to: string }[] }                       // against the revision before
 type ErrandState = 'proposed' | 'planning' | 'waiting_owner' | 'running' | 'puzzle' | 'pressed' | 'accepted'
