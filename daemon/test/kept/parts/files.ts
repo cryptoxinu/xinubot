@@ -65,7 +65,7 @@ export const files: Part = {
     assert.ok(d.host.port('indexer').has(String(file?.['id'])), 'nobody finds what is in it');
     const [kept] = d.rows('SELECT count(*) AS n FROM kept_files');
     assert.equal(kept?.['n'], 1, 'the earlier version of a document is gone');
-    const { items } = await d.phone.call('GET', '/policy');
-    assert.match(JSON.stringify(items), /papers/, 'the folder is not listed');
+    const { folders } = await d.phone.call('GET', '/policy');
+    assert.match(JSON.stringify(folders), /papers/, 'the folder is not listed');
   },
 };

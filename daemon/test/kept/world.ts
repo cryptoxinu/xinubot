@@ -77,7 +77,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   return { t, d, web, sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
-/** Every module that ships has begun its work. */
+/** The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs. */
 export async function ready(d: WholeDaemon): Promise<void> {
   for (const name of [
     'bots',
@@ -88,6 +88,8 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'delegation',
     'web',
     'views',
+    'backup',
+    'push',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

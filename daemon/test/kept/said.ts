@@ -10,12 +10,12 @@ import { tripOf } from './parts/tasks.ts';
  */
 export type Said = { route: string; body: JsonObject } | { event: JsonObject };
 
-const LATER = 'no part of this version does this yet';
+export const LATER = 'no part of this version does this yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
   'GET /pair/status': 'only for a device that is not paired yet',
   'GET /imports/{id}': 'the kept installation has no import',
-  ...{ 'GET /setup': LATER, 'GET /extensions': LATER },
+  'GET /extensions': LATER,
 };
 
 /** The routes that are read, and whose answer has a type. */

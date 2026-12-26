@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pointOf } from '../keys.ts';
 import type { Part } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
@@ -28,7 +29,13 @@ export const choices: Part = {
     });
     await phone.call('PUT', `/state/unsent:${chosen}`, { baseRev: 0, value: TYPED });
     await phone.change('POST', '/push/register', {
-      ...{ kind: 'alert', token: 'abc', environment: 'sandbox', topic: 'app', pushKey: 'key' },
+      ...{
+        kind: 'alert',
+        token: 'abc',
+        environment: 'sandbox',
+        topic: 'app',
+        pushKey: pointOf('any', 'push'),
+      },
     });
     const { id } = await phone.change('POST', '/memory/facts', {
       ...{ space: 'personal', bot: 'primary', text: FORGOTTEN, to: 'all' },
@@ -52,7 +59,11 @@ export const choices: Part = {
       'what was to stay from a bot is not known any more',
     );
     assert.equal(d.rows('SELECT 1 FROM push_tokens').length, 1, 'the phone gets no notice any more');
-    const { items } = await d.phone.call('GET', '/memory/search?space=personal&q=piano%20teacher');
-    assert.doesNotMatch(JSON.stringify(items), /Fridays/, 'what was forgotten is known again');
+    const { known } = await d.phone.call('GET', '/memory/search?space=personal&q=piano%20teacher');
+    assert.deepEqual(
+      (known as { forgotten?: boolean }[]).map((f) => f.forgotten),
+      [true],
+      'what was forgotten is known again',
+    );
   },
 };

@@ -13,7 +13,7 @@ import { EMPTY, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
-import { TYPED, UNASKED, whatIsSaid } from './said.ts';
+import { LATER, TYPED, UNASKED, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -100,6 +100,12 @@ test('kept: every release is opened by the build of today, and works there as it
       const said = await whatIsSaid(w);
       const routes = new Set(said.flatMap((s) => ('route' in s ? [s.route] : [])));
       assert.deepEqual([...routes, ...Object.keys(UNASKED)].sort(), [...TYPED].sort());
+      for (const [route] of Object.entries(UNASKED).filter(([, why]) => why === LATER))
+        await assert.rejects(
+          w.d.phone.call('GET', route.slice('GET '.length)),
+          undefined,
+          `${route} is there now`,
+        );
       const events = new Set(said.flatMap((s) => ('event' in s ? [s.event['type']] : [])));
       for (const type of ['message.created', 'card.created', 'run.state'])
         assert.ok(events.has(type), `no event ${type}`);

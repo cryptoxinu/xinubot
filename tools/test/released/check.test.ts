@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, cpSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync } from 'node:zlib';
 import { ROOT } from '../../src/lib.ts';
 import { checkReleased } from '../../src/released/check.ts';
 import { byVersion, filesOf, filesOfRelease, migrationsNow, releasesIn } from '../../src/released/folder.ts';
@@ -84,7 +84,7 @@ test('released.xkeep: a folder comes out as it went in, and nothing else is open
     const head = Buffer.from(JSON.stringify([{ path, mode: 0o600, size: 1 }]));
     const length = Buffer.alloc(4);
     length.writeUInt32BE(head.length);
-    const body = gzipSync(Buffer.concat([length, head, Buffer.from('x'), more]));
+    const body = brotliCompressSync(Buffer.concat([length, head, Buffer.from('x'), more]));
     return Buffer.concat([Buffer.from('XKEEP1\n'), body]);
   };
   assert.equal(readKeep(forged('a/b')).length, 1);

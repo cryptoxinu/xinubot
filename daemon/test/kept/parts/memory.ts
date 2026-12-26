@@ -16,7 +16,7 @@ export const memory: Part = {
   async tries(w) {
     await w.ask(await w.thread(), ASKS);
     assert.match(w.shown(), /<recall[^]*third stone/, 'it does not come to mind');
-    const { items } = await w.d.phone.call('GET', '/memory/search?space=personal&q=spare%20key');
-    assert.match(JSON.stringify(items), /third stone/, 'the owner does not find it');
+    const { known } = await w.d.phone.call('GET', '/memory/search?space=personal&q=spare%20key');
+    assert.match(JSON.stringify(known), /third stone/, 'the owner does not find it');
   },
 };

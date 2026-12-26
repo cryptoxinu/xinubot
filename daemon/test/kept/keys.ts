@@ -1,4 +1,4 @@
-import { createECDH, createHash, createPrivateKey } from 'node:crypto';
+import { type ECDH, createECDH, createHash, createPrivateKey } from 'node:crypto';
 import { type SigningKey, readKey } from '@xinu/proto/keys';
 
 /**
@@ -8,16 +8,21 @@ import { type SigningKey, readKey } from '@xinu/proto/keys';
 export const bytesOf = (seed: string, name: string): Buffer =>
   createHash('sha256').update(`xinu kept ${seed} ${name}`).digest();
 
-export function privateTextOf(seed: string, name: string): string {
+function pairOf(seed: string, name: string): ECDH {
   const pair = createECDH('prime256v1');
-  const d = bytesOf(seed, name);
-  pair.setPrivateKey(d);
-  const point = pair.getPublicKey();
+  pair.setPrivateKey(bytesOf(seed, name));
+  return pair;
+}
+/** The public half, as a point. */
+export const pointOf = (seed: string, name: string): string => pairOf(seed, name).getPublicKey('base64url');
+
+export function privateTextOf(seed: string, name: string): string {
+  const point = pairOf(seed, name).getPublicKey();
   const text = (b: Buffer): string => b.toString('base64url');
   const jwk = {
     kty: 'EC',
     crv: 'P-256',
-    d: text(d),
+    d: text(bytesOf(seed, name)),
     x: text(point.subarray(1, 33)),
     y: text(point.subarray(33)),
   };
