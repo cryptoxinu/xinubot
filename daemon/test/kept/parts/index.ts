@@ -21,23 +21,7 @@ import { views } from './views.ts';
 
 /** In the order in which they are put. A lane adds its part here with its feature. `sends` leaves something in the middle. */
 export const PARTS: readonly Part[] = [
-  ...[
-    bots,
-    skills,
-    rules,
-    choices,
-    memory,
-    told,
-    tasks,
-    trackers,
-    files,
-    sheets,
-    views,
-    vault,
-    connection,
-    imports,
-    house,
-  ],
-  ...[automations, limits, schedule],
+  ...[bots, skills, rules, choices, memory, told, tasks, files, sheets, views, vault, connection],
+  ...[imports, house, trackers, automations, limits, schedule],
   sends,
 ];

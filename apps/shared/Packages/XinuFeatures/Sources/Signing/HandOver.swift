@@ -52,6 +52,12 @@ final class HandOver {
     if !Task.isCancelled { isResting = false }
   }
 
+  /// A closed lid is soon opened, so that is said first.
+  var why: LocalizedStringResource {
+    workspace.approving == .resting
+      ? workspace.approving.line : "This \(Compat.deviceWord) cannot approve."
+  }
+
   func line(_ device: DeviceRecord) -> String {
     guard let last = workspace.notified[card] else { return "Can approve" }
     guard let time = last.sent[device.id] else { return "No notice went there" }
@@ -74,7 +80,7 @@ struct ApproveOn: View {
       } else {
         SheetHeading("Approve on")
         ForEach(model.devices ?? [], id: \.id) { row($0) }
-        Text("This \(Compat.deviceWord) cannot approve. You can still say no here.")
+        Text("\(model.why) You can still say no here.")
           .font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
       }
