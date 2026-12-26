@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { ConnectionError } from '../../src/connections/oauth.ts';
+import type { Credentials } from '../../src/connections/types.ts';
+import { type Letter, writtenOut } from '../../src/connectors/mail/letter.ts';
+import { SmtpPoster } from '../../src/connectors/mail/post/smtp.ts';
+import type { Poster } from '../../src/connectors/mail/post/types.ts';
+import { GmailPoster, GraphPoster } from '../../src/connectors/mail/post/web.ts';
+import { EffectNotApplied } from '../../src/engine/types.ts';
+import { systemClock } from '../../src/clock.ts';
+import { Dialer } from '../../src/web/egress/dialer.ts';
+import { EgressLog } from '../../src/web/egress/log.ts';
+import { Http } from '../../src/web/http.ts';
+import { startSmtp } from '../support/fake-mail/smtp.ts';
+import { scratch } from '../support/fake-network.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+
+const ICLOUD = ['sam.doe', 'icloud.com'].join('@');
+const PASSWORD = 'abcd-efgh-ijkl-mnop';
+const letter = (more: Partial<Letter> = {}): Letter => ({
+  ...{ from: { address: ICLOUD, name: 'Sam' }, to: ['dana@firm.example'], cc: ['kim@x.example'] },
+  ...{ bcc: ['ann@y.example'], subject: 'The key', key: 'act_01JZ0000000000000000000000' },
+  ...{ at: Date.UTC(2026, 11, 26), text: Buffer.from('.\n..\nIt is at the desk.'), files: [], ...more },
+});
+async function lab(t: TestContext) {
+  const web = await startFixtureWeb(t);
+  const log = new EgressLog({
+    path: join(scratch(t), 'egress.jsonl'),
+    clock: systemClock,
+    room: () => undefined,
+  });
+  t.after(() => log.close());
+  const dialer = new Dialer({ net: web.net, clock: systemClock, log, paused: () => false });
+  const http = new Http({ dialer: () => dialer, clock: systemClock, ca: web.ca });
+  const entries: Record<string, string> = { address: ICLOUD, password: PASSWORD };
+  const c = (more: Record<string, string> = {}): Credentials => ({
+    token: () => Promise.resolve('the-token'),
+    entry: (name) => ({ ...entries, ...more })[name],
+    claims: () => null,
+  });
+  const smtp = new SmtpPoster({ dialer: () => dialer, clock: systemClock, ca: web.ca });
+  const send = (
+    p: Poster,
+    l = letter(),
+    o: { threadId?: string; c?: Credentials; signal?: AbortSignal } = {},
+  ) =>
+    p.post(
+      o.c ?? c(),
+      { letter: l, ...(o.threadId === undefined ? {} : { threadId: o.threadId }) },
+      o.signal ?? t.signal,
+    );
+  return { web, c, send, smtp, gmail: new GmailPoster(http), graph: new GraphPoster(http) };
+}
+/** It is proved that nothing went out. */
+const notSent = (e: unknown): boolean => e instanceof EffectNotApplied;
+const nobodyKnows = (e: unknown): boolean => e instanceof Error && !(e instanceof EffectNotApplied);
+
+test('mail.post: Google gets the mail and its thread in one question, and Microsoft the mail as it is', async (t) => {
+  const { web, send, gmail, graph } = await lab(t);
+  const raw = writtenOut(letter()).toString('latin1');
+  web.set('gmail.googleapis.com', { type: 'application/json', body: '{"id":"m-9","threadId":"t-1"}' });
+  web.set('graph.microsoft.com', { status: 202, body: '' });
+  assert.deepEqual(await send(gmail, letter(), { threadId: 't-1' }), { messageId: 'm-9', threadId: 't-1' });
+  assert.deepEqual(await send(graph), {});
+  const [google, microsoft, ...more] = web.asked;
+  assert.deepEqual(more, []);
+  assert.deepEqual(
+    [google?.method, google?.path, microsoft?.method, microsoft?.path],
+    ['POST', '/upload/gmail/v1/users/me/messages/send?uploadType=multipart', 'POST', '/v1.0/me/sendMail'],
+  );
+  assert.ok(google?.body.includes(raw) === true && google.body.includes('{"threadId":"t-1"}'));
+  assert.equal(Buffer.from(microsoft?.body ?? '', 'base64').toString('latin1'), raw);
+});
+
+test('mail.post: a refusal is proof that nothing went, and a fault of the service is none', async (t) => {
+  const { web, send, gmail, graph } = await lab(t);
+  for (const [p, host] of [
+    [gmail, 'gmail.googleapis.com'],
+    [graph, 'graph.microsoft.com'],
+  ] as const) {
+    for (const status of [400, 403, 413, 429]) {
+      web.set(host, { status, body: '{}' });
+      await assert.rejects(send(p), notSent, `${host} ${status}`);
+    }
+    web.set(host, { status: 401, body: '{}' });
+    await assert.rejects(send(p), (e: Error) => notSent(e) && e.cause instanceof ConnectionError);
+    for (const answer of [
+      { status: 503, body: '' },
+      { status: 408, body: '' },
+      { stall: 'cut', body: 'half of it' },
+    ] as const) {
+      const n = web.asked.length;
+      web.set(host, answer);
+      await assert.rejects(send(p), nobodyKnows, JSON.stringify(answer));
+      assert.equal(web.asked.length, n + 1, 'it is never asked twice');
+    }
+  }
+  // Nothing was there that could have taken it.
+  web.net.names.delete('gmail.googleapis.com');
+  await assert.rejects(send(gmail), notSent);
+  const stopped = new AbortController();
+  stopped.abort();
+  await assert.rejects(send(graph, letter(), { signal: stopped.signal }), notSent);
+});
+
+test('mail.post: by SMTP all readers get it, the hidden ones stand in no line, and the text is what was approved', async (t) => {
+  const { web, send, smtp } = await lab(t);
+  const server = await startSmtp(t, web);
+  server.users.set(ICLOUD, PASSWORD);
+  await send(smtp);
+  const [mail, ...more] = server.taken;
+  assert.deepEqual(more, []);
+  assert.deepEqual([mail?.from, mail?.to], [ICLOUD, ['dana@firm.example', 'kim@x.example', 'ann@y.example']]);
+  assert.equal(mail?.raw.toString('latin1'), writtenOut(letter(), true).toString('latin1'));
+  assert.doesNotMatch(mail.raw.toString('latin1'), /ann@y\.example/);
+  assert.ok(server.said.indexOf('STARTTLS') < server.said.indexOf('AUTH PLAIN'));
+  assert.ok(!server.said.join('\n').includes(PASSWORD));
+  // One that has hidden readers alone.
+  await send(smtp, letter({ to: [], cc: [] }));
+  assert.deepEqual(server.taken[1]?.to, ['ann@y.example']);
+});
+
+test('mail.post: a server with a secret line from the first byte, and one that nobody knows', async (t) => {
+  const { web, c, send, smtp } = await lab(t);
+  const server = await startSmtp(t, web, { host: 'smtp.fastmail.com', port: 465 });
+  const address = ['sam', 'fastmail.com'].join('@');
+  server.users.set(address, PASSWORD);
+  // Its certificate is of another name, so it is not the one that is meant.
+  await assert.rejects(send(smtp, letter(), { c: c({ address }) }), notSent);
+  assert.deepEqual(server.taken, []);
+  await assert.rejects(
+    send(smtp, letter(), { c: c({ address: 'sam@own.example', server: 'mail.own.example' }) }),
+    notSent,
+  );
+});
+
+test('mail.post: SMTP that breaks before the end of the text has sent nothing, and after it nobody knows', async (t) => {
+  const { web, send, smtp } = await lab(t);
+  const server = await startSmtp(t, web);
+  server.users.set(ICLOUD, PASSWORD);
+  const before: [RegExp, string | null][] = [
+    ...([
+      [/^EHLO/, null],
+      [/^AUTH/, '454 later'],
+      [/^MAIL/, '550 not you'],
+      [/^DATA/, '451 later'],
+    ] as const),
+    // One of three is refused: then nobody gets it.
+    ...([
+      [/^RCPT TO:<kim/, '550 nobody'],
+      [/^RCPT TO:<ann/, null],
+      [/^the mail$/, '554 spam'],
+    ] as const),
+  ].map(([when, say]) => [when, say]);
+  for (const [when, say] of before) {
+    server.instead.push({ when, say });
+    await assert.rejects(send(smtp), notSent, String(when));
+    assert.deepEqual(server.taken, [], String(when));
+  }
+  server.instead.push({ when: /^the mail$/, say: null });
+  await assert.rejects(send(smtp), nobodyKnows);
+  assert.equal(server.taken.length, 1, 'and it was taken, once');
+
+  server.users.set(ICLOUD, 'another password');
+  await assert.rejects(send(smtp), (e: Error) => notSent(e) && e.cause instanceof ConnectionError);
+});
+
+test('mail.post: without a secret line no password goes, whoever stands in between', async (t) => {
+  const { web, send, smtp } = await lab(t);
+  const server = await startSmtp(t, web);
+  server.users.set(ICLOUD, PASSWORD);
+  server.offersTls = false;
+  await assert.rejects(send(smtp), notSent);
+  server.offersTls = true;
+  server.slipsIn = '235 welcome\r\n250 fine\r\n';
+  await assert.rejects(send(smtp), notSent);
+  assert.ok(!server.said.some((s) => s.startsWith('AUTH')), server.said.join());
+  assert.deepEqual(server.taken, []);
+});

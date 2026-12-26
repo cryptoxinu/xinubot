@@ -72,7 +72,7 @@ export function enteredIn(c: Pick<Credentials, 'entry'>): Entered {
   return { address, host, password };
 }
 /** Apple takes the name before the @ and, where that does not work, the whole address. */
-const namesFor = ({ address, host }: Entered): string[] =>
+export const namesFor = ({ address, host }: Entered): string[] =>
   host === ICLOUD && SERVERS[domainOf(address)] === ICLOUD
     ? [address.slice(0, address.lastIndexOf('@')), address]
     : [address];

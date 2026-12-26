@@ -109,8 +109,11 @@ function filePart(f: LetterFile): string {
   ].join('\r\n');
 }
 
-/** The whole mail. The same letter gives the same bytes, however often it is made. */
-export function writtenOut(l: Letter): Buffer {
+/**
+ * The whole mail. The same letter gives the same bytes, however often it is made. `leavesOutBcc`: for a server that is told
+ * by itself who gets it.
+ */
+export function writtenOut(l: Letter, leavesOutBcc = false): Buffer {
   if (l.to.length + l.cc.length + l.bcc.length === 0) throw wrong('nobody would get this mail');
   const text = [
     'Content-Type: text/plain; charset=utf-8',
@@ -122,7 +125,7 @@ export function writtenOut(l: Letter): Buffer {
     `From: ${namedAs(l.from)}`,
     ...(l.to.length === 0 ? [] : [`To: ${listed(l.to)}`]),
     ...(l.cc.length === 0 ? [] : [`Cc: ${listed(l.cc)}`]),
-    ...(l.bcc.length === 0 ? [] : [`Bcc: ${listed(l.bcc)}`]),
+    ...(l.bcc.length === 0 || leavesOutBcc ? [] : [`Bcc: ${listed(l.bcc)}`]),
     `Subject: ${codedLine(l.subject)}`,
     `Date: ${dateLine(l.at)}`,
     `Message-ID: <${messageIdOf(l.key, l.from.address)}>`,
