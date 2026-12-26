@@ -31,7 +31,7 @@ struct MacPage: View {
         if let value = health.value, trouble == nil { parts(value) }
       }
     } buttons: {
-      LinkHelp(workspace: workspace) {}
+      LinkHelp(workspace: workspace, done: {}, update: { go(.update) })
       if workspace.link == .paused {
         Pill("Let them work again", size: .large, id: "mac.resume") {
           Task { await stage.perform(.sign(.owner(OwnerAsk.resume)), card: nil) }

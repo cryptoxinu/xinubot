@@ -46,15 +46,19 @@ struct SidePage<Content: View, Buttons: View>: View {
   private let id: String
   private let content: Content
   private let buttons: Buttons
+  private let isSheet: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
 
+  /// `isSheet`: it lies over another page, so it is closed and not left.
   init(
-    _ title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content,
+    _ title: LocalizedStringKey, id: String, isSheet: Bool = false,
+    @ViewBuilder content: () -> Content,
     @ViewBuilder buttons: () -> Buttons
   ) {
     self.title = title
     self.id = id
+    self.isSheet = isSheet
     self.content = content()
     self.buttons = buttons()
   }
@@ -66,10 +70,12 @@ struct SidePage<Content: View, Buttons: View>: View {
     }
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
-        if Compat.isPhone {
+        if Compat.isPhone, !isSheet {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
         TitlePill(title)
+      } trailing: {
+        if isSheet { RoundButton("Close", "xmark", id: "\(id).close") { dismiss() } }
       }
       .padding(.bottom, Space.tight)
     }

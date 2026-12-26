@@ -474,7 +474,8 @@ public final class Workspace {
 
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
-    guard link.isLive else { throw TransportError.hostSilent }
+    // The engine knows whether the host has proved itself. The screen can still say so while a new greeting is on its way.
+    guard await engine.isLive else { throw TransportError.hostSilent }
     return try await engine.older(thread, before: seq)
   }
 
@@ -524,6 +525,9 @@ public final class Workspace {
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
   }
+
+  /// Which build runs at the Mac, what is there, and how an update goes.
+  public func updateStatus() async throws -> UpdateStatus { try await read("/update") }
 
   // MARK: What a bot can do
 
@@ -683,8 +687,8 @@ public final class Workspace {
       )
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
-    // It is published beside the release and goes to no route. Lane L33 builds that step.
-    case .release: throw GateError.notOffered
+    case .release: ("POST /update/start", [:])
+    case .rollback: ("POST /update/back", [:])
     }
   }
 

@@ -94,7 +94,9 @@ struct SigningPage: View {
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
     case .owner(let body, let change, let words, let connector):
-      OwnerPage(request: body, change: change, words: words, connector: connector)
+      OwnerPage(
+        request: body, change: change, words: words, connector: connector,
+        warning: OwnerWords.warning(body, now: workspace.now()))
     }
   }
 }
@@ -314,6 +316,8 @@ private struct OwnerPage: View {
   let change: String?
   let words: [String]
   let connector: ChangeText?
+  /// What it costs.
+  let warning: String?
   @State private var showsText = false
 
   var body: some View {
@@ -340,6 +344,7 @@ private struct OwnerPage: View {
         .frame(minHeight: Size.touch).padding(.top, Space.s)
       }
     }
+    if let warning { SheetWarning("\(warning)") }
     // Without words of ours the text itself is all there is to read.
     if connector == nil, let change, showsText || words.isEmpty {
       DiffView(diff: change).padding(.top, Space.s)

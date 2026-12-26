@@ -128,6 +128,11 @@ import XinuStore
     try await workspace.say("for the Mac alone")
     try await workspace.cancel(run: "run_1", in: thread)
     await workspace.engine.flush()
+    // A pull at the top of a talk, on a screen that still shows the link.
+    #expect(workspace.link.isLive)
+    await #expect(throws: TransportError.hostSilent) {
+      _ = try await workspace.older(thread, before: 5)
+    }
     #expect(await written() == before)
     await daemon.letGo()
     try await eventually("it is another one") { workspace.link == .notVerified }

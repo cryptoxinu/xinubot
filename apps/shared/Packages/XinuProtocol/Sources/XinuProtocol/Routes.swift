@@ -109,6 +109,135 @@ public struct HelloAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct UpdateCurrent: Codable, Sendable, Equatable {
+  public var version: String
+  public var commit: String
+
+  public init(version: String, commit: String) {
+    self.version = version
+    self.commit = commit
+  }
+}
+
+public struct UpdateOffer: Codable, Sendable, Equatable {
+  public var version: String
+  public var commit: String
+  public var digest: String
+  public var notes: String
+
+  public init(version: String, commit: String, digest: String, notes: String) {
+    self.version = version
+    self.commit = commit
+    self.digest = digest
+    self.notes = notes
+  }
+}
+
+/// What came since the copy of the data was made. Without a field nobody can count that kind. house: devices of the home. devices: paired ones.
+public struct UpdateAdded: Codable, Sendable, Equatable {
+  public var messages: Int?
+  public var files: Int?
+  public var vault: Int?
+  public var house: Int?
+  public var devices: Int?
+
+  public init(messages: Int? = nil, files: Int? = nil, vault: Int? = nil, house: Int? = nil, devices: Int? = nil) {
+    self.messages = messages
+    self.files = files
+    self.vault = vault
+    self.house = house
+    self.devices = devices
+  }
+}
+
+/// The newer data that a way back has put aside, whole, until the owner deletes it. holdsPurged: the owner has purged something since, which may still stand in it.
+public struct UpdateAside: Codable, Sendable, Equatable {
+  public var id: String
+  public var at: Millis
+  public var from: String?
+  public var dataFrom: Millis?
+  public var added: UpdateAdded
+  public var size: Int
+  public var holdsPurged: Bool?
+
+  public init(id: String, at: Millis, from: String? = nil, dataFrom: Millis? = nil, added: UpdateAdded, size: Int, holdsPurged: Bool? = nil) {
+    self.id = id
+    self.at = at
+    self.from = from
+    self.dataFrom = dataFrom
+    self.added = added
+    self.size = size
+    self.holdsPurged = holdsPurged
+  }
+}
+
+/// The kept build before. dataFrom: going back puts aside what came after it, and added counts that.
+public struct UpdatePrevious: Codable, Sendable, Equatable {
+  public var version: String
+  public var until: Millis
+  public var dataFrom: Millis?
+  public var added: UpdateAdded?
+
+  public init(version: String, until: Millis, dataFrom: Millis? = nil, added: UpdateAdded? = nil) {
+    self.version = version
+    self.until = until
+    self.dataFrom = dataFrom
+    self.added = added
+  }
+}
+
+/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
+public struct UpdateStatus: Codable, Sendable, Equatable {
+  public var current: UpdateCurrent
+  public var available: UpdateOffer?
+  public var previous: UpdatePrevious?
+  public var state: UpdateState?
+  public var checkedAt: Millis?
+  public var ways: Ways
+  public var updater: String?
+  public var again: String?
+  public var aside: [UpdateAside]?
+
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil) {
+    self.current = current
+    self.available = available
+    self.previous = previous
+    self.state = state
+    self.checkedAt = checkedAt
+    self.ways = ways
+    self.updater = updater
+    self.again = again
+    self.aside = aside
+  }
+
+  public enum Ways: OpenEnum {
+    case ready
+    case noUpdater
+    case noSource
+    case unknown(String)
+
+    public static let known: [Self] = [.ready, .noUpdater, .noSource]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ready": self = .ready
+      case "no_updater": self = .noUpdater
+      case "no_source": self = .noSource
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ready: "ready"
+      case .noUpdater: "no_updater"
+      case .noSource: "no_source"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// Of a device that does not say who it is, to a daemon with another key than the one it was paired with.
 public struct SuccessorRequest: Codable, Sendable, Equatable {
   public var nonce: String
@@ -2330,8 +2459,9 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var on: String?
   public var note: String?
   public var noteWhere: String?
+  public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -2356,6 +2486,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.on = on
     self.note = note
     self.noteWhere = noteWhere
+    self.stays = stays
   }
 
   public enum Words: OpenEnum {
@@ -4197,6 +4328,11 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
+    Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
+    Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
+    Route(method: "POST", path: "/update/again", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),

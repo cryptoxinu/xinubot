@@ -151,6 +151,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `kept_files` | `id`, `run_id`, `folder_id`, `path`, `temporary?` (the file beside it, while the two change places), `old_blob?` (none: the bot made the file), `new_digest`, `card_id?` (the `notice` with Undo), `not_after` (30 days, and a night that counted since), `state` (`kept`, `written`, `crossed`: stopped while it wrote and changed by somebody since, `undo`, `undone`, `left`), `asked_at?` (one press of Undo), `back_card?` (the notice that says how it went), `why?` (why a file is not back). The row and the reference to the old bytes are written before the file is. A change that the owner said yes to has a row too, unless the file is new or there is no room. All versions together have at most 2 GB: the oldest runs make room once they are older than 7 days, and otherwise the change asks. The old bytes are content, so a purge drops them (L42a) |
 | `cursors` | `account_id` (an account id, `aut:<bot>/<slug>` for a watcher's saved state, or `kept_back`), `stream`, `position` (where "new item" detection has reached) |
+| `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
 | `model_choices` | `scope_kind` (message, thread, everyone), `scope_id` (a thread; for a message `<device>:<client op>`; the empty string for `everyone`), `role` (talk, write_out, background, vision), `choice` (json: the `Selection` `{ refs, mode, headroomPct? }`), `updated_at`. What the owner chose for one message, one talk and everyone. The choice for a bot stands in its `BOT.yaml`, and that for a space in the `chosen` of its signed provider entries, so each place holds its choice once (R-148, L40). A row goes with its talk or message. Primary key (`scope_kind`, `scope_id`, `role`) |
@@ -233,6 +234,7 @@ content stays until it has.
 | Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `.hint`, `.plain`, `vault_takes.said`, `vault_files.stand_in`, `.kept` |
 | Model choices | `model_changes.steps` |
 | Work | `occurrences.event_blob`, `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| Documents | `doc_files.place`, `.name` |
 | The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |
 
@@ -277,6 +279,7 @@ Every persisted event is one row in `events` and one WebSocket frame. Clients ap
 | `house.now` | `parts[]` (`id`, `reach`, `since`, `state[]`, `asked?`: what a lock, a door, an alarm, a valve or a heater is being asked for and has not said yet; its `state` stays its own last word), `line`, `on`, `again?` (live only; of a part only the newest waits for a slow client; one that was away reads `GET /house`) |
 | `view.changed` | `viewId`, `rev`, `blocks[]`: the ids of the blocks that are new, changed or gone. Ids only: an open app reads the revision with `GET /views/{id}` and moves those blocks (R-410) |
 | `system.paused`, `system.resumed` | `by`; on `system.paused` also `nextExpectedAt?`, when the Mac is expected back after a planned stop (R-332). The event comes once more when that time comes or changes while the pause stands |
+| `update.state` | `state` (checking, verified, installing, trial, good, went_back, waits_for_owner, refused, rescue), `at`, `version?`, `reason?`: where an update of Xinu Host stands (R-334) |
 | `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
 | `vault.saved` | chip (item, kind, title, hint), `version`, `how` (new, version, same, pending; `offered`: R-529), `messageId?` or `cardId?`, `blockIndex?`, `range?`. Never a value |
 | `vault.changed` | chip, `version` |
@@ -389,6 +392,11 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /runtime/login/{account}` | Start the Claude runtime's own unmodified sign-in in the named account's settings folder (`loginDir(account)`, the folder the runtime opens the child against, made 0700), on the owner's order; answers `runtime`, `provider`, `account`, the installed `program`'s full path (null when not installed), `done` and the `step` to finish it. No token is read, copied or printed (LN-3, R-147). Reached by `xinu runtime login <account>`; an ordinary device request (L39) |
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
+| `GET /update` | `{ current, available?, previous?, again?, state?, checkedAt?, ways, updater?, aside? }`. `updater` is the version of the program that puts builds in place, which only the installer changes. `available` is the newest release that the weekly check found, with `version`, `commit`, `digest` and `notes`; `previous` the kept build before, with `version`, `until` and, when the data goes back too, `dataFrom` and `added`: how many `messages`, `files`, `vault` items, `house` devices and paired `devices` came since, and nothing for a kind that nobody can count; `again` the newer version that can be tried once more while the build before waits; `ways` is `ready`, `no_updater` or `no_source`; `aside` what a way back has put aside, each with `id`, `at`, `from?`, `dataFrom?`, `added`, `size` and `holdsPurged?` (R-542) |
+| `POST /update/start` **K** | An `OwnerBody` of kind `release` for the build that `GET /update` offers. Nothing is fetched before it. The helper checks the signature and the build itself (SEC-291). `conflict` with `details.reason` `update_running` while one goes on |
+| `POST /update/back` **K** | An `OwnerBody` of kind `rollback` with the `version` of the kept build and, when the data goes back too, the `dataFrom` that the owner was shown. While an unfinished update waits, this route, `POST /update/again` and `GET /update` are the only ones that answer; every other says `conflict` with `details.reason` `update_waits` |
+| `POST /update/again` | While the build before waits: the newer one, which `GET /update` names as `again`, is tried once more. It costs no data, so it needs no signature (R-542). `not_found` with `details.reason` `no_previous` when there is none |
+| `DELETE /update/aside/{id}` | Deletes for good what a way back has put aside (R-542). `not_found` with `details.reason` `no_aside` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments. A device reads a file that it uploaded in the last 24 hours, or that a message, unsent text, card, draft, step, action or session shows in a thread it sees. It names a file in a message or in unsent text when it uploaded it in that time or when this same thread shows it already. Anything else is `not_found`, whether the host holds the bytes or not, and an upload is always taken in full and answered alike, so nobody learns that somebody else has them. After `not_found` for a file it still holds, a client uploads it again |
 | `POST /devices/continuity` | `{secret}`: what this device will know a restored daemon by, as section 14 says |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}`. The form of a push: 13.18, "Push" |
@@ -531,6 +539,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card "Do it" before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `runs`, `save` (a scene), `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
 | `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
+| `sheet` | deferred | read: `describe`, `sample`, `query`, `find` | per_result: those of the file, as with `files` | L45a |
+| `doc` | deferred | read: `read` | per_result: those of the file, as with `files` | L45a |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
@@ -644,9 +654,11 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' } | { kind: 'house_remove' }
   | { kind: 'house_no_heat'; part: PartId; name: string }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write'; space: string;
-      copiedBy?: string; editsCopied?: boolean }  // the service found to copy it, and the owner's yes to edits all the same
+      copiedBy?: string; editsCopied?: boolean;  // the service found to copy it, and the owner's yes to edits all the same
+      index?: boolean }                          // false: nothing in it goes into the search; missing: it may
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
   | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
+  | { kind: 'rollback'; version: string; dataFrom?: number }   // back to the kept build; dataFrom: what is lost, as shown
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
@@ -880,7 +892,8 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   settings?: string;       // the key of its rules in GET /policy, such as mcp:tasks
   own?: ServiceView;       // what this row is, when no service of the list describes it
   parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[];
-  note?: string; noteWhere?: string }                     // a word of the daemon beside the state, and the way there (entry 490)
+  note?: string; noteWhere?: string;                      // a word of the daemon beside the state, and the way there (entry 490)
+  stays?: string }         // the service is not asked to end this access at a removal: said before the yes, with the way there (entry 802)
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
 interface BrowserService {
@@ -930,6 +943,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | Namespace | Operations |
 |---|---|
 | `system` | `health`, `session_state`, `keep_awake`, `notify`, `file_place(path)` (who else may have the nearest folder that is there: `copiedBy?`, `shared`, `othersRead`; it reads no file), `file_publish(path, temporary, replaces)` (two files of one folder change places in one step, or a new one takes a free name; tags and access rules go along; a volume without such a step answers `unsupported`), `secret_get(name)` (allowlist), `secret_put(name, value, by?)` (from the secure form only; `by`: a device that the owner is still asked about gave it, so what is there stays, with `conflict`, and a new one is kept aside until `device_vouched`), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `pairing_cancel(pairingId)` (the daemon has ended that attempt, so its window closes), `device_vouched(deviceId)` (the owner has said that this device is theirs: until then no signature of one that came in through another device counts at Xinu Host, except on the offer of a further device; what was kept aside for it is stored now), `device_revoked(deviceId, keyIds)` (what was kept aside for it goes), `link_admit(devices, code?, gone?, off?)` (the whole list of who may call over the link, and the daemon's word for each device that was revoked, 13.18; `off`, a sentence for the owner, says why nobody can get in now, and Xinu Host ends `xinu-link` until a list without it comes, 707), `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key), `policy_known` (what Xinu Host remembers where the daemon cannot reach it: whether it `remembers` at all; the newest signed rule of each kind and key with its epoch, its revision, the digest of its body, whether it took the rule away and whether it was `closed` since; the folders that were closed and the refusals for good; and the grants, keys and devices that have ended), `policy_seen(kind, key, value, signed, diff?, action?, earlier?)` (checks a signed rule with its own active keys and remembers it when it is the newest: `current`, `old` or `refused`; of the kind `denial`, whose value is null, it takes one "Never" back; `earlier`: what was signed for this rule before it and may not have been told, as an epoch, a revision and the digests of the bodies), `policy_closed(kind, key, value?, earlier?)` (what was taken away without a signature: it can only close; of a refusal it takes tool, operation, bot and a digest of the subject; the body that is known never counts again, nor does anything up to `earlier` that it hears of later, and the next one that the owner signs does, also when this is told after it) |
+| `system.update` | `state` (what the program that puts builds in place says), `order(authority, release)`, `verify(digest)`, `install(digest)`, `back(authority)`, `again()`: L86. The helper checks the signed body against the keys it enrolled when the update is ordered, and takes nothing else as leave; `again` alone needs none, as it only brings back the newer build that gave way to the one that waits. The order counts for its digest, for one install and 24 hours (R-542) |
 | `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync`. As built today; L18a puts the five operations of a stage in place of `account_list` and `vault_sync` when it lands (R-490, section 13.12) |
 | `vault` | `seal`, `put_back`, `forget`, `settle`. No switch: it is on from the first start. Section 13.16 |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
@@ -1001,7 +1015,7 @@ components and states.
 `accounting_failed`, `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`,
 `context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`, `vault_unavailable`, `intake_missed`, `needs_device`,
+`disk_low`, `sandbox_unavailable`, `unsupported`, `invalid_file`, `too_large`, `needs_app`, `client_too_old`, `daemon_too_old`, `vault_unavailable`, `intake_missed`, `needs_device`,
 `house_away`, `house_no_answer`, `house_refused`, `house_not_home`, `house_too_late`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
@@ -1133,7 +1147,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Children at a time; children in total for a root; depth; tasks handed on for a root | 2; 6; 1; 6 |
 | Runtime-lane sessions | 2 |
 | Run limits | 50 steps, 3 identical calls in a row, 5 failures in a row |
-| Supervisor limit | 5 starts in 10 minutes, then stay down and notify |
+| Supervisor limit | 5 starts in 10 minutes, then notify once and start it only to say what is wrong (`--rescue`), for 10, 20, 40 and then 60 minutes at a time; after each it is started as usual again (R-542) |
 | Approval expiry | 5 minutes for credentials, 60 minutes for sends and writes, never above 24 hours; for a draft the clock starts at prepare; an expired one offers "Ask again" for 24 hours |
 | Undo time of a send from a card | 10 seconds; the owner may set 0 to 30 (`undo_seconds`) |
 | Window of the duplicate check after a confirmed send | 24 hours |
@@ -1215,7 +1229,8 @@ installation's account. A run's workspace is the only path in it that tools may 
 | `runtimes/` | Vendor programs, their sessions (which hold conversation text) and container images | content | no |
 | `vm/` | Virtual machine disk images | content | no |
 | `run/` | Sockets and the writer's lock file | metadata | no |
-| `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, a snapshot from before an update; a purge deletes the snapshot at once | content | no |
+| `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, `snapshot/` from before an update; a purge deletes the snapshot at once, or when the update that still needs it is over. `aside/<id>/` is what a way back took the place of, which only the owner deletes (R-542) | content | no |
+| `update/` | The journal of an update, the downloaded image until it is in place, and the working copy of the listener that waits for the owner's word (L86) | content | no |
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
@@ -1580,8 +1595,8 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
 | L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
 | L85b | "Set up" row | `host` | After `permissions` |
-| L86 | routes, events | `GET /update`, `POST /update/start`, `POST /update/back`; `update.state` | Signed with an `OwnerBody` of kind `release` or `rollback` |
-| L86 | helper | `system.update.verify`, `install`, `back` | The helper checks the signed body itself (SEC-291) |
+| L86 | routes, events | `GET /update`, `POST /update/start`, `POST /update/back`, `POST /update/again`, `DELETE /update/aside/{id}`; `update.state` | Signed with an `OwnerBody` of kind `release` or `rollback` |
+| L86 | helper | `system.update.order`, `verify`, `install`, `back`, `again`, `state` | The helper checks the signed body itself (SEC-291). Built, with what CHANGES 520 to 524 and 656 to 659 say |
 | L87 | tables | `run_legs`, `wishes` | Content, by the labels of the run's thread |
 | L87 | events, tool, route | `run.leg`; `run.waits` with `needs: limit` and a reason; tool `wish`; `GET /wishes` | One line for each leg; the list "Wishes" |
 | L41a | manifest | `Step.trigger.kind = manual`; `Step.expects`; `Use.operation` with `POST`, `path`, `kind: query`; `System.feeds` | Rules 44 to 47 of L41's brief |

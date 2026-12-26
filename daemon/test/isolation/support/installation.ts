@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -16,6 +16,7 @@ import { NO_PRICE, PriceBook } from '../../../src/models/prices.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import { type DataDir, dataDir, openDataDir } from '../../../src/store/datadir.ts';
 import { owner, signed } from '../../support/engine-start.ts';
+import { copyDatabase } from '../../support/database-copy.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
 import { HostMemory } from '../../support/host-memory.ts';
@@ -315,8 +316,7 @@ export class Installation {
   read<T>(fn: (db: DatabaseSync) => T): T {
     const copy = mkdtempSync(join(tmpdir(), 'xinu-copy-'));
     try {
-      for (const end of ['', '-wal'])
-        if (existsSync(this.dir.database + end)) cpSync(this.dir.database + end, join(copy, `copy.db${end}`));
+      copyDatabase(this.dir.database, join(copy, 'copy.db'));
       const db = new DatabaseSync(join(copy, 'copy.db'));
       try {
         return fn(db);

@@ -12,7 +12,8 @@ struct HealthLine: Identifiable, Equatable {
   init(_ part: HealthComponent) {
     let (group, name) = Self.split(part.component)
     id = part.component
-    isFine = ["ok", "ready", "not_needed"].contains(part.state)
+    // A new version that is still being watched works.
+    isFine = ["ok", "ready", "not_needed", "trial"].contains(part.state)
     needsMac = !isFine && ["host", "helper", "permission", "posture"].contains(group)
     title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
     line = isFine ? nil : Self.sentence(part, group)
@@ -32,7 +33,8 @@ struct HealthLine: Identifiable, Equatable {
     "policy": "Your rules", "engine": "Their work", "views": "What they draw for you",
     "gateway": "This connection", "push": "Notices to your phone",
     "push.key": "The key for notices", "audit": "The log of what was done",
-    "disk": "Room on your Mac", "pairing": "Adding a device",
+    "disk": "Room on your Mac", "pairing": "Adding a device", "update": "Its version",
+    "documents": "Reading documents",
   ]
 
   private static func title(_ group: String, _ name: String, _ isFine: Bool) -> String {

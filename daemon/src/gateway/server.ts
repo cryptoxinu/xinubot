@@ -197,6 +197,7 @@ export class GatewayServer {
     // A code opens the way to pairing, and to no other route, also for a device that is paired (R-352).
     if (door?.pairingOnly === true && !PAIRING.has(match.id))
       throw new XinuError('unauthenticated', 'this way leads to pairing alone');
+    if (match.route.auth === 'none') this.#isOpen(match);
     return match;
   }
 
@@ -215,12 +216,17 @@ export class GatewayServer {
     checkSignature(req, claims, { pub, clock, startedAt: this.#startedAt, nonces: this.#nonces });
   }
 
+  #isOpen(match: Match): void {
+    if (this.#p.only?.routes.has(match.id) === false) throw this.#p.only.why();
+  }
+
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
     }
+    this.#isOpen(match);
     if (match.id !== 'POST /sync/ledger' && this.#h.optional('ledgerPort')?.pending(device.id) === true) {
       throw new XinuError('conflict', 'send the entries of your ledger first', { reason: 'ledger_pending' });
     }
