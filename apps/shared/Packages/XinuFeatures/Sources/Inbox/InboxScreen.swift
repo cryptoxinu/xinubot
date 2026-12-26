@@ -47,7 +47,7 @@ struct InboxScreen: View {
           }
           if !isCentred { past.padding(.top, Space.xl) }
         }
-        .padding(.top, -Space.s).padding(.bottom, Space.xxl)
+        .padding(.top, -Space.s).padding(.bottom, Space.xxl).pageWidth()
       }
       .swipeActionsContainer()
     }
@@ -260,8 +260,10 @@ struct InboxScreen: View {
   }
 
   /// The time stands beside the name, and below it when the letters are large.
-  private static let beside = HStackLayout(spacing: Space.s)
-  private static let stacked = VStackLayout(alignment: .leading, spacing: Space.hair)
+  private static var beside: HStackLayout { HStackLayout(spacing: Space.s) }
+  private static var stacked: VStackLayout {
+    VStackLayout(alignment: .leading, spacing: Space.hair)
+  }
 
   private func time(_ card: CardRecord) -> String? {
     card.endsAt.flatMap {

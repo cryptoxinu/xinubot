@@ -166,9 +166,10 @@
       append(.deviceEnrolled(DeviceEnrolled(device: record(id))), in: nil)
     }
 
-    private func record(_ id: DeviceId) -> DeviceRecord {
+    func record(_ id: DeviceId) -> DeviceRecord {
       DeviceRecord(
-        id: id, name: names[id] ?? "Phone", kind: .phone, state: .enrolled,
+        id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
+        state: .enrolled,
         lastSeenAt: now().millis, canApprove: true, hostInstalled: false, presence: .offline)
     }
 

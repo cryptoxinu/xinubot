@@ -28,14 +28,14 @@ struct BotPage: View {
             }
           }
         }
-        .padding(.top, Space.xl).padding(.bottom, Space.xxl)
+        .padding(.top, Space.xl).padding(.bottom, Space.xxl).pageWidth()
       } else if model.isLoaded {
         // It was archived or removed, here or on another device.
         HeroWords(
           title: Text("Not in your list any more"),
           line: Text("Search your bots to bring back one that is archived.")
         )
-        .padding(.horizontal, Space.page).padding(.top, Space.xxl)
+        .padding(.horizontal, Space.page).padding(.top, Space.xxl).pageWidth()
         .accessibilityIdentifier("bot.gone")
       }
     }

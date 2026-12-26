@@ -4358,6 +4358,11 @@ export interface PairingConfirmParams {
   hostTag?: string;
 }
 
+/** What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer. */
+export interface PairingAnswerParams {
+  answer: SignedPairing;
+}
+
 export interface PairingConfirmed {
   state: "active" | "declined" | "unknown";
 }
@@ -5367,6 +5372,7 @@ export interface ReceivedTypes {
   "PauseParams": PauseParams;
   "PairingCancelParams": PairingCancelParams;
   "PairingConfirmParams": PairingConfirmParams;
+  "PairingAnswerParams": PairingAnswerParams;
   "PairingConfirmed": PairingConfirmed;
   "PairingOfferParams": PairingOfferParams;
   "PairingOpened": PairingOpened;

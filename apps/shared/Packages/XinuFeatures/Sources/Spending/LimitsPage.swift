@@ -15,7 +15,7 @@ struct LimitsPage: View {
   var task: OfTask?
   @State private var usage = Reading<Usage>()
   @State private var wanted: [String: Int] = [:]
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.leave) private var leave
 
   /// A task that waits for more money. Its limit is in no list of the Mac's.
   struct OfTask {
@@ -68,7 +68,7 @@ struct LimitsPage: View {
           Text(verbatim: changes.count == 1 ? changes[0].allow : "Allow these amounts")
         }
       } else if usage.value != nil {
-        Pill("Done", size: .large, id: "limits.done") { dismiss() }
+        Pill("Done", size: .large, id: "limits.done") { leave() }
       }
     }
     .rereads(workspace, stage, on: workspace.news.spending) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from '@cantoo/pdf-lib';
+import type { JsonObject } from '@xinu/proto';
 import { type FieldValues, fillPdf } from '../../src/documents/pdf/change.ts';
 import { checkOnlyPages } from '../../src/documents/pdf/compare.ts';
 import { pagesOf } from '../../src/documents/pdf/pages.ts';
@@ -8,6 +9,7 @@ import { ownersPart, valuesIn } from '../../src/documents/pdf/read.ts';
 import { carryOut } from '../../src/documents/work.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { TODAY, readFile, refuses, tagOf } from './support/books.ts';
+import { carried } from './support/hands.ts';
 import { madeForm, keepToLookAt } from './support/made.ts';
 
 const filledIn = async (old: Buffer, fields: FieldValues): ReturnType<typeof fillPdf> =>
@@ -65,6 +67,33 @@ describe('pdf.fill', () => {
     const now = await valuesIn(await filled(old, { way: 'by post', days: 'Friday' }));
     assert.deepEqual([now.get('days'), now.get('town')], ['Friday', 'Graz']);
     await refuses(filledIn(old, { way: 'by air' }), /"by post", "by hand"/);
+  });
+  it('a choice is shown with the words beside the place that is on now, and with none where two could be meant', async () => {
+    const form = (options: readonly [string, string][]): Promise<Buffer> =>
+      madeForm((pdf) => {
+        const [page, way] = [pdf.getPage(0), pdf.getForm().createRadioGroup('way')];
+        for (const [i, [option, words]] of options.entries()) {
+          way.addOptionToPage(option, page, { x: 50 + i * 150, y: 400, width: 14, height: 14 });
+          page.drawText(words, { x: 70 + i * 150, y: 403, size: 10 });
+        }
+        pdf.getForm().updateFieldAppearances();
+      });
+    const besideOf = async (old: Buffer, way: string): Promise<unknown> => {
+      const [field] = (await carried(old, { op: 'fill', fields: { way } })).answer['fields'] as JsonObject[];
+      assert.deepEqual([field?.['name'], field?.['after']], ['way', way]);
+      return field?.['beside'];
+    };
+    const old = await form([
+      ['no', 'Collect'],
+      ['yes', 'Deliver'],
+    ]);
+    assert.equal(await besideOf(old, 'yes'), 'right: Deliver');
+    assert.equal(await besideOf(old, 'no'), 'right: Collect');
+    const twice = await form([
+      ['yes', 'Collect'],
+      ['yes', 'Deliver'],
+    ]);
+    assert.equal(await besideOf(twice, 'yes'), undefined);
   });
   it('letters beyond those of the western world stand in the field', async () => {
     const next = await filled(await madeForm(), { name: 'Zoë Łukasz Κώστας' });

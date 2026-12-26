@@ -159,6 +159,10 @@
       let former: DeviceId?
       var said = false
     }
+    /// What a Mac that was let in by its code hears first.
+    private(set) var offered: [DeviceId: (tag: String?, place: LinkPlace?)] = [:]
+    /// It has called a Mac whose code the owner's other device is still asked about.
+    public var isStillAsked = false
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
     /// It has no key that fits the proof of these.
@@ -239,6 +243,52 @@
       if let secret { secrets[id] = secret }
       if let approvePub { policy.take(key: approvePub, of: id) }
     }
+
+    /// The owner's other device has scanned the code of a Mac and let it in. What is said to that Mac proves it, unless
+    /// `falseProof` says otherwise.
+    @discardableResult
+    public func letIn(
+      _ code: OfferCode, by place: LinkPlace, as known: DeviceId? = nil
+    ) -> PairStatus {
+      let device = known ?? id("dev")
+      enrol(device, signPub: code.offer.signPub, approvePub: code.offer.approvePub)
+      let tag = falseProof == nil ? code.tag(for: publicKey) : base64url(LinkKeys.newSecret())
+      offered[device] = (tag, place)
+      isStillAsked = false
+      return PairStatus(
+        deviceId: device, epoch: epoch, daemonPub: publicKey, hostTag: tag, link: place)
+    }
+
+    /// Where a Mac that is let in finds this one.
+    public static let place = LinkPlace(
+      id: String(repeating: "0b", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net/")])
+
+    /// The same with the owner's signature, as another device sends it.
+    private func enrol(_ asked: EnrolRequest, by device: DeviceId) throws -> Data {
+      let body = try policy.owner(
+        asked.owner, [.device], by: device, epoch: epoch, at: now().millis)
+      guard case .device(let new) = body else { throw refusal(.approvalMismatch) }
+      let offer = PairingOffer(
+        offerId: new.offerId, name: new.name, kind: new.deviceKind == .mac ? .mac : .phone,
+        signPub: new.signPub, approvePub: new.approvePub, link: new.link,
+        hostInstalled: new.hostInstalled, issuedAt: new.offerIssuedAt,
+        expiresAt: new.offerExpiresAt, proof: asked.proof)
+      guard verifySignature(try offerProofText(offer), offer.proof, offer.signPub) else {
+        throw refusal(.badSignature)
+      }
+      guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
+      guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
+      let id = id("dev")
+      enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
+      names[id] = offer.name
+      offered[id] = (asked.hostTag, Self.place)
+      isStillAsked = false
+      append(
+        .deviceEnrolled(DeviceEnrolled(device: record(id), signedBy: asked.owner.keyId)), in: nil)
+      return try json(EnrolAnswer(deviceId: id))
+    }
+    private var spentOffers: Set<String> = []
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -597,6 +647,7 @@
         method: request.method, path: request.path, bodyDigest: sha256Hex(try request.body.whole()),
         time: time, nonce: nonce, deviceId: device,
         epoch: request.headers["X-Xinu-Epoch"].flatMap(Int.init))
+      if isStillAsked, pub == nil, path == "/pair/status" { throw refusal(.pairingPending) }
       let isClaim = path == "/pair/complete"
       guard isClaim || verifySignature(text, request.headers["X-Xinu-Sig"] ?? "", pub ?? "") else {
         throw refusal(.badSignature)
@@ -892,6 +943,7 @@
         }
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
+      case ("devices", "enrol"): return try enrol(read(EnrolRequest.self, body), by: device)
       case ("devices", "revoke"):
         let request = try read(RevokeRequest.self, body)
         if words[1] == device { try leave(request.about ?? []) }
@@ -1324,7 +1376,10 @@
       guard let id = devices.first(where: { Wire.keyId($0.value) == device })?.key else {
         throw refusal(.pairingPending)
       }
-      return try json(PairStatus(deviceId: id, epoch: epoch, daemonPub: publicKey))
+      let (tag, place) = offered[id] ?? (nil, nil)
+      return try json(
+        PairStatus(
+          deviceId: id, epoch: epoch, daemonPub: publicKey, hostTag: tag, link: place))
     }
 
     // MARK: The stream

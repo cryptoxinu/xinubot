@@ -132,6 +132,7 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .device(let code): show(.owner(code.asked, change: nil))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
       guard Self.isDraft(now, rev) else {
@@ -205,6 +206,7 @@ final class SigningModel {
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .device(let code): show(.owner(code.asked, change: nil))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
@@ -340,6 +342,9 @@ final class SigningModel {
   /// The owner has said "Always" already and is asked only for what it leaves out, so the daemon puts the task first.
   var startsWithTask: Bool { standingChoices.first == .task }
 
+  /// The black pill leads to the page of the task, and the act alone is one of the words beside it.
+  var isTaskFirst: Bool { choice == .once && startsWithTask }
+
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
 
@@ -448,6 +453,10 @@ final class SigningModel {
       case .grant(let grant, _):
         try await workspace.sign(
           [grant], reason: "Allow this without asking", ifStill: self.isStillAsked)
+      case .owner(.device(let new), _, _, _):
+        guard case .device(let code) = self.item.request else { return }
+        try await workspace.letIn(
+          code, reason: OwnerWords.title(.device(new)), ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
           self.ticked(body),
@@ -526,7 +535,13 @@ final class SigningModel {
       readRestore()
     } catch DaemonError.refused(let body) where body.code == .conflict && isRules {
       await showAnew()
-    } catch { problem = Words.problem(error) }
+    } catch {
+      if case .device = item.request {
+        problem = AddMac.problem(error)
+      } else {
+        problem = Words.problem(error)
+      }
+    }
   }
 
   /// The rules moved on while this was read, so the Mac did not take the signature. The same change is written down over

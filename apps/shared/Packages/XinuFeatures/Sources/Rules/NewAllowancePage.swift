@@ -90,7 +90,7 @@ struct NewAllowancePage: View {
   @State private var accounts: [ConnectionView]?
   @State private var isBusy = false
   @State private var staged: ProposalId?
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.leave) private var leave
   private let bot: Slug?
 
   init(bot: Slug?, roster: RosterModel, stage: Stage) {
@@ -136,7 +136,7 @@ struct NewAllowancePage: View {
       self.staged == staged, !rules.pending.contains(where: { $0.pendingId == staged })
     else { return }
     self.staged = nil
-    dismiss()
+    leave()
   }
 
   // MARK: The sentence
