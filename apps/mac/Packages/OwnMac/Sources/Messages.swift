@@ -13,16 +13,45 @@ public enum Order: Codable, Equatable, Sendable {
   case start(attempt: Int, folder: String, size: GuestSize, way: String, proxy: ProxyCredential)
   case stop(attempt: Int)
   case pause(attempt: Int)
+  /// The relay is closed and the processors stand still, and it stays like that (R-586, point 3).
+  case rest(attempt: Int)
+  /// Processors on, then the clock, then a new relay with this credential. Without one the guest gets no way out: macOS
+  /// inside does its housekeeping.
+  case wake(attempt: Int, proxy: ProxyCredential?)
 }
 
 /// From `xinu-vm` to Xinu Host, one JSON object a line.
 public enum Report: Codable, Equatable, Sendable {
-  /// `os` and `helper` are the guest's own word on its versions.
-  case stage(attempt: Int, stage: Stage, os: String?, helper: String?)
+  /// `os`, `helper` and `inside` are the guest's own word.
+  case stage(
+    attempt: Int, stage: Stage, os: String?, helper: String?, isResting: Bool, inside: Inside?)
   case refused(attempt: Int, shares: [ShareKind], words: String)
 }
 
-/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these four things.
+/// How the guest is doing (R-586, point 16). Numbers in bytes.
+public struct Inside: Codable, Equatable, Sendable {
+  public enum Level: String, Codable, Sendable { case normal, warn, critical }
+
+  public var level: Level
+  public var swap: Int
+  public var diskFree: Int
+
+  enum CodingKeys: String, CodingKey {
+    case level, swap
+    case diskFree = "disk_free"
+  }
+
+  public init(level: Level, swap: Int, diskFree: Int) {
+    self.level = level
+    self.swap = swap
+    self.diskFree = diskFree
+  }
+
+  /// More than any disk of a guest holds is no size, and a number that JavaScript cannot hold goes no further.
+  var isPossible: Bool { [swap, diskFree].allSatisfy { (0...(1 << 50)).contains($0) } }
+}
+
+/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these five things.
 public struct GuestWord: Codable, Equatable, Sendable {
   static let longest = 1024
 
@@ -30,9 +59,11 @@ public struct GuestWord: Codable, Equatable, Sendable {
   public var os: String
   public var isSignedIn: Bool
   public var hasDesktop: Bool
+  /// A helper that does not say it yet leaves it out.
+  public var inside: Inside?
 
   enum CodingKeys: String, CodingKey {
-    case helper, os
+    case helper, os, inside
     case isSignedIn = "signed_in"
     case hasDesktop = "desktop"
   }
@@ -41,16 +72,19 @@ public struct GuestWord: Codable, Equatable, Sendable {
   public init?(line: Data) {
     guard line.count <= Self.longest,
       let word = try? JSONDecoder().decode(GuestWord.self, from: line),
-      Self.isVersion(word.helper), Self.isVersion(word.os)
+      Self.isVersion(word.helper), Self.isVersion(word.os), word.inside?.isPossible ?? true
     else { return nil }
     self = word
   }
 
-  init(helper: String, os: String, isSignedIn: Bool, hasDesktop: Bool) {
+  init(
+    helper: String, os: String, isSignedIn: Bool, hasDesktop: Bool, inside: Inside? = nil
+  ) {
     self.helper = helper
     self.os = os
     self.isSignedIn = isSignedIn
     self.hasDesktop = hasDesktop
+    self.inside = inside
   }
 
   private static func isVersion(_ text: String) -> Bool {
@@ -67,6 +101,7 @@ public struct Progress: Equatable, Sendable {
   public let attempt: Int
   public var word: GuestWord?
   public var hasRelayAnswered = false
+  public private(set) var isResting = false
 
   public init(attempt: Int) { self.attempt = attempt }
 
@@ -76,7 +111,19 @@ public struct Progress: Equatable, Sendable {
     return hasRelayAnswered ? .ready : .desktop
   }
 
+  /// The processors stand still. How far it was stays known.
+  public mutating func rested() { isResting = true }
+
+  /// What was true before the rest is not known any more: its helper has to speak again, and the new relay to answer.
+  public mutating func woke() {
+    isResting = false
+    word = nil
+    hasRelayAnswered = false
+  }
+
   public var report: Report {
-    .stage(attempt: attempt, stage: stage, os: word?.os, helper: word?.helper)
+    .stage(
+      attempt: attempt, stage: stage, os: word?.os, helper: word?.helper, isResting: isResting,
+      inside: word?.inside)
   }
 }

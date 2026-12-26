@@ -19,10 +19,40 @@ import Testing
     #expect(progress.stage == .ready)
     progress.hasRelayAnswered = false
     #expect(progress.stage == .desktop)
-    #expect(progress.report == .stage(attempt: 7, stage: .desktop, os: "27.0", helper: "1"))
+    #expect(
+      progress.report
+        == .stage(
+          attempt: 7, stage: .desktop, os: "27.0", helper: "1", isResting: false, inside: nil))
   }
 
-  @Test func aLineOfTheGuestIsReadAsFourThingsOrNotAtAll() {
+  @Test func afterARestItIsReadyOnlyWhenItHasSpokenAndTheNewRelayHasAnswered() {
+    var progress = Progress(attempt: 7)
+    let word = GuestWord(helper: "1", os: "27.0", isSignedIn: true, hasDesktop: true)
+    progress.word = word
+    progress.hasRelayAnswered = true
+    progress.rested()
+    #expect(progress.isResting && progress.stage == .ready)
+    progress.woke()
+    #expect(!progress.isResting && progress.stage == .started)
+    progress.word = word
+    #expect(progress.stage == .desktop, "the relay from before the rest is closed")
+    progress.hasRelayAnswered = true
+    #expect(progress.stage == .ready)
+  }
+
+  @Test func howItIsInsideIsReadWithItsLimits() {
+    let inside = #"{"level":"warn","swap":5,"disk_free":7}"#
+    func line(_ inside: String) -> String {
+      #"{"helper":"1","os":"27.0","signed_in":true,"desktop":true,"inside":\#(inside)}"#
+    }
+    #expect(word(line(inside))?.inside == Inside(level: .warn, swap: 5, diskFree: 7))
+    for bad in [
+      inside.replacing("warn", with: "fine"), inside.replacing("5", with: "-1"),
+      inside.replacing("7", with: "9000000000000000000"), inside.replacing("7", with: "\"7\""),
+    ] { #expect(word(line(bad)) == nil, "\(bad)") }
+  }
+
+  @Test func aLineOfTheGuestIsReadAsFiveThingsOrNotAtAll() {
     let good = #"{"helper":"1.2","os":"27.0.1","signed_in":true,"desktop":false,"more":"x"}"#
     #expect(
       word(good) == GuestWord(helper: "1.2", os: "27.0.1", isSignedIn: true, hasDesktop: false))
@@ -37,10 +67,22 @@ import Testing
     let start = Order.start(
       attempt: 3, folder: "/x/mac", size: GuestSize(memoryMb: 4096, cpus: 2),
       way: "/x/run/web.sock", proxy: ProxyCredential(username: "u", password: "p"))
-    for order in [start, .stop(attempt: 3), .pause(attempt: 3)] {
+    let orders: [Order] = [
+      start, .stop(attempt: 3), .pause(attempt: 3), .rest(attempt: 3),
+      .wake(attempt: 3, proxy: nil),
+      .wake(attempt: 3, proxy: ProxyCredential(username: "u", password: "p")),
+    ]
+    for order in orders {
       #expect(try JSONDecoder().decode(Order.self, from: JSONEncoder().encode(order)) == order)
     }
-    let report = Report.refused(attempt: 3, shares: [.folder], words: "a folder is shared")
-    #expect(try JSONDecoder().decode(Report.self, from: JSONEncoder().encode(report)) == report)
+    let reports: [Report] = [
+      .refused(attempt: 3, shares: [.folder], words: "a folder is shared"),
+      .stage(
+        attempt: 3, stage: .ready, os: "27.0", helper: "1", isResting: true,
+        inside: Inside(level: .normal, swap: 0, diskFree: 1)),
+    ]
+    for report in reports {
+      #expect(try JSONDecoder().decode(Report.self, from: JSONEncoder().encode(report)) == report)
+    }
   }
 }
