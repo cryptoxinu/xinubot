@@ -1,7 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import { type Reader, meta } from '../engine/rows.ts';
 import { threadRecord } from '../gateway/records.ts';
-import type { CardContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import type { EngineContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
@@ -74,7 +74,7 @@ export function deliver(
   p: Parts,
   t: Tx,
   { s, a, all }: { s: Stored; a: Automation; all: readonly Occurrence[] },
-  cards: readonly CardContent[],
+  cards: readonly EngineContent[],
   more: { labels?: Labels; key?: string } = {},
 ): string[] {
   const [o] = all;

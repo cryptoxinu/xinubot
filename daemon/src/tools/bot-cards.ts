@@ -2,7 +2,7 @@ import type { CardKind, Json, Labels, TableCard } from '@xinu/proto';
 import * as validators from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, NewCard, Tx } from '../store/index.ts';
+import { type CardContent, type NewCard, type Tx, isMaker } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { BotCards, CardBody, MadeBody } from './types.ts';
 
@@ -31,7 +31,10 @@ export function registerBotCard(kind: CardKind, check: Check): void {
   later.add(kind, check);
 }
 
-/** The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). */
+/**
+ * The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). A
+ * kind of the engine that a module has registered is the engine's here as well: a tool of ours has written all of its body.
+ */
 export function botCards(o: {
   runId: string;
   threadId: string;
@@ -63,8 +66,9 @@ export function botCards(o: {
         const labels = also === undefined ? o.labels() : unionLabels(o.labels(), also);
         const m = made(t, body, labels);
         const card = {
-          ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels, ...inWords(m) },
+          ...{ threadId: o.threadId, runId: o.runId, labels, ...inWords(m) },
           ...checked(kind, m.body),
+          createdBy: isMaker('bot', kind) ? 'bot' : 'engine',
         } as NewCard;
         id = t.putCard(card);
         m.then?.(id);

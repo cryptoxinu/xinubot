@@ -2,7 +2,7 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, Tx } from '../store/index.ts';
+import type { EngineContent, Tx } from '../store/index.ts';
 import type { Automation, AutomationId, Trigger, TriggerKind } from './automation.ts';
 import type { Occurrence, Stored } from './rows.ts';
 
@@ -38,9 +38,9 @@ export interface JobInput extends GateInput {
 export interface JobOutput {
   result: 'nothing' | 'report';
   text?: string;
-  card?: CardContent;
+  card?: EngineContent;
   /** Several, for a job with more than one result. */
-  cards?: CardContent[];
+  cards?: EngineContent[];
   state?: Json;
   /** One run of a model, inside the budget of the automation (rule 16). */
   wake?: { context: string };
@@ -135,6 +135,7 @@ export const registerTrigger = (kind: TriggerKind, parts: TriggerParts): void =>
 export const gateOf = (name: string): Gate =>
   gates.get(name) ?? notBuilt(`there is no check "${name}"`, 'gate');
 export const jobOf = (name: string): Job => jobs.get(name) ?? notBuilt(`there is no job "${name}"`, 'job');
+export const jobNames = (): string[] => jobs.keys();
 export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 /** The owner chose the time of this one, so nothing makes it wait and nothing counts against it. */
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>

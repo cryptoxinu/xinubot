@@ -65,8 +65,14 @@ export async function digestCard(
     .flatMap((k) => gaps.get(k)?.(o.runId, from, to) ?? [])
     .map((g) => ({ from: Math.max(from, g.from), to: Math.min(to, g.to) }))
     .filter((g) => g.from < g.to);
-  return { ...card, range: { from, to, gaps: merged(missing) } };
+  return { ...card, items: card.items.map(withoutReply), range: { from, to, gaps: merged(missing) } };
 }
+
+/** Nothing can write a reply yet (L13b), and a button that is refused is worse than none. The item can still be put away. */
+const withoutReply = (i: DigestItem): DigestItem =>
+  i.actions.includes('draft_reply')
+    ? { ...i, actions: [...i.actions.filter((a) => a !== 'draft_reply' && a !== 'dismiss'), 'dismiss'] }
+    : i;
 
 function merged(all: { from: number; to: number }[]): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];

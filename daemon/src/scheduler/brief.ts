@@ -7,7 +7,7 @@ import { XinuError } from '../errors.ts';
 import { readMeta } from '../gateway/meta.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, Tx } from '../store/index.ts';
+import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Automation, AutomationId } from './automation.ts';
@@ -292,4 +292,4 @@ const cardsBy = (r: Reader, ids: readonly string[]): Gathered['card'][] =>
 export function takeOver(t: Tx, takes: readonly string[]): void {
   for (const id of takes) t.updateCard(id, { state: 'superseded' });
 }
-export const asCard = (c: Composed): CardContent => ({ kind: 'digest', body: c.card });
+export const asCard = (c: Composed): EngineContent => ({ kind: 'digest', body: c.card });

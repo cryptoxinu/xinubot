@@ -174,10 +174,10 @@ test('gather.morning: what waits is found by code, the card is held against the 
   const [row] = d.rows("SELECT body, labels FROM cards WHERE kind = 'digest'");
   const card = JSON.parse(String(row?.['body'])) as DigestCard;
   assert.deepEqual(
-    card.items.map((i) => [i.source.ref, i.asksOwner, i.actions[0]]),
+    card.items.map((i) => [i.source.ref, i.asksOwner, i.actions]),
     [
-      [`${account}/key/key-1`, true, 'draft_reply'],
-      [`${account}/old/old-1`, false, 'open'],
+      [`${account}/key/key-1`, true, ['open', 'dismiss']],
+      [`${account}/old/old-1`, false, ['open', 'dismiss']],
     ],
   );
   // Said by code: who wrote it, and where the mailbox itself shows it.

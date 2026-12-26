@@ -452,7 +452,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   await x.call(w, 'files', { op: 'read', path: 'mine.txt' });
   const item = (ref: string): JsonObject => ({
     ...{ title: 'Sam asks', summary: 'Complete. Lunch?', source: { kind: 'mail', ref } },
-    ...{ asksOwner: true, actions: ['open'] },
+    ...{ asksOwner: true, actions: ['open', 'draft_reply'] },
   });
   const digest = (ref: string, range = { from: 100, to: 200 }) =>
     x.call(w, 'send_card', { op: 'digest', title: 'Today', range, leftOut: 0, items: [item(ref)] });
@@ -461,6 +461,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   const good = said(await digest('msg_77'));
   assert.deepEqual([lastCard().range.gaps, good['gaps']], [[], undefined]);
   assert.deepEqual(good['itemIds'], [lastCard().items[0]?.id]);
+  assert.deepEqual(lastCard().items[0]?.actions, ['open', 'dismiss'], 'nothing can write a reply yet');
   for (const ref of ['msg_99', 'msg_7', 'invented'])
     refusedWith(await digest(ref), 'invalid_argument', /no tool of this run/);
   gap = { from: 50, to: 120 };
