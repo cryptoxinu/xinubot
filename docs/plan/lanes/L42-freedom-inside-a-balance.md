@@ -321,15 +321,9 @@ own to it.
 | The pattern for an amount of money | A currency sign or code beside a number, and number words beside a currency word, in the lint's languages |
 | How long a kept version lasts | 30 days, counted against the workspace quota |
 
-## Later
+## Found by the second audit of L42a, and repaired
 
-What the second audit of L42a found and what may wait. Paths are under `daemon/src/tools/files/`.
-
-1. **A save beside an approved write.** Such a write has no row in `kept_files`. If Xinu Host fails just after the
-   exchange, and the owner saved at that very moment, the save stays in a hidden `.name.….new` and nobody says so. When
-   `publish` fails in `settle`, give the save its `(saved)` name.
-2. **A file with "deny delete" in its access list** cannot be exchanged. The rule was copied to the temporary file, which
-   then cannot be removed either: a hidden copy of the new text stays.
-3. **Forms that load only with a plug-in:** `plantuml` with `!include`, `vega`, `leaflet`, `embed`, `banner:` in the
-   front matter, `image-set` in Mermaid's `themeCSS`, and `$=` in double backticks. One rule would cover most: a new block
-   in a drawing language with an outside address asks.
+1. **A save beside an approved write.** What cannot be put back gets a name that the owner sees (`safe_write.never_hidden`).
+2. **A file with "deny delete" in its access list.** Xinu Host takes that rule from the file beside it when the two cannot
+   change places, so no hidden copy stays (`OwnerFilesTests`).
+3. **Forms that load only with a plug-in** ask, in every drawing language and in the settings of a note (`plain.loads`).

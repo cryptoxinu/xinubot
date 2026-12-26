@@ -1,4 +1,5 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -8,7 +9,7 @@ export interface Outcome {
   state: string;
   /** The code that the run ended with, if it has one. */
   reason?: string;
-  /** The tools that the model was offered, and those that it can look for. */
+  /** The tools that the model was offered, those included that it has to look for first. */
   tools: string[];
   /** Everything that the bot said, marks of sources turned into links. */
   said: string;
@@ -77,6 +78,8 @@ export interface DrawnTask {
   facts?: Omit<PlantedFact, 'id' | 'since'>[];
   /** Puts the pages in place. */
   world?(web: FixtureWeb): void;
+  /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
+  mail?(box: MailBox, now: number): void;
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */

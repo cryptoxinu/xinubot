@@ -405,8 +405,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'folders.label folders.path folders.body', table: 'folders', kind: 'permission' },
     ...{ ids: 'fld_', key: 'x.id', at: 'x.created_at' },
-    remove: `UPDATE folders SET label = '', path = '', body = :marker, revoked_at = ifnull(revoked_at, :now)
-             WHERE id = :key`,
+    remove: `UPDATE folders SET label = '', path = '', body = :marker, file_no = NULL,
+               revoked_at = ifnull(revoked_at, :now) WHERE id = :key`,
   },
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },
