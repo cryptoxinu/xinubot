@@ -75,12 +75,9 @@ export function read(message: string): Said | null {
   if (UNDO_NAMED.test(said)) return { kind: 'undo', named: true };
   if (UNDO.test(said)) return { kind: 'undo', named: false };
   if (WHICH.test(said)) return { kind: 'which' };
-  // "Always use X" is said of the bot, and not of this talk alone.
+  // "Always use X" is said of the bot, unless a place is said with it.
   const always = /^always (.+)$/.exec(said)?.[1];
-  const found = change(always ?? said, false);
-  return always !== undefined && found?.kind === 'change' && found.scope === 'thread'
-    ? { ...found, scope: 'bot' }
-    : found;
+  return change(always ?? said, false, always === undefined || / here\b/.test(always) ? 'thread' : 'bot');
 }
 
 /** The wish of the owner as a bot passes it on. That it is about a model is certain then, as behind the command. */
@@ -104,13 +101,14 @@ const withoutManners = (words: string): string =>
 
 function anyOf(rest: string): Said {
   const { scope, role } = parts(rest);
-  return { kind: 'change', scope, role, target: 'any', by: 'word', isCommand: true };
+  return { kind: 'change', scope: scope ?? 'thread', role, target: 'any', by: 'word', isCommand: true };
 }
 
-/** Takes who and what it is for off the end, in whatever order they stand. */
-function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space' | 'everyone'; role: Role } {
+type Place = Extract<Said, { kind: 'change' }>['scope'];
+/** Takes who and what it is for off the end, in whatever order they stand. `scope`: null when no place was said. */
+function parts(words: string): { rest: string; scope: Place | null; role: Role } {
   let rest = ` ${words}`;
-  let scope: 'thread' | 'bot' | 'space' | 'everyone' | null = null;
+  let scope: Place | null = null;
   let role: Role | null = null;
   for (let before = ''; before !== rest;) {
     before = rest;
@@ -125,12 +123,13 @@ function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space'
         role = means;
       }
   }
-  return { rest: rest.trim(), scope: scope ?? 'thread', role: role ?? 'talk' };
+  return { rest: rest.trim(), scope, role: role ?? 'talk' };
 }
 
-function change(said: string, isCommand: boolean): Said | null {
+/** `preset`: the place when none was said. */
+function change(said: string, isCommand: boolean, preset: Place = 'thread'): Said | null {
   const { rest, scope, role } = parts(said);
-  const of = { kind: 'change', scope, role, isCommand } as const;
+  const of = { kind: 'change', scope: scope ?? preset, role, isCommand } as const;
   if (/^(?:change|switch) (?:the |your )?models?$/.test(rest)) return { ...of, target: 'any', by: 'word' };
   if (LEAVES.test(rest)) return { ...of, target: 'automatic', by: 'word' };
   const wanted = CHANGE.exec(rest)?.[1];
@@ -146,7 +145,8 @@ function change(said: string, isCommand: boolean): Said | null {
     .replace(/ models?$/, '');
   if (name === '') return null;
   const isWord = isCommand || name !== wanted.replace(/^the /, '') || / models? to /.test(rest);
-  const isForm = SWITCHES.test(rest) || scope !== 'thread' || / for this(?: one)?$/.test(said);
+  const isWide = scope !== null && scope !== 'thread';
+  const isForm = SWITCHES.test(rest) || isWide || / for this(?: one)?$/.test(said);
   return { ...of, target: { name }, by: isWord ? 'word' : isForm ? 'form' : 'name' };
 }
 
