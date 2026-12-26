@@ -14,6 +14,7 @@ import {
 import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
 import type { HostProbe, HostSample } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
+import { hostRule } from '../../src/policy/host-view.ts';
 import { noteSigned } from '../../src/policy/signed-items.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
@@ -425,7 +426,8 @@ export function signed(
   const signature =
     kind === 'limit'
       ? signLimit(by, { key, ...(value as { ceilingMicro: number }), epoch, at })
-      : signItem(by, { ...item, epoch });
+      : // One that takes the place of another is newer than it, as when the owner signs again.
+        signItem(by, { ...item, epoch, version: hostRule(t, kind, key)?.revision ?? 0 });
   putItem(t, { ...item, signature });
   noteSigned(t, item, JSON.parse(signature) as { body: string });
 }

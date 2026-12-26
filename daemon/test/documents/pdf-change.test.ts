@@ -30,6 +30,24 @@ async function filled(old: Buffer, fields: FieldValues): Promise<Buffer> {
   return made;
 }
 
+/** Such forms have a field and its place on the page in one, and no value where nobody wrote one. */
+function inOne(pdf: PDFDocument, name: string): PDFDict {
+  const over = pdf.getPage(0).node.Annots() ?? assert.fail('it has fields');
+  const { dict, ref } = pdf.getForm().getField(name).acroField;
+  const [kid] = dict.lookup(PDFName.of('Kids'), PDFArray).asArray();
+  for (const [key, x] of pdf.context.lookup(kid, PDFDict).entries())
+    if (key !== PDFName.of('Parent')) dict.set(key, x);
+  over.set(over.indexOf(kid ?? assert.fail(name)) ?? assert.fail(name), ref);
+  for (const key of ['Kids', 'V']) dict.delete(PDFName.of(key));
+  return dict;
+}
+/** Describes the form a second time, in the older way. */
+function addOlder(pdf: PDFDocument, data: string): void {
+  const all = `<xfa:datasets xmlns:xfa="x"><xfa:data>${data}</xfa:data></xfa:datasets>`;
+  const older = [PDFString.of('datasets'), pdf.context.register(pdf.context.flateStream(all))];
+  pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj(older));
+}
+
 describe('pdf.fill', () => {
   it('fields are filled behind the old file, whose bytes all stay, and read back', async () => {
     const old = await madeForm();
@@ -112,6 +130,56 @@ describe('pdf.fill', () => {
     await refuses(filledIn(old, { member: 'yes' }), /true or false/);
     await refuses(filledIn(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
     await refuses(filledIn(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
+  });
+  it('a field that is empty stays so when the older form goes, whatever its default says', async () => {
+    const withOlder = (told: string): Promise<Buffer> =>
+      madeForm((pdf) => {
+        for (const [name, value] of [
+          ['remarks', PDFString.of('See the notes')],
+          ['town', PDFString.of('Graz')],
+          ['member', PDFName.of('Yes')],
+        ] as const) {
+          const dict = inOne(pdf, name);
+          dict.set(PDFName.of('AS'), PDFName.of('Off'));
+          dict.set(PDFName.of('DV'), value);
+        }
+        addOlder(pdf, `<remarks>${told}</remarks><town>Graz</town>`);
+      });
+    const next = await filled(await withOlder(''), { name: 'Ana Moreau' });
+    const { name, remarks, town, member } = Object.fromEntries(await valuesIn(next));
+    assert.deepEqual(
+      { name, remarks, town, member },
+      // The town is the default and the value of the form as well.
+      { name: 'Ana Moreau', remarks: '', town: 'Graz', member: 'no' },
+    );
+    // What only the older form holds is not lost without a word.
+    await refuses(
+      filled(await withOlder('by the lake'), { name: 'Ana Moreau' }),
+      /"remarks" has changed/,
+      'tool_failed',
+    );
+  });
+  it('what a group of fields holds is not the value of an empty field with the name of the group', async () => {
+    const withGroups = (own: string): Promise<Buffer> =>
+      madeForm((pdf) => {
+        const answer = pdf.getForm().createTextField('answer.answer');
+        answer.addToPage(pdf.getPage(0), { x: 200, y: 450, width: 250, height: 20 });
+        for (const name of ['answer.answer', 'remarks']) inOne(pdf, name);
+        addOlder(
+          pdf,
+          `<answer><answer>${own}</answer><yes>0</yes><no>0</no></answer><remarks><yes>0</yes><no>0</no></remarks>`,
+        );
+      });
+    const old = await withGroups('');
+    const values = await valuesIn(old);
+    assert.deepEqual([values.get('answer.answer'), values.get('remarks')], ['', '']);
+    assert.doesNotMatch(JSON.stringify(await readFile(old, { part: 'text' })), /filled in: 0/);
+    const next = await valuesIn(await filled(old, { name: 'Ana Moreau', 'answer.answer': 'both' }));
+    assert.deepEqual([next.get('answer.answer'), next.get('remarks')], ['both', '']);
+    // What the field itself holds is read without the rest of its group, and is not lost without a word.
+    const told = await withGroups('by the lake');
+    assert.equal((await valuesIn(told)).get('answer.answer'), 'by the lake');
+    await refuses(filled(told, { name: 'Ana Moreau' }), /"answer.answer" has changed/, 'tool_failed');
   });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
     const pdf = await PDFDocument.create();

@@ -32,7 +32,9 @@ public struct SystemCommands: CommandRunner {
     }
     let command = RunningCommand(path, arguments, grace: grace)
     return await withTaskCancellationHandler {
-      await command.result(patience: patience)
+      await command.result(patience: patience).map {
+        CommandResult(status: $0.status, output: String(decoding: $0.output, as: UTF8.self))
+      }
     } onCancel: {
       command.giveUp()
     }
@@ -40,8 +42,9 @@ public struct SystemCommands: CommandRunner {
 }
 
 /// One tool from its start to its end. Everything happens on its queue, so no other thread ever waits for it.
-private final class RunningCommand: @unchecked Sendable {
-  private static let largest = 4 * 1024 * 1024
+final class RunningCommand: @unchecked Sendable {
+  typealias Ended = (status: Int32, output: Data)
+  private let largest: Int
   private let queue = DispatchQueue(label: "xinu.command")
   private let process = Process()
   private let pipe = Pipe()
@@ -49,21 +52,35 @@ private final class RunningCommand: @unchecked Sendable {
   // Used on the queue only.
   private var output = Data()
   private var source: (any DispatchSourceRead)?
-  private var waiting: CheckedContinuation<CommandResult?, Never>?
+  private var waiting: CheckedContinuation<Ended?, Never>?
   private var isOver = false
 
-  init(_ path: String, _ arguments: [String], grace: Double) {
+  /// Bytes that are given go in while the tool works, so neither waits for the other.
+  private var given: Data?
+
+  /// `mergesErrors`: what it writes as errors is a part of the output; otherwise nobody reads it.
+  init(
+    _ path: String, _ arguments: [String], grace: Double, input: MediaInput? = nil,
+    largest: Int = 4 * 1024 * 1024, mergesErrors: Bool = true
+  ) {
     self.grace = grace
+    self.largest = largest
     process.executableURL = URL(filePath: path)
     process.arguments = arguments
     process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C"]
     process.currentDirectoryURL = URL(filePath: "/")
-    process.standardInput = FileHandle.nullDevice
+    switch input {
+    case nil: process.standardInput = FileHandle.nullDevice
+    case .file(let file): process.standardInput = file
+    case .data(let bytes):
+      process.standardInput = Pipe()
+      given = bytes
+    }
     process.standardOutput = pipe
-    process.standardError = pipe
+    process.standardError = mergesErrors ? pipe : FileHandle.nullDevice
   }
 
-  func result(patience: Double) async -> CommandResult? {
+  func result(patience: Double) async -> Ended? {
     await withCheckedContinuation { one in
       queue.async {
         guard !self.isOver else { return one.resume(returning: nil) }
@@ -79,6 +96,15 @@ private final class RunningCommand: @unchecked Sendable {
   private func start() {
     process.terminationHandler = { _ in self.queue.async { self.ended() } }
     guard (try? process.run()) != nil else { return answer(nil) }
+    if let given, let end = (process.standardInput as? Pipe)?.fileHandleForWriting {
+      self.given = nil
+      // A tool that ends early is no reason for this app to end.
+      _ = fcntl(end.fileDescriptor, F_SETNOSIGPIPE, 1)
+      Thread.detachNewThread {
+        try? end.write(contentsOf: given)
+        try? end.close()
+      }
+    }
     let file = pipe.fileHandleForReading.fileDescriptor
     _ = fcntl(file, F_SETFL, O_NONBLOCK)
     let source = DispatchSource.makeReadSource(fileDescriptor: file, queue: queue)
@@ -94,10 +120,7 @@ private final class RunningCommand: @unchecked Sendable {
     _ = drain()
     guard !isOver else { return }
     let isExit = process.terminationReason == .exit
-    answer(
-      isExit
-        ? CommandResult(
-          status: process.terminationStatus, output: String(decoding: output, as: UTF8.self)) : nil)
+    answer(isExit ? (process.terminationStatus, output) : nil)
   }
 
   /// The answer is settled now, whatever the tool still does.
@@ -111,7 +134,7 @@ private final class RunningCommand: @unchecked Sendable {
     }
   }
 
-  private func answer(_ result: CommandResult?) {
+  private func answer(_ result: Ended?) {
     isOver = true
     stopReading()
     waiting?.resume(returning: result)
@@ -133,7 +156,7 @@ private final class RunningCommand: @unchecked Sendable {
       if count < 0 { return errno == EAGAIN }
       if count == 0 { return false }
       output += chunk[..<count]
-      if output.count > Self.largest {
+      if output.count > largest {
         abandon()
         return false
       }
