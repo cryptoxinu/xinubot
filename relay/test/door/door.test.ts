@@ -202,6 +202,15 @@ test('a caller who does not prove its key is ended, and holds few places until t
   other.socket.destroy();
 });
 
+/** Fails instead of waiting for ever when the door leaves a line open. */
+const isEnded = (closed: Promise<unknown>): Promise<unknown> => {
+  let late: NodeJS.Timeout | undefined;
+  const limit = new Promise((_, no) => {
+    late = setTimeout(() => no(new assert.AssertionError({ message: 'the line was not ended' })), 15_000);
+  });
+  return Promise.race([closed, limit]).finally(() => clearTimeout(late));
+};
+
 test('a device that is removed while it is connected is ended, and the others stay', async () => {
   assert.equal(await push([PHONE]), 200);
   const [home, phone] = await Promise.all([line(), line(caller, false, PHONE)]);
@@ -209,7 +218,7 @@ test('a device that is removed while it is connected is ended, and the others st
   await new Promise((r) => setTimeout(r, PROOF_MS * 1.5));
   assert.equal(phone.socket.destroyed, false, 'a listed one is not ended');
   assert.equal(await push([]), 200);
-  await phone.closed;
+  await isEnded(phone.closed);
   assert.equal(home.socket.destroyed, false);
   home.socket.destroy();
 });
@@ -221,11 +230,11 @@ test('one that has still to hear of it has a stranger’s time, and a few KB', a
   const before = phone.got();
   phone.socket.write('goodbye');
   while (phone.got() < before + 7) await new Promise((r) => setTimeout(r, 5));
-  await phone.closed;
+  await isEnded(phone.closed);
   assert.equal(await asks(PHONE), 'true', 'it may come again');
   const greedy = await line(caller, false, PHONE);
   greedy.socket.write(Buffer.alloc(FAREWELL_BYTES * 4));
-  await greedy.closed;
+  await isEnded(greedy.closed);
   assert.ok(greedy.got() <= FAREWELL_BYTES, `${greedy.got()} bytes came back`);
   assert.equal(await asks(PHONE), 'false');
 });
