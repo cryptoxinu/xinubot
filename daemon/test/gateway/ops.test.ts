@@ -73,6 +73,7 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   const cases: Partial<Record<RouteId, () => Promise<[string, JsonObject, ScriptedDevice?]>>> = {
     'POST /threads': () => Promise.resolve(['/threads', { bot: 'primary', space: 'work', title: 'New' }]),
     'POST /threads/{id}/messages': () => Promise.resolve([`/threads/${thread}/messages`, text('hello')]),
+    'PUT /threads/{id}/place': () => Promise.resolve([`/threads/${g.thread()}/place`, { place: 'away' }]),
     'POST /runs/{id}/steer': async () => [`/runs/${await run()}/steer`, text('to the left')],
     'POST /runs/{id}/cancel': async () => [`/runs/${await run()}/cancel`, {}],
     'POST /cards/{id}/answer': () =>

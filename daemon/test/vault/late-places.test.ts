@@ -42,6 +42,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   watches: ['state'],
   mandate_drafts: ['draft', 'source'],
   audit_log: ['body', 'salt'],
+  find_picks: ['request', 'words', 'candidates', 'picked'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';

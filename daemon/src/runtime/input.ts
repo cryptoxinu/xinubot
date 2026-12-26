@@ -232,7 +232,7 @@ function answeredPart(r: Reader, runId: string): Part {
   const called = linkedInput()?.called(r, runId) ?? null;
   if (called !== null) return called;
   const cards = r
-    .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY id')
+    .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY rowid')
     .all([runId]);
   const lines = cards.map(({ kind, state, body, fallback }) => {
     const { markdown } = JSON.parse(String(body)) as { markdown?: string };
