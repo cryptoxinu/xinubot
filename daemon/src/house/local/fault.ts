@@ -4,6 +4,7 @@ type Why = NonNullable<HouseFault['why']>;
 const CODES: Readonly<Record<Why, HouseFault['code']>> = {
   wrong_code: 'invalid_argument',
   no_room: 'conflict',
+  full: 'conflict',
   no_answer: 'house_no_answer',
   not_known: 'not_found',
   not_allowed: 'house_refused',

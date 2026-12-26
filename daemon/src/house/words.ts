@@ -78,6 +78,9 @@ export const PAIRING: Readonly<
     'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
+/** The state for it is `failed`: no app has a word of its own for this. */
+export const FULL =
+  'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.';
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
   why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';

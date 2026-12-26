@@ -72,6 +72,9 @@ test('house.pair: each way in which it does not work has its own words, and noth
   h.driver.codes.set('full', () => {
     throw new HouseError('no_room');
   });
+  h.driver.codes.set('many', () => {
+    throw new HouseError('full');
+  });
   h.driver.codes.set('quiet', () => {
     throw new HouseError('no_answer');
   });
@@ -91,6 +94,10 @@ test('house.pair: each way in which it does not work has its own words, and noth
     'This device has no room for one more controller. Remove one in its own settings.',
   ]);
   assert.equal((await of('quiet'))[0], 'no_answer');
+  assert.deepEqual(await of('many'), [
+    'failed',
+    'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.',
+  ]);
   const [state, words] = await of('away');
   assert.equal(state, 'outside');
   assert.match(words ?? '', /outside your home network.*same network as the server/);

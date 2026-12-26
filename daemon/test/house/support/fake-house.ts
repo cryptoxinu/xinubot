@@ -42,6 +42,8 @@ export class FakeDriver implements HouseDriver {
   /** What is added by a code. */
   readonly codes = new Map<string, () => Paired>();
   leaves = true;
+  /** Devices that sleep at the start and have not spoken yet. */
+  readonly awaited = new Set<number>();
   /** What it says of its files at the next start. */
   damaged: Described['damaged'];
   #tell: ((s: State, by?: 'switch' | 'maker') => void) | null = null;
@@ -116,7 +118,13 @@ export class FakeDriver implements HouseDriver {
     );
   reaches = (): Reach[] =>
     [...this.links.values()].flatMap((l) =>
-      [...l.devices].map((device) => ({ device, state: 'ok' as const, since: this.#clock.now() })),
+      [...l.devices].map((device) => {
+        const isAwaited = [...this.awaited].some((n) => dev(n) === device);
+        const since = this.#clock.now();
+        return isAwaited
+          ? { device, state: 'sleeping' as const, since, isAwaited }
+          : { device, state: 'ok' as const, since };
+      }),
     );
 
   pair(_: Candidate | null, proof: PairProof): Promise<Paired> {
