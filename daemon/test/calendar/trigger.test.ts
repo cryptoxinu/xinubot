@@ -8,7 +8,7 @@ import { calendarSource, runsBehindKey } from '../../src/connectors/calendar/tri
 import type { Reader } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
-import { type Watch, registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
+import { type Watch, registerBehindKey, registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import { automation } from '../support/automations.ts';
 import { calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -102,11 +102,13 @@ async function start(t: TestContext) {
     t,
     {},
     {
-      wire: (h) =>
+      wire(h) {
+        registerBehindKey('cal', runsBehindKey);
         registerTriggerSource(
           'calendar:calendar',
           calendarSource({ clock: h.clock, store: () => h.store, calendar: diary }),
-        ),
+        );
+      },
     },
   );
   const from = lab.b.clock.now();
@@ -435,6 +437,50 @@ test('trigger.calendar: once somebody else has signed in, what is near in their 
   assert.equal(told(second), 0);
   diary.put('new', from + 6 * MINUTE);
   assert.equal(told(await look(second.state)), 1);
+});
+
+test('trigger.calendar: a circle over two automations that put events in for each other ends', async (t) => {
+  const { diary, lab, from } = await start(t);
+  await lab.make(watches('one', before(10)));
+  await lab.make(watches('two', before(20)));
+  await lab.pass(MINUTE);
+  /** What the work of this automation has put into the calendar, as its receipt says it. */
+  let made = 0;
+  const makes = (slug: string, title: string, minutes: number): void => {
+    const e = diary.put(title, from + minutes * MINUTE);
+    const by = lab.all(slug).findLast((o) => o.state === 'done') ?? assert.fail(`${slug} has not run`);
+    const receipt = { ref: { account: ACCOUNTS.calendar, event: e.id } };
+    lab.b.tx((x) => {
+      const run = x
+        .prepare("SELECT id FROM runs WHERE occurrence_id = ?1 OR request_ref = 'occ:' || ?1")
+        .get([by.id]);
+      x.prepare(
+        `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, account, binding, target, machine,
+           payload_blob, digest, labels, facts, policy_version, decision, epoch, state, receipt, expires_at, created_at)
+         VALUES (?, ?, 'stp', 'primary', 'personal', 'calendar', 'create', ?, 1, '{}', 'mac', 'x', 'x', '{}', '{}', 1,
+           '{}', 1, 'confirmed', ?, 0, 0)`,
+      ).run([
+        ...[`act_${String((made += 1)).padStart(26, '0')}`, String(run?.['id'])],
+        ...[ACCOUNTS.calendar, JSON.stringify(receipt)],
+      ]);
+    });
+  };
+  const became = (slug: string, title: string): string[] =>
+    lab
+      .all(slug)
+      .filter((o) => o.key.includes(title))
+      .map((o) => o.reason ?? o.state);
+  diary.put('first', from + 60 * MINUTE);
+  await lab.pass(60 * MINUTE, MINUTE);
+  assert.deepEqual([became('one', 'first'), became('two', 'first')], [['done'], ['done']]);
+  // What the one has made starts the other one, and not itself.
+  makes('one', 'second', 120);
+  await lab.pass(60 * MINUTE, MINUTE);
+  assert.deepEqual([became('one', 'second'), became('two', 'second')], [['chain'], ['done']]);
+  // What the other one makes of that would lead back to the first.
+  makes('two', 'third', 180);
+  await lab.pass(60 * MINUTE, MINUTE);
+  assert.deepEqual([became('one', 'third'), became('two', 'third')], [['chain'], ['chain']]);
 });
 
 test('trigger.calendar: a trigger that says neither before nor after is refused', async (t) => {
