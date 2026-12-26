@@ -1,0 +1,69 @@
+import type { CanSend, ErrorCode, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
+import type { Action } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import type { AccountKind } from '../policy/types.ts';
+import { Registry } from '../registry.ts';
+import type { Tx } from '../store/index.ts';
+import type { Draft } from '../voices/types.ts';
+
+/** What a channel does with a message that may go. A connector registers one for its kind of account, in `wire`. */
+export interface Sender {
+  /**
+   * Submits what `bytesOf(a)` gives, and the attachments that the target of `a` names, once. It reads nothing from the
+   * draft or from a copy at the provider, and nothing below it tries again. It throws `EffectNotApplied` only on proof that
+   * nothing has left; any other error means that nobody knows. `signal` ends when the time for it is over.
+   */
+  send(a: Action, key: string, authority: SignedAuthority | null, signal: AbortSignal): Promise<Receipt>;
+  /**
+   * What the service knows of this very action: by its key, or by a record that our own side made while it sent. A message
+   * that merely says the same is null (R-131).
+   */
+  readBack?(a: Action): Promise<Receipt | null>;
+  /** Without it a message can always be sent there. */
+  canSend?(target: SendTarget): Promise<CanSend>;
+  /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */
+  liveTarget?(target: SendTarget): Promise<SendTarget>;
+}
+
+const senders = new Registry<AccountKind, Sender>('sender');
+export const registerSender = (kind: AccountKind, s: Sender): void => senders.add(kind, s);
+/** For `effect.ts` alone, which holds the only call of `send`. */
+export const senderOf = (kind: AccountKind): Sender | null => senders.get(kind) ?? null;
+/** What may be asked of a channel before anything is allowed. */
+export const waysOf = (kind: AccountKind): Pick<Sender, 'canSend' | 'liveTarget'> | null =>
+  senders.get(kind) ?? null;
+
+const held = new WeakMap<Action, Uint8Array>();
+/** The bytes that were approved, checked against the digest by the engine just before. */
+export const holdBytes = (a: Action, payload: Uint8Array): void => void held.set(a, payload);
+/** The one place where a sender gets what it sends: the text, with its signature block. */
+export function bytesOf(a: Action): Uint8Array {
+  const payload = held.get(a);
+  if (payload === undefined) throw new XinuError('approval_mismatch', 'this action is not being sent');
+  return payload;
+}
+
+/** `confirmed`: with a receipt, or found by a look-up. `owner_resolved`: the owner has said that it went. */
+export type How = 'confirmed' | 'owner_resolved' | 'owner_reported' | 'seen_in_store';
+type SentHook = (t: Tx, d: Draft, how: How) => void;
+const hooks = new Registry<string, SentHook>('hook of what was sent');
+/** Runs in the transaction in which a draft becomes `sent`. One that throws is logged and takes nothing back. */
+export const onSent = (fn: SentHook): void => hooks.add(`${hooks.keys().length}`, fn);
+export const sentHooks = (): SentHook[] => hooks.keys().flatMap((k) => hooks.get(k) ?? []);
+
+const CODES: Partial<Record<CanSend, ErrorCode>> = {
+  host_locked: 'host_locked',
+  permission_missing: 'permission_missing',
+};
+const WHY: Record<Exclude<CanSend, 'ok'>, string> = {
+  host_locked: 'the Mac is locked',
+  permission_missing: 'a permission on the Mac is missing',
+  unsupported: 'this version cannot send there',
+  reply_window: 'the time in which this service takes an answer is over',
+  out_of_scope: 'the account was connected without the right to send',
+  no_right: 'the account may not write there',
+  copy_only: 'this service lets nobody but you send',
+};
+/** Null when it can. */
+export const refusalOf = (can: CanSend): XinuError | null =>
+  can === 'ok' ? null : new XinuError(CODES[can] ?? 'unsupported', WHY[can], { canSend: can });

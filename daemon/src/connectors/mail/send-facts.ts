@@ -1,6 +1,7 @@
 import type { JsonObject, MailTarget, SendTarget, Subject } from '@xinu/proto';
 import type { Store } from '../../store/index.ts';
-import { personWith } from '../shared/handles.ts';
+import type { AccountRef } from '../../engine/types.ts';
+import { parseHandle, personWith } from '../shared/handles.ts';
 import { type AnsweredThread, type SendFacts, sendFacts, sendSubjects } from '../shared/send-guard.ts';
 import { type MailConnector, mailRow, ownOf } from './index.ts';
 import type { Whole } from './types.ts';
@@ -58,6 +59,19 @@ export const mailFacts =
       ...(threadPeople === undefined ? {} : { threadPeople }),
     };
   };
+/**
+ * Where a mail goes that a mail program on a Mac sends, so that a copy of one that went out from here is known for one.
+ * Null when the program shows a name and no address: that could be anybody.
+ */
+export function mailFromDesktop(
+  { id }: Pick<AccountRef, 'id'>,
+  recipients: readonly string[],
+): SendTarget | null {
+  const to = recipients.flatMap((x) => parseHandle('email', x)?.value ?? []);
+  if (to.length === 0 || to.length < recipients.length) return null;
+  return { ...{ channel: 'mail', account: id, to, cc: [], bcc: [] }, ...{ subject: '', attachments: [] } };
+}
+
 /** For whoever judges a send again without the draft. */
 export const mailRepliedTo =
   (p: FactParts) =>
