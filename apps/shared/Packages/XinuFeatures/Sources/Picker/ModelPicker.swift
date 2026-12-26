@@ -16,7 +16,7 @@ protocol PickerHost: AnyObject, Sendable {
   func botNames() async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue
   func browse(_ url: URL) async -> Bool
-  func keep(secret value: String, as name: SecretName) async throws -> Bool
+  func keep(secret value: String, as name: XinuSync.SecretName) async throws -> Bool
   func tell(price input: Int, _ output: Int, of model: Prices.Missing) async throws
 }
 
