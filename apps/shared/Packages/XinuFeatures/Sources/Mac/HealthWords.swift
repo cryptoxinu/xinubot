@@ -13,8 +13,11 @@ struct HealthLine: Identifiable, Equatable {
     let (group, name) = Self.split(part.component)
     id = part.component
     // A new version that is still being watched works.
-    isFine = ["ok", "ready", "not_needed", "trial"].contains(part.state)
-    needsMac = !isFine && ["disk", "host", "helper", "permission", "posture"].contains(group)
+    isFine =
+      ["ok", "ready", "not_needed", "trial"].contains(part.state)
+      || (part.component == "volume" && part.state == "open")
+    needsMac =
+      !isFine && ["disk", "host", "helper", "permission", "posture", "volume"].contains(group)
     title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
     line = isFine ? nil : Self.sentence(part, group)
   }
@@ -33,7 +36,8 @@ struct HealthLine: Identifiable, Equatable {
     "policy": "Your rules", "engine": "Their work", "views": "What they draw for you",
     "gateway": "This connection", "push": "Notices to your phone",
     "push.key": "The key for notices", "audit": "The log of what was done",
-    "disk": "Room on your Mac", "pairing": "Adding a device", "update": "Its version",
+    "volume": "Where your data lies", "disk": "Room on your Mac", "pairing": "Adding a device",
+    "update": "Its version",
     "documents": "Reading documents", "models/order": "Which model answers",
     "home": "The files of your bots", "purge": "Removing what you deleted",
     "vault": "Your passwords and keys", "vault_reader": "Finding passwords in what you write",
@@ -67,6 +71,7 @@ struct HealthLine: Identifiable, Equatable {
     case ("host", _): return "Xinu Host did not answer. Open it on your Mac."
     case ("posture", "unknown"): return "It could not be looked at."
     case ("posture", _): return "It is not as it should be. Xinu Host on your Mac says what to do."
+    case ("volume", _): return "It is not open. Xinu Host on your Mac says what to do."
     case (_, "starting"): return "It is starting."
     default: return "It is off right now. The rest works."
     }
