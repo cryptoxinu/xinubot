@@ -138,7 +138,10 @@ import XinuVerify
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
     _ = try await phone.pair(.first, mac)
-    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    // Its own look at the log writes down the entry too, and may come after the secret.
+    try await eventually("the Mac has the secret, and the log was looked at") {
+      phone.identity?.gaveSecret == true && phone.identity?.auditN != nil
+    }
     var identity = try #require(phone.identity)
     identity.auditN = 20
     phone.identities.save(.paired(identity))
