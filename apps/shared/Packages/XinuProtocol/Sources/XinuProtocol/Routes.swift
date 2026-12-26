@@ -21,6 +21,32 @@ public struct SignedOperation: Codable, Sendable, Equatable {
   }
 }
 
+/// rev is the one that the owner saw.
+public struct LinkChoiceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var choice: LinkChoice
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, choice: LinkChoice, rev: Int) {
+    self.clientOpId = clientOpId
+    self.choice = choice
+    self.rev = rev
+  }
+}
+
+/// 10 GB more over our relay, for this month alone (R-363).
+public struct LinkMoreRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var month: Month
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, month: Month, rev: Int) {
+    self.clientOpId = clientOpId
+    self.month = month
+    self.rev = rev
+  }
+}
+
 /// body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key.
 public struct SignedPairing: Codable, Sendable, Equatable {
   public var body: String
@@ -3873,6 +3899,35 @@ public struct RevokeRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct DeviceWorkAnswer: Codable, Sendable, Equatable {
+  public var work: [DeviceWork]
+
+  public init(work: [DeviceWork]) {
+    self.work = work
+  }
+}
+
+/// A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.
+public struct DeviceWork: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var threadId: ThreadId?
+  public var title: String?
+
+  public init(bot: Slug, threadId: ThreadId? = nil, title: String? = nil) {
+    self.bot = bot
+    self.threadId = threadId
+    self.title = title
+  }
+}
+
+public struct DeviceStopAnswer: Codable, Sendable, Equatable {
+  public var stopped: Int
+
+  public init(stopped: Int) {
+    self.stopped = stopped
+  }
+}
+
 public struct WhoseDevice: Codable, Sendable, Equatable {
   public var deviceId: DeviceId
   public var `is`: Is
@@ -4260,6 +4315,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/folders/{id}/close", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/limits/raise", auth: .device, approvalKey: ["limit"], mutation: true, transient: false),
     Route(method: "GET", path: "/audit", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/audit/head", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -4340,6 +4396,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/runtime/login/{account}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PUT", path: "/link/relay", auth: .device, approvalKey: ["link_relay"], mutation: true, transient: false),
+    Route(method: "POST", path: "/link/more", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
@@ -4359,6 +4419,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/devices/{id}/work", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/devices/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/drop-approval", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/house", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/act", auth: .device, approvalKey: nil, mutation: true, transient: false),

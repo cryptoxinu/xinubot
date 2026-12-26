@@ -69,6 +69,7 @@ public actor SyncEngine {
   /// The talks that were asked for the number of their last message since the last snapshot.
   private var numbered: Set<ThreadId> = []
   private var onLive: [@Sendable () async -> Void] = []
+  private var onLink: @Sendable (LinkView) async -> Void = { _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
@@ -116,6 +117,7 @@ public actor SyncEngine {
   var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+  func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
 
   /// Says that a connection changed. Which one it was is read again with all others.
   func connectionChanges() -> AsyncStream<Void> {
@@ -148,6 +150,7 @@ public actor SyncEngine {
     isProven = false
     await live.endAll()
     if current != .revoked { set(.connecting) }
+    daemon.transport.rested()
   }
 
   /// Returns when no further try follows.
@@ -603,6 +606,7 @@ public actor SyncEngine {
         }
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
+      case .linkChanged(let change): await onLink(change.link)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
@@ -817,6 +821,28 @@ public actor SyncEngine {
   func put(_ key: StateKey, _ value: JSONValue, baseRev: Int) async throws -> StatePutAnswer {
     try await proven().call(
       "PUT", "/state/\(key.wire)", StatePut(baseRev: baseRev, value: value))
+  }
+
+  /// Throws unless the paired daemon proves itself over that other way in time.
+  func greet(
+    over other: any Transport, within limit: Duration, _ clock: any Clock<Duration>
+  ) async throws {
+    let asking = Task { [daemon] in try await daemon.over(other).hello() }
+    let timer = Task {
+      if (try? await clock.sleep(for: limit)) != nil { asking.cancel() }
+    }
+    defer { timer.cancel() }
+    try await asking.value
+  }
+
+  /// One operation over a way that was greeted a moment ago. It needs nothing of the present one, which may be the
+  /// reason for it, and is sent once.
+  func now(_ mutation: Mutation, over other: any Transport) async throws -> Data {
+    let (method, path) = Self.split(mutation.route)
+    var body = mutation.body
+    body["clientOpId"] = .string(UUID().uuidString.lowercased())
+    return try await daemon.over(other).send(
+      method, path, Daemon.bytes(body), mutation: true)
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the

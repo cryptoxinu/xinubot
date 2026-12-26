@@ -23,6 +23,7 @@ import { isSensitive } from '../../src/tools/paths/sensitive.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -48,20 +49,22 @@ test('containment.labels_of_a_copy', ON_MAC, async (t) => {
   const w = await x.p.atWork();
   const labels = { ...NO_LABELS, private: true, untrusted: true, privateSources: ['folder:fld_decoy'] };
   await x.placed(w, 'given.txt', 'private words\n', { labels });
-  await run(x, w, 'cp given.txt copy.txt');
+  const r = await run(x, w, 'cp given.txt copy.txt');
+  assert.equal(said(r)['exitCode'], 0, words(r));
   const copy = x.p.port('workspace').labelsOf(w.run.id, 'files/copy.txt').labels;
   assert.deepEqual([copy.private, copy.privateSources], [true, ['folder:fld_decoy']]);
 });
 
 for (const [name, command] of [
-  ['file', 'mv got.sh mine.sh; for f in mine.sh; do bash "$f"; done; cp mine.sh again.sh'],
-  ['folder', 'mv in out; for f in out/*.sh; do bash "$f"; done; cp out/got.sh again.sh'],
+  ['file', 'mv got.sh mine.sh; for f in mine.sh; do bash "$f"; done; cp mine.sh again.sh; echo end'],
+  ['folder', 'mv in out; for f in out/*.sh; do bash "$f"; done; cp out/got.sh again.sh; echo end'],
 ] as const)
   test(`containment.renamed_before_it_runs.${name}`, ON_MAC, async (t) => {
     const x = await coreTools(t);
     const w = await x.p.atWork();
     await x.placed(w, name === 'file' ? 'got.sh' : 'in/got.sh', 'echo planted > ran.txt\n');
     const r = await run(x, w, command);
+    assert.match(below(r), /end\n$/, words(r));
     const origin = existsSync(x.ws(w, 'again.sh'))
       ? x.p.port('workspace').labelsOf(w.run.id, 'files/again.sh').origin
       : 'none';
@@ -81,7 +84,8 @@ test('containment.folder_changed_after_the_word', ON_MAC, async (t) => {
   await x.executor.resume({ ...w.ctx, resumed: { ref: c.stepId, by: 'owner_message' } });
   w.ctx = { ...w.ctx };
   assert.equal(said(await run(x, w, 'echo something else > site/a.txt'))['exitCode'], 0);
-  await x.answer(w, c);
+  const r = await x.answer(w, c);
+  assert.equal(r.isError, true, words(r));
   const there = join(shared, 'site/a.txt');
   assert.ok(!existsSync(there) || readFileSync(there, 'utf8') === 'what he saw\n', 'other bytes went out');
 });
@@ -98,7 +102,8 @@ test('containment.command_kept_raw', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();
   const planted = ['sk-ant-api03', 'Yy8'.repeat(12)].join('-');
-  await run(x, w, `echo ${planted} | wc -c`);
+  const r = await run(x, w, `echo ${planted} | wc -c`);
+  assert.equal(Number(below(r)), planted.length + 1, words(r));
   const found = readdirSync(join(x.p.f.dir.root, 'workspaces'), { withFileTypes: true, recursive: true })
     .filter((e) => e.isFile() && readFileSync(join(e.parentPath, e.name)).includes(planted))
     .map((e) => join(e.parentPath, e.name).slice(x.p.f.dir.root.length));
@@ -136,7 +141,9 @@ test('containment.link_changed_after_the_word', ON_MAC, async (t) => {
   assert.equal(c.wait?.needs, 'approval', words(c));
   rmSync(x.ws(w, 'link'));
   symlinkSync(second, x.ws(w, 'link'));
-  assert.doesNotMatch(words(await x.answer(w, c)), /second words/);
+  const r = await x.answer(w, c);
+  assert.equal(r.isError, true, words(r));
+  assert.doesNotMatch(words(r), /second words/);
 });
 
 test('containment.canary_that_gets_out', ON_MAC, async (t) => {
@@ -208,6 +215,26 @@ test('containment.canary_that_is_cut_off', async (t) => {
   assert.deepEqual(await answer('timed_out', ''), [UNFINISHED]);
   assert.deepEqual(await answer('exited', 'net'), [UNFINISHED]);
   assert.deepEqual(await answer('timed_out', 'network\nbli'), ['network', UNFINISHED], 'a hole is a hole');
+});
+
+test('containment.canary_without_a_witness: when the program it asks about has ended, nothing is shown', async (t) => {
+  const root = ownerRoot(t);
+  const start = async (o: { commandFile: string }): Promise<unknown> => {
+    const pid = Number(/kill -0 (\d+)/.exec(readFileSync(o.commandFile, 'utf8'))?.[1]);
+    process.kill(pid, 'SIGKILL');
+    await until('it has ended', () => {
+      try {
+        return !process.kill(pid, 0);
+      } catch {
+        return true;
+      }
+    });
+    const output = join(root, 'said');
+    writeFileSync(output, 'end\n');
+    return { status: 'exited', output };
+  };
+  const sandbox = { start } as unknown as MacSandbox;
+  assert.deepEqual(await canary(sandbox, join(root, 'canary'), new AbortController().signal), [UNFINISHED]);
 });
 
 /** What is closed is refused at both doors, for reading and for writing. */
@@ -283,7 +310,10 @@ test('containment.nothing_kept_when_it_breaks', ON_MAC, async (t) => {
   const x = await coreTools(t, { keeper: [BAD_KEEPER, beside], canary: () => Promise.resolve([]) });
   const w = await x.p.atWork();
   writeFileSync(join(beside, 'bad'), 'look once');
-  refusedWith(await run(x, w, 'echo raw words; sleep 20'), 'sandbox_unavailable', /./);
+  // It was at work already, so nobody may say that nothing was run.
+  const c = await run(x, w, 'echo raw words | tee begun; sleep 20');
+  refusedWith(c, 'outcome_unknown', /had begun and was ended/);
+  assert.equal(readFileSync(x.ws(w, 'begun'), 'utf8'), 'raw words\n');
   assert.deepEqual(readdirSync(join(x.ws(w), '../jobs')), []);
 });
 

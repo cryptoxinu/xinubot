@@ -73,6 +73,8 @@ final class ConnectionFlow {
   /// Counts the time between two looks for an answer that got lost.
   @ObservationIgnored private let clock: any Clock<Duration>
   private(set) var page: Page
+  /// The space that a card asks for. Its button stands first, and the owner still has both.
+  let space: Slug?
   /// The connection that this is about, once it exists.
   private(set) var id: AccountId?
   private(set) var isBusy = false
@@ -95,11 +97,12 @@ final class ConnectionFlow {
   @ObservationIgnored private var wanted: AccountId?
 
   init(
-    _ page: Page, id: AccountId? = nil, model: ConnectionsModel, stage: Stage,
+    _ page: Page, id: AccountId? = nil, for space: Slug? = nil, model: ConnectionsModel,
+    stage: Stage,
     ports: [UInt16] = Loopback.ports, clock: any Clock<Duration> = ContinuousClock()
   ) {
     (self.page, self.id, self.model, self.stage, self.ports) = (page, id, model, stage, ports)
-    self.clock = clock
+    (self.space, self.clock) = (space, clock)
   }
 
   private var host: any ConnectionsHost { model.host }
@@ -111,6 +114,8 @@ final class ConnectionFlow {
     }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
+  /// Where a new connection can go, the one that was asked for first.
+  var spaces: [Slug] { space == "work" ? ["work", "personal"] : ["personal", "work"] }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
   private static let backup = "backup"
 

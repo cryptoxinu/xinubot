@@ -92,6 +92,7 @@ import XinuVerify
     identity.arrivals = ["dev_3": 7]
     identity.hostSignPub = "sign"
     identity.gaveSecret = true
+    identity.link = LinkView(choice: .own, rev: 1, relays: [], freeOn: true, spent: false)
     var earlier = EarlierPairing(
       identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
     earlier.keys = KeyRef(for: identity.pairing)
