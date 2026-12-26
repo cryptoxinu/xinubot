@@ -49,6 +49,20 @@ list of automations, so the line of rule 9 and "Stop following the sheet" are th
 **One thing the reader of files has to gain:** `Workbooks.rows` takes the context of a tool in a run. A step has none, so
 the reader needs a way in for code that names the folder and the space.
 
+## As built (parts 1 and 2, R-594)
+
+- `tracker.link` takes no `source`: the sheet is the one that the last `fill` of this tracker read. So no path is typed, and
+  none can be named that no list came from.
+- `sheet_base` has one row for each line and not for each cell, with the line before the last step beside it.
+- What starts a step is the job of the section above, in one function, `whenASheetChanges` in `sheet-links/starts.ts`. **L19b
+  swaps it there:** the trigger calls `look`, which finds by itself what changed, and the job goes.
+- A file that is being written is read again at the next look, a minute later, and not after 30 seconds.
+- The history of the tracker's rows is the line of rule 9: a revision of a step says "Your sheet", its file and line, and
+  "Undo all" takes the step back.
+
+**Owed:** the line of a link in the list of automations (L19b), an online sheet (L45c), both ways (L45b, after E20). Until then
+"both ways" is answered with "I can only follow the sheet yet" by the bot: the answer of `link` says so (`goes`).
+
 ## Read first
 
 - `08-rulings.md` R-517, R-511, R-510, R-166, R-155
