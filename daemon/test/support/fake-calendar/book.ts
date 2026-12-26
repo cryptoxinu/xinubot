@@ -12,6 +12,8 @@ export interface Guest {
   address: string;
   name?: string;
   answer: 'none' | 'accepted' | 'declined' | 'tentative';
+  /** A room or a thing, which is booked with the event. */
+  room?: true;
 }
 /** How often it comes again. `days`: 1 is Monday. */
 export interface Repeats {
@@ -41,6 +43,8 @@ export interface Entry {
   free: boolean;
   online: boolean;
   hidesGuests: boolean;
+  /** Files hang on it. */
+  files: boolean;
   /** What Google calls the kind of an event. */
   kind: string;
   /** The number that Microsoft was given with it. */
@@ -127,7 +131,15 @@ export class Book {
     const made: Entry = {
       ...{ id: `event${n}`, calendar: this.calendars[0]?.id ?? '', title: `Event ${n}` },
       ...{ place: '', notes: '', by: this.person.email, guests: [], version: 1, gone: false },
-      ...{ free: false, online: false, hidesGuests: false, kind: 'default', end: hourAfter(start), ...e },
+      ...{
+        free: false,
+        online: false,
+        hidesGuests: false,
+        files: false,
+        kind: 'default',
+        end: hourAfter(start),
+        ...e,
+      },
     };
     this.entries.push(made);
     return made;

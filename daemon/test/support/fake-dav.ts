@@ -20,6 +20,8 @@ export interface Collection {
   owner?: string;
   readOnly?: true;
   isPublic?: true;
+  /** It says who else sees it under a second name too, and nobody there. */
+  saysTwice?: true;
 }
 export interface DavAsked {
   host: string;
@@ -203,6 +205,7 @@ export class FakeDav {
       ...(c.sharedWith === undefined && c.owner === undefined
         ? []
         : [`<CS:invite>${by}${users.join('')}</CS:invite>`]),
+      ...(c.saysTwice === true ? ['<O:invite xmlns:O="http://owncloud.org/ns"/>'] : []),
       ...(c.isPublic === true
         ? ['<CS:publish-url><href>https://p07-dav.icloud.com/public/1</href></CS:publish-url>']
         : []),

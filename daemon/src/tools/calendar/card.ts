@@ -50,7 +50,9 @@ const scopeOf = (aim: Aim): string[] => [
   ...(aim.scope === null ? [] : [aim.scope === 'this' ? 'Only this one of a series.' : 'The whole series.']),
   ...(aim.ahead === 0
     ? []
-    : [aim.ahead > 20 ? 'These are more than 20 events.' : `These are ${aim.ahead} events.`]),
+    : aim.scope === 'all'
+      ? [aim.ahead > 20 ? 'More than 20 of it still come.' : `${aim.ahead} of it still come.`]
+      : [aim.ahead > 20 ? 'These are more than 20 events.' : `These are ${aim.ahead} events.`]),
 ];
 
 const UNSEEN = { title: 'its title', location: 'its place', notes: 'its notes' } as const;

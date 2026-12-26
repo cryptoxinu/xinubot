@@ -62,10 +62,20 @@ for (const p of ['google', 'microsoft'] as const) {
   });
 }
 
+/** More events are made here in a day than go without a yes, so the owner has allowed them. */
+const mayMake = (x: CalendarTest, account: string): void => {
+  x.grant({
+    ...{ tool: 'calendar', operation: 'create' },
+    subject: {
+      ...{ kind: 'calendar', account, calendar: sam.email, name: 'Personal' },
+      ...{ audience: 'only_owner', readers: [] },
+    },
+  });
+};
 /** Every step at which the daemon can stop while it writes: before and after each request, and at each point of the engine. */
 test('calendar.write_once, the daemon is stopped at every step, and there is one event at the most', async (t) => {
   const x = await calendarStart(t);
-  await x.link('google', sam);
+  mayMake(x, await x.link('google', sam));
   // The steps of a run that nothing stops.
   const steps: string[] = [];
   let isOn = true;
@@ -114,7 +124,7 @@ async function settled(x: CalendarTest, after: string): Promise<void> {
 
 test('calendar.write_once, the daemon is stopped at a hundred moments that nobody chose', async (t) => {
   const x = await calendarStart(t);
-  await x.link('google', sam);
+  mayMake(x, await x.link('google', sam));
   // The same moments each time, so that a red test can be looked at again.
   let seed = 20270115;
   const upTo = (most: number): number => {

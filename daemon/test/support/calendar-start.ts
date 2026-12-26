@@ -6,6 +6,7 @@ import type { Account } from '../../src/connections/types.ts';
 import { rowOf } from '../../src/connections/rows.ts';
 import { calendarModule } from '../../src/connectors/calendar/module.ts';
 import type { Action, RunContext } from '../../src/engine/types.ts';
+import type { Host } from '../../src/host.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -58,7 +59,7 @@ export const ZONE = 'Europe/Vienna';
 /** The calendars of made-up people, read and changed by the real module through real Connections, policy, tools and store. */
 export async function calendarStart(
   t: TestContext,
-  o: { zone?: string; wire?: () => void } = {},
+  o: { zone?: string; wire?: (h: Host) => void } = {},
 ): Promise<CalendarTest> {
   let got!: ReturnType<typeof wireTools>;
   const proposed: ProposalDraft[] = [];
@@ -69,7 +70,7 @@ export async function calendarStart(
       h.provide('proposals', {
         queue: (_: unknown, d: ProposalDraft) => proposed.push(d) && 'prp_1',
       } as never);
-      o.wire?.();
+      o.wire?.(h);
     },
     beside: (_, web) => [calendarModule({ ca: web.ca })],
   });

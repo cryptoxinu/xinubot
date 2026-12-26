@@ -64,15 +64,23 @@ export function answerGraph(book: Book, q: Question, prefer: string): Answer {
       all.map((e) => eventOf(book, e)),
     );
   }
-  const [, id = '', act = ''] = /^\/events\/([^/]+)(?:\/([A-Za-z]+))?$/.exec(path) ?? [];
+  const [, below, id = '', act = ''] =
+    /^(?:\/calendars\/([^/]+))?\/events\/([^/]+)(?:\/([A-Za-z]+))?$/.exec(path) ?? [];
   const e = book.find(id, idOf);
   if (e === null || e.gone) return no(404, 'ErrorItemNotFound');
+  // Below the account an id leads to the event of any calendar; below a calendar only to one of its own.
+  if (below !== undefined && below !== e.calendar.replaceAll('@', '=')) return no(404, 'ErrorItemNotFound');
   if (act === 'instances') {
     const from = Date.parse(query.get('startDateTime') ?? '');
     const to = Date.parse(query.get('endDateTime') ?? '');
     if (!(to > from)) return no(400, 'ErrorInvalidParameter');
     const ahead = book.instances(e, idOf).filter((x) => !x.gone && x.endsAt > from && x.startsAt < to);
-    return json({ value: ahead.slice(0, Number(query.get('$top'))).map((x) => ({ id: x.id })) });
+    return paged(
+      book,
+      path,
+      query,
+      ahead.map((x) => ({ id: x.id })),
+    );
   }
   const answer = ACTS[act];
   if (answer !== undefined && method === 'POST') {
@@ -137,11 +145,15 @@ function eventOf(book: Book, e: Shown): JsonObject {
     ...{ originalStartTimeZone: zone(e.start), originalEndTimeZone: zone(e.end) },
     ...{ organizer: { emailAddress: { name: e.by, address: e.by } }, isOrganizer: isMine },
     attendees: (hides ? [] : e.guests).map((g) => ({
-      ...{ type: 'required', status: { response: ANSWERS[g.answer], time: '0001-01-01T00:00:00Z' } },
+      ...{
+        type: g.room === true ? 'resource' : 'required',
+        status: { response: ANSWERS[g.answer], time: '0001-01-01T00:00:00Z' },
+      },
       emailAddress: { name: g.name ?? g.address, address: g.address },
     })),
     responseStatus: { response: isMine ? 'organizer' : ANSWERS[mine?.answer ?? 'none'] },
     ...{ showAs: e.free ? 'free' : 'busy', isOnlineMeeting: e.online, hideAttendees: e.hidesGuests },
+    hasAttachments: e.files,
     ...{ seriesMasterId: e.of !== undefined && e.repeats === undefined ? e.of.series : null },
     ...{
       type: e.repeats !== undefined ? 'seriesMaster' : e.of === undefined ? 'singleInstance' : 'occurrence',
@@ -172,11 +184,13 @@ function fieldsIn(body: JsonObject, there: Pick<Entry, 'start' | 'end'>): Partia
   const text = body['body'] as { contentType: string; content: string } | undefined;
   if (text !== undefined) d.notes = text.content;
   const guests = body['attendees'] as
-    { emailAddress: { address: string; name?: string }; status?: { response: string } }[] | undefined;
+    | { emailAddress: { address: string; name?: string }; status?: { response: string }; type?: string }[]
+    | undefined;
   if (guests !== undefined)
     d.guests = guests.map((g) => ({
       address: g.emailAddress.address,
       ...(g.emailAddress.name === undefined ? {} : { name: g.emailAddress.name }),
+      ...(g.type === 'resource' ? { room: true as const } : {}),
       answer: (Object.entries(ANSWERS).find(([, s]) => s === g.status?.response)?.[0] ??
         'none') as Guest['answer'],
     }));

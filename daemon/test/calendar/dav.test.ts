@@ -330,9 +330,11 @@ davTest('dav.changes: what others can see, or may see, is asked about first', as
     x.tool(w, 'create', { account: id, calendarId, title: 'Gym', start: { at: '2027-01-19T18:00' } });
   dav.calendar('Family', { sharedWith: ['mia@home.example'] });
   dav.calendar('Silent');
+  // Two names for one thing: an empty one takes nothing from the one that names somebody.
+  dav.calendar('Twice', { sharedWith: ['mia@home.example'], saysTwice: true });
   dav.calendar('Published', { sharedWith: [], isPublic: true });
   dav.calendar('Team', { owner: 'kim@firm.example', readOnly: true });
-  for (const name of ['Family', 'Silent', 'Published']) {
+  for (const name of ['Family', 'Silent', 'Published', 'Twice']) {
     const c = await create(name);
     assert.equal(c.wait?.needs, 'approval', `${name}: ${textOf(c)}`);
     await x.answer(w, c, 'deny');

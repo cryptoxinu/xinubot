@@ -26,7 +26,11 @@ async function named(x: CalendarTest, w: AtWork, title: string): Promise<JsonObj
   const e = all.find((one) => one['title'] === title) ?? assert.fail(`there is no ${title}`);
   return { account: e['account'] as string, eventId: e['id'] as string, version: e['version'] as string };
 }
-const asks = (c: Awaited<ReturnType<CalendarTest['tool']>>): boolean => c.wait?.needs === 'approval';
+type Said = Awaited<ReturnType<CalendarTest['tool']>>;
+const asks = (c: Said): boolean => c.wait?.needs === 'approval';
+/** Why it asked at step 4. */
+const rulesOf = (x: CalendarTest, c: Said): string[] =>
+  x.actionOf(c).decision.rules.flatMap((r) => (r.step === 4 ? [r.ruleId] : []));
 
 both('calendar.diff, the card has every field that changes and everybody who hears of it', async (x) => {
   const book = x.book(sam);
@@ -54,7 +58,15 @@ both('calendar.diff, the card has every field that changes and everybody who hea
       'Time, now:\n    Tue 2027-01-19 15:00–16:00 (Europe/Vienna)\nTime, then:\n    Tue 2027-01-19 16:30–17:30 (Europe/Vienna)',
       'Place, now:\n    Room 1\nPlace, then:\n    Room 2',
       'Invited, now:\n    dana@firm.example\n    lee@firm.example\nInvited, then:\n    dana@firm.example\n    new@else.example',
+      `Whoever is added gets the whole event:\n${[
+        'Title: Review',
+        ...['Time:', '    Tue 2027-01-19 16:30–17:30 (Europe/Vienna)', 'Place:', '    Room 2'],
+        ...['Invited:', '    dana@firm.example', '    new@else.example'],
+      ]
+        .map((l) => `    ${l}`)
+        .join('\n')}`,
       'These people are told of it:\n    dana@firm.example (you have never written to them)\n    lee@firm.example (you have never written to them)\n    new@else.example (you have never written to them)',
+      'Nobody else can see this calendar.',
     ].join('\n\n'),
   );
   const done = await x.answer(w, c);
@@ -93,7 +105,7 @@ both('calendar.stale_version, a change elsewhere is a conflict, before the yes a
 });
 
 both(
-  'calendar.delete, one of the owner’s own comes back with Undo, and a long series asks for good',
+  'calendar.delete, one of the owner’s own comes back with Undo, and a series asks each time',
   async (x) => {
     const book = x.book(sam);
     book.put({ title: 'Dentist', place: 'Main street', notes: 'Bring the card', start: at('10:15') });
@@ -106,18 +118,28 @@ both(
     assert.deepEqual([back?.['title'], back?.['location']], ['Dentist', 'Main street']);
     assert.deepEqual(book.mails, []);
 
-    for (const [n, floor] of [
+    for (const [n, isMany] of [
       [20, false],
       [21, true],
     ] as const) {
-      await x.tool(w, 'create', {
+      const made = await x.tool(w, 'create', {
         ...{ title: `Run ${n}`, start: { at: `${DAY}T07:00` }, recurrence: `FREQ=DAILY;COUNT=${n}` },
       });
+      // More than twenty events in one act are made only with a yes to just that.
+      assert.equal(asks(made), isMany, textOf(made));
+      if (isMany) {
+        assert.deepEqual(rulesOf(x, made), ['floor.many_events']);
+        assert.match(await x.shownFor(made), /These are more than 20 events/);
+        await x.answer(w, made);
+      }
       const c = await x.tool(w, 'delete', { ...(await named(x, w, `Run ${n}`)), scope: 'all' });
       assert.ok(asks(c));
-      const { decision, facts } = x.actionOf(c);
-      assert.deepEqual([facts.risks.includes('permanent_delete'), decision.floor], [floor, floor]);
-      assert.match(await x.shownFor(c), floor ? /More than 20 of it still come/ : /20 of it still come/);
+      assert.equal(x.actionOf(c).decision.floor, true);
+      assert.deepEqual(
+        rulesOf(x, c).filter((r) => r === 'floor.whole_series' || r === 'floor.many_events'),
+        ['floor.whole_series', ...(isMany ? ['floor.many_events'] : [])],
+      );
+      assert.match(await x.shownFor(c), isMany ? /More than 20 of it still come/ : /20 of it still come/);
       await x.answer(w, c);
     }
     await w.end();
@@ -181,6 +203,7 @@ test('calendar.unasked, only so many changes of a run go without a yes, and none
     assert.equal(factsOf(await x.tool(w, 'delete', await named(x, w, `Event ${n}`)))['done'], 'delete');
   const sixth = await x.tool(w, 'delete', await named(x, w, 'Event 6'));
   assert.ok(asks(sixth), textOf(sixth));
+  assert.ok(x.actionOf(sixth).decision.rules.some((r) => r.ruleId === 'calendar.many'));
   x.decide(x.actionOf(sixth).id, 'deny');
   await w.end();
   const alone = await x.atWork({ attended: 0, source: 'automation' });
@@ -222,7 +245,7 @@ both(
           else {
             assert.ok(asks(c), which);
             assert.ok(
-              x.actionOf(c).decision.rules.some((r) => r.ruleId === 'floor.invitation'),
+              rulesOf(x, c).includes(op === 'respond' ? 'floor.answers_invitation' : 'floor.invitation'),
               which,
             );
           }
@@ -292,15 +315,17 @@ both(
       });
     const shared = await make('For all', team.name);
     assert.ok(asks(shared));
-    assert.ok(x.actionOf(shared).decision.rules.some((r) => r.ruleId === 'store.shared'));
+    assert.deepEqual(rulesOf(x, shared), ['floor.shared_calendar']);
+    assert.match(await x.shownFor(shared), /Others who can see this calendar:\n {4}kim@firm.example/);
     await x.answer(w, shared, 'deny');
     assert.equal(factsOf(await make('For me'))['done'], 'create');
     // Nobody can say who sees it.
-    x.calendars.refuse({ status: 403 }, { times: 1, when: /acl$|calendarPermissions$/ });
+    x.calendars.refuse({ status: 403 }, { times: 2, when: /acl$|calendarPermissions$/ });
     const unknown = await make('For whom');
-    assert.ok(x.actionOf(unknown).decision.rules.some((r) => r.ruleId === 'store.unknown'));
+    assert.deepEqual(rulesOf(x, unknown), ['floor.shared_calendar']);
+    assert.match(await x.shownFor(unknown), /The service does not say who can see this calendar\./);
     await x.answer(w, unknown, 'deny');
-    // It is the owner's own when it is judged, and shared before it is written.
+    // It is the owner's own when it is looked at, and shared before it is written.
     let looks = 0;
     x.calendars.after = (one) => {
       if (/acl$|calendarPermissions$/.test(one.path) && ++looks === 1)
