@@ -19,7 +19,8 @@ final class SecretForm {
 
   /// The companies whose key alone makes a sign-in, by the name under which the daemon looks for it.
   nonisolated static let companies = [
-    Company(name: "anthropic", title: "Claude (Anthropic)"), Company(name: "openai", title: "OpenAI"),
+    Company(name: "anthropic", title: "Claude (Anthropic)"),
+    Company(name: "openai", title: "OpenAI"),
     Company(name: "google", title: "Google"),
   ]
   struct Company: Sendable { let name, title: String }
@@ -243,7 +244,8 @@ struct SecretsWindow: View {
 
   /// Without an answer it finds the key at its next start.
   private func tellDaemon() async {
-    guard let saved = form.saved, saved.hasPrefix("provider."), let daemon = try? model.core.daemon()
+    guard let saved = form.saved, saved.hasPrefix("provider."),
+      let daemon = try? model.core.daemon()
     else { return }
     let _: Done? = try? await daemon.call(
       .daemonSecretTyped, XinuProtocol.SecretName(name: saved))
