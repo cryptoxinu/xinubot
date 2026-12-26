@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
+import { dirname } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
@@ -145,14 +146,18 @@ void test(
       ...handshakes,
     ];
 
-    const share = packed(sealed).length / sealed.length;
+    // Each packet comes to the relay and leaves it again. A second copy says nothing new, and it would pack well.
+    const once = Buffer.concat(
+      operator.messages.filter((m) => m.side === 'up').flatMap((m) => carried(m.bytes)?.packets ?? []),
+    );
+    const share = packed(once).length / once.length;
 
     // What there is to see. Each line of it stands in "What whoever runs a relay can see", docs/operations/relay.md.
     const kinds = [...new Set(operator.messages.map((m) => `${m.side} ${m.bytes[0]}`))].sort();
     const homes = Object.values(networkInterfaces()).flatMap((all) => all ?? []);
     const home = homes.filter((i) => !i.internal && i.family === 'IPv4').map((i) => i.address);
     const seen = {
-      bytes: { wire: everything[0]?.length, sealed: sealed.length, packets: packets.length, share },
+      bytes: { wire: everything[0]?.length, sealed: once.length, packets: packets.length, share },
       kinds,
       handshakes: handshakes.map((h) => ({ bytes: h.length, words: plainWords(h) })),
       requests: [
@@ -191,11 +196,12 @@ void test(
     assert.deepEqual(found(everything, { ...texts, ...secrets }), []);
     assert.deepEqual(found(ofPackets, ours), []);
     const others = operator.messages.map((m) => m.bytes).filter((b) => carried(b) === null);
-    const beginnings = [...operator.requests, ...others, ...packets];
-    assert.deepEqual(found([...unpacked(beginnings)], { ...texts, ...secrets, ...ours }), []);
+    assert.deepEqual(found([...unpacked([...others, ...packets])], { ...texts, ...secrets, ...ours }), []);
+    // The Mac's own requests to the relay are open to it. Their header `x-xinu-signature` is another than the daemon's.
+    assert.deepEqual(found([...unpacked(operator.requests)], { ...texts, ...secrets }), []);
 
     // The file went by here twice, as large as it is, and what went by cannot be made smaller.
-    assert.ok(sealed.length > 2 * file.length, `${sealed.length} bytes of ${file.length} up and down`);
+    assert.ok(once.length > 2 * file.length, `${once.length} bytes of ${file.length} up and down`);
     assert.ok(share > 0.97, `it packs to ${share}`);
 
     assert.ok(handshakes.length > 0, 'the first packets were opened');
@@ -279,7 +285,7 @@ void test(
       const falseKey = linkKeyOf(theirs);
       link.friends.push(falseKey);
       await link.listAgain();
-      const spy = new Doors(t, tempRoot(t), 'spy.sock', () => null);
+      const spy = new Doors(t, dirname(tempRoot(t)), 'spy.sock', () => null);
       await link.serve(theirs, 'false-host', spy.path);
       let [asked, answered] = [0, 0];
       operator.lie = (m: Passing) => {
