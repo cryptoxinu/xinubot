@@ -14,7 +14,7 @@ import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { type MailConnector, configOf, ownOf } from './index.ts';
 import { cutText } from './message.ts';
 import { mailBehind } from './source.ts';
-import type { Head, MailRef, Whole } from './types.ts';
+import type { Head, MailRef, MailThreadRef, Whole } from './types.ts';
 
 // What waits for the owner in their mail, found by code (rule 33). With nothing there no model is asked.
 
@@ -258,6 +258,8 @@ export class WaitingMail {
   }
 }
 const refOnly = ({ account, threadId, messageId }: MailRef): MailRef => ({ account, threadId, messageId });
+/** An id of a provider may hold the sign that stands between two of them. */
+const plain = (id: string): string => id.replaceAll(/[%/]/g, encodeURIComponent);
 /** The name and the address. Of a name so long that the address would be cut off, the address alone. */
 export const senderOf = (from: string, { from: who }: Pick<Head, 'from'>): string =>
   from.length <= MOST_SENDER || who === null ? cutText(from, MOST_SENDER) : who.handle.value;
@@ -270,5 +272,13 @@ export function linkOf(a: Pick<Account, 'config'>, w: Pick<Whole, 'threadId' | '
   return w.link?.startsWith('https://') === true ? w.link : '';
 }
 /** As a card names a mail: `<account id>/<conversation>/<item id>`. */
-const refText = ({ account, threadId, messageId }: MailRef): string =>
-  `${sourceRef(account, threadId)}/${messageId}`;
+export const refText = ({ account, threadId, messageId }: MailRef): string =>
+  `${sourceRef(account, plain(threadId))}/${plain(messageId)}`;
+/** The same mail again, as the `thread` of a draft takes it. */
+export function threadOfRef(ref: string): (MailThreadRef & Record<string, string>) | null {
+  const [account = '', threadId = '', messageId = '', ...more] = ref.split('/');
+  if (!/^acc_[0-9A-Z]{26}$/.test(account) || threadId === '' || messageId === '' || more.length > 0)
+    return null;
+  const own = (part: string): string => part.replaceAll(/%(25|2F)/g, decodeURIComponent);
+  return { channel: 'mail', account, threadId: own(threadId), messageId: own(messageId) };
+}

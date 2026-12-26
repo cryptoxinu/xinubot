@@ -6439,10 +6439,11 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
     case wrongCode
     case noRoom
     case noAnswer
+    case outside
     case failed
     case unknown(String)
 
-    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .failed]
+    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .outside, .failed]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -6451,6 +6452,7 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
       case "wrong_code": self = .wrongCode
       case "no_room": self = .noRoom
       case "no_answer": self = .noAnswer
+      case "outside": self = .outside
       case "failed": self = .failed
       default: self = .unknown(rawValue)
       }
@@ -6463,6 +6465,7 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
       case .wrongCode: "wrong_code"
       case .noRoom: "no_room"
       case .noAnswer: "no_answer"
+      case .outside: "outside"
       case .failed: "failed"
       case .unknown(let value): value
       }
