@@ -58,6 +58,9 @@ const REFS = '(SELECT value FROM json_each(?1))';
 const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
 const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
   UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
+/** The rows of trackers of which something goes. */
+const ROWS = `(SELECT value FROM json_each(?1) UNION
+  SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
 const own =
   (table: OwnTable) =>
@@ -146,6 +149,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR id IN (SELECT q.key FROM meta m, json_each(m.value) q WHERE m.key = 'money_asked'
+               AND (q.value ->> 'said' IN ${ROWS}
+                 OR EXISTS (SELECT 1 FROM json_each(q.value, '$.lines') j WHERE j.value IN ${ROWS})))
+             OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' = 'tracker_filled'
+               AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j

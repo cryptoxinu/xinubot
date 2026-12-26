@@ -32,7 +32,7 @@ export interface Trackers {
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
   /** Told in the transaction that has taken back all that one change wrote. */
   onUndone(fn: (t: Tx, changeId: string) => void): void;
-  /** For the one part that keeps trackers in step with sheets of the owner (L94). */
+  /** For the part that keeps trackers in step with sheets of the owner (L94), and the one that joins two rows of a payment. */
   sheet: SheetWriter;
   /** Another part of the daemon checks the rows of the trackers whose template names it. */
   keep(name: string, keeper: Keeper): void;

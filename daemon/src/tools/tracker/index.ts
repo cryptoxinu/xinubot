@@ -20,10 +20,11 @@ import {
   fillRows,
   listOf,
   mapped,
+  dropRows,
   pastedIn,
   separatorOf,
 } from '../../trackers/fill.ts';
-import type { Keepers } from '../../trackers/keeper.ts';
+import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
@@ -43,7 +44,7 @@ import { switchedOff } from '../../routes.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
-import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+import type { LabelStore, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { follow, unfollow } from './link.ts';
 
 /** The notice after a `fill`, whose Undo takes back all of it. */
@@ -52,6 +53,7 @@ const PASTED = 'pasted';
 /** For the turn of the file, and for reading and writing it. */
 const FILL_MS = 150_000;
 const MOST_REASON = 300;
+const ANSWER_MS = 24 * 60 * 60_000;
 
 export interface TrackerToolParts extends DefineParts {
   store: () => Store;
@@ -175,11 +177,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
       return answer(
         {
           records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
-            const age = o.keepers.ifThere(slug)?.age(r, data) ?? null;
+            const keeper = o.keepers.ifThere(slug);
+            const [age, doubt] = [keeper?.age(r, data) ?? null, keeper?.doubt(data) ?? null];
             return {
               ...{ id, collection, data: shows(data), rev, origin, updatedAt },
               ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
               ...(age === null ? {} : { old: age }),
+              ...(doubt === null ? {} : { twice: doubt }),
             };
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
@@ -259,6 +263,32 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
+  /** What the owner has chosen in this run on the card with these words. What a device in question says is no answer. */
+  const answeredIn = (t: Tx, runId: string, prompt: string): string | null => {
+    const card = t
+      .prepare(
+        `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
+         WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
+           AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.id DESC LIMIT 1`,
+      )
+      .get([runId, t.clean(prompt)]);
+    return typeof card?.['answer'] === 'string' ? card['answer'] : null;
+  };
+  /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
+  function orAsk(ctx: ToolContext, labels: Labels, work: () => ToolResult): ToolResult {
+    try {
+      return work();
+    } catch (e) {
+      if (!(e instanceof AskFirst)) throw e;
+      const body = { prompt: e.prompt, options: [...e.options], allowFreeText: false };
+      const cardId = ctx.cards.create('question', body, labels);
+      return {
+        ...answer({ status: 'waiting', cardId }, labels),
+        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      };
+    }
+  }
+
   async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const slug = textOf(a['collection']);
     const source = textOf(a['source']);
@@ -306,7 +336,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
       ...known.labels,
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
     });
-    return ctx.commit((t) =>
+    const shut = unionLabels(labels, ofSpace(ctx, slug));
+    const work = (t: Tx): ToolResult =>
       t.savepoint(() => {
         const records = o.records();
         const changeId = records.newChange();
@@ -317,7 +348,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
         );
         requireRight(t, c, ctx.bot);
         const words = asked.map((m) => m.words).join('\n');
-        const kept = keeper?.list(t, { collection: c, table: got.table, columns, every, words });
+        const kept = keeper?.list(t, {
+          ...{ collection: c, table: got.table, columns, every, words },
+          answered: (prompt) => answeredIn(t, ctx.runId, prompt),
+        });
         const { list, unmapped } =
           kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
         const from = {
@@ -328,7 +362,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const proposal = askOwner(t, o.proposals(), c, done.asks, { runId: ctx.runId });
         const proposals = proposal === null ? [] : [proposal];
         let isDone = done.written + done.changed > 0;
-        for (const { collection, list: more } of kept?.also ?? []) {
+        for (const { collection, list: more, gone = [] } of kept?.also ?? []) {
           const other = requireSight(
             t,
             records.collectionFor(t, { space: ctx.space, slug: collection, changeId, runId: ctx.runId }),
@@ -336,7 +370,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           );
           requireRight(t, other, ctx.bot);
           const and = fillRows(t, records, other, { ...from, list: more });
-          isDone ||= and.written + and.changed > 0;
+          const dropped = dropRows(t, records, other, { ...from, gone });
+          isDone ||= and.written + and.changed + dropped > 0;
           proposals.push(
             ...[askOwner(t, o.proposals(), other, and.asks, { runId: ctx.runId })].flatMap((p) => p ?? []),
           );
@@ -364,8 +399,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           unionLabels(labels, labelsOfRows(t, c, [])),
         );
-      }),
-    );
+      });
+    return orAsk(ctx, shut, () => ctx.commit(work));
   }
   async function readPasted(
     text: Buffer,
@@ -507,6 +542,22 @@ export function trackerTool(o: TrackerToolParts): Tool {
         default:
           throw new XinuError('unsupported', 'the tracker has no such operation');
       }
+    },
+    async resume(op, given, ctx, { by }: WaitEnd) {
+      if (op !== 'fill') throw new XinuError('unsupported', 'nothing else here waits for an answer');
+      const slug = textOf((given as JsonObject)['collection']);
+      if (by === 'answer') return fill(given as JsonObject, ctx);
+      o.store().tx((t) => {
+        const open = t
+          .prepare(
+            `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY id DESC LIMIT 1`,
+          )
+          .get([ctx.runId]);
+        if (open !== undefined)
+          t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+      });
+      const note = 'The owner did not say how the days of this file are read, so nothing was written.';
+      return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },
     facts(op, given, ctx) {
       const a = given as JsonObject;
