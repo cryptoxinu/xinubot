@@ -5,6 +5,11 @@ import XinuSecurity
 import XinuStore
 import XinuVerify
 
+/// What the owner did left this device, and no answer came back. Whether it was done is not known.
+public struct NoWord: Error, Equatable {
+  public init() {}
+}
+
 /// Keeps one verified connection while the app is open: proves the daemon, repairs the ledger, reads what was missed,
 /// follows the stream and empties the outbox.
 public actor SyncEngine {
@@ -12,6 +17,8 @@ public actor SyncEngine {
   /// The daemon sends a ping every 15 seconds. When one is late, the line may be dead already.
   static let lateLimit: Duration = .seconds(16)
   private static let backfilledThreads = 20
+  /// A Mac can take the stream and go away before its first word. Nobody would end that wait.
+  static let openLimit: Duration = .seconds(20)
   /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
   /// that it connects.
   private static let quietTries = 5
@@ -58,6 +65,9 @@ public actor SyncEngine {
   private var retries: [Lane: Task<Void, Never>] = [:]
   /// Something new came or went over this connection, so it was worth making.
   private var gotThrough = false
+  var opensWithin = SyncEngine.openLimit
+  /// The talks that were asked for the number of their last message since the last snapshot.
+  private var numbered: Set<ThreadId> = []
   private var onLive: [@Sendable () async -> Void] = []
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
@@ -241,6 +251,14 @@ public actor SyncEngine {
     }
   }
 
+  /// Whether this says what became of a request: the Mac signed its answer, or did not take it for its time.
+  private static func tells(_ error: any Error) -> Bool {
+    switch error {
+    case DaemonError.refused, DaemonError.clock, DaemonError.tooOld: true
+    default: !(error is TransportError || error is DaemonError)
+    }
+  }
+
   /// Nothing goes to a host that did not prove itself, Stop included.
   private func say(tooOld side: LinkState.TooOld, isProven: Bool) async {
     self.isProven = isProven
@@ -341,6 +359,7 @@ public actor SyncEngine {
     try await tellPresence()
     for work in onLive { Task { await work() } }
     Task { await flush() }
+    Task { await fillOtherNumbers() }
     // What was read elsewhere while nobody listened.
     Task { await withdrawRead(shownTalks()) }
     while true {
@@ -357,7 +376,13 @@ public actor SyncEngine {
       try await daemon.stream(epoch: link.epoch, after: link.lastSeq)
     }
     self.opening = opening
-    defer { self.opening = nil }
+    let limit = Task { [opensWithin] in
+      if (try? await Task.sleep(for: opensWithin)) != nil { opening.cancel() }
+    }
+    defer {
+      limit.cancel()
+      self.opening = nil
+    }
     return try await withTaskCancellationHandler {
       try await opening.value
     } onCancel: {
@@ -467,6 +492,9 @@ public actor SyncEngine {
     }
     try await forget(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)
+    numbered = []
+    // The events that would have told the number are not read any more.
+    await notifier.setBadge(snapshot.inbox.badge)
     if snapshot.epoch != daemon.epoch {
       daemon.epoch = snapshot.epoch
       await onEpoch(snapshot.epoch)
@@ -475,9 +503,27 @@ public actor SyncEngine {
 
   /// A snapshot gives messages without their event number, and a read mark needs one.
   private func fillNumbers() async throws {
-    for thread in try await store.threadsWithoutSeq(limit: Self.backfilledThreads) {
-      _ = try await older(thread, before: nil)
+    for thread in try await unnumbered() { try await number(thread) }
+  }
+
+  /// The rest of them, beside everything else.
+  private func fillOtherNumbers() async {
+    while isLive, let threads = try? await unnumbered(), !threads.isEmpty {
+      for thread in threads {
+        // The next connection goes on with it.
+        guard (try? await number(thread)) != nil else { return }
+      }
     }
+  }
+
+  /// Each is asked once: one whose last events hold no message stays without, and must not hold up the others.
+  private func unnumbered() async throws -> [ThreadId] {
+    try await store.threadsWithoutSeq(limit: Self.backfilledThreads, except: numbered)
+  }
+
+  private func number(_ thread: ThreadId) async throws {
+    _ = try await older(thread, before: nil)
+    numbered.insert(thread)
   }
 
   /// Reads older events of a thread into the mirror. Returns whether there are still more.
@@ -557,11 +603,14 @@ public actor SyncEngine {
         }
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
-      case .botChanged: await readBots()
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
       }
+    }
+    // The list is read whole, so once for all of them.
+    if events.contains(where: { if case .botChanged = $0.payload { true } else { false } }) {
+      await readBots()
     }
   }
 
@@ -683,6 +732,12 @@ public actor SyncEngine {
       reconnect()
       return true
     }
+    if body.isWaitingForUpdate {
+      // It waits too, and the next connection says for what.
+      try? await store.settle(item.id, .queued)
+      reconnect()
+      return true
+    }
     if body.code == .staleEpoch || body.details?["reason"] == .string("ledger_pending") {
       try? await store.askForSnapshot()
       reconnect()
@@ -767,7 +822,7 @@ public actor SyncEngine {
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once. `unsent` is thrown
   /// when nothing left this device. With `waits` it also waits for a link that is being made. `times` go with it in the
-  /// daemon's own time, which is known once there is a link.
+  /// daemon's own time, which is known once there is a link. `NoWord` is thrown when it left and nothing came back.
   func now(
     _ mutation: Mutation, as op: UUID = UUID(), patience: Duration = SyncEngine.tapPatience,
     waits: Bool = false, times: TapTimes? = nil, unsent: any Error = TransportError.hostSilent
@@ -797,14 +852,16 @@ public actor SyncEngine {
             reconnect()
             throw DaemonError.tooOld(side)
           }
-          guard Self.mayPass(error), ContinuousClock.now < end else { throw error }
+          guard Self.mayPass(error), ContinuousClock.now < end else {
+            throw Self.tells(error) ? error : NoWord()
+          }
           reconnect()
         }
       }
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
       guard takes(mutation.route) || current == .connecting, ContinuousClock.now < end else {
-        throw hasLeft ? TransportError.hostSilent : unsent
+        throw hasLeft ? NoWord() : unsent
       }
     }
   }

@@ -278,6 +278,19 @@ import XinuProtocol
     #expect(cache.decodes.withLock { $0 } == known + 1)
   }
 
+  /// A ping comes every fifteen seconds and changes nothing that the list of the bots shows.
+  @Test func aPingDoesNotMakeTheListAnew() async throws {
+    let threads = (100..<600).map { threadRecord(ulid("thr", $0)) }
+    try await store.replace(with: snapshot(threads: threads))
+    let steps = try await store.countSteps()
+    var roster = store.observeRoster().makeAsyncIterator()
+    #expect(await roster.next()?.threads.count == 500)
+    let once = steps.take()
+    #expect(once > 1000)
+    for time in 1...20 { try await store.noteContact(at: time) }
+    #expect(steps.take() < once)
+  }
+
   @Test func storeOnDiskIsLeftOutOfBackups() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

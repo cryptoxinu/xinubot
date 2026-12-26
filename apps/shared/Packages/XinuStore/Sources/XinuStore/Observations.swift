@@ -104,7 +104,8 @@ extension Store {
   public func observeRoster() -> AsyncStream<RosterContent> {
     stream { db in
       var content = RosterContent()
-      content.isRead = try !XinuStore.link(db).needsSnapshot
+      // Only this column: the row also has the time of the last ping, and the list would be made anew with each.
+      content.isRead = try Bool.fetchOne(db, sql: "SELECT needs_snapshot FROM link") == false
       content.bots = try rows(db, "SELECT json FROM bots ORDER BY position")
       if let entry = try XinuStore.state(db, "roster") {
         content.rosterRev = entry.rev
@@ -168,14 +169,16 @@ extension Store {
   }
 
   /// Ids whose event number a snapshot did not give.
-  public func threadsWithoutSeq(limit: Int) async throws -> [ThreadId] {
+  public func threadsWithoutSeq(
+    limit: Int, except known: Set<ThreadId> = []
+  ) async throws -> [ThreadId] {
     try await db.read { db in
       try String.fetchAll(
         db,
         sql: """
-          SELECT thread_id FROM messages GROUP BY thread_id HAVING max(seq) IS NULL
-          ORDER BY max(position) DESC LIMIT ?
-          """, arguments: [limit])
+          SELECT thread_id FROM messages WHERE thread_id NOT IN (SELECT value FROM json_each(?))
+          GROUP BY thread_id HAVING max(seq) IS NULL ORDER BY max(position) DESC LIMIT ?
+          """, arguments: [try encoded(known), limit])
     }
   }
 

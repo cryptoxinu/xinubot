@@ -142,6 +142,7 @@ public enum Words {
     case HouseError.notSent: "Not sent: no way to the server."
     // It left, so nobody may say that nothing was done.
     case HouseError.noWord: "Not known whether it was done."
+    case is NoWord: "Your Mac did not answer. It is not known whether this was done."
     case HouseError.refused(let code): refusal(code)
     case TransportError.noInternet:
       "This \(Compat.deviceWord) is offline. Nothing was done."

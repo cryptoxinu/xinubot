@@ -414,8 +414,21 @@ public final class ThreadModel {
       limit = Self.page
       hasOlder = true
     }
-    guard let seq = content.lastSeq else { return }
+    guard let seq = content.lastSeq else {
+      // It came with a snapshot, which gives no numbers. When there is one, the screen asks this again.
+      if !content.messages.isEmpty { try? await findNumber() }
+      return
+    }
     await workspace.ownerState.read(id, upTo: seq)
+  }
+
+  /// The last events of a talk can hold no message at all, so it goes back until there is one.
+  private func findNumber() async throws {
+    while try await workspace.store.thread(id, limit: 1).lastSeq == nil {
+      let first = try await workspace.store.firstSeq(of: id)
+      let more = try await workspace.older(id, before: first)
+      guard more, try await workspace.store.firstSeq(of: id) != first else { return }
+    }
   }
 
   func saw(_ card: CardRecord) async {

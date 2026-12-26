@@ -298,6 +298,148 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// The host took the stream and went away before its first word. Nothing else happens, and it is asked for again.
+  @Test func aStreamThatNeverBeginsIsAskedForAgain() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await workspace.engine.opens(within: .milliseconds(200))
+    let before = await daemon.openings
+    await daemon.turn {
+      $0.isMuteOnStreams = true
+      $0.cut()
+    }
+    try await eventually("it waits") { await daemon.openings > before }
+    await daemon.turn { $0.isMuteOnStreams = false }
+    try await eventually("live again") {
+      await daemon.openings >= before + 2 && workspace.link.isLive
+    }
+    await workspace.close()
+  }
+
+  /// An update waits for the owner, so the Mac takes nothing. What they did meanwhile is not lost by that.
+  @Test func whatAWaitingUpdateRefusesGoesLater() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.turn { $0.run("run_1", .running, in: thread) }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    // The Mac comes into this state while the outbox is being sent.
+    let messages = "/threads/\(thread)/messages"
+    await daemon.turn {
+      $0.refusals[messages] = ErrorBody(
+        code: .conflict, message: "", retryable: false,
+        details: ["reason": .string("update_waits")])
+    }
+    try await workspace.say("later")
+    try await eventually("it was refused") {
+      await daemon.seen.contains { $0.path == messages }
+    }
+    await workspace.pauseSync()
+    try await workspace.cancel(run: "run_1", in: thread)
+    try await workspace.outbox.enqueue(
+      Mutation(kind: .denial, route: "POST /actions/act_1/decision"))
+    await daemon.turn {
+      $0.refusals = [:]
+      $0.waitsForUpdate = true
+    }
+    let asked = await daemon.seen.count { $0.path == "/runs/run_1/cancel" }
+    await workspace.resumeSync()
+    try await eventually("it says for what") { workspace.link == .updateWaits }
+    #expect(await daemon.seen.count { $0.path == "/runs/run_1/cancel" } > asked)
+    #expect(try await workspace.store.outbox().allSatisfy { $0.lastError == nil })
+    #expect(try await workspace.store.outbox().count == 3)
+    await daemon.turn { $0.waitsForUpdate = false }
+    try await eventually("each arrives") {
+      let stopped = await daemon.log.count {
+        if case .runState(let run) = $0.payload { run.state == .cancelled } else { false }
+      }
+      let texts = try await workspace.texts()
+      return stopped == 1 && texts == ["later"]
+    }
+    await workspace.close()
+  }
+
+  /// The change of the number was an event that the snapshot has passed.
+  @Test func aSnapshotCorrectsTheNumberOnTheIcon() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await workspace.pauseSync()
+    device.notifier.setBadge(3)
+    await daemon.add(message: await botMessage("late", daemon))
+    await daemon.turn { $0.oldest = $0.log.last!.seq + 1 }
+    await workspace.resumeSync()
+    try await eventually("no number") { device.notifier.state.withLock { $0.badge } == 0 }
+    await workspace.close()
+  }
+
+  /// A snapshot gives no numbers, and without one a talk shows no dot. All are asked, and one whose last events hold no
+  /// message keeps none of the others waiting.
+  @Test func aNewDeviceLearnsWhatIsUnreadInEachTalk() async throws {
+    let daemon = FakeDaemon()
+    let ids = (10..<55).map { "thr_01JZ00000000000000000000\($0)" }
+    for id in ids {
+      await daemon.add(thread: plainThread(id))
+      var message = await botMessage("hello", daemon)
+      message.threadId = id
+      await daemon.add(message: message)
+    }
+    let quiet = try #require(ids.last)
+    await daemon.turn {
+      for _ in 0..<100 {
+        $0.append(.threadUpdated(ThreadChanged(thread: plainThread(quiet))), in: quiet)
+      }
+    }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    try await eventually("all but the quiet one") {
+      try await workspace.store.threadsWithoutSeq(limit: 100) == [quiet]
+    }
+    let asked = await daemon.seen.count { $0.path.hasPrefix("/threads/\(quiet)/events") }
+    #expect(asked == 1)
+    await workspace.close()
+  }
+
+  @Test func manyChangesOfBotsReadTheListOnce() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await workspace.pauseSync()
+    await daemon.turn {
+      for n in 0..<5 {
+        $0.append(
+          .botChanged(HomeChanged(bot: "sage", path: "SOUL.md", commit: "\(n)")), in: nil)
+      }
+    }
+    let read = { await daemon.seen.count { $0.path == "/bots" } }
+    let before = await read()
+    await workspace.resumeSync()
+    try await eventually("live") { workspace.link.isLive }
+    #expect(await read() == before + 1)
+    await workspace.close()
+  }
+
+  /// The Mac did it, and its answer never came. Nobody may say then that nothing was done.
+  @Test func whatLeftAndWasNotAnsweredIsNotCalledUndone() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let pause = Mutation(kind: .other, route: "POST /pause")
+    await daemon.turn { $0.lostRoutes = ["/pause": 1000] }
+    await #expect(throws: NoWord()) {
+      try await workspace.engine.now(pause, patience: .milliseconds(500))
+    }
+    #expect(await daemon.settings.isPaused)
+    await daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the link is gone") {
+      !workspace.link.isLive && workspace.link != .connecting
+    }
+    await #expect(throws: TransportError.hostSilent, "nothing left this device") {
+      try await workspace.engine.now(pause, patience: .milliseconds(500))
+    }
+    await workspace.close()
+  }
+
   /// The greeting is enough for Stop and Deny, also when reading what was missed fails each time.
   @Test func stopWaitsForNoCatchUp() async throws {
     let daemon = FakeDaemon()
@@ -904,6 +1046,10 @@ import XinuVerify
     #expect(await lost.next() == .roster)
     #expect(await one.ownerState.get(.roster)?.rev == 7)
   }
+}
+
+extension SyncEngine {
+  func opens(within time: Duration) { opensWithin = time }
 }
 
 func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {

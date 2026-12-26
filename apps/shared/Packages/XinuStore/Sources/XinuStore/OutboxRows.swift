@@ -161,7 +161,8 @@ extension Store {
     try await db.read { try XinuStore.outbox($0) }
   }
 
-  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
+  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here. That a
+  /// device goes is never too old: after new keys nobody would say it again, and the old one would stay on the list.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
@@ -169,7 +170,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired'
-          WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
+          WHERE state IN ('queued', 'sending') AND (expires_at <= ?2
+            OR (created_at < ?1 AND route NOT GLOB 'POST /devices/*/revoke'))
           """, arguments: [now - OutboxLimits.age, now])
       let epoch = try XinuStore.link(db).epoch
       let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""

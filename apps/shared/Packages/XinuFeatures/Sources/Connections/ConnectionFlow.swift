@@ -461,7 +461,7 @@ final class ConnectionFlow {
         .read(SignInAnswer.self)
       await model.load()
       return answer
-    } catch is TransportError {
+    } catch  where error is NoWord || error is TransportError {
       // The answer got lost. When the connection works, it is asked for its proof once more (rule 48).
       try await loadOnceBack()
       guard row?.words == .working else { throw TransportError.hostSilent }
