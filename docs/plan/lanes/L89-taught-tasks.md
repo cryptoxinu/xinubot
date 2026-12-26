@@ -149,7 +149,8 @@ type RuleCheck =
   | { kind: 'limit'; field: string; op: 'max' | 'min'; value: string }
   | { kind: 'order'; by: { field: string; dir: 'asc' | 'desc' }[] }
   | { kind: 'must_show'; field: string } | { kind: 'in_order' }
-  | { kind: 'ask_before'; act: 'book' | 'buy' | 'send' | 'submit' | 'delete' };
+  | { kind: 'ask_before'; act: 'book' | 'buy' | 'send' | 'submit' | 'delete' }
+  | { kind: 'ask_site'; origin: string };              // a ban on a site that is only for a time or has an exception
 interface TaskRule { id: string; words: string;        // his words, byte for byte
   from: { messageId: string; start: number; end: number }; check?: RuleCheck }
 interface TaskStep { n: number; text: string; source?: string; from: { messageId: string; start: number; end: number }[] }
@@ -279,7 +280,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 26 | `block` gives L05 the text for the field `task`: the title, each rule's words, and the steps by number and first six words. It says that the owner taught it, and leaves to their message whether it is asked for, only spoken of or not wanted now. At most 700 tokens: over that, steps are cut to numbers, never rules. Its labels are the owner's. It is built at the start of a run and of each leg and is the same on every step of it (L05, rule 5); after each step code adds where the run stands to that step's result. |
 | 27 | Every child of the run gets the same block with its own part of the plan. `spawn_task` from a task run without it is refused. |
 | 28 | `before` runs on every action of the run and its children, after the policy engine and never instead of it. A check that forbids answers `policy_blocked` with the rule's words; no mode, grant or approval overrides one of his rules. |
-| 29 | `ask_before` raises one approval card that quotes the rule; the ordinary engine still decides after it. |
+| 29 | `ask_before` raises one approval card that quotes the rule; the ordinary engine still decides after it. `ask_site` does the same before the first step at that site. A ban with a time, a place or an exception ("never book in July") is one of these two, never `never_act` or `never_site`. |
 | 30 | With `exact`, or the check `in_order`, a step may start only when every earlier one is `done` or closed with a reason of the closed list. A step is `done` only with what it must show: a row, a file, a receipt of a tool. |
 | 31 | `close` runs every check against the rows and the run log, and at the end of every leg. What code can mend (`leave_out`, `order`, `must_show` by adding the field) it mends, and says "left out 3 rows by your rule". |
 | 32 | The result holds one line for each rule in his words that was broken or could not be checked, with what broke it; rules kept are one line, "Your 4 rules kept", that opens them. The model's text cannot change these lines; code writes them. |

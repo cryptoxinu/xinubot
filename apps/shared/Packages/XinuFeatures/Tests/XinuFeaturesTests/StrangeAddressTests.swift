@@ -15,7 +15,7 @@ import XinuVerify
 @MainActor @Suite struct StrangeAddressTests {
   private let samples = Samples()
   /// The first "a" is a Cyrillic one.
-  private static let fake = "p\u{0430}ypal.example"
+  private nonisolated static let fake = "p\u{0430}ypal.example"
 
   private func found(_ target: JSONObject, tool: String = "draft_message", payload: String? = nil)
     -> [String]

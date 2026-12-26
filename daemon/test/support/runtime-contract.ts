@@ -47,7 +47,7 @@ function recorded(t: TestContext, lane: Run['lane']): Turn[] {
   runtimes.get = (l) => {
     const make = get(l);
     if (l !== lane || make === undefined) return make;
-    return () => watched(make(), turns);
+    return (first) => watched(make(first), turns);
   };
   return turns;
 }

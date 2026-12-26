@@ -1513,7 +1513,17 @@ export interface MessageRecord {
   runId?: RunId;
   origin: Origin;
   chips?: VaultChip[];
+  answeredBy?: AnsweredBy;
   createdAt: Millis;
+}
+
+/** Which model Automatic took for an answer, and why, as one quiet line under it (R-563). offer strong_today: the money of today allows only small models, and one tap lifts that until the day ends. */
+export interface AnsweredBy {
+  provider: string;
+  model: string;
+  name: string;
+  line: string;
+  offer?: "strong_today";
 }
 
 export interface RunRecord {
@@ -2419,7 +2429,7 @@ export interface PickerOption {
   label: string;
 }
 
-export type ModelPickerAction = "set" | "change_for_everyone";
+export type ModelPickerAction = "set" | "change_for_everyone" | "automatic";
 
 /** A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot. */
 export interface ModelPickerChange {
@@ -3859,10 +3869,10 @@ export type ModelRole = "talk" | "write_out" | "background" | "vision";
 
 export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" | "everyone";
 
-/** An ordered chain of refs and the switching mode for it (L40). An absent choice means clear. */
+/** An ordered chain of refs and the switching mode for it (L40). automatic: the daemon chooses by the task, and refs is empty (R-563). An absent choice means clear. */
 export interface Selection {
   refs: ModelRef[];
-  mode: "fixed" | "balanced";
+  mode: "fixed" | "balanced" | "automatic";
   headroomPct?: number;
 }
 
@@ -3880,6 +3890,166 @@ export interface ModelChoiceRequest {
   scope: ModelScope;
   id?: string;
   choice?: Selection;
+}
+
+/** Which models there are for a chat, a bot, a space or everyone, and which answers now. */
+export interface ModelPickerQuery {
+  scope: "thread" | "bot" | "space" | "everyone";
+  id?: string;
+  space?: string;
+}
+
+/** One model of one sign-in. answerMicro: about what a usual answer costs, in micro-dollars. isNewest: false for an older version of its family. */
+export interface PickerModel {
+  ref: ModelRef;
+  name: string;
+  goodFor?: string;
+  strength?: "small" | "middle" | "strong" | "top";
+  paid: "plan" | "use";
+  signIn?: string;
+  answerMicro?: number;
+  isNewest: boolean;
+  isChosen: boolean;
+  answersNow: boolean;
+  seesPictures: boolean;
+  not?: PickerModelNot;
+}
+
+/** Why it cannot be used now, as a sentence, and what the owner can do about it. */
+export interface PickerModelNot {
+  text: string;
+  until?: Millis;
+  help?: "allow" | "sign_in" | "price";
+}
+
+export interface PickerGroup {
+  vendor: string;
+  name: string;
+  paid: ("plan" | "use")[];
+  models: PickerModel[];
+}
+
+/** Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the dearest class. */
+export interface AutomaticFamily {
+  id: string;
+  vendor: string;
+  name: string;
+  strength: "small" | "middle" | "strong" | "top";
+  goodFor?: string;
+  answerMicro?: number;
+  isOn: boolean;
+  needsSignature: boolean;
+  ref?: ModelRef;
+}
+
+/** Automatic and its bounds (R-563). carefulFromMicro: from this spending of the day on only small models and plans; missing without a limit of the day and without an amount of the owner's. */
+export interface AutomaticState {
+  isChosen: boolean;
+  words: string;
+  families: AutomaticFamily[];
+  askFirst?: string;
+  carefulFromMicro?: number;
+  carefulIsPreset: boolean;
+  dayLimitMicro?: number;
+  isCareful: boolean;
+  strongToday: boolean;
+}
+
+/** now: the sentence of who would answer and why, or why nobody can. */
+export interface ModelPickerAnswer {
+  now: string;
+  space: string;
+  automatic: AutomaticState;
+  groups: PickerGroup[];
+}
+
+/** Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the dearest class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends. */
+export interface ModelAutomaticRequest {
+  clientOpId: ClientOpId;
+  on?: string[];
+  off?: string[];
+  askFirst?: string | null;
+  carefulFromMicro?: number | null;
+  strongToday?: boolean;
+}
+
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the dearest class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+export interface ModelAllowRequest {
+  clientOpId: ClientOpId;
+  profile: AccountId;
+  spaces: Slug[];
+  without?: Slug[];
+  every?: boolean;
+  models?: string[];
+  automatic?: boolean;
+  trainsNot?: boolean;
+  noExtraUse?: boolean;
+}
+
+/** Without pendingId nothing had to change. */
+export interface ModelAllowAnswer {
+  pendingId?: string;
+}
+
+/** One sign-in at a provider and where it stands. usedPct and fullAgainAt: what the program of a plan says of its allowance. userCode is typed at verificationUrl on any device. */
+export interface ModelSignIn {
+  id: AccountId;
+  label: string;
+  vendor: string;
+  vendorName: string;
+  paid: "plan" | "use";
+  state: "works" | "needs_key" | "getting_ready" | "signed_out" | "waiting" | "lost" | "failed" | "limit" | "paused";
+  text: string;
+  models?: number;
+  monthMicro?: number;
+  usedPct?: number;
+  fullAgainAt?: Millis;
+  plan?: string;
+  email?: string;
+  verificationUrl?: string;
+  userCode?: string;
+  takesCode?: boolean;
+  trainingAsk?: string;
+  trainingWhere?: string;
+  extraUseAsk?: string;
+  spaces?: string[];
+  trainsNot?: boolean;
+  noExtraUse?: boolean;
+  address?: string;
+  usedBy?: string[];
+  keyName?: string;
+}
+
+/** A way to a new sign-in. asks: what the owner gives for it. */
+export interface ModelDoor {
+  id: string;
+  name: string;
+  asks: ("key" | "address" | "name" | "plan")[];
+  address?: string;
+}
+
+export interface ModelDoorsAnswer {
+  signIns: ModelSignIn[];
+  doors: ModelDoor[];
+}
+
+/** Opens a door: makes the sign-in, which waits for its key or for the sign-in at the vendor. No key is ever in it. */
+export interface ModelDoorRequest {
+  clientOpId: ClientOpId;
+  label?: string;
+  address?: string;
+  withoutKey?: boolean;
+}
+
+/** start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it. */
+export interface ModelSignInRequest {
+  clientOpId: ClientOpId;
+  act: "start" | "code" | "cancel" | "sign_out";
+  code?: string;
+}
+
+export interface ModelSignInAnswer {
+  signIn: ModelSignIn;
 }
 
 /** What a choice for every bot would do, or what taking it away would do when `choice` is left out. */
@@ -3911,6 +4081,7 @@ export interface ModelInfo {
   capabilities: string[];
   priced: boolean;
   efforts?: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
+  assumed?: ("contextTokens" | "maxOutputTokens")[];
 }
 
 export interface SuggestedEntry {
@@ -5718,9 +5889,15 @@ export const ROUTES = {
   "POST /models/everyone/apply": {"method":"POST","path":"/models/everyone/apply","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/everyone/undo": {"method":"POST","path":"/models/everyone/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /models/usage": {"method":"GET","path":"/models/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /models/picker": {"method":"GET","path":"/models/picker","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /models/automatic": {"method":"POST","path":"/models/automatic","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/allow": {"method":"POST","path":"/models/allow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/doors": {"method":"GET","path":"/models/doors","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /models/doors/{id}": {"method":"POST","path":"/models/doors/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/sign-ins/{id}": {"method":"POST","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /models/sign-ins/{id}": {"method":"DELETE","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /runtime/status": {"method":"GET","path":"/runtime/status","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /runtime/install": {"method":"POST","path":"/runtime/install","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /runtime/login/{account}": {"method":"POST","path":"/runtime/login/{account}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /runtime/install/{runtime}": {"method":"POST","path":"/runtime/install/{runtime}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /link": {"method":"GET","path":"/link","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

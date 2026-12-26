@@ -1062,14 +1062,16 @@ public struct PickerOption: Codable, Sendable, Equatable {
 public enum ModelPickerAction: OpenEnum {
   case set
   case changeForEveryone
+  case automatic
   case unknown(String)
 
-  public static let known: [Self] = [.set, .changeForEveryone]
+  public static let known: [Self] = [.set, .changeForEveryone, .automatic]
 
   public init(rawValue: String) {
     switch rawValue {
     case "set": self = .set
     case "change_for_everyone": self = .changeForEveryone
+    case "automatic": self = .automatic
     default: self = .unknown(rawValue)
     }
   }
@@ -1078,6 +1080,7 @@ public enum ModelPickerAction: OpenEnum {
     switch self {
     case .set: "set"
     case .changeForEveryone: "change_for_everyone"
+    case .automatic: "automatic"
     case .unknown(let value): value
     }
   }

@@ -21,6 +21,8 @@ public final class ThreadModel {
   private(set) var items: [TimelineItem] = []
   /// What the store has of this talk, so that nothing has to look through all messages while a bot writes.
   private(set) var stored: Set<MessageId> = []
+  /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
+  private(set) var modelNews: CardId?
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var hasOlder = true
@@ -110,6 +112,9 @@ public final class ThreadModel {
     let grewAbove = isLoaded && new.messages.first?.id != content.messages.first?.id
     content = new
     stored = Set(new.messages.map(\.id))
+    let news = Self.modelNews(in: new.cards)
+    // Whoever looks at it looks again only when there is another one.
+    if news != modelNews { modelNews = news }
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
@@ -121,6 +126,12 @@ public final class ThreadModel {
       }
     }
     isLoaded = true
+  }
+
+  static func modelNews(in cards: [CardRecord]) -> CardId? {
+    cards.last { card in
+      if case .notice(let notice) = card.body { notice.isAboutModels } else { false }
+    }?.id
   }
 
   private func followComposer() async {

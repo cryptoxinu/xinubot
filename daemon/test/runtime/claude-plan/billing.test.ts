@@ -125,6 +125,28 @@ test('billing.cross_space: a plan-only statement in one space does not free a lo
   );
 });
 
+// The door of the sign-ins sets every row up in one space, and the owner may allow it for another alone.
+test('billing.other_space: a statement that names the login counts in whichever space it was signed', (t) => {
+  const plan = { plan: true, overage: false, account: ACCOUNT };
+  const row = [{ id: ACCOUNT, space: 'personal' }];
+  const store = twoLogins(t, row, [{ key: 'work/anthropic', billing: plan }]);
+  const read = (): unknown => signedBilling(() => store)(ACCOUNT);
+  assert.deepEqual(read(), { planOnly: true, overageEnabled: false });
+  store.tx((tx) => lapseBilling(tx, ACCOUNT, 100));
+  assert.deepEqual(read(), { planOnly: false, overageEnabled: false });
+  const again = { kind: 'provider_entry', key: 'work/anthropic', at: 200 } as const;
+  store.tx((tx) => signed(tx, { ...again, value: { slug: 'anthropic', kind: 'model', billing: plan } }));
+  assert.deepEqual(read(), { planOnly: true, overageEnabled: false }, 'and so does one signed after a lapse');
+
+  // What one space says of paid use holds for the login, and so everywhere.
+  const on = { ...plan, overage: true };
+  const both = twoLogins(t, row, [
+    { key: 'personal/anthropic', billing: plan },
+    { key: 'work/anthropic', billing: on },
+  ]);
+  assert.deepEqual(signedBilling(() => both)(ACCOUNT), { planOnly: false, overageEnabled: true });
+});
+
 // LN-34: two logins of the vendor can stand in one space. The signed statement names the account it is about, so a
 // statement for one login does not free the other that shares the space-and-provider key.
 test('billing.same_space_named: a statement naming one login does not free the other in the same space (LN-34)', (t) => {
