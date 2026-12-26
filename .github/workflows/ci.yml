@@ -1,8 +1,9 @@
 name: ci
 
 on:
+  # A repair starts at a release and not at `main`, so its own commit is tried before it gets its tag (R-566).
   push:
-    branches: [main]
+    branches: [main, 'repair/**']
   # A draft was tried as a lane, on the same commit: the two long jobs wait until it is marked ready, and `ci` is red till then.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]

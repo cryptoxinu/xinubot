@@ -2,9 +2,10 @@ name: mac
 
 on:
   # A branch below `suite/` holds what was joined while its Mac jobs run, so the branch it came from can go on meanwhile.
-  # It proves nothing to a pull request: its last job has another name than the check that `main` requires.
+  # It proves nothing to a pull request: its last job has another name than the check that `main` requires. A repair of a
+  # release starts at that release and not at `main`, so its own commit is tried before it gets its tag (R-566).
   push:
-    branches: [main, 'suite/**']
+    branches: [main, 'suite/**', 'repair/**']
   # A draft takes none of the account's five Macs: they run once it is marked ready. Back to a draft, it frees them.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -35,7 +36,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # A pull request is compared with its base, not with its last push. Otherwise an empty commit after a failure
-      # would skip the jobs that failed and turn the check green. A branch below `suite/` has no base and is always tried.
+      # would skip the jobs that failed and turn the check green. A branch below `suite/` or `repair/` has no base and is always tried.
       - id: compare
         env:
           BASE: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}

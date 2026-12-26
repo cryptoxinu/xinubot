@@ -1,0 +1,70 @@
+# What a release has to pass before it gets its tag (R-566): the build of this commit opens the kept installation of
+# every release before it, and does there what a user does. On the branch of a release it also makes the one of this
+# commit, which `pnpm release` then puts into that branch. No secret is here, and nothing is signed.
+name: prove
+run-name: prove ${{ github.ref_name }} ${{ github.sha }}
+
+on:
+  push:
+    branches: ['release/**', 'repair/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prove-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The whole history is there, since a release that got lost is seen nowhere else. What is known to be unsafe changes from
+  # day to day, so the check of the commit when it came into `main` does not count here.
+  whole:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:kept
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:released
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm check:vulns
+
+  installations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # The branch is called after the version. Once its files are in it they are never made again.
+      - id: make
+        run: |
+          case "$GITHUB_REF" in refs/heads/release/* | refs/heads/repair/*) ;; *) exit 0 ;; esac
+          version="${GITHUB_REF_NAME#*/}"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::the branch names no version'; exit 1; }
+          [ ! -e "releases/$version" ] || exit 0
+          pnpm kept make "$version" "$GITHUB_SHA"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The new one is tried like the others, and read for anything private before it leaves this machine.
+      - run: pnpm kept try
+      - if: steps.make.outputs.version != ''
+        run: |
+          git add --intent-to-add releases
+          pnpm check:leaks
+      - if: steps.make.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kept-${{ steps.make.outputs.version }}
+          path: releases/${{ steps.make.outputs.version }}
+          if-no-files-found: error
+          retention-days: 7
