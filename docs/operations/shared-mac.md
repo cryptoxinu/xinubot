@@ -9,7 +9,7 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 | | |
 |---|---|
 | Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 6 GB |
-| Disk | 20 GB kept free for Xinu Bot, 70 GB at most. The setup needs 130 GB free: 100 GB stay for the other work after Xinu Bot has used all of its room. With less than 170 GB free it gives Xinu Bot less than 70 |
+| Disk | 40 GB for all that Xinu Bot knows and makes, 20 of them kept free for it. The setup needs 140 GB free, because 100 GB stay for the other work after Xinu Bot has used all of its room; with less it stops. A computer of the bot's own takes 64 GB more. It is optional |
 | Processor | Next to nothing at rest |
 | Network | No open port and no router setting |
 
@@ -19,7 +19,9 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
   and are given up when memory gets short: the bot's own computer first, then the browser. You read "not enough memory at
   the moment" then, and the work goes on later.
 - **Disk.** The data has a volume of its own. macOS keeps 20 GB for it even when everything else is full, and lets it grow to
-  70 GB at most. macOS sets no limit for the rest of its account. Only the settings of the app and what macOS itself writes for
+  40 GB at most. The bot's own computer gets a second one, of 64 GB, if 204 GB are free at the setup. With less the setup says
+  in one line that this computer comes later. Everything else works without it. When there is room, run the same command again;
+  it says how much is needed. It asks for your password again, because only an administrator can make a volume. macOS sets no limit for the rest of its account. Only the settings of the app and what macOS itself writes for
   an account lie there; what Xinu Bot makes, loads and stores goes to the volume.
   The bot's own computer starts only when 110 GB stay free after all it may still write, and goes when others have left less
   than 100. Work that needs its screen waits then and goes on by itself; you have nothing to do.
@@ -50,8 +52,9 @@ The first line shows every step and changes nothing. The second makes:
 
 1. a standard account, `xinubot`. macOS asks for a new password for it and for yours; keep the new one in your password
    manager. If there is a user with that name already, take another one with `--account`;
-2. an encrypted volume for its data, with a key that only root can read;
-3. a small job that opens this volume when the Mac starts, and ends;
+2. an encrypted volume for its data, with a key that only root can read, and where there is room a second one with the same key
+   for the bot's own computer;
+3. a small job that opens them when the Mac starts, and ends;
 4. the app, and the program that puts later versions in place after you confirmed them on your phone.
 
 If something interrupts it, run it again. It goes on where it stopped. Take both lines from the page of the release, and compare
@@ -61,7 +64,7 @@ Then sign in as Xinu Bot and go on with step 4 of `set-up-once.md`. **After ever
 Mac.** The same page says how.
 
 Your backup is not part of this. Turn it on in "Set up" on the phone, and do it soon: **until the first backup there is no way
-back** if the disk of this Mac is lost. The setup keeps the volume and its key out of Time Machine. The backup of Xinu Bot has a
+back** if the disk of this Mac is lost. The setup keeps the volumes and their key out of Time Machine. The backup of Xinu Bot has a
 key of its own, and a new Mac gets a new volume.
 
 ## Take it away
@@ -76,6 +79,6 @@ Everything that was made stands in `/Library/Application Support/XinuHome/xinubo
 is on that list and nothing else. First it looks for each thing by an identity that nothing else has. If one is missing, is there
 twice or is not the one that was made, or if the list was changed, it stops, changes nothing and says what it found. Then it
 names what will be gone, with what lies in the home folder, and asks you to type the name of the account. Any other answer
-changes nothing. The key goes last, when the volume is seen to be gone.
+changes nothing. The key goes last, when the volumes are seen to be gone.
 
 A line `chmod +a` that closed another home folder stays there. It does no harm; `chmod -a` with the same words takes it back.

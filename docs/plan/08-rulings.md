@@ -7264,9 +7264,9 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
 4. **The owner is answered at every level.** At `short` memory finds by words alone.
 5. Health says it, and a third short day in a week is one notice.
 6. **100 GB of the disk stay for others.** A bot's Mac starts only when 110 GB would stay free after all that its own disk may
-   still grow by, and when that growth also fits the volume of the data. Under 100 GB one that runs gets the word `tight` and
-   goes as in point 3. What counts is the free room of the whole start disk (`freeOutsideBytes`): a volume with a limit
-   (R-561) only knows its own.
+   still grow by, and when that growth also fits the volume that it lies on (`volumeFreeBytes` in `take`, where that is not the
+   volume of the data). Under 100 GB one that runs gets the word `tight` and goes as in point 3. What counts is the free room of
+   the whole start disk (`freeOutsideBytes`): a volume with a limit (R-561) only knows its own.
 7. **A bot's Mac that cannot start is no fault of the task and no question to the owner.** This replaces "the run waits as
    `needs_owner`" in R-222, point 4. The run does all that needs no screen, says in one line what waits and why, and goes on by
    itself when there is room. It never fails for that, and the owner has nothing to press. The line names no time that nobody knows.
@@ -7281,17 +7281,26 @@ Host alone. Whether a signed app can open the volume that way is what E14 has to
    administrator of the Mac could read the data either way.
 2. The secret is in no argument, log, backup or repository, and no program of the bot can read it. Time Machine leaves out the
    file and the volume, and the setup checks that it does.
-3. The volume keeps room for itself (20 GB), so that a disk that others fill does not stop the daemon, and has an upper limit
-   (70 GB, and less where 100 GB would not stay free after all of it is used).
+3. **The data comes first, and a bot's Mac has a volume of its own.** macOS sets the limit of a volume when it is made and
+   changes it never. So the data gets its whole share at once: 40 GB, which hold the quotas of section 11 (28) and 12 for the
+   database, working files, staging and the snapshot before an update. 20 of them are kept free for it, so that a disk that
+   others fill does not stop the daemon. The setup needs 140 GB free for that and stops with less,
+   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
+   are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
+   it. That needs an administrator again, because nobody else can make a volume.
 4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when that
    folder exists. Only root can write above it: root never works by a path that the account could turn elsewhere. While the
-   volume is closed an empty folder of root stands there, and the bot cannot start beside it.
+   volume is closed an empty folder of root stands there, and the bot cannot start beside it. The second volume has the same key
+   and the same job, and opens in `.../mac`. A guest lies there and nowhere else on such a Mac: without that folder it is not
+   set up yet, and **while the folder is there and its volume is closed no guest starts or is made**. The daemon runs in both cases.
 5. What was made is taken away by an identity that nothing else has: the UUID of the volume, the `GeneratedUID` and the number
    of the account. What is missing, doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
 7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
+
+Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
 
 After a restart of the Mac somebody still has to sign in there: without it the disk is closed, for the bot and for all other
 work. Health and `docs/operations` say so.

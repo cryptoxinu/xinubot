@@ -1218,7 +1218,7 @@ default that one lane alone uses is stated in that lane's brief.
 starts (R-260, SEC-290). The helper's `system.health` reports the component `volume` as `open`, `locked`, `missing` or
 `wrong`. Only where spike E14 has failed is `data/` the folder `~/Library/Application Support/XinuBot/` of the
 installation's account. A volume made by `scripts/home-setup.sh` (R-561) opens at
-`/Library/Application Support/XinuHome/<account>/data`; where that folder exists, it is `data/`. A run's workspace is the only path in it that tools may touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
+`/Library/Application Support/XinuHome/<account>/data`; where that folder exists, it is `data/`, and `vm/` lies in `mac/` beside it. A run's workspace is the only path in it that tools may touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
 
 | Path | Holds | Mark | Tools |
 |---|---|---|---|
@@ -1509,7 +1509,7 @@ calls it.
 | L60a | error | `host_busy` | The host has no room for a bot's Mac now. Retryable; nothing was started |
 | L60a | settings | `mac:<space>:enabled`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`; the second holds the date and the sentence of Apple's terms that was shown |
 | L60a | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
-| L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/` |
+| L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/`. Where the data opens in `/Library/Application Support/XinuHome/<account>/data`, `vm/` lies in the folder `mac` beside it, on a volume of its own (R-561, points 3 and 4): no such folder means "not set up yet", and one that is closed starts and makes nothing |
 | L60b | helper namespace | `vm`, more | The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
 | L60b | device role | `vm` | The helper inside a guest: a device of the kind `node`, paired by the host over the guest's link. It offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else |
 
@@ -1518,7 +1518,7 @@ Defaults that come with them:
 | Default | Value | From |
 |---|---|---|
 | The browser on a shared host | picture scale 1; at most 3 tabs and one open Chrome for a person; closed 2 minutes after its last use, never while the owner looks or holds control; known advertising hosts blocked, with a switch for each site | L17. They replace "Tabs per run; tabs in total" and the 10 minutes after the last lease |
-| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 50 GB, so that it fits the volume of R-561 beside the bot's files | L60a |
+| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 50 GB, so that it fits the volume of 64 GB that a Mac set up by R-561 has for it, with the restore image while it is made | L60a |
 | A bot's Mac: start and stop | starts only when `bigPieces.take('machine', ...)` says yes (R-560: normal memory pressure, its whole limit and 8 GB free beside it, 110 GB of disk free beyond what its own disk may still grow by, given up under 100), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy` or `disk_low`, tried again every 60 seconds; the run goes on with what needs no screen and never fails for it (R-560, point 7); hello within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
 | A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
 | A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |

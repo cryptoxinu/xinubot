@@ -23,6 +23,9 @@ const files = (folder: string): string[] =>
   readdirSync(folder, { recursive: true, encoding: 'utf8' }).toSorted();
 const MADE = 'Library/Application Support/XinuHome/xinubot';
 const PLACE = `${MADE}/data`;
+const MAC = `${MADE}/mac`;
+/** With less than this only the data gets its volume. */
+const BOTH = 204;
 const HOME = 'Users/xinubot';
 const LABEL = 'local.xinubot.open-volume.xinubot';
 const JOB = `Library/LaunchDaemons/${LABEL}.plist`;
@@ -81,16 +84,19 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   const now = l.mac;
   const user = now.users['xinubot'];
   assert.ok(user !== undefined && user.uid >= 20_000 && user.guid === OURS);
-  const [volume, ...more] = now.volumes;
-  assert.ok(volume !== undefined && more.length === 0);
-  const options = ['-stdinpassphrase', '-reserve', '20g', '-quota', '70g', '-nomount'];
+  const [volume, second, ...more] = now.volumes;
+  assert.ok(volume !== undefined && second !== undefined && more.length === 0);
+  const options = ['-stdinpassphrase', '-reserve', '20g', '-quota', '40g', '-nomount'];
   assert.deepEqual(volume.options, options);
-  assert.deepEqual(now.open, { [l.at(PLACE)]: volume.uuid });
+  assert.deepEqual(second.options, ['-stdinpassphrase', '-quota', '64g', '-nomount']);
+  assert.equal(second.key, volume.key);
+  assert.deepEqual(now.open, { [l.at(PLACE)]: volume.uuid, [l.at(MAC)]: second.uuid });
+  assert.doesNotMatch(r.text, /a Mac of its own later/);
   assert.equal(now.mountedWith, 'nobrowse,nosuid,nodev,nofollow');
   assert.deepEqual(now.jobs, [LABEL]);
   // macOS offers a folder of each new user on the network.
   assert.deepEqual([now.shares, now.groups], [{}, {}]);
-  assert.deepEqual(now.excluded, [l.at(MADE, 'volume.key'), l.at(PLACE)]);
+  assert.deepEqual(now.excluded, [l.at(MADE, 'volume.key'), l.at(PLACE), l.at(MAC)]);
   assert.equal(readFileSync(l.at('install.log'), 'utf8'), `--account xinubot ${l.image}\n`);
   assert.match(r.text, /The key of the volume has no copy/);
 
@@ -109,7 +115,77 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   // The next start of the Mac: launchd runs the program alone, and the volume is open again.
   assert.equal(l.restart(LABEL), 0);
   assert.deepEqual(l.mac.open, now.open);
-  assert.match(readFileSync(l.at(MADE, 'open-volume.log'), 'utf8'), /open\n$/);
+  assert.match(readFileSync(l.at(MADE, 'open-volume.log'), 'utf8'), /data is open\n.*mac is open\n$/s);
+});
+
+test('home-setup: the data gets its whole share, and the own Mac of the bot waits for room', mac, (t) => {
+  const l = homeLab(t, { freeGb: BOTH - 1 });
+  const said =
+    /^home-setup: Xinu Bot gets its 40 GB, and a Mac of its own later: that takes 64 GB more, and (\d+) GB of the disk are free where (\d+) are needed\..*password.*$/gm;
+  const first = l.run([l.image]);
+  assert.equal(first.status, 0, first.text);
+  // At once and again at the end, in one line.
+  const lines = [...first.text.matchAll(said)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(lines, [
+    [String(BOTH - 1), String(BOTH)],
+    [String(BOTH - 1), String(BOTH)],
+  ]);
+  const [data, ...none] = l.mac.volumes;
+  assert.ok(data !== undefined && none.length === 0);
+  assert.equal(data.options[4], '40g');
+  // Nothing stands at the place of the other one, so nobody takes it for a volume that is closed.
+  assert.equal(existsSync(l.at(MAC)), false);
+  assert.equal(existsSync(l.at('install.log')), true);
+
+  // Still no room: nothing changes, and it is said again. 20 GB are kept for the data already.
+  const now = l.mac;
+  const again = l.run();
+  assert.deepEqual([again.status, l.mac], [0, now], again.text);
+  assert.match(again.text, new RegExp(`${String(BOTH - 21)} GB .* where ${String(BOTH - 20)} are`));
+
+  // Room: the same command adds it, and what was there stays as it was and open.
+  l.change((m) => (m.freeGb = BOTH));
+  const later = l.run();
+  assert.equal(later.status, 0, later.text);
+  assert.doesNotMatch(later.text, /a Mac of its own later/);
+  const [same, own] = l.mac.volumes;
+  assert.deepEqual([same, own?.options[2]], [data, '64g']);
+  assert.deepEqual(l.mac.open, { [l.at(PLACE)]: data.uuid, [l.at(MAC)]: own?.uuid });
+  assert.doesNotMatch(l.steps(), /unmount/);
+  assert.equal(l.restart(LABEL), 0);
+  assert.equal(Object.keys(l.mac.open).length, 2);
+
+  // What it holds by now is no reason to take it back when others fill the disk.
+  l.change((m) => (m.freeGb = 60));
+  const full = l.mac;
+  assert.equal(l.run().status, 0);
+  assert.deepEqual(l.mac, full);
+  assert.equal(l.run(['--remove'], YES).status, 0);
+  assert.deepEqual([l.mac.volumes, l.mac.open, files(l.at('Library'))], [[], {}, EMPTY]);
+});
+
+test('home-setup: when one volume does not open the other one does, and the job says so', mac, (t) => {
+  const l = made(homeLab(t));
+  const [data, own] = l.mac.volumes;
+  for (const [stuck, place, id] of [
+    [own, PLACE, data?.uuid],
+    [data, MAC, own?.uuid],
+  ] as const) {
+    l.change((m) => (m.stuck = stuck?.name ?? ''));
+    assert.equal(l.restart(LABEL), 1);
+    assert.deepEqual(l.mac.open, { [l.at(place)]: id });
+  }
+  l.change((m) => delete m.stuck);
+  // Data beside the closed one is not lost with it.
+  l.restart(LABEL);
+  l.change((m) => (m.open = { [l.at(PLACE)]: data?.uuid ?? '' }));
+  chmodSync(l.at(MAC), 0o755);
+  writeFileSync(l.at(MAC, 'disk.img'), 'x');
+  stops(l, ['--remove'], /mac holds data although the volume is not open/);
+  rmSync(l.at(MAC, 'disk.img'));
+  // The list knows the volume, and this Mac does not have it.
+  l.change((m) => m.volumes.pop());
+  for (const args of [['--remove'], []]) stops(l, args, /is on the list and not on this Mac/);
 });
 
 test('home-setup: root goes by no path through the home folder of the account', mac, (t) => {
@@ -146,10 +222,13 @@ test(
       assert.equal(up.status, 0, up.text);
       assert.ok(up.steps > 8, String(up.steps));
       const now = l.mac;
-      assert.equal(now.volumes.length, 1);
-      assert.equal(readFileSync(l.at(MADE, 'volume.key'), 'utf8'), now.volumes[0]?.key);
+      const key = readFileSync(l.at(MADE, 'volume.key'), 'utf8');
+      assert.deepEqual(
+        now.volumes.map((v) => v.key),
+        [key, key],
+      );
       assert.deepEqual([Object.keys(now.users), now.jobs], [['xinubot'], [LABEL]]);
-      assert.deepEqual(Object.keys(now.open), [l.at(PLACE)]);
+      assert.deepEqual(Object.keys(now.open), [l.at(PLACE), l.at(MAC)]);
 
       const down = untilDone(['--remove']);
       // Cut off after the list was gone, there is nothing left to do.
@@ -224,7 +303,7 @@ test('home-setup: --remove stops at a list that is not as it was written', mac, 
     assert.ok(existsSync(l.at(MADE, 'volume.key')), what);
   }
   rmSync(path);
-  stops(l, ['--remove'], /has no list, but it holds: data, open-volume/);
+  stops(l, ['--remove'], /has no list, but it holds: data, mac, open-volume/);
   writeFileSync(path, whole);
   chmodSync(path, 0);
   stops(l, ['--remove'], /cannot be read/);
@@ -232,13 +311,13 @@ test('home-setup: --remove stops at a list that is not as it was written', mac, 
   // Whole, but it knows nothing of a volume that is there.
   writeList(
     l,
-    list(l).filter((x) => !x.startsWith('volume')),
+    list(l).filter((x) => !/^(mac-)?volume/.test(x)),
   );
   stops(l, ['--remove'], /this script did not make/);
 });
 
 test('home-setup: a volume that is not surely found or not surely ours stops it', mac, (t) => {
-  const l = made(homeLab(t));
+  const l = made(homeLab(t, { freeGb: BOTH - 1 }));
   const [ours] = l.mac.volumes;
   assert.ok(ours !== undefined);
   const box = (...volumes: object[]) =>
@@ -338,16 +417,13 @@ test('home-setup: it begins only where it can end well', mac, (t) => {
   const foreign = { uuid: 'A'.repeat(36), name: 'XinuBot-xinubot', key: '', locked: false, options: [] };
   const cases: [Partial<FakeMac>, RegExp][] = [
     [{ fileVault: false }, /FileVault is off/],
-    [{ freeGb: 129 }, /only 129 GB/],
+    [{ freeGb: 139 }, /only 139 GB .* and 140 are needed: 40 for .* and 100 that stay for the other work/],
     [{ users: { xinubot: USER } }, /a user xinubot that this script did not make/],
     [{ volumes: [foreign] }, /this script did not make it/],
     [{ ssh: 'all' }, /every user of this Mac may sign in by SSH/],
   ];
   for (const [state, why] of cases) stops(homeLab(t, state), [], why);
-  // What stays for the others counts after the bot has used all of its room.
-  const tight = homeLab(t, { freeGb: 150 });
-  assert.equal(tight.run().status, 0);
-  assert.equal(tight.mac.volumes[0]?.options[4], '50g');
+  assert.equal(homeLab(t, { freeGb: 140 }).run().status, 0);
 
   const l = homeLab(t);
   mkdirSync(l.at(HOME));
@@ -409,7 +485,7 @@ test('home-setup: links of others, a wrong key and a lost key stop it', mac, (t)
   lost.restart(LABEL);
   rmSync(lost.at(MADE, 'volume.key'), { force: true });
   assert.match(lost.run().text, /the key of the volume .* is gone/);
-  assert.equal(lost.mac.volumes.length, 1);
+  assert.equal(lost.mac.volumes.length, 2);
   writeFileSync(lost.at(JOB), readFileSync(lost.at(JOB), 'utf8').replace('open-volume<', 'other<'));
   stops(lost, ['--remove'], /not the job that this script made/);
 });

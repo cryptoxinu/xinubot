@@ -1431,7 +1431,7 @@ code; checks on a real device or on the host are local.
 | Phase | Added to "Automated" | Added to the owner's live checks |
 |---|---|---|
 | 4 | `computer.browser_source`: a hidden window paints, and the owner's start with no run opens one tab | On the phone, with the host locked: open the Work browser while no run is at work. E11's result is not a condition of this gate |
-| 5 | The rows of section 4.24 that need no picture; ST-140, ST-141 and ST-144; the three budget rows of the bot's Mac, the start to the guest's hello | Create the bot's Mac once at the host, in at most 45 minutes; use "Reset" once. If E11 left L60 `blocked`, the row says so and the gate does not wait for it |
+| 5 | The rows of section 4.24 that need no picture; ST-140, ST-141 and ST-144; the three budget rows of the bot's Mac, the start to the guest's hello | Create the bot's Mac once at the host, in at most 45 minutes; use "Reset" once. If E11 left L60 `blocked`, or the host has no room for its volume yet (R-561, point 3), the row says so, and neither this gate nor that of Phase 6 waits for it |
 | 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
 
 **The owner's journeys at the gates** (R-330, section 4.27). These rows add to the table above. Each journey is

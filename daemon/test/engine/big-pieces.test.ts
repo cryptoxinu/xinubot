@@ -131,6 +131,20 @@ void test('disk.machine: what a machine may still write is counted for others an
   }
 });
 
+void test('disk.machine: a machine on a volume of its own takes nothing from the data', async (t) => {
+  const x = await lab(t, 40);
+  const growth = 40 * GB;
+  const outside = growth + 110 * GB;
+  const ask = (freeOutsideBytes: number, volumeFreeBytes: number) => {
+    // The volume of the data is nearly full, and that is no matter here.
+    x.host = { loadPerCore: 0, memory: memory(40), freeDiskBytes: 6 * GB, freeOutsideBytes };
+    return x.e.pieces.take('machine', { memoryBytes: 6 * GB, diskBytes: growth, volumeFreeBytes });
+  };
+  (await ask(outside, growth))();
+  await assert.rejects(ask(outside, growth - 1), codeIs('disk_low'));
+  await assert.rejects(ask(outside - 1, growth), codeIs('disk_low'));
+});
+
 void test('disk.machine: a machine that runs goes once when others need the disk, and nothing else does', async (t) => {
   const x = await lab(t, 40);
   x.host = { ...x.host, freeDiskBytes: 60 * GB, freeOutsideBytes: 130 * GB };

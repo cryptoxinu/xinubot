@@ -29,6 +29,8 @@ export interface FakeMac {
   /** What `diskutil apfs list` answers instead of the truth. */
   listing?: string;
   mountedWith?: string;
+  /** The program of the job does not get this volume open. */
+  stuck?: string;
 }
 export const OURS = '11111111-2222-3333-4444-555555555555';
 
@@ -144,7 +146,7 @@ if (name === 'mount') {
     end(0, Object.entries(mac.open).map(([p, id]) => '/dev/' + id + ' on ' + p + ' (apfs, local)\\n').join(''));
   const [device, place] = a.slice(-2);
   const v = of(device.replace('/dev/', ''));
-  if (v === undefined || v.locked || !existsSync(place) || lstatSync(place).isSymbolicLink()) end(1);
+  if (v === undefined || v.locked || v.name === mac.stuck || !existsSync(place) || lstatSync(place).isSymbolicLink()) end(1);
   if (mac.open[place] !== undefined) end(1);
   mac.open[place] = v.uuid;
   // The folder that only root can write is covered by the volume.
@@ -153,8 +155,11 @@ if (name === 'mount') {
   save();
 }
 if (name === 'diskutil') {
+  // What is kept free for a volume counts as used, as on a real Mac.
+  const kept = (v) => Number.parseInt(v.options[v.options.indexOf('-reserve') + 1], 10) * 1e9 || 0;
+  const free = mac.freeGb * 1e9 - mac.volumes.reduce((n, v) => n + kept(v), 0);
   if (a[0] === 'info' && a[2] === '/System/Volumes/Data')
-    end(0, JSON.stringify({ APFSContainerReference: 'disk9', APFSContainerFree: mac.freeGb * 1e9 }));
+    end(0, JSON.stringify({ APFSContainerReference: 'disk9', APFSContainerFree: free }));
   if (a[0] === 'info') end(of(a[2]) ? 0 : 1, JSON.stringify({ DeviceNode: '/dev/' + a[2], Locked: of(a[2])?.locked }));
   if (a[0] === 'unmount') {
     const place = Object.keys(mac.open).find((p) => mac.open[p] === a[1]);
@@ -167,7 +172,7 @@ if (name === 'diskutil') {
     save();
   }
   const system = { Name: 'Data', APFSVolumeUUID: '0'.repeat(36), CapacityInUse: 5 };
-  const ours = mac.volumes.map((v) => ({ Name: v.name, APFSVolumeUUID: v.uuid, CapacityInUse: 7e6 }));
+  const ours = mac.volumes.map((v) => ({ Name: v.name, APFSVolumeUUID: v.uuid, CapacityInUse: Math.max(kept(v), 7e6) }));
   const other = { ContainerReference: 'disk1', Volumes: [] };
   const all = { Containers: [other, { ContainerReference: 'disk9', Volumes: [system, ...ours] }] };
   if (a[1] === 'list') end(0, mac.listing ?? JSON.stringify(all));
@@ -213,7 +218,7 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
   const empty: FakeMac = {
     ...{ users: {}, volumes: [], open: {}, jobs: [], excluded: [], running: [] },
     ...{ shares: {}, groups: {} },
-    ...{ freeGb: 200, fileVault: true, signedIn: false, ssh: 'some' },
+    ...{ freeGb: 300, fileVault: true, signedIn: false, ssh: 'some' },
   };
   write({ ...empty, ...o });
   const program = (path: string, text: string) => {

@@ -3,7 +3,7 @@ import { DISK_KEEPS } from './disk.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
 import { MemorySigns } from './memory-signs.ts';
-import type { BigPieces, HostMemory, HostSample, MemoryLevel, Piece } from './types.ts';
+import type { BigPieces, HostMemory, HostSample, MemoryLevel, Need, Piece } from './types.ts';
 
 const GB = 1024 ** 3;
 /** What stays free beside a piece when it starts: more than the mark at which the first one has to go again. */
@@ -65,11 +65,11 @@ export class HostPieces implements BigPieces {
     this.#givers.set(piece, [...(this.#givers.get(piece) ?? []), giveUp]);
   }
 
-  async take(piece: Piece, need: { memoryBytes: number; diskBytes?: number }): Promise<() => void> {
+  async take(piece: Piece, need: Need): Promise<() => void> {
     const sample = await this.#e.host.look();
     // From here on without a wait, so that two that ask at once cannot both count on the same memory.
     this.#refuseOver(piece, need.memoryBytes);
-    if (piece === 'machine') this.#refuseFull(sample, need.diskBytes ?? 0);
+    if (piece === 'machine') this.#refuseFull(sample, need);
     const held: Held = {
       ...{ piece, bytes: need.memoryBytes, since: this.#e.clock.elapsed(), isToldOfDisk: false },
     };
@@ -78,12 +78,15 @@ export class HostPieces implements BigPieces {
     return () => void this.#held.delete(held);
   }
 
-  #refuseFull(sample: HostSample | null, growth: number): void {
-    if (
-      sample === null ||
-      freeForAll(sample) - growth < MACHINE_DISK_FLOOR + MACHINE_DISK_SPARE ||
-      sample.freeDiskBytes - growth < DISK_KEEPS
-    )
+  #refuseFull(sample: HostSample | null, need: Need): void {
+    const growth = need.diskBytes ?? 0;
+    // On a volume of its own it takes nothing from the data, so there only its growth has to fit.
+    const fits =
+      sample !== null &&
+      (need.volumeFreeBytes === undefined
+        ? sample.freeDiskBytes - growth >= DISK_KEEPS
+        : need.volumeFreeBytes >= growth);
+    if (!fits || freeForAll(sample) - growth < MACHINE_DISK_FLOOR + MACHINE_DISK_SPARE)
       throw new XinuError('disk_low', "there is not enough free disk on this Mac for a bot's Mac");
   }
 

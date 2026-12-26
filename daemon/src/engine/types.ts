@@ -506,13 +506,19 @@ export interface HostMemory {
 export type MemoryLevel = 'calm' | 'tight' | 'short';
 /** `machine`: a bot's own Mac. `reader`: a local model that reads. */
 export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
+/** `volumeFreeBytes`: what is free where the files of the part lie, when they have a volume of their own (R-561). */
+export interface Need {
+  memoryBytes: number;
+  diskBytes?: number;
+  volumeFreeBytes?: number;
+}
 export interface BigPieces {
   readonly level: MemoryLevel;
   /**
    * Before a large part starts, with the most it may hold and what its files may still grow by. Throws `host_busy` or
    * `disk_low`, and then nothing may be started. What it returns is called once, when the part has ended.
    */
-  take(piece: Piece, need: { memoryBytes: number; diskBytes?: number }): Promise<() => void>;
+  take(piece: Piece, need: Need): Promise<() => void>;
   /**
    * In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. A machine
    * also hears `tight` when others need the disk.

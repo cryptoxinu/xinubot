@@ -32,6 +32,7 @@ const lines = (text: string): string[] =>
 interface Volume {
   Name: string;
   APFSVolumeUUID: string;
+  CapacityInUse: number;
   CapacityReserve: number;
   CapacityQuota: number;
   Encryption: boolean;
@@ -104,16 +105,18 @@ if [ "$(cat '${at('cut')}')" = "$(grep -c '' '${at('steps')}')" ]; then kill -9 
 exec /usr/bin/sudo -n "$@"`,
     ),
   };
-  const sizes = { RESERVE_GB: 1, QUOTA_GB: 3, SMALLEST_GB: 2, OTHERS_GB: 5 };
+  const sizes = { DATA_GB: 3, RESERVE_GB: 1, MAC_GB: 2, OTHERS_GB: 5 };
   let text = readFileSync(join(ROOT, 'scripts/home-setup.sh'), 'utf8');
   for (const [name, value] of Object.entries({ ...stand, ...sizes })) {
     const line = new RegExp(`^${name}=.*$`, 'm');
     assert.match(text, line);
     text = text.replace(line, `${name}='${value}'`);
   }
-  writeFileSync(at('scripts/home-setup.sh'), text, { mode: 0o755 });
   chmodSync(folder, 0o755);
-  const run = (args: string[] = [], how: { answer?: string; cut?: number } = {}) => {
+  // `tight`: the Mac has no room for the second volume, as that would take more than any disk has.
+  const run = (args: string[] = [], how: { answer?: string; cut?: number; tight?: boolean } = {}) => {
+    const said = how.tight === true ? text.replace(/^MAC_GB=.*$/m, 'MAC_GB=900000') : text;
+    writeFileSync(at('scripts/home-setup.sh'), said, { mode: 0o755 });
     writeFileSync(at('cut'), String(how.cut ?? ''));
     writeFileSync(at('steps'), '');
     const r = spawnSync(at('scripts/home-setup.sh'), ['--account', account, ...args], {
@@ -123,13 +126,22 @@ exec /usr/bin/sudo -n "$@"`,
     return { status: r.status, signal: r.signal, text: `${r.stdout}${r.stderr}`, steps };
   };
   const made = `/Library/Application Support/XinuHome/${account}`;
-  return { run, made, place: `${made}/data`, label: `local.xinubot.open-volume.${account}`, account };
+  return {
+    run,
+    made,
+    place: `${made}/data`,
+    second: `${made}/mac`,
+    label: `local.xinubot.open-volume.${account}`,
+    account,
+  };
 }
 type Lab = ReturnType<typeof lab>;
 const as = (l: Lab, text: string) =>
   spawnSync('sudo', ['-n', '-u', l.account, '/bin/sh', '-c', `cd /; ${text}`], { encoding: 'utf8' });
 const ours = (l: Lab): Volume[] => volumes().filter((v) => v.Name === `XinuBot-${l.account}`);
-const mounted = (l: Lab): string => lines(ask('mount')).find((x) => x.includes(l.place)) ?? '';
+const macs = (l: Lab): Volume[] => volumes().filter((v) => v.Name === `XinuBot-${l.account}-mac`);
+const mounted = (l: Lab, place = l.place): string =>
+  lines(ask('mount')).find((x) => x.includes(` on ${place} (`)) ?? '';
 const facts = (path: string): string => root('stat', '-f', '%Su %Lp', path).trim();
 
 test(
@@ -148,7 +160,8 @@ test(
     const l = lab(t, 'xinutrial');
 
     // What the script asks of an administrator is done in its own words, so they are tried as well.
-    let r = l.run();
+    // The first round has room for the data alone.
+    let r = l.run([], { tight: true });
     for (let n = 0; n < 4 && r.status !== 0; n++) {
       t.diagnostic(r.text);
       const close = /^ {2}sudo (chmod \+a .*)$/gm;
@@ -159,7 +172,7 @@ test(
         for (const [, line = ''] of r.text.matchAll(/^ {2}sudo (chmod \+a .*)$/gm))
           root('/bin/sh', '-c', line);
       } else break;
-      r = l.run();
+      r = l.run([], { tight: true });
     }
     assert.equal(r.status, 0, r.text);
     t.diagnostic(r.text);
@@ -169,6 +182,10 @@ test(
     // macOS rounds up to whole blocks.
     const gb = (n: number): number => Math.round(n / 1e6) / 1e3;
     assert.deepEqual([gb(volume.CapacityReserve), gb(volume.CapacityQuota), volume.Encryption], [1, 3, true]);
+    // What is kept free for it counts as used, which the script reckons with.
+    assert.ok(gb(volume.CapacityInUse) >= 1, String(volume.CapacityInUse));
+    assert.match(r.text, /^home-setup: Xinu Bot gets its 3 GB, and a Mac of its own later: .*password/m);
+    assert.deepEqual([macs(l).length, existsSync(l.second)], [0, false]);
     assert.doesNotMatch(root('mdutil', '-s', l.place), /Indexing enabled/);
     assert.match(mounted(l), /nodev.*nosuid.*nobrowse|nobrowse.*nosuid|nosuid.*nobrowse/);
     t.diagnostic(mounted(l));
@@ -190,14 +207,31 @@ test(
     assert.equal(r.status, 0, r.text);
     assert.deepEqual([machine().users, ours(l)[0]?.APFSVolumeUUID], [users, volume.APFSVolumeUUID]);
 
+    // That run found room, so it made the second volume. The first one stayed open, with what lies on it.
+    assert.doesNotMatch(r.text, /a Mac of its own later|Close the volume/);
+    assert.equal(as(l, `ls '${l.place}/kept'`).status, 0);
+    const [own] = macs(l);
+    assert.ok(own !== undefined);
+    assert.deepEqual([gb(own.CapacityReserve), gb(own.CapacityQuota), own.Encryption], [0, 2, true]);
+    assert.notEqual(own.APFSVolumeUUID, volume.APFSVolumeUUID);
+    assert.match(mounted(l, l.second), /nosuid/);
+    assert.equal(facts(l.second), 'xinutrial 700');
+    assert.equal(as(l, `touch '${l.second}/disk'`).status, 0);
+    // macOS really holds it to its limit.
+    assert.notEqual(as(l, `mkfile 3g '${l.second}/big'`).status, 0);
+    assert.equal(as(l, `rm -f '${l.second}/big'`).status, 0);
+
     // The volume is closed, and launchd's job opens it, as at a start of the Mac. While it is closed the bot can write nothing.
-    root('diskutil', 'unmount', volume.APFSVolumeUUID);
-    assert.equal(ours(l)[0]?.Locked, true);
-    assert.deepEqual([mounted(l), facts(l.place)], ['', 'root 555']);
-    assert.notEqual(as(l, `touch '${l.place}/beside'`).status, 0);
+    for (const v of [volume, own]) root('diskutil', 'unmount', v.APFSVolumeUUID);
+    assert.deepEqual([ours(l)[0]?.Locked, macs(l)[0]?.Locked], [true, true]);
+    for (const place of [l.place, l.second]) {
+      assert.deepEqual([mounted(l, place), facts(place)], ['', 'root 555']);
+      assert.notEqual(as(l, `touch '${place}/beside'`).status, 0);
+    }
     root('launchctl', 'kickstart', `system/${l.label}`);
-    for (let n = 0; n < 30 && mounted(l) === ''; n++) spawnSync('sleep', ['1']);
-    assert.notEqual(mounted(l), '');
+    for (let n = 0; n < 30 && mounted(l, l.second) === ''; n++) spawnSync('sleep', ['1']);
+    assert.ok(mounted(l) !== '' && mounted(l, l.second) !== '');
+    assert.equal(as(l, `ls '${l.second}/disk'`).status, 0);
     assert.equal(as(l, `ls '${l.place}/kept'`).status, 0);
     assert.match(ask('launchctl', 'print', `system/${l.label}`), /last exit code = 0/);
 
@@ -233,7 +267,7 @@ test(
 
     // A list that somebody edited, and an answer that is no yes: nothing changes.
     const list = `${l.made}/installed.txt`;
-    const there = () => [machine(), mounted(l), facts(`${l.made}/volume.key`)];
+    const there = () => [machine(), mounted(l), mounted(l, l.second), facts(`${l.made}/volume.key`)];
     let now = there();
     root('cp', '-p', list, `${list}.kept`);
     root('sed', '-i', '', '/^volume/d', list);
@@ -250,7 +284,8 @@ test(
     r = l.run(['--remove'], { answer: 'xinutrial\n' });
     t.diagnostic(r.text);
     assert.equal(r.status, 0, r.text);
-    assert.ok(!volumes().some((v) => v.APFSVolumeUUID === volume.APFSVolumeUUID));
+    const left = volumes().map((v) => v.APFSVolumeUUID);
+    assert.ok(!left.includes(volume.APFSVolumeUUID) && !left.includes(own.APFSVolumeUUID));
     assert.ok(
       !existsSync('/Library/Application Support/XinuHome') &&
         !existsSync(`/Library/LaunchDaemons/${l.label}.plist`),
@@ -271,7 +306,7 @@ test('home-setup on a real Mac: cut off at each step, and the Mac is as before',
   const untilDone = (args: string[]) => {
     for (let cut = 1; ; cut++) {
       const r = l.run(args, { cut, answer: 'xinucut\n' });
-      if (volumes().some((v) => v.Name === 'XinuBot-xinucut'))
+      if (volumes().some((v) => v.Name.startsWith('XinuBot-xinucut')))
         assert.equal(facts(`${l.made}/volume.key`), 'root 400');
       if (r.steps < cut) return r;
     }
@@ -282,8 +317,8 @@ test('home-setup on a real Mac: cut off at each step, and the Mac is as before',
   for (const [, line = ''] of up.text.matchAll(/^ {2}sudo (chmod \+a .*)$/gm)) root('/bin/sh', '-c', line);
   const again = untilDone([]);
   assert.equal(again.status, 0, again.text);
-  assert.equal(ours(l).length, 1);
-  assert.equal(facts(l.place), 'xinucut 700');
+  assert.deepEqual([ours(l).length, macs(l).length], [1, 1]);
+  assert.deepEqual([facts(l.place), facts(l.second)], ['xinucut 700', 'xinucut 700']);
   const down = untilDone(['--remove']);
   assert.ok(down.status === 0 || down.text.includes('nothing of Xinu Bot was set up'), down.text);
   root(
