@@ -145,6 +145,8 @@ const NEVER: NeverRow[] = [
   // They go by the mode of the bot. A lane of the house moves them to `on` once they state whose the parts are.
   { what: 'house.act', rule: 'R-477' },
   { what: 'house.scene', rule: 'R-477' },
+  // Its exact text is signed each time, for a key of the owner goes where it says.
+  { what: 'house.describe', rule: 'R-468' },
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },

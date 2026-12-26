@@ -4560,8 +4560,9 @@ public struct ServiceView: Codable, Sendable, Equatable {
   public var entries: [ServiceEntry]?
   public var keyPage: String?
   public var guide: ServiceGuide?
+  public var canRemove: Bool?
 
-  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, workNote: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil) {
+  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, workNote: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil, canRemove: Bool? = nil) {
     self.id = id
     self.name = name
     self.aliases = aliases
@@ -4581,6 +4582,7 @@ public struct ServiceView: Codable, Sendable, Equatable {
     self.entries = entries
     self.keyPage = keyPage
     self.guide = guide
+    self.canRemove = canRemove
   }
 
   public enum Setup: OpenEnum {
