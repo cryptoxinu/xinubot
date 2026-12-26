@@ -170,9 +170,10 @@ interface Clock { now(): number; elapsed(): number;   // `elapsed` only goes for
 type RedactPlace = 'store' | 'provider' | 'log';
 type RedactKind = 'private_key' | 'api_key' | 'token' | 'password' | 'card_number' | 'one_time_code';
 interface Redactor {                                    // edits: where text changed, so ranges can be moved with it
-  redact(text: string, place: RedactPlace): { text: string; hits: { kind: RedactKind; count: number }[];
+  redact(text: string, place: RedactPlace, whose: Whose): { text: string; hits: { kind: RedactKind; count: number }[];
     edits: { start: number; end: number; length: number }[] };
-  redactJson(v: Json, place: RedactPlace): { value: Json; hits: { kind: RedactKind; count: number }[] };
+  redactJson(v: Json, place: RedactPlace, whose: Whose): { value: Json; hits: { kind: RedactKind; count: number }[] };
+  // Whose: `{ thread }`, the conversation that the words are of; null for text of none (L80b). No default.
 }
 interface AuditSink { append(t: Tx, e: { kind: string; body: JsonObject }): void }  // inserts in t; throws if it cannot
 interface EngineControl {                               // implemented by L03
