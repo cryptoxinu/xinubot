@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, RowCondition, UpcomingFiring } from '@xinu/proto';
+import { reminderRows } from '../../src/reminders/rows.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { until } from '../support/model-lab.ts';
 import { trackerDay } from '../trackers/support/day.ts';
+import { FROM_OUTSIDE, trackerLab } from '../trackers/support/lab.ts';
 
 const MINUTE = 60_000;
 const BILLS = `
@@ -91,4 +93,35 @@ test('daemon.reminder_rows: the form over HTTP, what a phone holds of it, and a 
   assert.equal(cards()[0]?.['state'], 'open', 'it was taken out of the form');
   await app.reminder(nags.slug, { state: 'done' });
   assert.deepEqual(await held(nags.slug), []);
+});
+
+test('reminders.conditions: what a page wrote into a row keeps no reminder away, and can end one', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const thread = x.chat({ labels: FROM_OUTSIDE });
+  await x.tell(thread, 'Keep what the page says.');
+  const values = { next_step: 'Nothing' };
+  const { value } = await x.use(thread, 'upsert', { collection: 'pipeline', key: { firm: 'Birch' }, values });
+  const id = value.records?.[0]?.id ?? assert.fail();
+  const says = (o?: { outside: boolean }): boolean | null =>
+    x.store.readTx((r) =>
+      reminderRows.holds(
+        r,
+        'primary',
+        row({ space: 'work', tracker: 'pipeline', key: 'Birch', field: 'next_step', value: 'nothing' }),
+        o,
+      ),
+    );
+  assert.equal(x.row(id).origin, 'untrusted');
+  assert.equal(says(), null, 'nobody can say, so the reminder comes');
+  assert.equal(says({ outside: true }), true, 'that it is done may come from outside: Undo is there');
+
+  await x.edit({
+    type: 'upsert',
+    recordId: id,
+    rev: x.row(id).rev,
+    values: { firm: 'Birch', next_step: 'Nothing' },
+  });
+  assert.equal(x.row(id).origin, 'owner');
+  assert.equal(says(), true, 'the owner says the same');
 });

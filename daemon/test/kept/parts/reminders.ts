@@ -19,7 +19,7 @@ async function seen({ d }: World): Promise<JsonObject> {
     states: all.map((a) => [a.name, a.enabled, a.holds.map((h) => h.cause)]),
     first: first === undefined ? null : told(first),
     again: held.filter((f) => f.nags === first?.firingId).map(told),
-    less: d.rows('SELECT space, kind, class, word FROM attention_rates') as JsonObject[],
+    less: d.rows('SELECT space, kind, class, word FROM attention_rates').map((r) => ({ ...r }) as JsonObject),
   };
 }
 
