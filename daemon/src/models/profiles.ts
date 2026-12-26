@@ -57,7 +57,7 @@ const bad = (why: string): never => {
 };
 
 /** An address that no resolver sends anywhere else. */
-function isLoopback(address: string): boolean {
+export function isLoopback(address: string): boolean {
   const host = new URL(address).hostname;
   return ['localhost', '[::1]'].includes(host) || /^127(\.\d+){3}$/.test(host);
 }
