@@ -182,15 +182,16 @@ function formOf(
   // "Nag me to pay the rent" begins after the first distance.
   const found = isNag && isBare ? only([{ span: everyMinutes }], m) : only(whens, m);
   if (found === null) return null;
-  const { when, bare } = found;
-  if (!isNag) return { form: { text, when, tz: 'owner' }, ...(bare === undefined ? {} : { bare }) };
+  const { when, bare, readAs } = found;
+  const guessed = { ...(bare === undefined ? {} : { bare }), ...(readAs === undefined ? {} : { readAs }) };
+  if (!isNag) return { form: { text, when, tz: 'owner' }, ...guessed };
   if (!('at' in when)) return null;
   const nag: Nag = {
     everyMinutes,
     mostADay: NAG.mostADay,
     until: instantOf(when.at, m.zone) + NAG.days * DAY,
   };
-  return { form: { text, when, nag, tz: 'owner' }, ...(bare === undefined ? {} : { bare }) };
+  return { form: { text, when, nag, tz: 'owner' }, ...guessed };
 }
 function withoutInterval(said: Said): Said {
   const rest = { ...said };

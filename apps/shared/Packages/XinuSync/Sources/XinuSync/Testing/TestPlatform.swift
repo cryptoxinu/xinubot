@@ -14,6 +14,8 @@
       public var withdrawn: [String] = []
       public var badge = 0
       public var scheduled: [(notice: Notice, time: NoticeTime)] = []
+      /// Of `notes`: those whose time came here.
+      public var rung: [Notice] = []
       public var categories: [NoticeCategory] = []
       public var permission: NoticePermission = .notAsked
       /// What the owner says to the question of the system.
@@ -65,6 +67,24 @@
         $0.forget(ids)
       }
     }
+    /// Its time has come, and the system shows it.
+    public func ring(_ id: String) {
+      state.withLock { state in
+        guard let one = state.scheduled.first(where: { $0.notice.id == id })?.notice else { return }
+        state.forget([id])
+        state.shown.append(id)
+        state.notes.append(one)
+        state.rung.append(one)
+      }
+    }
+    public func own() -> [OwnNotice] {
+      let one = { (notice: Notice, hasRung: Bool) in
+        OwnNotice(id: notice.id, url: notice.url, version: notice.version, hasRung: hasRung)
+      }
+      return state.withLock { state in
+        state.scheduled.map { one($0.notice, false) } + state.rung.map { one($0, true) }
+      }
+    }
     public func delivered() -> [String] { state.withLock { $0.shown } }
     public func pending() -> [String] { state.withLock { $0.scheduled.map(\.notice.id) } }
     public func set(categories: [NoticeCategory]) {
@@ -80,6 +100,7 @@
       shown.removeAll(where: ids.contains)
       notes.removeAll { ids.contains($0.id) }
       scheduled.removeAll { ids.contains($0.notice.id) }
+      rung.removeAll { ids.contains($0.id) }
     }
   }
 
