@@ -76,8 +76,12 @@ test('term.binding: one signature lets one press out, however often the bot asks
   const thread = await d.thread();
   await d.ask(thread, `Apply at ${SITE}/quiet for me`);
   await d.fills(ANSWERS, true);
+  const run = d.run();
   await d.signs();
-  await d.comes('that nobody knows', () => d.errand()['state'] === 'unconfirmed');
+  await d.ends(run);
+  assert.equal(d.errand()['state'], 'unconfirmed', d.story());
+  const presses = d.story().match(/"operation":"submit"/g) ?? [];
+  assert.equal(presses.length, 2, d.story());
   assert.deepEqual(posts(d), ['/quiet/sent'], d.story());
   assert.deepEqual(d.releases(), ['fill done', 'final unknown'], d.story());
 });
