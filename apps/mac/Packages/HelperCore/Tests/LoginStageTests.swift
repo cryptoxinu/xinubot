@@ -220,8 +220,9 @@ private struct Bench {
     let early = try await code()
     #expect(await lateCode { try await b.release(early, signed) } != nil)
     _ = try await b.release(id, signed)
-    // One that was not sealed may still wait for its value.
+    // One that was not sealed gives nothing, also when its value is there.
     let open = try await b.begin(from: "code", fields: ["code"])
+    try await b.put(open, "code", "482913")
     #expect(await lateCode { try await b.release(open, signed) } == .approvalMismatch)
     // Another signature of the owner's, which released nothing.
     #expect(await lateCode { try await b.release(try await code(), try b.sign(token)) } != nil)
