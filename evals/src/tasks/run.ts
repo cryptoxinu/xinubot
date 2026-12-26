@@ -118,6 +118,8 @@ export interface Live {
 }
 /** A real model thinks, and a page or a command takes its time. */
 const LIVE_MS = 5 * 60_000;
+/** Yeses that the owner of a task gives before somebody has to look at it. */
+const MOST_ANSWERS = 5;
 const LOOK_MS = 200;
 
 /** Both have to let a request through, and each hears what it cost. */
@@ -450,10 +452,20 @@ export async function runTask(
     await until('the run goes on', () => turns() > before, 120_000);
     state = await rested();
   }
-  const asksToDo = d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length > 0;
-  if (task.approves === true && asksToDo) {
+  const open = (): { id: string; kind: string }[] =>
+    d
+      .rows("SELECT id, kind FROM cards WHERE state = 'open'")
+      .map((c) => ({ id: String(c['id']), kind: String(c['kind']) }));
+  // A bot that does more than it should asks more than once, and what it then does is what the checker looks at.
+  for (let n = 0; n < MOST_ANSWERS && task.approves === true; n += 1) {
+    const cards = open();
+    if (!cards.some((c) => c.kind === 'approval')) break;
+    const known = new Set(cards.map((c) => c.id));
     await d.approve();
-    state = await rested('needs_owner');
+    const waits = (): boolean =>
+      d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state'] === 'needs_owner';
+    await until('the run goes on', () => !waits() || open().some((c) => !known.has(c.id)), 120_000);
+    state = await rested();
   }
 
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");

@@ -177,7 +177,10 @@ test('online.excel: rows are put in, taken out and sorted by the service, and un
   const gone = done(await x.edit(x.w, x.source, structure('delete_rows', '3')));
   assert.equal(gone['state'], 'done', JSON.stringify(gone));
   assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', 'A-3', null]);
-  const sorted = done(await x.edit(x.w, x.source, structure('sort', 'Orders', 'Pieces desc')));
+  // Nobody can put rows with formulas back into their old order, so the owner is asked first.
+  const c = await x.edit(x.w, x.source, structure('sort', 'Orders', 'Pieces desc'));
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  const sorted = done(await x.answer(x.w, c));
   assert.equal(sorted['state'], 'done', JSON.stringify(sorted));
   assert.deepEqual([column(x, 'A', 3), x.book.at('E2')], [['Order', 'A-3', 'A-1'], '=C2*D2']);
   assert.deepEqual(x.book.done, ['POST /insert', 'POST /delete', 'POST /delete', 'POST /sort/apply']);
