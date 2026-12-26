@@ -254,4 +254,14 @@ function spentWords({ choice }: Kept, m: Month): string {
   return `${used} Open Connection to use iroh's free relay${more}.`;
 }
 
+/**
+ * After a restore this Mac has another link key, which our relay refuses until its setting names it. Alone it would
+ * leave every device without a way, also to be paired again. The address stays.
+ */
+export function afterRestore(t: Tx, now: number): void {
+  const kept = readKept(t);
+  if (kept.choice !== 'own') return;
+  writeMeta(t, 'link', { ...kept, choice: 'auto', rev: kept.rev + 1 } as unknown as Json, now);
+}
+
 const readKept = (r: Reader): Kept => readMeta(r, 'link', NONE as unknown as Json) as unknown as Kept;

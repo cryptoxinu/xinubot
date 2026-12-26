@@ -4,8 +4,11 @@
 #
 # An administrator runs it. The app then belongs to root, so the standard account that Xinu Bot runs in cannot change it.
 #
-#   scripts/install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]
+#   scripts/install-mac.sh [--dry-run] [--folder <name>] [--account <name>] [--reader <file> | --no-reader]
+#     <disk image> [release.json]
 #   scripts/install-mac.sh --remove <account>
+#
+# With --dry-run it makes every check and says what it would change, and changes nothing. It asks for no administrator.
 #
 # With --folder it goes into that folder of the Applications folder, for a second installation on this Mac. The folder
 # belongs to root as well, and only the copy in it is replaced.
@@ -14,7 +17,12 @@
 # the owner has signed for them in an app. It serves the account of that name and no other. Without it every update needs
 # this script and an administrator. One app belongs to one account.
 #
-# --remove takes that program away again, with its job and its folder. The app and the data of the account stay. An account
+# With Xinu Host comes the reader, the model that looks for passwords and codes in what is written to a bot. It is too big
+# for a release (R-299a), so this script, and nothing else, fetches it once from where it is published and compares its
+# digest. A fetch that was cut off goes on where it stopped. --reader takes a copy from a disk, for a Mac without the
+# internet. With --no-reader Xinu Bot looks with fixed rules alone, and says so under Health.
+#
+# --remove takes that program away again, with its job and its folder. The app, the reader and the data of the account stay. An account
 # that is no longer on this Mac is given by its number, which "ls /Library/LaunchDaemons" shows at the end of the name.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -25,6 +33,14 @@ SUDO=/usr/bin/sudo
 PGREP=/usr/bin/pgrep
 LAUNCHCTL=/bin/launchctl
 LIBRARY=/Library
+CURL=/usr/bin/curl
+DF=/bin/df
+# The reader, as tools/pinned-tools.json has it. All installations of this Mac share the one file.
+READER_URL=https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf
+READER_SHA=00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+READER_SIZE=2740937888
+MODELS="$LIBRARY/Application Support/Xinu Bot/models"
+CACHE="$HOME/Library/Caches/xinu-install"
 # Two folders of one volume change places in one step, so there is no moment without an app. RENAME_SWAP is 2.
 SWAP='function run(argv) {
   ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]]);
@@ -39,15 +55,23 @@ fail() {
 administrator() {
   "$SUDO" -v || fail "this account is not an administrator. Run it in one that is; $1"
 }
-usage='usage: install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]
+usage='usage: install-mac.sh [--dry-run] [--folder <name>] [--account <name>] [--reader <file> | --no-reader]
+         <disk image> [release.json]
        install-mac.sh --remove <account>'
 place=$APPLICATIONS
 account=
 removed=
+dry=
+reader=
+without=
 tools="$LIBRARY/PrivilegedHelperTools"
 jobs="$LIBRARY/LaunchDaemons"
 support="$LIBRARY/Application Support"
 while [[ ${1-} == --* ]]; do
+  case $1 in
+    --dry-run) dry=1 && shift && continue ;;
+    --no-reader) without=1 && shift && continue ;;
+  esac
   [ $# -ge 2 ] || fail "$usage"
   case $1 in
     --folder)
@@ -58,6 +82,10 @@ while [[ ${1-} == --* ]]; do
     --account)
       [[ $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && account=$(id -u "$2" 2>/dev/null) || fail "there is no account $2"
       [ "$account" -ge 500 ] || fail "$2 is an account of macOS, and Xinu Bot does not run in it"
+      ;;
+    --reader)
+      [ -f "$2" ] || fail "there is no file $2"
+      reader=$2
       ;;
     --remove)
       if [[ $2 =~ ^[0-9]+$ ]]; then
@@ -80,7 +108,7 @@ word() {
   plutil -extract "ProgramArguments.$2" raw -o - "$1"
 }
 if [ -n "$removed" ]; then
-  [ $# -eq 0 ] && [ "$place" = "$APPLICATIONS" ] && [ -z "$account" ] || fail "$usage"
+  [ $# -eq 0 ] && [ "$place" = "$APPLICATIONS" ] && [ -z "$account$dry$reader$without" ] || fail "$usage"
   exec 9<"$APPLICATIONS"
   /usr/bin/lockf -s -t 0 9 || fail "another install is running. Wait until it has ended"
   found=
@@ -100,6 +128,9 @@ if [ -n "$removed" ]; then
   exit 0
 fi
 [ $# -ge 1 ] && [ $# -le 2 ] || fail "$usage"
+[ -z "$reader" ] || [ -z "$without" ] || fail "$usage"
+# In a dry run: one line for each thing that a real one changes.
+would() { echo "install-mac: would $1"; }
 # Only for a folder that root alone can change.
 held() {
   local place=$1 owner mode list
@@ -142,6 +173,10 @@ for name in 'Xinu Host' 'Xinu Bot'; do
   target="$place/$name.app"
   aside="$place/.$name.old"
   if [ -d "$aside" ] && [ ! -L "$aside" ] && [ ! -e "$target" ] && [ ! -L "$target" ]; then
+    if [ -n "$dry" ]; then
+      would "first bring $target back, which an earlier install left aside"
+      continue
+    fi
     administrator "$name is still missing from its place"
     "$SUDO" /bin/mv "$aside" "$target"
     echo "install-mac: $name is back at its place, as an earlier install did not finish"
@@ -158,6 +193,8 @@ new=
 trap 'hdiutil detach -quiet "$work/mount" 2>/dev/null || true; rm -rf "$work"; [ -z "$new" ] || "$SUDO" /bin/rm -rf "$new"' EXIT
 cp "$1" "$work/image.dmg"
 cp "${2:-"$(dirname "$1")/release.json"}" "$work/release.json" || fail "release.json is missing"
+# With the proof of its origin beside the image nobody has to be logged in to GitHub.
+if [ -f "$1.sigstore.json" ]; then cp "$1.sigstore.json" "$work/image.dmg.sigstore.json"; fi
 "$here/verify-release.sh" "$work/image.dmg" "$work/release.json" || fail "nothing was installed"
 
 mkdir "$work/mount"
@@ -170,9 +207,92 @@ closed "$name"
 
 target="$place/$name.app"
 [ ! -L "$target" ] || fail "$target is a link"
-[ -z "$account" ] || alone "$target"
+if [ -n "$account" ]; then
+  alone "$target"
+  [ ! -e "$tools" ] || held "$tools"
+fi
+
+# --- The reader. It is there before anybody is asked for a password, as fetching it takes minutes.
+is_reader() { [ -f "$1" ] && [ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" = "$READER_SHA" ]; }
+kept="$MODELS/$READER_SHA.gguf"
+source=
+fetch=
+if [ "$name" != 'Xinu Host' ]; then
+  [ -z "$reader" ] || fail "$name has no reader, so it takes no --reader. Nothing was installed"
+elif [ -z "$without" ]; then
+  for folder in "$(dirname "$MODELS")" "$MODELS"; do
+    if [ -e "$folder" ] || [ -L "$folder" ]; then held "$folder"; fi
+  done
+  if ! is_reader "$kept"; then
+    if [ -n "$reader" ]; then
+      is_reader "$reader" || fail "$reader is not the reader of this release. Nothing was installed"
+      source=$reader
+    else
+      fetch=1
+      source="$CACHE/$READER_SHA.part"
+    fi
+    # One copy, as macOS shares the blocks of two files on one disk, and 2 GB to spare.
+    free=$("$DF" -Pk "$LIBRARY" | awk 'NR == 2 { print $4 }')
+    [[ $free =~ ^[0-9]+$ ]] && [ "$free" -gt $((READER_SIZE / 1024 + 2 * 1024 * 1024)) ] ||
+      fail "the reader needs $((READER_SIZE / 1000000)) MB and 2 GB to spare on the disk of macOS. Nothing was installed"
+  fi
+fi
+if [ -n "$dry" ]; then
+  [[ " $(id -Gn) " == *' admin '* ]] || echo "install-mac: this account is no administrator, and the real run needs one"
+  version=$(plutil -extract CFBundleShortVersionString raw -o - "$work/mount/$name.app/Contents/Info.plist")
+  [ -d "$place" ] || would "make the folder $place"
+  if [ -d "$target" ]; then
+    old=$(plutil -extract CFBundleShortVersionString raw -o - "$target/Contents/Info.plist" 2>/dev/null) || old=unknown
+    would "put version $version of $name at $target, in the place of version $old"
+  else
+    would "put version $version of $name at $target"
+  fi
+  if [ -n "$account" ]; then
+    label="$(plutil -extract XinuPlaceId raw -o - "$work/mount/$name.app/Contents/Info.plist").$account"
+    would "put the program that installs later builds at $tools/$label"
+    would "give it the folder $support/$label"
+    would "let macOS start it as root, by $jobs/$label.plist"
+  fi
+  [ -z "$fetch" ] || would "fetch $((READER_SIZE / 1000000)) MB, the reader, from $(cut -d / -f 3 <<< "$READER_URL")"
+  [ -z "$source" ] || would "put the reader at $kept"
+  [ -z "$without" ] || echo "install-mac: without the reader, as you said"
+  echo "install-mac: every check passed. This was a dry run, and nothing was changed"
+  exit 0
+fi
+if [ -n "$fetch" ]; then
+  mkdir -p "$CACHE"
+  there=$(stat -f %z "$source" 2>/dev/null) || there=0
+  if [ "$there" -lt "$READER_SIZE" ]; then
+    echo "install-mac: fetching the reader, $((READER_SIZE / 1000000)) MB. This takes some minutes"
+    "$CURL" --fail --location --proto '=https' --retry 5 --continue-at - --progress-bar --output "$source" "$READER_URL" 9<&- ||
+      fail "the reader could not be fetched whole. Nothing was installed. Run this again and it goes on from there, or give a copy with --reader"
+  fi
+  is_reader "$source" || {
+    rm -f "$source"
+    fail "what was fetched is not the reader of this release, and it was deleted. Nothing was installed"
+  }
+fi
+place_reader() {
+  local folder
+  for folder in "$(dirname "$MODELS")" "$MODELS"; do
+    [ ! -d "$folder" ] || continue
+    "$SUDO" /bin/mkdir -m 755 "$folder" && "$SUDO" /bin/chmod -N "$folder" && "$SUDO" /usr/sbin/chown root:wheel "$folder" || return 1
+  done
+  "$SUDO" /bin/cp -c "$source" "$kept.new" && "$SUDO" /usr/sbin/chown root:wheel "$kept.new" &&
+    "$SUDO" /bin/chmod 644 "$kept.new" || return 1
+  # This is the copy that nobody else can change, so it is the one whose digest counts.
+  is_reader "$kept.new" || return 1
+  "$SUDO" /bin/mv -f "$kept.new" "$kept"
+}
 echo "install-mac: every check passed. Putting $name in place needs an administrator"
 administrator "nothing was installed"
+if [ -n "$source" ]; then
+  place_reader || {
+    "$SUDO" /bin/rm -f "$kept.new"
+    fail "the reader could not be put in place. Nothing else was installed"
+  }
+  [ -z "$fetch" ] || rm -rf "$CACHE"
+fi
 if [ ! -d "$place" ]; then
   "$SUDO" /bin/mkdir -m 755 "$place"
   "$SUDO" /bin/chmod -N "$place"

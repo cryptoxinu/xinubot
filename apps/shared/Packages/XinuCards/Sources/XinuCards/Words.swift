@@ -138,10 +138,12 @@ public enum Words {
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
+    case DaemonError.tooOld(.daemon): refusal(.daemonTooOld)
     case DaemonError.tooOld: "This app and your bot’s computer have to be updated first."
     case HouseError.notSent: "Not sent: no way to the server."
     // It left, so nobody may say that nothing was done.
     case HouseError.noWord: "Not known whether it was done."
+    case is NoWord: "Your Mac did not answer. It is not known whether this was done."
     case HouseError.refused(let code): refusal(code)
     case TransportError.noInternet:
       "This \(Compat.deviceWord) is offline. Nothing was done."
@@ -173,6 +175,7 @@ public enum Words {
     case .needsSignIn: "This account needs a new sign-in."
     case .duplicateUnresolved: "An earlier copy may have gone. Check that first."
     case .unsupported: "Your Mac does not support this yet."
+    case .daemonTooOld: "Update Xinu Bot on your Mac first. Nothing was done."
     case .notFound: "This is no longer there."
     case .diskLow: "The disk of your Mac is almost full."
     // It was asked, and whether it did it nobody knows.
@@ -180,7 +183,17 @@ public enum Words {
     case .houseTooLate: "Not sent: it was too late."
     case .unreachable:
       "Your Mac could not reach the new device. Bring both onto the same network and show a new code there."
+    case .unknown(let why) where ViewHeld.Why.known.contains(ViewHeld.Why(rawValue: why)):
+      held(ViewHeld.Why(rawValue: why))
     default: "Your Mac did not take this. Nothing was done."
+    }
+  }
+
+  /// Why a tap on a view started nothing.
+  public static func held(_ why: ViewHeld.Why) -> String {
+    switch why {
+    case .tooMany: "That was a lot of taps. Try again in an hour."
+    case .atWork, .unknown: "Still at your last tap. Nothing was sent."
     }
   }
 

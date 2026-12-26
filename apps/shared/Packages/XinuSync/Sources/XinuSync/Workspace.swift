@@ -442,10 +442,15 @@ public final class Workspace {
 
   // MARK: Acting
 
+  /// Whether the Mac is new enough for this route of the protocol, such as `GET /update`. A screen that needs a newer
+  /// one says "Update Xinu Bot on your Mac" in its own place, and the rest goes on.
+  public func has(_ route: String) async -> Bool { await engine.has(route) }
+
   /// Another route on a live, verified link, or not at all.
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
     let data = try await engine.now(mutation)
+    if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
 
@@ -522,10 +527,12 @@ public final class Workspace {
     try await links.consent(url, callbackScheme: callbackScheme)
   }
 
-  /// The card was in front of the owner for a second.
-  public func seen(_ card: CardRecord) async {
-    _ = try? await engine.now(
+  /// The card was in front of the owner for a second. Returns whether the Mac knows it now.
+  @discardableResult
+  public func seen(_ card: CardRecord) async -> Bool {
+    let told = try? await engine.now(
       Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+    return told != nil
   }
 
   /// Older events of a thread. Returns whether there are more.

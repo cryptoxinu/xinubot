@@ -191,6 +191,60 @@
       "lane": "L45a"
     },
     {
+      "rowId": "docs.edit",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "edit",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "docs.create",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "create",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "docs.pdf",
+      "kind": "operation",
+      "tool": "doc",
+      "operation": "pdf",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "sheets.edit",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "edit",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "sheets.create",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "create",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
+      "rowId": "sheets.undo",
+      "kind": "operation",
+      "tool": "sheet",
+      "operation": "undo",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L45b"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",

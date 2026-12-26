@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
+import { documentsModule } from '../../src/documents/module.ts';
 import { FREE_OPERATIONS } from '../../src/policy/free-list.ts';
 import { listFacts, storeAccessRule } from '../../src/policy/registries.ts';
 import {
@@ -41,6 +42,7 @@ async function stores(t: TestContext, o: { reader?: false } = {}): Promise<Store
   let account = '';
   const s = new OwnStores(() => account);
   const x = await coreTools(t, {
+    more: (folder) => [documentsModule({ folder })],
     wire(h) {
       s.wire(h, o);
       setUnattendedGate(() => silent.mayAct);

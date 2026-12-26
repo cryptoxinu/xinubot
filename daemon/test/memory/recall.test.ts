@@ -287,6 +287,25 @@ test('recall.current: a text that states what is no longer so gives way to what 
   assert.deepEqual(values(before), ['Fennel Capital']);
 });
 
+test('recall.current_sign: a text with the old currency, unit or sign is not the new value', async (t) => {
+  for (const [was, now] of [
+    ['€500', '$500'],
+    ['2.5 mg', '5 mg'],
+    ['−18 degrees', '18 degrees'],
+  ] as const) {
+    const s = recallLab(t);
+    const { id } = s.keep({ predicate: 'roof_quote', value: was });
+    const old = `The letter of Ilse Brandt about the roof said ${was} in all.`;
+    const both = `The roof of Ilse Brandt went from ${was} to ${now} with her second letter.`;
+    s.chunk({ text: old });
+    s.chunk({ text: both });
+    s.clock.set(1);
+    s.keep({ predicate: 'roof_quote', value: now, instead: id });
+    const found = values(await s.find('the letter of Ilse Brandt about the roof'));
+    assert.deepEqual(found.sort(), [now, both].sort());
+  }
+});
+
 test('recall.current_round: what was learnt from a round is followed by its messages, whatever came after', async (t) => {
   const s = captureLab(t);
   const own = { subject: 'owner', knownTo: null };

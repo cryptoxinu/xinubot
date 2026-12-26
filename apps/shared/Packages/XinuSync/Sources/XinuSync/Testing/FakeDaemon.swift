@@ -177,6 +177,8 @@
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
     public var holdsTaps: ViewHeld?
+    /// So many are taken before that.
+    public var tapsBeforeHold = 0
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
@@ -756,7 +758,9 @@
         guard request.rev == shown.rev else {
           throw refusal(.conflict, ["rev": .integer(Int64(shown.rev))])
         }
-        if let holdsTaps { return try json(ViewActAnswer(held: holdsTaps)) }
+        if let holdsTaps, taps.count >= tapsBeforeHold {
+          return try json(ViewActAnswer(held: holdsTaps))
+        }
         taps.append(request)
         return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
       case ("runs", "cancel"):

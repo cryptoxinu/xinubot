@@ -180,7 +180,7 @@ final class ViewReader {
       }
       let answer = try await stage.host.now(tap)
       let taken = try JSONDecoder().decode(ViewActAnswer.self, from: JSONEncoder().encode(answer))
-      model.said = taken.held.map(Self.words)
+      model.said = taken.held.map { Words.held($0.why) }
     } catch DaemonError.refused(let body) where body.code == .conflict {
       // The view changed under the finger. The new one is shown, and nothing was asked. Where it is still the same one
       // it was refused for another reason, and what did not happen is not said.
@@ -190,13 +190,6 @@ final class ViewReader {
       await load(again: true)
       stage.problem = Words.refusal(max(shown, wanted) > act.rev ? .conflict : .unknown(""))
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
-  }
-
-  private static func words(_ held: ViewHeld) -> String {
-    switch held.why {
-    case .tooMany: String(localized: "That was a lot of taps. Try again in an hour.")
-    case .atWork, .unknown: String(localized: "Still at your last tap. Nothing was sent.")
-    }
   }
 
   /// The place of every control is kept on this device, a moment after the last move.

@@ -241,6 +241,13 @@
       queued.append(mutation)
     }
 
+    public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+      AsyncStream {
+        $0.yield(nil)
+        $0.finish()
+      }
+    }
+
     public func now(_ mutation: Mutation) async throws -> JSONValue {
       tries += 1
       if let failure { throw failure }

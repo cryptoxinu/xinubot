@@ -34,6 +34,16 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(second.mutation.body["clientOpId"] == .string(id))
   }
 
+  /// After new keys nobody would say it again, and the device before would stay on the list of the Mac.
+  @Test func theDeviceBeforeGoesHoweverLongThereWasNoConnection() async throws {
+    try await store.speak(as: "dev_1", at: 0)
+    try await store.speak(as: "dev_2", at: 0)
+    let message = try await add()
+    let next = try #require(try await store.nextToSend(at: 49 * hour))
+    #expect(next.mutation.route == "POST /devices/dev_1/revoke")
+    #expect(try await store.outbox().first { $0.id == message }?.state == .expired)
+  }
+
   @Test func aRestartKeepsTheList() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

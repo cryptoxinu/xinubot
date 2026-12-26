@@ -21,12 +21,16 @@ const RUN: Readonly<Record<Place, string>> = {
   live: 'a live run',
 };
 
+/** The companies whose models the product is made for first. The others are asked when there is a key. */
+const OWED = ['anthropic', 'openai'];
+
 /** Why a run says nothing about this commit, whatever its numbers are. */
 export function refusals({ place, results: r }: Taken, commit: string): string[] {
-  const { failed = [], skipped = [], whole = false } = r;
+  const { failed = [], skipped = [], whole = false, asked = OWED } = r;
   return [
     ...(r.commit === commit ? [] : [`${RUN[place]} was at ${r.commit}, and this is ${commit}`]),
     ...(whole ? [] : [`${RUN[place]} did not take in everything, or broke before its end`]),
+    ...OWED.filter((name) => !asked.includes(name)).map((name) => `${RUN[place]} did not ask ${name}`),
     ...failed.map((name) => `${name}: failed`),
     ...skipped.map((name) => `${name}: left out, so it did not pass`),
   ];
