@@ -3,12 +3,17 @@ import { mkdirSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import { PRESENT } from '../../src/access/rows.ts';
 import type { Called } from '../../src/tools/types.ts';
+import { PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
+import { waysLeft } from '../../src/documents/pdf/by-itself.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
 import { words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { type Edits, PRICES, editTools, isDearer, made } from './support/edits.ts';
+import { madeForm } from './support/made.ts';
+import { signedForm, signer } from './support/signed.ts';
 
 /** The tools for documents with the list of this build, which the owner has signed or not (R-535). */
 async function withAccess(t: TestContext, isOn = true): Promise<Edits> {
@@ -118,4 +123,61 @@ test('access.documents: what a bot made out of text from outside stays that, and
   assert.deepEqual([await isOwn('own.xlsx'), await isOwn('theirs.xlsx')], [true, false]);
   made(await alone(x, (w) => x.edit(w, x.path('own.xlsx'))));
   assert.equal(await isOwn('own.xlsx'), true, 'an edit of it changes nothing in that');
+});
+
+test('access.documents: a form that would send itself when it is opened is filled without that', async (t) => {
+  const x = await withAccess(t);
+  const sends = (pdf: PDFDocument): void => {
+    const F = { FS: 'URL', F: PDFString.of('https://example.org/in') };
+    pdf.catalog.set(PDFName.of('OpenAction'), pdf.context.obj({ S: 'SubmitForm', F }));
+  };
+  x.put('papers/form.pdf', await madeForm(sends));
+  x.put('papers/certified.pdf', await signedForm(signer(t), { as: 'certified', more: sends }));
+  const fill = (name: string): Promise<Called> =>
+    alone(x, async (w) => {
+      await x.call(w, 'doc', { op: 'read', source: { path: x.path(name) } });
+      const to = x.path(name.replace('.', ' filled.'));
+      return x.call(w, 'doc', { op: 'pdf', source: { path: x.path(name) }, to, fields: { name: 'Robin' } });
+    });
+  const c = await fill('form.pdf');
+  assert.match(JSON.stringify(made(c)['notes']), /sending the form: https:\/\/example\.org\/in/);
+  assert.deepEqual(rules(x, c), ['full_access.own']);
+  assert.deepEqual(await waysLeft(x.bytes('form filled.pdf')), []);
+  // Nothing may go from under the signature of its publisher, so the owner is asked.
+  const asked = await fill('certified.pdf');
+  assert.equal(asked.wait?.needs, 'approval', words(asked));
+  assert.match(
+    JSON.stringify(x.p.card(x.actionOf(asked).id).body),
+    /leads outside by itself.*sending the form/,
+  );
+  assert.deepEqual(x.names(), ['certified.pdf', 'form filled.pdf', 'form.pdf']);
+});
+
+test('access.documents: a letter that takes in something from another computer asks, and one with its own template does not', async (t) => {
+  const x = await withAccess(t);
+  const TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate';
+  const letter = (template: string): Buffer =>
+    makeWord({
+      ...{ body: para(run('The rent is 900 euros.')), settings: '<w:attachedTemplate r:id="t"/>' },
+      parts: [
+        [
+          'word/_rels/settings.xml.rels',
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="t" Type="${TYPE}" Target="${template}" TargetMode="External"/></Relationships>`,
+        ],
+      ],
+    });
+  const edit = (name: string, template: string): Promise<Called> =>
+    alone(x, async (w) => {
+      x.put(`papers/${name}`, letter(template));
+      const baseTag = await x.read(w, x.path(name), 'doc');
+      const edits = [{ find: '900', replace: '950' }];
+      return x.call(w, 'doc', { op: 'edit', source: { path: x.path(name) }, baseTag, edits });
+    });
+  made(await edit('own.docx', 'file:///C:\\Templates\\letter.dotx'));
+  const c = await edit('theirs.docx', 'https://example.org/letter.dotx');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.match(
+    JSON.stringify(x.p.card(x.actionOf(c).id).body),
+    /leads outside by itself.*a template from https:\/\/example\.org/,
+  );
 });

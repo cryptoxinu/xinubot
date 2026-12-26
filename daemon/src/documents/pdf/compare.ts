@@ -1,5 +1,6 @@
 import type { PDFArray, PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { DocFault, failed } from '../limits.ts';
+import { waysOut } from './by-itself.ts';
 import { type FieldValues, stoodIn } from './change.ts';
 import { type Told, numbersIn, totalsIn } from './check-totals.ts';
 import { leavable } from './leave-out.ts';
@@ -54,6 +55,10 @@ export async function checkFilled(
   )
     throw failed('the old file does not stand in it as it was');
   const free = new Map<PDFDict, readonly string[]>(isAdded ? [] : leavable(l, a, was));
+  if (!isKept) {
+    for (const { dict, key } of waysOut(l, a).spare) free.set(dict, [...(free.get(dict) ?? []), key]);
+    if (waysOut(l, b).spare.length > 0) throw failed('something in it would start by itself');
+  }
   const out = goesWith(l, a, standing);
   for (const [d, keys] of out.keys) free.set(d, [...(free.get(d) ?? []), ...keys, 'DA']);
   if (!isAdded) {

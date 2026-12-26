@@ -11,7 +11,9 @@ import type { NewFile } from './make/spec.ts';
 import { makeWord } from './make/word.ts';
 import { Package } from './package.ts';
 import { type Opened, open } from './parse.ts';
+import { loadsIn } from './patch/loads.ts';
 import { patchText } from './patch/text.ts';
+import { waysLeft } from './pdf/by-itself.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
 import { pagesIn, pagesOf } from './pdf/pages.ts';
 import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
@@ -208,7 +210,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const told = await verifyText({
         ...{ old: a, next: b, sides, change: change.change, manifest, gone, texts },
       });
-      return { kind, answer: json(told) };
+      return { kind, answer: json({ ...told, leadsOut: loadsIn(next.bytes) }) };
     }
     case 'fill':
       await checkFields(
@@ -216,7 +218,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         next.bytes,
         await checkFilled(old.bytes, next.bytes, change.fields, stated, change.onSigned),
       );
-      return { kind, answer: {} };
+      return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
     case 'pages': {
       const from: [Doc, string | undefined][] = [];
       let first = 0;

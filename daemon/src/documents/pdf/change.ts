@@ -18,6 +18,7 @@ import { readsFonts } from '../make/pdf.ts';
 import { marksIn, signsAnew } from '../signing.ts';
 import { type OwnersWord, type Signed, leftAs, outOf, toSignAgain, unclearOf, unsureOf } from '../signed.ts';
 import type { Doubt } from './by-hand.ts';
+import { takeOutWays } from './by-itself.ts';
 import type { StatedSpan } from '../verify.ts';
 import { type Calculated, workOut } from './calculate.ts';
 import { givenTo, seenFor, shownAs } from './held.ts';
@@ -110,6 +111,7 @@ export async function fillPdf(
   // Behind the old bytes the old signature would still be in the file.
   const isAdded = isWhole && standing.length === 0;
   const hasOlder = !isAdded && setsInXfa(l, pdf);
+  const without: string[] = [];
   if (!isAdded) {
     pdf = await loaded(l, bytes, false);
     if (pdf.getForm().getFields().length === 0)
@@ -119,6 +121,7 @@ export async function fillPdf(
       );
     const now = signaturesIn(l, pdf, bytes);
     if (word !== 'blank') takeOut(l, pdf, standingIn(l, pdf, now, around));
+    without.push(...takeOutWays(l, pdf));
     leaveOut(l, pdf, now);
   }
   const form = pdf.getForm();
@@ -134,6 +137,8 @@ export async function fillPdf(
     );
   const snapshot = pdf.takeSnapshot();
   const before = objectsOf(l, pdf);
+  // Under a signature of the publisher nothing of the form may go, so what is left is told.
+  if (isAdded && signatures.certified === null) without.push(...takeOutWays(l, pdf));
   const latin = pdf.embedStandardFont(l.StandardFonts.Helvetica);
   const embedded = new Map<typeof fontFile | typeof signsFile, PDFFont>();
   /** The font that has every letter of the text: the one that each viewer brings, or else one that goes into the file. */
@@ -160,7 +165,7 @@ export async function fillPdf(
   const notes = isPublished ? [isAdded ? KEPT : LEFT_OUT] : [];
   if (standing.length > 0)
     notes.unshift(toSignAgain(standing), ...unsureOf(standing, around.beside), ...near);
-  notes.push(...leftAs(stays, around.beside), ...unclearOf(doubts));
+  notes.push(...leftAs(stays, around.beside), ...unclearOf(doubts), ...without);
   // Drawing a field writes a font of the library into it that the form does not know, and its flags anew, so what stood
   // there comes back.
   const kept = {

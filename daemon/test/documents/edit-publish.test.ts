@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -377,6 +377,34 @@ test('publish.closed: a folder that the owner closes right before the exchange k
   assert.ok(isClosed);
   refusedWith(c, 'not_found', /not open to you any more/);
   assert.deepEqual([x.bytes('prices.xlsx'), x.names(), x.edits()], [PRICES, ['prices.xlsx'], []]);
+});
+
+test('publish.closed: Undo gives nothing out of a folder that was closed since, and works when it is open again', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/prices.xlsx', PRICES);
+  const w = await x.p.atWork();
+  const { editId = '' } = made(await x.edit(w, x.path('prices.xlsx')));
+  const before = readdirSync(x.ws(w, ''));
+  await x.p.route('POST /folders/{id}/close', { params: { id: x.folderId }, body: { clientOpId: 'op' } });
+  const c = await x.call(w, 'sheet', { op: 'undo', editId });
+  refusedWith(c, 'policy_blocked', /not open for writing now/);
+  assert.deepEqual([readdirSync(x.ws(w, '')), x.edits().length], [before, 1]);
+  assert.ok(await isDearer(x.bytes('prices.xlsx')));
+  await x.addFolder(x.path(''), 'write');
+  assert.equal(made(await x.call(w, 'sheet', { op: 'undo', editId }))['state'], 'done');
+  assert.deepEqual(x.bytes('prices.xlsx'), PRICES);
+});
+
+test('publish.closed: what lay in the workspace of an earlier run still comes back as a copy', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'prices.xlsx', PRICES, { origin: 'agent' });
+  const { editId = '' } = made(await x.edit(w, 'prices.xlsx'));
+  await w.end();
+  const later = await x.p.atWork({ thread: w.run.threadId });
+  const back = made(await x.call(later, 'sheet', { op: 'undo', editId }));
+  assert.equal(back['state'], 'copy');
+  assert.deepEqual(readFileSync(x.ws(later, textAt(back, 'path'))), PRICES);
 });
 
 test('publish.asks: a formula that would hand the new value to a service brings a card that names it', async (t) => {
