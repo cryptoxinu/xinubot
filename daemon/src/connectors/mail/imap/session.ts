@@ -200,7 +200,8 @@ export class Session {
     await this.#say(
       'UID MOVE',
       [String(uid), { text: to }],
-      ([first, second]) => {
+      // `* 1 EXPUNGE`, or `* VANISHED 7` from a server that tells it by the lasting number.
+      ([, first, second]) => {
         if (second === 'EXPUNGE' || first === 'VANISHED') at.isGone = true;
       },
       (line) => {
