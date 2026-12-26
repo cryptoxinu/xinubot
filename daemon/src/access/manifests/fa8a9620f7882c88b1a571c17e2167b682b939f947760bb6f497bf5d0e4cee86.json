@@ -128,6 +128,15 @@
       "lane": "L05"
     },
     {
+      "rowId": "tools.wishes",
+      "kind": "operation",
+      "tool": "wish",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L87"
+    },
+    {
       "rowId": "files.read",
       "kind": "operation",
       "tool": "files",
@@ -423,6 +432,42 @@
       "reach": "own",
       "effect": "read",
       "lane": "L20a"
+    },
+    {
+      "rowId": "find.search",
+      "kind": "operation",
+      "tool": "find_file",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L47a"
+    },
+    {
+      "rowId": "find.hand_over",
+      "kind": "operation",
+      "tool": "find_file",
+      "operation": "hand_over",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L47a"
+    },
+    {
+      "rowId": "mail.label",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "label",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
+      "rowId": "mail.archive",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "archive",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
     },
     {
       "rowId": "skills.load",

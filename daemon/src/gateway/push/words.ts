@@ -1,5 +1,6 @@
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 
@@ -60,6 +61,8 @@ function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'bo
       return { title: `${name} needs you to sign in again`, body: 'An account is no longer signed in.' };
     case 'notice':
       return { title: APP, body: card.body.text };
+    case 'files':
+      return { title: `${name} found files for you`, body: 'Which one is it?' };
     case 'reminder':
       return { title: 'A reminder', body: card.body.text };
     // Of work that began by itself, when code wrote what it found.
@@ -90,21 +93,23 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
   if (what === 'run') {
     const row = r
       .prepare(
-        `SELECT m.blocks, r.thread_id, r.bot, r.state, r.source FROM runs r LEFT JOIN messages m
+        `SELECT m.blocks, r.thread_id, r.bot, r.state, r.source, r.link, r.link_step, p.thread_id AS talk
+         FROM runs r LEFT JOIN runs p ON p.id = r.parent_id LEFT JOIN messages m
            ON m.run_id = r.id AND m.role = 'bot' WHERE r.id = ? ORDER BY m.rowid DESC LIMIT 1`,
       )
       .get([id]);
     if (row === undefined) return null;
     const blocks = row['blocks'];
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
+    const called = isGuest({ link: String(row['link']), linkStep: String(row['link_step']) });
     const whatElse = row['state'] === 'succeeded' ? 'It is done.' : 'It stopped before it was done.';
     return {
       ...{
-        kind: row['source'] === 'owner' ? 'answer' : 'result',
+        kind: called || row['source'] === 'owner' ? 'answer' : 'result',
         title: cut(nameOf(String(row['bot'])), 80),
         body: cut(said === '' ? whatElse : said),
       },
-      url: `xinubot://thread/${String(row['thread_id'])}`,
+      url: `xinubot://thread/${String(row[called ? 'talk' : 'thread_id'])}`,
     };
   }
   const device = r.prepare('SELECT name, kind FROM devices WHERE id = ?').get([id]);
@@ -135,8 +140,10 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     card.kind !== 'reminder' &&
     card.kind !== 'notice' &&
     r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
+  // Found files are a question only when the run waits for one of them. Else they are there to look at, like a file.
+  const kind = card.kind === 'files' && card.body.waits !== true ? 'file' : card.kind;
   return {
-    ...{ id: card.id, kind: isResult ? 'result' : card.kind, subject: `card:${card.id}` },
+    ...{ id: card.id, kind: isResult ? 'result' : kind, subject: `card:${card.id}` },
     ...{
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),

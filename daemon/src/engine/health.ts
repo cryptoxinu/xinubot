@@ -70,6 +70,8 @@ export function putNotice(
     code: string;
     text: string;
     actions?: NoticeAction[];
+    /** What `raise` would sign. */
+    raise?: NoticeCard['raise'];
     threadId?: string;
     runId?: string;
     actionId?: string;
@@ -87,6 +89,7 @@ export function putNotice(
     ...{ kind: 'notice', threadId, createdBy: 'engine', labels: n.labels ?? NO_LABELS },
     body: {
       ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+      ...(n.raise === undefined ? {} : { raise: n.raise }),
       ...(n.opens === undefined ? {} : { opens: n.opens }),
       ...(n.other === undefined ? {} : { other: n.other }),
     },

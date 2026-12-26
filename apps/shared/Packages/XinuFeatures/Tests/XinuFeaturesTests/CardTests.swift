@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import SwiftUI
 import Testing
 import XinuCardsTesting
@@ -37,6 +38,7 @@ import XinuSync
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
+  @Test func files() { #expect(check(FilesModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
     let body = CardRecord.Body.unknown("hologram", .object(["title": .string("Approve")]))
@@ -163,6 +165,23 @@ private let makers: [String: [String]] = {
       "A device was added.", code: "device_enrolled", [.ack, .notMe])
     #expect(ids(body) == ["ack", "not_me"])
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
+  }
+
+  /// Time is given with a tap, and money only with a signature on the figure that the button names.
+  @Test func longWorkGoesOnWithATapOrASignature() throws {
+    #expect(ids(Samples.longWork(raises: false)) == ["go_on", "stop_here"])
+    let card = samples.card(Samples.longWork(raises: true))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["raise", "stop_here"])
+    guard case .sign(.owner(.limit(let limit)))? = actions.first?.effect else {
+      Issue.record("it asks for no signature")
+      return
+    }
+    #expect(limit.limit == "run")
+    #expect(limit.ceilingMicro == 8_000_000)
+    #expect(limit.runId == "run_01JZ0000000000000000000009")
+    // A bot cannot put up such a card.
+    #expect(catalog.actions(samples.card(card.body, by: .bot), CardStatus()).isEmpty)
   }
 
   /// An OK that the daemon would refuse is grey and says why. "This was not me" is always taken.
@@ -414,6 +433,33 @@ private let makers: [String: [String]] = {
     #expect(flight.until == "2027-05-03T16:25")
     let none = LocalTime.both(.string("soon"), .null)
     #expect(none.start == nil && none.until == nil)
+  }
+}
+
+@MainActor @Suite struct FoundFiles {
+  private func card(_ body: CardRecord.Body) throws -> FilesCard {
+    try FilesModule.model(Samples().card(body))
+  }
+
+  @Test func aTapNamesOneFileOfThisCardAndNothingElse() throws {
+    let actions = FilesModule.actions(try card(Samples.files()), CardStatus())
+    #expect(actions.map(\.id) == ["pick.1-1", "pick.1-1-1", "pick.1-2", "more", "none"])
+    guard case .answer(let tap) = actions[1].effect else { return #expect(Bool(false)) }
+    #expect(tap.answer == .object(["action": .string("pick"), "candidate": .string("1-1-1")]))
+  }
+
+  @Test func nothingIsLeftToTapOnceOneIsChosenOrNoneWasFound() throws {
+    for body in [Samples.files(chosen: "1-1"), Samples.files(isEmpty: true)] {
+      #expect(FilesModule.actions(try card(body), CardStatus()).isEmpty)
+    }
+  }
+
+  @Test func aPlaceThatDidNotAnswerIsNamed() throws {
+    let lines = FilesModule.silent(try card(Samples.files(isEmpty: true)))
+    #expect(lines.contains("Your cloud files did not answer in time."))
+    #expect(lines.contains("Your space Work was not searched."))
+    #expect(lines.count == 2)
+    #expect(FilesModule.title(try card(Samples.files(isEmpty: true))).contains("did not find"))
   }
 }
 
