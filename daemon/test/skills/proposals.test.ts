@@ -282,6 +282,7 @@ test('retire-disables: one tap switches it off and deletes nothing, and the owne
   await x.set(KEY, { enabled: true, digest: digestOfFiles(OLD), scripts: {}, bots: ['ada'] });
   const id = idOf(await propose(x, w, { change: 'retire', baseDigest: digestOfFiles(OLD) }));
   const before = x.commits();
+  assert.equal(x.cards('proposal').length, 1, 'the owner is asked in the chat');
   assert.equal(taskOf(x).becomes, 'off');
   await x.accept(id, { plain: true });
   assert.deepEqual([x.commits(), x.text(`${AT}/${MAIN}`)], [before, OLD[MAIN]]);

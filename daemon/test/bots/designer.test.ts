@@ -268,7 +268,7 @@ test('designer.asks_open: six questions are the most on the way to a bot, and on
   await ask(w, 'What else?');
   w.ctx = { ...w.ctx };
   await x.clock.advance(1000);
-  await x.load(w, 'designing-a-bot');
+  assert.notEqual((await x.load(w, 'designing-a-bot')).isError, true);
   for (let n = 1; n <= 6; n++) assert.notEqual((await asks(n)).isError, true, `question ${n}`);
   refusedWith(await asks(7), 'policy_blocked', /asked 6 questions/);
 

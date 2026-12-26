@@ -3,7 +3,8 @@ import { XinuError } from '../../errors.ts';
 
 /** Six is the most that the owner is asked before they see a draft (rules 23 and 36). */
 const MOST_ASKS = 6;
-const SKILL = 'builtin:designing-a-bot';
+/** The key of its setting: by that a loaded skill is noted. */
+const SKILL = 'skill:builtin:designing-a-bot';
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
