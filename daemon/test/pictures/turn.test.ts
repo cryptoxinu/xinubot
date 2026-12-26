@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { calls, then, uses } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { REAL, copied, page } from './support/eyes.ts';
+import { lines } from '../support/two-models.ts';
 import { SEER, answers, leftOver, pictureDaemon, saidIn } from './support/whole.ts';
 
 const step = (_: unknown, i: number): Turn => uses('tool_search', { op: 'search', query: `boxes ${i}` });
@@ -94,6 +95,31 @@ test('pictures.secret: a picture with the number of a card goes to no model, and
   assert.doesNotMatch(saidIn(d.script.seen[0]), /4111 1111/);
   assert.doesNotMatch(JSON.stringify(d.rows('SELECT * FROM blob_notes')), /4111/);
   assert.ok(!d.eyes.calls.some((c) => c.startsWith('convert')), 'no copy is made of it');
+});
+
+test('pictures.secret: code itself tells the owner of a picture with a secret, once for each message', async (t) => {
+  const d = await pictureDaemon(t, [answers('Kept.'), answers('A cat.'), answers('Both kept.')]);
+  const card = d.eyes.picture({ text: 'ACME BANK\n4111 1111 1111 1111\nVALID 01/30', coverage: 30 });
+  const login = d.eyes.picture({ text: 'Router\npassword: Trout-Lamp-91', coverage: 20 });
+  const cat = d.eyes.picture({ text: 'CAT', coverage: 3 });
+  const thread = await d.thread();
+  await d.shows(thread, 'Keep this for me', { bytes: card.bytes, name: 'card.png' });
+  const ONE =
+    'A picture you sent shows the number of a card, so no model gets to see it. The vault takes no pictures yet: this one stays in the conversation until you delete it.';
+  assert.deepEqual(lines(d, thread), [ONE], 'whatever the bot says of it');
+  await d.shows(thread, 'And this?', { bytes: cat.bytes, name: 'cat.png' });
+  assert.equal(lines(d, thread).length, 1, 'nothing of a picture without a secret');
+  await d.shows(
+    thread,
+    'And these',
+    { bytes: card.bytes, name: 'card.png' },
+    { bytes: login.bytes, name: 'login.png' },
+  );
+  assert.match(
+    lines(d, thread).at(-1) ?? '',
+    /^2 pictures you sent show the number of a card and a password, so no model gets to see them\./,
+  );
+  assert.equal(lines(d, thread).length, 2);
 });
 
 test('pictures.secret: a card, a password and a key as the reader of the system gives them leave neither as pixels nor as words', async (t) => {

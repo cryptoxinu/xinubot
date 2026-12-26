@@ -77,7 +77,9 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 
 ### L84a: camera and pictures
 
-Until this lane is built, a photo of a card that is sent in chat goes to the model as it is.
+Until this lane is built, a photo in which the host reads the number of a card, a password or a code goes to no model and
+stays in the conversation, and code tells the owner so (L48, entry 749). One that the reader takes for something else goes
+to the model as any other picture.
 
 1. "Scan" in the vault and in the composer opens the system's own scanner. The text it reads goes as it is by
    `POST /secrets/vault` with `sort: true`: the host's one recogniser sorts it into fields and seals them (R-522).

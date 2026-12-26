@@ -23,6 +23,7 @@ import type { AllowedChain } from '../../models/types.ts';
 import type { GuardedDialer } from '../../web/egress/dialer.ts';
 import { Http } from '../../web/http.ts';
 import { Contexts } from '../context.ts';
+import { PictureReader } from '../picture-reader.ts';
 import { registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
@@ -327,6 +328,13 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const make = (): AgentRuntime => {
         if (transport === null)
           throw new XinuError('unsupported', 'the Claude Agent SDK is not available on this build');
+        const reader = new PictureReader({
+          ...{ clock: h.clock, log: () => h.log, contexts, labels: h.port('labels') },
+          redactor: () => h.port('redactor'),
+          client: () => h.port('modelClient'),
+          allowed: () => h.port('allowedChain'),
+          pictures: () => h.optional('pictures'),
+        });
         const deps: RuntimeDeps = {
           transport,
           redactor: h.port('redactor'),
@@ -341,6 +349,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           workDir,
           trains,
           pictures: () => h.optional('pictures'),
+          look: (pictures, o) => reader.look(pictures, o),
           reportLimit,
           reportSignInLost,
           reportSignInOk,

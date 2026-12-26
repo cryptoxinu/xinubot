@@ -92,6 +92,7 @@ function makeRuntime(o: {
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
   pictures?: Pictures;
+  look?: RuntimeDeps['look'];
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
   reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
@@ -140,6 +141,7 @@ function makeRuntime(o: {
     workDir: (t) => join(TMP_BASE, 'work', t),
     trains: () => o.trains ?? 'no',
     pictures: () => o.pictures ?? null,
+    look: o.look ?? (() => assert.fail('nobody was chosen for pictures')),
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
@@ -248,12 +250,14 @@ test('pictures.plan: a plan gets the copy of a picture that has to be seen, and 
   assert.ok(sent.includes('file card: a note') && !sent.includes('file board: a note'));
   assert.deepEqual(said, ['board shown [store]A board.'], 'as the answer is kept');
 
-  // More than one request may hold, and nobody there who reads pictures.
+  // A whole Send goes in one request (BR8-38). More than that, and nobody there who reads pictures.
+  const names = Array.from({ length: 31 }, (_, i) => `p${i + 1}`);
   const many = makeRuntime({ onTurn: () => [say('ok'), resultOk()], pictures });
-  await turn(many, { input: [userEntry(...['a', 'b', 'c', 'd', 'e', 'f'].flatMap(sends))] });
-  const six = JSON.stringify(many.transport.sessions[0]?.pushed);
-  assert.equal(six.split('"type":"image"').length, 6);
-  assert.ok(six.includes('file f: a note'));
+  await turn(many, { input: [userEntry(...names.flatMap(sends))] });
+  const all = JSON.stringify(many.transport.sessions[0]?.pushed);
+  assert.equal(all.split('"type":"image"').length, 31);
+  assert.ok(all.includes(Buffer.from('copy of p6').toString('base64')) && !all.includes('file p6: a note'));
+  assert.ok(all.includes('file p31: a note'));
   const off = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
   await turn(off, { input });
   assert.ok(!JSON.stringify(off.transport.sessions[0]?.pushed).includes('"type":"image"'));

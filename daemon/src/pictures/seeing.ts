@@ -6,7 +6,10 @@ import type {
   ModelControl,
   ModelRef,
   Prices,
+  Skipped,
 } from '../models/types.ts';
+import { speaksFor } from '../model-control/labels.ts';
+import type { ChosenEyes } from './types.ts';
 
 /** What a reading is about: one picture, a question and a short answer. */
 const USUAL = { requestBytes: 2_000, ratio: null, images: 1, maxOutputTokens: 400 };
@@ -61,4 +64,33 @@ export async function seeingModels(
           // A plan is used by the program of its vendor alone, which reads no picture for somebody else.
           .flatMap((c) => (c.skipped === undefined && control.runtimeOf(c.ref) === null ? [c.ref] : []));
   return open.length === 0 ? { none: 'no_model' } : open.slice(0, MOST);
+}
+
+/** Whom the owner chose for pictures before the model that answers, or null when nobody else is meant to look. */
+export function chosenEyes(
+  p: Pick<SeeingParts, 'allowed' | 'control' | 'choice'>,
+  policy: ContextPolicy,
+  at: { bot: string; threadId: string; space: string },
+  answering: ModelRef,
+): ChosenEyes | null {
+  const found = p.choice()?.resolve('vision', at, policy);
+  if (found?.role !== 'vision') return null;
+  const own = found.chosen.findIndex((r) => speaksFor(r, answering));
+  const before = own < 0 ? found.chosen : found.chosen.slice(0, own);
+  if (before.length === 0) return null;
+  const control = p.control();
+  if (control === null) return { chain: p.allowed()(before, policy), passed: [] };
+  const all = control
+    .choices(before, policy)
+    .map(({ ref, skipped }): { ref: ModelRef; skipped?: Skipped } =>
+      skipped !== undefined
+        ? { ref, skipped }
+        : control.runtimeOf(ref) === null
+          ? { ref }
+          : { ref, skipped: { ref, why: 'unsupported', detail: 'only the program of its vendor uses it' } },
+    );
+  return {
+    chain: all.flatMap((c) => (c.skipped === undefined ? [c.ref] : [])),
+    passed: all.flatMap((c) => c.skipped ?? []),
+  };
 }

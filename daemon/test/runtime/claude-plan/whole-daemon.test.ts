@@ -16,9 +16,11 @@ import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
 import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Step } from '../../support/plan-daemon.ts';
+import type { Turn } from '../../support/scripted-provider/script.ts';
 import { filler } from '../../support/loop-lab.ts';
 import { Eyes, copied } from '../../pictures/support/eyes.ts';
-import { SECOND, fixed, main, second } from '../../support/two-models.ts';
+import { SECOND, SEES, fails, fixed, lines, main, says, second } from '../../support/two-models.ts';
+import { imagesIn } from '../../pictures/support/whole.ts';
 import { accountId } from '../../support/sign-in.ts';
 import {
   type ProbeSession,
@@ -342,15 +344,19 @@ test('BR8-4: a budget refusal on the next model waits for the owner, not fails w
   assert.equal(needs, 'limit', 'it waits specifically on the budget limit, which raising lifts');
 });
 
-/** The owner sends a picture with some words. Gives the run. */
+/** The owner sends pictures with some words. Gives the run. */
 async function sendsPicture(
   d: Awaited<ReturnType<typeof planDaemon>>,
-  { bytes: png, blob }: { bytes: Buffer; blob: string },
+  ...pictures: { bytes: Buffer; blob: string }[]
 ): Promise<string> {
   const threadId = await d.thread();
-  await d.phone.raw('POST', '/blobs', new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
-  const file = { type: 'attachment', blob, name: 'pic.png', mediaType: 'image/png', size: png.length };
-  const blocks = [...typed('Look at this'), { ...file, inputKind: 'attached' }] as unknown as Json;
+  const files = [];
+  for (const { bytes: png, blob } of pictures) {
+    await d.phone.raw('POST', '/blobs', new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+    const file = { type: 'attachment', blob, name: 'pic.png', mediaType: 'image/png', size: png.length };
+    files.push({ ...file, inputKind: 'attached' });
+  }
+  const blocks = [...typed('Look at this'), ...files] as unknown as Json;
   return (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))['runId'] as string;
 }
 /** The pictures of the first thing that a child was told. */
@@ -371,6 +377,58 @@ test('audit N12: an attached picture is passed to the child', async (t) => {
     [copied(picture.blob)],
     'the copy is sent to the child, not silently dropped, and never the file itself',
   );
+});
+
+test('BR8-38: six pictures in one message are all shown to the plan', async (t) => {
+  const eyes = new Eyes();
+  const six = Array.from({ length: 6 }, () => eyes.picture());
+  const d = await planDaemon(t, [answers('Six pictures.')], { eyes });
+  assert.equal(await d.settled(await sendsPicture(d, ...six)), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(
+    shownTo(d),
+    six.map(({ blob }) => copied(blob)),
+  );
+});
+
+/** A plan answers, and the owner chose `second` of another provider for pictures. */
+async function withChosenEyes(
+  t: TestContext,
+  native: Turn[],
+): Promise<Awaited<ReturnType<typeof planDaemon>> & { eyes: Eyes }> {
+  const eyes = new Eyes();
+  const signIns = [{ ...SECOND, capabilities: SEES }];
+  const d = await planDaemon(t, [answers('The door is green.')], { eyes, signIns, native });
+  const vision = { role: 'vision', choice: fixed(second), keepPerBot: false };
+  const { id = '', digest = '' } = await d.phone.change('POST', '/models/everyone/preview', vision);
+  await d.phone.change('POST', '/models/everyone/apply', { id, digest });
+  return Object.assign(d, { eyes });
+}
+const threadOfRun = (d: Awaited<ReturnType<typeof planDaemon>>, runId: string): string =>
+  String(d.rows('SELECT thread_id FROM runs WHERE id = ?', runId)[0]?.['thread_id']);
+
+test('BR8-36: the model that the owner chose for pictures looks, and the plan answers from its words', async (t) => {
+  const d = await withChosenEyes(t, [says('other', 'A green door.')]);
+  const picture = d.eyes.picture();
+  const runId = await sendsPicture(d, picture);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(d.script.seen.map(imagesIn), [[copied(picture.blob)]], 'the chosen one gets it once');
+  assert.deepEqual(shownTo(d), [], 'and the plan does not');
+  const [session] = d.probe.sessions;
+  assert.ok(session !== undefined);
+  assert.match(handoverOf(session), /other\/second has looked at it.*A green door\./s);
+  assert.deepEqual(lines(d, threadOfRun(d, runId)), [], 'whoever was meant to look did');
+  d.script.check();
+});
+
+test('BR8-36: when the model chosen for pictures cannot look the plan does, and the owner is told', async (t) => {
+  const d = await withChosenEyes(t, [fails(undefined, 'other')]);
+  const picture = d.eyes.picture();
+  const runId = await sendsPicture(d, picture);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(shownTo(d), [copied(picture.blob)]);
+  const told = lines(d, threadOfRun(d, runId));
+  assert.equal(told.length, 1);
+  assert.match(told[0] ?? '', /^main answers here, because second /);
 });
 
 // audit N7: an empty answer must not count as a silent success.

@@ -9,6 +9,7 @@ export function openEyes(h: Pick<Host, 'port'>, more: Partial<Pictures> = {}): P
     modelCopy: (blob) => Promise.resolve({ blob, ...copy }),
     note: () => Promise.resolve({ pending: true }),
     seeing: () => Promise.resolve({ none: 'no_model' }),
+    chosen: () => null,
     attachmentNote: () => '',
     admit: (pictures) => Promise.resolve(new Set(pictures.map((p) => p.blob))),
     claim: (blobs) => new Set(blobs),

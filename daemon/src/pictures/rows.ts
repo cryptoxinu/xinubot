@@ -8,6 +8,7 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { UNNAME_READS } from './purge.ts';
 import { JUDGE_VERSION, type Judged } from './secrets.ts';
+import { warnOfSecrets } from './warning.ts';
 import { COPY_VERSION, PER_DAY, type PictureNote, type PicturePlace, type PictureState } from './types.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -244,6 +245,12 @@ export class PictureRows {
     return this.#store().readTx((r) =>
       r.prepare('SELECT * FROM picture_refs WHERE blob = ?').all([blob]).map(refOf),
     );
+  }
+
+  /** Tells the owner of those among their pictures that show a secret. */
+  warn(at: PicturePlace, found: readonly PictureNote[]): void {
+    const hidden = found.filter((n) => n.hides.length > 0);
+    if (hidden.length > 0) this.#store().tx((t) => warnOfSecrets(t, at, hidden));
   }
 
   /** A description that is there stays until another one takes its place. */

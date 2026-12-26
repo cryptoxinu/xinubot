@@ -20,11 +20,12 @@ import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engin
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
-import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
+import type { ContextPolicy, ModelRef, Skipped, TokenUsage } from '../../models/types.ts';
 import type { PicturePlace, Pictures } from '../../pictures/types.ts';
 import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
 import type { JsonBlob } from '../../tools/stored.ts';
 import type { EndReason, StoredStep, Tail } from '../context.ts';
 import {
@@ -44,6 +45,7 @@ import { NONE } from '../../tools/labels.ts';
 import { refOf } from '../../tools/outcome.ts';
 import type { Resumed } from '../../tools/types.ts';
 import { readTo } from '../input.ts';
+import type { PictureReader } from '../picture-reader.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
@@ -56,7 +58,7 @@ import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
 import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
 import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit } from './session.ts';
-import { type PlanPicture, picturesFor } from './pictures.ts';
+import { type PlanPicture, picturesFor, shownToChosen } from './pictures.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
@@ -110,6 +112,8 @@ export interface RuntimeDeps {
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
   /** L48: the copies that this model may see, and the note of every other picture. Without it nobody reads pictures. */
   pictures: () => Pictures | null;
+  /** Has another model look at pictures, for an owner who chose one for them (BR8-36). */
+  look: PictureReader['look'];
   /** Reports a reached plan limit to the L04 breaker, so the next message is held back, not sent to a fresh child (N9). */
   reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
@@ -217,6 +221,8 @@ interface Turn {
   said: string;
   /** The pictures that went out with it. */
   shown: string[];
+  /** Set when it saw pictures that the owner meant another model to look at: who was passed over, and why. */
+  instead: Skipped[] | null;
   usage: TokenUsage | null;
   cost: number;
 }
@@ -466,6 +472,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
     }
 
+    // Before a child is opened, which would only wait, and before the step is kept, so that its tools stand right behind it.
+    const passed = await this.#readByChosen(
+      promotion?.live ?? joined(input.input, this.#steered),
+      ctx,
+      signal,
+    );
+
     const { handover, fresh } = await this.#ensureSession(ctx, signal, promotion?.record ?? null);
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves. On a promotion
@@ -520,6 +533,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       session.push(message);
       turn.shown = [...seen.keys()];
+      if (seen.size > 0) turn.instead = passed;
       this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
       if (fresh) {
         const failed = await this.#becomeReady(signal);
@@ -531,7 +545,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
       }
       this.#armIdle();
-      yield* this.#drain(turn);
+      for await (const e of this.#drain(turn)) {
+        // The owner reads in a line that the plan looked at what another model was meant to.
+        if (e.type === 'done' && e.reason === 'end' && turn.instead !== null)
+          yield { type: 'answered', ref: turn.ref, seen: true, passed: turn.instead };
+        yield e;
+      }
     } finally {
       signal.removeEventListener('abort', onAbort);
       this.#clearIdle();
@@ -1311,6 +1330,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       ref,
       said: '',
       shown: [],
+      instead: null,
       usage: null,
       cost: 0,
     };
@@ -1537,6 +1557,32 @@ export class ClaudePlanRuntime implements AgentRuntime {
       status,
       estimatedMicro: spent.estimatedMicro,
     });
+  }
+
+  /**
+   * Shows new pictures to the model that the owner chose for them, when that is not the one that answers here (BR8-36).
+   * Gives who was passed over when there is such a choice, else null.
+   */
+  async #readByChosen(
+    asked: readonly Entry[],
+    ctx: RunContext,
+    signal: AbortSignal,
+  ): Promise<Skipped[] | null> {
+    const pictures = this.#deps.pictures();
+    if (pictures === null || picturesIn(asked).length === 0) return null;
+    const { labels } = this.#deps.labels.read(ctx.run.threadId);
+    const policy = contextPolicy(unionLabels(labels, labelsOf(asked)), ctx.run.space);
+    const place = placeOf(ctx);
+    const chosen = pictures.chosen(policy, { ...place, bot: ctx.run.bot }, this.#here2ref());
+    if (chosen === null) return null;
+    await shownToChosen(
+      { pictures, look: this.#deps.look },
+      {
+        ...{ ctx, sessionId: this.#here().spec.sessionId, place, signal },
+        ...{ entries: asked, chain: chosen.chain },
+      },
+    );
+    return chosen.passed;
   }
 
   /** What the owner attached may be nothing for this provider, which was admitted before it was known. */

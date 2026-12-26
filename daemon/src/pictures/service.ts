@@ -10,8 +10,16 @@ import type { PictureDesk } from './desk.ts';
 import type { PictureIndex } from './index.ts';
 import { faultOf, isBare, isEnough, noteText, secretsOf } from './note.ts';
 import type { PictureRows } from './rows.ts';
-import { type SeeingParts, seeingModels } from './seeing.ts';
-import type { ModelCopy, PictureNote, PicturePlace, PictureState, Pictures, PlacedPicture } from './types.ts';
+import { type SeeingParts, chosenEyes, seeingModels } from './seeing.ts';
+import type {
+  ChosenEyes,
+  ModelCopy,
+  PictureNote,
+  PicturePlace,
+  PictureState,
+  Pictures,
+  PlacedPicture,
+} from './types.ts';
 
 /** How long an answer waits for all of its pictures. While the Mac does not even begin it waits less. */
 const ALL_MS = 90_000;
@@ -65,6 +73,14 @@ export class PictureService implements Pictures {
     return seeingModels(this.#p, policy, at);
   }
 
+  chosen(
+    policy: ContextPolicy,
+    at: { bot: string; threadId: string; space: string },
+    answering: ModelRef,
+  ): ChosenEyes | null {
+    return chosenEyes(this.#p, policy, at, answering);
+  }
+
   attachmentNote(blob: string, threadId?: string): string {
     const { rows } = this.#p;
     return noteText(blob, rows.note(blob), threadId === undefined ? null : rows.findIn(blob, threadId));
@@ -79,13 +95,16 @@ export class PictureService implements Pictures {
     const shown = new Set<string>();
     const until = clock.elapsed() + ALL_MS;
     let isLate = false;
+    const notes: PictureNote[] = [];
     for (const { blob, labels } of pictures) {
       if (signal.aborted) break;
       try {
         const ref = rows.refer({ blob, labels }, at);
         // After one that took too long the others are not waited for. They are read all the same.
         const ms = isLate ? 0 : until - clock.elapsed();
-        const words = read(await this.#inTime(ms, blob, 'words', signal));
+        const first = await this.#inTime(ms, blob, 'words', signal);
+        if (first !== null) notes.push(first);
+        const words = read(first);
         const isRead =
           words !== null && (words.fault !== undefined || words.hides.length > 0 || isEnough(words));
         const note =
@@ -95,7 +114,10 @@ export class PictureService implements Pictures {
         isLate = note === null;
         if (note === null)
           void desk.make(blob).then(
-            () => index.give(ref.id),
+            (late) => {
+              index.give(ref.id);
+              this.#warn(at, [late]);
+            },
             () => undefined,
           );
         else if (isRead) rows.mark(ref.id, { state: 'words' });
@@ -105,7 +127,15 @@ export class PictureService implements Pictures {
         log().error('pictures.admit', e, { blob });
       }
     }
+    this.#warn(at, notes);
     return shown;
+  }
+  #warn(at: PicturePlace, notes: readonly PictureNote[]): void {
+    try {
+      this.#p.rows.warn(at, notes);
+    } catch (e) {
+      this.#p.log().error('pictures.warn', e, { run: at.runId });
+    }
   }
   async #inTime(
     ms: number,

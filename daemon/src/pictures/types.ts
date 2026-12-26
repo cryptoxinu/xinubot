@@ -1,5 +1,5 @@
 import type { Labels } from '@xinu/proto';
-import type { ContextPolicy, ModelRef } from '../models/types.ts';
+import type { ContextPolicy, ModelRef, Skipped } from '../models/types.ts';
 import type { RedactKind } from '../ports.ts';
 
 /** What a model gets of a picture: a JPEG that Xinu Host has drawn, never the bytes that came. */
@@ -39,6 +39,13 @@ export interface PictureNote {
 /** What became of a picture in one space. The last three say why no model looked at it. */
 export type PictureState = 'new' | 'words' | 'shown' | 'described' | 'no_model' | 'not_allowed' | 'day_limit';
 
+/** Whom the owner chose to look at pictures. */
+export interface ChosenEyes {
+  /** Those that can be asked now, in the order of the choice. */
+  chain: ModelRef[];
+  /** The others, and why not. */
+  passed: Skipped[];
+}
 /** The conversation that a picture is looked at in. */
 export interface PicturePlace {
   threadId: string;
@@ -61,6 +68,15 @@ export interface Pictures {
     policy: ContextPolicy,
     at: { bot: string; threadId: string; space: string },
   ): Promise<ModelRef[] | { none: 'no_model' | 'not_allowed' }>;
+  /**
+   * The models that the owner chose for pictures before the one that is to answer. Null: none, or that one itself. The
+   * choice holds for a plan too, which would otherwise look for itself.
+   */
+  chosen(
+    policy: ContextPolicy,
+    at: { bot: string; threadId: string; space: string },
+    answering: ModelRef,
+  ): ChosenEyes | null;
   /**
    * What stands in the place of a picture from the second request on. `threadId`: the conversation, whose own words about
    * the picture are told as well.

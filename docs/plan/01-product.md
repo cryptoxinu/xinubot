@@ -1221,8 +1221,9 @@ R-159 decided each of these again.
   installations (R-485, R-486).
 - Copying the reference product's text, artwork, prompts or code.
 
-What the bot does not do yet: it does not read a picture or a file for secrets before it is sent on, so a photo of a
-card goes to the model as it is. Lane L84 changes that.
+What the bot does not do yet: it does not put a photo of a card or a password into the vault. A photo in which it reads
+one goes to no model, stays in the conversation, and the owner is told so. A file other than a picture is not looked
+through for secrets before it is sent on. Lane L84 changes both.
 
 ## 7. Defaults, and what an owner decides
 
