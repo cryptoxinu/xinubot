@@ -5,6 +5,7 @@ import XinuCards
 import XinuCompat
 import XinuProtocol
 import XinuSync
+import XinuVerify
 
 /// What the owner allows one bot for one person or one site, before the Mac has written it down.
 struct Allowance: Equatable {
@@ -271,7 +272,7 @@ struct NewAllowancePage: View {
       draft.pendingId = drawn.id
     }
     isBusy = true
-    Task {
+    Task { [draft] in
       do {
         let sheet = try await workspace.draw(draft)
         drawn = sheet
