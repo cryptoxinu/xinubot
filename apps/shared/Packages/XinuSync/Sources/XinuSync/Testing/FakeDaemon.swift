@@ -775,6 +775,10 @@
       case ("devices", "revoke"):
         if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
         try drop(words[1])
+      case ("devices", "stop"):
+        guard devices[words[1]] == nil else { throw refusal(.conflict) }
+        let work = settings.work.removeValue(forKey: words[1]) ?? []
+        return try json(DeviceStopAnswer(stopped: work.count))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }

@@ -65,6 +65,11 @@ extension Workspace {
     try know(id)
   }
 
+  /// Stops what a device began that was removed. Until then it goes on and asks (R-578).
+  public func stopWork(of id: DeviceId) async throws {
+    try await now(Mutation(kind: .other, route: "POST /devices/\(id)/stop"))
+  }
+
   /// This device ends here. `about` is what the owner says of those that they are still asked about.
   func leave(about: [WhoseDevice]) async throws {
     let said: [JSONValue] = about.map {

@@ -63,6 +63,8 @@
     public var keysWait = false
     /// Devices that the owner has still to answer for, and that no other than this one could ask about.
     public var inQuestion: [DeviceId] = []
+    /// What each device has at work.
+    public var work: [DeviceId: [DeviceWork]] = [:]
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.
@@ -167,6 +169,8 @@
         return try json(AuditPage(entries: found, more: false))
       case ["devices"]:
         return try json(["devices": devices.keys.sorted().map(record)])
+      case _ where words.first == "devices" && words.last == "work":
+        return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
       case ["policy"]:
         return try plain(rules)
       case ["usage"]: return try plain(usage)

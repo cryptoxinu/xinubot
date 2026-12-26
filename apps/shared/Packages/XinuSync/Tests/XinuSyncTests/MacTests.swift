@@ -143,6 +143,11 @@ import XinuStore
     try await workspace.remove(device: "dev_3")
     #expect(workspace.newDevices.isEmpty)
     #expect(await daemon.devices["dev_3"] == nil)
+    await daemon.set {
+      $0.work["dev_3"] = [DeviceWork(bot: "primary", threadId: "thr_1", title: "A letter")]
+    }
+    try await workspace.stopWork(of: "dev_3")
+    #expect(await daemon.settings.work["dev_3"] == nil)
     #expect(workspace.link.isLive)
   }
 
