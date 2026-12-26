@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { findRow, rootOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
+import type { MailChanges } from '../../connectors/mail/change/index.ts';
 import {
   type MailConnector,
   type MailMessage,
@@ -14,6 +15,7 @@ import {
   reasonIn,
 } from '../../connectors/mail/index.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
+import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
@@ -26,6 +28,8 @@ const MOST_NAMED = 40;
 export interface MailToolParts {
   store: () => Store;
   mail: MailConnector;
+  changes: MailChanges;
+  mask: MaskSecrets;
   /** L16: a question that an account did not answer is asked nowhere else. */
   refused: () => { refuse(runId: string, account: string, query: string, reason?: string): void };
   /** Throws `disk_low` when no file may be kept now. */
@@ -46,11 +50,11 @@ export interface ThreadArgs {
 }
 
 /** `rows`: the threads or accounts of which something is in the result. */
-const labelsOf = (space: string, privateSources: readonly string[]): Labels => ({
+export const labelsOf = (space: string, privateSources: readonly string[]): Labels => ({
   ...{ spaces: [space], private: true, untrusted: true },
   privateSources: [...new Set(privateSources)],
 });
-const refSource = (ref: MailRef): string => sourceRef(ref.account, ref.threadId);
+export const refSource = (ref: MailRef): string => sourceRef(ref.account, ref.threadId);
 /** The facts first, and what strangers wrote in blocks of their own, so that no mail can add a fact. */
 const answer = (facts: JsonObject, texts: readonly string[], labels: Labels): ToolResult => ({
   content: [JSON.stringify(facts), ...texts].map((text) => ({ type: 'text', text })),
@@ -234,7 +238,7 @@ function messageFacts(m: MailMessage, before: number): { facts: JsonObject; text
 // -- What an account did not give
 
 /** For whose account the call was looked at: whoever signs in meanwhile gets nothing that was meant for it. */
-const underOf = (p: Pick<MailToolParts, 'store'>, a: Account, ctx: ToolContext) => ({
+export const underOf = (p: Pick<MailToolParts, 'store'>, a: Account, ctx: ToolContext) => ({
   ...{ signal: ctx.signal, binding: bindingOf(p, a) },
 });
 export const bindingOf = (p: Pick<MailToolParts, 'store'>, a: Account): number =>
@@ -265,7 +269,7 @@ const waitsForSignIn = (p: Pick<MailToolParts, 'store'>, a: Account): boolean =>
     const now = findRow(r, a.id);
     return now !== null && [now, rootOf(r, now)].some((x) => x.state === 'needs_sign_in' && !x.paused);
   });
-function whyOf(p: Pick<MailToolParts, 'store'>, a: Account, error: unknown): string {
+export function whyOf(p: Pick<MailToolParts, 'store'>, a: Account, error: unknown): string {
   // A token was refused, and the service that gives new ones is down: nobody has to sign in for that.
   const isOver = ['expired', 'revoked'].includes(reasonIn(error) ?? '');
   if (isOver && !waitsForSignIn(p, a)) return `${a.label} does not answer`;

@@ -28,7 +28,7 @@ export function lastTaskRun(
     .prepare(
       `SELECT t.run_id FROM task_runs t JOIN runs x ON x.id = t.run_id
        WHERE x.thread_id = ?1 AND t.bot = ?2 AND (x.id = ?3 OR x.id = (
-         SELECT y.id FROM runs y WHERE y.thread_id = ?1 AND y.id <> ?3 ORDER BY y.created_at DESC, y.id DESC LIMIT 1))
+         SELECT y.id FROM runs y WHERE y.thread_id = ?1 AND y.id <> ?3 ORDER BY y.rowid DESC LIMIT 1))
        ORDER BY t.rowid DESC LIMIT 1`,
     )
     .get([threadId, bot, now]);

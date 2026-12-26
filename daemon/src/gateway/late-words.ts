@@ -306,7 +306,7 @@ function ownersWith(
   const rows = r
     .prepare(
       `SELECT id, blocks FROM messages WHERE thread_id = ?1 AND role = 'owner' AND origin = 'owner'
-         AND source = 'owner' AND (?2 IS NULL OR id = ?2) ORDER BY id DESC LIMIT ?3`,
+         AND source = 'owner' AND (?2 IS NULL OR id = ?2) ORDER BY n DESC LIMIT ?3`,
     )
     .all([threadId, messageId ?? null, MESSAGES_BACK]);
   const found = rows.find((m) =>

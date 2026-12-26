@@ -109,7 +109,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         .prepare(
           `SELECT json_extract(b.value, '$.name') AS name FROM messages m, json_each(m.blocks) b
            WHERE m.thread_id = ? AND m.blocks LIKE '%"attachment"%' AND json_extract(b.value, '$.blob') = ?
-           ORDER BY m.created_at DESC LIMIT 1`,
+           ORDER BY m.n DESC LIMIT 1`,
         )
         .get([ctx.threadId, digest]);
       return typeof came?.['name'] === 'string' ? came['name'] : digest.slice(0, 12);

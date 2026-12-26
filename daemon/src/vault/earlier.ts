@@ -26,7 +26,7 @@ export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: numb
   const last = r
     .prepare(
       `SELECT blocks, EXISTS (SELECT 1 FROM vault_kept WHERE source = messages.id) AS kept FROM messages
-       WHERE thread_id = ? AND source = 'owner' AND created_at > ? ORDER BY id DESC LIMIT 1`,
+       WHERE thread_id = ? AND source = 'owner' AND created_at > ? ORDER BY n DESC LIMIT 1`,
     )
     .get([thread, now - TOGETHER_MS]);
   if (last === undefined || last['kept'] === 1) return undefined;
@@ -77,7 +77,7 @@ export function saidBefore(
   const rows = r
     .prepare(
       `SELECT role, blocks FROM messages WHERE thread_id = ? AND role IN ('owner', 'bot') AND created_at > ?
-         AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`,
+         AND (? IS NULL OR n < (SELECT n FROM messages WHERE id = ?)) ORDER BY n DESC LIMIT ?`,
     )
     .all([thread, o.now - TOGETHER_MS, o.until ?? null, o.until ?? null, 2 * MOST_SAID]);
   const texts = rows.map(({ role, blocks }) => ({

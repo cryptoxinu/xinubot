@@ -26,7 +26,7 @@ export function whereaboutsIn(db: Pick<SqlDriver, 'prepare'>, files: readonly st
        (SELECT json_extract(b.value, '$.name') FROM json_each(m.blocks) b
         WHERE json_extract(b.value, '$.blob') = ?1) AS name
      FROM messages m JOIN threads t ON t.id = m.thread_id
-     WHERE instr(m.blocks, ?1) > 0 ORDER BY m.created_at DESC LIMIT 1`,
+     WHERE instr(m.blocks, ?1) > 0 ORDER BY m.n DESC LIMIT 1`,
   );
   return files.map((sha256) => {
     const about = row.get([sha256]);
