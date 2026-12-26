@@ -85,6 +85,8 @@ export const LOOKS: readonly Look[] = [
   { page: 'update-tonight', scene: 'scene.mac.tonight', place: 'update', sizes },
   { page: 'updated', scene: 'scene.mac.updated', place: 'update', sizes },
   { page: 'update-offer', scene: 'scene.mac.updated', place: 'update_offer', sizes },
+  { page: 'update-try-out', scene: 'scene.mac.tryout', place: 'update', sizes },
+  { page: 'try-out', scene: 'scene.mac.tryout', layer: 'tryout', sizes },
   { page: 'update-unfinished', scene: 'scene.mac.unfinished', place: 'update' },
   { page: 'put-back', scene: 'scene.back' },
   { page: 'unpaired', scene: 'unpaired', sizes },
