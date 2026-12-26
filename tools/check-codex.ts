@@ -3,9 +3,9 @@
  * sign-in. It lays the pinned packages down with the installer that ships and says what their trees come to, then starts
  * the real program of this machine, with nobody signed in, and holds it to the same look at its tools that comes before
  * every talk. On a Mac it starts it as the daemon does, in the real sandbox, with a way out that notes every host and
- * lets nothing through. Exit 0: the pins are whole and the lock holds.
+ * lets nothing through, and says what the sandbox has refused. Exit 0: the pins are whole and the lock holds.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -119,6 +119,37 @@ function walled(dataDir: string, platform: string, pins: Pins): StartProgram {
   });
 }
 
+/** The same, with what the program says beside its answers and how it ended. No words of anybody go into this one. */
+const heard =
+  (start: StartProgram): StartProgram =>
+  async (o) => {
+    const up = await start(o);
+    up.child.stderr.on('data', (b: Buffer) => say(`stderr: ${b.toString().trim()}`));
+    const ended = up.child.exited.then(({ status, exitCode, limit }) =>
+      say(`it ended: ${JSON.stringify({ status, exitCode, limit })}`),
+    );
+    // One that has just gone by itself is not yet known to have, and would count as ended by us.
+    const end = async (): Promise<void> => {
+      await Promise.race([ended, new Promise((late) => setTimeout(late, 1000))]);
+      await up.end();
+    };
+    return { ...up, end };
+  };
+
+/** What the sandbox of this Mac has refused to the program, each once with its count. */
+function refusals(since: Date): string[] {
+  const start = `@${Math.floor(since.getTime() / 1000)}`;
+  const all = execFileSync(
+    '/usr/bin/log',
+    ['show', '--start', start, '--style', 'compact', '--predicate', 'sender == "Sandbox"'],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 ** 2 },
+  );
+  const counts = new Map<string, number>();
+  for (const [, what = ''] of all.matchAll(/Sandbox: codex\(\d+\) (.+)$/gm))
+    counts.set(what, (counts.get(what) ?? 0) + 1);
+  return [...counts].map(([what, n]) => `${n}x ${what}`);
+}
+
 /** Asks for a code to sign in with, which the closed way out must refuse, and says whether it went that way alone. */
 async function staysInside(up: Program): Promise<boolean> {
   const got = await up.line.ask('account/login/start', { type: 'chatgptDeviceCode' }).then(
@@ -164,24 +195,29 @@ try {
     const program = programEntry(fetched.dir, platform, pins);
     say(`starting ${relative(base, program)}`);
     const isMac = process.platform === 'darwin';
-    const start = isMac ? walled(dataDir, platform, open) : direct(program);
+    const start = isMac ? heard(walled(dataDir, platform, open)) : direct(program);
+    const since = new Date();
     const parts = { start, clock, log, version: pins.programVersion };
     const signal = new AbortController().signal;
-    const up = await Program.start(parts, { account: 'check', canCheck: true, signal });
     try {
-      say(`signed in: ${JSON.stringify(up.account)}`);
-      const models = await modelsOf(up, log);
-      say(`models that hold the lock with no tool: ${JSON.stringify(models)}`);
-      if (models.length === 0) isGood = false;
-      for (const m of models) {
-        const { contextTokens } = await up.look(m.id, TOOLS);
-        say(
-          `${m.id}: it offers our ${TOOLS.length} tools and nothing else; its window is ${contextTokens ?? 'not told'}`,
-        );
+      const up = await Program.start(parts, { account: 'check', canCheck: true, signal });
+      try {
+        say(`signed in: ${JSON.stringify(up.account)}`);
+        const models = await modelsOf(up, log);
+        say(`models that hold the lock with no tool: ${JSON.stringify(models)}`);
+        if (models.length === 0) isGood = false;
+        for (const m of models) {
+          const { contextTokens } = await up.look(m.id, TOOLS);
+          say(
+            `${m.id}: it offers our ${TOOLS.length} tools and nothing else; its window is ${contextTokens ?? 'not told'}`,
+          );
+        }
+        if (isMac && !(await staysInside(up))) isGood = false;
+      } finally {
+        await up.end();
       }
-      if (isMac && !(await staysInside(up))) isGood = false;
     } finally {
-      await up.end();
+      if (isMac) say(`the sandbox refused: ${refusals(since).join('; ') || 'nothing'}`);
     }
     if (isMac) {
       const left = await readdir(join(dataDir, 'workspaces', '.plans', 'jobs'));

@@ -70,6 +70,11 @@ import XinuProtocol
         == CardAnswerBody(
           action: "join",
           ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
+    #expect(
+      twin.apart
+        == CardAnswerBody(
+          action: "apart",
+          ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
     body.samePerson?.known = ""
     #expect(try model(body).twin?.question == "Is mara@post.example the Mara Lind you know?")
   }

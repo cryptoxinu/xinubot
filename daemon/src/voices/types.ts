@@ -206,6 +206,8 @@ export interface Excerpt {
   conversation: string;
   subject?: string;
   newest: { id: string; own: boolean; at: number; text: string };
+  /** The addresses of whoever takes part in it, but for the owner. */
+  people?: string[];
   /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
   newestIncomingId: string | null;
 }

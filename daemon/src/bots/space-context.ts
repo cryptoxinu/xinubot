@@ -1,6 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { withheldDocuments } from '../tools/files/attachments.ts';
 import type { Roster } from './roster.ts';
 import { providersOf } from './space-files.ts';
 
@@ -36,6 +37,8 @@ export interface SpaceContext {
   account(id: string): SpaceAccount;
   providers(kind: SpaceProvider['kind']): SpaceProvider[];
   scopes(): MemoryScope[];
+  /** Documents of these scopes that this run may not read all the same: files that it was not given (1203). */
+  withheld(): string[];
 }
 
 declare module '../host.ts' {
@@ -102,6 +105,7 @@ export class SpaceContexts {
           return v['kind'] === kind ? [{ slug, kind, value: v }] : [];
         }),
       scopes: () => inSpace((r) => scopesOf(r, roster, { bot, space, threadId })),
+      withheld: () => inSpace((r) => withheldDocuments(r, { runId, threadId, space })),
     };
   }
 }
