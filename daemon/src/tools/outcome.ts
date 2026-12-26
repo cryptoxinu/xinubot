@@ -2,7 +2,7 @@ import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { type Action, EffectNotApplied, saidOf } from '../engine/types.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
 import { NeverBegun, Stopped } from './limits.ts';
@@ -58,8 +58,20 @@ const refusedBy = (e: XinuError, more = ''): Outcome => {
   const row = e.details?.['notYet'];
   const message = `${e.message}${more}`;
   const thrown = { message, ...(typeof row === 'string' ? { row } : {}) };
-  return { ...refused(e.code, message), ...(e.code === 'unsupported' ? { thrown } : {}) };
+  return { ...quoted(e, refused(e.code, message)), ...(e.code === 'unsupported' ? { thrown } : {}) };
 };
+/** Words that name what somebody else has written are no words of ours, in whatever sentence they stand. */
+function quoted(e: XinuError, out: Outcome): Outcome {
+  if (!(e instanceof Quoted)) return out;
+  const told: Outcome = { ...out, ...bearing(e) };
+  delete told.ours;
+  return told;
+}
+/** Whose text the message of an error is. */
+export const bearing = (e: XinuError): Pick<ToolResult, 'origin' | 'labels'> =>
+  e instanceof Quoted
+    ? { origin: 'untrusted', ...(e.labels === undefined ? {} : { labels: e.labels }) }
+    : { origin: 'system' };
 export const stopped = (): Outcome => said('stopped by the owner');
 
 /** What the model may read about any failure. The message of a stranger's error can hold anything. */
@@ -100,7 +112,8 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   const because = typeof reason === 'string' ? { because: reason } : {};
   if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true, ...because } : {}) };
   if (known && !BROKE.has(e.code)) return failure(e);
-  return { ...unknown(known ? e.message : 'the tool failed'), ...because };
+  const out = unknown(known ? e.message : 'the tool failed');
+  return { ...(known ? quoted(e, out) : out), ...because };
 }
 
 /**
@@ -148,12 +161,25 @@ const underWay = (): Outcome => ({
   ),
   isError: false,
 });
-const beingLookedUp = (): Outcome => ({
-  ...said(
-    'this has gone out, or was about to, and what came of it is being looked up. If that cannot be found out, a card tells the owner. Do not make this call again',
-  ),
-  isError: false,
-});
+const beingLookedUp = ({ target }: Action): Outcome => {
+  const back = noUndo(target);
+  return {
+    ...said(
+      `this has gone out, or was about to, and what came of it is being looked up. If that cannot be found out, a card tells the owner. Do not make this call again${back === '' ? '' : `. If it is there: ${back}`}`,
+    ),
+    isError: false,
+  };
+};
+/**
+ * An edit of a file at a service has a number by which it is undone, and that stood in the answer of the tool. Where the
+ * row alone tells of the edit, the number is lost, so the owner hears where the file is as it was (L45c, rule 34).
+ */
+function noUndo({ online, newName }: Action['target']): string {
+  if (online !== true) return '';
+  return newName === undefined
+    ? 'tell the owner that undo is not possible here, and that the history of versions at the service has the file as it was'
+    : 'tell the owner that the change is in a new file beside the old one, which is as it was, so there is nothing to undo';
+}
 
 /** One send came to nothing, and the owner still has the draft: "it was not done" alone would make the model write it anew. */
 const draftStands = (a: Action): Outcome => ({
@@ -170,7 +196,7 @@ const NOT_SENT: ReadonlySet<ActionState> = new Set(['refused', 'expired', 'super
  */
 export function standing(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): Outcome {
   if (a.state === 'dispatched') return underWay();
-  if (isLookedUp(r, a)) return beingLookedUp();
+  if (isLookedUp(r, a)) return beingLookedUp(a);
   if (!sentByEngine(a)) return outcomeOf(a);
   if (a.state === 'proposed' || a.state === 'approved') return onItsCard();
   return NOT_SENT.has(a.state) && hasOpenDraft(r, a, wait) ? draftStands(a) : outcomeOf(a);
@@ -225,14 +251,17 @@ const because = (a: Action): string => (a.stateReason === undefined ? '' : ` (${
 function outcomeOf(a: Action): Outcome {
   const why = saidOf(a);
   switch (a.state) {
-    case 'confirmed':
+    case 'confirmed': {
       // It was given to a site, and nobody saw what the site made of it.
       if ((a.receipt?.ref as { outcome?: unknown } | undefined)?.outcome === 'unverified')
         return {
           ...said('it was given to the site, and what came of it is not known: look first'),
           isError: false,
         };
-      return { ...said(`done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`), isError: false };
+      const back = noUndo(a.target);
+      const done = `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`;
+      return { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false };
+    }
     case 'refused':
       return said('the owner has refused this');
     case 'expired':
