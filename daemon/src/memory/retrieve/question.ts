@@ -23,7 +23,11 @@ export interface Question {
   /** Subjects of facts that it names, also those that are common words. */
   subjects: string[];
   predicates: string[];
+  /** Kinds of facts that it asks for by a word that no fact may hold: "the plumber", "the dog". */
+  meant: string[];
   range: Range | null;
+  /** It asks for something. */
+  asks: boolean;
   /** The owner asks or wants something of what is theirs. */
   own: boolean;
 }
@@ -181,6 +185,7 @@ export function questionOf(
     today: Day;
     more?: readonly string[];
     seen: Visible;
+    asks?: boolean;
     own?: boolean;
   },
 ): Question {
@@ -188,6 +193,7 @@ export function questionOf(
   const read = `${text} ${(q.previous ?? '').slice(-PREVIOUS_CHARS)}`;
   const terms = rarest(r, stems, read.replace(ISO, ' '), q.seen).slice(0, MOST_TERMS);
   const all = q.seen.size;
+  const words = wordsOf(q.text).flatMap((w) => [w, w.replace(/s$/, '')]);
   const held = (share: number): string[] =>
     terms.filter((t) => t.rows <= Math.max(FEW, all / share)).map((t) => t.word);
   return {
@@ -195,9 +201,13 @@ export function questionOf(
     ...{ telling: held(ALONE), paired: held(TOGETHER).slice(0, PAIRED) },
     days: [...new Set(text.match(ISO) ?? [])],
     ...{ predicates: stems.predicates(q.text, q.more), range: rangeIn(q.text, q.today) },
-    own: q.own === true,
+    meant: PREDICATES.filter((p) => words.some((w) => p.meant.has(w))).map((p) => p.slug),
+    ...{ asks: q.asks === true, own: q.own === true },
   };
 }
+
+/** What finds the facts of these kinds. */
+export const ofKinds = (slugs: readonly string[]): string => `head : (${anyOf(slugs.map(spoken))})`;
 
 /** What the index is asked. `loose`: by words that name nobody and nothing that is known. */
 export interface Search {
@@ -216,7 +226,7 @@ export function searches(q: Question, rare = true): Search[] {
   const asked = PREDICATES.filter((p) => q.predicates.includes(p.slug));
   // Who asks for "the boss" means what is written down under another word, and a day is looked for in what is said.
   const others = [
-    ...(asked.length === 0 ? [] : [`head : (${anyOf(asked.map((p) => spoken(p.slug)))})`]),
+    ...(asked.length === 0 ? [] : [ofKinds(asked.map((p) => p.slug))]),
     ...(q.days.length === 0 ? [] : [`text : (${anyOf(q.days)})`]),
   ];
   const either = (words: readonly string[]): string => [...words.map(quoted), ...others].join(' OR ');

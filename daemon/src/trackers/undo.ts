@@ -1,0 +1,150 @@
+import type { Labels } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import {
+  type Revision,
+  countRows,
+  deciders,
+  findCollection,
+  findRow,
+  isBlank,
+  isGone,
+  revisionOf,
+  revisionsOf,
+} from './rows.ts';
+import { type By, Keys, type RecordStore, inTheWay, withValues } from './store.ts';
+import type { Collection, Evidence, RowOf, Written } from './types.ts';
+
+/** The newest that is neither undone nor an Undo itself: what Undo would take back now. */
+export function nextToUndo(revisions: readonly Revision[]): Revision | null {
+  const undoes = new Set(revisions.flatMap((x) => x.undoneBy ?? []));
+  return revisions.findLast((x) => x.undoneBy === null && !undoes.has(x.id)) ?? null;
+}
+export const holdsGone = (x: Revision): boolean => isBlank(x) || Object.values(x.before ?? {}).some(isGone);
+
+export interface UndoneChange {
+  undone: number;
+  /** Rows that were changed since, so they stay as they are. */
+  left: number;
+}
+
+/** Undo of rows (rule 6). Only a device of the owner takes something back. */
+export class Undo {
+  readonly #store: RecordStore;
+  /** Takes the file of a tracker away that was made for rows which are gone again (rule 44). */
+  readonly #unmake: (t: Tx, c: Collection, by: By) => void;
+  constructor(store: RecordStore, unmake: (t: Tx, c: Collection, by: By) => void) {
+    this.#store = store;
+    this.#unmake = unmake;
+  }
+
+  /** Takes the newest change of a row back. `rev`: the row as the owner saw it. */
+  record(t: Tx, w: { id: string; rev: number; deviceId: string }): Written {
+    const row = findRow(t, w.id);
+    if (row === null) throw new XinuError('not_found', 'there is no such row');
+    if (row.rev !== w.rev) throw inTheWay(row, 'changed_since');
+    const revisions = revisionsOf(t, w.id);
+    const last = nextToUndo(revisions);
+    if (last === null)
+      throw new XinuError('conflict', 'there is nothing left to undo', { reason: 'nothing_to_undo' });
+    const done = this.#back(t, {
+      row,
+      revisions,
+      last,
+      changeId: this.#store.newChange(),
+      deviceId: w.deviceId,
+    });
+    this.#emptied(t, row, last.changeId, { deviceId: w.deviceId });
+    return done;
+  }
+
+  /** Takes back all that one change wrote, as far as nothing was written over it. */
+  change(t: Tx, changeId: string, deviceId: string): UndoneChange {
+    const all = changeId === '' ? [] : partsOf(t, changeId);
+    if (all.length === 0) throw new XinuError('not_found', 'there is no such change');
+    const undo = this.#store.newChange();
+    // The key of each row is looked for among all of them, so that is read once.
+    const keys = new Map<string, Keys>();
+    let undone = 0;
+    const touched = new Map<string, RowOf>();
+    for (const last of all) {
+      const row = findRow(t, last.recordId);
+      if (row === null) continue;
+      const revisions = revisionsOf(t, row.id);
+      if (row.rev !== last.rev || nextToUndo(revisions)?.id !== last.id || holdsGone(last)) continue;
+      this.#back(t, { row, revisions, last, changeId: undo, deviceId, keys });
+      touched.set(row.collection, row);
+      undone++;
+    }
+    if (touched.size === 0)
+      throw new XinuError('conflict', 'all of it was changed since', { reason: 'nothing_to_undo' });
+    // One file can have begun two trackers.
+    for (const row of touched.values()) this.#emptied(t, row, changeId, { deviceId });
+    return { undone, left: all.length - undone };
+  }
+
+  #back(
+    t: Tx,
+    w: {
+      row: RowOf;
+      revisions: Revision[];
+      last: Revision;
+      changeId: string;
+      deviceId: string;
+      keys?: Map<string, Keys>;
+    },
+  ): Written {
+    const { row, last, revisions } = w;
+    if (holdsGone(last)) throw new XinuError('not_found', 'what it held was deleted', { reason: 'purged' });
+    const c = findCollection(t, row.space, row.collection);
+    const data = withValues(row.data, last.before ?? {});
+    const wasThere = last.before !== null;
+    // A row that comes back, or gets its old key back, may find another one in its place.
+    if (
+      wasThere &&
+      c !== null &&
+      (last.after === null || c.schema.key.some((k) => k in (last.before ?? {})))
+    ) {
+      const name = `${c.space}/${c.slug}`;
+      const keys = w.keys?.get(name) ?? new Keys(t, c);
+      w.keys?.set(name, keys);
+      const other = keys.find(data);
+      if (other !== null && other !== row.id)
+        throw new XinuError('conflict', 'another row has this key', { reason: 'key_taken', id: other });
+    }
+    // The values come back with where they were from, so what may be shown and what is deleted later stay right.
+    const by = deciders(revisions.filter((x) => x.rev < last.rev));
+    const fields = Object.keys(last.before ?? {});
+    const from = [...new Set(fields.flatMap((f) => by.get(f) ?? []))];
+    const evidence: Evidence[] = from.flatMap((x) =>
+      x.evidence.filter((e) => e.field === undefined || fields.includes(e.field)),
+    );
+    const labels: Labels = from.map((x) => x.labels).reduce(unionLabels, NONE);
+    const { rev, revision } = this.#store.revise(t, {
+      ...{ id: row.id, data: wasThere ? data : row.data, origin: 'owner', labels, evidence },
+      // A row that was added goes; one that was removed comes back as it was.
+      before: last.after === null ? null : wasThere ? pick(row.data, fields) : {},
+      after: wasThere ? (last.before ?? {}) : null,
+      ...{ changeId: w.changeId, deviceId: w.deviceId },
+    });
+    t.prepare('UPDATE record_history SET undone_by = ? WHERE id = ?').run([revision, last.id]);
+    return { id: row.id, rev, change: wasThere ? (last.after === null ? 'added' : 'changed') : 'removed' };
+  }
+
+  #emptied(t: Tx, at: Pick<RowOf, 'space' | 'collection'>, changeId: string, by: By): void {
+    const c = findCollection(t, at.space, at.collection);
+    const made = t
+      .prepare('SELECT 1 AS n FROM collections WHERE space = ? AND slug = ? AND made_by = ?')
+      .get([at.space, at.collection, changeId]);
+    if (c !== null && made !== undefined && countRows(t, c) === 0) this.#unmake(t, c, by);
+  }
+}
+
+const pick = (data: RowOf['data'], fields: readonly string[]): RowOf['data'] =>
+  Object.fromEntries(fields.map((f) => [f, data[f] ?? null]));
+
+const partsOf = (r: Reader, changeId: string): Revision[] =>
+  r.prepare('SELECT * FROM record_history WHERE change_id = ? ORDER BY id').all([changeId]).map(revisionOf);

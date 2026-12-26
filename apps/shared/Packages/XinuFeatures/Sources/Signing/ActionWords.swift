@@ -1,5 +1,6 @@
 import Foundation
 import Look
+import XinuCards
 import XinuProtocol
 
 /// What an action does, in words made here from its tool, operation and target. A bot's own description never gets on
@@ -84,6 +85,25 @@ enum ActionWords {
       return words + "?"
     }
     return words.replacingCharacters(in: article, with: "this") + "?"
+  }
+
+  /// How long the line may be in the window in which the system asks for a face or a finger (L35, rule 22).
+  static let longestPrompt = 80
+
+  /// That line: what is done, and where or to whom. A long place loses its middle, for the end of an address says whose
+  /// it is. All of it stands on the sheet.
+  static func prompt(_ content: ActionContent) -> String {
+    let words = MarkedText.legible(title(content))
+    guard let place = place(content.target)?.words else { return cut(words, longestPrompt) }
+    let room = longestPrompt - words.count - 2
+    guard room >= 12 else { return cut(words, longestPrompt) }
+    return "\(words): \(cut(MarkedText.legible(place), room))"
+  }
+
+  private static func cut(_ words: String, _ most: Int) -> String {
+    guard words.count > most else { return words }
+    let end = (most - 1) / 2
+    return "\(words.prefix(most - 1 - end))…\(words.suffix(end))"
   }
 
   /// What stands on the button that signs it.

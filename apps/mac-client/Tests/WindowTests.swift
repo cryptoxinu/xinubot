@@ -4,6 +4,7 @@ import Testing
 import XinuCompat
 import XinuDemo
 import XinuFeatures
+import XinuPlatform
 import XinuProtocol
 import XinuSync
 
@@ -15,14 +16,17 @@ final class TestWindow {
   let window: NSWindow
   let desk = Desk()
   let demo: Demo
+  let session = TestSession()
 
   init(
     _ scene: String = "mac.work", size: CGSize = CGSize(width: 1280, height: 800),
+    mirror: any MirrorVault = MemoryVault(persistent: true),
     prepare: (Demo) async -> Void = { _ in }
   ) async throws {
     WindowPicture.alwaysInFront()
     TextSize.shared.show(1)
-    demo = try await Demo(.scene(scene), biometry: .touchID, pace: .milliseconds(1))
+    demo = try await Demo(
+      .scene(scene), session: session, mirror: mirror, biometry: .touchID, pace: .milliseconds(1))
     await prepare(demo)
     window = FarWindow(
       contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size),
@@ -210,6 +214,74 @@ final class TestWindow {
     app.press(TestWindow.escape.0, code: TestWindow.escape.1)
     try await app.wait("the composer has it again") { app.window.firstResponder is NSTextView }
     #expect(app.demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  /// The lock of the Mac closes the app. After it the same talk is there, with the words that were half written and the
+  /// keyboard in the field.
+  @Test func theWindowComesBackAsItWas() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = try await TestWindow(
+      mirror: FolderVault(folder: folder, key: Data(repeating: 7, count: 32)))
+    app.desk.open("mara")
+    try await app.settle()
+    app.press("h", code: 4)
+    try await app.settle()
+    let talk = app.desk.spot
+    app.session.send(.locked)
+    try await app.wait("the names are gone") { !app.desk.isReady }
+    app.session.send(.active)
+    try await app.wait("open again") { app.desk.isReady }
+    #expect(app.desk.spot == talk)
+    try await app.wait("the words and the keyboard") {
+      (app.window.firstResponder as? NSTextView)?.string == "h"
+    }
+  }
+
+  /// A card that was opened whole lies beside the talk and not over it, and is there again after the lock.
+  @Test func aCardOpensBesideTheTalk() async throws {
+    let app = try await TestWindow("mac.draft")
+    app.desk.open("post")
+    try await app.settle()
+    app.desk.openCard()
+    try await app.wait("the card is beside the talk") { app.element("panel.close") != nil }
+    #expect(app.window.attachedSheet == nil && app.element("composer.text") != nil)
+    app.session.send(.locked)
+    try await app.wait("it is gone behind the lock") { app.element("panel.close") == nil }
+    app.session.send(.active)
+    try await app.wait("it is there again") { app.element("panel.close") != nil }
+    app.press(TestWindow.escape.0, code: TestWindow.escape.1)
+    try await app.wait("Escape puts it away") { app.desk.isPlain }
+  }
+
+  /// Whoever read further up finds the same words there after another bot, and after the lock.
+  @Test func aTalkIsFoundWhereItWasRead() async throws {
+    let app = try await TestWindow { demo in await Self.fill(demo, 200) }
+    try await app.settle()
+    let talk = try #require(app.talk)
+    for _ in 0..<40 {
+      let top = talk.contentView.bounds.minY
+      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - 60)))
+      talk.reflectScrolledClipView(talk.contentView)
+      try await app.settle(.milliseconds(16))
+    }
+    try await app.settle()
+    let read = app.words()
+    #expect(read.count > 2)
+    func isThere(_ when: Comment) async throws {
+      try await app.settle(.milliseconds(900))
+      let moves = app.words().compactMap { text, y in read[text].map { abs($0 - y) } }
+      #expect(moves.count > 2 && moves.allSatisfy { $0 < 4 }, when)
+    }
+    app.desk.open("mara")
+    try await app.settle()
+    app.desk.open("poppy")
+    try await isThere("after another bot")
+    app.session.send(.locked)
+    try await app.wait("locked") { !app.desk.isReady }
+    app.session.send(.active)
+    try await app.wait("open again") { app.desk.isReady }
+    try await isThere("after the lock")
   }
 
   /// The letters pick only when the card has the keyboard; in the composer they are text.

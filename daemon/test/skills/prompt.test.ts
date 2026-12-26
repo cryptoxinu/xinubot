@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { spaceIndex } from '../../src/bots/space-index.ts';
 import { starter, starters } from '../../src/bots/starters.ts';
-import { PREFIX_CAP, assemble } from '../../src/prompt/assemble.ts';
+import { PART_FIGURES, PREFIX_CAP, assemble } from '../../src/prompt/assemble.ts';
 import { shippedTexts } from '../../src/prompt/built-in-sources.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import { PREFIX_PARTS } from '../../src/prompt/types.ts';
@@ -39,6 +39,8 @@ test('daemon.skills: a wish in the owner’s words finds a skill that ships, and
     says('Shall I archive these 12?'),
     says('Hello.'),
     says('Hello again.'),
+    says('Hello.'),
+    says('Hello.'),
   ]);
   assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
   const thread = await d.thread();
@@ -66,6 +68,23 @@ test('daemon.skills: a wish in the owner’s words finds a skill that ships, and
   assert.equal(await d.ask(await d.thread(), 'hello'), 'succeeded');
   assert.match(text(lastCall(d)['system']), /award-fares: Finds award fares\./);
   assert.doesNotMatch(newest(lastCall(d)), /New or changed/);
+  // The same bytes in another conversation, although one of them was used, and in what the provider is told to keep.
+  const listed = lastCall(d);
+  assert.equal(await d.ask(await d.thread(), 'hello'), 'succeeded');
+  assert.equal(prefixOf(lastCall(d)), prefixOf(listed));
+  const kept = (listed['system'] as { text: string; cache_control?: unknown }[]).find((s) =>
+    s.text.includes('# Skills'),
+  );
+  assert.ok(kept?.cache_control !== undefined);
+
+  const path = 'bots/primary/skills/award-fares/SKILL.md';
+  const { commit } = await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`);
+  await d.phone.change('POST', '/home/file', {
+    ...{ path, baseCommit: commit ?? '' },
+    text: skillText('award-fares', 'Finds award fares.', '', 'metadata:\n  xinu-enabled: "false"\n'),
+  });
+  assert.equal(await d.ask(await d.thread(), 'hello'), 'succeeded');
+  assert.doesNotMatch(text(lastCall(d)['system']), /award-fares/);
   d.script.check();
 });
 
@@ -107,7 +126,7 @@ test('starter-prefix: each starter bot with the skills that ship is under the ca
     });
     const total = PREFIX_PARTS.reduce((n, k) => n + prefix.tokens[k], 0);
     assert.deepEqual([total <= PREFIX_CAP, over], [true, []], `${slug}: ${total}`);
-    assert.ok(textTokens(`\n\n# Skills\n\n${skills}`) <= 400);
+    assert.ok(textTokens(`\n\n# Skills\n\n${skills}`) <= PART_FIGURES.skills);
     console.log(`${slug}: ${total} tokens with the skills`);
   }
 });

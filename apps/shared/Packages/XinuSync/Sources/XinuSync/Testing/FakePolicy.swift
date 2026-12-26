@@ -50,9 +50,13 @@
     private var keys: [String: (pub: String, device: DeviceId)] = [:]
     private var nonces: Set<String> = []
 
+    /// A device has one, and a new one takes its place.
     mutating func take(key pub: String, of device: DeviceId) {
+      _ = drop(device)
       if let id = Wire.keyId(pub) { keys[id] = (pub, device) }
     }
+
+    func keyId(of device: DeviceId) -> String? { keys.first { $0.value.device == device }?.key }
 
     /// The ids of the keys that ended.
     mutating func drop(_ device: DeviceId) -> [String] {

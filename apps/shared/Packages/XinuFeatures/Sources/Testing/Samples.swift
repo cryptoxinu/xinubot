@@ -193,7 +193,7 @@
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
-      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
@@ -204,7 +204,26 @@
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
           undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
-          earlier: earlier))
+          byHand: byHand, earlier: earlier))
+    }
+
+    /// A text to one person, which can also be opened in the owner's own Messages.
+    public static func textMessage(
+      state: DraftState = .open, canSend: CanSend? = nil, handoff: Handoff? = nil,
+      byHand: ByHand? = .messages, attachments: [SignedAttachment] = []
+    ) -> CardRecord.Body {
+      let target = TextTarget(
+        account: "Messages", chat: "chat_1", participants: ["+12125550112"], membersDigest: "",
+        attachments: attachments)
+      guard
+        case .draft(var body) = draft(
+          "Running ten minutes late, sorry.", target: .text(target), state: state, flags: [],
+          canSend: canSend, handoff: handoff, byHand: byHand)
+      else { return draft() }
+      body.recipients = [RecipientName(handle: "+12125550112", name: "Ben Castell")]
+      body.voiceReason = "as you write to friends"
+      body.withSignature = false
+      return .draft(body)
     }
 
     /// Code took the reader for a customer, and the address may be that of somebody known.
@@ -502,6 +521,63 @@
           }))
     }
 
+    // MARK: Rows of trackers
+
+    public static let records: [RecordId] = [
+      "rec_01JZ0000000000000000000001", "rec_01JZ0000000000000000000002",
+    ]
+    public static let pipeline = CardRecord.Body.table(
+      TableCard(
+        title: "Deals", columns: ["Firm", "Stage", "Amount"],
+        rows: [["Alder Partners", "Meeting", "€250,000"], ["Lantern Fund", "Lead", "€100,000"]],
+        tracker: "pipeline", records: records))
+
+    /// Values that a list from outside would change, each to tick.
+    public static func offered(_ texts: [String] = offers) -> CardRecord.Body {
+      .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000002",
+          diff: texts.map { "+ \($0)" }.joined(separator: "\n"),
+          oneLine: "\(texts.count) values of pipeline that you decide",
+          items: texts.enumerated().map { ProposalItem(id: "rec_\($0):stage", text: $1) }))
+    }
+    public static let offers = [
+      "Alder Partners, stage: Meeting → Passed", "Lantern Fund, stage: Lead → Meeting",
+      "Old Mill, stage: Lead → Contacted",
+    ]
+
+    /// Added by the bot from a mail, then changed in a talk with the owner.
+    public static func history(
+      _ record: RecordId, said thread: ThreadId, at: Millis
+    ) -> RecordHistoryAnswer {
+      func change(_ field: String, _ was: String, _ now: String) -> RecordChange {
+        RecordChange(
+          field: field, before: was.isEmpty ? .null : .string(was), after: .string(now), was: was,
+          now: now)
+      }
+      return RecordHistoryAnswer(
+        id: record, space: "personal", tracker: "pipeline", title: "Alder Partners", rev: 2,
+        removed: false, canUndo: 2,
+        revisions: [
+          RecordRevision(
+            rev: 2, at: at, by: "poppy", origin: .owner, change: .changed,
+            changes: [change("stage", "Contacted", "Meeting"), change("next_step", "", "Send it")],
+            evidence: [
+              RecordEvidence(
+                kind: "owner", ref: "msg_1", says: "Your message", observedAt: at,
+                threadId: thread, messageId: "msg_1")
+            ], undone: false),
+          RecordRevision(
+            rev: 1, at: at - 86_400_000, by: "poppy", origin: .untrusted, change: .added,
+            changes: [change("firm", "", "Alder Partners"), change("stage", "", "Contacted")],
+            evidence: [
+              RecordEvidence(
+                kind: "mail", ref: "mail_1", says: "A mail from alder.example",
+                observedAt: at - 86_400_000)
+            ], undone: false),
+        ])
+    }
+
     public func renewal(_ count: Int = 2) -> CardRecord.Body {
       let subjects: [Subject] = [
         .account(AccountSubject(account: "me@example.com")),
@@ -761,6 +837,10 @@
           Self.draft(Self.lookAlike + trick, state: .expired, canSend: .hostLocked),
           Self.draft(
             state: .prepared, earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)]),
+          Self.textMessage(canSend: .unsupported),
+          Self.textMessage(
+            state: .handedOff,
+            handoff: Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)),
         ]
       case .approval:
         return [
@@ -803,6 +883,7 @@
           .table(
             TableCard(
               title: trick, columns: ["Approve", "Deny"], rows: [[trick], [], ["a", "b", "c"]])),
+          Self.pipeline,
         ]
       case .trip:
         return [
@@ -833,6 +914,8 @@
         return [
           Self.proposal(), Self.proposal(long), Self.proposal(""),
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
+          Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
+          Self.offered([trick, ""]),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates

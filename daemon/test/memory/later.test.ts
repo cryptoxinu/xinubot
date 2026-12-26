@@ -232,6 +232,7 @@ test('proposal.pair: a "replace" is for the fact on the card, and another one th
   const [card, ...more] = x.openCards('proposal');
   assert.equal(more.length, 0);
   assert.match(lineOf(card), /Beta Capital\. You said: Cedar Works\. Replace\?$/);
+  assert.equal(card?.body['known'], 'Cedar Works', 'in words, beside the id');
   await assert.rejects(resolve(id), codeIs('conflict'));
   assert.deepEqual(now(), [['Cedar Works', 'owner']]);
 
@@ -242,6 +243,41 @@ test('proposal.pair: a "replace" is for the fact on the card, and another one th
   assert.match(lineOf(last), /You said: Dill Partners\. Replace\?$/);
   assert.equal(x.count("SELECT count(*) FROM proposals WHERE state = 'open'"), 1);
   await resolve(last?.body['proposalId'] as string);
+  assert.deepEqual(now(), [['Beta Capital', 'owner']]);
+  assert.deepEqual(x.openCards('proposal'), []);
+});
+
+test('proposal.place: for another place it stands against a fact that its card did not show, and a new card does', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = (said) =>
+    said.includes('Fennel')
+      ? [item({ subject: 'Orla Quist', predicate: 'works_at', value: 'Fennel Capital' })]
+      : [];
+  await x.tell(x.chat({ space: 'personal' }), 'Orla Quist works at Fennel Capital.');
+  const { id } = await x.port('memoryService').write({
+    ...{ ...FACT, subject: 'Orla Quist', predicate: 'works_at', value: 'Beta Capital' },
+    validFrom: x.clock.now(),
+  });
+  await x.tell(x.chat(), 'Where does Orla Quist work?');
+  const [first] = x.openCards('proposal');
+  assert.match(lineOf(first), /Beta Capital\. Keep\?$/);
+  assert.equal(first?.body['known'], undefined);
+  const now = () => x.rows('valid_to IS NULL').map((r) => [r.value, r.origin]);
+  const resolve = (of: string, more: object) =>
+    x.route(
+      'POST /proposals/{id}/resolve',
+      { id: of },
+      { decision: 'accept', clientOpId: `op-${of}`, ...more },
+    );
+  await assert.rejects(resolve(id, { scope: 'owner' }), codeIs('conflict'));
+  assert.deepEqual(now(), [['Fennel Capital', 'owner']]);
+  await x.wait(1);
+  const [card, ...others] = x.openCards('proposal');
+  assert.ok(card !== undefined && others.length === 0);
+  assert.notEqual(card.body['proposalId'], id);
+  assert.match(lineOf(card), /Beta Capital\. You said: Fennel Capital\. Replace\?$/);
+  assert.equal(card.body['known'], 'Fennel Capital');
+  await resolve(card.body['proposalId'] as string, { confirmReplace: true });
   assert.deepEqual(now(), [['Beta Capital', 'owner']]);
   assert.deepEqual(x.openCards('proposal'), []);
 });

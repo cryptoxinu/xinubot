@@ -111,7 +111,7 @@ export class PatternRedactor implements Redactor {
   redact(
     text: string,
     place?: RedactPlace,
-    whose: Whose = {},
+    whose: Whose = { thread: null },
   ): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
     const counts = new Map<RedactKind, number>();
     const edits: RedactEdit[] = [];
@@ -134,7 +134,11 @@ export class PatternRedactor implements Redactor {
     return { text: out + text.slice(at), hits: hitList(counts), edits };
   }
 
-  redactJson(given: Json, place?: RedactPlace, whose: Whose = {}): { value: Json; hits: RedactHit[] } {
+  redactJson(
+    given: Json,
+    place?: RedactPlace,
+    whose: Whose = { thread: null },
+  ): { value: Json; hits: RedactHit[] } {
     const counts = new Map<RedactKind, number>();
     // What is withheld knows which field says something, and a secret by its form is one in every field.
     const v = place === 'log' ? given : this.withoutWithheld(given, whose);
@@ -143,7 +147,7 @@ export class PatternRedactor implements Redactor {
       counts.set(kind, (counts.get(kind) ?? 0) + n);
     };
     const text = (s: string): string => {
-      const r = this.redact(s, place, place === 'log' ? {} : null);
+      const r = this.redact(s, place, place === 'log' ? { thread: null } : null);
       for (const h of r.hits) add(h.kind, h.count);
       return r.text;
     };

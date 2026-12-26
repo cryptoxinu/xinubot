@@ -22,9 +22,9 @@ warning.`,
   } satisfies JsonObject,
 };
 
-type Ask = Pick<ModelRequest, 'system' | 'messages' | 'maxOutputTokens' | 'output'>;
+export type Ask = Pick<ModelRequest, 'system' | 'messages' | 'maxOutputTokens' | 'output'>;
 /** One answer, or null when none came whole. */
-async function said(stream: (r: Ask) => AsyncIterable<ModelEvent>, r: Ask): Promise<string | null> {
+export async function said(stream: (r: Ask) => AsyncIterable<ModelEvent>, r: Ask): Promise<string | null> {
   let text = '';
   for await (const e of stream(r)) {
     if (e.type === 'text') text += e.text;
@@ -32,7 +32,7 @@ async function said(stream: (r: Ask) => AsyncIterable<ModelEvent>, r: Ask): Prom
   }
   return text;
 }
-const request = (system: string, text: string, output: JsonObject): Ask => ({
+export const request = (system: string, text: string, output: JsonObject): Ask => ({
   ...{ system: [{ text: system }], maxOutputTokens: MOST_OUTPUT, output },
   messages: [{ role: 'user', content: [{ type: 'text', text }] }],
 });

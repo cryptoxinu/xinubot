@@ -88,6 +88,11 @@ struct PhoneShell: View {
           .withoutBars()
         }
     }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      if path.last != .thread(talk) { go(.thread(talk)) }
+    }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
       stage.page = nil
@@ -130,10 +135,16 @@ struct PhoneShell: View {
   }
 
   #if DEBUG
-    /// "sign.<slug>" opens the talk of the bot and the signing sheet of what waits there.
+    /// "sign.<slug>" opens the talk of the bot and the signing sheet of what waits there. "card.<slug>" opens that card
+    /// whole, as its notice does.
     private func signAtStart() async {
       if opensAtStart == "sign.rules" {
         return await stage.perform(.sign(.owner(Samples.rules)), card: nil)
+      }
+      if let slug = opensAtStart, slug.hasPrefix("card."), stage.opened == nil, stage.surface == nil
+      {
+        guard let card = roster.entry(String(slug.dropFirst(5)))?.needs.first else { return }
+        return stage.open(card.id, in: card.threadId)
       }
       guard let slug = opensAtStart.flatMap(Self.signs), roster.isLoaded,
         let card = roster.entry(slug)?.needs.first,
@@ -189,7 +200,8 @@ struct PhoneShell: View {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
     /// "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder", "kept", "memory",
     /// "memory.<slug>", "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
-    /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules, and "card.<slug>" the
+    /// first card that waits there, whole.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -218,7 +230,7 @@ struct PlaceView: View {
       .id(id)
     case .card(let id):
       OpenedCard(
-        id: id, stage: stage, workspace: workspace, roster: roster, isPage: true, close: back
+        id: id, stage: stage, workspace: workspace, roster: roster, place: .page, close: back
       )
       .id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)

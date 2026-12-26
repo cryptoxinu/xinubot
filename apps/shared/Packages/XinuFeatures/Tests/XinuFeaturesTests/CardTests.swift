@@ -129,6 +129,18 @@ import XinuSync
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }
 
+  /// An OK that the daemon would refuse is grey and says why. "This was not me" is always taken.
+  @Test func anOKThatWouldBeRefusedIsGrey() throws {
+    let body = Samples.notice("A device was added.", code: "device_enrolled", [.ack, .notMe])
+    let actions = catalog.actions(samples.card(body), CardStatus())
+    let ok = try #require(actions.first { $0.id == "ack" }).effect
+    let no = try #require(actions.first { $0.id == "not_me" }).effect
+    let status = CardStatus(noOK: "Say on another one that this was you")
+    #expect(Words.disabled(ok, status) == "Say on another one that this was you")
+    #expect(Words.disabled(no, status) == nil && Words.disabled(ok, CardStatus()) == nil)
+    #expect(Words.disabled(ok, CardStatus(noOK: "Say\u{202E} so")) == "Say this on another device")
+  }
+
   @Test func undoOfFilesStaysAfterTheOK() {
     let changed = Samples.notice(
       "Changed plan.md.", code: "files_changed", [.undo, .undoAll, .ack])
@@ -221,7 +233,8 @@ import XinuSync
       }
       let red = try file("a", CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
       let blue = try file("b", CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
-      let view = NSHostingView(rootView: AttachmentView(file: red, stage: stage))
+      let view = NSHostingView(
+        rootView: PictureStrip(files: [ShownFile(red)], stage: stage))
       let window = NSWindow(
         contentRect: NSRect(x: -9000, y: -9000, width: 300, height: 300),
         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -240,7 +253,7 @@ import XinuSync
         try (middle()?.redComponent ?? 0) > 0.8
           && (middle()?.blueComponent ?? 1) < 0.3
       }
-      view.rootView = AttachmentView(file: blue, stage: stage)
+      view.rootView = PictureStrip(files: [ShownFile(blue)], stage: stage)
       try await eventually("the second is drawn") {
         try (middle()?.blueComponent ?? 0) > 0.8
           && (middle()?.redComponent ?? 1) < 0.3

@@ -1,8 +1,9 @@
 import AuthenticationServices
+import MessageUI
 import UIKit
 import XinuPlatform
 
-/// Leaves the app, for a page in the browser.
+/// Leaves the app, for a page in the browser or a text in Messages.
 struct PhoneLinks: LinkOpener {
   @MainActor func browse(_ url: URL) async -> Bool {
     guard url.scheme == "https" || url.scheme == "http" else { return false }
@@ -13,8 +14,63 @@ struct PhoneLinks: LinkOpener {
     try await PhoneConsent().run(url, callbackScheme)
   }
 
-  /// Lane L23 opens the Messages app here.
-  func compose(_ request: ComposeRequest) async -> ComposeResult { .failed }
+  @MainActor var fillsInMessages: Bool { MFMessageComposeViewController.canSendText() }
+
+  @MainActor func compose(_ request: ComposeRequest) async -> ComposeResult {
+    if MFMessageComposeViewController.canSendText() {
+      guard let screen = Self.screen else { return .failed }
+      return await PhoneCompose().run(request, over: screen)
+    }
+    guard let messages = request.chat ?? URL(string: "sms:"),
+      await UIApplication.shared.open(messages)
+    else { return .failed }
+    UIPasteboard.general.string = request.text
+    return .copied
+  }
+
+  /// What is in front, also a card that is open as a sheet.
+  @MainActor private static var screen: UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    var screen = scenes.lazy.compactMap(\.keyWindow).first?.rootViewController
+    while let next = screen?.presentedViewController, !next.isBeingDismissed { screen = next }
+    return screen
+  }
+}
+
+/// The system's own sheet for a text. It tells the app how it was closed. What the owner sent there counts only when
+/// they say so or Messages has it.
+@MainActor
+private final class PhoneCompose: NSObject, MFMessageComposeViewControllerDelegate {
+  private var answer: CheckedContinuation<ComposeResult, Never>?
+  /// The sheet keeps no hold of whom it tells.
+  private var me: PhoneCompose?
+
+  func run(_ request: ComposeRequest, over screen: UIViewController) async -> ComposeResult {
+    await withCheckedContinuation { continuation in
+      (answer, me) = (continuation, self)
+      let sheet = MFMessageComposeViewController()
+      sheet.messageComposeDelegate = self
+      sheet.recipients = request.participants
+      sheet.body = request.text
+      screen.present(sheet, animated: true)
+    }
+  }
+
+  nonisolated func messageComposeViewController(
+    _ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult
+  ) {
+    MainActor.assumeIsolated {
+      controller.dismiss(animated: true)
+      let how: ComposeResult =
+        switch result {
+        case .cancelled: .closed
+        case .failed: .failed
+        default: .opened
+        }
+      answer?.resume(returning: how)
+      (answer, me) = (nil, nil)
+    }
+  }
 }
 
 /// The system's own sign-in window. The app sees only the address it comes back with.

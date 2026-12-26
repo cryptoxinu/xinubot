@@ -100,14 +100,23 @@ export function putProposal(t: Tx, id: string, at: { threadId: string; runId?: s
   const row = t.prepare('SELECT * FROM proposals WHERE id = ?').get([id]);
   if (row === undefined) return;
   const contradicts = row['contradicts'];
+  const known = believed(t, row);
   const { labels } = JSON.parse(String(row['source'])) as { labels?: Labels };
   t.putCard({
     ...{ kind: 'proposal', ...at, createdBy: 'engine', labels: labels ?? UNKNOWN },
     body: {
       ...{ proposalId: id, diff: String(row['diff']), oneLine: lineOf(t, row) },
       ...(typeof contradicts === 'string' ? { contradicts } : {}),
+      ...(known === null ? {} : { known }),
     },
   });
+}
+/** What the fact says that it stands against. */
+function believed(r: Reader, p: Record<string, unknown>): string | null {
+  const there = r
+    .prepare('SELECT value FROM facts WHERE id = ?')
+    .get([(p['contradicts'] as string | null) ?? '']);
+  return there === undefined ? null : String(there['value']);
 }
 const FROM: Readonly<Record<string, string>> = {
   untrusted: 'From something read',
@@ -119,10 +128,8 @@ function lineOf(t: Reader, p: Record<string, unknown>): string {
   if (p['kind'] !== 'fact') return `${from}, for its notes: ${String(p['diff']).slice(0, 200)} Keep?`;
   const { subject = '', predicate = '' } = JSON.parse(String(p['target'])) as Record<string, string>;
   const about = `${subject === 'owner' ? 'your' : `${subject},`} ${spoken(predicate)}`;
-  const there = t
-    .prepare('SELECT value FROM facts WHERE id = ?')
-    .get([(p['contradicts'] as string | null) ?? '']);
-  return there === undefined
+  const known = believed(t, p);
+  return known === null
     ? `${from}: ${about}: ${String(p['diff'])}. Keep?`
-    : `${from}: ${about}: ${String(p['diff'])}. You said: ${String(there['value'])}. Replace?`;
+    : `${from}: ${about}: ${String(p['diff'])}. You said: ${known}. Replace?`;
 }

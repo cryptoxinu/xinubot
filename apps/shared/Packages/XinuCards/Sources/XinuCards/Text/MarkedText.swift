@@ -50,6 +50,17 @@ public enum MarkedText {
     }
   }
 
+  /// The same for a place that has letters only, on one line.
+  public static func legible(_ text: String) -> String {
+    pieces(text).map { piece in
+      switch piece {
+      case .plain(let text): text.split(whereSeparator: \.isNewline).joined(separator: " ")
+      case .mark(let name): "[\(name)]"
+      }
+    }
+    .joined()
+  }
+
   static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
     case 0x09, 0x0A, 0x0D: false

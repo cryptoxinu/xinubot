@@ -21,6 +21,7 @@ import {
   lineOf,
   peopleIn,
   provedBy,
+  saidByGoogle,
   subjectOf,
   valuesOf,
 } from './headers.ts';
@@ -37,8 +38,6 @@ const MOST_CHANGES = 2000;
 /** Of the text of one mail. */
 const MOST_TEXT = 3 * 1024 * 1024;
 const SNIPPET = 300;
-/** Only the receiving server of Google puts this name in front of what it found. */
-const GOOGLE_SAYS = /^mx\.google\.com\s*;/i;
 
 export const GMAIL: Provider = {
   origin: 'https://gmail.googleapis.com',
@@ -324,7 +323,7 @@ function headOf(m: JsonObject): Head {
     hasAttachment: parts.length > 1 ? parts.some((p) => p.name !== '') : /^\s*multipart\/mixed/i.test(type),
     ...{ sent: labels.includes('SENT'), draft: labels.includes('DRAFT') },
     ...{ away: labels.includes('TRASH') || labels.includes('SPAM'), labels },
-    ...{ automatic: isAutomatic(lines, from), authenticated: provedBy(lines, from, GOOGLE_SAYS) },
+    ...{ automatic: isAutomatic(lines, from), authenticated: provedBy(lines, from, saidByGoogle) },
   };
 }
 /** Gmail writes `&#39;` and four others of its kind into this one text. */

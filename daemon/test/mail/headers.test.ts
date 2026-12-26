@@ -8,10 +8,13 @@ import {
   nameOf,
   peopleIn,
   provedBy,
+  saidByGoogle,
+  saidByMicrosoft,
   subjectOf,
 } from '../../src/connectors/mail/headers.ts';
 import { linksIn } from '../../src/connectors/mail/links.ts';
 import type { Named } from '../../src/connectors/mail/types.ts';
+import { proofLines } from '../support/fake-mail/index.ts';
 
 /** Google's own domain for groups, which mail there has. */
 const GROUP = ['team', 'googlegroups.com'].join('@');
@@ -78,9 +81,12 @@ test('headers.words: names and subjects in other letters, and nothing in them th
 
 test('headers.proof: only what the receiving server found itself, and of the very domain in From', () => {
   const dana = from('Dana <dana@firm.example>');
-  const google = /^mx\.google\.com;/i;
   const said = (...results: string[]): string =>
-    provedBy(lines({ From: 'Dana <dana@firm.example>', 'Authentication-Results': results }), dana, google);
+    provedBy(
+      lines({ From: 'Dana <dana@firm.example>', 'Authentication-Results': results }),
+      dana,
+      saidByGoogle,
+    );
   const ok =
     'mx.google.com; spf=pass smtp.mailfrom=x@firm.example; dmarc=pass (p=NONE) header.from=firm.example';
   assert.equal(said(ok), 'pass');
@@ -108,10 +114,45 @@ test('headers.proof: only what the receiving server found itself, and of the ver
   assert.equal(said('mx.google.com; spf=none', ok), 'none');
   assert.equal(said(), 'none');
   assert.equal(
-    provedBy(lines({ From: ['a@x.example', 'b@y.example'], 'Authentication-Results': ok }), dana, google),
+    provedBy(
+      lines({ From: ['a@x.example', 'b@y.example'], 'Authentication-Results': ok }),
+      dana,
+      saidByGoogle,
+    ),
     'fail',
   );
-  assert.equal(provedBy([], null, google), 'fail');
+  assert.equal(provedBy([], null, saidByGoogle), 'fail');
+});
+
+test('headers.proof: at Microsoft, whose line has no name, it is the one above the server that took the mail in', () => {
+  const dana = from('Dana <dana@firm.example>');
+  const line = (name: string, value: string): HeaderLine => ({ name, value });
+  const [hop, result, door] = proofLines('microsoft', 'firm.example').map((l) => line(...l));
+  assert.ok(hop !== undefined && result !== undefined && door !== undefined);
+  const said = (...all: HeaderLine[]): string =>
+    provedBy([...all, line('From', 'Dana <dana@firm.example>')], dana, saidByMicrosoft);
+  assert.equal(said(hop, result, door), 'pass');
+  assert.equal(
+    said(hop, line('Authentication-Results', 'spf=fail; dkim=none; dmarc=fail'), door, result),
+    'fail',
+  );
+  // The same line, written by the sender, stands below that server.
+  assert.equal(said(hop, door, result), 'none');
+  assert.equal(said(result), 'pass');
+  for (const by of ['mx.else.example', 'outlook.com.else.example', 'DB5.mail.protection.outlook.com'])
+    assert.equal(
+      said(line('Received', `from a.prod.outlook.com (192.0.2.7) by ${by} with ESMTP`), result),
+      'none',
+      by,
+    );
+  // What the other side calls itself, and a word in a comment, are no server of Microsoft.
+  for (const received of [
+    'from by (192.0.2.7) by mx.else.example with ESMTP',
+    'from x (by a.prod.outlook.com) by mx.else.example with ESMTP',
+    'something that nobody can read',
+  ])
+    assert.equal(said(line('Received', received), result), 'none', received);
+  assert.equal(said(), 'none');
 });
 
 test('headers.automatic: what a program or a list has sent is known for it', () => {

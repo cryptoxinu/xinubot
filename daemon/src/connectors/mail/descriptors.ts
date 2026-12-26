@@ -13,6 +13,7 @@ import type { Store } from '../../store/index.ts';
 import { parseHandle } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { ProviderRefused } from './client.ts';
+import { enteredIn } from './imap/index.ts';
 import { type MailConnector, configOf } from './index.ts';
 import type { Poller } from './poller.ts';
 import type { MailBackend, Profile } from './types.ts';
@@ -66,16 +67,18 @@ const plainScope = (s: string): string =>
 /** What stands between this account and being read, as Connections calls it. */
 const failed = (e: unknown): unknown =>
   // A service that is busy or broken lets nobody in for now; that is no fault of the owner's sign-in.
-  e instanceof ProviderRefused || (e instanceof XinuError && e.code === 'provider_error')
+  // An address that is not on the internet is no mail server that anybody can reach from here.
+  e instanceof ProviderRefused ||
+  (e instanceof XinuError && ['provider_error', 'policy_blocked'].includes(e.code))
     ? new ConnectionError('server_unreachable')
     : e;
 
-/** The mail accounts that can be connected (rule 3). Each is a part of its suite and reads nothing but mail. */
+/** The mail accounts that can be connected (rule 3). Two are parts of a suite, and none reads anything but mail. */
 export function mailDescriptors(p: DescriptorParts): ConnectionDescriptor[] {
-  return [GOOGLE_MAIL, MICROSOFT_MAIL].map((of) => descriptorOf(p, of));
+  return [...[GOOGLE_MAIL, MICROSOFT_MAIL].map((of) => partOf(p, of)), otherMail(p)];
 }
 
-function descriptorOf(p: DescriptorParts, of: Of): ConnectionDescriptor {
+function partOf(p: DescriptorParts, of: Of): ConnectionDescriptor {
   const backend = p.backends[of.backend];
   const canRead = async (c: Credentials): Promise<Allowed> => {
     try {
@@ -87,11 +90,8 @@ function descriptorOf(p: DescriptorParts, of: Of): ConnectionDescriptor {
     }
   };
   return {
-    ...{ id: of.id, name: of.name, suite: of.suite, group: 'mail', accountKind: 'mail' },
-    ...{ route: 'built_in', signIn: 'oauth' },
-    // Sending comes with L20b, and is then asked for by itself.
-    can: { reads: ['your mail'], asks: [] },
-    config: () => ({ backend: of.backend, use: 'read', pollSeconds: POLL_SECONDS }),
+    ...{ id: of.id, name: of.name, suite: of.suite, signIn: 'oauth' },
+    ...common(p, of.backend),
     oauth: () => ({ scopes: [...of.scopes] }),
     async granted(_a, c, scopes, use) {
       if (use !== 'read') return 'no';
@@ -99,6 +99,42 @@ function descriptorOf(p: DescriptorParts, of: Of): ConnectionDescriptor {
       const given = scopes.map(plainScope);
       return of.enough.every((any) => any.some((s) => given.includes(s))) ? 'yes' : 'no';
     },
+  };
+}
+/** A mailbox with a server of its own, iCloud before all. The owner makes a password for this one program. */
+function otherMail(p: DescriptorParts): ConnectionDescriptor {
+  return {
+    ...{ id: 'imap_mail', name: 'iCloud and other mail', signIn: 'key' },
+    aliases: ['icloud', 'icloud mail', 'apple mail', 'imap', 'fastmail', 'yahoo mail', 'gmx', 'web.de'],
+    ...common(p, 'imap'),
+    keyPage: 'https://account.apple.com/account/manage',
+    entries: [
+      { name: 'address', label: 'Mail address', secret: false },
+      { name: 'password', label: 'App password', secret: true },
+      { name: 'server', label: 'Mail server (IMAP), only if it is asked for', secret: false, optional: true },
+    ],
+    note: 'Make a password for Xinu Bot alone at your provider. For iCloud: "Sign-In and Security", then "App-Specific Passwords".',
+    removeBy: 'delete the app password in the settings of your mail provider.',
+    async identity(_a, c) {
+      const { address, host } = enteredIn(c);
+      return Promise.resolve({ service: 'imap', tenant: host, principal: address, shown: address });
+    },
+  };
+}
+/** What all of them have in common: that they are there to read, and how it is seen that this works. */
+function common(
+  p: DescriptorParts,
+  id: MailBackend['id'],
+): Pick<
+  ConnectionDescriptor,
+  'group' | 'accountKind' | 'route' | 'can' | 'config' | 'proof' | 'health' | 'catchUp'
+> {
+  const backend = p.backends[id];
+  return {
+    ...{ group: 'mail', accountKind: 'mail', route: 'built_in' },
+    // Sending comes with L20b, and is then asked for by itself.
+    can: { reads: ['your mail'], asks: [] },
+    config: () => ({ backend: id, use: 'read', pollSeconds: POLL_SECONDS }),
     async proof(_a, c): Promise<Proof> {
       try {
         const [profile, newest] = [await backend.profile(c), await backend.newestInInbox(c)];

@@ -34,10 +34,11 @@ extension FileManager {
   }
 }
 
-/// Keeps everything in memory. For previews, tests and a volume that is not encrypted.
+/// Keeps everything in memory. For previews and tests.
 public struct MemoryVault: MirrorVault {
-  public init() {}
-  public var persistent: Bool { false }
+  public let persistent: Bool
+  /// A demo says `persistent`, and so shows what an app shows that keeps its data.
+  public init(persistent: Bool = false) { self.persistent = persistent }
   public func open(_ pairing: PairingId) -> StoreLocation { .memory }
   public func move(_ pairing: PairingId, to other: PairingId) {}
   public func lock() {}

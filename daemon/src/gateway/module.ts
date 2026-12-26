@@ -23,6 +23,7 @@ import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
+import { mountBlobs } from './routes/blobs.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
 import { mountLink } from './routes/link.ts';
@@ -31,6 +32,7 @@ import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
 import { mountVault } from './routes/vault.ts';
 import { GatewayServer } from './server.ts';
+import { fewApprovers } from './setup.ts';
 import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
 
@@ -223,13 +225,19 @@ export function gatewayModule(o: {
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
+      mountBlobs(parts);
       host.extend('healthParts', (health) =>
         health.also(() => {
           const detail = linkFault();
           const fault = { component: 'link', title: 'Connection', state: 'off' } as const;
-          return [...(detail === null ? [] : [{ ...fault, detail }]), ...link.health()];
+          return [
+            ...(detail === null ? [] : [{ ...fault, detail }]),
+            ...link.health(),
+            ...fewApprovers(host),
+          ];
         }),
       );
+      host.extend('healthParts', (health) => health.also(() => pairing.health(), ['pairing']));
       host.extend('dates', (dates) => dates.register('link', () => link.dates()));
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));

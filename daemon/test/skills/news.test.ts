@@ -25,8 +25,12 @@ test('news: an index is read back, whatever stands around it and whatever it lef
       false,
     ],
   );
-  const many = readIndex(indexText(Array.from({ length: 100 }, (_, i) => entry(`skill-number-${i}`))));
+  const many = readIndex(indexText(Array.from({ length: 400 }, (_, i) => entry(`skill-number-${i}`))));
   assert.ok(many.more && many.names.size > 10);
+  const old =
+    'Ways to do things, written for you. Before work that one fits, load it and follow it: ' +
+    'tool_call with name "skill", operation "load", args {"name": "…"}.\na: Does a.';
+  assert.deepEqual([...readIndex(old).lines], [['a', 'Does a.']], 'of a conversation from before');
   assert.deepEqual(readIndex('no index').names, none);
 });
 
@@ -40,6 +44,18 @@ test('news: only what is listed can be gone, and only what the index does not sa
     ],
     gone: ['b'],
   });
+  const long =
+    'Looks through the offers of the week and says which of them are worth a visit, and what they cost.';
+  const cutLines = Array.from({ length: 60 }, (_, i) => entry(`skill-${i}`, long));
+  assert.deepEqual(
+    newsOf(
+      readIndex(indexText(cutLines)),
+      cutLines.map((e) => on(e.name, long)),
+      none,
+    ),
+    { changed: [], gone: [] },
+    'a line that was cut to fit is no change',
+  );
   // Of what the index left out nobody knows that it is new, unless its file was written since.
   const cut = { ...frozen, more: true };
   assert.deepEqual(newsOf(cut, [on('a'), on('b'), on('c')], none).changed, []);

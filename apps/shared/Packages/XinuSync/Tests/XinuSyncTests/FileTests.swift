@@ -84,6 +84,36 @@ import XinuStore
     if case .open(let later) = again.client.phase { await later.close() }
   }
 
+  /// The same way on a Mac. Neither the copy that waits nor the one that was fetched lies open there.
+  @Test func onAMacTheFilesLieSealed() async throws {
+    defer { clean() }
+    await daemon.add(thread: plainThread())
+    let vault = FolderVault(folder: folder, key: Data(repeating: 5, count: 32))
+    let device = try await Device(daemon, id: "dev_1", mirror: vault)
+    let workspace = try await device.open()
+    await daemon.turn { $0.unreachable = .noInternet }
+    let word = Data("canary-7431 ".utf8)
+    let bytes = (0..<20_000).reduce(into: Data()) { all, _ in all.append(word) }
+    func liesOpen() -> Bool {
+      let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+      // SQLite takes its journal away at any moment.
+      return (all?.allObjects as? [URL] ?? []).contains {
+        (try? Data(contentsOf: $0))?.range(of: word) != nil
+      }
+    }
+    let block = try await workspace.attach(bytes, name: "a.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(block)], in: thread)
+    #expect(kept() == [block.blob] && !liesOpen())
+    await daemon.turn { $0.unreachable = nil }
+    await workspace.retry()
+    try await eventually("it arrives whole") { await daemon.blob(block.blob) == bytes }
+    try await eventually("the copy goes with it") { kept().isEmpty }
+    try await eventually("live") { workspace.link.isLive }
+    #expect(try await workspace.blob(block.blob) == bytes)
+    #expect(count(in: "seen") == 1 && !liesOpen())
+    await workspace.close()
+  }
+
   /// How many files of any kind lie in the folder of that name.
   private func count(in name: String) -> Int {
     let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
@@ -96,14 +126,11 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
-    let source = folder.appending(path: "film.mov")
     let bytes = Data((0..<5_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
-    try bytes.write(to: source)
     let block = try await workspace.attach(
-      contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
+      bytes, name: "film.mov", mediaType: "video/quicktime")
     #expect(block.blob == sha256Hex(bytes) && block.size == bytes.count)
     #expect(kept() == [block.blob] && count(in: "coming") == 0)
-    try FileManager.default.removeItem(at: source)
     try await workspace.send([.attachment(block)], in: thread)
     try await eventually("it arrives") { await daemon.blob(block.blob) == bytes }
     try await eventually("the copy goes with it") { kept().isEmpty }
@@ -119,16 +146,10 @@ import XinuStore
     defer { clean() }
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
-    let source = folder.appending(path: "large")
-    try Data().write(to: source)
-    let file = try FileHandle(forWritingTo: source)
-    try file.truncate(atOffset: UInt64(Workspace.largestFile + 1))
-    try file.close()
     await #expect(throws: WorkspaceError.tooLarge) {
-      _ = try await workspace.attach(contentsOf: source, name: "a", mediaType: "text/plain")
+      _ = try await workspace.attach(
+        Data(count: Workspace.largestFile + 1), name: "a", mediaType: "text/plain")
     }
-    // It grew after it was looked at.
-    #expect(try workspace.store.keepOwnFile(contentsOf: source, atMost: 1000) == nil)
     let sha = sha256Hex(Data("what was asked for".utf8))
     await daemon.keep(Data("something else".utf8), as: sha)
     await #expect(throws: WorkspaceError.wrongBytes) { try await workspace.blob(sha) }
@@ -143,10 +164,7 @@ import XinuStore
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     let block = try await workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
-    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: source) }
-    try Data("two".utf8).write(to: source)
-    let other = try await workspace.attach(contentsOf: source, name: "b", mediaType: "text/plain")
+    let other = try await workspace.attach(Data("two".utf8), name: "b", mediaType: "text/plain")
     try await workspace.send([.attachment(block), .attachment(other)], in: thread)
     try await eventually("it arrives") { await daemon.messages.count == 1 }
     #expect(await daemon.blob(block.blob) == Data("one".utf8))

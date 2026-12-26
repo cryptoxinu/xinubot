@@ -133,6 +133,10 @@
     /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer".
     public func pair(upTo step: String?) async {
       if step == "offer" || step == "digits-here" {
+        // One that is paired asks for a new key on a live line.
+        while case .open(let workspace) = client.phase, !workspace.link.isLive {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
         while client.beginOffer(name: "Desk Mac") != .begun {
           try? await Task.sleep(for: .milliseconds(50))
         }

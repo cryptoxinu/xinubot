@@ -48,6 +48,7 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
   func schedule(_ notice: Notice, _ time: NoticeTime) async throws {
     switch time {
     case .at(let date): try await notices.schedule(notice, at: date)
+    case .clock(let parts): try await notices.schedule(notice, atClock: parts)
     case .region(let latitude, let longitude, let radius, let entering):
       // Otherwise the system takes the notice and it never comes.
       guard
@@ -85,7 +86,8 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
       NoticeReply(
         notice: request.identifier, category: content.categoryIdentifier, action: action,
         text: (response as? UNTextInputNotificationResponse)?.userText,
-        url: (push?.url).flatMap { URL(string: $0) } ?? own, actionId: push?.actionId),
+        url: (push?.url).flatMap { URL(string: $0) } ?? own, actionId: push?.actionId,
+        title: content.title, body: content.body),
       atMost: Self.answerLimit)
   }
 

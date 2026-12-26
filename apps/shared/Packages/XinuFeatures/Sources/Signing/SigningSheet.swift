@@ -41,6 +41,7 @@ struct SigningSheet: View {
       .interactiveDismissDisabled(model.isSigning)
       .task { await model.run() }
       .task(id: workspace.link.isLive) { await model.linkChanged() }
+      .task(id: model.answered != nil) { await model.watchAnswer() }
       #if DEBUG
         .onChange(of: model.approval != nil, initial: true) { _, isThere in
           guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
@@ -114,6 +115,9 @@ struct SigningPage: View {
         ActPage(
           model: model, approval: approval, differences: differences, stage: stage, bot: bot,
           now: workspace.now)
+      }
+      if model.handsOver, let handOver = model.handOver {
+        ApproveOn(model: handOver, isLive: workspace.link.isLive)
       }
     case .renewal(let grants, let leftOut):
       RenewalPage(grants: grants, leftOut: leftOut, bots: bots, now: workspace.now())
@@ -473,6 +477,7 @@ struct SigningFoot: View {
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
       } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
+        StopRun(model: model)
       } else {
         SignPill(model: model, turn: turn)
         VStack(spacing: 0) { words }.disabled(model.isSigning)
@@ -484,7 +489,9 @@ struct SigningFoot: View {
 
   @ViewBuilder private var words: some View {
     if let approval = model.approval {
-      if model.choice == .once {
+      if model.handsOver {
+        SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
+      } else if model.choice == .once {
         StandingChoices(model: model, approval: approval, height: Size.touch, turn: turn)
         pair {
           SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
@@ -531,12 +538,26 @@ struct SigningNotes: View {
         .multilineTextAlignment(.center).accessibilityIdentifier("signing.problem")
     }
     if let hint = model.hint {
-      if model.wasReadToTheEnd {
+      if model.wasReadToTheEnd || model.handsOver {
         Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
           .multilineTextAlignment(.center)
       } else if let toEnd {
         QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
       }
+    }
+  }
+}
+
+/// Another device was first. The owner may have meant to say no.
+struct StopRun: View {
+  let model: SigningModel
+
+  var body: some View {
+    if model.canStop {
+      SheetWord("Stop the run", .danger, id: "signing.stop_run") {
+        Task { await model.stopRun() }
+      }
+      .disabled(model.isStopping)
     }
   }
 }
@@ -547,6 +568,14 @@ struct SignPill: View {
   let turn: (ApprovalDecision) -> Void
 
   var body: some View {
+    if model.handsOver, let handOver = model.handOver {
+      SendAgainPill(model: handOver)
+    } else {
+      toSign
+    }
+  }
+
+  private var toSign: some View {
     Group {
       if model.isTaskFirst {
         // The whole act is read here, and what is allowed for the task on the page after it.

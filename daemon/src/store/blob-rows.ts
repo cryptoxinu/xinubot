@@ -11,6 +11,12 @@ export interface BlobInfo {
 }
 
 /**
+ * Of bytes that came only as a part of a larger file. They are nobody's file: no list, no bot and no backup has them, and
+ * every purge takes them, as nobody could say what they are a part of.
+ */
+export const PART_TYPE = 'application/x-part';
+
+/**
  * Records a blob. The row is about the bytes: who brings known ones again changes nothing that others could notice. Its
  * labels are those of the first time and decide nothing. What counts are the labels of each row that refers to it.
  */
@@ -18,10 +24,13 @@ export function putBlobRow(o: Pick<Open, 'db' | 'clock'>, b: BlobInfo): void {
   requireOrigin(b.origin);
   requireLabels(b.labels);
   // A fresh time, so that the sweep leaves it alone until its new user has taken a reference. An upload names no media
-  // type here, so one that stands here comes from this host.
+  // type here, so one that stands here comes from this host. Known bytes stay what they are when they come as a part, and
+  // a part that comes as a file is one from then on.
   const known = o.db
     .prepare(
-      `UPDATE blobs SET created_at = ?1, media_type = iif(?2 = 'application/octet-stream', media_type, ?2)
+      `UPDATE blobs SET created_at = ?1, media_type = CASE
+         WHEN ?2 = '${PART_TYPE}' OR (?2 = 'application/octet-stream' AND media_type <> '${PART_TYPE}')
+         THEN media_type ELSE ?2 END
        WHERE sha256 = ?3`,
     )
     .run([o.clock.now(), b.mediaType, b.sha256]);

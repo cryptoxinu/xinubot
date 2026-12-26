@@ -278,6 +278,8 @@ export interface DeviceService {
    * question. What it said meanwhile is their word from now on.
    */
   onVouched(fn: (t: Tx, deviceId: string) => void): void;
+  /** How many devices of the owner can approve now. */
+  approvers(r: Pick<SqlDriver, 'prepare'>): number;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
@@ -339,8 +341,12 @@ export interface HostStatus {
 }
 /** L08: what only the helper knows, for `GET /health`, and what the other parts say of themselves. */
 export interface HealthParts {
-  /** Rows of another part, read at each question. One with the name of a module stands for that module once it is ready. */
-  also(rows: () => HealthComponent[]): void;
+  /**
+   * Rows of another part, read at each question. One with the name of a module stands for that module once it is ready.
+   * What is reported with `health.changed` has a row by itself. `own`: names of which these rows alone say how it is, as
+   * nobody reports the end of it or a report could be lost.
+   */
+  also(rows: () => HealthComponent[], own?: readonly string[]): void;
   components(): HealthComponent[];
   dates(): DateRow[];
 }
@@ -370,7 +376,7 @@ export interface NodeSocket {
 export interface SocketHandler {
   open(s: NodeSocket, c: CallContext): void;
 }
-export type SocketRoute = '/node' | '/computer/{id}';
+export type SocketRoute = '/node' | '/notices' | '/computer/{id}';
 
 /** What `client_ops` keeps of an answer that hands content back. */
 export type AnswerRef = { ref: string; id: string };

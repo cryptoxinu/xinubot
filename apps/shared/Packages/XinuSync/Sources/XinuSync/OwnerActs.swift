@@ -83,6 +83,7 @@ extension Workspace {
   /// The devices that came since this one looked last and that the owner said nothing about yet.
   func checkDevices() async {
     guard let answer: DeviceList = try? await load("/devices") else { return }
+    heard(of: answer)
     let there = answer.devices.filter { $0.state == .enrolled && $0.id != deviceId }
     do {
       guard let known = try knownDevices else {
@@ -139,7 +140,11 @@ public enum SecretName: Hashable, Sendable {
   }
 }
 
-struct DeviceList: Decodable, Sendable { let devices: [DeviceRecord] }
+struct DeviceList: Decodable, Sendable {
+  let devices: [DeviceRecord]
+  let sayFirst: String?
+  let notByYou: [NotByYou]?
+}
 
 extension Workspace {
   /// Puts words into the composer of a talk, for the owner to finish and send. What stands there already stays.

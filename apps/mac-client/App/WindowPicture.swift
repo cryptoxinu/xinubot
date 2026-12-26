@@ -25,7 +25,8 @@
       window.setContentSize(size)
       window.orderBack(nil)
       try? await Task.sleep(for: wait)
-      if let image = Self.image(of: window),
+      // A sheet is a window of its own, and it is what the picture is about.
+      if let image = Self.image(of: window.attachedSheet ?? window),
         let picture = NSBitmapImageRep(cgImage: image).converting(
           to: .sRGB, renderingIntent: .relativeColorimetric),
         let data = picture.representation(using: .png, properties: [:])

@@ -19,27 +19,20 @@ struct DevicePage: View {
         }
         Hero(
           .app, state: workspace.canApprove ? .idle : .waiting,
-          title: Text(
-            workspace.canApprove
-              ? "This \(Compat.deviceWord) can approve" : "This \(Compat.deviceWord) cannot approve"
-          ),
-          line: Text(
-            workspace.canApprove
-              ? "What you approve is signed here with \(Compat.isPhone ? "your face or finger" : "Touch ID"). The app locks when you have been away for five minutes."
-              : "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
-          ))
-        if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
+          title: Text(workspace.approving.title), line: Text(workspace.approving.line))
+        NoticesCard(workspace: workspace, stage: stage)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)
       }
     } buttons: {
-      if !workspace.canApprove {
-        Pill("Pair again", size: .large, id: "device.pair_again") {
-          client?.beginPairing(.newKeys)
-        }
+      if workspace.approving.canPairAgain {
+        Pill("Pair again", size: .large, id: "device.pair_again") { client?.pairAgain() }
+          // An iPhone goes to the Mac itself for it.
+          .disabled(!Compat.isPhone && !workspace.link.isLive)
       }
       if let client { Unpair(id: "device.unpair") { await client.leave(about: $0) } }
     }
+    .task { await workspace.lookForHost() }
   }
 }
 

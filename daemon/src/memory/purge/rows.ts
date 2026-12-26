@@ -5,6 +5,8 @@ import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
+import { pictureRows } from '../../pictures/purge.ts';
+import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -104,7 +106,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
-               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*'))`,
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR p.kind = 'tracker_field'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -267,19 +269,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     at: 'x.created_at',
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
-  {
-    ...{ name: 'records.data', table: 'records', kind: 'record', ids: 'rec_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'UPDATE records SET data = :marker WHERE id = :key' },
-  },
-  {
-    ...{
-      name: 'record_history.before record_history.after record_history.evidence',
-      table: 'record_history',
-    },
-    ...{ kind: 'record', ids: 'rch:', key: 'x.id', at: 'x.at' },
-    goes: `SELECT 'rch:' || id AS ref FROM record_history WHERE record_id IN ${REFS}`,
-    remove: 'UPDATE record_history SET before = :marker, after = :marker, evidence = :marker WHERE id = :key',
-  },
+  ...trackerRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
@@ -371,6 +361,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
     ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },

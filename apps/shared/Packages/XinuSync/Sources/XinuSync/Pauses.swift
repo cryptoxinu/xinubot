@@ -7,6 +7,10 @@ struct Pauses {
   static let connecting = Pauses([
     .milliseconds(500), .seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(15),
   ])
+  /// For the line of the notices. Nobody waits before it, and an idle app sets no shorter timer for long.
+  static let listening = Pauses([
+    .seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(15), .seconds(30),
+  ])
   /// For what the daemon refused for now.
   static let refused = Pauses([.seconds(5), .seconds(15)])
 

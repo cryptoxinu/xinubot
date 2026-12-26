@@ -129,6 +129,20 @@ both('mail.contract, a mail and its thread', async (x, _, id) => {
   );
 });
 
+both('mail.contract, the id of a thread is an id and no part of a question', async (x, _, id) => {
+  const box = x.box(sam);
+  box.put({ id: 'm-1', thread: 't-1', text: 'Ten percent.' });
+  box.put({ id: 'm-2', thread: 't-2', text: 'Of somebody else.' });
+  for (const threadId of ["t-1' or conversationId eq 't-2", "t-1''", "' or true or '", 't-1 or 1 eq 1']) {
+    const n = x.mails.asked.length;
+    const said = await x.alone('thread', { ref: { account: id, threadId, messageId: 'm-1' } });
+    assert.ok(said.isError === true, threadId);
+    assert.doesNotMatch(textOf(said), /Ten percent|somebody else/);
+    // None of it was put to the service as a filter.
+    assert.ok(!x.mails.asked.slice(n).some((a) => /t-1|true/.test(a.query.get('$filter') ?? '')), threadId);
+  }
+});
+
 both('mail.contract, encodings of old, names and people', async (x, p, id) => {
   const box = x.box(sam);
   const latin = Buffer.from('Gr\xfc\xdfe aus K\xf6ln', 'latin1');

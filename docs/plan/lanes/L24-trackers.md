@@ -119,7 +119,7 @@ private: true                # rule 39; set at the making, cleared by the owner 
 | Operation | Parameters | Result | Effect |
 |---|---|---|---|
 | `query` | `collection: string`, `where?: Condition[]`, `sort?: {field, dir}[]`, `fields?: string[]`, `includeDraft?: boolean (false)`, `limit?: integer 1..100 (25)`, `after?: string` | `{records: TrackerRecord[], total, draftsLeftOut, next?}` | read |
-| `upsert` | `collection: string`, `key: object`, `values: object`, `source?: string` (a reference that a result of this run returned); or `extractor: 'booking' \| 'pipeline'`, `source: string` | `{records: {id, rev, change}[], proposals: string[], empty: string[]}` | internal_write |
+| `upsert` | `collection: string`, `key: object`, `values: object`, `source?: string` (a reference that a result of this run returned, or the file of a photo in the message that it answers); or `extractor: 'booking' \| 'pipeline'`, `source: string` | `{records: {id, rev, change}[], proposals: string[], empty: string[]}` | internal_write |
 | `remove` | `collection: string`, `recordId: string`, `reason: string` | `{ok}` | internal_write |
 | `define` | `collection: string`, `fields: FieldDef[]`, `key: string[]`, `protected?: string[]`, `views?: ViewDef[]` | `{state: 'in_force' \| 'pending', template?: string}` | internal_write |
 | `fill` | `collection: string`, `source: string` (a file or pasted text of this run), `columns: {[column: string]: string}` (column to field) | `{written, changed, leftOut, emptied, proposals: string[], undo: string}` | internal_write |

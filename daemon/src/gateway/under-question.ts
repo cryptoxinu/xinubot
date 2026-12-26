@@ -35,6 +35,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /drafts/{id}/prepare': 'refused',
   'POST /views/{id}/act': 'named',
   'POST /blobs': 'back',
+  'POST /blobs/parts': 'back',
+  'POST /blobs/join': 'back',
   // Of an unsent text the last one goes; the order of the bots and the marks of what was read are named.
   'PUT /state/{key}': 'named',
   // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
@@ -94,6 +96,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
+  // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
+  'POST /trackers/{space}/{slug}/records': 'refused',
+  'POST /records/{id}/undo': 'refused',
   // Devices, and what they hold.
   'POST /devices/enrol': 'back',
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
@@ -107,6 +112,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
+  'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
   // Connections: whose account it is, only the owner can say.
@@ -147,6 +153,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.
   'POST /reminders/held': 'own',
+  // When every later "in the morning" of the owner is.
+  'POST /reminders/dayparts': 'refused',
+  // What makes no sound any more, the owner would not hear of.
+  'POST /attention/less': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.
   'POST /update/start': 'refused',
   'POST /update/back': 'refused',
@@ -156,11 +166,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
-  'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /wiki/{space}/pages': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
-  'POST /records/{id}/undo': 'refused',
 };
 
 /** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */

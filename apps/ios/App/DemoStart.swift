@@ -23,6 +23,8 @@
     /// The page that is open at the start, and no movement: for pictures.
     let opens: String?
     let isStill: Bool
+    /// So many photos are picked by one tap on "Photos".
+    let picks: Int
     /// So many touches find the app at work for a second, as on a phone that has much to do.
     let busyTouches: Int
 
@@ -37,6 +39,7 @@
         hurry: environment["XINU_HURRY"].flatMap(Int.init) ?? 1,
         store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1",
         opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
+        picks: environment["XINU_PICKS"].flatMap(Int.init) ?? 3,
         busyTouches: environment["XINU_BUSY"].flatMap(Int.init) ?? 0)
     }()
   }
@@ -54,6 +57,9 @@
         AppView(client: demo.client, scanner: demo.scanner)
           .preferredColorScheme(start.isDark ? .dark : .light)
           .environment(\.opensAtStart, start.opens)
+          .environment(
+            \.attachmentSources, Demo.sources(picking: start.picks, trouble: start.trouble)
+          )
           .environment(\.avatarsHoldStill, start.isStill)
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }

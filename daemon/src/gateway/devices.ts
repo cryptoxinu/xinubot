@@ -140,8 +140,10 @@ export class Devices implements DeviceService {
     this.#vouched.push(fn);
   }
 
-  vouchedIn(t: Tx, deviceId: string): void {
+  /** The device itself hears it too: from now on what it signs counts. */
+  vouchedIn(t: Tx, deviceId: string, by: string): void {
     for (const fn of this.#vouched) fn(t, deviceId);
+    this.tell(t, deviceId, 'vouched', { kind: 'pairing', by });
   }
 
   find(r: Reader, id: string): Device | null {
@@ -186,8 +188,13 @@ export class Devices implements DeviceService {
 
   /** One that the owner is still asked about lets nobody in for them. */
   someoneCanApprove(r: Reader): boolean {
+    return this.approvers(r) > 0;
+  }
+
+  /** How many devices can approve. One that the owner is still asked about is none of them. */
+  approvers(r: Reader): number {
     const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
-    return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
+    return rows.filter((row) => this.approvalKey(r, toDevice(row)) !== null).length;
   }
 
   /** Whether an approval key id is in the table or in the ledger. Such an id never comes back (R-111). */

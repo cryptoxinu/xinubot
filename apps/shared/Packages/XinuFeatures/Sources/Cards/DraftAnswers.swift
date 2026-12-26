@@ -69,7 +69,7 @@ extension DraftModule.Model {
 /// What the owner has typed into a draft, and what the card held when they began. A rewrite by the bot raises the
 /// revision while they type: then a field that they have not touched follows the card, and one that they have stays.
 struct DraftTyping: Equatable {
-  struct Fields: Equatable {
+  struct Fields: Equatable, Codable {
     var text: String
     var subject: String
     var to: String
@@ -101,8 +101,34 @@ struct DraftTyping: Equatable {
     card = now
   }
 
-  mutating func meet(_ draft: DraftCard) {
-    let next = Fields(draft)
+  /// What this device keeps of it: the owner's words, and those of the card that they were written over. Nil while the
+  /// two are the same. The switch is no part of it, for it is sent at once.
+  var kept: JSONObject? {
+    var before = card
+    before.withSignature = now.withSignature
+    guard now != before, let data = try? JSONEncoder().encode(["now": now, "card": before]) else {
+      return nil
+    }
+    return try? JSONDecoder().decode(JSONObject.self, from: data)
+  }
+
+  /// Goes on from what was kept. Whatever the card has got since is met like any other change of it. Words that are
+  /// typed already stay.
+  mutating func goOn(from kept: JSONObject) {
+    guard now == card, let data = try? JSONEncoder().encode(kept),
+      let parts = try? JSONDecoder().decode([String: Fields].self, from: data),
+      var mine = parts["now"], var before = parts["card"]
+    else { return }
+    let next = card
+    mine.withSignature = next.withSignature
+    before.withSignature = next.withSignature
+    (now, card) = (mine, before)
+    meet(next)
+  }
+
+  mutating func meet(_ draft: DraftCard) { meet(Fields(draft)) }
+
+  private mutating func meet(_ next: Fields) {
     guard next != card else { return }
     var isLost = false
     func follow<Value: Equatable>(_ field: WritableKeyPath<Fields, Value>) {

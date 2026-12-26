@@ -10,7 +10,7 @@ struct OfferedService: View {
 
   var body: some View {
     Group {
-      if case .service = flow.page, flow.service == nil, flow.missing == nil {
+      if case .service = flow.page, flow.service == nil, flow.notThere == nil {
         ComingRows("Loading your connections")
       } else {
         ConnectionSheet(flow: flow)
@@ -24,7 +24,7 @@ struct OfferedService: View {
 extension ConnectionFlow {
   /// The service of the card is not in the list, or the list did not come: that is said for as long as it is so. The page
   /// stays, and the choices stand on it as soon as the list is there.
-  var missing: String? {
+  var notThere: String? {
     guard case .service = page, service == nil else { return nil }
     return model.problem ?? (model.answer == nil ? nil : ConnectionWords.notOffered)
   }

@@ -18,6 +18,7 @@ import type {
 } from '../../../daemon/src/models/types.ts';
 import type { Clock } from '../../../daemon/src/ports.ts';
 import { type RouteHandler, type RouteInput, routes } from '../../../daemon/src/routes.ts';
+import { openEyes } from '../../../daemon/test/support/open-eyes.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.ts';
 import { NO_LABELS } from '../../../daemon/test/support/temp-store.ts';
@@ -95,7 +96,9 @@ export async function liveLab(
   ]);
   const f = fakeStart(t as TestContext);
   const stand = fakeModule('stand-ins', {
-    wire: (h) =>
+    wire(h) {
+      // The picture of the probe is drawn by the probe itself and small enough to go as it is.
+      h.provide('pictures', openEyes(h));
       h.provide('secretSource', {
         get: (name) => {
           const value = keys.get(name) ?? '';
@@ -103,7 +106,8 @@ export async function liveLab(
             ? Promise.reject(new XinuError('provider_auth', `there is no key for ${slug}`))
             : Promise.resolve(value);
         },
-      }),
+      });
+    },
   });
   const daemon = await f.start([stand, modelsModule()], { clock });
   const { host, store } = f;
@@ -201,7 +205,7 @@ export async function liveLab(
       return { provider: slug, model, profile: strange };
     },
     request: (r) => ({
-      ...{ chain: [], tools: [], system: [], messages: [], attempts },
+      ...{ threadId: 'thr_lab', chain: [], tools: [], system: [], messages: [], attempts },
       policy: { spaces: ['personal'], dataClass: 'public', private: false },
       ...{ maxOutputTokens: 1_000, cacheTtl: 'short' },
       ...r,

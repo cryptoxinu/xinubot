@@ -1,4 +1,5 @@
 import type { CardRecord, MessageBlock } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 
@@ -24,6 +25,22 @@ const firstText = (blocks: MessageBlock[]): string =>
 export function endOf(card: CardRecord): number | null {
   if (card.kind === 'approval') return card.body.expiresAt;
   return card.kind === 'challenge' ? card.body.pinnedUntil : null;
+}
+
+/**
+ * The id under which a phone shows a card. A reminder stands under its firing, as the phone may have set the same one
+ * itself, and then the later takes the place of the earlier. A firing's own id can be longer than the 64 bytes that
+ * Apple takes; the app makes this one in the same way.
+ */
+export const noticeOf = (card: CardRecord): string =>
+  card.kind === 'reminder' ? `rem_${sha256Hex(card.body.firingId).slice(0, 32)}` : card.id;
+
+/** Beside what a tap opens it names the firing, so that the notice itself can be answered. */
+function linkOf(card: CardRecord): string {
+  const link = `xinubot://thread/${card.threadId}/card/${card.id}`;
+  if (card.kind !== 'reminder') return link;
+  const { bot, slug, firingId } = card.body;
+  return `${link}?reminder=${bot}/${slug}&firing=${encodeURIComponent(firingId)}`;
 }
 
 function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'body'> {
@@ -65,7 +82,7 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
       ...{ kind: card.kind, title: cut(title, 80), body: cut(body), cardId: card.id },
-      url: `xinubot://thread/${card.threadId}/card/${card.id}`,
+      url: linkOf(card),
       ...(actionId === undefined ? {} : { actionId }),
     };
   }

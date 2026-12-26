@@ -147,6 +147,12 @@ export class ShortVectors {
       top.done().map((h) => h.code),
     ).slice(0, k);
   }
+  /** Of these rows, the nearest, however far away they are. */
+  closest(r: Pick<Tx, 'prepare'>, question: Int8Array, codes: readonly number[], k: number): number[] {
+    return this.#whole(r, question, codes)
+      .slice(0, k)
+      .map((h) => h.code);
+  }
   /** Of these rows, the ones whose vector is known and further away than `floor`. */
   far(r: Pick<Tx, 'prepare'>, question: Int8Array, codes: readonly number[], floor: number): Set<number> {
     return new Set(this.#whole(r, question, codes).flatMap((h) => (h.score < floor ? [h.code] : [])));

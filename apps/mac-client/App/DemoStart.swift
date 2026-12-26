@@ -19,8 +19,8 @@
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
     let place: String?
     /// "computer", "computer.full", "comparison", "sign", "search", "sidebar" or "held.Big lamp", a thing of the rooms,
-    /// with commas between them. Without a pairing: "offer", the code of this Mac, or "digits-here", the number that
-    /// Xinu Host on it shows too.
+    /// with commas between them. Alone: "offer", the code of this Mac, or "digits-here", the number that Xinu Host on
+    /// it shows too.
     let layers: [Substring]
     let picture: WindowPicture?
 
@@ -61,13 +61,12 @@
 
     private func arrange() async {
       await wait { desk.spot != nil || [.empty, .unpaired].contains(start.scenario) }
-      if [["offer"], ["digits-here"]].contains(start.layers) {
-        await demo?.pair(upTo: String(start.layers[0]))
-      }
+      let pairs = [["offer"], ["digits-here"]].contains(start.layers)
+      if pairs { await demo?.pair(upTo: String(start.layers[0])) }
       if let place = start.place { desk.show(place) }
       try? await Task.sleep(for: .milliseconds(600))
       if let size = start.size { TextSize.shared.show(size) }
-      for layer in start.layers { desk.show(layer: String(layer)) }
+      for layer in start.layers where !pairs { desk.show(layer: String(layer)) }
       await start.picture?.take()
     }
 
