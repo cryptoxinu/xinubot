@@ -459,9 +459,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 ### L92d, the helped way
 
 63. **`hue`, `shelly` and `hass`.** Three more drivers of the interface of L92a. Each is built only when a
-    house of an installation announces its sign or its owner names such a device (R-461); his own home announces
-    none of the three (E24). Whichever is the first with a lock, a door, an alarm or a contact that cannot tell by
-    itself, or that it reaches through something else, settles R-537, points 8 and 9, first: until then
+    house of an installation announces its sign or its owner names such a device (R-461). Whichever is the first
+    with a lock, a door, an alarm or a contact that cannot tell by itself, or that it reaches through something else, settles R-537, points 8 and 9, first: until then
     `xinu-house` refuses that driver. `hass` runs in `xinud` when the address is public and in the process when it is in
     the home; its token is a secret entry of its connection.
 

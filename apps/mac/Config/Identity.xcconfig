@@ -2,11 +2,14 @@
 // into Identity.local.xcconfig beside this file, which git ignores.
 XINU_TEAM =
 XINU_PREFIX = dev.example.xinubot
+// Where releases lie on GitHub, as owner/name. Empty: this build looks for none.
+XINU_REPOSITORY =
 #include? "Identity.local.xcconfig"
 
 XINU_HOST_ID = $(XINU_PREFIX).host
 XINU_DAEMON_ID = $(XINU_PREFIX).daemon
 XINU_CLIENT_ID = $(XINU_PREFIX).client
+XINU_PLACE_ID = $(XINU_PREFIX).place
 XINU_AGENT_LABEL = $(XINU_PREFIX).host.agent
 XINU_GROUP = $(XINU_TEAM).$(XINU_PREFIX)
 XINU_OFFER_SERVICE = $(XINU_GROUP).offer
