@@ -685,7 +685,7 @@ not as a failure of the run.
 | Expiry of operational data (R-274, ST-186) | With a fake clock: diagnostics gone after 7 days, detail of runs after 30, monthly totals left, the audit chain intact |
 
 **Before real data (R-118, R-267, R-275).** The first row of "Set up" is done: account, volume and posture are good on
-the host (ST-180, ST-188), or spike E14 has failed and the owner has read the one sentence of the fallback. The
+the host (ST-180, ST-188), or the setup made no volume and the owner has read the one sentence of the fallback. The
 locked-device rehearsal has passed once on a real iPhone and once on a real Mac (ST-189). L34's gate holds one full
 restore on a clean account, on trial data. The owner's own set
 must pass the automatic light test before the first account: it is read back from the destination, decrypted with the

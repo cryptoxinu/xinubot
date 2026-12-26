@@ -1670,15 +1670,17 @@ three files. **Revisit when** a second hosted person is wanted: admission then c
 ## D90. An account and an encrypted volume of its own for each installation
 
 **Decision.** An installation runs under a standard macOS account that runs nothing else, and keeps everything it writes
-on one separate encrypted APFS volume which its signed helper unlocks after that account's sign-in (R-260, SEC-290).
-Spike E14 proves the unlock path first. If it fails, the account stays and the data lies in its home under FileVault.
+on one separate encrypted APFS volume (R-260, SEC-290). A small job of root opens it when the Mac starts, since spike E14
+showed that macOS lets no app of a standard account do that (R-561). Where the setup made no volume, the account stays and
+the data lies in its home under FileVault.
 
 **Why.** The design protected secrets, by the Keychain group, and the helper's channel, by a socket pair without a name.
 It did not protect the data at rest from another program of the same user, and file modes cannot. On a host that is
 shared with other work this is the ordinary state, not an attack. A separate account is enforced by the system, costs no
 daily question, and keeps other work out of the files, the keys and the browser. The volume adds what the account
-cannot: a file copied from a running host's start disk is plain, while the volume is closed whenever the account is
-signed out, and it gives one place to keep out of indexing, system backups and sync.
+cannot: room that is kept free for it, a limit, a copy of the volume that says nothing without its secret, and one place to
+keep out of indexing, system backups and sync. It does not close when the account signs out, and it keeps nothing from
+whoever is root there.
 
 **Rejected.**
 
@@ -1695,7 +1697,7 @@ signed out, and it gives one place to keep out of indexing, system backups and s
 **What it costs.** Two sign-ins after a restart. An administrator's password for each update, which is kept on purpose.
 Apple-only data and texts are not in that account: Messages may be signed in there alone, and until spikes E3 and E6
 show that capture, a visible Chrome, the Keychain and Messages work behind another account's screen, a text opens on the
-phone. **Revisit** when E14, E3 or E6 gives a no.
+phone. **Revisit** when E3 or E6 gives a no, or when Apple lets a standard account open such a volume.
 
 ## D91. No second TLS up to the daemon, for now
 
@@ -2118,8 +2120,8 @@ profile, and it now says so.
   is built into no screen.
 - **A root service of ours that holds a password and signs accounts in.** It would be the most valuable secret on the
   machine, held by the least reviewed code.
-- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain and its data on a volume
-  that the account's sign-in opens (R-260); the helper's grants need the account's session.
+- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain, and the helper's grants need
+  the account's session. Its data volume alone would be open by then (R-561).
 
 **What it costs.** A restart that nobody planned, far from home, ends the service until somebody signs in. The plan
 makes that rare (the battery, restart after a power failure, no automatic macOS installs), short (the door, if L85a
