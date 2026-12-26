@@ -68,6 +68,30 @@ private struct TakesClicks: ViewModifier {
   }
 }
 
+/// A box to tick, with its words. The one of the Mac is lower than the pointer needs, so the ground above and below it
+/// ticks it too, and VoiceOver gets the whole of it.
+public struct CheckLine: View {
+  private let words: Text
+  @Binding private var isOn: Bool
+
+  public init(_ words: Text, isOn: Binding<Bool>) {
+    self.words = words
+    _isOn = isOn
+  }
+
+  public var body: some View {
+    if Compat.isPhone {
+      box
+    } else {
+      box.frame(minHeight: Size.pointer)
+        .background { ClickArea { isOn.toggle() } }
+        .accessibilityRepresentation { box }
+    }
+  }
+
+  private var box: some View { Toggle(isOn: $isOn) { words } }
+}
+
 /// Clear ground around a field. VoiceOver goes to the field itself.
 public struct ClickArea: View {
   private let act: () -> Void

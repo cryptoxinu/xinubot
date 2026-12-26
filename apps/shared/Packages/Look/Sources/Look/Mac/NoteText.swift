@@ -38,7 +38,9 @@ public struct NoteText: View {
             if let name = step.fromVault { chip(name) }
           }
         }
-        .accessibilityElement(children: .combine).accessibilityAddTraits(.words)
+        .accessibilityElement(children: .combine)
+        // Words alone are text by themselves. With the chip among them they are not.
+        .accessibilityAddTraits(step.fromVault == nil ? [] : .words)
       }
       if let added {
         HStack(alignment: .firstTextBaseline, spacing: Space.ten) {

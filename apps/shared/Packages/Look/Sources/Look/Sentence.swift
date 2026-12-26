@@ -88,8 +88,7 @@ public struct InlinePill<Items: View>: View {
     } label: {
       InlineWords(title: title, bot: bot).room()
     }
-    .menuIndicator(.hidden).buttonStyle(.plain)
-    .accessibilityLabel(Text(verbatim: title)).accessibilityIdentifier(id).asDrawn()
+    .menuIndicator(.hidden).buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
   }
 }
 
