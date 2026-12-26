@@ -129,6 +129,7 @@ final class AccessibilityUITests: DemoCase {
     ("file.owner/STANDING.md", "file.text"), ("history.owner/STANDING.md", "history"),
     ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
     ("memory", "memory.search"),
+    ("mandates", "mandates.change.man_01JZ0000000000000000000001"),
   ]
 
   func testEditors() throws { try editors(without: [.dynamicType, .textClipped]) }

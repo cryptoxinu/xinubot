@@ -279,6 +279,98 @@ import XinuVerify
     #expect(NeedWords.question(reminder) == "Call the dentist")
   }
 
+  /// One piece of work that the owner allowed before, and the page that lists it.
+  private func working() async throws -> (demo: Demo, workspace: Workspace, model: MandatesModel) {
+    let (demo, workspace) = try await open(.empty)
+    let made = samples.sheet([samples.mailTerm])
+    await demo.daemon.turn { [now = samples.now] in
+      $0.mandates = [MandateView(made.sheet, made.terms.map(\.grant), at: now.millis)]
+    }
+    let model = MandatesModel(host: workspace)
+    await model.load()
+    return (demo, workspace, model)
+  }
+
+  @Test func lessHoldsAtOnce() async throws {
+    let (demo, _, model) = try await working()
+    let work = try #require(model.working.first)
+    var edit = MandateEdit(work)
+    #expect(!edit.isChanged && edit.perDay == [work.terms[0].grant.grantId: 10])
+    edit.set(5, on: work.terms[0])
+    edit.set(month: 1_000_000)
+    #expect(edit.dayMicro == 1_000_000, "a day costs no more than its month")
+    edit.awayDays = 1
+    #expect(edit.isChanged && !edit.needsSignature)
+    model.edit = edit
+    #expect(await model.keep(edit) == nil, "nothing to sign")
+    #expect(model.problem == nil && model.edit == nil)
+    let now = try #require(model.working.first)
+    #expect(MandateEdit(now).perDay == edit.perDay && now.awayDays == 1)
+    #expect(now.balance == MandateBalance(modelDayMicro: 1_000_000, modelMonthMicro: 1_000_000))
+    #expect(now.report == work.report && now.notAfter == work.notAfter)
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+
+    // Somebody else has changed it since it was looked at.
+    var late = MandateEdit(work)
+    late.set(3, on: work.terms[0])
+    #expect(await model.keep(late) == nil)
+    #expect(model.problem != nil)
+    #expect(model.working.first.map { MandateEdit($0).perDay } == edit.perDay)
+  }
+
+  @Test func moreHoldsOnlyOnceItIsSigned() async throws {
+    let (demo, workspace, model) = try await working()
+    let work = try #require(model.working.first)
+    for change: (inout MandateEdit) -> Void in [
+      { $0.set(20, on: work.terms[0]) }, { $0.set(day: 5_000_000) },
+      { $0.set(month: 50_000_000) }, { $0.awayDays = 30 }, { $0.notAfter += 1 },
+      { $0.report = .each },
+    ] {
+      var edit = MandateEdit(work)
+      change(&edit)
+      #expect(edit.needsSignature)
+    }
+
+    var edit = MandateEdit(work)
+    edit.set(50, on: work.terms[0])
+    edit.awayDays = 1
+    let first = try #require(await model.keep(edit))
+    #expect(first.fresh.map(\.grant.perDay) == [50] && first.sheet.awayDays == 1)
+    await model.load()
+    #expect(model.working == [work], "asked for is not signed")
+    // Another look changes the sheet that waits.
+    edit.set(20, on: work.terms[0])
+    let sheet = try #require(await model.keep(edit))
+    #expect(sheet.id == first.id)
+    await model.load()
+    #expect(model.waiting.map(\.id) == [sheet.id])
+
+    let signing = SigningModel(
+      SigningItem(request: .mandate([sheet]), card: nil), workspace: workspace
+    ) {}
+    await signing.load()
+    signing.end(of: signing.reading, isVisible: true)
+    await signing.sign()
+    #expect(signing.problem == nil)
+    await model.load()
+    #expect(model.waiting.isEmpty)
+    let now = try #require(model.working.first)
+    #expect(now.terms.map(\.grant.perDay) == [20] && now.awayDays == 1)
+    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+  }
+
+  /// The numbers that can be chosen, for a term with a number of uses and for one that nobody counts.
+  @Test func whichNumbersCanBeChosen() {
+    var term = MandateTermView(
+      grant: samples.mailTerm, state: .inForce, uses: 0, usedToday: 4, leftToday: 1)
+    #expect(MandateEdit.most(term) == 5, "it went down since it was signed")
+    #expect(MandateEdit.numbers(for: term).last == 1000)
+    term.grant.maxUses = 9
+    #expect(MandateEdit.numbers(for: term) == [1, 2, 3, 5])
+    term.grant.operation = "disclose"
+    #expect(MandateEdit.numbers(for: term).isEmpty)
+  }
+
   /// What waits for a signature or is due counts in "Needs you", on every screen.
   @Test func bothKindsWaitForTheOwner() async throws {
     let (demo, workspace) = try await open()

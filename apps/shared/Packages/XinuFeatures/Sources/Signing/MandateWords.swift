@@ -222,8 +222,26 @@ enum MandateWords {
       + " \(money(mandate.left.monthMicro)) this month"
   }
 
+  static func what(_ term: MandateTermView) -> String {
+    "\(GrantWords.what(term.grant)) \(GrantWords.subject(term.grant.subject))"
+  }
+
+  static func often(_ most: Int?) -> String {
+    most.map { "At most \($0) a day" } ?? "Any number a day"
+  }
+
+  static func days(_ count: Int) -> String { count == 1 ? "a day" : "\(count) days" }
+
+  /// Within the sentence of the editor.
+  static func report(_ report: MandateView.Report) -> String {
+    switch MandateBody.Report(rawValue: report.rawValue) {
+    case .some(let known): ActionWords.inSentence(Self.report(known))
+    case nil: "reports in a way that this version does not know"
+    }
+  }
+
   static func term(_ term: MandateTermView) -> String {
-    let what = "\(GrantWords.what(term.grant)) \(GrantWords.subject(term.grant.subject))"
+    let what = what(term)
     return term.leftToday.map { "\(what) (\($0) left today)" } ?? what
   }
 }

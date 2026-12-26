@@ -6,6 +6,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Validator } from '@xinu/proto/validator';
 import * as fits from '@xinu/proto/validators';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
+import { mandateApp } from '../support/mandate-app.ts';
 import { setting } from '../support/strangers.ts';
 import { MAKES_ADA, madeAda, refused } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -154,7 +155,7 @@ test('daemon.phone_full: an edit that is sent twice is done once, and can be tak
   const late = { path: 'SOUL.md', text: 'Ada reads fast.\n', baseCommit: commit };
   await assert.rejects(d.phone.change('POST', '/bots/ada/files', late), refused('conflict'));
 
-  const back = { clientOpId: randomUUID(), commit: first.changeId ?? '' };
+  const back = { clientOpId: randomUUID(), commit: String(first['changeId']) };
   const taken = await d.phone.call('POST', '/home/revert', back);
   assert.ok(fits.validateFileEditAnswer(taken));
   assert.deepEqual(await d.phone.call('POST', '/home/revert', back), taken);
@@ -239,4 +240,48 @@ test('daemon.phone_full: a limit goes up with a signature, a credit is entered, 
   const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
   assert.deepEqual(await d.phone.change('POST', '/resume', { authority }), { paused: false });
   assert.equal(await d.settled(runId as string), 'succeeded', 'what waited goes on');
+});
+
+test('daemon.phone_full: what is allowed for good is a list to sign, and its numbers go down with one tap', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const app = mandateApp(d, d.phone);
+  const list = () => read(d, '/mandates', fits.validateMandatesAnswer);
+  const site = (origin: string): JsonObject => ({
+    ...{ tool: 'web_fetch', operation: 'fetch', subject: { kind: 'site', origin } },
+    ...{ coversTainted: true, coversDisclosure: false },
+  });
+  // As the page asks: once, and again after another look at it.
+  const first = await app.stage({ everyday: true, add: [site('https://shop.example')] });
+  const books = { everyday: true, add: [site('https://books.example')] };
+  const sheet = await app.stage({ ...books, pendingId: first.pendingId });
+  assert.ok(fits.validateMandateOffer(sheet));
+  assert.deepEqual(
+    (await list()).waiting.map((w) => [w.pendingId, w.terms.map((x) => x.grant.subject)]),
+    [[first.pendingId, [{ kind: 'site', origin: 'https://books.example' }]]],
+    'one list waits, with what was said last',
+  );
+  assert.equal((await list()).mandates.length, 0, 'nothing holds before the signature');
+  await app.confirm(app.sign(sheet));
+  const [made] = (await list()).mandates;
+  assert.ok(made !== undefined);
+  assert.deepEqual([made.state, made.everyday, made.terms[0]?.grant.coversTainted], ['in_force', true, true]);
+
+  // More than was signed, with every number named, as the editor sends it.
+  const [term] = made.terms;
+  assert.ok(term !== undefined);
+  const { mandateId, report, notAfter } = made;
+  const add = [{ ...site('https://books.example'), covers: term.grant.covers ?? [], perDay: 20 }];
+  const more = await app.stage({ mandateId, report, notAfter, add, awayDays: made.awayDays + 1 });
+  await assert.rejects(app.shrink(made, { awayDays: made.awayDays + 1 }), refused('needs_approval'));
+  await app.confirm(app.sign(more));
+  const [grown] = (await list()).mandates;
+  assert.ok(grown !== undefined);
+  assert.deepEqual([grown.awayDays, grown.terms[0]?.leftToday], [made.awayDays + 1, 20]);
+
+  const grantId = grown.terms[0]?.grant.grantId ?? '';
+  const less = await app.shrink(grown, { terms: [{ grantId, perDay: 5 }], awayDays: 1 });
+  assert.ok(fits.validateMandateChangeAnswer(less));
+  const [now] = (await list()).mandates;
+  assert.deepEqual([now?.awayDays, now?.terms[0]?.leftToday, now?.terms[0]?.grant.perDay], [1, 5, 20]);
+  await assert.rejects(app.shrink(grown, { awayDays: 1 }), refused('conflict'));
 });

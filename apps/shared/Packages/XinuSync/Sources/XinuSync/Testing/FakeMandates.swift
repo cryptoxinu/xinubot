@@ -57,7 +57,65 @@
     }
   }
 
+  extension FakeDaemon {
+    /// Other numbers on a sheet that is in force, as `mandates/draw.ts` draws them. Nil for every other wish.
+    func newNumbers(_ draft: MandateDraft) throws -> MandateOffer? {
+      guard let view = mandates.first(where: { $0.mandateId == draft.mandateId }),
+        !settings.grants.contains(where: { $0.body?.mandateId == view.mandateId })
+      else { return nil }
+      let terms = try view.terms.map { term in
+        var grant = term.grant
+        guard
+          let wish = draft.add?.first(where: {
+            $0.subject == grant.subject && $0.tool == grant.tool
+          })
+        else { return MandateTerm(grant: grant, digest: sha256Hex(try canonicalJson(grant))) }
+        (grant.grantId, grant.epoch, grant.perDay) = (id("grt"), epoch, wish.perDay ?? grant.perDay)
+        return MandateTerm(grant: grant, switches: [])
+      }
+      let pending = draft.pendingId ?? id("prp")
+      return MandateOffer(
+        pendingId: pending, why: .new, baseRevision: view.revision,
+        sheet: MandateBody(
+          expiresAt: 0, epoch: epoch, deviceId: "", nonce: "", pendingId: pending,
+          mandateId: view.mandateId, version: view.version + 1, baseRevision: view.revision,
+          bot: view.bot, space: view.space, everyday: view.everyday, purpose: view.purpose,
+          purposeBy: MandateBody.PurposeBy(rawValue: view.purposeBy.rawValue) ?? .owner,
+          source: view.source, grants: terms.map { $0.digest ?? "" }, reach: view.reach,
+          balance: draft.balance ?? view.balance,
+          report: MandateBody.Report(
+            rawValue: draft.report?.rawValue ?? view.report.rawValue) ?? .brief,
+          awayDays: draft.awayDays ?? view.awayDays, notAfter: draft.notAfter ?? view.notAfter),
+        terms: terms, changes: [], bounds: [])
+    }
+  }
+
   extension MandateView {
+    /// Only less, as `mandates/shrink.ts`: whatever would raise a number is refused.
+    mutating func lower(_ request: MandateShrinkRequest) throws {
+      func less(_ to: Int?, than now: Int) throws -> Int {
+        guard let to else { return now }
+        guard to <= now else { throw Refusal(.needsApproval, "more of it is a new sheet to sign") }
+        return to
+      }
+      for number in request.terms ?? [] {
+        guard let index = terms.firstIndex(where: { $0.grant.grantId == number.grantId }) else {
+          throw Refusal(.notFound)
+        }
+        // The signed text stays as it is. Only what is left of the day says the number that counts.
+        let most = try less(
+          number.perDay, than: terms[index].usedToday + (terms[index].leftToday ?? 0))
+        terms[index].leftToday = max(0, most - terms[index].usedToday)
+      }
+      balance.modelDayMicro = try less(request.modelDayMicro, than: balance.modelDayMicro)
+      balance.modelMonthMicro = try less(request.modelMonthMicro, than: balance.modelMonthMicro)
+      (left.dayMicro, left.monthMicro) = (
+        min(left.dayMicro, balance.modelDayMicro), min(left.monthMicro, balance.modelMonthMicro)
+      )
+      awayDays = try less(request.awayDays, than: awayDays)
+      notAfter = try less(request.notAfter, than: notAfter)
+    }
+
     /// What the list says of a sheet that was just signed.
     public init(_ sheet: MandateBody, _ terms: [GrantBody], at now: Millis) {
       self.init(

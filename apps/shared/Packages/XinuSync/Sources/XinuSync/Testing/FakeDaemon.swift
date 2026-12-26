@@ -972,6 +972,7 @@
       case ("mandates", "shrink"):
         let request = try read(MandateShrinkRequest.self, body)
         try changeMandate(words[1], at: request.baseRevision) { mandate in
+          try mandate.lower(request)
           mandate.terms.removeAll { request.remove?.contains($0.grant.grantId) == true }
           if mandate.terms.isEmpty { (mandate.state, mandate.why) = (.suspended, "no_terms") }
         }
@@ -991,6 +992,11 @@
 
     /// Another number on a sheet that waits, wherever it is shown, or an edit of one that is in force.
     private func redraw(_ draft: MandateDraft) throws -> MandateOffer {
+      if let offer = try newNumbers(draft) {
+        drafts.removeAll { $0.pendingId == offer.pendingId }
+        drafts.append(offer)
+        return offer
+      }
       // A list that the owner writes on a page is drawn anew under its id, as often as they change it.
       if draft.everyday == true, draft.mandateId == nil {
         let offer = try newList(draft)
@@ -1066,7 +1072,7 @@
     }
 
     private func changeMandate(
-      _ id: MandateId, at revision: Int? = nil, _ change: (inout MandateView) -> Void
+      _ id: MandateId, at revision: Int? = nil, _ change: (inout MandateView) throws -> Void
     ) throws {
       guard let index = mandates.firstIndex(where: { $0.mandateId == id }) else {
         throw refusal(.notFound)
@@ -1074,7 +1080,7 @@
       guard revision == nil || revision == mandates[index].revision else {
         throw refusal(.conflict)
       }
-      change(&mandates[index])
+      try change(&mandates[index])
       mandates[index].revision += 1
       tell(mandates[index])
     }

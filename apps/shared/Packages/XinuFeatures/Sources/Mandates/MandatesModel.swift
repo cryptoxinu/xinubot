@@ -48,6 +48,41 @@ final class MandatesModel {
       ])
   }
 
+  /// The owner is changing this one now.
+  var edit: MandateEdit?
+
+  /// Less holds at once, and there is nothing left to do. More comes back as the sheet to sign.
+  func keep(_ edit: MandateEdit) async -> VerifiedOffer? {
+    guard busy == nil, edit.isChanged else { return nil }
+    guard edit.needsSignature else {
+      await change(edit.mandate, "POST /mandates/\(edit.mandate.mandateId)/shrink", edit.less)
+      if problem == nil { self.edit = nil }
+      return nil
+    }
+    busy = edit.mandate.mandateId
+    defer { busy = nil }
+    // One that waits from an earlier look is changed, so that never two of them wait.
+    let before = waiting.first {
+      $0.sheet.mandateId == edit.mandate.mandateId && $0.offer.why == .new
+    }
+    do {
+      let answer = try await host.now(
+        Mutation(
+          kind: .other, route: "POST /mandates/pending",
+          body: [
+            "draft": try JSONDecoder().decode(
+              JSONValue.self, from: JSONEncoder().encode(edit.draft(over: before?.id)))
+          ]))
+      let sheet = try verify(
+        JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer)))
+      (self.edit, problem) = (nil, nil)
+      return sheet
+    } catch {
+      problem = Words.problem(error)
+      return nil
+    }
+  }
+
   private func change(_ mandate: MandateView, _ route: String, _ body: JSONObject) async {
     guard busy == nil else { return }
     busy = mandate.mandateId

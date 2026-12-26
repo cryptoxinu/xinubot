@@ -58,4 +58,22 @@ final class RulesUITests: DemoCase {
     tap("allow.sign")
     see("signing.approve")
   }
+
+  func testLessOfAPieceOfWorkHoldsAtOnceAndMoreIsSigned() {
+    let work = "man_01JZ0000000000000000000001"
+    start("scene.suggestions", ["XINU_OPEN": "mandates"])
+    tap("mandates.change.\(work)")
+    see("mandates.edit.\(work)")
+    picture("mandate-edit")
+    tap("mandates.edit.away")
+    app.buttons["a day"].firstMatch.tap()
+    tap("mandates.edit.keep")
+    // It is the list again, and nothing had to be signed.
+    tap("mandates.change.\(work)")
+    tap("mandates.edit.away")
+    app.buttons["7 days"].firstMatch.tap()
+    tap("mandates.edit.keep")
+    see("signing.approve")
+    picture("mandate-more")
+  }
 }

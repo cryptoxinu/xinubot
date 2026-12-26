@@ -46,6 +46,9 @@
         await quiet()
         await daemon.turn { [now] daemon in
           for one in DemoMemory.suggestions(now: now) { daemon.suggest(one) }
+          let samples = Samples(now: now)
+          let work = samples.sheet([samples.mailTerm])
+          daemon.mandates = [MandateView(work.sheet, work.terms.map(\.grant), at: now.millis)]
         }
       case "hostile":
         await quiet()
