@@ -17,5 +17,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   device_deeds: 'only until the owner has said whose a new device is',
   commit_map: 'only after a purge has rewritten `home/`',
   ...{ watches: OWED, find_picks: OWED },
+  learn_findings: PASSING,
+  skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

@@ -68,7 +68,7 @@ export function traceLoad(): Load {
  */
 export function tasksLoad(): Load {
   const tasks = Object.values(TASKS).map((make) => make(drawFrom(1), '/'));
-  // A lesson is one request of the bot and one of the writer.
+  // A lesson is one request of the bot and one of the writer. A task that is asked for twice has both runs in its trace.
   const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
   const meant = tasks.filter((task) => task.meaning !== undefined).length;
   const requests = turns.reduce((a, n) => a + n, 0);

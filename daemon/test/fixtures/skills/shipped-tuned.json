@@ -370,5 +370,117 @@
   {
     "say": "read me the steps of the recipe again",
     "find": null
+  },
+  {
+    "say": "ping me the moment the visa slots open",
+    "find": "automation-authoring"
+  },
+  {
+    "say": "look at the flat listings every morning and only shout if there is a new one",
+    "find": "automation-authoring"
+  },
+  {
+    "say": "have the numbers ready for me each Friday without me asking",
+    "find": "automation-authoring"
+  },
+  {
+    "say": "watch the price of that camera",
+    "find": "automation-authoring"
+  },
+  {
+    "say": "what does this rental agreement oblige me to",
+    "find": "contract-duties"
+  },
+  {
+    "say": "by when must I give notice to my gym according to these papers",
+    "find": "contract-duties"
+  },
+  {
+    "say": "pull all the deadlines out of the insurance policy I sent",
+    "find": "contract-duties"
+  },
+  {
+    "say": "is there anything I must not miss in this employment contract",
+    "find": "contract-duties"
+  },
+  {
+    "say": "the site blocked you, what now",
+    "find": "page-wont-open"
+  },
+  {
+    "say": "you said the page came back empty",
+    "find": "page-wont-open"
+  },
+  {
+    "say": "it wants to know if you are human",
+    "find": "page-wont-open"
+  },
+  {
+    "say": "that newspaper only shows you the first two lines",
+    "find": "page-wont-open"
+  },
+  {
+    "say": "what am I paying every month for stuff I forgot",
+    "find": "subscriptions-and-prices"
+  },
+  {
+    "say": "tell me before a trial starts costing money",
+    "find": "subscriptions-and-prices"
+  },
+  {
+    "say": "did my streaming services put their prices up",
+    "find": "subscriptions-and-prices"
+  },
+  {
+    "say": "cancel whatever I do not use",
+    "find": "subscriptions-and-prices"
+  },
+  {
+    "say": "I have forty photos of receipts, get them into excel",
+    "find": "receipts-into-a-list"
+  },
+  {
+    "say": "type off these till slips",
+    "find": "receipts-into-a-list"
+  },
+  {
+    "say": "add up what is on these receipts",
+    "find": "receipts-into-a-list"
+  },
+  {
+    "say": "make a clean table out of my pile of receipts",
+    "find": "receipts-into-a-list"
+  },
+  {
+    "say": "this reads like a machine, fix it",
+    "find": "writing-for-the-owner"
+  },
+  {
+    "say": "write the toast the way I talk",
+    "find": "writing-for-the-owner"
+  },
+  {
+    "say": "make the cover letter sound like me",
+    "find": "writing-for-the-owner"
+  },
+  {
+    "say": "the speech is too stiff for me",
+    "find": "writing-for-the-owner"
+  },
+  {
+    "say": "I am torn between two offers",
+    "find": "decision-help"
+  },
+  {
+    "say": "talk me through whether we should move",
+    "find": "decision-help"
+  },
+  {
+    "say": "I keep going back and forth about the car",
+    "find": "decision-help"
+  },
+  {
+    "say": "what speaks for and against quitting",
+    "find": "decision-help"
   }
 ]
