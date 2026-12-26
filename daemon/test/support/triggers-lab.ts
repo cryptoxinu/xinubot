@@ -34,7 +34,7 @@ export class Feed implements TriggerSource {
   every: number | null = 5;
   fails: (() => Error) | null = null;
   /** A look waits for it. */
-  waits: Promise<unknown> | null = null;
+  gate: Promise<unknown> | null = null;
   /** A time that it knows. */
   at: number | null = null;
   /** For one that has to ask its service before the work. */
@@ -59,8 +59,8 @@ export class Feed implements TriggerSource {
   async poll(w: Watch, state: Json | null): Promise<Look> {
     this.looks.push(w.slug);
     const { seen } = state as { seen: number };
-    const [upTo, fails, waits] = [Math.min(this.items.length, seen + this.page), this.fails, this.waits];
-    await waits;
+    const [upTo, fails, gate] = [Math.min(this.items.length, seen + this.page), this.fails, this.gate];
+    await gate;
     if (fails !== null) throw fails();
     return {
       firings: this.items.slice(seen, upTo),
