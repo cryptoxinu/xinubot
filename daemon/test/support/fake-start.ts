@@ -50,8 +50,17 @@ export interface FakeStart {
   ): Promise<Running>;
 }
 
-/** Starts a daemon with the real folder, lock, store and first module, and with the other modules of a test. */
-export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart {
+/**
+ * Starts a daemon with the real folder, lock, store and first module, and with the other modules of a test. `open`: the
+ * labs, which are about what happens later, begin with a database that is ready.
+ */
+export function fakeStart(
+  t: TestContext,
+  {
+    dir = dataDir(tempRoot(t)),
+    open = openStore,
+  }: { dir?: DataDir | undefined; open?: typeof openStore } = {},
+): FakeStart {
   const clock = new FakeClock();
   const redactor = new PatternRedactor();
   const lines: string[] = [];
@@ -91,7 +100,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
             f.told.push('open');
             return openDatabase(...a);
           };
-          f.store = withoutHost(openStore({ dir, clock, redactor, log, openDriver }));
+          f.store = withoutHost(open({ dir, clock, redactor, log, openDriver }));
           return f.store;
         },
         serve: (host) => {

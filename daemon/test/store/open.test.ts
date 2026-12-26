@@ -341,7 +341,7 @@ for (const rows of [0, 100_000]) {
       s.close();
     }
     const began = performance.now();
-    const f = fakeStart(t, s.dir);
+    const f = fakeStart(t, { dir: s.dir });
     await f.start([]);
     assert.ok(f.serving);
     const took = performance.now() - began;
