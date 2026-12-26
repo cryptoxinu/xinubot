@@ -104,6 +104,23 @@ import XinuSync
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }
 
+  /// Time is given with a tap, and money only with a signature on the figure that the button names.
+  @Test func longWorkGoesOnWithATapOrASignature() throws {
+    #expect(ids(Samples.longWork(raises: false)) == ["go_on", "stop_here"])
+    let card = samples.card(Samples.longWork(raises: true))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["raise", "stop_here"])
+    guard case .sign(.owner(.limit(let limit)))? = actions.first?.effect else {
+      Issue.record("it asks for no signature")
+      return
+    }
+    #expect(limit.limit == "run")
+    #expect(limit.ceilingMicro == 8_000_000)
+    #expect(limit.runId == "run_01JZ0000000000000000000009")
+    // A bot cannot put up such a card.
+    #expect(catalog.actions(samples.card(card.body, by: .bot), CardStatus()).isEmpty)
+  }
+
   @Test func undoOfFilesStaysAfterTheOK() {
     let changed = Samples.notice(
       "Changed plan.md.", code: "files_changed", [.undo, .undoAll, .ack])

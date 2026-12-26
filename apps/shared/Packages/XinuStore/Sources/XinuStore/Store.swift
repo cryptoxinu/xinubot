@@ -113,6 +113,13 @@ public final class Store: Sendable {
       try db.execute(
         sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
     }
+    migrator.registerMigration("long work") { db in
+      try db.execute(
+        sql: """
+          ALTER TABLE runs ADD COLUMN until_at INTEGER;
+          CREATE INDEX events_legs ON events (thread_id, seq) WHERE type = 'run.leg';
+          """)
+    }
     return migrator
   }
 }

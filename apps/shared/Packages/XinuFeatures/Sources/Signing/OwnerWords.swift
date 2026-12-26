@@ -108,7 +108,7 @@ enum OwnerWords {
     }
   }
 
-  private static func money(_ micro: Int) -> String {
+  static func money(_ micro: Int) -> String {
     (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
   }
 }

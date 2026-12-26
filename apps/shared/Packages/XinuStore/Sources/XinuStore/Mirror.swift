@@ -263,13 +263,14 @@ extension Store {
   ) throws {
     try db.execute(
       sql: """
-        INSERT INTO runs (id, thread_id, state, needs, reason, started_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO runs (id, thread_id, state, needs, reason, until_at, started_at, seq)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET state = excluded.state, needs = excluded.needs, reason = excluded.reason,
-          seq = excluded.seq
+          until_at = excluded.until_at, seq = excluded.seq
         """,
       arguments: [
-        change.runId, thread, change.state.rawValue, change.needs?.rawValue, change.reason, start,
-        seq,
+        change.runId, thread, change.state.rawValue, change.needs?.rawValue, change.reason,
+        change.until, start, seq,
       ])
     if ![.queued, .running, .needsOwner].contains(change.state) {
       // There is nothing left to stop.

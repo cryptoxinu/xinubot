@@ -24,6 +24,9 @@ struct YouPage: View {
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
+          PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
+            go(.surface(SurfaceRoute(surface: WishesSurface.id)))
+          }
           PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
             "faceid", "This \(Compat.deviceWord)", line: device,

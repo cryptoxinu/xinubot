@@ -301,6 +301,7 @@ private struct TimelineRowView: View {
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
       TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
+    case .work(let work): LongWorkRow(work: work, model: model)
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,

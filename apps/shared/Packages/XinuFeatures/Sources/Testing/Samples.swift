@@ -302,6 +302,17 @@
       .notice(NoticeCard(code: code, text: text, actions: actions))
     }
 
+    /// Long work that waits for the owner: for more money, or for a word.
+    public static func longWork(raises: Bool) -> CardRecord.Body {
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [raises ? .raise : .goOn, .stopHere],
+          raise: raises
+            ? NoticeRaise(
+              limit: .run, runId: "run_01JZ0000000000000000000009", ceilingMicro: 8_000_000) : nil))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -424,6 +435,7 @@
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
             code: "device_enrolled", [.ack, .notMe]),
+          Self.longWork(raises: true), Self.longWork(raises: false),
         ]
       default: return []
       }

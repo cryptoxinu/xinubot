@@ -126,6 +126,7 @@
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
     private var tasks = FakeTasks()
+    public var wishes: [WishRecord] = []
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -302,11 +303,17 @@
         counts: ["cards": .integer(Int64(open.count))], badge: open.count)
     }
 
-    public func run(_ id: RunId, _ state: RunState, needs: Needs? = nil, in thread: ThreadId) {
+    public func run(
+      _ id: RunId, _ state: RunState, needs: Needs? = nil, reason: String? = nil,
+      until: Millis? = nil, in thread: ThreadId
+    ) {
       runs[id] = thread
       active[id] = state
       startedAt[id] = startedAt[id] ?? now().millis
-      append(.runState(RunStateChanged(runId: id, state: state, needs: needs)), in: thread)
+      append(
+        .runState(
+          RunStateChanged(runId: id, state: state, reason: reason, needs: needs, until: until)),
+        in: thread)
     }
 
     /// What the engine does with a stop word.
@@ -477,6 +484,7 @@
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "wishes", 1): return try json(WishesAnswer(wishes: wishes))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
           note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."

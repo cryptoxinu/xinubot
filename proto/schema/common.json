@@ -120,7 +120,7 @@
       "type": "string",
       "pattern": "^wsh_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
-      "examples": ["trn_01JZ0000000000000000000000"]
+      "examples": ["wsh_01JZ0000000000000000000000"]
     },
     "RecordId": {
       "type": "string",

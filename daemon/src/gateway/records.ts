@@ -1,4 +1,5 @@
 import type { Json, Labels, MessageRecord, ProposalRecord, SnapshotRun, ThreadRecord } from '@xinu/proto';
+import { PROVIDER } from '../engine/types.ts';
 import type { Row, SqlDriver } from '../store/index.ts';
 import { chipsIn } from '../vault/chip.ts';
 
@@ -39,6 +40,7 @@ export const snapshotRun = (r: Row): SnapshotRun => ({
     ...{ runId: String(r['id']), state: r['state'] as SnapshotRun['run']['state'] },
     ...maybe('reason', r['state_reason']),
     ...maybe('needs', r['needs']),
+    ...(r['state_reason'] === PROVIDER ? maybe('until', r['wait_until']) : {}),
   },
 });
 

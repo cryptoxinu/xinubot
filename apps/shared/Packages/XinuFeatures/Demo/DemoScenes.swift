@@ -37,8 +37,17 @@
         look: BotLook(shape: shape, colour: colour))
     }
 
+    private static let wishes = [
+      WishRecord(
+        kind: .notBuilt, tool: "calendar", operation: "move",
+        what: "Moving an event to another calendar", count: 6, day: "2026-12-24"),
+      WishRecord(
+        kind: .notBuilt, tool: "connector", operation: "call", count: 1, day: "2026-12-20"),
+    ]
+
     func fill(_ scene: String) async {
       await daemon.keep(Samples.fileData)
+      await daemon.turn { $0.wishes = Self.wishes }
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
@@ -228,6 +237,7 @@
           "14:10", .bot, "On it. I’ll show you the form before anything is sent.")
         let run = await talk.work("14:10", "Reading the two that don’t match")
         await talk.show("14:10", samples, Self.papers, of: run)
+      case "work", "work_waits": await years(scene, samples)
       case "connections", "connections_lost":
         let talk = await talk("poppy", "Your day", "8:00")
         await talk.say("8:00", .owner, "What’s on today?")
@@ -253,6 +263,30 @@
         await talk.say("9:38", .owner, "A. Friday at 19:00.")
         await talk.work("9:39", "Choosing 19:00 for four")
       }
+    }
+
+    /// Work that has gone on for some hours, and work that waits for more money.
+    private func years(_ scene: String, _ samples: Samples) async {
+      let talk = await talk("poppy", "Sorting the photos", "6:10")
+      await talk.say("6:10", .owner, "Sort all my photos of the last ten years by place.")
+      await talk.say("6:11", .bot, "On it. I’ll use at most 5 dollars and 8 hours.")
+      let waits = scene == "work_waits"
+      let run = await talk.goOn(
+        "6:11", "Sort all my photos of the last ten years by place",
+        [
+          "Sorted 2017 to 2019, 4,100 photos. 2020 comes next.",
+          "Sorted 2020 and 2021. 38 photos have no place, so they are in a folder of their own.",
+          "Sorted 2022 and 2023, 5,300 photos. 2024 comes next.",
+        ], waits: waits)
+      guard waits else { return }
+      await talk.show(
+        "9:20", samples,
+        .notice(
+          NoticeCard(
+            code: "long_work_waits",
+            text: "“Sort all my photos” waits: it has used 4.62 of its 5 dollars.",
+            actions: [.raise, .stopHere],
+            raise: NoticeRaise(limit: .run, runId: run, ceilingMicro: 8_000_000))), of: run)
     }
 
     private func dinner() async -> Talk {
@@ -459,6 +493,30 @@
           await $0.run(run, .running, in: id)
           await $0.append(
             .stepProgress(StepProgress(runId: run, tool: "browser", summary: step)), in: id)
+        }
+        return run
+      }
+
+      /// Long work that is in the part after the last of these lines.
+      func goOn(_ time: String, _ task: String, _ lines: [String], waits: Bool) async -> RunId {
+        let start = DemoScenes.moment(time, day)
+        let run = await daemon.id("run", at: start)
+        for (index, line) in lines.enumerated() {
+          await daemon.append(
+            .runLeg(
+              RunLeg(
+                runId: run, leg: index + 1, line: line, task: task,
+                spentMicro: 1_540_000 * (index + 1), limitMicro: 5_000_000,
+                startedAt: start.millis, deadlineAt: (start + 8 * 3600).millis)), in: id)
+        }
+        whenSeen {
+          if waits {
+            return await $0.run(run, .needsOwner, needs: .limit, reason: "budget", in: id)
+          }
+          await $0.run(run, .running, in: id)
+          await $0.append(
+            .stepProgress(StepProgress(runId: run, tool: "files", summary: "Sorting March 2024")),
+            in: id)
         }
         return run
       }

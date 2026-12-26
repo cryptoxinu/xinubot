@@ -14,6 +14,8 @@ enum TimelineRow: Equatable, Identifiable {
   /// What an event says about the message above it.
   case line(MessageId, Int, MessageLine)
   case card(CardRecord)
+  /// All parts of long work in one row.
+  case work(LongWork)
   /// A message on this device that the daemon has not put into the thread yet.
   case waiting(OutboxItem)
   /// The run ended in a way that the owner should know.
@@ -26,6 +28,7 @@ enum TimelineRow: Equatable, Identifiable {
     case .message(let message): message.clientOpId ?? message.id
     case .line(let message, let n, _): "line \(n) \(message)"
     case .card(let card): card.id
+    case .work(let work): "work \(work.run)"
     case .waiting(let item): item.id
     case .ended(let run): run.id
     }
@@ -75,7 +78,7 @@ enum Timeline {
   static func side(_ row: TimelineRow) -> Side {
     switch row {
     case .moment, .ended, .line: .app
-    case .card: .bot
+    case .card, .work: .bot
     case .waiting: .owner
     case .message(let message):
       switch message.role {
@@ -96,7 +99,17 @@ enum Timeline {
     var loose = content.cards.filter { !named.contains($0.id) }[...]
     var rows: [TimelineRow] = []
     var last: Millis?
-    for message in content.messages {
+    var works = LongWork.all(in: content)[...]
+    // What long work wrote down for itself is no part of the talk. Its row says how far it is.
+    let messages = content.messages.filter { !isCheckpoint($0) }
+    func addWorks(before next: Millis) {
+      while let work = works.first, work.startedAt < next {
+        rows.append(.work(work))
+        works.removeFirst()
+      }
+    }
+    addWorks(before: messages.first?.createdAt ?? .max)
+    for (index, message) in messages.enumerated() {
       while let card = loose.first, order(card.id) < order(message.id) {
         rows.append(.card(card))
         loose.removeFirst()
@@ -110,6 +123,8 @@ enum Timeline {
       rows += (lines[message.id] ?? []).enumerated().map { .line(message.id, $0, $1) }
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
       last = message.createdAt
+      // Below the message that it began with, and above the cards that came later.
+      addWorks(before: index + 1 < messages.count ? messages[index + 1].createdAt : .max)
     }
     rows += loose.map(TimelineRow.card)
     if let run = content.run, saysEnd(run) { rows.append(.ended(run)) }
@@ -117,6 +132,12 @@ enum Timeline {
     rows += content.outbox.filter { $0.mutation.kind == .message && !known.contains($0.id) }
       .map(TimelineRow.waiting)
     return rows
+  }
+
+  private static func isCheckpoint(_ message: MessageRecord) -> Bool {
+    message.blocks.contains {
+      if case .text(let text) = $0 { text.checkpoint == true } else { false }
+    }
   }
 
   private static func saysEnd(_ run: RunStatus) -> Bool {

@@ -182,6 +182,8 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
+  /// Long work that does not go on by itself.
+  static let longWork = "long_work_waits"
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
   static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
@@ -203,6 +205,18 @@ public enum NoticeModule: CardModule {
           id: action.rawValue, title: "Open", style: .main,
           effect: .open(surface: ConnectionsSurface.id, [:]))
       }
+      // More money is given with a signature and in no other way.
+      if action == .raise, let raise = model.raise {
+        return CardAction(
+          id: action.rawValue, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))",
+          style: .main,
+          effect: .sign(
+            .owner(
+              .limit(
+                OwnerLimit(
+                  expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: raise.limit.rawValue,
+                  runId: raise.runId, ceilingMicro: raise.ceilingMicro)))))
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -212,12 +226,14 @@ public enum NoticeModule: CardModule {
         case .raise: "Raise"
         case .open: "Open"
         case .answerNow: "Answer now"
+        case .goOn: "Go on"
+        case .stopHere: "Stop here"
         case .notMe, .unknown: nil
         }
       return title.map {
         CardAction(
           id: action.rawValue, title: $0,
-          style: [.ack, .answerNow].contains(action) && !ofConnections.contains(model.code)
+          style: [.ack, .answerNow, .goOn].contains(action) && !ofConnections.contains(model.code)
             ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
@@ -242,6 +258,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code == longWork { return ("pause.circle", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", true)

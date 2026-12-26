@@ -238,11 +238,26 @@ struct WorkingLine: View {
     case .signIn: return "Waits for a sign-in"
     case .child: return "Waits for a helper"
     case .ownerTakeover: return "You have control"
-    case .limit: return "Stopped at a spending limit"
+    case .limit: return limit(run)
     case .unknown, nil: break
     }
     if run.state == .queued { return "Starts soon" }
     return run.progress.map { MarkedText.hasMarks($0) ? "Working" : $0 } ?? "Thinking"
+  }
+
+  /// Long work waits for more than money. These are the reasons that the daemon gives.
+  private static func limit(_ run: RunStatus) -> String {
+    switch run.reason {
+    case "provider":
+      let time = run.until.map { Date(millis: $0).formatted(date: .omitted, time: .shortened) }
+      return time.map { "Waits for its model and goes on at \($0)" }
+        ?? "Waits for its model and goes on by itself"
+    case "deadline": return "Its time is over. It waits for you"
+    case "no_progress": return "Got no further. It waits for you"
+    case "paused": return "Waits until its standing order goes on"
+    case "mandate": return "Its standing order has ended. It waits for you"
+    default: return "Stopped at a spending limit"
+    }
   }
 
   static func ending(_ run: RunStatus) -> String {

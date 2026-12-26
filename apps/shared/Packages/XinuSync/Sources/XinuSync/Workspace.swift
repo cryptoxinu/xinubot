@@ -271,6 +271,9 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
+  /// What the bots were asked for and no tool can do yet.
+  public func wishes() async throws -> WishesAnswer { try await read("/wishes") }
+
   private func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))

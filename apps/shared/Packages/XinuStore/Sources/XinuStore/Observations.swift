@@ -10,6 +10,8 @@ public struct RunStatus: Sendable, Equatable {
   public let needs: Needs?
   public let reason: String?
   public let progress: String?
+  /// When it goes on by itself, of a wait that ends so.
+  public let until: Millis?
   public let startedAt: Millis
 
   init(_ row: Row) {
@@ -18,6 +20,7 @@ public struct RunStatus: Sendable, Equatable {
     needs = (row["needs"] as String?).map(Needs.init(rawValue:))
     reason = row["reason"]
     progress = row["progress"]
+    until = row["until_at"]
     startedAt = row["started_at"]
   }
 
@@ -60,6 +63,8 @@ public struct ThreadContent: Sendable, Equatable {
   public var run: RunStatus?
   /// The events of the types that were asked for, oldest first. Each says something about one message.
   public var notes: [EventFrame] = []
+  /// A `run.leg` for each part of long work that is over, oldest first.
+  public var legs: [EventFrame] = []
   /// The last event of this thread, which a read mark names.
   public var lastSeq: Int?
   /// There is more in the mirror than was asked for.
@@ -249,6 +254,12 @@ private func content(
   }
   content.outbox = try XinuStore.outbox(db, where: "thread_id = ?", [id])
   content.run = try run(id, db)
+  content.legs = try rows(
+    """
+    SELECT 'event ' || seq AS id, json FROM (
+      SELECT seq, json FROM events WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL
+      ORDER BY seq DESC LIMIT \(mostLegs)) ORDER BY seq
+    """, [id])
   if !notes.isEmpty {
     content.notes = try rows(
       """
@@ -261,6 +272,9 @@ private func content(
   return content
 }
 
+/// Work of a day has a few dozen parts.
+private let mostLegs = 200
+
 /// The kinds of cards that wait for the owner. Everything that counts them counts these.
 private let needsOwner = "'approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal'"
 
@@ -272,17 +286,25 @@ private func actionId(_ card: CardRecord) -> ActionId? {
   }
 }
 
+/// Not what long work wrote down for itself between two parts.
+private let isSaid = "json ->> '$.blocks[#-1].checkpoint' IS NOT 1"
+
 private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSummary {
   let last: MessageRecord? = try rows(
-    db, "SELECT json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT 1",
-    [thread.id]
+    db,
+    """
+    SELECT json FROM messages WHERE thread_id = ? AND \(isSaid) ORDER BY position DESC LIMIT 1
+    """, [thread.id]
   ).first
   let mark = try XinuStore.state(db, "read:\(thread.id)").flatMap {
     try? decoded(ReadMark.self, encoded($0.value)).seq
   }
-  let newest = try Int.fetchOne(
-    db, sql: "SELECT max(seq) FROM messages WHERE thread_id = ? AND role != 'owner'",
-    arguments: [thread.id])
+  let isUnread = try Bool.fetchOne(
+    db,
+    sql: """
+      SELECT EXISTS (SELECT 1 FROM messages WHERE thread_id = ? AND role != 'owner' AND seq > ?
+        AND \(isSaid))
+      """, arguments: [thread.id, mark ?? 0])
   let waiting = try Int.fetchOne(
     db,
     sql: """
@@ -291,7 +313,7 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
       """, arguments: [thread.id])
   return ThreadSummary(
     thread: thread, last: last, run: try run(thread.id, db),
-    unread: (newest ?? 0) > (mark ?? 0), waiting: waiting ?? 0)
+    unread: isUnread ?? false, waiting: waiting ?? 0)
 }
 
 /// The run at work, else the one that waits, else the last one. Stop means this one.
