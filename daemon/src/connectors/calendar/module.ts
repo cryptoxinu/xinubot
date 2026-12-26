@@ -14,6 +14,9 @@ import { Http } from '../../web/http.ts';
 import type { ContactsConnector } from '../contacts/index.ts';
 import { mailOf } from '../contacts/who.ts';
 import { wireContacts } from '../contacts/wire.ts';
+import { DavCalendar } from '../dav/calendar.ts';
+import { DavClient } from '../dav/client.ts';
+import { davCalendar } from '../dav/descriptors.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { CalendarClient } from './client.ts';
 import { calendarDescriptors } from './descriptors.ts';
@@ -59,8 +62,13 @@ export function calendarModule(o: {
         google: new GoogleCalendar(new CalendarClient({ http, clock, provider: GOOGLE_CALENDAR })),
         graph: new GraphCalendar(new CalendarClient({ http, clock, provider: GRAPH_CALENDAR })),
       };
+      // iCloud, and any other server that speaks CalDAV.
+      const dav = new DavCalendar(new DavClient({ http, clock }, 'caldav'), {
+        clock,
+        zone: () => calendar.zone(),
+      });
       const calendar = new CalendarConnector({
-        ...{ clock, store, backends, mask },
+        ...{ clock, store, backends: { ...backends, dav }, mask },
         connections: () => h.port('connections'),
       });
       const taking = new CalendarUndo({ clock, store, calendar, log: () => h.log });
@@ -69,10 +77,8 @@ export function calendarModule(o: {
       const { contacts, people } = wireContacts(h, { http, mask });
 
       bringSuites(() => h.port('connections').ask);
-      for (const d of calendarDescriptors({
-        ...{ clock, store, calendar, backends, mask },
-        caughtUp: () => undefined,
-      }))
+      const parts = { clock, store, calendar, mask, caughtUp: () => undefined };
+      for (const d of [...calendarDescriptors({ ...parts, backends }), davCalendar(parts, dav)])
         registerConnection(d);
 
       const tool = calendarTool({

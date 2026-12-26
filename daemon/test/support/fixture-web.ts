@@ -64,6 +64,8 @@ const SIGN_INS = [
   // Their files (`fake-cloud.ts`), and where they keep the mail (`fake-mail`).
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
   ...['gmail.googleapis.com', 'mail.me.com', 'people.googleapis.com'],
+  // Calendars and address books beside those of the two suites (`fake-dav.ts`).
+  'icloud.com',
 ];
 
 let made: { key: string; cert: string } | null = null;

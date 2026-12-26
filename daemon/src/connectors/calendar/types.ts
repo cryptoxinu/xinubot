@@ -59,6 +59,8 @@ export interface CalendarInfo {
   owner?: string;
   /** It is the calendar of one other person: it says when they are busy, and nothing of the owner. */
   person?: string;
+  /** Changes whenever anything in it does. A service that has none is read anew each time. */
+  stamp?: string;
 }
 /** Who can see a calendar beside the owner. `unknown` when the service cannot say (rule S1). */
 export type StoreAudience = 'own' | 'others' | 'unknown';
@@ -117,7 +119,7 @@ export interface CalendarBackend {
   check(d: EventChanges, e: FoundEvent | null, start: EventTime): void;
   respond(c: Credentials, cal: CalendarInfo, id: string, r: Response, comment?: string): Promise<void>;
   /** Whether `restore` brings this event back as it was, with its place in a series and everybody in it. */
-  canRestore(e: Pick<FoundEvent, 'seriesId' | 'isOnline'>): boolean;
+  canRestore(e: Pick<FoundEvent, 'seriesId' | 'isOnline' | 'recurrence'>): boolean;
   /** Brings a deleted event back. `d`: as it was read, for a service that has to make it anew. It may come twice. */
   restore(
     c: Credentials,

@@ -414,6 +414,12 @@ export class Planner {
   async #delete(args: DeleteArgs, a: Account, ctx: ToolContext): Promise<Aim> {
     const { b, found, aimed, scope, ahead } = await this.#look(args, a, ctx);
     this.#mayTouch(found, 'delete');
+    // A server may write to everybody in it about that, and nobody here could say to whom it did (rule 35).
+    if (!b.invites && (othersIn(aimed).length > 0 || !aimed.isMine))
+      throw new XinuError(
+        'unsupported',
+        'other people are in this event, so the owner deletes it in their calendar app, which tells them',
+      );
     const before = draftOf(aimed);
     // From a meeting of somebody else only the owner goes, and whoever called it is told.
     const isOfOther = !aimed.isMine && isMeeting(aimed) && aimed.organiser !== undefined;

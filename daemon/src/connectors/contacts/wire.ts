@@ -10,6 +10,9 @@ import { CONTACTS_TOOL, contactsTool } from '../../tools/contacts/index.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import type { Http } from '../../web/http.ts';
 import { ApiReader } from '../shared/api-reader.ts';
+import { DavClient } from '../dav/client.ts';
+import { DavContacts } from '../dav/contacts.ts';
+import { davContacts } from '../dav/descriptors.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { contactsDescriptors } from './descriptors.ts';
 import { GOOGLE_PEOPLE, GoogleContacts } from './google.ts';
@@ -32,15 +35,18 @@ export function wireContacts(
     google: new GoogleContacts(new ApiReader({ http, clock, provider: GOOGLE_PEOPLE }, HOLDS)),
     graph: new GraphContacts(new ApiReader({ http, clock, provider: GRAPH_CONTACTS }, HOLDS)),
   };
+  const dav = new DavContacts(new DavClient({ http, clock }, 'carddav'));
   const contacts = new ContactsConnector({
-    ...{ clock, store, backends, mask },
+    ...{ clock, store, backends: { ...backends, dav }, mask },
     connections: () => h.port('connections'),
   });
   const people = new StoredPeople({
     ...{ clock, newId: idMaker(clock), own: ownAddresses },
     divided: whoIsIt({ proposals: () => h.optional('proposals'), choices: audiences }),
   });
-  for (const d of contactsDescriptors({ clock, store, contacts, backends })) registerConnection(d);
+  const parts = { clock, store, contacts };
+  for (const d of [...contactsDescriptors({ ...parts, backends }), davContacts(parts, dav)])
+    registerConnection(d);
   h.extend('toolRegistry', (r) =>
     r.register(
       contactsTool({

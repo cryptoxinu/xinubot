@@ -90,7 +90,7 @@ function address(v: Json | undefined, what: string): URL {
   return at;
 }
 /** Two names of one owner, as far as the names say: the last two parts, or three below a short one as in `co.uk`. */
-function siteOf(host: string): string {
+export function siteOf(host: string): string {
   const parts = host.split('.');
   const isShort = (parts.at(-1) ?? '').length === 2 && (parts.at(-2) ?? '').length <= 3;
   return parts.slice(isShort ? -3 : -2).join('.');

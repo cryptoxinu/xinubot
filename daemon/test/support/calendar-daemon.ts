@@ -3,13 +3,14 @@ import type { TestContext } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import type { FakeAuth, Person } from './fake-auth/server.ts';
 import { type CalendarProvider, FakeCalendars } from './fake-calendar/index.ts';
-import { startFixtureWeb } from './fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { connectPart, mayConnect, signInsOf } from './mail-daemon.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export interface CalendarDaemon {
   d: WholeDaemon;
+  web: FixtureWeb;
   auth: Record<CalendarProvider, FakeAuth>;
   calendars: FakeCalendars;
   /** Connects the calendar of this person, which may be changed from here, and gives its id. */
@@ -39,5 +40,5 @@ export async function calendarDaemon(
       const how = { space, part, ...(part === 'calendar' ? { writes: true as const } : {}) };
       return (await connectPart(d, auth, provider, person, how)).part;
     };
-  return { d, auth, calendars, calendar: connect('calendar'), book: connect('contacts') };
+  return { d, web, auth, calendars, calendar: connect('calendar'), book: connect('contacts') };
 }
