@@ -138,3 +138,33 @@ test('daemon.trackers: a backup carries rows, history and the tracker, and what 
   assert.match(held, /About team/);
   assert.equal(d.rows('SELECT 1 FROM records WHERE id = ? AND deleted_at IS NULL', kept).length, 1);
 });
+
+test('daemon.trackers: a table card names the rows behind it, and only rows of that tracker', async (t) => {
+  const table = (records: string[], tracker = 'pipeline'): Turn =>
+    calls('send_card', {
+      ...{ op: 'table', columns: ['Firm'], rows: [['Alder'], ['Birch']] },
+      ...{ tracker, records },
+    });
+  let ids: string[] = [];
+  const later = [
+    (): Turn => table(ids),
+    (): Turn => table(ids.slice(1)),
+    (): Turn => table([ids[0] ?? '', `rec_${'0'.repeat(26)}`]),
+    (): Turn => table(ids, 'answers'),
+    (): Turn => says('There they are.'),
+  ];
+  const d = await trackerDay(t, () => later.shift()?.());
+  d.tracker('pipeline');
+  const added = [];
+  for (const firm of ['Alder', 'Birch'])
+    added.push(
+      await d.phone.change('POST', '/trackers/personal/pipeline/records', {
+        op: { type: 'upsert', values: { firm } },
+      }),
+    );
+  ids = added.map((a) => String(a['id']));
+  assert.equal(await d.ask(await d.thread(), 'Show me the pipeline'), 'succeeded');
+  const cards = d.rows("SELECT body FROM cards WHERE kind = 'table'").map((c) => String(c['body']));
+  assert.equal(cards.length, 1);
+  assert.partialDeepStrictEqual(JSON.parse(cards[0] ?? ''), { tracker: 'pipeline', records: ids });
+});

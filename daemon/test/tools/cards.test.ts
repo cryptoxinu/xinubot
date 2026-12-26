@@ -270,7 +270,7 @@ test('card-origin: a card is of the bot, in its thread, with the labels of what 
       /row 1 has 1 cells for 2/,
     );
     const trip = await x.call(w2, 'send_card', { op: 'trip', trip: 'x' });
-    assert.equal(trip.unsupported?.lane, 'L24');
+    assert.equal(trip.unsupported?.lane, 'L93');
     await w2.end();
   });
   await t.test('a file is shown only from where it may be read without asking', async () => {
