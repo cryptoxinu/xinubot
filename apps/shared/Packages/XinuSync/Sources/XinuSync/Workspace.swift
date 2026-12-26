@@ -42,6 +42,8 @@ public final class Workspace {
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// How far the files of waiting messages are.
+  public let shares: UploadShares
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
   public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
@@ -63,6 +65,7 @@ public final class Workspace {
 
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
+  @ObservationIgnored private let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let daemonPub: String
@@ -96,6 +99,10 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   /// The last notice that the owner asked for here, by card.
   public internal(set) var notified: [CardId: CardNotice] = [:]
+  /// The owner touched the app in the last minute, and it is in front.
+  @ObservationIgnored private(set) var isAttended = false
+  /// The way to the host. Whoever else needs one uses this, as the host knows this device by one key.
+  @ObservationIgnored let way: any Transport
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.
@@ -107,6 +114,7 @@ public final class Workspace {
   @ObservationIgnored var lastTap = ContinuousClock.now
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
+  @ObservationIgnored private var talks: [ThreadId: AnyObject] = [:]
 
   init(
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
@@ -120,6 +128,7 @@ public final class Workspace {
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    way = transport
     self.earlier = earlier
     self.now = now
     vault = platform.keys
@@ -145,12 +154,15 @@ public final class Workspace {
     live = LiveTexts()
     news = News()
     house = HouseFeed()
+    shares = UploadShares()
+    uploads = Uploads(store: store, shares: shares, clock: clock)
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
+      notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
+      clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
     connection = Connection(
@@ -224,7 +236,10 @@ public final class Workspace {
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
-          hasOneOnItsWay = items.contains { $0.state == .sending }
+          // A message waits until its files are there, and those go by themselves.
+          hasOneOnItsWay = items.contains {
+            $0.state == .sending || ($0.state == .queued && !$0.files.isEmpty)
+          }
           if kept != words { kept = words }
           await followTakenBack(items)
         }
@@ -237,6 +252,7 @@ public final class Workspace {
         for await _ in changes.map({ _ in }) { await engine.clockChanged() }
       },
     ]
+    await uploads.serve(engine)
     if !isInFront { await engine.set(presence: .idle) }
     await engine.start()
     if isInFront { await touched() }
@@ -258,6 +274,16 @@ public final class Workspace {
     }
     defer { watch.cancel() }
     return await waiting.value
+  }
+
+  /// Whether there is a verified link before the limit, and while it is still wanted.
+  func isLive(within limit: Duration, while isWanted: () -> Bool) async -> Bool {
+    let end = ContinuousClock.now + limit
+    while !link.isLive {
+      guard ContinuousClock.now < end, isWanted(), !Task.isCancelled else { return false }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return isWanted()
   }
 
   /// This pairing, for the one that may take its place after a restore.
@@ -289,11 +315,41 @@ public final class Workspace {
     earlier?.close()
     registering?.cancel()
     await engine.stop()
+    await uploads.stop()
+    talks = [:]
     await engine.daemon.transport.close()
     try? store.close()
   }
 
+  /// What belongs to a talk and to no screen, such as the text that is written and the files that are read for it. There
+  /// is one for each talk, as long as this workspace is open.
+  public func state<State: AnyObject>(of talk: ThreadId, _ make: () -> State) -> State {
+    if let known = talks[talk] as? State { return known }
+    let new = make()
+    talks[talk] = new
+    return new
+  }
+
   func pauseSync() async { await engine.stop() }
+
+  /// Returns when no message waits any more, or after so long, or when nothing can go now.
+  func sendWhatWaits(within limit: Duration) async {
+    let sent = Task { [store] in
+      for await items in store.observeOutbox()
+      where !items.contains(where: { $0.mutation.kind == .message && $0.isOnItsWay }) { return }
+    }
+    let end = Task { [clock] in
+      try? await clock.sleep(for: limit)
+      sent.cancel()
+    }
+    await withTaskCancellationHandler {
+      await sent.value
+    } onCancel: {
+      sent.cancel()
+    }
+    end.cancel()
+  }
+
   /// To send what the owner answered on a notice. Nobody is in front of the app.
   func resumeForAMoment() async {
     await engine.set(presence: .idle)
@@ -380,11 +436,12 @@ public final class Workspace {
   /// Something is on its way to the daemon at this moment, as a large file.
   var isSending: Bool { hasOneOnItsWay && link.isLive }
 
-  /// The daemon does not have all that the owner wrote and tapped here.
+  /// The daemon does not have all that the owner wrote and tapped here, or has begun to write on a card.
   var hasUnsent: Bool {
     get async {
       let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
       if waiting { return true }
+      if (try? await store.hasHalfWritten()) == true { return true }
       return (try? await store.threadsWithUnsentText())?.isEmpty == false
     }
   }
@@ -396,9 +453,12 @@ public final class Workspace {
     // The lid is open again.
     if approving == .resting { lookAtApproving() }
     idling?.cancel()
-    idling = Task { [engine, clock] in
+    isAttended = true
+    idling = Task { [weak self, engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
-      if !Task.isCancelled { await engine.set(presence: .idle) }
+      guard !Task.isCancelled else { return }
+      self?.isAttended = false
+      await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
   }
@@ -406,11 +466,17 @@ public final class Workspace {
   /// The app is no longer in front.
   func left() async {
     idling?.cancel()
+    isAttended = false
     await engine.set(presence: .idle)
   }
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
+  public var fillsInMessages: Bool { links.fillsInMessages }
+  /// Shows Messages with a text that the owner sends there themself.
+  public func compose(_ request: ComposeRequest) async -> ComposeResult {
+    await links.compose(request)
+  }
 
   // MARK: After a restore
 
@@ -613,20 +679,11 @@ public final class Workspace {
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
   }
 
-  /// The same for a file of another app, which is not read when it is too large.
-  @concurrent nonisolated public func attach(
-    contentsOf url: URL, name: String, mediaType: String
-  ) async throws -> AttachmentBlock {
-    let isOpen = url.startAccessingSecurityScopedResource()
-    defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
-    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-    guard size ?? 0 <= Self.largestFile else { throw WorkspaceError.tooLarge }
-    // It may have grown since. What counts is what was copied.
-    let kept = try store.keepOwnFile(contentsOf: url, atMost: Self.largestFile)
-    guard let kept else { throw WorkspaceError.tooLarge }
-    return AttachmentBlock(
-      blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
-  }
+  /// A file that is on this device. A large one is read beside the main actor.
+  @concurrent nonisolated public func ownFile(_ sha: Sha256) async -> Data? { store.file(sha) }
+
+  /// Takes the copies of files away that nothing here names any more.
+  public nonisolated func forget(_ files: [Sha256]) async { try? await store.dropUnnamed(files) }
 
   /// `from`: it goes on from this message of another thread, with the same bot in the same space.
   public func newThread(
@@ -703,13 +760,14 @@ public final class Workspace {
 
   private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
+    let purges = store.purges
     let file = try BodyFile(store.newFile())
     defer { try? FileManager.default.removeItem(at: file.url) }
     guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
       throw WorkspaceError.wrongBytes
     }
     let data = try store.bytes(ofNew: file.url)
-    try? store.keepSeenFile(movedFrom: file.url, as: sha)
+    try? store.keepSeenFile(movedFrom: file.url, as: sha, since: purges)
     return data
   }
 

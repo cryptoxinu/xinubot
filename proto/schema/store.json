@@ -1184,6 +1184,67 @@
       },
       "primaryKey": ["id"]
     },
+    "blob_notes": {
+      "columns": {
+        "blob": { "type": "text", "mark": "metadata" },
+        "page": { "type": "integer", "mark": "metadata" },
+        "copy_version": { "type": "integer", "mark": "metadata" },
+        "copy": { "type": "text", "optional": true, "mark": "metadata" },
+        "width": { "type": "integer", "optional": true, "mark": "metadata" },
+        "height": { "type": "integer", "optional": true, "mark": "metadata" },
+        "taken_at": { "type": "text", "optional": true, "mark": "content" },
+        "pages": { "type": "integer", "optional": true, "mark": "metadata" },
+        "text": { "type": "text", "mark": "content" },
+        "hides": { "type": "json", "mark": "metadata" },
+        "confidence": { "type": "integer", "mark": "metadata" },
+        "coverage": { "type": "integer", "mark": "metadata" },
+        "careful": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "judged_by": { "type": "text", "mark": "metadata" },
+        "fault": {
+          "type": "text",
+          "optional": true,
+          "values": ["invalid_file", "too_large"],
+          "mark": "metadata"
+        },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["blob", "page", "copy_version"]
+    },
+    "picture_refs": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "blob": { "type": "text", "mark": "metadata" },
+        "page": { "type": "integer", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["new", "words", "shown", "described", "no_model", "not_allowed", "day_limit"],
+          "mark": "metadata"
+        },
+        "description": { "type": "text", "optional": true, "mark": "content" },
+        "read_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "run_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "picture_reads": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "step_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "blob": { "type": "text", "mark": "metadata" },
+        "page": { "type": "integer", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["turn", "reader", "look"], "mark": "metadata" },
+        "sent": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "doc_edits": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1497,6 +1558,16 @@
       },
       "primaryKey": ["id"]
     },
+    "attention_rates": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "mark": "metadata" },
+        "class": { "type": "text", "mark": "metadata" },
+        "word": { "type": "text", "values": ["less", "never"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "kind", "class"]
+    },
     "held_firings": {
       "columns": {
         "device_id": { "type": "text", "mark": "metadata" },
@@ -1620,27 +1691,7 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": {
-          "type": "text",
-          "values": [
-            "suite",
-            "mail",
-            "calendar",
-            "contacts",
-            "files",
-            "slack",
-            "telegram",
-            "site",
-            "mcp",
-            "provider",
-            "apple_messages",
-            "apple_contacts",
-            "apple_calendar",
-            "apple_reminders",
-            "apple_notes"
-          ],
-          "mark": "metadata"
-        },
+        "kind": { "type": "text", "mark": "metadata" },
         "label": { "type": "text", "mark": "content" },
         "origin_url": { "type": "text", "optional": true, "mark": "metadata" },
         "tier": { "type": "integer", "optional": true, "values": [0, 1, 2], "mark": "metadata" },
@@ -1970,7 +2021,8 @@
         },
         "reach_since": { "type": "integer", "mark": "metadata" },
         "added_at": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ref": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -2014,7 +2066,8 @@
         "limits": { "type": "json", "mark": "metadata" },
         "leave_alone": { "type": "flag", "mark": "metadata" },
         "ord": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "tried_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

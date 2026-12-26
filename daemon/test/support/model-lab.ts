@@ -24,6 +24,7 @@ import { DevAuditSink } from './dev-audit.ts';
 import { ownerOf } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { openEyes } from './open-eyes.ts';
 import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { putItem, signItem } from './signer.ts';
@@ -169,6 +170,7 @@ export async function modelLab(
         },
       });
       if (o.withoutAudit !== true) h.provide('audit', audit);
+      h.provide('pictures', openEyes(h));
     },
   });
   const models = modelsModule({
@@ -245,7 +247,7 @@ export async function modelLab(
       );
     },
     request: (r) => ({
-      ...{ chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
+      ...{ threadId: 'thr_lab', chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
       ...{ maxOutputTokens: 1000, cacheTtl: 'short', attempts: gate },
       ...r,
     }),

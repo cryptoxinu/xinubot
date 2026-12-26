@@ -173,7 +173,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | Device key | P-256 signing, Secure Enclave, this device only | After login |
 | Approval key | P-256 signing, Secure Enclave, `privateKeyUsage` and `biometryCurrentSet`; no password, watch or other fallback | Touch ID for the enrolled fingers of this account |
 | Store key; pinned daemon key, device id, epoch, audit head | Keychain, data protection, this device only, the app's access group | After login |
-| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `link` | While the app is unlocked |
+| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `half_written` (begun on a card and not sent), `link` | While the app is unlocked |
 
 ## Behaviour
 ### L35a: pairing and keys
@@ -195,7 +195,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | 10 | On an unencrypted volume `persistent` is false: the mirror lives in memory and Health says so. |
 | 11 | On screen lock, sleep, a switch to another account, or 5 minutes without input (they do not run while a visible window shows a bot that answers, a live picture or a talk by voice), the app covers every window, closes the quick panel and the menu-bar panel, closes the store and drops the key from memory. While locked the menu-bar item shows its mark and count only; opening it, the shortcut, the Services entry or a drop asks for `authenticateOwner` first and keeps what was handed over in memory until then. It asks for `authenticateOwner` once after its start. Coming back on an unlocked Mac asks for nothing more: the first touch opens it at the same place, with the text that was half written. What was sent or typed and has not reached the daemon is kept in the sealed store, and on an unencrypted volume in memory. The signing sheet, the pairing window and the secure form are always left out of screen capture. |
 | 12 | Unpair, or a `device_revoked` answer signed by the pinned key, runs `MirrorVault.destroy` and `KeyVault.destroy`, removes delivered notices, badge, caches and saved state. An unsigned one only stops the link. |
-| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger` and `composer` stay. |
+| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger`, `composer` and `half_written` stay. |
 | 14 | A Mac that wakes after days syncs before it draws anything as current. Outbox items past their age are shown and not sent, a decision past its expiry is never sent, a stale read mark changes nothing, and its unsent text is offered beside the newer one. Delivered notices are checked against open cards before a new one is shown. |
 
 ### L35a: window, sidebar and composer
@@ -227,7 +227,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 ### L35a: release, budgets and access
 | # | Rule |
 |---|---|
-| 29 | `release-mac.yml` gains two jobs: `mac_client_build` builds from a clean checkout without a secret; `mac_client` signs, notarises, staples and publishes digest and provenance. The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
+| 29 | `release-mac.yml` gains a job and builds on another: `mac_client_build` builds from a clean checkout without a secret; `host_app` signs, notarises and staples both apps under the owner's one approval, and publishes digest and provenance of both (CHANGES 1023). The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
 | 30 | No figure for memory, launch or idle use comes from a source. `Tools/measure.sh` records, on the hosted runner and on one real Mac: launch to the first frame with stored data; resident memory after 5 idle minutes, and with 10,000 events mirrored and a thread open; processor time and wake-ups over 10 idle minutes, connected. The designer sets each gate from the first figures. Meanwhile: the app never polls, and while idle sets no timer under 30 seconds. |
 | 31 | VoiceOver reads sidebar, chat and panel in that order and can complete every action. Full Keyboard Access reaches every control. Increase Contrast, Reduce Motion and Reduce Transparency change the tokens. Text has five sizes. Pointer targets are at least 24 by 24 points. A state is never shown by colour alone. |
 
@@ -404,6 +404,11 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
 10. A device in question (R-541). `sayFirst` and `notByYou` in `GET /devices` only help the owner: the daemon checks each
    signature and each OK by itself, so an app that leaves them out gains nothing. Try to learn from them of a question
    that was put to others, and to have an app keep "first say that it is yours" after the owner has answered.
+11. The line of the notices (rules 26 and 27). It is open while the app is locked, with the device key, which the system
+   gives out after the first unlock; the words are in the memory of the app for as long as it takes to hand them to the
+   system, and are left out unless the owner switched them on. Try to keep a notice on the screen after its card was
+   answered, by ending the line at each step; to learn of a talk that is private to a phone; to hold up the notices of a
+   phone with a Mac that never confirms; and to wipe a locked Mac with a word that the daemon did not sign.
 
 ## Defaults for open points
 | Point | Default |

@@ -93,6 +93,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             ...{ ...common, tools },
             ...asks,
             ...{ control, chosenAt, judging },
+            pictures: () => h.optional('pictures'),
           }),
       );
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the

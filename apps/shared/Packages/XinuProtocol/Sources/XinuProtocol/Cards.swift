@@ -364,6 +364,31 @@ public enum NoGrant: OpenEnum {
   }
 }
 
+/// How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.
+public enum ByHand: OpenEnum {
+  case messages
+  case copy
+  case unknown(String)
+
+  public static let known: [Self] = [.messages, .copy]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "messages": self = .messages
+    case "copy": self = .copy
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .messages: "messages"
+    case .copy: "copy"
+    case .unknown(let value): value
+    }
+  }
+}
+
 /// One line for the owner about a flag, with the time, the bot or the figure it is about.
 public struct DraftNote: Codable, Sendable, Equatable {
   public var flag: DraftFlag
@@ -430,13 +455,14 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var settles: Settles?
   public var canSend: CanSend?
   public var accountName: String?
+  public var byHand: ByHand?
   public var noGrant: NoGrant?
   public var notes: [DraftNote]?
   public var audience: DraftAudience?
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, accountName: String? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -459,6 +485,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.settles = settles
     self.canSend = canSend
     self.accountName = accountName
+    self.byHand = byHand
     self.noGrant = noGrant
     self.notes = notes
     self.audience = audience
@@ -898,16 +925,18 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var diff: String
   public var diffBlob: Sha256?
   public var contradicts: String?
+  public var known: String?
   public var oneLine: String?
   public var recordId: RecordId?
   public var items: [ProposalItem]?
   public var fullAccess: Bool?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
     self.contradicts = contradicts
+    self.known = known
     self.oneLine = oneLine
     self.recordId = recordId
     self.items = items

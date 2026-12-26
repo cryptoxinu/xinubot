@@ -24,6 +24,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /backup/run': 'less',
   'POST /backup/test': 'less',
   'WS /stream': 'read',
+  // What the app of a Mac tells its owner. A command line shows no notices.
+  'WS /notices': 'write',
   'WS /node': 'node',
   'POST /threads': 'talk',
   'GET /threads/{id}/events': 'read',
@@ -116,6 +118,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /reminders/{bot}/{slug}/state': 'write',
   'GET /reminders/upcoming': 'read',
   'POST /reminders/held': 'write',
+  'POST /reminders/dayparts': 'write',
+  'GET /today': 'read',
+  'GET /attention/held': 'read',
+  'POST /attention/less': 'write',
   'GET /accounts': 'read',
   'POST /accounts': 'write',
   'DELETE /accounts/{id}': 'write',
@@ -155,6 +161,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'DELETE /update/aside/{id}': 'write',
   // Blobs stand with the read routes in the table of L02, uploads included.
   'POST /blobs': 'read',
+  'POST /blobs/parts': 'read',
+  'POST /blobs/join': 'read',
   'GET /blobs/{sha}': 'read',
   'POST /devices/continuity': 'write',
   'POST /push/register': 'write',

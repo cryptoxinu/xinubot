@@ -128,7 +128,7 @@ export async function recallFigures(x: EvalLab, o: { rows: number; seed: number 
   const six = await answered(q.recall, 6);
   out.push(
     figure(`recall${crowd}`, 'model file', { min: 45 }, recall),
-    figure(`paraphrase within 6${crowd}`, 'model file', { min: o.rows > 0 ? 30 : 34 }, near),
+    figure(`paraphrase within 6${crowd}`, 'model file', { min: o.rows > 0 ? 30 : 37 }, near),
     figure(
       `paraphrase without a shared word${crowd}`,
       'model file',

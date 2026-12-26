@@ -14,6 +14,7 @@ import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
+import { seesPictures } from '../models/control.ts';
 import { byVersion } from '../models/families.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { decide, isDearer } from './automatic.ts';
@@ -170,20 +171,10 @@ export class Resolver {
     if (role !== 'vision') return [...own, ...talk];
     const seeing = talk.map((l) => ({
       ...l,
-      choice: { ...l.choice, refs: l.choice.refs.filter((ref) => this.#sees(ref)) },
+      choice: { ...l.choice, refs: l.choice.refs.filter((ref) => seesPictures(this.#o.control(), ref)) },
     }));
     const some = seeing.filter((l) => l.choice.refs.length > 0 || l.choice.mode === 'automatic');
     return [...own, ...some];
-  }
-
-  #sees(ref: ModelRef): boolean {
-    const control = this.#o.control();
-    const signIns = control?.profiles().filter((p) => p.provider === ref.provider) ?? [];
-    return signIns
-      .filter((p) => ref.profile === undefined || p.profile === ref.profile)
-      .some((p) =>
-        control?.models(p.profile).some((m) => m.model === ref.model && m.capabilities.includes('images')),
-      );
   }
 
   /** Each with its sign-in, in the order in which they are asked. */

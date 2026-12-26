@@ -22,6 +22,7 @@ import type { DaemonModule } from '../../src/host.ts';
 import { rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import type {
   SdkInitMessage,
   SdkInitResult,
@@ -36,6 +37,7 @@ import type { Tool } from '../../src/tools/types.ts';
 import type { SignIn } from './sign-in.ts';
 import { defaultInit } from './fake-subscription-transport.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
+import type { Eyes } from '../pictures/support/eyes.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 /** A result frame that ends the model's turn cleanly, at zero vendor cost unless a test says otherwise. */
@@ -250,6 +252,10 @@ export async function planDaemon(
     billing?: () => { planOnly: boolean; overageEnabled: boolean };
     /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    /** The part of Xinu Host that reads pictures. */
+    eyes?: Eyes;
+    /** The model of the plan sees no pictures. */
+    blind?: true;
     /** The signed day/month spending ceiling in micros. Default $100; set low to refuse a priced fallback (BR8-4). */
     dayMicro?: number;
     /** Restart on an existing data folder and its base (EN-18): the engine recovers the run the last daemon left. */
@@ -266,6 +272,8 @@ export async function planDaemon(
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
+    ...(o.eyes === undefined ? {} : { fixtures: o.eyes.fixtures }),
+    ...(o.eyes === undefined || o.blind === true ? {} : { sees: true }),
     ...(o.judge === undefined ? {} : { judge: o.judge }),
     ...(o.root === undefined ? {} : { root: o.root }),
     ...(o.dayMicro === undefined ? {} : { real: { dayMicro: o.dayMicro } }),
@@ -285,5 +293,6 @@ export async function planDaemon(
       return m;
     },
   });
+  if (o.eyes !== undefined) o.eyes.folder = dataDir(d.root).blobs;
   return { ...d, probe, base };
 }
