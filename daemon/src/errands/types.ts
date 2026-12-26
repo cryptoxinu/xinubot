@@ -106,6 +106,12 @@ export interface Plan {
   unclear?: { ref: string; label: string; why: string };
   /** Files that a page nobody has seen yet may ask for. */
   files: ErrandFile[];
+  /** The record that the owner signed last, by which a new one says what has changed. */
+  signed?: ErrandRecord;
+  /** Pages that came after it and ask for nothing that is not signed for (rule 14). They are on no sheet yet. */
+  more: KeptPage[];
+  /** The page at which the form stands. */
+  at: number;
 }
 
 export interface Release {

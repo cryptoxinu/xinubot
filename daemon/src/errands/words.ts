@@ -75,8 +75,9 @@ export const isNoChoice = (text: string): boolean => {
   return words.length === 0 || NO_CHOICE.some((p) => at(p, words, 0));
 };
 export const wantsAccount = says(WANTS_ACCOUNT);
-/** Words of receipt, and none beside them that say that something is missing. */
-export const saysReceived = (text: string): boolean => says(RECEIPT)(text) && !says(NOT_YET)(text);
+/** Words that something is missing or went wrong. Beside them no word of receipt counts. */
+export const saysFailed = says(NOT_YET);
+export const saysReceived = (text: string): boolean => says(RECEIPT)(text) && !saysFailed(text);
 
 /** What follows a word for a number of a case: letters and digits, with at least three digits. */
 const REFERENCE =
