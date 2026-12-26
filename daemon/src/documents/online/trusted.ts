@@ -36,9 +36,10 @@ function ofChanges(changes: readonly CellChange[]): Allowed {
     const { kind, at } = structure;
     const count = kind === 'sort' ? 0 : rowsIn(at).count;
     const wanted = { insert_rows: 'insert', delete_rows: 'delete', sort: 'sort' }[kind];
+    const countOf = (s: Step): number => (s.step === 'insert' || s.step === 'delete' ? s.count : 0);
     return {
       ...{ ...none, isWhole: true },
-      others: [(s) => s.step === wanted && (s.step === 'sort' || s.count === count)],
+      others: [(s) => s.step === wanted && countOf(s) === count],
     };
   }
   const local = changes.filter((c) => c.op !== 'structure');

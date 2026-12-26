@@ -81,6 +81,8 @@ function putRequest(cells: readonly Put[]): JsonObject {
   };
 }
 function structureRequest(s: Exclude<Step, Put>): JsonObject {
+  // Only a workbook of Excel has it. Here new rows are put in and written.
+  if (s.step === 'add') throw new XinuError('unsupported', 'a sheet of Google has no such step');
   if (s.step === 'sort')
     return {
       sortRange: {

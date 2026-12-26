@@ -209,10 +209,10 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   async changed(file: Source, change: Change, ctx: ToolContext, baseTag?: string): Promise<Changed> {
     if ('onSigned' in change && change.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
     const done = await this.#work({ input: file }, change, ctx, baseTag).catch(told);
-    const { answer } = done;
+    const [of, isUnsure] = [toldOf(done.answer), done.answer['isUnsure'] === true];
     return {
-      ...{ bytes: done.made, tag: done.tag, beforeTag: done.tags.input ?? '', ...toldOf(answer) },
-      isSigned: answer['takenOut'] !== undefined || answer['isUnsure'] === true,
+      ...{ bytes: done.made, tag: done.tag, beforeTag: done.tags.input ?? '', ...of },
+      isSigned: of.told['takenOut'] !== undefined || isUnsure,
     };
   }
 

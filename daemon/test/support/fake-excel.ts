@@ -346,10 +346,10 @@ export class FakeExcel {
   constructor(drive: FakeOneDrive) {
     drive.driveType = 'business';
     drive.workbooks = (f, path, r) => this.#answer(f, path, r);
-    const { add } = drive;
+    const add = drive.add.bind(drive);
     // A workbook is opened when somebody first asks for its inside, and reading it takes a moment.
     drive.add = (f): Stored => {
-      const file = add.call(drive, f);
+      const file = add(f);
       if (file.name.endsWith('.xlsx')) this.#opening.push(this.of(file));
       return file;
     };

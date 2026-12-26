@@ -38,6 +38,8 @@ export async function excelLab(
   o: { proof?: Proof; sheets?: SheetMade[]; others?: Stored['others'] } = {},
 ): Promise<ExcelLab> {
   const x = await onlineTools(t);
+  // A few edits of a workbook ask more often than an account may in one minute.
+  x.waits = () => undefined;
   const excel = new FakeExcel(x.one);
   const account = x.account('microsoft', { use: 'read_write' });
   const file = x.one.add({

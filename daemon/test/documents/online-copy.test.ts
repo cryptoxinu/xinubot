@@ -88,7 +88,7 @@ test('online.copy: no file is ever replaced, also not one that gets the name in 
   x.one.instead = (path, r) => {
     if (r.method === 'POST' && path.endsWith('/createUploadSession')) {
       const name = decodeURIComponent(/:\/([^:]+):\//.exec(path)?.[1] ?? '');
-      if (!x.one.files.some((f) => f.name === name))
+      if (!x.one.files.some((f) => f.id === 'theirs'))
         x.one.add({ id: 'theirs', name, body: Buffer.from('theirs') });
     }
     return null;

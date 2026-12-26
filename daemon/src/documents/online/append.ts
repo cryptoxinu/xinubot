@@ -226,8 +226,8 @@ interface Longer {
 /** Formulas that read all of the data and have to read the new rows. What only goes down, the service does by itself. */
 function longerIn(pages: ReadonlyMap<number, Page>, known: Names, plan: RowsPlan, follow: Follow): Longer[] {
   const index = known.sheets.indexOf(plan.sheet.toLowerCase());
-  // With a table that begins above the sheet no reference takes anything in.
-  const down = new Follow({ ...plan, first: -1 }, index, known);
+  // With a table that has no columns no reference takes anything in, whichever cell holds it.
+  const down = new Follow({ ...plan, left: Infinity, right: 0 }, index, known);
   const out: Longer[] = [];
   for (const page of pages.values()) {
     const sheet = known.sheets.indexOf(page.name.toLowerCase());

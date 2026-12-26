@@ -250,9 +250,20 @@ test('online.switch: without the word of the owner for this account nothing is c
 
 test('online.refuse: what is not changed there is said, and nothing goes out', async (t) => {
   const x = await lab(t);
-  const baseTag = await x.tag(x.w, x.source);
-  const edit = (more: JsonObject): Promise<Called> =>
-    x.sheet(x.w, { op: 'edit', source: x.source, baseTag, changes: [PIECES], ...more });
+  const range = { startRowIndex: 0, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 2 };
+  x.s.page(
+    'Named',
+    [
+      ['Place', 'Pieces'],
+      ['shelf', 1],
+    ],
+    { tables: [{ name: 'Places', range }] },
+  );
+  // It is read before each edit, for a bot that only gets a no is stopped after some of them.
+  const edit = async (more: JsonObject): Promise<Called> => {
+    const baseTag = await x.tag(x.w, x.source);
+    return x.sheet(x.w, { op: 'edit', source: x.source, baseTag, changes: [PIECES], ...more });
+  };
   refusedWith(
     await edit({ to: 'copy' }),
     'invalid_argument',
@@ -261,7 +272,7 @@ test('online.refuse: what is not changed there is said, and nothing goes out', a
   refusedWith(await edit({ signed: 'blank' }), 'invalid_argument', /leave out "blank"/);
   for (const [changes, code, why] of [
     [[set(['E3', { n: '1' }])], 'needs_app', /holds a formula/],
-    [[set(['A1', 'Name'])], 'needs_app', /the name of a column/],
+    [[{ ...set(['A1', 'Name']), sheet: 'Named' }], 'needs_app', /the name of a column of the table "Places"/],
     [[set(['C3', { n: '10' }])], 'invalid_argument', /holds these values already/],
     [[set(['C99', { n: '1' }])], 'needs_app', /has 24 rows/],
     [
@@ -286,6 +297,7 @@ test('online.refuse: what is not changed there is said, and nothing goes out', a
   );
   assert.equal(x.sent(), 0);
   // Another conversation has read nothing of it.
+  const baseTag = await x.tag(x.w, x.source);
   const other = await x.p.atWork({ mode: 'ask' });
   refusedWith(
     await x.sheet(other, { op: 'edit', source: x.source, baseTag, changes: [PIECES] }),

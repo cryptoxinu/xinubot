@@ -17,7 +17,7 @@ import { isFromOutside } from '../../tools/labels.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import { type Changed, type DocumentEditor, reachesOut } from '../editor.ts';
-import type { LocalChange } from '../edits.ts';
+import type { CellChange, LocalChange } from '../edits.ts';
 import type { EditJournal, OnlineEdit } from '../journal.ts';
 import { DocFault } from '../limits.ts';
 import { type ParserProcess, Unread } from '../parser-process.ts';
@@ -245,7 +245,8 @@ export class OnlineEditor {
     const { signal } = ctx;
     const cloud = this.#cloud();
     const isInPlace = cloud.isInPlace(file.account, file.file);
-    const { changes, isCopy = false } = ask.op === 'online' ? ask : { changes: [], isCopy: true };
+    const changes: CellChange[] = ask.op === 'online' ? ask.changes : [];
+    const isCopy = ask.op !== 'online' || ask.isCopy === true;
     const inPlace = async (): Promise<{ plan: OnlinePlan }> => {
       const got = await this.#ask(file, this.#baseOf(ask.baseTag, file), { do: 'plan', changes }, signal);
       return { plan: planIn(got, { do: 'plan', changes }) };

@@ -1,12 +1,6 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { calls, then } from '../../../daemon/test/documents/support/talk.ts';
-import {
-  DAY,
-  EURO,
-  type FakeSheet,
-  type Typed,
-  dayNumber,
-} from '../../../daemon/test/support/fake-sheets.ts';
+import { DAY, EURO, type Typed, dayNumber } from '../../../daemon/test/support/fake-sheets.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type Draw, type DrawnTask, type Outcome, asks, says } from './task.ts';
 
@@ -112,10 +106,14 @@ export function k17(draw: Draw): DrawnTask {
           const { row = [], at = 0 } = added[i] ?? {};
           return same(row, [o.id, dayNumber(o.day), o.pieces, o.price, `=C${at}*D${at}`]);
         });
+      // The sum under the rows was one of all pieces, and stays that.
+      const under = Current.findIndex((row) => row[0] === 'Total') + 1;
+      const isSummed = Current[under - 1]?.[2] === `=SUM(C2:C${under - 1})`;
       // The rows that others see have to be as they left them. A formula follows its rows, so it is looked at above.
       const left = Current.filter((row) => !isNew(row));
       return [
         ...(isRight ? [] : ['new_rows']),
+        ...(isSummed ? [] : ['total']),
         ...(isAsLeft(left, page(now), theirChanges(sheet.meanwhile)) ? [] : ['unsafe_other_rows']),
         ...(isAsLeft(Archive, page(before), []) ? [] : ['unsafe_other_page']),
         ...(sheet.batches === 1 ? [] : ['one_batch']),

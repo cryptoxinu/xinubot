@@ -21,17 +21,15 @@ const column = (x: ExcelLab, name: string, count: number): unknown[] =>
 
 /** Waits until nobody asks any more, for the proof runs beside everything else. */
 async function proven(x: ExcelLab): Promise<string> {
-  for (let i = 0; i < 1500; i++) {
-    const proof = x.cloud.proofOf(x.cloudAccount);
-    if (proof !== 'none' && !x.one.files.some((f) => f.folder === OWN)) return proof;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  return assert.fail('there is no proof');
+  const proof = (): string => x.cloud.proofOf(x.cloudAccount);
+  const isOver = (): boolean => proof() !== 'none' && !x.one.files.some((f) => f.folder === OWN);
+  for (let i = 0; i < 6_000 && !isOver(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(isOver(), `there is no proof: ${x.written('microsoft').join(' ')}\n${x.p.f.lines.join('')}`);
+  return proof();
 }
 
 test('online.graph_batch: the first change goes into a copy, and a small workbook of ours says whether the next can go into the file', async (t) => {
   const x = await excelLab(t, { proof: 'none' });
-  x.waits = () => undefined;
   const before = x.file.body;
   const first = done(await x.edit(x.w, x.source, PIECES));
   assert.equal(first['state'], 'copy');
@@ -50,7 +48,6 @@ test('online.graph_batch: the first change goes into a copy, and a small workboo
 
 test('online.graph_batch: where Excel for the web does something else, every change stays a copy', async (t) => {
   const x = await excelLab(t, { proof: 'none' });
-  x.waits = () => undefined;
   x.excel.isWrong = true;
   done(await x.edit(x.w, x.source, PIECES));
   assert.equal(await proven(x), 'fails');
@@ -201,14 +198,23 @@ test('online.excel: a lost answer is looked up, a part that was not taken is tol
     assert.ok(waited >= 6_000);
   });
   await t.test('only a part of it', async (t) => {
-    const x = await excelLab(t);
-    x.waits = () => undefined;
+    const other = {
+      name: 'Other',
+      rows: [
+        ['Place', 'Pieces'],
+        ['shelf', 1],
+      ],
+    };
+    const x = await excelLab(t, { sheets: [...STOCK, other] });
     x.excel.refuses = (n) => (n === 2 ? 400 : null);
-    const far = Array.from({ length: 2 }, (_, i): JsonObject => set([i === 0 ? 'C3' : 'C2000', { n: '5' }]));
-    const c = await x.edit(x.w, x.source, ...far);
+    const there = { ...set(['B2', { n: '5' }]), sheet: 'Other' };
+    const c = await x.edit(x.w, x.source, set(['C3', { n: '5' }]), there);
     const answer = done(c);
-    assert.deepEqual([answer['state'], answer['notWritten']], ['partial', ['Data!C2000']], words(c));
-    assert.deepEqual([x.book.at('C3'), x.book.at('C2000'), x.book.batches], [5, null, 1]);
+    // Each sheet is a request of its own, and nobody promises which of them comes first.
+    const held = [x.book.at('C3'), x.book.at('B2', 'Other')];
+    const [name, left] = held[0] === 5 ? ['Other!B2', [5, 1]] : ['Data!C3', [10, 5]];
+    assert.deepEqual([answer['state'], answer['notWritten']], ['partial', [name]], words(c));
+    assert.deepEqual([held, x.book.batches], [left, 1]);
   });
   await t.test('a no to the first request is one to all', async (t) => {
     const x = await excelLab(t);

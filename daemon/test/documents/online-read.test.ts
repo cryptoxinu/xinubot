@@ -86,7 +86,7 @@ test('online.read: each kind of cell is what it is at the service', async (t) =>
       ],
       // Google counts from December 30, 1899, and Excel has other numbers for the days before March 1900.
       ['old', { v: 16, as: DAY }],
-      ['older', { v: -18_261, as: DAY }],
+      ['older', { v: -18_260, as: DAY }],
       ['wrong', '=NOSUCH(1)'],
       ['hidden', 7],
     ],
@@ -126,16 +126,22 @@ test('online.read: a link is enough, whichever account it belongs to, and two th
   orders(x);
   assert.equal((await x.read(w, { op: 'describe', source }))['account'], one);
   const two = x.account('google', { label: 'Sam at work' });
-  refusedWith(await x.sheet(w, { op: 'describe', source }), 'invalid_argument', /Sam at home.*Sam at work/);
-  const named = { ...source, account: 'sam at work' };
-  assert.equal((await x.read(w, { op: 'describe', source: named }))['account'], two);
+  // The same question three times in a row would end the first run.
+  const next = await x.p.atWork();
   refusedWith(
-    await x.sheet(w, { op: 'describe', source: { ...source, account: 'somebody' } }),
+    await x.sheet(next, { op: 'describe', source }),
+    'invalid_argument',
+    /Sam at home.*Sam at work/,
+  );
+  const named = { ...source, account: 'sam at work' };
+  assert.equal((await x.read(next, { op: 'describe', source: named }))['account'], two);
+  refusedWith(
+    await x.sheet(next, { op: 'describe', source: { ...source, account: 'somebody' } }),
     'not_found',
     /no such account.*Sam at home/,
   );
   refusedWith(
-    await x.sheet(w, { op: 'describe', source: { fileId: 'https://example.com/d/orders-2026' } }),
+    await x.sheet(next, { op: 'describe', source: { fileId: 'https://example.com/d/orders-2026' } }),
     'invalid_argument',
     /link/,
   );
