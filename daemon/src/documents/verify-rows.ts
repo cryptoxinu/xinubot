@@ -30,6 +30,8 @@ import {
 import { SumCheck } from './xlsx/check.ts';
 import { BY_PLACE, moved } from './xlsx/formula.ts';
 import type { Book } from './xlsx/workbook.ts';
+import { checkDrawn, isDrawnPlace } from './verify-drawn.ts';
+import { placesIn } from './verify-follow.ts';
 import {
   FORMULAS,
   LISTS,
@@ -313,7 +315,21 @@ async function checkAround(
       if (type === 'drawing' && expected.isOurs(name)) await check(to, (marks) => drawingAfter(marks, plan));
     }
   }
-  await checkChain({ ...o, sheet: plan.sheet, books: { old: book, next } });
+  const books = { old: book, next };
+  const text = (said: string): string => expected.formula(said, '', { from: null }).text;
+  const isTorn = ({ bottom }: Range): boolean => rowAfter(plan, bottom) !== bottom;
+  await checkDrawn(
+    { ...o, books },
+    {
+      text,
+      rows: (range) => reachAfter(plan, { ...range, isRange: true, isFixed: true }, null),
+      isOurs: (sheet) => expected.isOurs(sheet),
+      isLeftBehind: (said) =>
+        [...placesIn(said, '')].some((p) => expected.isOurs(p.sheet) && isTorn(p.range)),
+      mayStay: (range) => range === null || !isTorn(range),
+    },
+  );
+  await checkChain({ ...o, sheet: plan.sheet, books });
 }
 
 /** Whether a place holds what an edit that adds rows may write there. */
@@ -377,7 +393,7 @@ export async function verifyRows(o: {
   if (isText) {
     if (places.length !== 1 || places[0]?.was !== '')
       throw failed('more than one place of the text was changed');
-  } else checkPlaces(places, o.main, (p) => isOwnPlace(plan, p));
+  } else checkPlaces(places, o.main, (p) => isDrawnPlace(p) || isOwnPlace(plan, p));
 
   const longer: { sheet: string; ref: string; before: string; after: string }[] = [];
   for (const { name, part } of old.entries) {

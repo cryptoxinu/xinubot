@@ -36,7 +36,15 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   { letter: 'e', part: 'mail', does: "UPDATE cards SET state = 'superseded' WHERE kind = 'draft'" },
   { letter: 'e', part: 'mail', does: 'DELETE FROM style_events' },
+  { letter: 'e', part: 'mail', does: 'DELETE FROM contacts_sent' },
   { letter: 'e', part: 'mail', does: 'UPDATE entities SET audience = NULL, audience_confirmed = 0' },
+  // One choice was made, and one was not.
+  {
+    letter: 'e',
+    part: 'found',
+    does: 'UPDATE find_picks SET picked = NULL, picked_at = NULL, used_at = NULL WHERE used_at IS NOT NULL',
+  },
+  { letter: 'e', part: 'found', does: 'DELETE FROM find_picks WHERE picked_at IS NULL' },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 

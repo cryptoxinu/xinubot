@@ -100,9 +100,11 @@ export function triggersModule(o: {
       attempt.signal.addEventListener('abort', () => (undo(), void watcher?.close()), { once: true });
     },
     async stop() {
+      // The one of this start: a test wires the same module again before the door has closed.
+      const mine = watcher;
       files?.close();
       await door?.set(false);
-      await watcher?.close();
+      await mine?.close();
     },
   };
 }

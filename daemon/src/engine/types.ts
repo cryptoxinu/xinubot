@@ -276,12 +276,19 @@ export interface ReviewEnd {
 export interface EngineSignals {
   /** After the commit of a decision. */
   decided(actionId: string): void;
-  /** For "Send now": an approved send that is held. Throws for any other. */
-  sendNow(actionId: string): void;
+  /** For "Send now", in the transaction of that answer: an approved send that is held. Throws for any other. */
+  sendNow(t: Tx, actionId: string): void;
   /** In the transaction that ends the draft. */
   reviewEnded(t: Tx, e: ReviewEnd): void;
   /** In the transaction that raises `accounts.binding`. */
   bindingChanged(t: Tx, account: string): void;
+  /**
+   * In the transaction that pauses an account. A send of it that the owner has approved goes no more by itself, also not
+   * when the pause ends before its undo time does: it waits for "Send now", as after a pause of everything.
+   */
+  accountPaused(t: Tx, account: string): void;
+  /** In the transaction that asks for something newer in its place: nobody has answered this one, and nobody can now. */
+  replaced(t: Tx, actionId: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
   /**
