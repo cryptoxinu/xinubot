@@ -178,8 +178,8 @@ import XinuSync
     @Test func aKeptOneSaysSo() async {
       let model = await model([view()])
       let heard = Heard(KeptViewFoot(id: id, bot: bot, stage: stage).environment(model))
-      let words = heard.words
-      #expect(words.contains { $0.contains("Kept") }, "\(words)")
+      let all = heard.all
+      #expect(heard.words.contains { $0.contains("Kept") }, "\(all)")
     }
 
     @Test func theBotsPageHasWhatIsKeptAndWhatWasRemoved() async throws {

@@ -26,17 +26,25 @@
     deinit { MainActor.assumeIsolated { window.close() } }
 
     /// In the order in which they are read.
-    var words: [String] {
-      var found: [String] = []
+    var words: [String] { elements.map(\.words).filter { !$0.isEmpty } }
+    /// Everything that is there, also what has no words, for the message of a test that misses some.
+    var all: [String] { elements.map { "\($0.role): \($0.words)" } }
+
+    private var elements: [(role: String, words: String)] {
+      var found: [(role: String, words: String)] = []
       func walk(_ element: AnyObject) {
         func get(_ name: String) -> Any? {
           let read = Selector((name))
           return element.responds(to: read)
             ? element.perform(read)?.takeUnretainedValue() : nil
         }
-        let words = [get("accessibilityLabel"), get("accessibilityValue")]
-          .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
-        if !words.isEmpty { found.append(words) }
+        func text(_ names: String...) -> String {
+          names.compactMap { get($0) as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
+        }
+        let words = text("accessibilityLabel", "accessibilityValue")
+        // The word of a menu is its title.
+        found.append(
+          (text("accessibilityRole"), words.isEmpty ? text("accessibilityTitle") : words))
         for child in get("accessibilityChildren") as? [AnyObject] ?? [] { walk(child) }
       }
       walk(host)
