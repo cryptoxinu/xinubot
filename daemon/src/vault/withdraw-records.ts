@@ -5,7 +5,7 @@ import type { Row, Tx } from '../store/index.ts';
 import { findCollection, findRow, isGone, revisionsOf } from '../trackers/rows.ts';
 import { settle } from '../trackers/store.ts';
 import { type Evidence, type Values, isEmpty } from '../trackers/types.ts';
-import type { Changing } from './withdraw-space.ts';
+import type { Changing } from './withdraw-entry.ts';
 import { inThreads, isObject, isSame, parsed } from './withdraw-values.ts';
 
 /*

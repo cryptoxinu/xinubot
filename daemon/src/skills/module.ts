@@ -8,6 +8,7 @@ import type { Prefix } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
 import { Tools } from '../tools/registry.ts';
 import { skillAdminTool } from '../tools/skill/skill-admin.ts';
+import { isGone } from '../runtime/context.ts';
 import { skillTool } from '../tools/skill/skill.ts';
 import { readJson } from '../tools/stored.ts';
 import { type DiskSkills, builtinSkills, externalSkills } from './disk-source.ts';
@@ -129,10 +130,13 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         );
       }
 
-      /** The index that a conversation began with. */
-      const frozenIn = async (prefix: string): Promise<Listed> => {
-        const { system } = await readJson<Prefix>(h.port('blobs'), prefix);
-        return readIndex(system.map((s) => s.text).join('\n\n'));
+      /** The index that a conversation began with. Null: it was purged, and the next run begins with a new one. */
+      const frozenIn = async (prefix: string): Promise<Listed | null> => {
+        const kept = await readJson<Prefix>(h.port('blobs'), prefix).catch((e: unknown) => {
+          if (isGone(e)) return null;
+          throw e;
+        });
+        return kept === null ? null : readIndex(kept.system.map((s) => s.text).join('\n\n'));
       };
 
       const ready = (): Promise<unknown> => h.need('skills');

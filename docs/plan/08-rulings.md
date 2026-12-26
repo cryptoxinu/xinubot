@@ -7319,7 +7319,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
 6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
-   them alone. The owner is told which of these still have the value, and can take them back.
+   them alone. The owner is told which of these still have the value, and can take them back. The same holds for what an
+   account is connected with, as nothing would be reached without it.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 

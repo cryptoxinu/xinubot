@@ -5,6 +5,7 @@ import type { BlobStore, Row, SqlDriver, Store } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import type { Reach } from './reach.ts';
 import { DRAFT_AT, DRAFT_FILES, OF_DRAFT } from './withdraw-drafts.ts';
+import type { OfSpace } from './withdraw-entry.ts';
 import { type Found, OF_SPACE } from './withdraw-space.ts';
 
 /*
@@ -77,8 +78,12 @@ const inWords = (json: string, at = ''): string => {
 };
 type MemoryTable = 'proposals' | 'memory_audit' | 'recall_log' | 'facts';
 /** What memory keeps of a space beside its conversations. */
-const MEMORY: Readonly<Record<MemoryTable, { columns: string[]; from: string; space: string }>> = {
+const MEMORY: Readonly<
+  Record<MemoryTable, { columns: string[]; file?: string; from: string; space: string }>
+> = {
   proposals: {
+    // The whole of a long one.
+    file: 'diff_blob',
     columns: ['x.target', 'x.diff', 'x.source', 'x.change', inWords('x.change')],
     from: `proposals x LEFT JOIN threads th ON th.id = json_extract(x.source, '$.threadId')`,
     space: `ifnull(th.space, json_extract(x.change, '$.space'))`,
@@ -127,13 +132,24 @@ export async function whereItStands(
     p.store.readTx((r) => r.prepare(sql).all(params));
   const note = (threadId: string, at: number): void =>
     void out.threads.set(threadId, Math.min(at, out.threads.get(threadId) ?? at));
+  const isText = (sha256: string): boolean =>
+    read("SELECT 1 AS n FROM blobs WHERE sha256 = ? AND media_type GLOB 'text/*'", sha256).length > 0;
+  // Many conversations begin with the same file.
+  const known = new Map<Finds, Map<string, Promise<boolean>>>();
+  const isIn = (sha256: string, finds: Finds): Promise<boolean> => {
+    const its = known.get(finds) ?? new Map<string, Promise<boolean>>();
+    known.set(finds, its);
+    const says = its.get(sha256) ?? fileSays(p.blobs, sha256, finds, isText);
+    its.set(sha256, says);
+    return says;
+  };
   /** Calls with each row that says one of the words. */
   const search = async (
-    of: { columns: readonly string[]; at: string; from: string; space: string },
+    of: { columns: readonly string[]; file?: string; at: string; from: string; space: string },
     found: (x: Row, threadId: string | null, at: number) => void,
   ): Promise<void> => {
-    const columns = of.columns.map((c, i) => `${c} AS c${i}`).join(', ');
-    const sql = `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time, ${columns} FROM ${of.from}
+    const columns = of.columns.map((c, i) => `, ${c} AS c${i}`).join('');
+    const sql = `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time${columns} FROM ${of.from}
       WHERE ${of.space} = ? AND x.rowid > ? ORDER BY x.rowid LIMIT ${PAGE}`;
     for (let after = -1; ;) {
       const rows = read(sql, space, after);
@@ -141,7 +157,12 @@ export async function whereItStands(
         const threadId = typeof x['of_thread'] === 'string' ? x['of_thread'] : null;
         const finds = reach.finds(threadId, Number(x['of_time']));
         const texts = of.columns.flatMap((_, i) => (typeof x[`c${i}`] === 'string' ? [x[`c${i}`]] : []));
-        if (texts.some((text) => isSaid(String(text), finds))) found(x, threadId, Number(x['of_time']));
+        const file = of.file === undefined ? null : x[of.file];
+        if (
+          texts.some((text) => isSaid(String(text), finds)) ||
+          (typeof file === 'string' && (await isIn(file, finds)))
+        )
+          found(x, threadId, Number(x['of_time']));
       }
       if (rows.length < PAGE) return;
       after = Number(rows.at(-1)?.['n']);
@@ -170,14 +191,12 @@ export async function whereItStands(
     });
 
   for (const table of Object.keys(OF_SPACE) as Found['table'][]) {
-    const { columns, ...of } = OF_SPACE[table];
+    const { columns, ...of }: OfSpace = OF_SPACE[table];
     await search({ ...of, columns: columns.map((c) => `x.${c}`) }, (x) =>
       out.rows.push({ table, n: Number(x['n']) }),
     );
   }
 
-  const isText = (sha256: string): boolean =>
-    read("SELECT 1 AS n FROM blobs WHERE sha256 = ? AND media_type GLOB 'text/*'", sha256).length > 0;
   const files = read(FILES, space);
   const look = async (x: Row): Promise<void> => {
     const [threadId, at] = [String(x['thread']), Number(x['at'])];
