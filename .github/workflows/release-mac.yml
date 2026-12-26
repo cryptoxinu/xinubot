@@ -202,8 +202,7 @@ jobs:
           path: ${{ runner.temp }}/out
           if-no-files-found: error
 
-  # Lays what was signed at the release of the tag, as a draft. The owner looks at it and publishes it by hand. No
-  # installed Xinu Host sees a draft: it is offered as an update from the moment it is published as the latest release.
+  # Lays what was signed at the release of the tag, as a draft. No installed Xinu Host sees a draft.
   publish:
     if: startsWith(github.ref, 'refs/tags/mac-v')
     needs: host_app
@@ -222,6 +221,80 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Xinu Host ${GITHUB_REF_NAME#mac-v}" \
             --notes 'How to check and install it: docs/operations/set-up-once.md' "$RUNNER_TEMP"/out/*
+
+  # One line for each check of lane L33, rule 19, that stands. The owner is not asked about a release that fails one.
+  release_check:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: host_app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: host
+          path: ${{ runner.temp }}/out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node evals/update/release-check.ts "$RUNNER_TEMP/out"
+
+  # The last step, and the owner's second approval: it makes the draft the release that every installed Xinu Host is offered
+  # (R-566). It runs no code but this, so nothing else gets a right to write. It can be started again at any point.
+  offer:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: [publish, release_check]
+    environment: offer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: host
+          path: ${{ runner.temp }}/out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#mac-v}
+          signed="$RUNNER_TEMP/out"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          fail() { echo "::error::$1"; exit 1; }
+
+          # The approval may come days later. Only the very files that this run has signed and checked go to a Mac.
+          mkdir "$work/draft"
+          gh release download "$GITHUB_REF_NAME" --dir "$work/draft"
+          diff -r "$signed" "$work/draft" >/dev/null || fail 'the draft does not hold the files that this run has signed'
+          # An old run must not take the place of a newer release.
+          latest=$(gh release list --exclude-drafts --limit 1000 --json tagName,isLatest \
+            --jq '.[] | select(.isLatest) | .tagName')
+          if [[ $latest == mac-v* ]] && ! printf '%s\n' "${latest#mac-v}" "$version" | sort -V -C; then
+            fail "$latest is offered already, and it is newer"
+          fi
+
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          # What a Mac reads, at the same address and without a login. GitHub may need a moment.
+          for _ in {1..20}; do
+            rm -f "$work/answer"
+            if curl --fail --silent --location --proto '=https' --max-time 30 --max-filesize 1048576 \
+              --output "$work/answer" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/release.json" \
+              && cmp -s "$work/answer" "$signed/release.json"; then
+              echo "version $version is offered"
+              exit 0
+            fi
+            sleep 15
+          done
+          answered=$(jq -r '.host.version | strings' "$work/answer" 2>/dev/null) || answered=
+          fail "a Mac that looks for the newest release gets version ${answered:-unknown} and not $version"
 
   mac_client_build:
     if: startsWith(github.ref, 'refs/tags/mac-v')
