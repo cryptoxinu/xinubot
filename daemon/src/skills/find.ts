@@ -278,15 +278,15 @@ export interface Nearness {
  * the question is only whether any is meant. Fitted to the model that ships by logistic regression on the sentences of
  * `daemon/test/fixtures/skills` that are for tuning (R-574). Another model needs others: `evals/live/skills/meaning.ts` tells.
  */
-const WEIGHTS = { always: -3, to: 13.5, lead: 10, words: 0.5, everyday: -8, asks: -1.6 } as const;
+const WEIGHTS = { always: -2.3, to: 13.6, lead: 9.3, words: 0.4, everyday: -10.1, asks: -1.8 } as const;
 /** What the words add when the skills are put in order. More words than `MOST_WORDS`, and a longer lead, say no more. */
 const WORDS = 0.25;
 const MOST_WORDS = 0.8;
 const MOST_LEAD = 0.2;
-/** What a skill is not for wins, unless it is nearer than that by so much. */
+/** What a skill is not for wins when it is nearer by so much: one short sentence is nearer than a whole description. */
 const AGAINST = 0.05;
 /** A second one is named when it is as near as this to the first. */
-const AS_NEAR = 0.03;
+const AS_NEAR = 0.04;
 
 /** The two nearest, and what speaks for the first of them being meant. */
 export function signalsOf(scores: readonly number[], near: Near, asks: boolean) {

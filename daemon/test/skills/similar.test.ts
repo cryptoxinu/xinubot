@@ -10,11 +10,13 @@ import { digestOfFiles, skillText, skillsStart } from '../support/skills-start.t
 const skill = (name: string, description: string, notFor: string[] = []): Findable => ({
   ...{ name, about: { title: '', description, when: [], notFor, body: '' } },
 });
-/** Says of two texts what a small model could: both speak of one of these subjects. */
+/** Says of two texts what a small model could: both speak of one of these subjects, and a short text more than a whole one. */
 const fake = (subjects: Record<string, RegExp>): Similar => ({
   near: (said, texts) =>
     Promise.resolve(
-      texts.map((t) => (Object.values(subjects).some((s) => s.test(said) && s.test(t)) ? 0.9 : 0.1)),
+      texts.map((t) =>
+        Object.values(subjects).some((s) => s.test(said) && s.test(t)) ? (t.includes('. ') ? 0.9 : 1) : 0.1,
+      ),
     ),
   know: () => undefined,
 });
@@ -34,7 +36,7 @@ test('similar: finds what no word finds, weighs against what a skill is not for,
     );
   assert.deepEqual(findSkills('my ficus is brown', [plants, cars]), []);
   assert.deepEqual(await find('my ficus is brown'), ['green-friends']);
-  assert.deepEqual(await find('a second hand engine'), [], 'as near to what it is not for');
+  assert.deepEqual(await find('a second hand engine'), [], 'nearer to what it is not for');
   assert.deepEqual(await find('tell me a joke'), []);
 });
 
