@@ -864,7 +864,7 @@ import XinuVerify
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
     let id = "vw_01JZ0000000000000000000001"
-    let titled = { KitView(id: id, rev: 1, title: $0, blocks: []) }
+    let titled = { @Sendable (title: String) in KitView(id: id, rev: 1, title: title, blocks: []) }
     await daemon.turn {
       $0.show(titled("before"), card: "crd_1", in: thread)
       $0.holdsAnswer = "/views"
@@ -1159,34 +1159,24 @@ func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
     #expect(live.byThread[thread] == nil)
   }
 
-  @Test func theFirstParagraphStaysWhileTheSecondIsWritten() async throws {
+  @Test func wordsThatDoNotCountGoAtOnce() async throws {
     let live = LiveTexts(frame: .milliseconds(1))
-    live.add(MessageDelta(messageId: "msg_1", blockIndex: 0, text: "First."), thread: thread)
-    let first = try #require(live.byThread[thread])
-    try await eventually("it is shown") { first.shown == "First." }
-    live.end(thread, message: "msg_1")
-    live.add(MessageDelta(messageId: "msg_1", blockIndex: 1, text: "Second"), thread: thread)
-    let second = try #require(live.byThread[thread])
-    try await eventually("it is shown") { second.shown == "Second" }
-    let stored: [MessageBlock] = [.text(TextBlock(text: "First."))]
-    #expect(second.whole(after: stored) == "First.\n\nSecond")
-    // The moment between the row of the second block and the end of its live words.
-    let both = stored + [.text(TextBlock(text: "Second"))]
-    #expect(second.whole(after: both) == "First.\n\nSecond")
-  }
-
-  @Test func theNextBlockComesWhileTheLastLettersOfTheFirstFlowOut() async throws {
-    let live = LiveTexts(frame: .milliseconds(1))
-    let text = String(repeating: "Some words. ", count: 40)
-    live.add(MessageDelta(messageId: "msg_1", blockIndex: 0, text: text), thread: thread)
-    live.end(thread, message: "msg_1")
-    live.add(MessageDelta(messageId: "msg_1", blockIndex: 1, text: "Second"), thread: thread)
+    let taken = MessageDelta(messageId: "msg_1", blockIndex: 0, text: "", restart: true)
+    live.add(
+      MessageDelta(messageId: "msg_1", blockIndex: 0, text: "I would rather not."), thread: thread)
+    // Of another message it takes nothing.
+    live.add(
+      MessageDelta(messageId: "msg_0", blockIndex: 0, text: "", restart: true), thread: thread)
+    #expect(live.byThread[thread] != nil)
+    live.add(taken, thread: thread)
+    #expect(live.byThread[thread] == nil)
+    // The next model writes under the same id, and nothing of the first stands before its words.
+    live.add(MessageDelta(messageId: "msg_1", blockIndex: 0, text: "One star."), thread: thread)
     let view = try #require(live.byThread[thread])
-    let whole = text + "\n\nSecond"
-    try await eventually("all is shown") { view.shown == whole }
-    #expect(live.byThread[thread] === view)
-    #expect(view.whole(after: [.text(TextBlock(text: text))]) == whole)
-    live.end(thread, message: "msg_1")
+    try await eventually("all is shown") { view.shown == "One star." }
+    // Nothing is left to be taken back while a card waits.
+    live.add(taken, thread: thread)
+    live.add(taken, thread: thread)
     #expect(live.byThread[thread] == nil)
   }
 }

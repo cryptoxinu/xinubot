@@ -386,3 +386,25 @@ test('race.hold_start', async (t) => {
     assert.equal(x.run(run).state, 'succeeded');
   });
 });
+
+test('wait.expiry_between: a time that is over between two looks at the clock still ends the wait', async (t) => {
+  const x = await engineStart(t);
+  const w = await atWork(x);
+  await w.end(waitFor(x, 'question', 'crd_none'));
+  assert.equal(x.run(w.run.id).state, 'needs_owner');
+  const resume = x.e.workers.resume.bind(x.e.workers);
+  x.e.workers.resume = (...of) => {
+    const goesOn = resume(...of);
+    x.e.workers.resume = resume;
+    x.clock.set(1);
+    return goesOn;
+  };
+  // One pass a millisecond before the end, and that millisecond is over when it sets the next wake.
+  x.clock.set(HOUR - 1);
+  x.e.queue.pulse();
+  await rest();
+  await x.clock.advance(1);
+  await rest();
+  assert.deepEqual(resumedBy(x), [null, 'expired']);
+  assert.equal(x.run(w.run.id).state, 'succeeded');
+});

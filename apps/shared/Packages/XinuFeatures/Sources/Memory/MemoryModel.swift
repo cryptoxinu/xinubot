@@ -2,166 +2,165 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
-/// What the bots of a space know, or one of them. It is read while the page is open and kept nowhere on this device.
+/// What the Mac knows, read while the page is there and kept nowhere on this device.
 @MainActor @Observable
 final class MemoryModel {
-  /// Whose memory is shown.
-  struct Scope: Hashable {
+  struct Asked: Equatable, Sendable {
+    /// Nil for all bots of the space.
     var bot: Slug?
     var space: Slug
+    var words = ""
+
+    fileprivate var search: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    fileprivate var isSearch: Bool { !search.isEmpty }
+
+    fileprivate func path(before: String?) -> String {
+      var parts = URLComponents()
+      parts.path = "/memory/search"
+      parts.queryItems = [
+        URLQueryItem(name: "space", value: space), bot.map { URLQueryItem(name: "bot", value: $0) },
+        isSearch ? URLQueryItem(name: "q", value: search) : nil,
+        before.map { URLQueryItem(name: "before", value: $0) },
+      ].compactMap(\.self)
+      return (parts.string ?? parts.path).replacing("+", with: "%2B")
+    }
   }
 
-  /// The last change made here, until the next one.
-  enum Done: Equatable {
-    case forgot(String, TombstoneId)
-    case shown(String, change: String)
-    case added(AddedThing)
-  }
-
-  private(set) var scope: Scope
-  private(set) var items: [KnownThing] = []
-  /// Words of other parts of the app, each with its own way back.
+  var asked: Asked
+  private(set) var things: [KnownThing] = []
   private(set) var lines: [KnownLine] = []
-  /// Where the next page begins. Nil on the last one.
+  private(set) var said: [SaidThere] = []
   private(set) var next: String?
-  private(set) var isLoaded = false
-  /// Why there is nothing to show, or no more.
+  /// Why there is nothing to show.
   private(set) var problem: String?
-  private(set) var found: KnownFound?
-  private(set) var done: Done?
-  var words = ""
-  @ObservationIgnored private let workspace: Workspace
-  @ObservationIgnored private let stage: Stage
+  private(set) var isReadingMore = false
+  /// The things whose bots were just changed here, with what takes that back.
+  private(set) var changed: [String: String] = [:]
+  private var answered: Asked?
+  let workspace: Workspace
 
-  init(bot: Slug?, space: Slug, workspace: Workspace, stage: Stage) {
-    scope = Scope(bot: bot, space: space)
+  init(_ workspace: Workspace, bot: Slug?, space: Slug) {
     self.workspace = workspace
-    self.stage = stage
+    asked = Asked(bot: bot, space: space)
   }
 
-  private var search: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
-  var isSearching: Bool { !search.isEmpty }
+  /// What was read is about these bots and this space. That of another space is never shown under its name.
+  var isKnown: Bool { answered?.space == asked.space && answered?.bot == asked.bot }
+  var isAnswered: Bool { answered == asked }
+  var isSearch: Bool { answered?.isSearch == true }
+  var isEmpty: Bool { things.isEmpty && lines.isEmpty && said.isEmpty }
 
-  func look(at new: Scope) async {
-    guard new != scope else { return }
-    scope = new
-    (items, lines, next, found, done) = ([], [], nil, nil, nil)
-    isLoaded = false
-    problem = nil
-    await read()
-  }
+  // MARK: Reading
 
-  /// All that was on the page before, and at least its first part.
+  /// Reads again as far as the owner had come, so that the list does not get shorter under their hand.
   func read() async {
-    let asked = scope
+    let asked = asked
+    let isSame = answered == asked
     do {
-      var all: [KnownThing] = []
-      var lines: [KnownLine] = []
-      var next: String?
-      repeat {
-        let page = try await workspace.known(in: asked.space, by: asked.bot, before: next)
-        if next == nil { lines = page.lines ?? [] }
-        all += page.items
-        next = page.next
-      } while next != nil && all.count < items.count
-      guard asked == scope else { return }
-      (items, self.lines, self.next) = (all, lines, next)
-      isLoaded = true
-      problem = nil
-      if isSearching { await find() }
-    } catch is CancellationError {} catch { fail(error, asked) }
-  }
-
-  func more() async {
-    guard let next else { return }
-    let asked = scope
-    do {
-      let page = try await workspace.known(in: asked.space, by: asked.bot, before: next)
-      // Another read may have come first.
-      guard asked == scope, next == self.next else { return }
-      let there = Set(items.map(\.ref))
-      items += page.items.filter { !there.contains($0.ref) }
-      self.next = page.next
-      problem = nil
-    } catch is CancellationError {} catch { fail(error, asked) }
-  }
-
-  /// Also what was said in the talks. An empty field shows the list again.
-  func find() async {
-    let (asked, words) = (scope, search)
-    guard !words.isEmpty else {
-      found = nil
-      return
-    }
-    do {
-      let answer = try await workspace.find(words, in: asked.space, by: asked.bot)
-      guard asked == scope, words == search else { return }
-      found = answer
-      problem = nil
-    } catch is CancellationError {} catch { fail(error, asked) }
-  }
-
-  private func fail(_ error: any Error, _ asked: Scope) {
-    if asked == scope { problem = Words.problem(error) }
-  }
-
-  // MARK: Changes
-
-  func forget(_ thing: KnownThing) async {
-    await change { .forgot(thing.value, try await self.workspace.forget([thing.ref])) }
-  }
-
-  func bringBack(_ forgotten: TombstoneId) async {
-    await change {
-      try await self.workspace.bringBack(forgotten)
-      return nil
-    }
-  }
-
-  func show(_ thing: KnownThing, to whom: KnownBy) async {
-    await change {
-      .shown(thing.value, change: try await self.workspace.show([thing.ref], to: whom))
-    }
-  }
-
-  func undo() async {
-    switch done {
-    case .forgot(_, let tombstone): await bringBack(tombstone)
-    case .shown(_, let id):
-      await change {
-        try await self.workspace.undoShow(id)
-        return nil
+      var first: KnownAnswer = try await workspace.load(asked.path(before: nil))
+      var all = first.items ?? first.known ?? []
+      while isSame, all.count < things.count, let next = first.next {
+        let more: KnownAnswer = try await workspace.load(asked.path(before: next))
+        all += more.items ?? []
+        first.next = more.next
       }
-    case .added, nil: break
+      // The owner has asked for something else in the meantime.
+      guard asked == self.asked else { return }
+      (things, lines, said) = (all, first.lines ?? [], first.said ?? [])
+      (next, answered, problem) = (first.next, asked, nil)
+    } catch is CancellationError {} catch {
+      if asked == self.asked { problem = Words.problem(error) }
     }
   }
 
-  func undo(_ line: KnownLine) async {
-    await change {
-      try await self.workspace.undo(line)
-      return nil
+  func readMore() async throws {
+    guard let next, !isReadingMore else { return }
+    isReadingMore = true
+    defer { isReadingMore = false }
+    let asked = asked
+    let more: KnownAnswer = try await workspace.load(asked.path(before: next))
+    guard asked == self.asked, next == self.next else { return }
+    let there = Set(things.map(\.id))
+    things += (more.items ?? []).filter { !there.contains($0.id) }
+    self.next = more.next
+  }
+
+  // MARK: Changing
+
+  func forget(_ thing: KnownThing) async throws {
+    let answer: TombstoneAnswer = try await say(
+      "POST /memory/forget",
+      ["refs": .array([.string(thing.ref)]), "reason": .string("On the page of what is known")])
+    change(thing.ref) { ($0.forgotten, $0.tombstoneId) = (true, answer.tombstoneId) }
+  }
+
+  /// One act may have forgotten more than one thing, and brings all of it back.
+  func bringBack(_ thing: KnownThing) async throws {
+    guard let undo = thing.tombstoneId else { return }
+    let _: TombstoneAnswer = try await say("POST /memory/forget", ["undo": .string(undo)])
+    for ref in things.filter({ $0.tombstoneId == undo }).map(\.ref) {
+      change(ref) { ($0.forgotten, $0.tombstoneId) = (nil, nil) }
     }
   }
 
-  /// `bot` is the one that reads it when the page shows the memory of all.
-  func add(_ words: String, by bot: Slug) async -> Bool {
-    let scope = scope
-    return await change {
-      .added(
-        try await self.workspace.add(
-          words, in: scope.space, for: scope.bot ?? bot, knownBy: scope.bot == nil ? .every : nil))
-    }
-  }
-
-  @discardableResult
-  private func change(_ act: @MainActor () async throws -> Done?) async -> Bool {
-    do { done = try await act() } catch {
-      stage.problem = Words.problem(error)
-      return false
-    }
+  /// The bot that the right value is written down for. The daemon keeps who knows the thing as it was.
+  func correct(_ thing: KnownThing, to value: String, bots: [Slug]) async throws {
+    guard let bot = thing.ownerBot ?? asked.bot ?? bots.first else { throw DaemonError.unreadable }
+    let _: AddFactAnswer = try await say(
+      "POST /memory/facts",
+      [
+        "space": .string(asked.space), "bot": .string(bot), "text": .string(value),
+        "instead": .string(thing.ref),
+      ])
     await read()
-    return true
+  }
+
+  /// A sentence that the owner writes down. Of one bot the daemon decides who knows it; of all bots, all do.
+  func add(_ words: String, by reader: Slug) async throws -> AddFactAnswer.Status {
+    var body: JSONObject = [
+      "space": .string(asked.space), "bot": .string(asked.bot ?? reader), "text": .string(words),
+    ]
+    if asked.bot == nil { body["to"] = .string("all") }
+    let answer: AddFactAnswer = try await say("POST /memory/facts", body)
+    await read()
+    return answer.status
+  }
+
+  /// Nil: every bot of the space.
+  func share(_ thing: KnownThing, with bot: Slug?) async throws {
+    let to: JSONObject =
+      bot.map { ["to": .string("bot"), "bot": .string($0)] } ?? ["to": .string("all")]
+    let answer: AudienceAnswer = try await say(
+      "POST /memory/audience", to.merging(["refs": .array([.string(thing.ref)])]) { $1 })
+    change(thing.ref) { $0.knownTo = bot.map { [$0] } }
+    changed[thing.ref] = answer.auditId
+  }
+
+  func undoShare(_ thing: KnownThing) async throws {
+    guard let undo = changed[thing.ref] else { return }
+    let _: AudienceAnswer = try await say("POST /memory/audience", ["undo": .string(undo)])
+    changed[thing.ref] = nil
+    await read()
+  }
+
+  /// A line of another part goes the way that this part has named.
+  func undo(_ line: KnownLine) async throws {
+    _ = try await workspace.now(
+      Mutation(kind: .other, route: line.undo.route, body: line.undo.body))
+    lines.removeAll { $0.id == line.id }
+  }
+
+  private func say<A: Decodable & Sendable>(
+    _ route: String, _ body: JSONObject
+  ) async throws -> A {
+    try await workspace.now(Mutation(kind: .other, route: route, body: body), reading: A.self)
+  }
+
+  private func change(_ ref: String, _ how: (inout KnownThing) -> Void) {
+    guard let index = things.firstIndex(where: { $0.ref == ref }) else { return }
+    how(&things[index])
   }
 }

@@ -151,7 +151,7 @@ final class BotEditor {
 }
 
 /// How many things a removal leaves without their bot, in one sentence.
-enum BotWords {
+enum BotEditWords {
   static func left(_ counts: BotDetail.Counts) -> String {
     let parts = [
       many(counts.facts, "thing it knows", "things it knows"),

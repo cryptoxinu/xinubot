@@ -196,9 +196,17 @@ export class Workers {
     });
   }
 
-  /** After a restart: recovery has given these a new generation of this process. */
-  startRecovered(run: Run, lowDisk: boolean): void {
-    this.#start(run, lowDisk, { ref: '', by: 'crash' });
+  /** After a restart: recovery has given these a new generation of this process. One may have waited for its place since. */
+  startRecovered(found: Run, lowDisk: boolean): void {
+    const e = this.#e;
+    const run = e.store.tx((t) => {
+      const now = readRun(t, found.id);
+      if (now.state !== 'running' || now.generation !== found.generation) return null;
+      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return now;
+      endRun(e, t, now, timeUp(now));
+      return null;
+    });
+    if (run !== null) this.#start(run, lowDisk, { ref: '', by: 'crash' });
   }
 
   #limitName(t: Pick<Tx, 'prepare'>, run: Run): string {

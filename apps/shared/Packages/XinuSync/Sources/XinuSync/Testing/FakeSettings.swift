@@ -202,7 +202,6 @@
         return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
       case ["policy"]:
         return try plain(rules)
-      case ["proposals"]: return try suggested(query)
       case ["usage"]: return try plain(usage)
       case ["prices"]:
         return try plain([
@@ -255,6 +254,15 @@
           guard !settings.silentVendor else { throw refusal(.providerError) }
         }
         settings.secrets[name] = value
+      case ("grants", "revoke"):
+        guard let grant = settings.grants.first(where: { $0.id == words[1] }) else {
+          throw refusal(.notFound)
+        }
+        revoke(grant: grant.id)
+        append(
+          .grantChanged(
+            GrantChanged(grantId: grant.id, state: .revoked, uses: 0, notAfter: end(of: grant))),
+          in: nil)
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
         settings.prices.append(entry)
@@ -300,7 +308,6 @@
         if !change.changes.isEmpty { put(change.changes) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("folders", "close"): close(folder: words[1])
-      case ("grants", "revoke"): revoke(grant: words[1])
       case ("threads", "model"):
         let isStronger = fields["choice"] == .string("writing")
         return try plain([
@@ -389,7 +396,7 @@
           {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": try waiting + asked + accessPending + (try sharesPending),
+          "pending": try waitingChanges + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
         all["folders"] =
@@ -397,7 +404,9 @@
           + loose(others?.folders ?? []).map {
             $0.merging(["path": "/Shared", "access": "read"]) { given, _ in given }
           }
-        all["grants"] = try loose(settings.grants)
+        all["grants"] = try zip(settings.grants, loose(settings.grants)).map { grant, shown in
+          shown.merging(["state": "in_force", "uses": 0, "notAfter": end(of: grant)]) { $1 }
+        }
         all["denials"] = try loose(settings.denials)
         all["hostApproval"] =
           settings.item("thing_setting", "mac_approval_on_host")?.value == .string("allow")
@@ -405,11 +414,16 @@
       }
     }
 
+    /// One that nobody can read here has an end all the same.
+    private func end(of grant: Rules.Grant) -> Millis {
+      grant.body?.notAfter ?? now().addingTimeInterval(90 * 86_400).millis
+    }
+
     func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 
-    private var waiting: [[String: Any]] {
+    private var waitingChanges: [[String: Any]] {
       get throws {
         try settings.waiting.map {
           var row: [String: Any] = [

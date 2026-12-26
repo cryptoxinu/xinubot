@@ -8,8 +8,8 @@ import { type WholeDaemon, inTwoHalves } from '../support/whole-daemon.ts';
 
 // A device that the owner removes leaves work behind. They see which, and stop it all with one tap (R-578).
 
-const remove = (d: WholeDaemon, it: ScriptedDevice): Promise<unknown> =>
-  d.phone.change('POST', `/devices/${it.id}/revoke`);
+const remove = (d: WholeDaemon, it: ScriptedDevice, body = {}): Promise<unknown> =>
+  d.phone.change('POST', `/devices/${it.id}/revoke`, body);
 const workOf = async (by: ScriptedDevice, it: ScriptedDevice): Promise<unknown> =>
   (await by.call('GET', `/devices/${it.id}/work`))['work'];
 const stop = (by: ScriptedDevice, it: ScriptedDevice): Promise<unknown> =>
@@ -92,6 +92,43 @@ test('device_work.unread: a word that no run has read yet counts too, at work or
   assert.equal(stateOf(d, run), 'cancelled');
   assert.deepEqual(await workOf(d.phone, mac), []);
   assert.deepEqual(d.rows("SELECT id FROM messages WHERE role = 'owner' AND run_id IS NULL"), []);
+});
+
+test('device_work.with_it: one request takes the trust and stops what the device began', async (t) => {
+  const { d, mac, threadId } = await withStranger(t, [POSTS, POSTS], { tools: [posting()] });
+  await itIsMine(d, mac);
+  const theirs = (await mac.send(threadId, 'Tell them.'))['runId'] as string;
+  const mine = (await d.phone.send(await d.thread(), 'Tell the board.'))['runId'] as string;
+  for (const run of [theirs, mine]) assert.equal(await d.settled(run), 'needs_owner');
+  const states = () => [stateOf(d, theirs), stateOf(d, mine)];
+
+  // Nothing is stopped unless it is said.
+  assert.deepEqual(await remove(d, mac, { stop: false }), { deviceId: mac.id });
+  assert.deepEqual(states(), ['needs_owner', 'needs_owner']);
+  // Of one that is out already it stops the work as well: a tap after an answer that was lost means the same.
+  assert.deepEqual(await remove(d, mac, { stop: true }), { deviceId: mac.id, stopped: 1 });
+  assert.deepEqual(states(), ['cancelled', 'needs_owner']);
+  assert.deepEqual(await workOf(d.phone, mac), []);
+});
+
+test('device_work.at_once: what no run has read ends with the trust, and a device that may not remove stops nothing', async (t) => {
+  const { d, mac, threadId } = await withStranger(t, [inTwoHalves('One', ' two.')], {
+    modelClock: new FakeClock(),
+  });
+  await itIsMine(d, mac);
+  const run = (await mac.send(threadId, 'MARK-AT-WORK'))['runId'] as string;
+  await until('the model answers', () => d.script.seen.length === 1);
+  await mac.send(threadId, 'MARK-WHILE-IT-WORKS');
+  const stranger = await letIn(d, d.phone);
+  await assert.rejects(stranger.change('POST', `/devices/${mac.id}/revoke`, { stop: true }), {
+    code: 'policy_blocked',
+  });
+  assert.equal(stateOf(d, run), 'running');
+
+  assert.deepEqual(await remove(d, mac, { stop: true }), { deviceId: mac.id, stopped: 1 });
+  await until('it has ended', () => stateOf(d, run) === 'cancelled');
+  assert.deepEqual(d.rows("SELECT id FROM messages WHERE role = 'owner' AND run_id IS NULL"), []);
+  assert.deepEqual(await workOf(d.phone, mac), []);
 });
 
 test('device_work.in_question: a device that the owner is still asked about stops nothing of another one', async (t) => {

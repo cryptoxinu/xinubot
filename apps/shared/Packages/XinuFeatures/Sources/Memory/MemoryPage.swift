@@ -5,394 +5,276 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// What the bots know: where each thing comes from, who may use it, and how it goes.
+/// "What it knows": every thing that the bots know, as a sentence with where it comes from. A tap opens what the owner
+/// can do with it. Opened from "You" for all bots, and from the page of one bot.
 struct MemoryPage: View {
   let workspace: Workspace
   let roster: RosterModel
   let stage: Stage
   let go: (Place) -> Void
   @State private var model: MemoryModel
-  @State private var open: String?
-  @State private var isAdding = false
-  @State private var newWords = ""
+  @State private var opened: String?
+  @State private var correcting: KnownThing?
+  @State private var adding: Adding?
   @FocusState private var isTyping: Bool
 
   init(
-    bot: Slug?, workspace: Workspace, roster: RosterModel, stage: Stage,
+    workspace: Workspace, roster: RosterModel, stage: Stage, bot: Slug?,
     go: @escaping (Place) -> Void
   ) {
     self.workspace = workspace
     self.roster = roster
     self.stage = stage
     self.go = go
-    let space = Self.spaces(of: bot, roster).first ?? "personal"
-    _model = State(
-      initialValue: MemoryModel(bot: bot, space: space, workspace: workspace, stage: stage))
-  }
-
-  /// Those of the bot, or of all bots, "personal" first.
-  static func spaces(of bot: Slug?, _ roster: RosterModel) -> [Slug] {
-    let all = roster.entries.filter { bot == nil || $0.id == bot }.flatMap(\.bot.spaces)
-    return Set(all).sorted { ($0 != "personal", $0) < ($1 != "personal", $1) }
+    let spaces = roster.spaces(of: bot)
+    _model = State(initialValue: MemoryModel(workspace, bot: bot, space: spaces[0]))
   }
 
   var body: some View {
-    SidePage("Memory", id: "memory") {
-      LazyVStack(alignment: .leading, spacing: 0) {
-        whose.padding(.horizontal, Space.page)
-        TextField("Search", text: $model.words).entryLook()
-          .submitLabel(.search).autocorrectionDisabled()
-          .disabled(!workspace.link.isLive)
-          .accessibilityIdentifier("memory.search")
-          .padding(.horizontal, Space.page).padding(.top, Space.l)
-        if !facts.isEmpty {
-          QuietAction(
-            to: Text(
-              facts.count == 1 ? "1 waits for your yes" : "\(facts.count) wait for your yes"),
-            id: "memory.suggestions"
-          ) { go(.suggestions) }
-          .padding(.horizontal, Space.page).padding(.top, Space.l)
-        }
-        if model.scope.bot == nil, !model.isSearching { yours }
-        content
+    SidePage("What it knows", id: "memory") {
+      VStack(alignment: .leading, spacing: Space.l) {
+        question
+        SearchField(text: $model.asked.words, isTyping: $isTyping, id: "memory.search")
+          .padding(.horizontal, Space.l)
+        if !workspace.link.isLive { offline }
+        ways
+        found
       }
       .padding(.top, Space.l)
     } buttons: {
-      foot
+      if let reader {
+        Pill("Add something", .pale, size: .large, id: "memory.add") { adding = Adding(by: reader) }
+          .disabled(!workspace.link.isLive)
+      }
     }
-    .rereads(workspace, stage) { await model.read() }
-    .rereads(workspace, stage, on: workspace.news.rules) { await roster.suggestions.load() }
-    .task(id: model.words) {
-      // Not at every letter.
-      if model.isSearching { try? await Task.sleep(for: Self.pause) }
-      if !Task.isCancelled { await model.find() }
+    .rereads(workspace, stage, on: workspace.news.rules) {
+      await model.read()
+      await roster.suggestions.load()
+    }
+    .task(id: model.asked) {
+      // Each letter is a new question. Only the last one is asked.
+      try? await Task.sleep(for: Self.pause)
+      if !Task.isCancelled, workspace.link.isLive, !model.isAnswered { await model.read() }
+    }
+    .sheet(item: $adding) { adding in
+      AddSheet { try await model.add($0, by: adding.by) }.sheetLook()
+    }
+    .sheet(item: $correcting) { thing in
+      CorrectSheet(thing: thing) {
+        try await model.correct(thing, to: $0, bots: roster.bots(in: model.asked.space).map(\.slug))
+        opened = nil
+      }
+      .sheetLook()
     }
   }
 
-  /// What the owner writes for all bots by hand.
-  private var yours: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: Space.s) {
-        Pill("About you", .pale, id: "memory.profile") { go(.file(HomePath.profile)) }
-        Pill("Always", .pale, id: "memory.standing") { go(.file(HomePath.standing)) }
-        Pill("Your voices", .pale, id: "memory.voices") { go(.voices) }
+  private static let pause: Duration = .milliseconds(250)
+
+  private var question: some View {
+    let bot = model.asked.bot.flatMap { slug in roster.faces.first { $0.slug == slug } }
+    return Sentence {
+      Text("What")
+      InlinePill(bot?.name ?? "all bots", bot: bot, id: "memory.bot") {
+        Button("all bots") { ask(bot: nil) }
+        ForEach(roster.bots(in: model.asked.space), id: \.slug) { face in
+          Button(face.name) { ask(bot: face.slug) }
+        }
+      }
+      Text(bot == nil ? "know about you in" : "knows about you in")
+      InlinePill(Words.space(model.asked.space), id: "memory.space") {
+        ForEach(roster.spaces(of: model.asked.bot), id: \.self) { space in
+          Button(Words.space(space)) {
+            model.asked.space = space
+            opened = nil
+          }
+        }
+      }
+    }
+    .font(Letters.lead).foregroundStyle(Tint.ink)
+    .padding(.horizontal, Space.page)
+  }
+
+  private func ask(bot: Slug?) {
+    model.asked.bot = bot
+    opened = nil
+  }
+
+  /// What waits for a yes, and what the owner wrote for all bots by hand.
+  @ViewBuilder private var ways: some View {
+    if !model.isSearch {
+      let facts = roster.suggestions.all.count { $0.kind == .fact }
+      if facts > 0 {
+        QuietAction(
+          to: Text(facts == 1 ? "1 waits for your yes" : "\(facts) wait for your yes"),
+          id: "memory.suggestions"
+        ) { go(.suggestions) }
+        .padding(.horizontal, Space.page)
+      }
+      if model.asked.bot == nil {
+        ScrollView(.horizontal) {
+          HStack(spacing: Space.s) {
+            Pill("About you", .pale, id: "memory.profile") { go(.file(HomePath.profile)) }
+            Pill("Always", .pale, id: "memory.standing") { go(.file(HomePath.standing)) }
+            Pill("Your voices", .pale, id: "memory.voices") { go(.voices) }
+          }
+          .padding(.horizontal, Space.page)
+        }
+        .scrollIndicators(.hidden)
+      }
+    }
+  }
+
+  /// The bot that reads what is written by hand: the one of the page, or the first one of the space.
+  private var reader: Slug? {
+    let here = roster.bots(in: model.asked.space).map(\.slug)
+    return model.asked.bot ?? here.first { roster.entry($0)?.bot.primary == true } ?? here.first
+  }
+
+  private var offline: some View {
+    Text(
+      model.isKnown
+        ? "Your Mac cannot be reached. You can change something here when it is back."
+        : "Your Mac cannot be reached. What your bots know is kept there, and shows up when it is back."
+    )
+    .font(Letters.second).foregroundStyle(Tint.text2)
+    .padding(.horizontal, Space.page)
+    .accessibilityIdentifier("memory.offline")
+  }
+
+  @ViewBuilder private var found: some View {
+    if model.isKnown, model.isEmpty {
+      nothing
+    } else if model.isKnown {
+      KnownList(
+        model: model, bots: roster.faces, sharing: roster.bots(in: model.asked.space),
+        now: workspace.now(), isLive: workspace.link.isLive,
+        canPurge: stage.catalog.hasSurface(MessageAct.purgeSheet), opened: $opened
+      ) { act in
+        do { try await perform(act) } catch is CancellationError {} catch {
+          stage.problem = Words.problem(error)
+        }
+      }
+    } else if let problem = model.problem, workspace.link.isLive {
+      VStack(alignment: .leading, spacing: Space.s) {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
+        QuietAction(.tryNow, id: "memory.again") { Task { await model.read() } }
       }
       .padding(.horizontal, Space.page)
+    } else if workspace.link.isLive {
+      ComingRows("What your bots know is on its way")
     }
-    .scrollIndicators(.hidden).padding(.top, Space.l)
   }
 
-  private var facts: [ProposalRecord] { roster.suggestions.all.filter { $0.kind == .fact } }
-
-  private static let pause: Duration = .milliseconds(300)
-
-  // MARK: Whose
-
-  private var whose: some View {
-    Sentence {
-      Text("What")
-      InlinePill(model.scope.bot.map { name($0) } ?? "your bots", id: "memory.bot") {
-        if model.scope.bot != nil { Button("your bots") { look(at: nil) } }
-        ForEach(roster.entries.filter { $0.id != model.scope.bot }) { entry in
-          Button(entry.face.name) { look(at: entry.id) }
-        }
-      }
-      Text(model.scope.bot == nil ? "know in" : "knows in")
-      let spaces = Self.spaces(of: model.scope.bot, roster)
-      if spaces.count > 1 {
-        InlinePill(Words.space(model.scope.space), id: "memory.space") {
-          ForEach(spaces.filter { $0 != model.scope.space }, id: \.self) { space in
-            Button(Words.space(space)) {
-              look(at: MemoryModel.Scope(bot: model.scope.bot, space: space))
-            }
-          }
-        }
-      } else {
-        Text(Words.space(model.scope.space))
-      }
-    }
-    .font(Letters.note).foregroundStyle(Tint.ink)
-  }
-
-  private func look(at bot: Slug?) {
-    let spaces = Self.spaces(of: bot, roster)
-    let space = spaces.contains(model.scope.space) ? model.scope.space : spaces.first
-    look(at: MemoryModel.Scope(bot: bot, space: space ?? model.scope.space))
-  }
-
-  private func look(at scope: MemoryModel.Scope) {
-    open = nil
-    Task { await model.look(at: scope) }
-  }
-
-  private func name(_ bot: Slug) -> String { roster.name(of: bot) }
-
-  // MARK: The list
-
-  @ViewBuilder private var content: some View {
-    if model.isSearching {
-      results
-    } else if !model.items.isEmpty || !model.lines.isEmpty {
-      list
-    } else if model.isLoaded {
-      HeroWords(title: Text(MemoryWords.nothing), line: Text(MemoryWords.howItComes))
-        .frame(maxWidth: .infinity).padding(.horizontal, Space.xl).padding(.top, Space.xxl)
-    } else if let words = model.problem
-      ?? (workspace.link.isOutOfReach ? MemoryWords.outOfReach : nil)
-    {
-      note(words, id: "memory.problem")
+  @ViewBuilder private var nothing: some View {
+    if model.isSearch {
+      Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
+        .frame(maxWidth: .infinity).padding(.top, Space.xl)
+        .accessibilityIdentifier("memory.nothing")
     } else {
-      ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xxl)
+      Hero(
+        .app, title: Text("Nothing yet"),
+        line: Text(
+          "Tell a bot something about you, such as “I am allergic to peanuts”. It then stands here."
+        )
+      )
+      .padding(.top, Space.l)
     }
   }
 
-  @ViewBuilder private var list: some View {
-    let now = workspace.now()
-    ForEach(grouped(now), id: \.title) { group in
-      GroupLabel("\(group.title)")
-      ForEach(group.things) { row($0, now) }
-    }
-    if model.next != nil {
-      if let problem = model.problem {
-        FootLine(Text(verbatim: problem)) {
-          FootButton("Try again", id: "memory.again") { Task { await model.more() } }
-        }
-        .padding(.horizontal, Space.page).padding(.top, Space.m)
-      } else {
-        // It comes into view only at the end of what was read.
-        ProgressView().frame(maxWidth: .infinity).padding(Space.l)
-          .task(id: model.next) { await model.more() }
-      }
-    }
-    if !model.lines.isEmpty {
-      GroupLabel("From other parts of the app")
-      ForEach(model.lines) { line in
-        ListRow(
-          Text(MarkedText.attributed(line.text)),
-          line: Text(verbatim: "\(line.from), \(MemoryWords.date(line.at, now: now))")
-        ) {
-          EmptyView()
-        } end: {
-          QuietAction(.undo, id: "memory.line.\(line.id).undo") {
-            Task { await model.undo(line) }
-          }
-          .disabled(!workspace.link.isLive)
-        }
-      }
-    }
-  }
-
-  private struct Day {
-    let title: String
-    var things: [KnownThing]
-  }
-
-  /// In the order of the daemon. A group that comes again, as after a clock that was wrong, stays one.
-  private func grouped(_ now: Date) -> [Day] {
-    model.items.reduce(into: []) { groups, thing in
-      let title = MemoryWords.group(thing.since, now: now)
-      if let place = groups.firstIndex(where: { $0.title == title }) {
-        groups[place].things.append(thing)
-      } else {
-        groups.append(Day(title: title, things: [thing]))
-      }
-    }
-  }
-
-  @ViewBuilder private var results: some View {
-    if let found = model.found {
-      if found.known.isEmpty && found.said.isEmpty {
-        note("Nothing about “\(model.words)” is known here.", id: "memory.none")
-      }
-      if !found.known.isEmpty {
-        GroupLabel("Known")
-        ForEach(found.known) { row($0, workspace.now()) }
-      }
-      if !found.said.isEmpty {
-        GroupLabel("Said in your talks")
-        ForEach(found.said) { said in
-          Button {
-            go(.thread(said.threadId))
-          } label: {
-            ListRow(
-              Text(MarkedText.attributed(said.title.isEmpty ? "Untitled" : said.title)),
-              line: Text(MarkedText.attributed(said.text))
-            ) {
-              EmptyView()
-            } end: {
-              Text(Words.when(Date(millis: said.at), now: workspace.now()))
-            }
-            .lineLimit(3).multilineTextAlignment(.leading)
-          }
-          .buttonStyle(RowStyle())
-          .accessibilityIdentifier("memory.said.\(said.ref)")
-        }
-      }
-    } else if let words = model.problem {
-      note(words, id: "memory.problem")
-    } else {
-      ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xxl)
-    }
-  }
-
-  private func note(_ words: String, id: String) -> some View {
-    Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)
-      .padding(.horizontal, Space.page).padding(.top, Space.xl)
-      .accessibilityIdentifier(id)
-  }
-
-  // MARK: One thing
-
-  private func row(_ thing: KnownThing, _ now: Date) -> some View {
-    KnownRow(thing: thing, now: now, isOpen: open == thing.ref) {
-      open = open == thing.ref ? nil : thing.ref
-    } detail: {
-      Group { details(thing, now) }.disabled(!workspace.link.isLive)
-    }
-  }
-
-  @ViewBuilder private func details(_ thing: KnownThing, _ now: Date) -> some View {
-    Facts {
-      FactRow(Text("From")) {
-        Text(verbatim: "\(MemoryWords.origin(thing)), \(MemoryWords.date(thing.since, now: now))")
-      }
-      if let reason = thing.reason {
-        FactRow(Text("Because")) { Text(MarkedText.attributed(reason)) }
-      }
-      if let due = thing.due {
-        FactRow(Text("Until")) { Text(LocalTime.whole(.string(due)) ?? due) }
-      }
-    }
-    Sentence {
-      Text("Known to")
-      if case .space(let only) = thing.reach, !thing.isOver, !thing.isForgotten {
-        InlinePill(MemoryWords.reach(thing) { name($0) }, id: "memory.reach") {
-          if only != nil { Button("every bot here") { show(thing, .every) } }
-          ForEach(roster.entries.filter { $0.bot.spaces.contains(model.scope.space) }) { entry in
-            if only != [entry.id] {
-              Button("only \(entry.face.name)") { show(thing, .only(entry.id)) }
-            }
-          }
-        }
-      } else {
-        Text(MemoryWords.reach(thing) { name($0) })
-      }
-    }
-    .font(Letters.second).foregroundStyle(Tint.ink)
-    Abreast(spacing: Space.xl) {
-      if let tombstone = thing.tombstoneId {
-        QuietAction(.bringBack, id: "memory.bring_back") {
-          Task { await model.bringBack(tombstone) }
-        }
-      } else {
-        WordButton("Forget", .ink, id: "memory.forget") { Task { await model.forget(thing) } }
-      }
-      WordButton("Delete for good", .danger, id: "memory.purge") {
-        Task {
-          await stage.perform(.open(surface: PurgeSurface.id, ["refs": thing.ref]), card: nil)
-        }
-      }
-    }
-  }
-
-  private func show(_ thing: KnownThing, _ whom: KnownBy) {
-    Task { await model.show(thing, to: whom) }
-  }
-
-  // MARK: The foot
-
-  @ViewBuilder private var foot: some View {
-    if model.isLoaded, workspace.link.isOutOfReach {
-      Text(verbatim: MemoryWords.stays).font(Letters.small).foregroundStyle(Tint.text2)
-        .accessibilityIdentifier("memory.away")
-    }
-    if let done = model.done {
-      switch done {
-      case .forgot(let what, _): undo(Text(verbatim: "Forgotten: \(what)"))
-      case .shown(let what, _): undo(Text(verbatim: "Changed who knows this: \(what)"))
-      case .added(let what):
-        Text(MemoryWords.added(what)).font(Letters.small).foregroundStyle(Tint.text2)
-          .accessibilityIdentifier("memory.added")
-      }
-    }
-    if isAdding {
-      TextField("What should they know?", text: $newWords, axis: .vertical).entryLook()
-        .lineLimit(1...Size.fieldLines).focused($isTyping)
-        .accessibilityIdentifier("memory.new")
-      Pill("Keep it", size: .large, id: "memory.keep") { keep() }
-        .disabled(!canKeep)
-    } else {
-      Pill("Add something", .pale, size: .large, id: "memory.add") {
-        isAdding = true
-        isTyping = true
-      }
-      .disabled(!workspace.link.isLive || reader == nil)
-    }
-  }
-
-  private func undo(_ words: Text) -> some View {
-    FootLine(words) {
-      FootButton("Undo", id: "memory.undo") { Task { await model.undo() } }
-    }
-    .lineLimit(2)
-  }
-
-  /// Which bot reads what is written by hand.
-  private var reader: Slug? {
-    if let bot = model.scope.bot { return bot }
-    let here = roster.entries.filter { $0.bot.spaces.contains(model.scope.space) }
-    return (here.first(where: \.bot.primary) ?? here.first)?.id
-  }
-
-  private static let longest = 500
-  private var canKeep: Bool {
-    let words = newWords.trimmingCharacters(in: .whitespacesAndNewlines)
-    return workspace.link.isLive && !words.isEmpty && words.count <= Self.longest
-  }
-
-  private func keep() {
-    guard let reader else { return }
-    let words = newWords.trimmingCharacters(in: .whitespacesAndNewlines)
-    Task {
-      if await model.add(words, by: reader) { (newWords, isAdding) = ("", false) }
+  private func perform(_ act: KnownAct) async throws {
+    switch act {
+    case .correct(let thing): correcting = thing
+    case .forget(let thing): try await model.forget(thing)
+    case .bringBack(let thing): try await model.bringBack(thing)
+    case .share(let thing, let bot): try await model.share(thing, with: bot)
+    case .undoShare(let thing): try await model.undoShare(thing)
+    case .undo(let line): try await model.undo(line)
+    case .more: try await model.readMore()
+    case .openThread(let thread): go(.thread(thread))
+    case .purge(let thing):
+      await stage.perform(MessageAct.purge(thing.ref), card: nil)
     }
   }
 }
 
-/// A thing, what it is about, and what makes it doubtful. A tap shows the rest.
-private struct KnownRow<Detail: View>: View {
+extension RosterModel {
+  /// The bots that work in a space, in the order of the list.
+  func bots(in space: Slug) -> [BotFace] {
+    (pinned + others + hidden).filter { $0.bot.spaces.contains(space) }.map(\.face)
+  }
+
+  /// The spaces of one bot, or of all. Never none, as a page has to ask about one.
+  func spaces(of bot: Slug?) -> [Slug] {
+    let all = bot.flatMap { entry($0).map { [$0] } } ?? pinned + others + hidden
+    let there = Set(all.flatMap(\.bot.spaces))
+    let known = KeyModel.spaces.filter(there.contains)
+    let found = known + there.subtracting(known).sorted()
+    return found.isEmpty ? KeyModel.spaces : found
+  }
+}
+
+/// What the owner puts right: the value alone, as what it is about stays the same.
+struct CorrectSheet: View {
   let thing: KnownThing
-  let now: Date
-  let isOpen: Bool
-  let toggle: () -> Void
-  @ViewBuilder let detail: Detail
+  let save: (String) async throws -> Void
+  @State private var value: String
+  @State private var isBusy = false
+  @State private var problem: String?
+  @Environment(\.dismiss) private var dismiss
+
+  init(thing: KnownThing, save: @escaping (String) async throws -> Void) {
+    self.thing = thing
+    self.save = save
+    _value = State(initialValue: thing.value)
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.s) {
-      Button(action: toggle) {
-        VStack(alignment: .leading, spacing: Space.hair) {
-          Text(MarkedText.attributed(thing.value)).exactly().font(Letters.message.medium)
-            .strikethrough(thing.isForgotten).foregroundStyle(Tint.ink)
-          if let about = MemoryWords.about(thing) {
-            Text(MarkedText.attributed(about)).font(Letters.second).foregroundStyle(Tint.text2)
-          }
-          let marks = MemoryWords.marks(thing, now: now)
-          if !marks.isEmpty {
-            Text(verbatim: marks.joined(separator: " · ")).font(Letters.small)
-              .foregroundStyle(Tint.text2)
-          }
+    AskSheet(alignment: .leading) {
+      CorrectWords(thing: thing, value: $value, problem: problem)
+    } buttons: {
+      Pill("Save", size: .large, id: "correct.save") {
+        isBusy = true
+        Task {
+          do {
+            try await save(said)
+            dismiss()
+          } catch { problem = Words.problem(error) }
+          isBusy = false
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
       }
-      .buttonStyle(RowStyle())
-      .accessibilityElement(children: .combine)
-      .accessibilityValue(isOpen ? "Open" : "")
-      .accessibilityHint(isOpen ? "" : "Shows where it is from and who knows it")
-      .accessibilityIdentifier("memory.\(thing.ref)")
-      if isOpen { detail }
+      .disabled(isBusy || said.isEmpty || said == thing.value)
+      WordButton("Not now", id: "correct.close") { dismiss() }
     }
-    .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("correct")
+  }
+
+  private var said: String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+struct CorrectWords: View {
+  let thing: KnownThing
+  @Binding var value: String
+  let problem: String?
+
+  var body: some View {
+    let before = KnownWords.before(thing)
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text("What is right?").font(Letters.heading).accessibilityAddTraits(.isHeader)
+      if !before.isEmpty {
+        Text(verbatim: before).exactly().font(Letters.message).foregroundStyle(Tint.text2)
+          .padding(.top, Space.s)
+      }
+      TextField("What is right?", text: $value, axis: .vertical).font(Letters.message)
+        .entryLook().accessibilityLabel(Text("What is right? \(before)"))
+        .accessibilityIdentifier("correct.text")
+      Text("The bots that know this now get the new words. The old ones stay in the list as over.")
+        .font(Letters.small).foregroundStyle(Tint.text2)
+      if let problem {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+          .accessibilityIdentifier("correct.problem")
+      }
+    }
+    .foregroundStyle(Tint.ink)
+    .fixedSize(horizontal: false, vertical: true)
   }
 }

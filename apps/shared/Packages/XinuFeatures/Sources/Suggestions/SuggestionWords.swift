@@ -41,8 +41,15 @@ enum SuggestionWords {
     return all.prefix(1).uppercased() + all.dropFirst()
   }
 
+  static func date(_ at: Millis, now: Date, _ calendar: Calendar = .current) -> String {
+    let date = Date(millis: at)
+    let isThisYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+    let day = Date.FormatStyle.dateTime.day().month(.wide)
+    return date.formatted(isThisYear ? day : day.year())
+  }
+
   static func origin(_ proposal: ProposalRecord, now: Date, name: (Slug) -> String) -> String {
-    let when = MemoryWords.date(proposal.createdAt, now: now)
+    let when = date(proposal.createdAt, now: now)
     if proposal.kind == .homeEdit || source(proposal, "outside") == .bool(true) {
       return "Changed on disk, \(when)"
     }

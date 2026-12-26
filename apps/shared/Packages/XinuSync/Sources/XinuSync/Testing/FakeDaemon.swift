@@ -122,6 +122,10 @@
 
     /// What it says of its Mac.
     public internal(set) var settings = FakeSettings()
+    /// What the bots know.
+    public var memory = FakeMemory()
+    /// The bots that ship, and the one that the owner has wished for.
+    public var newBots = FakeBots()
     var vault: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -179,8 +183,6 @@
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
     private var memoryPages: [String: Data] = [:]
-    /// What the bots know, newest first.
-    public var facts: [FakeFact] = []
     /// The owner's files.
     public var home = FakeHome()
     /// The model that the owner chose for one bot alone.
@@ -189,8 +191,6 @@
     public internal(set) var suggestions: [ProposalRecord] = []
     var believed: [ProposalId: String] = [:]
     public internal(set) var suggestionAnswers: [JSONObject] = []
-    /// Who knew a thing before a change, by the id of the change.
-    var audiences: [String: [String: [Slug]?]] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
     public var holdsTaps: ViewHeld?
@@ -690,10 +690,12 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
+      case ("GET", "proposals", _):
+        return try suggested { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
-        guard number("places") == nil else { throw refusal(.notFound) }
-        return try remembered { name in query?.queryItems?.first { $0.name == name }?.value }
+        return try known { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "home", 2):
         return try homePage(words[1]) { name in
           query?.queryItems?.first { $0.name == name }?.value
@@ -823,6 +825,9 @@
       case ("actions", "decision"):
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
+      case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
+      case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
+        return try makeBot(fields, by: device)
       case ("proposals", "resolve"):
         if let done = try answer(proposal: words[1], fields, by: device) { return done }
         guard let card = cards.first(where: { proposal(in: $0) == words[1] }) else {
@@ -867,7 +872,7 @@
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
-      case ("memory", let name): if let done = try change(memory: name, fields) { return done }
+      case ("memory", let act): return try remember(act, fields, op)
       case ("home", let name):
         if let done = try change(home: name, fields, by: device) { return done }
       case ("actions", "resolve"):
@@ -887,12 +892,10 @@
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
       case ("devices", "revoke"):
-        if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
+        let request = try read(RevokeRequest.self, body)
+        if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
-      case ("devices", "stop"):
-        guard devices[words[1]] == nil else { throw refusal(.conflict) }
-        let work = settings.work.removeValue(forKey: words[1]) ?? []
-        return try json(DeviceStopAnswer(stopped: work.count))
+        if request.stop == true { settings.work[words[1]] = nil }
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("bots", _): if let done = try change(bot: words, fields) { return done }

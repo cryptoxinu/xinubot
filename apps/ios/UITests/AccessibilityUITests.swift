@@ -116,7 +116,7 @@ final class AccessibilityUITests: DemoCase {
 
   func testMemory() throws {
     start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "memory"])
-    tap("memory.fct_dentist")
+    tap("memory.thing")
     try audit("memory", with: "memory.search")
   }
 
@@ -125,7 +125,7 @@ final class AccessibilityUITests: DemoCase {
   func testEmptyPagesWithTheLargestLetters() {
     app.launchArguments = Self.largestText
     for (scene, place, words) in [
-      ("empty", "", "Bots that you make on your Mac show up here."),
+      ("empty", "", "Make the first one with the plus at the top."),
       ("scene.quiet", "inbox", "Your bots will ask here when something does."),
     ] {
       start(scene, ["XINU_FACTS": "0", "XINU_OPEN": place])

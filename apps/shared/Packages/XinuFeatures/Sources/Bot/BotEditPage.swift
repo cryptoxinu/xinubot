@@ -117,7 +117,7 @@ struct BotEditPage: View {
     VStack(alignment: .leading, spacing: Space.m) {
       CardHead(Text("Who thinks for it"), line: Text(MarkedText.attributed(model.resolved.why)))
       if let stronger = model.stronger {
-        Text(MarkedText.attributed(BotWords.dearer(stronger))).font(Letters.second)
+        Text(MarkedText.attributed(BotEditWords.dearer(stronger))).font(Letters.second)
           .foregroundStyle(Tint.ink).accessibilityIdentifier("bot.edit.dearer")
       }
       if model.stronger != nil || model.isOwn {
@@ -190,7 +190,7 @@ private struct BotLeave: View {
 
   private var remove: some View {
     card("Remove \(editor.name)?") {
-      if let counts = editor.detail?.counts { Text(verbatim: BotWords.left(counts)) }
+      if let counts = editor.detail?.counts { Text(verbatim: BotEditWords.left(counts)) }
       Text("Its automations end and it is gone from your list. Your talks with it stay.")
       Toggle("Keep what it knew for the other bots of this space", isOn: $keeps)
         .foregroundStyle(Tint.ink).accessibilityIdentifier("bot.edit.remove.keep")
@@ -243,7 +243,7 @@ private struct BotEnded: View {
       .frame(maxWidth: .infinity)
     case .removed(let shared):
       HeroWords(
-        title: Text("\(editor.name) is removed"), line: Text(verbatim: BotWords.shared(shared))
+        title: Text("\(editor.name) is removed"), line: Text(verbatim: BotEditWords.shared(shared))
       )
       .frame(maxWidth: .infinity)
     }

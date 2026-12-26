@@ -31,6 +31,13 @@ final class PutBackModel {
     }
   }
 
+  /// Reads now and after each change of the link: also when the bots are paused or go on, here or from elsewhere. Both
+  /// of these are live, so `isLive` alone would tell nothing of it.
+  func follow() async {
+    let host = stage.host
+    for await _ in Observations({ host.link }) { await read() }
+  }
+
   /// The Mac hears that this restore was read, and only then the owner signs that the bots may work. When they do not
   /// sign, the bots go on waiting, and the page can be opened again from "You".
   func goOn() async {

@@ -250,17 +250,17 @@ import XinuVerify
     let task = Task { await model.run() }
     defer { task.cancel() }
     try await eventually("one") {
-      if case .renewal(let all) = model.content { all.count == 1 } else { false }
+      if case .renewal(let all, _) = model.content { all.count == 1 } else { false }
     }
     model.end(of: model.reading, isVisible: true)
     await demo.daemon.update(card.id) { $0.body = Samples().renewal(2) }
     try await eventually("two") {
-      if case .renewal(let all) = model.content { all.count == 2 } else { false }
+      if case .renewal(let all, _) = model.content { all.count == 2 } else { false }
     }
     #expect(!model.canSign)
     // One of them loses its tick: it stays on the card, and ends on its date.
     model.end(of: model.reading, isVisible: true)
-    guard case .renewal(let all) = model.content else { return }
+    guard case .renewal(let all, _) = model.content else { return }
     let ids = all.map(\.body.grantId)
     #expect(Set(ids).count == 2)
     for id in ids { model.take(id, false) }

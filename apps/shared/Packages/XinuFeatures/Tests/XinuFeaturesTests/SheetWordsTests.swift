@@ -14,6 +14,12 @@ import XinuProtocol
     ("calendar", "create", "Create this event?", "Create event"),
     ("sign_in", "use", "Sign in?", "Sign in once"),
     ("files_write", "trash", "Put this file in the Trash?", "Put in the Trash"),
+    ("sheet", "create", "Make this table?", "Make table"),
+    ("sheet", "edit", "Change this table?", "Change table"),
+    ("sheet", "undo", "Take back this change?", "Take back"),
+    ("doc", "create", "Make this document?", "Make document"),
+    ("doc", "edit", "Change this document?", "Change document"),
+    ("doc", "pdf", "Make this PDF?", "Make PDF"),
     ("mcp:notes:make a note", "call", "Use “make a note” of the add-on “notes”?", "Do this once"),
   ]) func aQuestionAndItsPill(tool: String, operation: String, question: String, pill: String) {
     let content = samples.action(tool: tool, operation: operation)
@@ -86,7 +92,7 @@ import XinuProtocol
     let place = try #require(ActionWords.place(target))
     #expect(place.words == "wiki.example.com" && place.key == "host")
     #expect(ActionWords.account(target) == nil)
-    #expect(ActionWords.hosts(target) == ["wiki.example.com"])
+    #expect(StrangeAddress.all(in: content, payload: nil).isEmpty)
     let shown = ActionWords.fields(target)
     #expect(shown.prefix(3).map(\.name) == ["Service", "Address", "Signed in as"])
     #expect(Set(shown.map(\.id)) == Set(target.keys), "nothing that is signed is left out")

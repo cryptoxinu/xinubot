@@ -24,8 +24,21 @@ it.
 
 ## The steps
 
-One command does steps 2 and 3 and makes the locked volume: `scripts/home-setup.sh <image of Xinu Host>`, from your
-administrator account. It makes the user itself, so do not make one first. With `--dry-run` it shows each step and changes
+**First, download and look who made it.** In your administrator account download the four files of the newest release into one
+new folder: `Xinu-Host.dmg`, `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.dmg`. Open Terminal, go to that
+folder and type this one line:
+
+```
+spctl --assess --type open --context context:primary-signature -vv Xinu-Install.dmg && mkdir kit && hdiutil attach -quiet -readonly -nobrowse -mountpoint kit Xinu-Install.dmg
+```
+
+macOS now says who made the installer. Go on only when it says `source=Notarized Developer ID`, and `origin=` ends with your
+own Team ID. Compare it with the one at developer.apple.com/account, under "Membership details", and with nothing that is
+written in a release: whoever could change the installer could change that too. If it says anything else, start nothing and
+delete the files. What you start next gets your administrator password.
+
+**Then one command** does steps 2 and 3 and makes the locked volume: `bash kit/scripts/home-setup.sh Xinu-Host.dmg`. It makes
+the user itself, so do not make one first. With `--dry-run` before the name of the image it shows each step and changes
 nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 
 1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
@@ -33,14 +46,12 @@ nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
 3. **Install as administrator.** Sign in to your administrator account and put Google Chrome from its maker into the
-   folder Applications. Then download the four files of the newest release into one new folder: `Xinu-Host.dmg`,
-   `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.tar.gz`. Open Terminal, go to that folder and type this,
-   with the name of the user from step 2 in the place of `botuser`:
+   folder Applications. Then type this in the folder with the four files, with the name of the user from step 2 in the place
+   of `botuser`:
 
    ```
-   tar -xf Xinu-Install.tar*
-   "Xinu Install/scripts/install-mac.sh" --dry-run --account botuser Xinu-Host.dmg
-   "Xinu Install/scripts/install-mac.sh" --account botuser Xinu-Host.dmg
+   bash kit/scripts/install-mac.sh --dry-run --account botuser Xinu-Host.dmg
+   bash kit/scripts/install-mac.sh --account botuser Xinu-Host.dmg
    ```
 
    The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for
@@ -89,6 +100,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, repeat step 3 once |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, download it anew and repeat step 3 once |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
 | You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

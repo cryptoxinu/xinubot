@@ -34,15 +34,15 @@ struct YouPage: View {
               "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
             ) { go(.setUp) }
           }
+          PageCard(
+            "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
+          ) { go(.memory(nil)) }
           PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
             go(.models)
           }
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
-          PageCard("brain", "Memory", line: "What your bots know", id: "you.memory") {
-            go(.memory(nil))
-          }
           PageCard(
             "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
           ) { go(.update) }

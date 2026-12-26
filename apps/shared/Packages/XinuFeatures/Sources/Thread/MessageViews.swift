@@ -75,43 +75,13 @@ struct BotWords: View {
 struct LiveWords: View {
   let live: LiveText
   let bot: BotFace
-  let stage: Stage
-  /// What the store has of this message already. What came before these words stays above them.
-  var stored: [MessageBlock] = []
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.sender) {
-      BotWords(text: live.whole(after: stored))
-        // A listener hears the whole answer when it is there, and not each word on its own.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(bot.name) is writing"))
-        .accessibilityAddTraits(.updatesFrequently)
-      BotExtras(blocks: Array(stored.prefix(live.from)), bot: bot, stage: stage)
-    }
-  }
-}
-
-/// What a bot's message holds besides its words.
-private struct BotExtras: View {
-  let blocks: [MessageBlock]
-  let bot: BotFace
-  let stage: Stage
-
-  var body: some View {
-    ForEach(files, id: \.blob) { file in
-      TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
-    }
-    ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
-      ReceiptView(receipt: receipt, bot: bot, stage: stage)
-    }
-  }
-
-  private var receipts: [ReceiptBlock] {
-    blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
-  }
-
-  private var files: [AttachmentBlock] {
-    blocks.compactMap { if case .attachment(let file) = $0 { file } else { nil } }
+    BotWords(text: live.shown)
+      // A listener hears the whole answer when it is there, and not each word on its own.
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text("\(bot.name) is writing"))
+      .accessibilityAddTraits(.updatesFrequently)
   }
 }
 
@@ -143,8 +113,25 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
+      if [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
+  }
+
+  /// The message itself stays in the talk, and its notice there has the undo.
+  @ViewBuilder private var forget: some View {
+    Divider()
+    Button {
+      Task { await stage.perform(MessageAct.forget(message.id, in: message.threadId), card: nil) }
+    } label: {
+      Label("Forget this", systemImage: "eye.slash")
+      Text("No bot finds it again.")
+    }
+    if stage.catalog.hasSurface(MessageAct.purgeSheet) {
+      Button("Delete for good", systemImage: "trash", role: .destructive) {
+        Task { await stage.perform(MessageAct.purge(message.id), card: nil) }
+      }
+    }
   }
 
   private var words: String { MarkedText.words(of: message.blocks) }
@@ -177,8 +164,21 @@ struct MessageView: View {
   private var botBlocks: some View {
     VStack(alignment: .leading, spacing: Space.sender) {
       if !words.isEmpty { BotWords(text: words) }
-      BotExtras(blocks: message.blocks, bot: bot, stage: stage)
+      ForEach(files, id: \.blob) { file in
+        TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
+      }
+      ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
+        ReceiptView(receipt: receipt, bot: bot, stage: stage)
+      }
     }
+  }
+
+  private var receipts: [ReceiptBlock] {
+    message.blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
+  }
+
+  private var files: [AttachmentBlock] {
+    message.blocks.compactMap { if case .attachment(let file) = $0 { file } else { nil } }
   }
 }
 

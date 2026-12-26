@@ -59,7 +59,7 @@ import XinuSync
     let (demo, _, _, editor) = try await opened("mara")
     let stronger = try #require(editor.model?.stronger)
     #expect(
-      BotWords.dearer(stronger)
+      BotEditWords.dearer(stronger)
         == "Claude Fable 5.2 would cost about $1.40 more on a day like the last ones.")
     await editor.takeStronger()
     #expect(editor.model?.isOwn == true && editor.model?.stronger == nil)
@@ -98,9 +98,9 @@ import XinuSync
 
   @Test func whatItKnewStaysForTheOthers() async throws {
     let (demo, _, _, editor) = try await opened("mara")
-    let known = await demo.daemon.facts.count
+    let known = await demo.daemon.memory.things.count
     let counts = try #require(editor.detail?.counts)
-    #expect(BotWords.left(counts).contains("1 automation"))
+    #expect(BotEditWords.left(counts).contains("1 automation"))
     await editor.remove(keepKnowledge: true)
     #expect(editor.end == .removed(shared: known))
     #expect(await demo.daemon.bots.contains { $0.slug == "mara" } == false)
@@ -117,7 +117,7 @@ import XinuSync
 
   @Test func theCountsAreSaidInWords() {
     #expect(
-      BotWords.left(.init(facts: 1, automations: 0, threads: 12))
+      BotEditWords.left(.init(facts: 1, automations: 0, threads: 12))
         == "It has 1 thing it knows, no automations, and 12 talks.")
   }
 }
