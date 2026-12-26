@@ -260,6 +260,7 @@ export class UpdateMac {
       // A build that is the shipped program does not know the internet of the test, and is told of no place for releases.
       'system.update.state': () => ({
         ...this.seen,
+        ...(this.desk.ordered === null ? {} : { ordered: this.desk.ordered }),
         ...(this.placed.main === undefined || this.placed.updates === true ? {} : { repository: '' }),
       }),
       'system.update.order': on('order', ({ authority, release }) =>

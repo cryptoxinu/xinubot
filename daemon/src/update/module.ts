@@ -100,6 +100,8 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
       registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
+      // A few minutes are no matter, and an hour that is quiet may be short.
+      registerSystemJob('update-night', 'every@5m', () => updates.night());
       registerSystemJob('update-tidy', 'every@60m', () =>
         Promise.try(() => {
           updates.tidy();
@@ -111,6 +113,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       followDevices();
       noteDoor();
       await updates.settle();
+      await updates.night();
     },
     async stop() {
       unfollow?.();
@@ -160,6 +163,13 @@ function mountUpdate(
     handle(t) {
       updates().acceptAgain(t);
       return { status: 200, response: { started: true } };
+    },
+  });
+  mount<RouteInput<Operation>, { dropped: true }>('DELETE /update/tonight', {
+    prepare: () => settled().then(() => undefined),
+    handle(t) {
+      updates().notTonight(t);
+      return { status: 200, response: { dropped: true } };
     },
   });
   mount<RouteInput<Operation>, { deleted: true }>('DELETE /update/aside/{id}', {

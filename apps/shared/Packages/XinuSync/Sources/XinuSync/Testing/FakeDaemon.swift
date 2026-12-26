@@ -984,7 +984,16 @@
         guard let at = update.bots?.firstIndex(where: isIt) else { throw refusal(.notFound) }
         update.bots?[at].state = .takenBack
         return try json(UpdateUndoAnswer())
-      case ("update", "start"): updates.append(try owner(fields, [.release], device))
+      case ("update", "start"):
+        let signed = try owner(fields, [.release], device)
+        updates.append(signed)
+        if case .release(let release) = signed, release.tonight == true {
+          update.state = UpdateState(
+            state: .tonight, at: now().millis, version: release.version, from: now().millis)
+        }
+      case ("update", "tonight"):
+        guard update.state?.state == .tonight else { throw refusal(.notFound) }
+        update.state = nil
       case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
       case ("update", "again"):
         guard let version = update.again else { throw refusal(.notFound) }

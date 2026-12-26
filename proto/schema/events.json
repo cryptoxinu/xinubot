@@ -268,7 +268,7 @@
       }
     },
     "UpdateState": {
-      "description": "Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.",
+      "description": "Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "at"],
@@ -276,6 +276,7 @@
         "state": {
           "type": "string",
           "enum": [
+            "tonight",
             "checking",
             "verified",
             "installing",
@@ -289,7 +290,8 @@
         },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "version": { "type": "string" },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "from": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "HealthChanged": {

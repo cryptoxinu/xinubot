@@ -10,6 +10,7 @@ import type {
   UpdateStatus,
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
+import { forMorning, notInMorning } from '../attention/morning.ts';
 import { COMMIT } from '../build-info.ts';
 import { putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
@@ -28,6 +29,7 @@ import { type Releases, freeBytes, isRepository } from './fetch.ts';
 import { sizeOf } from './folders.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
+import { type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
@@ -282,14 +284,30 @@ export class Updates {
     store.tx((t) => {
       const now = clock.now();
       rows.putChecked(t, now);
-      if (rows.isUnderWay(rows.stateIn(t))) return;
+      // What the owner has signed for is not changed under them.
+      if (rows.isUnderWay(rows.stateIn(t)) || rows.nightIn(t) !== null) return;
       const before = rows.offerIn(t);
       if (!isNewer(found.version, this.#p.version())) return rows.putOffer(t, null, now);
       rows.putOffer(t, found, now);
-      if (before?.version === found.version) return;
-      const text = `Version ${found.version} of Xinu Bot is available. Open "Update" to see what it brings and to sign for it.`;
-      putNotice(t, { code: 'update_available', text });
+      this.#tellOf(t, found, before?.version === found.version, now);
     });
+  }
+  /**
+   * A release that waits is one line in the next morning card, told once for each version. Only a repair of a fault in
+   * safety may speak by itself, once as well (R-568).
+   */
+  #tellOf(t: Tx, { version, safety }: ReleaseEntry, isKnown: boolean, now: number): void {
+    if (safety !== undefined && isNewer(safety, this.#p.version()) && rows.safetyTold(t) !== safety) {
+      rows.putSafetyTold(t, safety, now);
+      notInMorning(t, 'update');
+      const text = `Version ${version} of Xinu Bot repairs a fault in its safety. Open "Update" to install it.`;
+      putNotice(t, { code: 'update_safety', text });
+    } else if (!isKnown) {
+      const title = `Version ${version} of Xinu Bot is there`;
+      const text =
+        'Open "Update" to see what it brings. With "Tonight" your Mac puts it in place while you sleep.';
+      forMorning(t, 'update', { title, text }, now);
+    }
   }
 
   // -- An update
@@ -306,9 +324,87 @@ export class Updates {
     if (offer === null || !isNewer(offer.version, this.#p.version())) throw other();
     if (body.version !== offer.version || body.commit !== offer.commit || body.digest !== offer.sha256)
       throw other();
-    this.#say(t, { state: 'checking', version: offer.version });
-    this.#audit(t, { what: 'signed', version: offer.version, digest: offer.sha256, keyId: authority.keyId });
-    openOf(t).afterCommit.push(() => this.#begin(() => this.#update(offer, authority)));
+    const now = this.#h.clock.now();
+    const night = body.tonight === true ? { release: offer, ...nightAfter(t, now) } : null;
+    const { version, sha256: digest } = offer;
+    const { keyId } = authority;
+    this.#audit(t, { what: 'signed', version, digest, keyId, tonight: night !== null });
+    // Signed once more for now, what waited for the night is that very build.
+    rows.putNight(t, night, now);
+    if (night === null) this.#say(t, { state: 'checking', version });
+    else this.#say(t, { state: 'tonight', version, from: night.from });
+    openOf(t).afterCommit.push(() =>
+      this.#begin(() =>
+        night === null ? this.#update(offer, authority) : this.#orderForNight(night, authority),
+      ),
+    );
+  }
+
+  // -- Tonight
+
+  /** The word lives for minutes, so Xinu Host has it at once. All else waits for the night. */
+  async #orderForNight({ release }: Night, authority: OwnerSigned): Promise<void> {
+    try {
+      if ((await this.see())?.updater !== true) throw because('updater_missing');
+      await this.#h.port('helper').call('system.update.order', { authority, release });
+    } catch (e) {
+      if (this.#stop.signal.aborted) return;
+      this.#h.log.error('update.night', e);
+      this.#noNight(whyOf(e, 'not_placed'));
+    }
+  }
+  /** Each few minutes, and at a start: once the night has come and all is quiet, what was signed for it begins. */
+  async night(): Promise<void> {
+    const { store, clock } = this.#h;
+    const read = (): Night | null =>
+      this.#work === null && this.#p.waits === null ? store.readTx(rows.nightIn) : null;
+    if (read() === null) return;
+    // Whether the word still counts is said as soon as it is known, and not in the night.
+    const seen = await this.see();
+    const night = read();
+    if (seen === null || night === null) return;
+    if (seen.ordered !== night.release.sha256) return this.#noNight('order_gone');
+    const now = clock.now();
+    if (now >= night.until) return this.#noNight('no_quiet');
+    if (now < night.from) return;
+    store.tx((t) => {
+      if (!isQuiet(t, now) || !this.#mayBegin(t)) return;
+      rows.putNight(t, null, now);
+      this.#say(t, { state: 'checking', version: night.release.version });
+      openOf(t).afterCommit.push(() => this.#begin(() => this.#update(night.release, null, night)));
+    });
+  }
+  /** What stands in the way may be over before the night is. */
+  #mayBegin(t: Tx): boolean {
+    try {
+      this.#free(t);
+    } catch {
+      return false;
+    }
+    return restoreToRead(t) === undefined;
+  }
+  #noNight(why: Why): void {
+    const { store, clock } = this.#h;
+    store.tx((t) => {
+      const night = rows.nightIn(t);
+      if (night === null) return;
+      const { version } = night.release;
+      rows.putNight(t, null, clock.now());
+      this.#say(t, { state: 'refused', version, reason: why });
+      this.#audit(t, { what: 'refused', version, reason: why });
+      const text = `Version ${version} was not installed. ${WHY[why]} Nothing was changed.`;
+      putNotice(t, { code: 'update_refused', text });
+    });
+  }
+  /** The owner has thought better of it. */
+  notTonight(t: Tx): void {
+    const night = rows.nightIn(t);
+    if (night === null)
+      throw new XinuError('not_found', 'no update waits for the night', { reason: 'not_tonight' });
+    const now = this.#h.clock.now();
+    rows.putNight(t, null, now);
+    rows.clearState(t, now);
+    this.#audit(t, { what: 'not_tonight', version: night.release.version });
   }
   #free(t: Tx): void {
     const busy = this.#work !== null || rows.isUnderWay(rows.stateIn(t));
@@ -326,7 +422,8 @@ export class Updates {
     this.#work = now;
   }
 
-  async #update(r: ReleaseEntry, authority: OwnerSigned): Promise<void> {
+  /** `night`: Xinu Host has the word of the owner already, and the change waits until all is quiet. */
+  async #update(r: ReleaseEntry, authority: OwnerSigned | null, night: Night | null = null): Promise<void> {
     const { files } = this;
     const { root, database, releases, proves, version } = this.#p;
     const signal = this.#stop.signal;
@@ -349,7 +446,7 @@ export class Updates {
       if (free < r.size * 2 + snapshotSize(database) * 2 + FLOOR) throw because('disk_low');
       // At once: the word lives for minutes. What counts from here on is the digest in it, however long the line takes.
       FAULT: await faultAt('before_update_ordered');
-      await helper.call('system.update.order', { authority, release: r });
+      if (authority !== null) await helper.call('system.update.order', { authority, release: r });
       FAULT: await faultAt('after_update_ordered');
       otherwise = 'not_reached';
       FAULT: await faultAt('before_update_fetched');
@@ -368,6 +465,7 @@ export class Updates {
       FAULT: await faultAt('before_update_backed_up');
       await this.#backUp();
       FAULT: await faultAt('after_update_backed_up');
+      if (night !== null) await this.#quietIn(night);
       otherwise = 'snapshot_failed';
       await this.#still();
       FAULT: await faultAt('before_update_copied');
@@ -384,9 +482,30 @@ export class Updates {
       this.#h.log.error('update.stopped', e, { version: r.version });
       // The answer was lost, not the yes: where it stands says Xinu Host.
       if (!(files.journal()?.step === 'installing' && e instanceof XinuError && e.code === 'outcome_unknown'))
-        return this.#giveUp(whyOf(e, otherwise), r.version);
+        return this.#endOf(whyOf(e, otherwise), r.version, night);
     }
     await this.#follow({ ...j, step: 'installing' }, HANDOVER_MS);
+  }
+
+  /** A line that is down may be up again before the night is over. */
+  async #endOf(why: Why, version: string, night: Night | null): Promise<void> {
+    const { store, clock } = this.#h;
+    if (night === null || why !== 'not_reached' || clock.now() >= night.until)
+      return this.#giveUp(why, version);
+    store.tx((t) => {
+      rows.putNight(t, night, clock.now());
+      this.#say(t, { state: 'tonight', version, from: night.from });
+    });
+    this.#over();
+  }
+  /** The bots worked on during the download and the backup. Nobody of them is cut off for a change that can wait. */
+  async #quietIn({ until }: Night): Promise<void> {
+    const { clock, store } = this.#h;
+    while (!store.readTx((r) => isQuiet(r, clock.now()))) {
+      if (clock.now() >= until) throw because('no_quiet');
+      await this.#wait(MINUTE);
+      this.#stop.signal.throwIfAborted();
+    }
   }
 
   /** Nothing is under way any more: what runs has ended, and what went out has its answer or is known to have none. */
@@ -563,6 +682,7 @@ export class Updates {
       this.#audit(t, { what: 'went_back', version: j.from, from: j.to, reason: why });
       // The build before this one went when the new one was put in place.
       rows.putKept(t, null, now);
+      notInMorning(t, 'update');
       const text = `Version ${j.to} did not stay, so ${j.from} runs again and nothing was lost. ${WHY[why]}`;
       putNotice(t, { code: 'update_went_back', text });
       this.#goOn(t);
@@ -586,6 +706,7 @@ export class Updates {
       this.#audit(t, { what: 'good', version: j.to, from: j.from, newSchema, lost });
       rows.putKept(t, hasWay ? { version: j.from, until: now + KEPT_MS, newSchema } : null, now);
       rows.putOffer(t, null, now);
+      this.#tellWhatIsNew(t, j.to, now);
       if (lost.length > 0) {
         const text = `macOS no longer allows this after the update: ${lost.join(', ')}. These parts are off until you allow them again at the Mac.`;
         putNotice(t, { code: 'update_grants_lost', text });
@@ -600,6 +721,19 @@ export class Updates {
     this.#trial = null;
     this.#h.log.info('update.good', { version: j.to, ms: this.#h.clock.now() - j.startedAt });
     this.#over();
+  }
+
+  /** One line in the next morning card. Each note and what each bot got stands on the page. */
+  #tellWhatIsNew(t: Tx, version: string, now: number): void {
+    const news = this.#h
+      .optional('botUpdates')
+      ?.said(t)
+      .news.find((n) => n.version === version);
+    const first = news?.notes[0];
+    const words =
+      first === undefined ? '' : `${first.name === undefined ? '' : `${first.name}: `}${first.text} `;
+    const text = `${words}"Update" has all that is new.`;
+    forMorning(t, 'update', { title: `Version ${version} of Xinu Bot is in place`, text }, now);
   }
 
   /** Back to how it was before, unless the owner has paused it meanwhile, or something else speaks against it. */

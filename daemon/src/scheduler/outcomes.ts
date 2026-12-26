@@ -1,4 +1,5 @@
 import type { Json, RunState } from '@xinu/proto';
+import { morningTold } from '../attention/morning.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -231,6 +232,7 @@ export class Outcomes {
     deliver(this.#p, t, f, [asCard(made)], { labels: made.labels, key: `${f.all[0]?.id ?? ''}${MORNING}` });
     takeOver(t, made.takes);
     awayTold(t);
+    morningTold(t);
   }
 
   /** The run of a firing is over. */

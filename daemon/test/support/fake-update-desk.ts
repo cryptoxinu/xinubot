@@ -82,6 +82,12 @@ export class FakeUpdateDesk {
     if (!isVersion(r.minMacos) || isNewer(r.minMacos, macos)) throw new DeskRefusal('macos_old');
     this.#ordered = { release: r, until: now() + ORDER_MS, keyId: authority.keyId };
   }
+  /** The digest that the word of the owner counts for. */
+  get ordered(): string | null {
+    const o = this.#ordered;
+    const counts = o !== null && this.#p.now() < o.until && this.#p.key(o.keyId) !== null;
+    return counts ? o.release.sha256 : null;
+  }
   /** The version that lies ready now. */
   verify(digest: string): string {
     this.#isReady = false;

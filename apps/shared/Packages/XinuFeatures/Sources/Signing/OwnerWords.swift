@@ -28,7 +28,8 @@ enum OwnerWords {
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device(let device): "Let “\(device.name)” use Xinu Bot"
-    case .release(let release): "Install version \(release.version) on your Mac"
+    case .release(let release):
+      "Install version \(release.version) on your Mac\(release.tonight == true ? " tonight" : "")"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
@@ -51,7 +52,7 @@ enum OwnerWords {
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Let it in"
-    case .release: "Install"
+    case .release(let release): release.tonight == true ? "Install tonight" : "Install"
     case .rollback: "Go back"
     case .mandate: "Let it do this"
     }
@@ -124,6 +125,8 @@ enum OwnerWords {
   /// What the owner goes without after it, or what else they have to know before they sign.
   static func warning(_ body: OwnerBody, now: Date) -> String? {
     switch body {
+    case .release(let release) where release.tonight == true:
+      "Your Mac waits for a quiet hour between two and six at night, when no bot is at work. Your bots then stop for a few minutes. If the new version does not come up, or falls in its first ten minutes at work, the one before returns."
     case .release:
       "Your bots stop for a few minutes. If the new version does not come up, or falls in its first ten minutes at work, the one before returns."
     case .rollback(let rollback):

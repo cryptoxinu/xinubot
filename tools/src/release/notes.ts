@@ -15,22 +15,30 @@ export interface Note {
   for: string;
   /** The branch that it is about, when it was written after that branch was merged. */
   branch?: string;
+  /** It repairs a fault in safety: the owner is told of that release at once, and not in the morning (R-568). */
+  safety?: true;
   text: string;
 }
 
-/** `for: owner`, perhaps `branch: <name>`, an empty line, and the words. */
+/** `for: owner`, perhaps `branch: <name>` and `safety: yes`, an empty line, and the words. */
 export function readNote(content: string): Note | null {
   const [head = '', ...rest] = content.trim().split(/\r?\n\r?\n/);
   const fields = new Map<string, string>();
   for (const line of head.split(/\r?\n/)) {
-    const [, name, value] = /^(for|branch): (\S+)$/.exec(line.trim()) ?? [];
+    const [, name, value] = /^(for|branch|safety): (\S+)$/.exec(line.trim()) ?? [];
     if (name === undefined || value === undefined || fields.has(name)) return null;
     fields.set(name, value);
   }
-  const [who, branch] = [fields.get('for'), fields.get('branch')];
+  const [who, branch, safety] = [fields.get('for'), fields.get('branch'), fields.get('safety')];
+  if (safety !== undefined && (safety !== 'yes' || who === 'none')) return null;
   const text = rest.join('\n\n').replaceAll(/\s+/g, ' ').trim();
   if (who === undefined || text === '') return null;
-  return { for: who, ...(branch === undefined ? {} : { branch }), text };
+  return {
+    for: who,
+    ...(branch === undefined ? {} : { branch }),
+    ...(safety === undefined ? {} : { safety: true }),
+    text,
+  };
 }
 
 /** What is wrong with the words. They are read by somebody who has never seen our code or our plan. */
@@ -107,6 +115,13 @@ export const toldBefore = (root: string): Told[] =>
     const file = join(root, 'releases', version, NOTES);
     return existsSync(file) ? [{ version, notes: JSON.parse(readFileSync(file, 'utf8')) as Note[] }] : [];
   });
+
+/** The newest version that repairs a fault in safety. Whoever runs an older one is told of it once. */
+export const safetyOf = (told: readonly Told[]): string | undefined =>
+  told
+    .filter(({ notes }) => notes.some((n) => n.safety === true))
+    .map(({ version }) => version)
+    .sort(byVersion)[0];
 
 /**
  * The words that go out with a release. Those of the releases before it follow, as far as there is room, since an owner

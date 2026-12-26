@@ -312,7 +312,7 @@
       }
     },
     "ReleaseEntry": {
-      "description": "Xinu Host in release.json. sha256 is that of the disk image.",
+      "description": "Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bundleId", "version", "build", "commit", "sha256", "size", "minMacos"],
@@ -325,7 +325,8 @@
         "size": { "type": "integer", "minimum": 0 },
         "minMacos": { "type": "string", "maxLength": 32 },
         "schemaVersion": { "type": "integer", "minimum": 0 },
-        "notes": { "type": "string", "maxLength": 4000 }
+        "notes": { "type": "string", "maxLength": 4000 },
+        "safety": { "type": "string", "maxLength": 64 }
       }
     },
     "UpdateOrderParams": {
@@ -352,7 +353,7 @@
       "properties": { "authority": { "$ref": "signing.json#/$defs/OwnerSigned" } }
     },
     "UpdateSeen": {
-      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.",
+      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "updater", "repository"],
@@ -368,7 +369,8 @@
         "to": { "type": "string" },
         "reason": { "type": "string" },
         "previous": { "type": "string" },
-        "again": { "type": "string" }
+        "again": { "type": "string" },
+        "ordered": { "type": "string", "maxLength": 64 }
       }
     },
     "PolicyRule": {

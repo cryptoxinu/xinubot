@@ -63,12 +63,9 @@ final class UpdateModel {
 
   func take(_ step: UpdateLook.Step) async {
     switch step {
-    case .install(let offer):
-      await sign(
-        .release(
-          OwnerRelease(
-            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: offer.version,
-            commit: offer.commit, digest: offer.digest)))
+    case .install(let offer): await sign(Self.release(offer))
+    case .tonight(let offer): await sign(Self.release(offer, tonight: true))
+    case .notTonight: await ask("DELETE /update/tonight")
     case .back(let previous):
       await sign(
         .rollback(
@@ -78,6 +75,13 @@ final class UpdateModel {
     case .again: await ask("POST /update/again")
     case .release(let url): _ = await stage.host.browse(url)
     }
+  }
+
+  private static func release(_ offer: UpdateOffer, tonight: Bool? = nil) -> OwnerBody {
+    .release(
+      OwnerRelease(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: offer.version,
+        commit: offer.commit, digest: offer.digest, tonight: tonight))
   }
 
   /// The owner has said yes to it. What went wrong is said on the page.
@@ -171,6 +175,13 @@ struct UpdateScreen: View {
           Text(Self.words(step))
         }
       }
+      if let later = look.later {
+        Pill(.pale, size: .large, id: "update.later") {
+          Task { await model.take(later) }
+        } words: {
+          Text(Self.words(later))
+        }
+      }
       if let other = look.other {
         Pill(.pale, size: .large, id: "update.back") {
           Task { await model.take(.back(other)) }
@@ -209,6 +220,8 @@ struct UpdateScreen: View {
   private static func words(_ step: UpdateLook.Step) -> LocalizedStringKey {
     switch step {
     case .install(let offer): "Update to \(offer.version)"
+    case .tonight: "Tonight"
+    case .notTonight: "Not tonight"
     case .back(let previous): "Go back to \(previous.version)"
     case .again(let version): "Try \(version) again"
     case .release: "Open the download"

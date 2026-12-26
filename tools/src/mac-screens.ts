@@ -80,6 +80,7 @@ export const LOOKS: readonly Look[] = [
   { page: 'connections', scene: 'scene.connections', place: 'connections', sizes },
   { page: 'update', scene: 'scene.mac.update', place: 'update', sizes },
   { page: 'update-sign', scene: 'scene.mac.update', place: 'update', layer: 'sign' },
+  { page: 'update-tonight', scene: 'scene.mac.tonight', place: 'update', sizes },
   { page: 'updated', scene: 'scene.mac.updated', place: 'update', sizes },
   { page: 'update-offer', scene: 'scene.mac.updated', place: 'update_offer', sizes },
   { page: 'update-unfinished', scene: 'scene.mac.unfinished', place: 'update' },

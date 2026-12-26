@@ -94,6 +94,10 @@ private struct Bench {
       .systemUpdateOrder,
       UpdateOrderParams(authority: authority, release: release ?? self.release))
   }
+  func ordered() async throws -> String? {
+    let said = try await desk.answer(.systemUpdateState, .object([:]))
+    return try fromJSON(UpdateSeen.self, said).ordered
+  }
   func verify() async -> String? {
     await why(.systemUpdateVerify, UpdateBuildParams(digest: release.sha256))
   }
@@ -123,6 +127,23 @@ private struct Bench {
     // One word, one install.
     #expect(await b.install() == "not_signed")
     #expect(b.made.changes.withLock { $0.count } == 1)
+  }
+
+  /// What is signed for tonight waits here, and the daemon asks whether it still counts (R-568).
+  @Test func theOrderThatStillCountsIsNamed() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    #expect(try await b.ordered() == nil)
+    #expect(await b.order(try b.word()) == nil)
+    b.host.clock.advance(23 * 60 * 60)
+    #expect(try await b.ordered() == b.release.sha256)
+    b.host.clock.advance(60 * 60)
+    #expect(try await b.ordered() == nil)
+    #expect(await b.order(try b.word({ $0.tonight = true })) == nil)
+    #expect(try await b.ordered() == b.release.sha256)
+    #expect(await b.verify() == nil)
+    #expect(await b.install() == nil)
+    #expect(try await b.ordered() == nil)
   }
 
   /// The word lives for minutes and the download may take hours: what counts then is the digest (R-542).

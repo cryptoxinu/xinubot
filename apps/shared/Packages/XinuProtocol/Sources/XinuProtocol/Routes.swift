@@ -6282,6 +6282,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/again", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/update/tonight", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/features", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/features/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

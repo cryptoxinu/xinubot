@@ -158,7 +158,7 @@
       if scene == "updated" { await updated() }
     }
 
-    /// "update": a newer version is there. "unfinished": one did not come up, and an earlier way back put data aside.
+    /// "update": a newer version is there. "tonight": the owner has signed for it, and it waits for the night. "unfinished": one did not come up, and an earlier way back put data aside.
     private func update(_ scene: String) -> UpdateStatus? {
       func hours(_ count: Double) -> Millis { (now + count * 60 * 60).millis }
       let current = UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40))
@@ -174,6 +174,14 @@
           ),
           previous: UpdatePrevious(version: "0.9.4", until: hours(72)), checkedAt: hours(-2),
           ways: .ready)
+      case "tonight":
+        let night = Calendar.current.nextDate(
+          after: now, matching: DateComponents(hour: 2), matchingPolicy: .nextTime)
+        var status = self.update("update")
+        status?.previous = nil
+        status?.state = UpdateState(
+          state: .tonight, at: hours(-1), version: "1.1.0", from: night?.millis)
+        return status
       case "unfinished":
         return UpdateStatus(
           current: current,

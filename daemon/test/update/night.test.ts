@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { morningItems, morningTold } from '../../src/attention/morning.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
+import { nextLocal, ownerZone } from '../../src/engine/zone.ts';
+import { because, readRelease } from '../../src/update/release.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { until } from '../support/model-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { type Updating, isGood, updating } from '../support/updating.ts';
+import { inTwoHalves } from '../support/whole-daemon.ts';
+
+const [MINUTE, DAY] = [60_000, 24 * 60 * 60_000];
+
+/** It is noon for the owner, whenever this runs. */
+async function atNoon(t: TestContext, turns: Turn[] = [], modelClock?: FakeClock): Promise<Updating> {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const clockOff = nextLocal(Date.now(), zone, 12, 0) - Date.now();
+  return updating(t, turns, { clockOff, ...(modelClock === undefined ? {} : { modelClock }) });
+}
+const now = (u: Updating): number => u.d.host.clock.now();
+/** Time goes on until a clock at the owner's shows this. */
+async function goesTo(u: Updating, hour: number, minute = 0): Promise<void> {
+  const zone = u.d.store.readTx(ownerZone);
+  await u.d.waited(nextLocal(now(u), zone, hour, minute) - now(u) + 1000);
+}
+/** The look of every few minutes, at once and to its end. */
+const looks = (u: Updating): Promise<void> => u.d.host.port('updates').night();
+/** Looks until it stands so. The first look may come while the order is still on its way. */
+async function becomes(u: Updating, state: string): Promise<void> {
+  for (let n = 0; n < 500; n += 1) {
+    await looks(u);
+    if (u.state() === state) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail(`it never was ${state}, but ${String(u.state())}`);
+}
+async function signsForTonight(u: Updating): Promise<void> {
+  delete u.seen.ordered;
+  await u.sign(u.d, { tonight: true });
+  await until('the order', () => u.seen.ordered === u.entry.sha256);
+}
+const notices = (u: Updating, code: string): string[] =>
+  u.d
+    .rows(
+      "SELECT json_extract(body, '$.text') AS text FROM cards WHERE json_extract(body, '$.code') = ?",
+      code,
+    )
+    .map((r) => String(r['text']));
+const line = (u: Updating): string[] => u.d.store.readTx(morningItems).map((i) => i.title);
+
+test('tonight: what the owner signs by day is put in place at night, once nothing runs any more', async (t) => {
+  const modelClock = new FakeClock();
+  const u = await atNoon(t, [inTwoHalves('The first ', 'and the last word.')], modelClock);
+  const { d } = u;
+  const thread = await d.thread();
+  await signsForTonight(u);
+  const { state } = await u.status();
+  assert.equal(state?.state, 'tonight');
+  assert.equal(state.from, nextLocal(now(u), d.store.readTx(ownerZone), 2, 0));
+  await goesTo(u, 22);
+  await looks(u);
+  await goesTo(u, 1, 58);
+  await looks(u);
+  assert.deepEqual(u.asked, ['order, 0 fetched'], 'nothing is fetched before the night');
+
+  // A bot is at work when the night begins, and the update waits for it.
+  const { runId } = await d.phone.send(thread, 'Say it.');
+  await until('the first half', () => d.script.seen.length === 1);
+  await goesTo(u, 2, 1);
+  await looks(u);
+  assert.equal((await u.status()).state?.state, 'tonight');
+  await modelClock.advance(1000);
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  await looks(u);
+  assert.deepEqual(u.asked, ['order, 0 fetched'], 'the owner may still be reading');
+
+  await d.waited(11 * MINUTE);
+  await looks(u);
+  await u.asksToInstall();
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1'], 'once, with one word');
+  const n = await u.asNew();
+  await isGood(n);
+  assert.match(n.store.readTx(morningItems)[0]?.title ?? '', /1\.1\.0 .* in place/);
+});
+
+test('tonight: a night without a quiet hour, or a word that counts no more, installs nothing and says so', async (t) => {
+  const u = await atNoon(t);
+  await signsForTonight(u);
+  await goesTo(u, 1);
+  u.d.later(6 * 60 * MINUTE);
+  await becomes(u, 'refused');
+  assert.equal((await u.status()).state?.reason, 'no_quiet');
+  assert.match(notices(u, 'update_refused')[0] ?? '', /no quiet hour.*Nothing was changed/);
+
+  // Xinu Host was started anew. The owner hears it by day, and not after the night.
+  await signsForTonight(u);
+  delete u.seen.ordered;
+  await becomes(u, 'refused');
+  assert.equal((await u.status()).state?.reason, 'order_gone');
+  assert.equal(notices(u, 'update_refused').length, 2);
+  assert.equal(u.shelf.images(), 0);
+  assert.ok(!u.asked.some((a) => a !== 'order, 0 fetched'));
+});
+
+test('tonight: the owner takes it back, or signs for now instead', async (t) => {
+  const u = await atNoon(t);
+  const drop = (): Promise<JsonObject> => u.d.phone.change('DELETE', '/update/tonight', {});
+  await assert.rejects(drop(), { code: 'not_found' });
+  await signsForTonight(u);
+  await drop();
+  assert.equal((await u.status()).state, undefined);
+  await goesTo(u, 3);
+  await looks(u);
+  assert.deepEqual(u.asked, ['order, 0 fetched']);
+  await signsForTonight(u);
+  await u.sign();
+  await u.asksToInstall();
+  assert.equal(u.asked.filter((a) => a.startsWith('install')).length, 1);
+  await assert.rejects(drop(), { code: 'not_found' });
+});
+
+test('tonight: a line that is down is tried again while the night lasts', async (t) => {
+  const u = await atNoon(t);
+  t.after(() => watchFaults(null));
+  await signsForTonight(u);
+  let isDown = true;
+  watchFaults((at) => {
+    if (at === 'before_update_fetched' && isDown) throw because('not_reached');
+  });
+  await goesTo(u, 2, 1);
+  await looks(u);
+  const isWaiting = (): boolean =>
+    u.state() === 'tonight' && u.d.rows("SELECT 1 FROM meta WHERE key = 'update_night'").length === 1;
+  await until('it waits again', isWaiting);
+  assert.deepEqual(notices(u, 'update_refused'), []);
+  isDown = false;
+  while (u.state() === 'tonight') await looks(u);
+  await u.asksToInstall();
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
+});
+
+test('quiet_line: a release that waits is told once in a morning card, and only a fault in safety speaks', async (t) => {
+  const u = await atNoon(t);
+  const { d, shelf } = u;
+  const look = (): Promise<void> => d.host.port('updates').look();
+  const cards = (): number =>
+    d.rows("SELECT id FROM cards WHERE json_extract(body, '$.code') LIKE 'update%'").length;
+  const before = cards();
+  assert.deepEqual(line(u), ['Version 1.1.0 of Xinu Bot is there']);
+  d.store.tx(morningTold);
+  for (let day = 0; day < 30; day += 1) {
+    d.later(DAY);
+    await look();
+  }
+  assert.deepEqual([line(u), cards()], [[], before]);
+  shelf.put('1.2.0');
+  await look();
+  assert.deepEqual(line(u), ['Version 1.2.0 of Xinu Bot is there']);
+
+  shelf.put('1.3.0', { entry: { safety: '1.3.0' } });
+  await look();
+  await look();
+  // The next one brings nothing for safety itself, and the owner knows of what is in it.
+  shelf.put('1.4.0', { entry: { safety: '1.3.0' } });
+  await look();
+  assert.equal(notices(u, 'update_safety').length, 1);
+  assert.equal(cards(), before + 1);
+  assert.deepEqual(line(u), ['Version 1.4.0 of Xinu Bot is there']);
+});
+
+test('a release with a field of a later version is still a release', () => {
+  const host = {
+    ...{ bundleId: 'org.example.host', version: '1.1.0', build: 7, commit: 'c0'.repeat(20) },
+    ...{ sha256: 'ab'.repeat(32), size: 5, minMacos: '26.0' },
+  };
+  assert.deepEqual(readRelease(JSON.stringify({ host: { ...host, later: { any: 1 } } })), host);
+  assert.throws(() => readRelease(JSON.stringify({ host: { ...host, size: 'five' } })));
+  assert.throws(() => readRelease(JSON.stringify({ host: [host] })));
+});

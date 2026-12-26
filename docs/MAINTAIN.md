@@ -167,7 +167,8 @@ You can now ask a bot how many days there are between two dates.
 
 `for` is `owner`, the name of a starter bot, `skill/<name of the skill>`, or `none` with the reason when nobody would notice.
 At most three sentences of at most 20 words, for somebody who has never seen our code. For a branch that is merged already,
-a second line says `branch: ` and its name. `pnpm check:released` reads them all.
+a second line says `branch: ` and its name. When it repairs a fault in safety, one more line says `safety: yes`: the
+owner then gets one push about the release, while any other waits quietly on the page. `pnpm check:released` reads them all.
 
 ## Release
 

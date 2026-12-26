@@ -368,21 +368,24 @@ public struct FeaturesChanged: Codable, Sendable, Equatable {
   }
 }
 
-/// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
+/// Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
 public struct UpdateState: Codable, Sendable, Equatable {
   public var state: State
   public var at: Millis
   public var version: String?
   public var reason: String?
+  public var from: Millis?
 
-  public init(state: State, at: Millis, version: String? = nil, reason: String? = nil) {
+  public init(state: State, at: Millis, version: String? = nil, reason: String? = nil, from: Millis? = nil) {
     self.state = state
     self.at = at
     self.version = version
     self.reason = reason
+    self.from = from
   }
 
   public enum State: OpenEnum {
+    case tonight
     case checking
     case verified
     case installing
@@ -394,10 +397,11 @@ public struct UpdateState: Codable, Sendable, Equatable {
     case rescue
     case unknown(String)
 
-    public static let known: [Self] = [.checking, .verified, .installing, .trial, .good, .wentBack, .waitsForOwner, .refused, .rescue]
+    public static let known: [Self] = [.tonight, .checking, .verified, .installing, .trial, .good, .wentBack, .waitsForOwner, .refused, .rescue]
 
     public init(rawValue: String) {
       switch rawValue {
+      case "tonight": self = .tonight
       case "checking": self = .checking
       case "verified": self = .verified
       case "installing": self = .installing
@@ -413,6 +417,7 @@ public struct UpdateState: Codable, Sendable, Equatable {
 
     public var rawValue: String {
       switch self {
+      case .tonight: "tonight"
       case .checking: "checking"
       case .verified: "verified"
       case .installing: "installing"

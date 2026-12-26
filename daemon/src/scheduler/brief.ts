@@ -1,4 +1,5 @@
 import type { DigestCard, DigestItem, Json, Labels } from '@xinu/proto';
+import { morningItems } from '../attention/morning.ts';
 import { SPACES } from '../bots/names.ts';
 import { withDeadline } from '../clock.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -264,6 +265,7 @@ export function composeBrief(
   const isQuiet = items.length === 0;
   const away = awayItem(r);
   if (away !== null) add([away.item], away.labels);
+  add(morningItems(r), NONE);
   const title = isQuiet ? 'Nothing needs you' : dayWords(now, ownerZone(r));
   return { card: { title, range: { from, to: now, gaps: [] }, leftOut, items }, labels, takes };
 }

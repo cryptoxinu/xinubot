@@ -539,7 +539,7 @@ public struct DeviceEnrolParams: Codable, Sendable, Equatable {
   }
 }
 
-/// Xinu Host in release.json. sha256 is that of the disk image.
+/// Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety.
 public struct ReleaseEntry: Codable, Sendable, Equatable {
   public var bundleId: String
   public var version: String
@@ -550,8 +550,9 @@ public struct ReleaseEntry: Codable, Sendable, Equatable {
   public var minMacos: String
   public var schemaVersion: Int?
   public var notes: String?
+  public var safety: String?
 
-  public init(bundleId: String, version: String, build: Int, commit: String, sha256: String, size: Int, minMacos: String, schemaVersion: Int? = nil, notes: String? = nil) {
+  public init(bundleId: String, version: String, build: Int, commit: String, sha256: String, size: Int, minMacos: String, schemaVersion: Int? = nil, notes: String? = nil, safety: String? = nil) {
     self.bundleId = bundleId
     self.version = version
     self.build = build
@@ -561,6 +562,7 @@ public struct ReleaseEntry: Codable, Sendable, Equatable {
     self.minMacos = minMacos
     self.schemaVersion = schemaVersion
     self.notes = notes
+    self.safety = safety
   }
 }
 
@@ -592,7 +594,7 @@ public struct UpdateBackParams: Codable, Sendable, Equatable {
   }
 }
 
-/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.
+/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now.
 public struct UpdateSeen: Codable, Sendable, Equatable {
   public var state: State
   public var updater: Bool
@@ -603,8 +605,9 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
   public var reason: String?
   public var previous: String?
   public var again: String?
+  public var ordered: String?
 
-  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil, again: String? = nil) {
+  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil, again: String? = nil, ordered: String? = nil) {
     self.state = state
     self.updater = updater
     self.updaterVersion = updaterVersion
@@ -614,6 +617,7 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
     self.reason = reason
     self.previous = previous
     self.again = again
+    self.ordered = ordered
   }
 
   public enum State: OpenEnum {

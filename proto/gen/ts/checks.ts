@@ -154,6 +154,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /update/start": { body: validateSignedOperation, query: null, whole: [] },
   "POST /update/back": { body: validateSignedOperation, query: null, whole: [] },
   "POST /update/again": { body: validateOperation, query: null, whole: [] },
+  "DELETE /update/tonight": { body: validateOperation, query: null, whole: [] },
   "GET /features": { body: null, query: null, whole: [] },
   "POST /features/{id}": { body: validateFeatureChange, query: null, whole: [] },
   "DELETE /update/aside/{id}": { body: validateOperation, query: null, whole: [] },

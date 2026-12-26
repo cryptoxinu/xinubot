@@ -1568,6 +1568,7 @@ public struct OwnerResolve: Codable, Sendable, Equatable {
   }
 }
 
+/// One build that may be put in place, once. tonight: only in the night that follows, in an hour in which nothing runs (R-568).
 public struct OwnerRelease: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1578,8 +1579,9 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
   public var version: String
   public var commit: String
   public var digest: String
+  public var tonight: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, commit: String, digest: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, commit: String, digest: String, tonight: Bool? = nil) {
     self.v = 1
     self.kind = "release"
     self.expiresAt = expiresAt
@@ -1589,14 +1591,15 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
     self.version = version
     self.commit = commit
     self.digest = digest
+    self.tonight = tonight
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, version, commit, digest
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, commit, digest, tonight
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest", "tonight"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1616,6 +1619,7 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
     try decoder.require(self.commit.utf16.count <= 64, "commit")
     self.digest = try values.decode(String.self, forKey: .digest)
     try decoder.require(self.digest.utf16.count <= 64, "digest")
+    self.tonight = try values.decodeIfPresent(Bool.self, forKey: .tonight)
   }
 }
 

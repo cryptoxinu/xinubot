@@ -54,6 +54,56 @@ import XinuSync
       demo.vault.state.withLock { $0.prompts } == ["Install version 1.1.0 on your Mac"])
   }
 
+  @Test func whatIsSignedForTonightWaitsAndCanBeTakenBack() async throws {
+    let (demo, workspace, stage, model) = try await page { $0.available = Self.offer }
+    await model.read()
+    #expect(UpdateLook.waits(model.status) == "Version 1.1.0 is there")
+    #expect(model.look.later == .tonight(Self.offer))
+    await model.take(.tonight(Self.offer))
+    let body = try #require(
+      stage.signing.flatMap { item in
+        if case .owner(let body) = item.request { body } else { nil }
+      })
+    #expect(OwnerWords.warning(body, now: Date())?.contains("between two and six") == true)
+    try await sign(stage, workspace)
+    guard case .release(let signed)? = await demo.daemon.updates.first else {
+      Issue.record("nothing was signed")
+      return
+    }
+    #expect(signed.tonight == true && signed.digest == Self.offer.digest)
+    #expect(
+      demo.vault.state.withLock { $0.prompts } == ["Install version 1.1.0 on your Mac tonight"])
+    await model.read()
+    #expect(model.look.title == "Version 1.1.0 comes tonight" && !model.look.isBusy)
+    // Now is still possible, and nothing waits for the owner any more.
+    #expect(model.look.step == .install(Self.offer) && model.look.later == .notTonight)
+    #expect(UpdateLook.waits(model.status) == nil)
+    await model.take(.notTonight)
+    #expect(model.problem == nil && stage.signing == nil)
+    #expect(model.look.later == .tonight(Self.offer))
+  }
+
+  @Test func theEntryOfThePageSaysOnlyWhatWaitsForTheOwner() {
+    var status = UpdateStatus(current: UpdateCurrent(version: "1.0.0", commit: ""), ways: .ready)
+    #expect(UpdateLook.waits(nil) == nil && UpdateLook.waits(status) == nil)
+    status.available = Self.offer
+    for state in [UpdateState.State.tonight, .checking, .verified, .installing, .trial] {
+      status.state = UpdateState(state: state, at: 1, version: "1.1.0")
+      #expect(UpdateLook.waits(status) == nil)
+    }
+    for state in [UpdateState.State.waitsForOwner, .rescue] {
+      status.state = UpdateState(state: state, at: 1, version: "1.1.0")
+      #expect(UpdateLook.waits(status) == "Xinu Bot needs you")
+    }
+    // The night had no quiet hour: the page says why, and the version waits as before.
+    status.state = UpdateState(state: .refused, at: 1, version: "1.1.0", reason: "no_quiet")
+    #expect(UpdateLook.waits(status) == "Version 1.1.0 is there")
+    let look = UpdateLook.now(status, .live, releases: nil, isPhone: true)
+    #expect(look.text?.contains("Your bots were at work all night.") == true)
+    status.ways = .noUpdater
+    #expect(UpdateLook.waits(status) == nil)
+  }
+
   /// The build before runs on a copy and answers two questions. The app still gets the word through.
   @Test func theWayBackIsSignedWhileNothingElseIsTaken() async throws {
     let from = 1_700_000_000_000

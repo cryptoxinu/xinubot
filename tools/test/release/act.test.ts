@@ -4,7 +4,7 @@ import { type Said, go, goBack, goRepair } from '../../src/release/act.ts';
 import { titleOf } from '../../src/release/state.ts';
 import { type Lab, releaseLab } from './stand-in.ts';
 
-const NOTE = 'for: owner\n\nYou can ask for a table of trips.\n';
+const NOTE = 'for: owner\nbranch: t3/table\nsafety: yes\n\nYou can ask for a table of trips.\n';
 const DRAFT = /^Still a draft\. No Mac is offered 0\.1\.0 yet\.$/;
 
 const last = ({ remote }: Lab): string | undefined => remote.did.at(-1);
@@ -76,7 +76,7 @@ test('release.goes_on: from a green commit to the offer, one step each time and 
     'releases/0.1.0/recipes.json',
   ]);
   assert.deepEqual(JSON.parse(there.git('show', `${branch}:releases/0.1.0/notes.json`)), [
-    { for: 'owner', text: 'You can ask for a table of trips.' },
+    { for: 'owner', safety: true, text: 'You can ask for a table of trips.' },
   ]);
   // From now on nobody can change what full access turns on under the same number.
   const manifests = 'daemon/src/access/manifests';

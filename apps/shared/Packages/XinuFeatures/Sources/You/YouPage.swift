@@ -11,6 +11,7 @@ struct YouPage: View {
   let roster: RosterModel
   let go: (Place) -> Void
   @State private var restore: RestoreView?
+  @State private var update: UpdateStatus?
 
   var body: some View {
     ScrollView {
@@ -47,9 +48,18 @@ struct YouPage: View {
           ) { go(.access(nil)) }
           PageCard(
             "arrow.down.circle", "Update",
-            line: Compat.isPhone ? "The version on your Mac" : "The version on your bots’ Mac",
+            line: UpdateLook.waits(update)
+              ?? (Compat.isPhone ? "The version on your Mac" : "The version on your bots’ Mac"),
             id: "you.update"
-          ) { go(.update) }
+          ) {
+            go(.update)
+          } mark: {
+            // The line says it in words, so the dot is not read out.
+            if UpdateLook.waits(update) != nil {
+              Circle().fill(Tint.ink).frame(width: Size.House.dot, height: Size.House.dot)
+                .accessibilityHidden(true)
+            }
+          }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
@@ -71,6 +81,7 @@ struct YouPage: View {
     }
     .task(id: workspace.link) {
       if let now = try? await workspace.restore() { restore = now }
+      if let now = try? await workspace.updateStatus() { update = now }
     }
     .accessibilityIdentifier("you")
     .task(id: workspace.link.isLive) { await roster.access.load() }

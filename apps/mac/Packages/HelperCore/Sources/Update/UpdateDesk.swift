@@ -101,10 +101,14 @@ public final class UpdateDesk: Sendable {
     } catch PlaceFault.updaterMissing {
       return UpdateSeen(state: .none, updater: false, repository: parts.repository)
     }
+    // What was signed for tonight waits here, and the daemon has to know whether it still counts.
+    let digest = ordered.withLock { $0?.release.sha256 }
+    let waiting = digest.flatMap { (try? taken($0))?.release.sha256 }
     return UpdateSeen(
       state: UpdateSeen.State(rawValue: now.state.rawValue), updater: true,
       updaterVersion: now.updater, repository: parts.repository, from: now.from, to: now.to,
-      reason: now.reason?.rawValue, previous: now.previous, again: now.again)
+      reason: now.reason?.rawValue, previous: now.previous, again: now.again,
+      ordered: waiting)
   }
 
   private func order(_ p: UpdateOrderParams) async throws {

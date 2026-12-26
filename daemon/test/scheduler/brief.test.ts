@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DigestCard, DigestItem, Labels } from '@xinu/proto';
+import { forMorning } from '../../src/attention/morning.ts';
 import { registerBriefSection } from '../../src/scheduler/brief.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
@@ -85,6 +86,22 @@ test('brief.quiet_morning: nothing anywhere is one card and one push without a m
     ['Work · invoices'],
   );
   assert.deepEqual(lab.runs(), []);
+});
+
+test('brief.own_line: a line of Xinu Bot itself stands on one card, and wakes no model', async (t) => {
+  const lab = await schedulerLab(t);
+  await lab.make(MORNING);
+  // The later one about the same takes the place of the first.
+  for (const title of ['Version 1.1.0 is there', 'Version 1.2.0 is there'])
+    lab.b.tx((x) => forMorning(x, 'update', { title, text: 'Open "Update".' }, 1));
+  await night(lab);
+  await lab.pass(12 * MINUTE, MINUTE);
+  await lab.pass(DAY, 31 * MINUTE);
+  assert.deepEqual(
+    digests(lab).map((d) => d.body.items.map((i) => i.title)),
+    [['Version 1.2.0 is there'], []],
+  );
+  assert.deepEqual([lab.runs(), lab.pushes.kinds()], [[], ['digest', 'digest']]);
 });
 
 test('brief.missing: what failed, was late or stands still is named, and an empty part is not', async (t) => {

@@ -589,6 +589,7 @@
       }
     },
     "OwnerRelease": {
+      "description": "One build that may be put in place, once. tonight: only in the night that follows, in an hour in which nothing runs (R-568).",
       "type": "object",
       "additionalProperties": false,
       "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest"],
@@ -601,7 +602,8 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "version": { "type": "string", "maxLength": 64 },
         "commit": { "type": "string", "maxLength": 64 },
-        "digest": { "type": "string", "maxLength": 64 }
+        "digest": { "type": "string", "maxLength": 64 },
+        "tonight": { "type": "boolean" }
       }
     },
     "OwnerRollback": {

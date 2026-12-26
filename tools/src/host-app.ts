@@ -26,7 +26,7 @@ import {
   sha256,
 } from './host-contents.ts';
 import { ROOT, isMain } from './lib.ts';
-import { nameOf, toldBefore, wordsOf } from './release/notes.ts';
+import { nameOf, safetyOf, toldBefore, wordsOf } from './release/notes.ts';
 
 /**
  * Puts the daemon and the embedder of memory into a built Xinu Host and signs the app from the inside out:
@@ -179,7 +179,8 @@ export function releaseEntry(
     return value;
   };
   // What is new in it, for the page of the owner. Those of the releases that somebody has skipped follow.
-  const notes = wordsOf(toldBefore(root), (who) => nameOf(root, who));
+  const told = toldBefore(root);
+  const [notes, safety] = [wordsOf(told, (who) => nameOf(root, who)), safetyOf(told)];
   return {
     bundleId: text('CFBundleIdentifier'),
     version: text('CFBundleShortVersionString'),
@@ -189,6 +190,7 @@ export function releaseEntry(
     size: statSync(image).size,
     minMacos: text('LSMinimumSystemVersion'),
     ...(notes === '' ? {} : { notes }),
+    ...(safety === undefined ? {} : { safety }),
   };
 }
 
