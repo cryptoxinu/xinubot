@@ -26,6 +26,7 @@ import XinuSync
   @Test func progress() { #expect(check(ProgressModule.self) == []) }
   @Test func table() { #expect(check(TableModule.self) == []) }
   @Test func trip() { #expect(check(TripModule.self) == []) }
+  @Test func digest() { #expect(check(DigestModule.self) == []) }
   @Test func view() { #expect(check(ViewModule.self) == []) }
   @Test func challenge() { #expect(check(ChallengeModule.self) == []) }
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
@@ -379,4 +380,158 @@ import XinuSync
     let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
     #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
+}
+
+/// `DigestCardTests` of L20: each item has its own acts, and acting on one leaves the others.
+@MainActor @Suite struct DigestCards {
+  private let samples = Samples()
+  private let catalog = Catalog(registrations)
+  private static let gathered = "crd_01JZ0000000000000000000009"
+
+  private func model(_ body: CardRecord.Body) throws -> DigestModule.Model {
+    try DigestModule.model(samples.card(body))
+  }
+
+  /// The card of a morning is made by code, and one gather of a bot by that bot. Both are shown.
+  @Test func theMorningCardIsNoStranger() {
+    for maker in [CardFields.CreatedBy.bot, .engine] {
+      let made = samples.card(samples.morning, by: maker)
+      let fixture = CardHarness.Fixture("made by \(maker.rawValue)", made)
+      #expect(CardHarness.check(catalog, fixtures: [fixture], kind: .digest) == [])
+    }
+  }
+
+  @Test func eachItemHasItsOwnActs() throws {
+    let items = try model(samples.digest()).body.items
+    #expect(items.map(\.answers) == [[.draftReply, .dismiss], [], [.dismiss]])
+    #expect(items.map(\.asks) == [true, false, false])
+    // Where the daemon offers no reply, there is no button for one.
+    var item = items[0]
+    item.actions = [.open, .dismiss, .unknown("snooze")]
+    #expect(item.answers == [.dismiss])
+  }
+
+  @Test func anItemOpensWhereItIs() {
+    let card = "crd_01JZ0000000000000000000001"
+    func way(_ item: DigestItem) -> DigestModule.Way? { DigestModule.way(to: item, on: card) }
+    let page = URL(string: "https://mail.example/3")!
+    #expect(way(Samples.item("one", "")) == .page(page))
+    let whole = DigestSource(kind: "card", ref: Self.gathered)
+    #expect(way(Samples.item("x", "", link: "", source: whole)) == .card(Self.gathered))
+    // An item of the morning card without an address leads to the card that it came on.
+    #expect(way(Samples.item("\(Self.gathered)/one", "", link: "")) == .card(Self.gathered))
+    // Nothing leads to itself, to another app, or nowhere.
+    for (id, link) in [
+      ("one", ""), ("\(card)/one", ""), ("one", "xinubot://approve"), ("one", "http://a.example"),
+      ("one", "javascript:x"),
+    ] {
+      #expect(way(Samples.item(id, "", link: link)) == nil, "\(id) \(link)")
+    }
+    var closed = Samples.item("one", "")
+    closed.actions = [.dismiss]
+    #expect(way(closed) == nil)
+  }
+
+  /// The whole address is shown before a page opens.
+  @Test func aPageIsNotOpenedUnseen() throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    DigestModule.open(.page(try #require(URL(string: "https://mail.example/3"))), on: stage)
+    #expect(stage.link?.url.absoluteString == "https://mail.example/3" && host.browsed.isEmpty)
+    DigestModule.open(.card(Self.gathered), on: stage)
+    #expect(stage.opened == Self.gathered)
+  }
+
+  @Test func oneTapAnswersOneItem() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let model = try model(samples.digest())
+    await DigestModule.answer(model.body.items[2], .dismiss, of: model, on: stage)
+    let sent = try #require(host.sentNow.first)
+    #expect(sent.route == "POST /cards/\(model.card)/answer" && sent.cardId == model.card)
+    #expect(
+      sent.body == ["answer": .object(["item": .string("plan"), "action": .string("dismiss")])])
+    // Nothing waits in the outbox, where it would close the card for the other items.
+    #expect(host.queued.isEmpty && stage.talk == nil)
+  }
+
+  /// The owner is taken to the talk in which the reply is written, and a refusal is said.
+  @Test func aReplyIsWrittenInItsTalk() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let model = try model(samples.digest())
+    host.answer = .object(["threadId": .string("thr_reply")])
+    await DigestModule.answer(model.body.items[0], .draftReply, of: model, on: stage)
+    #expect(stage.talk == "thr_reply" && stage.problem == nil)
+    stage.talk = nil
+    host.refusal = TransportError.hostSilent
+    await DigestModule.answer(model.body.items[0], .draftReply, of: model, on: stage)
+    #expect(stage.talk == nil && stage.problem != nil)
+  }
+
+  /// A talk has room for some of them. What asks is among those, wherever it stands on the card.
+  @Test func whatAsksIsNeverCutFirst() throws {
+    let morning = try model(samples.morning)
+    let shown = DigestModule.shown(morning.body.items, limit: DigestModule.itemsInTalk)
+    #expect(
+      shown.map(\.title) == [
+        "Offer 1 for the roof", "Offer 2 for the roof", "Offer 4 for the roof",
+        "The minutes of the board",
+      ])
+    #expect(DigestModule.shown(morning.body.items, limit: nil) == morning.body.items)
+    #expect(DigestModule.facts(morning) == "6 items · 2 ask you")
+    #expect(DigestModule.facts(try model(samples.digest())) == "3 items · 1 asks you")
+    #expect(DigestModule.facts(try model(samples.digest("", []))) == nil)
+    #expect(try model(samples.digest("", [])).title == "Digest")
+  }
+
+  /// It never passes for everything when it is not.
+  @Test func whatIsMissingIsSaid() throws {
+    let now = Date.now
+    let body = try model(samples.morning).body
+    let lines = DigestModule.missing(body, limit: nil, now: now)
+    #expect(lines.count == 2 && lines[0].hasPrefix("Not read from "))
+    #expect(lines[1] == "3 more are not on this card.")
+    var many = body
+    many.range.gaps = Array(repeating: body.range.gaps[0], count: 5)
+    #expect(DigestModule.missing(many, limit: 4, now: now).count == 2)
+    #expect(DigestModule.missing(many, limit: nil, now: now).count == 6)
+    #expect(DigestModule.missing(try model(samples.digest()).body, limit: 4, now: now) == [])
+  }
+
+  /// What is asked in the list of what needs the owner is the first that still asks.
+  @Test func anItemThatIsDoneAsksNoMore() {
+    let two = [
+      Samples.item("a", "The key", "Where?", asks: true, done: true),
+      Samples.item("b", "The rent", "Paid?", asks: true),
+    ]
+    let card = samples.card(samples.digest("Mail", two))
+    #expect(NeedWords.question(card) == "The rent" && NeedWords.line(card) == "Paid?")
+  }
+
+  #if os(macOS)
+    /// VoiceOver reads who it is from, what it is and that it is done, and has the acts of each.
+    @Test func itIsReadItemByItem() async throws {
+      let stage = Stage(host: HarnessHost(), catalog: catalog)
+      let card = samples.card(samples.digest())
+      func heard(_ state: CardState) -> Heard {
+        Heard(
+          CardFrame(
+            card: card, status: CardStatus(state: state),
+            bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage))
+      }
+      let open = heard(.open)
+      try await eventually("the items are read") {
+        open.words.contains { $0.contains("dana@firm.example") && $0.contains("The key") }
+          && open.words.contains { $0.contains("The rent of January") && $0.contains("Done") }
+      }
+      func count(_ heard: Heard, _ word: String) -> Int { heard.words.count { $0 == word } }
+      #expect(count(open, "Draft a reply") == 1)
+      #expect(count(open, "Dismiss") == 2 && count(open, "Open") == 3)
+      // Once the card is answered it can still be read, and nothing on it answers.
+      let answered = heard(.resolved)
+      try await eventually("the answered card is read") { count(answered, "Open") == 3 }
+      #expect(count(answered, "Dismiss") == 0 && count(answered, "Draft a reply") == 0)
+    }
+  #endif
 }
