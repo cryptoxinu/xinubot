@@ -280,7 +280,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `no_answer` with the time. A sensor that sleeps is `sleeping` until twice its report interval. The last
     value stays with its `at`.
 23. **The process ends** (L92j). The helper restarts it after 1, 2, 4 and up to 60 seconds. After 5 seconds `GET /house`
-    says `reconnecting`. On its return the drivers resume from stored sessions; no device is paired again.
+    says `reconnecting`. On its return each device makes one whole handshake, a few at a time (R-624); none is
+    paired again. What cannot be read or started then is tried again by itself (R-634).
+    What was asked of it and has no answer stands in `house_doing`, and is finished or told at the next start.
 24. **The tool.** `house.act` and `house.scene` are `external_effect`; their facts hold the parts, kinds and
     classes from the rows. A part id that is not in the house is `invalid_argument`. An act on more than 8 parts,
     or on a part his own message did not name, makes the card of R-475 first unless the mode is `run_everything`.

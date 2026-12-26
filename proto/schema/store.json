@@ -2345,6 +2345,15 @@
       },
       "primaryKey": ["alias"]
     },
+    "house_doing": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["add", "remove", "forget"], "mark": "metadata" },
+        "ref": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "house_seen": {
       "columns": {
         "key": { "type": "text", "mark": "content" },

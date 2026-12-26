@@ -207,8 +207,14 @@ test('house.matter.conformance: a camera and a doorbell are what their sensors t
     'state',
     (e) => e.state.part === parts[1]?.id && JSON.stringify(e.state.value) === '{"motion":true}',
   );
-  await bell.set('switch', { currentPosition: 1 });
+  // What is pressed before the program listens is of before, and is told by nobody. So it is pressed until somebody comes.
+  const press = setInterval(() => {
+    const { currentPosition } = bell.is('switch');
+    void bell.set('switch', { currentPosition: currentPosition === 0 ? 1 : 0 });
+  }, 300);
+  t.after(() => clearInterval(press));
   const rung = await r.event('state', (e) => e.state.part === parts[2]?.id);
+  clearInterval(press);
   assert.deepEqual(rung.state.value, { press: 'single' });
 
   // Whatever is asked of it, it is never asked for a picture.

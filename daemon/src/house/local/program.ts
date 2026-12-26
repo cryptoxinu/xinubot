@@ -21,6 +21,8 @@ import { linesOf } from '../lines.ts';
 const PAIR_MS = 90_000;
 const READ_MS = 5_000;
 const UNPAIR_MS = 10_000;
+/** For all of them, a few at once. Who has not answered by then is not waited for. */
+const FORGET_MS = 25_000;
 /** An act goes out within this or not at all (R-537, point 7): `xinud` has said by then that nothing answered. */
 const TURN_MS = 3_000;
 
@@ -66,6 +68,7 @@ export class HouseProgram {
           (state, by) => this.#say({ event: 'state', state, ...(by === undefined ? {} : { by }) }),
           (reach) => this.#say({ event: 'reach', reach }),
           (paired) => this.#say({ event: 'paired', paired }),
+          () => this.#say({ event: 'anew' }),
         ),
       );
       // One kind of device that cannot be spoken to leaves the others alone.
@@ -135,6 +138,13 @@ export class HouseProgram {
         this.#finder.again();
         return { answered };
       }),
+    forget: () =>
+      this.#within(FORGET_MS, async (signal) => {
+        let unanswered = 0;
+        for (const d of this.#o.drivers) unanswered += await d.forget(signal);
+        this.#finder.again();
+        return { unanswered };
+      }),
     act: ({ part, ability, value, deadlineMs, quiet = false }) => {
       const { clock } = this.#o;
       const since = clock.elapsed();
@@ -154,6 +164,7 @@ export class HouseProgram {
       for (const d of this.#o.drivers) needTellers(d, d.paired());
       return Promise.resolve({
         ...(damaged === undefined ? {} : { damaged }),
+        ...(this.#o.drivers.some((d) => d.isUnread === true) ? { isUnread: true as const } : {}),
         paired: this.#o.drivers.flatMap((d) => d.paired()),
         states: this.#o.drivers.flatMap((d) => d.states()),
         reach: this.#o.drivers.flatMap((d) => d.reaches()),

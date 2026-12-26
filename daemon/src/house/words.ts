@@ -82,6 +82,24 @@ export const PAIRING: Readonly<
 /** The state for it is `failed`: no app has a word of its own for this. */
 export const FULL =
   'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.';
+/** `failed` as well. The device has taken our key, and neither side could undo that. */
+export const HALF_ADDED =
+  'I could not keep the key for this device, so it was not added. It may still list Xinu Bot as a connected service: remove it there before you add it again.';
+/** `failed` as well: nobody knows yet, and it is looked for. */
+export const ADDING_BROKE_OFF =
+  'I lost sight of this before it was over. I look for the device, and tell you whether it was added.';
+/** What came of an adding that broke off, once the program has said what it holds. */
+export const ADDED_AFTER_ALL = 'The device from before was added after all.';
+export const NOT_ADDED_AFTER_ALL =
+  'An adding broke off, and the device was not added. It may still list Xinu Bot as a connected service: remove it there before you add it again.';
+/** A removal that got no answer from the program: what it is told once more, at the next start at the latest. */
+export const REMOVING_BROKE_OFF =
+  'I could not finish removing this. It stays here until I have, and I try it again by myself.';
+export const removedAfterAll = (name: string, answered: boolean): string =>
+  `${name} is removed now.${answered ? '' : ` ${STILL_LISTED}`}`;
+export const HOUSE_REMOVED_AFTER_ALL = 'The house is removed now, with all its keys.';
+export const KEYS_LEFT =
+  'The keys of the house are still on this server. They go as soon as the server is in your home network again.';
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
   why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';

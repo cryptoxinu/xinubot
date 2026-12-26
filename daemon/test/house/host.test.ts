@@ -57,6 +57,7 @@ test('house.host: start, fall, another network and stop of the program over the 
     onUp: (all) => void ups.push(all),
     onEvent: (e) => void events.push(e),
     onDown: (why) => void downs.push(why),
+    onMoved: () => undefined,
     onOther: () => undefined,
   });
   onEnd(t, () => keeper.end());
@@ -201,7 +202,8 @@ test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the ow
   const keeper = new Keeper({
     ...{ host: side, clock: systemClock, log: () => log },
     ...{ marks: () => marks, hasDevices: () => false },
-    ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined, onOther: () => undefined },
+    ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined },
+    ...{ onOther: () => undefined, onMoved: () => undefined },
   });
   onEnd(t, () => keeper.end());
   const isQuiet = async (): Promise<void> => {
@@ -285,4 +287,12 @@ test('house.host: Xinu Host asks macOS for every kind of announcement that the h
   const why = /<key>NSLocalNetworkUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(plist)?.[1] ?? '';
   for (const part of [/reach this Mac directly/, /things in your home/, /before you have said/, /relay/])
     assert.match(why, part);
+});
+
+test('house.host: a network that is told of before anybody listens is not lost', async (t) => {
+  const { xinu, side } = await host(t);
+  xinu.moveTo(HOME);
+  const seen: unknown[] = [];
+  side.onMark((m) => void seen.push(m));
+  assert.deepEqual(seen, [HOME]);
 });

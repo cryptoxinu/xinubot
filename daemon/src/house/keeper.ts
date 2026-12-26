@@ -15,6 +15,8 @@ const AGAIN_MS = 1_000;
 const MOST_MS = 60_000;
 /** One that ran for this long was well, so the next wait is a short one again. */
 const WELL_MS = 60_000;
+/** While nobody can say which network this is, and while a program could not be ended: 5, 10 and up to 60 seconds. */
+const ASK_MS = 5_000;
 /** Only then is it said that the house is being reached again (rule 23). */
 export const SAID_MS = 5_000;
 
@@ -26,13 +28,15 @@ export interface KeeperOptions {
   log: () => Logger;
   /** The networks that the owner has called home. */
   marks: () => readonly string[];
-  /** Whether something has to be held: a device that is ours. */
+  /** Whether something has to be held: a device that is ours, or something with one that is not finished. */
   hasDevices: () => boolean;
   /** The program is there and has said what it holds. */
   onUp: (all: Described) => void;
   onEvent: (e: HouseEvent) => void;
   /** What waits for the program is over. `away`: the server is on another network, and that is certain. */
   onDown: (why: 'away' | 'lost') => void;
+  /** The network is another one than before, whatever it is. What was heard in the other one counts no more. */
+  onMoved: () => void;
   /** Something that a screen shows is another now: where the server is, or whether the house is reached. */
   onOther: () => void;
 }
@@ -61,15 +65,31 @@ export class Keeper {
   /** Ends the start that is under way. */
   #giveUp: (() => void) | null = null;
   #turn: Promise<void> = Promise.resolve();
+  /** How often Xinu Host has told of the network by itself. What it is asked meanwhile is older than that. */
+  #news = 0;
+  readonly #ask: Repeat;
+  /** A program that could not be ended. The next start does not wait for it: Xinu Host lets one run at a time. */
+  #isOwed = false;
+  /** One that is still on its way has said that it holds more than it said at first. */
+  #isAnew = false;
+  readonly #stopAgain: Repeat;
 
   constructor(o: KeeperOptions) {
     this.#o = o;
+    this.#ask = new Repeat(o.clock, () => void this.#look());
+    this.#stopAgain = new Repeat(o.clock, () => void this.settle());
   }
 
   async begin(): Promise<void> {
     if (this.#begun) return;
-    this.#o.host.onMark((m) => void this.#moved(m));
-    this.#mark = await this.#o.host.mark();
+    this.#o.host.onMark((m) => {
+      this.#news += 1;
+      void this.#moved(m);
+    });
+    const { host } = this.#o;
+    const news = this.#news;
+    const seen = await host.mark();
+    if (this.#news === news && (seen !== 'unknown' || news === 0)) this.#mark = seen;
     this.#begun = true;
     if (this.place !== 'here') this.#o.onDown(this.isUnsure ? 'lost' : 'away');
     // Nobody waits for the program here: what it is asked for waits for it, and the rest is shown without it.
@@ -77,6 +97,8 @@ export class Keeper {
   }
   async end(): Promise<void> {
     this.#begun = false;
+    this.#ask.stop();
+    this.#leaves();
     this.#searchEnd?.cancel();
     this.#searchEnd = null;
     await this.settle();
@@ -99,7 +121,7 @@ export class Keeper {
   get reach(): 'here' | 'away' | 'lost' | 'unsure' {
     if (this.place === 'away') return 'away';
     if (this.isUnsure) return 'unsure';
-    return this.#client === null ? 'lost' : 'here';
+    return this.#client === null || this.#startedIn === null ? 'lost' : 'here';
   }
   get isReconnecting(): boolean {
     return this.#lostAt !== null && this.#o.clock.elapsed() - this.#lostAt >= SAID_MS;
@@ -163,7 +185,10 @@ export class Keeper {
   }
 
   async #step(): Promise<void> {
+    if (this.isUnsure) this.#ask.start();
+    else this.#ask.stop();
     if (this.#client !== null && (!this.#isWanted || this.#startedIn !== this.mark)) await this.#stop();
+    else if (this.#client === null && this.#isOwed) await this.#stopHost();
     if (this.#client === null && this.#isWanted && this.#again === null) await this.#start();
     if (!this.#isWanted) {
       this.#cancelAgain();
@@ -175,6 +200,7 @@ export class Keeper {
     const { mark } = this;
     if (mark === null) return;
     this.#startedIn = mark;
+    this.#isAnew = false;
     this.#isMissed();
     const number = ++this.#number;
     let client: HouseClient | null = null;
@@ -186,7 +212,11 @@ export class Keeper {
       this.#o.onUp(all);
       this.#client = client;
       this.#upAt = this.#o.clock.elapsed();
+      // Xinu Host has ended every one before it.
+      this.#isOwed = false;
+      this.#stopAgain.stop();
       this.#isBack();
+      if (this.#isAnew) void this.again();
     } catch (e) {
       // The network was another one in the meantime: no fault of the program, so the next start does not wait.
       const isOld = this.#number !== number;
@@ -194,7 +224,7 @@ export class Keeper {
       else this.#o.log().error('house.start_failed', e);
       this.#number += 1;
       (client as HouseClient | null)?.end();
-      await this.#o.host.stop().catch(() => undefined);
+      await this.#stopHost();
       if (!isOld) this.#lost();
     } finally {
       this.#giveUp = null;
@@ -216,7 +246,9 @@ export class Keeper {
       ...{ channel, clock: this.#o.clock, log: this.#o.log() },
       onEvent: (e) => {
         if (e.event === 'ready') isReady();
-        else if (this.#number === number) this.#o.onEvent(e);
+        else if (this.#number !== number) return;
+        else if (e.event === 'anew') void this.again();
+        else this.#o.onEvent(e);
       },
       onEnd: () => {
         fail(late());
@@ -234,6 +266,30 @@ export class Keeper {
     return client.ask('describe', {}, DESCRIBE_MS);
   }
 
+  /** Has the program that runs say all that it holds once more. */
+  async again(): Promise<void> {
+    const [client, number] = [this.#client, this.#number];
+    this.#isAnew = client === null;
+    if (client === null) return;
+    try {
+      const all = await client.ask('describe', {}, DESCRIBE_MS);
+      if (this.#number === number && this.#client === client) this.#o.onUp(all);
+    } catch (e) {
+      this.#o.log().error('house.describe_failed', e);
+    }
+  }
+
+  async #stopHost(): Promise<void> {
+    try {
+      await this.#o.host.stop();
+      this.#isOwed = false;
+      this.#stopAgain.stop();
+    } catch (e) {
+      this.#o.log().error('house.stop_failed', e);
+      this.#isOwed = true;
+      this.#stopAgain.start();
+    }
+  }
   async #stop(): Promise<void> {
     const client = this.#client;
     this.#number += 1;
@@ -244,7 +300,7 @@ export class Keeper {
     // It gets the time to write what it holds. Whatever it does with it, the host ends it then.
     await client?.ask('stop', {}, STOP_MS).catch(() => undefined);
     client?.end();
-    await this.#o.host.stop();
+    await this.#stopHost();
   }
 
   /** From now on something waits for the program, also for one that is only on its way. */
@@ -274,19 +330,58 @@ export class Keeper {
     if (wasMissed) this.#o.onOther();
   }
 
+  /** Nobody could say yet which network this is. What Xinu Host tells by itself meanwhile is newer than the answer. */
+  async #look(): Promise<void> {
+    const news = this.#news;
+    const seen = await this.#o.host.mark().catch((): Seen => 'unknown');
+    if (this.#news === news && this.isUnsure && seen !== 'unknown') await this.#moved(seen);
+    else await this.settle();
+  }
+
+  /**
+   * The program that runs, or is on its way, is of the network before. It says nothing any more and nobody waits for it,
+   * also when that network is back before it has ended: Xinu Host has ended it by then.
+   */
+  #leaves(): void {
+    this.#number += 1;
+    this.#startedIn = null;
+    this.#client?.quiet();
+    this.#giveUp?.();
+  }
   async #moved(m: Seen): Promise<void> {
     const before = this.#mark;
     this.#mark = m;
     if (nameOf(m) === nameOf(before) || !this.#begun) return;
     this.#fails = 0;
-    // One that runs, or is on its way, is of the network before. It says nothing any more and nobody waits for it, also
-    // when that network is back before it has ended: Xinu Host has ended it by then.
-    this.#number += 1;
-    this.#startedIn = null;
-    this.#giveUp?.();
+    this.#leaves();
+    this.#o.onMoved();
     if (this.place !== 'here') this.#o.onDown(this.isUnsure ? 'lost' : 'away');
     this.#o.onOther();
     await this.settle();
+  }
+}
+
+/** Does a thing again after waits that grow, until it is told to stop. */
+class Repeat {
+  readonly #clock: Clock;
+  readonly #fn: () => void;
+  #timer: { cancel(): void } | null = null;
+  #times = 0;
+  constructor(clock: Clock, fn: () => void) {
+    this.#clock = clock;
+    this.#fn = fn;
+  }
+  start(): void {
+    this.#timer ??= this.#clock.setTimer(Math.min(ASK_MS * 2 ** this.#times, MOST_MS), () => {
+      this.#timer = null;
+      this.#times += 1;
+      this.#fn();
+    });
+  }
+  stop(): void {
+    this.#timer?.cancel();
+    this.#timer = null;
+    this.#times = 0;
   }
 }
 

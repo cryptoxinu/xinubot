@@ -37,6 +37,9 @@ export function readAddress(text: string): { address: string; family: 4 | 6; zon
   const mapped = MAPPED.exec(address)?.[1];
   if (mapped !== undefined) return zone === undefined ? { address: mapped, family: 4, zone: null } : null;
   if (family === 4 && zone !== undefined) return null;
+  // The system writes the number of the interface into the bits that are zero here. With others in them it would be a
+  // second spelling of a neighbour, or of this Mac, that no list knows.
+  if (family === 6 && LINK_LOCAL.check(address, 'ipv6') && !ONE_LINK.check(address, 'ipv6')) return null;
   return { address, family: family === 4 ? 4 : 6, zone: zone ?? null };
 }
 
@@ -56,6 +59,7 @@ export class Addresses {
 }
 
 const LINK_LOCAL = listOf(['fe80::/10']);
+const ONE_LINK = listOf(['fe80::/64']);
 /** It means nothing without its interface. */
 export const isLinkLocal = (a: { address: string; family: 4 | 6 }): boolean =>
   a.family === 6 && LINK_LOCAL.check(a.address, 'ipv6');

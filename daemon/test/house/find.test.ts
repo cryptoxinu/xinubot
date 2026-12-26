@@ -254,7 +254,12 @@ test('house.find: when nobody could be asked it says so and gives no empty list,
   isNoWay.add(4);
   await assert.rejects(opened().ask(), isBlocked);
   isNoWay.add(6);
-  await assert.rejects(opened().ask(), (e) => !isBlocked(e) && /could be asked/.test(String(e)));
+  const none = opened();
+  await assert.rejects(none.ask(), (e) => !isBlocked(e) && /could be asked/.test(String(e)));
+  // Whoever asks again tries both once more, for the one of macOS may have been a passing no.
+  broken.clear();
+  isNoWay.delete(6);
+  await none.ask();
 });
 
 test('house.find: a no of macOS reaches the owner in words, and nothing is listed as if it had looked', async (t) => {

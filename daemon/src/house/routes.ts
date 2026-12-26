@@ -30,7 +30,7 @@ import type { OpAnswer, Store, Tx } from '../store/index.ts';
 import { CONFIRM_MS } from './acts.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
-import { PAIRING, STILL_LISTED } from './words.ts';
+import { KEYS_LEFT, PAIRING, STILL_LISTED } from './words.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 /**
@@ -209,8 +209,9 @@ export function mountHouse(o: {
   mount<RouteInput<SignedOperation>, HouseGoneAnswer>('POST /house/remove', {
     prepare: () => house().removeAll(),
     handle(_t, _q, _c, gone) {
-      const { unanswered } = gone as { unanswered: number };
-      return ok({ unanswered, ...(unanswered === 0 ? {} : { words: STILL_LISTED }) });
+      const { unanswered, hasKeys } = gone as { unanswered: number; hasKeys?: true };
+      const said = hasKeys === true ? KEYS_LEFT : unanswered === 0 ? undefined : STILL_LISTED;
+      return ok({ unanswered, ...(said === undefined ? {} : { words: said }) });
     },
   });
 }

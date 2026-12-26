@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { ARecord, AAAARecord, DnsCodec, DnsMessageType, SrvRecord } from '@matter/general';
-import { nearAlone } from '../../src/house/local/matter/network.ts';
+import { Given } from '../../src/house/local/matter/given.ts';
+import { HouseNetwork, nearAlone } from '../../src/house/local/matter/network.ts';
+import type { MatterDialer } from '../../src/house/ports.ts';
 import { type Running, runningHouse } from './support/program.ts';
 
 /** Longer than the library waits before it gives up the one address and takes the next. */
@@ -85,4 +87,37 @@ test('house.network: of an announcement an address that is not near goes where t
     said,
     'with every address near it stays as it came',
   );
+});
+
+test('house.network: Matter goes on with one of the two groups, and not with none', async () => {
+  const deaf = new Set<4 | 6>();
+  const dialer: MatterDialer = {
+    own: () => ['192.0.2.9', 'fe80::9%en7'],
+    interface: () => 'en7',
+    isNear: () => true,
+    udp: (_, { family = 4 } = {}) =>
+      deaf.has(family)
+        ? Promise.reject(new Error('not joined'))
+        : Promise.resolve({
+            ...{ port: 5353, family, send: () => Promise.resolve(), close: () => Promise.resolve() },
+            onDatagram: () => () => undefined,
+          }),
+  };
+  const opens = async (net: HouseNetwork, type: 'udp4' | 'udp6'): Promise<void> => {
+    await (await net.createUdpSocket({ type, listeningPort: 5353 })).close();
+  };
+  for (const [one, other] of [
+    ['udp4', 'udp6'],
+    ['udp6', 'udp4'],
+  ] as const) {
+    deaf.clear();
+    deaf.add(one === 'udp4' ? 4 : 6);
+    const net = new HouseNetwork(dialer, new Given());
+    await opens(net, one);
+    await opens(net, other);
+    deaf.add(4).add(6);
+    const none = new HouseNetwork(dialer, new Given());
+    await opens(none, one);
+    await assert.rejects(opens(none, other));
+  }
 });

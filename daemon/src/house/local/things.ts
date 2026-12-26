@@ -70,7 +70,11 @@ export class Things {
     const known = this.#known[owner];
     return known !== undefined && (known.link === id || Object.values<string>(known.devices).includes(id));
   }
-  isOurs = (id: string): boolean => Object.keys(this.#known).some((owner) => this.holds(owner, id));
+  /** Whose id it is. */
+  owners = (id: string): string[] => Object.keys(this.#known).filter((owner) => this.holds(owner, id));
+  get all(): string[] {
+    return Object.keys(this.#known);
+  }
   /** A bridge is a link by itself. */
   isBridge = (owner: string): boolean => this.#known[owner]?.link !== undefined;
   used(owner: string): void {

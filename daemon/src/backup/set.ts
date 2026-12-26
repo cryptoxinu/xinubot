@@ -84,6 +84,8 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   sign_ins: {
     why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
   },
+  // An old one would take a house away again after a restore.
+  house_doing: { why: 'what the program of the house on this Mac has not answered yet' },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };

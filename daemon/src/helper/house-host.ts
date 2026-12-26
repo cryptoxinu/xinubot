@@ -24,11 +24,14 @@ export function houseHost(o: {
 }): HostSide {
   const { client, log } = o;
   let tell: (m: Seen) => void = () => undefined;
+  /** What came last, also before anybody listened: Xinu Host takes it for heard and does not say it twice. */
+  let last: Seen | undefined;
   /** Gives up the start that is under way. */
   let giveUp: () => void = () => undefined;
   let running: Duplex | null = null;
   client.handle('daemon.network_moved', (seen) => {
-    tell(seenIn(seen));
+    last = seenIn(seen);
+    tell(last);
     return { ok: true };
   });
 
@@ -44,6 +47,7 @@ export function houseHost(o: {
     },
     onMark(fn) {
       tell = fn;
+      if (last !== undefined) fn(last);
     },
     async start(mark): Promise<Channel> {
       const word = randomBytes(32).toString('base64url');

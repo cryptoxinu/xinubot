@@ -46,9 +46,18 @@ export class FakeDriver implements HouseDriver {
   readonly awaited = new Set<number>();
   /** What it says of its files at the next start. */
   damaged: Described['damaged'];
+  /** Links of which it has not heard all that hangs on them. */
+  readonly partial = new Set<string>();
+  /** It cannot read yet what it keeps. */
+  isUnread = false;
+  /** What it says that it was told by part, when that is old. */
+  readonly stored = new Map<string, State[]>();
+  /** Set by a test: a removal gets no answer, or fails. */
+  hold: (() => Promise<void>) | null = null;
   #tell: ((s: State, by?: 'switch' | 'maker') => void) | null = null;
   #reach: ((r: Reach) => void) | null = null;
   #paired: ((p: Paired) => void) | null = null;
+  #anew: (() => void) | null = null;
 
   constructor(clock: FakeClock) {
     this.#clock = clock;
@@ -76,9 +85,11 @@ export class FakeDriver implements HouseDriver {
     if (part !== undefined) part.told[ability] = value;
     this.#tell?.(this.#state(prt(n), ability, value, 'told'), by);
   }
-  isNow(n: number, state: Reach['state']): void {
-    this.#reach?.({ device: dev(n), state, since: this.#clock.now() });
+  isNow(n: number, state: Reach['state'], isAwaited?: true): void {
+    const since = this.#clock.now();
+    this.#reach?.({ device: dev(n), state, since, ...(isAwaited === undefined ? {} : { isAwaited }) });
   }
+  isAnew = (): void => this.#anew?.();
   says(link: string): void {
     const p = this.of(link);
     if (p !== undefined) this.#paired?.(p);
@@ -88,6 +99,7 @@ export class FakeDriver implements HouseDriver {
     const at = this.links.get(link);
     if (at === undefined) return undefined;
     return {
+      ...(this.partial.has(link) ? { isPart: true as const } : {}),
       link: at.link,
       devices: [...at.devices].map((id) => {
         const own = [...this.parts].filter(([, p]) => p.device === id);
@@ -111,15 +123,21 @@ export class FakeDriver implements HouseDriver {
       ...{ key: `matter:${s.host}`, sign: s.type, driver: 'matter', shown: '', known: false, way: 'code' },
     }));
   knows = (): boolean => true;
+  #isAwaited = (device: string): boolean => [...this.awaited].some((n) => dev(n) === device);
   paired = (): Paired[] => [...this.links.keys()].flatMap((l) => this.of(l) ?? []);
   states = (): State[] =>
-    [...this.parts].flatMap(([id, p]) =>
-      (Object.entries(p.told) as [Ability, Value][]).map(([a, v]) => this.#state(id, a, v, 'told')),
+    [...this.parts].flatMap(
+      ([id, p]) =>
+        this.stored.get(id) ??
+        (Object.entries(p.told) as [Ability, Value][]).map(([a, v]) => ({
+          ...this.#state(id, a, v, 'told'),
+          ...(this.#isAwaited(p.device) ? { isOld: true as const } : {}),
+        })),
     );
   reaches = (): Reach[] =>
     [...this.links.values()].flatMap((l) =>
       [...l.devices].map((device) => {
-        const isAwaited = [...this.awaited].some((n) => dev(n) === device);
+        const isAwaited = this.#isAwaited(device);
         const since = this.#clock.now();
         return isAwaited
           ? { device, state: 'sleeping' as const, since, isAwaited }
@@ -136,17 +154,28 @@ export class FakeDriver implements HouseDriver {
     this.paired().some((p) => p.link.id === ref || p.devices.some((d) => d.id === ref));
   /** Whether each removal was said to be the last one. */
   readonly lasts: boolean[] = [];
-  unpair(ref: string, _: AbortSignal, isLast = false): Promise<boolean> {
+  async forget(): Promise<number> {
+    this.asked.push('forget');
+    await this.hold?.();
+    const count = this.links.size;
+    this.links.clear();
+    this.parts.clear();
+    return this.leaves ? 0 : count;
+  }
+  async unpair(ref: string, _: AbortSignal, isLast = false): Promise<boolean> {
     this.asked.push('unpair');
     this.lasts.push(isLast);
-    for (const [id, { devices }] of this.links)
+    await this.hold?.();
+    for (const [id, { link, devices }] of [...this.links]) {
       for (const d of [...devices])
         if (id === ref || d === ref) {
           devices.delete(d);
           for (const [part, p] of [...this.parts]) if (p.device === d) this.parts.delete(part);
         }
-    for (const [id, { devices }] of [...this.links]) if (devices.size === 0) this.links.delete(id);
-    return Promise.resolve(this.leaves);
+      // A bridge with nothing behind it is still ours.
+      if (id === ref || (link.kind === 'fabric' && devices.size === 0)) this.links.delete(id);
+    }
+    return this.leaves;
   }
   async act(part: string, ability: Ability, value: Value, o?: { quiet?: boolean }): Promise<ActResult> {
     this.asked.push(`act ${ability} ${JSON.stringify(value)}${o?.quiet === true ? ' quiet' : ''}`);
@@ -164,12 +193,14 @@ export class FakeDriver implements HouseDriver {
     tell: (s: State, by?: 'switch' | 'maker') => void,
     reach: (r: Reach) => void,
     paired: (p: Paired) => void,
+    anew: () => void,
   ): () => void {
-    [this.#tell, this.#reach, this.#paired] = [tell, reach, paired];
+    [this.#tell, this.#reach, this.#paired, this.#anew] = [tell, reach, paired, anew];
     return () => {
       this.#tell = null;
       this.#reach = null;
       this.#paired = null;
+      this.#anew = null;
     };
   }
   start = (): Promise<void> => Promise.resolve();
@@ -289,6 +320,21 @@ export async function fakeHouse(
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),
     part: (n: number) => store.readTx((r) => house.view(r)).parts.find((p) => p.id === prt(n)),
+    /** The one thread, in which a notice of the house stands. */
+    hasThread: () =>
+      store.tx((x) =>
+        x
+          .prepare(
+            `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
+             VALUES (?, 'main', 'personal', 'A thread', 1, '{"private":false,"untrusted":false,"spaces":[]}', '[]', 1)`,
+          )
+          .run([`thr_${'0'.repeat(26)}`]),
+      ),
+    /** What the notices of the house say. */
+    said: () =>
+      store
+        .readTx((r) => r.prepare("SELECT body FROM cards WHERE kind = 'house' ORDER BY id").all([]))
+        .map((c) => (JSON.parse(String(c['body'])) as { line: string }).line),
     log_: () => store.readTx((r) => r.prepare('SELECT * FROM house_log ORDER BY id').all([])),
     act: (
       n: number,

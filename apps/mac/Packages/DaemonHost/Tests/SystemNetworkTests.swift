@@ -176,6 +176,35 @@ private struct Table {
     }
   }
 
+  /// What is meant for the home would go to a network that nobody has called one.
+  @Test func whereAVPNLeadsToTheAddressesOfTheHomeThereIsNone() throws {
+    let home = try #require(try Table.facts(Table.home)?.home)
+    for line in [
+      "192.168.4.0/22   10.200.0.1  UGSc  utun4", "192.168.5.0/24   link#20     UCS   utun4",
+      "192.168.4.77     link#20     UHS   utun4",
+    ] {
+      let facts = try #require(try Table.facts(Table.with(line)))
+      #expect(facts.home == nil, "\(line)")
+      #expect(facts.subnet == "192.168.4.0/22", "the network is still the same one")
+    }
+    var less = home
+    less.prefixes = ["192.168.4.0/22"]
+    #expect(
+      try Table.facts(Table.with("fd12:3456:789a:1::/64  fe80::5%utun4  UGSc  utun4"))?.home == less
+    )
+    less = home
+    less.routes = []
+    #expect(try Table.facts(Table.with("fd42:1:2:3::/64  link#20  UCS  utun4"))?.home == less)
+    for (line, why) in [
+      ("192.168.0.0/16   10.200.0.1  UGSc  utun4", "the narrower one of the home counts"),
+      ("192.168.8.0/22   10.200.0.1  UGSc  utun4", "beside the home"),
+      ("192.168.4.0/22   link#5      UCSI  en1", "for that interface alone"),
+      ("192.168.4.9      link#5      UHS   en1", "an address of this Mac"),
+    ] {
+      #expect(try Table.facts(Table.with(line))?.home == home, "\(why)")
+    }
+  }
+
   @Test func onlyAPrivateNetworkBehindANeighbourOnThisInterfaceIsBehindTheHome() throws {
     for (line, why) in [
       ("fd42:9::/48     fe80::b0%en0     UGc   en0", "wider"),

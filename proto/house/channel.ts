@@ -58,14 +58,20 @@ export interface Paired {
   devices: PairedDevice[];
   /** Only in the answer to an adding: nothing here says that its maker's certificate is a true one. */
   unknownMaker?: true;
+  /** The bridge has not said yet what all of its things are. What is missing here has not gone. */
+  isPart?: true;
 }
 
-export type State = HouseState & { part: PartId };
+export type State = HouseState & {
+  part: PartId;
+  /** What the program kept of it. `at` is when the device was last heard, and what it is since then nobody knows. */
+  isOld?: true;
+};
 export interface Reach {
   device: DeviceId;
   state: Exclude<HouseReach, 'lost'>;
   since: number;
-  /** It sleeps and has said nothing since the program started, so what it told before is old. */
+  /** The program does not listen to it yet, so what its parts told before is old until each of them says it anew. */
   isAwaited?: true;
 }
 /** What was heard and is only counted. */
@@ -82,6 +88,8 @@ export interface Requests {
   pair: { params: { candidate?: string; proof: PairProof }; result: Paired };
   /** `ref`: a device, or a link with everything on it. `last`: `xinud` has no other, so no key stays after it. */
   unpair: { params: { ref: string; last?: true }; result: { answered: boolean } };
+  /** The owner removes the house: every device, every file and every key goes, whatever `xinud` knows of them. */
+  forget: { params: Record<string, never>; result: { unanswered: number } };
   /** `quiet`: a lamp that is off takes the value and stays off. */
   act: {
     params: { part: PartId; ability: HouseAbility; value: Json; deadlineMs: number; quiet?: true };
@@ -98,7 +106,10 @@ export interface Described {
    * is not known any more.
    */
   damaged?: 'copy' | 'gone';
+  /** What is kept could not be read yet, which `anew` ends, or it is not known of a device what it is. Nothing has gone. */
+  isUnread?: true;
   paired: Paired[];
+  /** What was told or read just now, and with `isOld` what was kept. */
   states: State[];
   reach: Reach[];
 }
@@ -111,9 +122,11 @@ export type HouseEvent =
   | { event: 'state'; state: State; by?: 'switch' | 'maker' }
   | { event: 'reach'; reach: Reach }
   /** Something came or went behind a bridge that is ours already. */
-  | { event: 'paired'; paired: Paired };
+  | { event: 'paired'; paired: Paired }
+  /** What it holds could be read after all, so `xinud` asks for all of it again. */
+  | { event: 'anew' };
 
-/** Why a pairing or an act did not happen. `full`: this server has no room for the keys of one more device. `not_permitted`: macOS lets the program send nothing in the home. The words are chosen by `xinud`, so none of a device's gets into them. */
+/** Why a pairing or an act did not happen. `full`: this server has no room for the keys of one more device. `not_permitted`: macOS lets the program send nothing in the home. `still_listed`: the device took us, the key for it could not be kept, and the device did not let go of us. The words are chosen by `xinud`, so none of a device's gets into them. */
 export type HouseFault = {
   code: ErrorCode;
   why?:
@@ -124,7 +137,8 @@ export type HouseFault = {
     | 'outside'
     | 'not_known'
     | 'not_allowed'
-    | 'not_permitted';
+    | 'not_permitted'
+    | 'still_listed';
 };
 export type ToHouse = { [O in HouseOp]: { id: number; op: O } & Requests[O]['params'] }[HouseOp];
 export type FromHouse =
@@ -134,8 +148,25 @@ export type FromHouse =
 export const MAX_LINE = 4 * 1024 * 1024;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
-const EVENTS: ReadonlySet<unknown> = new Set(['candidate', 'heard', 'state', 'reach', 'paired', 'ready']);
-const OPS: ReadonlySet<unknown> = new Set(['find', 'pair', 'unpair', 'act', 'read', 'describe', 'stop']);
+const EVENTS: ReadonlySet<unknown> = new Set([
+  'candidate',
+  'heard',
+  'state',
+  'reach',
+  'paired',
+  'anew',
+  'ready',
+]);
+const OPS: ReadonlySet<unknown> = new Set([
+  'find',
+  'pair',
+  'unpair',
+  'forget',
+  'act',
+  'read',
+  'describe',
+  'stop',
+]);
 
 function parsed(line: string): JsonObject {
   if (line.length > MAX_LINE) throw new TypeError('the line is too long');

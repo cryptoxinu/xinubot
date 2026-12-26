@@ -11,6 +11,9 @@ const GROUP = { 4: '224.0.0.251', 6: 'ff02::fb' } as const;
 const GROUP_PORT = 5353;
 /** The one that Matter has for itself. */
 const MATTER_PORT = 5540;
+/** What the system says of an address or an interface that this Mac has no more. */
+const IS_GONE: ReadonlySet<string> = new Set(['EADDRNOTAVAIL', 'ENODEV', 'ENXIO']);
+
 type To = { address: string; port: number };
 
 /**
@@ -27,7 +30,7 @@ export function homeDialer(o: {
   place: Place;
   home: () => Home;
   ways: Pick<WaysOut, 'isOne'>;
-  /** A socket could not be made here, as with an address that the Mac has just lost. */
+  /** This place is not there any more, as with an address that the Mac has just lost, or no single socket can be made in it. */
   broken: (e: unknown) => void;
 }): MatterDialer {
   const { log, clock, place, home, ways } = o;
@@ -103,8 +106,10 @@ export function homeDialer(o: {
       try {
         return await (to === 'mdns' ? group(family) : single(family, port, given));
       } catch (e) {
-        // When another program has the number of a single one, matter.js takes the next.
-        if (to === 'mdns' || (e as NodeJS.ErrnoException).code !== 'EADDRINUSE') o.broken(e);
+        // The other group may be heard, and whoever wants this one says what comes of it, or tries again. When another
+        // program has the number of a single one, matter.js takes the next.
+        const { code = '' } = e as NodeJS.ErrnoException;
+        if (to === 'mdns' ? IS_GONE.has(code) : code !== 'EADDRINUSE') o.broken(e);
         throw e;
       }
     },

@@ -169,9 +169,17 @@ export const readNames = (r: Reader): HouseName[] =>
 /** How many devices the program speaks to itself. What hangs on a bridge is spoken to through it, so a bridge is one. */
 export const countSpokenTo = (r: Reader): number =>
   readLinks(r).reduce((n, l) => n + (l.kind === 'bridge' ? 1 : l.devices), 0);
-/** Whether anything of the home itself is ours. What an account of a maker brought needs no program. */
-export const hasDevices = (r: Reader): boolean =>
-  r.prepare('SELECT 1 AS n FROM house_devices WHERE account_id IS NULL LIMIT 1').get([]) !== undefined;
+/**
+ * Whether we control anything in the home itself: a device, or a bridge, also one with nothing behind it. `but`: beside
+ * this device or link. What an account of a maker brought needs no program.
+ */
+export const hasDevices = (r: Reader, but = ''): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM house_devices WHERE account_id IS NULL AND id <> ?1 AND link_id IS NOT ?1
+       UNION ALL SELECT 1 FROM house_links WHERE kind <> 'fabric' AND id <> ?1 LIMIT 1`,
+    )
+    .get([but]) !== undefined;
 
 /**
  * Devices that were added and have not said yet what they are. Without a part they stand on no page, so this is the way

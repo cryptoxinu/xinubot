@@ -15,7 +15,7 @@ export interface Adopted {
 }
 
 /** Makes the rows what the program says is ours. What the owner has set himself stays: a name, a room, an order. */
-export function adopt(t: Tx, { link, devices }: Paired, o: { now: number; newId: NewId }): Adopted {
+export function adopt(t: Tx, { link, devices, isPart }: Paired, o: { now: number; newId: NewId }): Adopted {
   const { now } = o;
   t.prepare(
     `INSERT INTO house_links (id, driver, kind, name, reach, reach_since, added_at, created_at)
@@ -29,16 +29,20 @@ export function adopt(t: Tx, { link, devices }: Paired, o: { now: number; newId:
   const silent = new Set<string>(devices.filter((d) => d.parts.length === 0).map((d) => d.id));
   const named = new Set<string>(devices.flatMap((d) => d.parts.map((p) => p.id)));
   // A bridge says all that it has. The fabric is told of one device at a time, so it takes none of the others away.
-  const gone = parts.filter((p) =>
+  const missing = parts.filter((p) =>
     own.has(p.device)
       ? !named.has(p.id) && !silent.has(p.device)
       : link.kind === 'bridge' && p.link === link.id,
   );
+  // What it has not described yet is still there: it keeps its name, its room and its place in every group.
+  const gone = isPart === true ? [] : missing;
+  if (isPart === true)
+    for (const p of missing) if (!own.has(p.device)) setReach(t, p.device, 'no_answer', now);
   forgetParts(
     t,
     gone.map((p) => p.id),
   );
-  if (link.kind === 'bridge')
+  if (link.kind === 'bridge' && isPart !== true)
     for (const row of t.prepare('SELECT id FROM house_devices WHERE link_id = ?').all([link.id]))
       if (!own.has(String(row['id'])))
         t.prepare('DELETE FROM house_devices WHERE id = ?').run([row['id'] as string]);
@@ -260,9 +264,11 @@ export function forget(t: Tx, ref: string): { devices: string[]; parts: string[]
     .map((p) => p.id);
   forgetParts(t, parts);
   for (const id of devices) t.prepare('DELETE FROM house_devices WHERE id = ?').run([id]);
+  // Our own fabric is nothing without a device. A bridge without one is still a bridge that we control.
   t.prepare(
-    'DELETE FROM house_links WHERE id NOT IN (SELECT link_id FROM house_devices WHERE link_id IS NOT NULL)',
-  ).run([]);
+    `DELETE FROM house_links WHERE id = ?1
+       OR (kind = 'fabric' AND id NOT IN (SELECT link_id FROM house_devices WHERE link_id IS NOT NULL))`,
+  ).run([ref]);
   return { devices, parts, rooms: forgetRooms(t, ref) };
 }
 
