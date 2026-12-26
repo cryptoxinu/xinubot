@@ -524,11 +524,13 @@ public final class Workspace {
       blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
   }
 
-  public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
-    let answer = try await now(
-      Mutation(
-        kind: .other, route: "POST /threads",
-        body: ["bot": .string(bot), "space": .string(space)]))
+  /// `from`: it goes on from this message of another thread, with the same bot in the same space.
+  public func newThread(
+    bot: Slug, space: Slug, from message: MessageId? = nil
+  ) async throws -> ThreadRecord {
+    var body: JSONObject = ["bot": .string(bot), "space": .string(space)]
+    if let message { body["from"] = .string(message) }
+    let answer = try await now(Mutation(kind: .other, route: "POST /threads", body: body))
     guard let thread = (Lenient.decode(answer) as ThreadAnswer?)?.thread else {
       throw DaemonError.unreadable
     }

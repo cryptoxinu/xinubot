@@ -657,12 +657,14 @@ public struct ThreadRequest: Codable, Sendable, Equatable {
   public var bot: Slug
   public var space: Slug
   public var title: String?
+  public var from: MessageId?
 
-  public init(clientOpId: ClientOpId, bot: Slug, space: Slug, title: String? = nil) {
+  public init(clientOpId: ClientOpId, bot: Slug, space: Slug, title: String? = nil, from: MessageId? = nil) {
     self.clientOpId = clientOpId
     self.bot = bot
     self.space = space
     self.title = title
+    self.from = from
   }
 }
 

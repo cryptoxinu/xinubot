@@ -448,7 +448,11 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
-        "title": { "type": "string", "maxLength": 200 }
+        "title": { "type": "string", "maxLength": 200 },
+        "from": {
+          "description": "The new talk goes on from what was said up to and with this message, with the same bot in the same space.",
+          "$ref": "common.json#/$defs/MessageId"
+        }
       }
     },
     "ThreadAnswer": {
