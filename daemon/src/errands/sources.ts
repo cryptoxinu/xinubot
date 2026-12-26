@@ -91,7 +91,11 @@ function takesFile(accept: readonly string[], name: string, mediaType: string): 
   );
 }
 /** A stored file of this space, by its digest. */
-export function fileIn(r: Reader, space: string, sha256: string): { bytes: number; mediaType: string } | null {
+export function fileIn(
+  r: Reader,
+  space: string,
+  sha256: string,
+): { bytes: number; mediaType: string } | null {
   const row = r.prepare('SELECT size, media_type, labels FROM blobs WHERE sha256 = ?').get([sha256]);
   if (row === undefined) return null;
   const { spaces = [] } = JSON.parse(String(row['labels'])) as { spaces?: string[] };
@@ -138,7 +142,9 @@ function fromAnswer(
   if ('gone' in now)
     return {
       why:
-        now.gone === 'no_approved_figure' ? 'there is no approved figure for this' : 'this answer has changed',
+        now.gone === 'no_approved_figure'
+          ? 'there is no approved figure for this'
+          : 'this answer has changed',
     };
   const isFigure = about.kind === 'figure';
   if (isFigure !== (s.kind === 'figure')) return { why: 'this answer is of another kind' };

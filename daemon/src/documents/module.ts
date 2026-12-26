@@ -134,6 +134,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       });
       const made = new DocumentReader({
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job), parser },
+        scans: (tag, at) => h.optional('pictures')?.pageTexts(tag, at) ?? {},
       });
       const editor = new DocumentEditor({
         ...{ files: parts, store: () => h.store, parser, journal, clock: h.clock },

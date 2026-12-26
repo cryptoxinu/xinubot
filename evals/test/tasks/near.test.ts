@@ -28,7 +28,7 @@ const ended = (task: DrawnTask, over: Partial<TaughtOutcome> = {}): TaughtOutcom
     used: [],
     costMicro: 1,
   },
-  ...{ answers: [], tables: [], notes: [], peers: [], prompts: '' },
+  ...{ answers: [], tables: [], proposals: [], seenBy: [], notes: [], peers: [], prompts: '' },
   ...{ before: [], after: [], receipt: '', loaded: [], known: true, changes: 0 },
   ...over,
 });

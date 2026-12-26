@@ -79,12 +79,7 @@ const DETAILS: readonly Detail[] = [
     'city, town',
     'city, town, stadt, ort, wohnort, ville, ciudad, localidad',
   ),
-  detail(
-    'country country-name',
-    ['text', 'choice'],
-    'country',
-    'country, land, pays, pais',
-  ),
+  detail('country country-name', ['text', 'choice'], 'country', 'country, land, pays, pais'),
 ];
 const topicOf = (a: KnownAnswer): string[] => plainWords(a.topic.replace(/[._]/g, ' ')) ?? [];
 

@@ -44,7 +44,9 @@ function saidIn(r: Reader, threadId: string): Said[] {
 }
 const isConnected = (r: Reader, space: string, origin: string): boolean =>
   r
-    .prepare("SELECT origin_url FROM accounts WHERE space = ? AND kind = 'site' AND state = 'ok' AND paused = 0")
+    .prepare(
+      "SELECT origin_url FROM accounts WHERE space = ? AND kind = 'site' AND state = 'ok' AND paused = 0",
+    )
     .all([space])
     .some((a) => siteKey(String(a['origin_url'])) === siteKey(origin));
 
