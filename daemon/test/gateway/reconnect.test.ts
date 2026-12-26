@@ -102,7 +102,9 @@ async function run(t: TestContext, seed: number): Promise<void> {
   const counts = mac.applied().findLast((e) => e.type === 'inbox.changed')?.payload;
   assert.deepEqual(counts, { ...g.host.store.inbox(mac.id) });
   assert.deepEqual([lostTexts, doubledTexts], [[], []], 'each message once');
-  t.diagnostic(`seed ${seed}: ${drops} drops, ${log.length} events, ${sent.length} messages. ${tally.words()}`);
+  t.diagnostic(
+    `seed ${seed}: ${drops} drops, ${log.length} events, ${sent.length} messages. ${tally.words()}`,
+  );
 }
 /** The first answer came after all, so the outbox no longer holds it. */
 const repeated = (e: unknown): void => {
