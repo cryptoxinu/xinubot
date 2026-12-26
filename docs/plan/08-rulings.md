@@ -8183,3 +8183,35 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 registry: status, install, sign-in, each to its end), `runtime.stranger` (a device in question is refused), `cli.runtime`
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
+
+**R-605. A file is found over a list of places, and what is built of L47 differs from its brief in these points.** The
+owner judges it by one sentence, such as "the lease from last spring": the right file first, with where it lies and why
+it is meant.
+
+1. **A place is a source with one port.** `search`, `check` and `fetch`, made anew at each search for the space of the
+   run: the chats and what bots have read, each mailbox, each account with cloud files, each folder that the owner
+   opened. Another place adds a source and changes nothing else. A place that is switched off, paused, signed out, late
+   or not there is named with that word. None is passed over, and the model cannot leave one out.
+2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
+   asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
+   without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
+   finds nothing would leave the owner with nothing.
+4. **The name goes before the text.** A file that has every word in its name stands before a newer one that only speaks
+   of it. When days were asked for, a file outside them gets nothing for being new. The version that is shown is the
+   newest of those that fit equally well.
+5. **The folders of this Mac are asked through `system.file_find`.** Spotlight gives paths and types. The daemon holds
+   each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
+   does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
+   "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
+   the inside of packages, keys and the files of password programs are never offered.
+6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
+   no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
+   A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
+   one in a folder of this Mac the bot is told the path at which its tools read it.
+7. **A file goes to the chat, to the work of a run or to a draft.** An errand comes with L46. The command line shows the
+   card and cannot answer it.
+
+*Tests:* `find.fifty`, `find.rank.*`, `find.sources.*`, `find.accounts.*`, `find.folders.*`, `find.scope`, `find.card.*`,
+`find.pick.*`, `find.load`, `daemon.find.*`, `FileFindTests` and `FoundFiles` in Swift, and the task K32.
