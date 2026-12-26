@@ -174,7 +174,8 @@ public actor LinkProgram {
     let isOnFree = places.contains { $0.relay.kind == .free }
     // Without a relay: on the network of this Mac.
     var ways: [(relay: LinkRelay?, standing: Standing?)] = [(nil, nil)]
-    for relay in dial.to.relays where !ways.contains(where: { $0.relay == relay }) {
+    for relay in dial.to.relays.map(LinkRelay.init)
+    where !ways.contains(where: { $0.relay == relay }) {
       if let place = places.first(where: { $0.relay == relay }) {
         ways.append((relay, place.standing))
       } else if relay.kind == .free, isOnFree, freeRelays.contains(relay.url) {

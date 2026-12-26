@@ -142,3 +142,10 @@ public enum LinkExit {
   /// Asks for nothing but the answer whether the build has the library: 0 or `notBuilt`.
   public static let check = "--check"
 }
+
+extension LinkRelay {
+  /// One that a new device has named in its signed offer.
+  public init(_ offered: OfferedRelay) {
+    self.init(kind: .init(rawValue: offered.kind.rawValue), url: offered.url)
+  }
+}

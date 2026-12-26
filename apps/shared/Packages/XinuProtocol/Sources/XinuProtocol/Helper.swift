@@ -1932,6 +1932,40 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
+public struct LinkRelay: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var url: String
+
+  public init(kind: Kind, url: String) {
+    self.kind = kind
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case own
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.own, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "own": self = .own
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .own: "own"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey

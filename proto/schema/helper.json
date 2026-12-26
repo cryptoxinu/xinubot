@@ -1062,6 +1062,15 @@
       "maxLength": 64,
       "examples": ["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"]
     },
+    "LinkRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
     "LinkPlace": {
       "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).",
       "type": "object",
@@ -1072,7 +1081,7 @@
         "relays": {
           "type": "array",
           "maxItems": 4,
-          "items": { "$ref": "signing.json#/$defs/LinkRelay" }
+          "items": { "$ref": "#/$defs/LinkRelay" }
         }
       }
     },

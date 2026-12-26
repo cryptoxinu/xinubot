@@ -1452,7 +1452,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   }
 }
 
-public struct LinkRelay: Codable, Sendable, Equatable {
+/// A `LinkRelay` inside a signed body, which knows no other kinds and no other fields.
+public struct OfferedRelay: Codable, Sendable, Equatable {
   public var kind: Kind
   public var url: String
 
@@ -1482,9 +1483,9 @@ public struct LinkRelay: Codable, Sendable, Equatable {
 /// The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519).
 public struct OfferedLink: Codable, Sendable, Equatable {
   public var id: String
-  public var relays: [LinkRelay]
+  public var relays: [OfferedRelay]
 
-  public init(id: String, relays: [LinkRelay]) {
+  public init(id: String, relays: [OfferedRelay]) {
     self.id = id
     self.relays = relays
   }
@@ -1498,7 +1499,7 @@ public struct OfferedLink: Codable, Sendable, Equatable {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try values.decode(String.self, forKey: .id)
     try decoder.require(self.id.utf16.count <= 64, "id")
-    self.relays = try values.decode([LinkRelay].self, forKey: .relays)
+    self.relays = try values.decode([OfferedRelay].self, forKey: .relays)
     try decoder.require(self.relays.count <= 4, "relays")
   }
 }

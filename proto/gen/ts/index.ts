@@ -451,7 +451,8 @@ export interface OwnerDevice {
 
 export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
 
-export interface LinkRelay {
+/** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
+export interface OfferedRelay {
   kind: "own" | "free";
   url: string;
 }
@@ -459,7 +460,7 @@ export interface LinkRelay {
 /** The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519). */
 export interface OfferedLink {
   id: string;
-  relays: LinkRelay[];
+  relays: OfferedRelay[];
 }
 
 export interface PairingOffer {
@@ -4284,6 +4285,11 @@ export interface NodeCapabilities {
 
 /** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
 export type LinkKey = string;
+
+export interface LinkRelay {
+  kind: "own" | "free";
+  url: string;
+}
 
 /** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
 export interface LinkPlace {

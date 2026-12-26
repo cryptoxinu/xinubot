@@ -540,7 +540,8 @@
         { "$ref": "#/$defs/OwnerHouseNoHeat" }
       ]
     },
-    "LinkRelay": {
+    "OfferedRelay": {
+      "description": "A `LinkRelay` inside a signed body, which knows no other kinds and no other fields.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "url"],
@@ -556,7 +557,7 @@
       "required": ["id", "relays"],
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
-        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/LinkRelay" } }
+        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/OfferedRelay" } }
       }
     },
     "PairingOffer": {

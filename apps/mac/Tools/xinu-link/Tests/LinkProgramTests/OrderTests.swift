@@ -61,6 +61,11 @@ private struct Bench {
   }
 }
 
+/// As a new Mac names it in its offer.
+private func offered(_ relay: LinkRelay) -> OfferedRelay {
+  OfferedRelay(kind: relay.kind == .own ? .own : .free, url: relay.url)
+}
+
 @Suite("link.orders") struct OrderTests {
   @Test func readyIsSaidOnceWithTheListAndAPlace() async throws {
     let b = Bench()
@@ -164,7 +169,7 @@ private struct Bench {
     #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
     try await eventually("ready") { b.reports.now.contains { $0.ready != nil } }
 
-    let to = OfferedLink(id: mac, relays: [b.relay])
+    let to = OfferedLink(id: mac, relays: [offered(b.relay)])
     #expect(try await b.give(LinkOrder(dial: .init(n: 1, to: to))))
     let ring = try #require(await shown.next())
     let host = try await ring.answer()
@@ -211,7 +216,7 @@ private struct Bench {
     let mac = LinkKeys.publicKey(of: secret)!
     let shown = try await b.net.endpoint(secret: secret, relay: b.relay, accepts: true)
     defer { shown.close() }
-    let to = OfferedLink(id: mac, relays: [b.relay])
+    let to = OfferedLink(id: mac, relays: [offered(b.relay)])
     // Before any list, on one without it, and on one where it is a device.
     #expect(
       try await b.give(LinkOrder(start: b.start, relays: [b.relay], dial: .init(n: 1, to: to))))
@@ -234,7 +239,7 @@ private struct Bench {
     let secret = LinkKeys.newSecret()
     let mac = LinkKeys.publicKey(of: secret)!
     let list = LinkAdmitParams(devices: [], offered: [mac])
-    let to = OfferedLink(id: mac, relays: [free, foreign])
+    let to = OfferedLink(id: mac, relays: [free, foreign].map(offered))
 
     let strict = Bench(freeRelays: ["free"], clock: HundredTimes())
     let far = try await strict.net.endpoint(secret: secret, relay: free, accepts: true)
