@@ -372,8 +372,17 @@ test('sandbox.closed_renamed', ON_MAC, async (t) => {
   const theirs = join(around, 'theirs');
   for (const at of [theirs, free]) mkdirSync(at, { recursive: true });
   writeFileSync(join(theirs, 'a.txt'), PLANTED);
+  // `clonefileat`, which takes a folder with all that is in it. No program of the system does that to a folder.
+  const clone = 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die';
+  execFileSync('/usr/bin/perl', ['-e', clone, around, join(lab.outside, 'copy')]);
+  assert.equal(
+    readFileSync(join(lab.outside, 'copy/theirs/a.txt'), 'utf8'),
+    PLANTED,
+    'without a sandbox it does',
+  );
   const r = await lab.run(
-    `mv '${theirs}' '${around}/mine'; mv '${around}' '${lab.mount}/other'; mv '${lab.mount}' gone; ls; echo end
+    `perl -e '${clone}' '${around}' copy; cat copy/theirs/a.txt;
+     mv '${theirs}' '${around}/mine'; mv '${around}' '${lab.mount}/other'; mv '${lab.mount}' gone; ls; echo end
      cat '${around}/mine/a.txt' '${lab.mount}/other/theirs/a.txt' gone/around/theirs/a.txt
      mv '${free}' '${lab.mount}/renamed' && echo x > '${around}/new'`,
     {
@@ -384,6 +393,7 @@ test('sandbox.closed_renamed', ON_MAC, async (t) => {
     },
   );
   assert.ok(!r.text.includes(PLANTED), r.text);
+  assert.ok(!existsSync(join(lab.files, 'copy')));
   assert.equal(readFileSync(join(theirs, 'a.txt'), 'utf8'), PLANTED, 'it lies where it was');
   assert.deepEqual(readdirSync(lab.mount).sort(), ['around', 'renamed'], 'the others may be renamed');
   assert.deepEqual(readdirSync(around).sort(), ['new', 'theirs']);

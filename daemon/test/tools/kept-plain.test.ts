@@ -316,6 +316,7 @@ test('plain.big_note: a note is read once too', () => {
       brackets: '['.repeat(5e6),
       quotes: '`$'.repeat(2_500_000),
       'open blocks': '```vega\n'.repeat(600_000),
+      'blocks that nothing ends': '~~~d2\n'.repeat(330_000) + '```\n'.repeat(750_000),
       equals: 'src='.repeat(1_250_000),
     },
   };

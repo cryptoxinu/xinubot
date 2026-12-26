@@ -127,7 +127,11 @@ export class HostMemory {
   closed({ kind, key, value, path, earlier }: PolicyClosed): Verdict {
     const name = `${kind} ${key}`;
     if (kind === 'folder' || kind === 'denial') {
-      if (this.closedOnes.has(name)) return 'current';
+      const one = this.closedOnes.get(name);
+      if (one !== undefined) {
+        if (kind === 'folder' && path !== undefined) one.path ??= path;
+        return 'current';
+      }
       if (this.closedOnes.size >= MOST_CLOSED || (kind === 'denial' && value === undefined)) return 'refused';
       this.closedOnes.set(name, {
         at: this.now(),

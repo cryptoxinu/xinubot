@@ -116,7 +116,13 @@ public struct PolicyRules: Sendable {
     let name = "\(p.kind.rawValue) \(p.key)"
     if p.kind == .folder || p.kind == .denial {
       var ones = state.closedOnes ?? [:]
-      if ones[name] != nil { return .current }
+      if let one = ones[name] {
+        // An earlier version told it without its path.
+        if p.kind == .folder, one.path == nil, let path = p.path {
+          state.closedOnes?[name]?.path = path
+        }
+        return .current
+      }
       guard ones.count < Self.mostClosed, p.kind == .folder || p.value != nil
       else { return .refused }
       let isFolder = p.kind == .folder

@@ -182,6 +182,8 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
         ours.filter((path) => r.readFiles.includes(path)),
       ),
     ),
+    // A whole folder is cloned in one step, with what is closed inside.
+    '(deny file-clone)',
     // A file that is locked, belongs to another list of rights or is a device could not be cleared away.
     '(deny file-write-flags file-write-acl file-write-setugid file-mknod)',
     '',

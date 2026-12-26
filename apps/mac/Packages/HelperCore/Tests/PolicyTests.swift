@@ -317,8 +317,11 @@ private struct PolicyCase {
 
   @Test func aClosedFolderKeepsItsPlace() throws {
     let c = try PolicyCase()
-    let folder = PolicyClosed(kind: .folder, key: "fld_1", path: "/Work/Papers")
-    #expect(try c.rules.closed(folder, now: c.now) == .current)
+    func folder(_ path: String?) -> PolicyClosed { .init(kind: .folder, key: "fld_1", path: path) }
+    // An earlier version told it without, and the first path that is told stays.
+    for path in [nil, "/Work/Papers", "/Work/Other", nil] {
+      #expect(try c.rules.closed(folder(path), now: c.now) == .current)
+    }
     let value = RefusedForGood(tool: "mail", operation: "send", subjectSha256: sha256Hex("x"))
     let never = PolicyClosed(kind: .denial, key: "act_1", value: value, path: "/Work")
     #expect(try c.rules.closed(never, now: c.now) == .current)

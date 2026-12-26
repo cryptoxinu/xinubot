@@ -433,7 +433,7 @@ test('policy_closed.folder: one in an open folder stays closed when an old copy 
 test('policy_closed.folder: a folder that was closed does not open again', async (t) => {
   const { wire, meets, memory } = hostBeside();
   const { p, folders, make, add } = await foldersStart(t, wire);
-  const { restart, refused } = await meets(p);
+  const { ask, restart, refused } = await meets(p);
   const [id, other] = [await add(make('papers'), 'write'), await add(make('more'))];
   p.tx((tx) => folders.revoke(tx, id));
   await rest();
@@ -444,11 +444,15 @@ test('policy_closed.folder: a folder that was closed does not open again', async
     [other],
     'without a restart too',
   );
+  // An earlier version has told it without its path.
+  memory.closedOnes.set(`folder ${id}`, { at: 1 });
   await restart((db) => db.exec('UPDATE folders SET revoked_at = NULL'));
   assert.deepEqual(
     folders.list().map((f) => f.id),
     [other],
   );
+  await ask();
+  assert.equal(memory.known().closed[0]?.path, make('papers'));
   assert.deepEqual(
     refused().map((b) => [b['refused'], b['kind'], b['key']]),
     [['old', 'folder', id]],

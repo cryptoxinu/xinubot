@@ -78,32 +78,42 @@ const TOKENS = new RegExp(
 );
 
 const DRAWS = new RegExp(`^[ \\t{.]*(?:${RUN}|${DRAWN})\\b`, 'i');
+/** What an end must reach: so many signs, and it stands no further in and in no more quotes. */
 interface Fence {
-  before: string;
-  sign: string;
-  rest: string;
+  signs: number;
+  width: number;
+  quotes: number;
 }
 const widthOf = (before: string): number => before.replaceAll('\t', '    ').length;
 const quotesOf = (before: string): number => before.split('>').length;
+const fenceOf = (before: string, sign: string): Fence => ({
+  signs: sign.length,
+  width: widthOf(before),
+  quotes: quotesOf(before),
+});
+/** Both at once: what ends this one ends each of them. */
+const both = (a: Fence, b: Fence): Fence => ({
+  signs: Math.max(a.signs, b.signs),
+  width: Math.min(a.width, b.width),
+  quotes: Math.min(a.quotes, b.quotes),
+});
 /** Whether a viewer ends the code there, too. In doubt it goes on, for then more of the note is looked at as one piece. */
-const isEndOf = (open: Fence, { before, sign, rest }: Fence): boolean =>
-  sign.startsWith(open.sign) &&
-  rest.trim() === '' &&
-  /^[ \t>]*$/.test(before) &&
-  widthOf(before) <= widthOf(open.before) &&
-  quotesOf(before) <= quotesOf(open.before);
+const isEndOf = (open: Fence, by: Fence): boolean =>
+  by.signs >= open.signs && by.width <= open.width && by.quotes <= open.quotes;
+/** What can end a block at all. */
+const isBare = (before: string, rest: string): boolean => rest.trim() === '' && /^[ \t>]*$/.test(before);
 
 /** The paragraphs, where one with code goes on until the code ends. */
 function paragraphs(text: string): string[] {
   const parts: string[] = [];
   const open = new Set<string>();
-  // Each drawn block that a viewer may still be in: which of the signs before it counted, nobody here can say.
-  let code: Fence[] = [];
+  // By their sign, the drawn blocks that a viewer may still be in: which of the signs before counted, nobody here can say.
+  const code = new Map<string, Fence>();
   let from = 0;
   for (const m of text.matchAll(TOKENS)) {
     const [, closes, tag, begins, ends, before = '', sign, rest = '', gap] = m;
     if (gap !== undefined) {
-      if (open.size > 0 || code.length > 0) continue;
+      if (open.size > 0 || code.size > 0) continue;
       parts.push(text.slice(from, m.index));
       from = m.index + gap.length;
     } else if (tag !== undefined) {
@@ -113,9 +123,10 @@ function paragraphs(text: string): string[] {
     } else if (begins !== undefined) open.add('<%');
     else if (ends !== undefined) open.delete('<%');
     else if (sign !== undefined) {
-      const fence: Fence = { before, sign, rest };
-      if (DRAWS.test(rest)) code.push(fence);
-      else code = code.filter((begun) => !isEndOf(begun, fence));
+      const [of, fence] = [sign.charAt(0), fenceOf(before, sign)];
+      const begun = code.get(of);
+      if (DRAWS.test(rest)) code.set(of, begun === undefined ? fence : both(begun, fence));
+      else if (begun !== undefined && isBare(before, rest) && isEndOf(begun, fence)) code.delete(of);
     }
   }
   parts.push(text.slice(from));
