@@ -113,7 +113,7 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
-      if [.owner, .bot].contains(message.role), !words.isEmpty { forget }
+      if [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }

@@ -40,6 +40,19 @@ public enum Place: Hashable, Sendable {
   case surface(SurfaceRoute)
 }
 
+extension [Place] {
+  /// Another thread takes the place of the page that asked for it, so that "back" always leads to the bots. The Mac may
+  /// answer late: when the owner has left that page by then, they stay where they are.
+  mutating func replace(_ asking: Place, with new: Place) {
+    if last == asking { self[count - 1] = new }
+  }
+
+  /// A page closes itself, once, and never another one.
+  mutating func leave(_ page: Place) {
+    if last == page { removeLast() }
+  }
+}
+
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
 struct PhoneShell: View {
   let workspace: Workspace
@@ -66,10 +79,9 @@ struct PhoneShell: View {
           ) {
             go($0)
           } replace: {
-            // Another thread takes the place of this one, so that "back" always leads to the bots.
-            path[path.count - 1] = $0
+            path.replace(place, with: $0)
           } back: {
-            path.removeLast()
+            path.leave(place)
           }
           .withoutBars()
         }
@@ -171,9 +183,9 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
-    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory",
-    /// "memory.<slug>", "new_bot", "access", "access.<slug>", the name of a surface,
-    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory", "memory.<slug>", "new_bot", "access",
+    /// "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
+    /// "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif

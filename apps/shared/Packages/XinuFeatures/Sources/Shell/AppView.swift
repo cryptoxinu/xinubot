@@ -177,9 +177,10 @@ struct WorkspaceView: View {
         ) {
           self.opened = $0
         } replace: {
-          self.opened = $0
+          // The Mac may answer when another page is open already.
+          if self.opened == opened { self.opened = $0 }
         } back: {
-          self.opened = before
+          if self.opened == opened { self.opened = before }
         }
       } else {
         ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")

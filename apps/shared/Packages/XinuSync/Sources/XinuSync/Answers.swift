@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuStore
 
 /// What `GET /usage` answers: money in millionths, days in the zone of the owner.
 public struct Usage: Decodable, Sendable, Equatable {

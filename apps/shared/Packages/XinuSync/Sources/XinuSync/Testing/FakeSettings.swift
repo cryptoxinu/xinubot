@@ -333,8 +333,9 @@
           "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waiting + asked + accessPending, "grants": try loose(settings.grants),
+          "pending": waiting + asked + accessPending,
           "fullAccess": try loose([fullAccess])[0],
+          "grants": try loose(settings.grants),
         ]
         if let folders = others?.folders { all["folders"] = try loose(folders) }
         return all
