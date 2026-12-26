@@ -5,7 +5,7 @@ import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
-import { ALONE, partOf } from './test-parts.ts';
+import { ALONE, outdated, partOf } from './test-parts.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
@@ -58,7 +58,14 @@ const GUARD = join(ROOT, 'daemon/test/support/not-the-owners.ts');
 export function runTests(
   root: string,
   files: readonly string[],
-  o: { stdio?: 'inherit' | 'ignore'; name?: string; fileMs?: number; limitMs?: number } = {},
+  o: {
+    stdio?: 'inherit' | 'ignore';
+    name?: string;
+    fileMs?: number;
+    limitMs?: number;
+    /** Is told how many seconds each file took, by its name from the root. */
+    onTimes?: (seconds: ReadonlyMap<string, number>) => void;
+  } = {},
 ): number {
   const usual = LIMITS(process.platform, process.env['GITHUB_ACTIONS'] === 'true');
   const { stdio = 'inherit', name, fileMs = usual.fileMs, limitMs = usual.limitMs } = o;
@@ -119,6 +126,12 @@ export function runTests(
         files.filter((f) => ALONE.test(f)),
         '--test-concurrency=1',
       );
+    const named = (file: string): string => relative(realpathSync(root), realpathSync(file));
+    const lines = done.filter((l) => l !== '').map((l) => l.split('\t'));
+    const times = lines.flatMap(([file = '', ms]): [string, number][] =>
+      ms === undefined ? [] : [[named(file), Number(ms) / 1000]],
+    );
+    o.onTimes?.(new Map(times));
     const left = readdirSync(scratch);
     if (left.length > 0) {
       console.error(`tests left files behind: ${left.join(', ')}`);
@@ -126,7 +139,7 @@ export function runTests(
     }
     const empty = withoutTests(
       files,
-      done.filter((l) => l !== '').map((f) => relative(realpathSync(root), realpathSync(f))),
+      lines.flatMap(([file = '', ms]) => (ms === undefined ? [named(file)] : [])),
     );
     if (empty.length > 0) {
       console.error(`no test ran in: ${empty.join(', ')}`);
@@ -151,5 +164,13 @@ if (isMain(import.meta.url)) {
     throw new Error('give one test name');
   const files = selectTests(ROOT, values);
   const some = values.part === undefined ? files : partOf(files, values.part);
-  process.exitCode = runTests(ROOT, some, name === undefined ? {} : { name });
+  const onTimes = (seconds: ReadonlyMap<string, number>): void => {
+    const lines = outdated(seconds);
+    // One note for all of them, which GitHub shows beside the run. A list that is old is no fault of a test.
+    if (lines.length > 0)
+      console.log(`::notice title=Lines for tools/src/test-parts.ts::${lines.join('%0A')}`);
+  };
+  // The list is about these machines and about whole files.
+  const isMeasured = process.env['GITHUB_ACTIONS'] === 'true' && process.platform === 'linux';
+  process.exitCode = runTests(ROOT, some, name !== undefined ? { name } : isMeasured ? { onTimes } : {});
 }

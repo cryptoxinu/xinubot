@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { type FileHandle, open, rm } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { XinuError } from '../errors.ts';
-import type { Labels, Origin } from '@xinu/proto';
+import { knownFile } from '../store/file-records.ts';
 import { type FileParts, type Known, knownAt, nameOf } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
@@ -113,16 +113,11 @@ export async function docFile(p: FileParts, path: string, ctx: ToolContext): Pro
 export function keptFile(
   p: Pick<FileParts, 'store'>,
   digest: string,
-  ctx: Pick<ToolContext, 'space' | 'blobs' | 'threadId'>,
+  ctx: Pick<ToolContext, 'blobs' | 'threadId'>,
   name = digest,
 ): DocFile {
-  const row = p
-    .store()
-    .readTx((r) => r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([digest]));
-  const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-  if (row === undefined || labels === null || labels.spaces.some((s) => s !== ctx.space))
-    throw new XinuError('not_found', 'there is no such file in this conversation');
-  const known = { origin: row['origin'] as Origin, labels };
+  const known = p.store().readTx((r) => knownFile(r, digest, ctx.threadId));
+  if (known === null) throw new XinuError('not_found', 'there is no such file in this conversation');
   return {
     name,
     copy: (to) => copied(ctx.blobs.open(digest), to, LIMITS.sentBytes),
@@ -134,11 +129,10 @@ export function keptFile(
 function referenceOf(p: FileParts, at: Resolved, tag: string, ctx: ToolContext): Reference | null {
   const { inWorkspace, folderId, real } = at;
   if (inWorkspace !== undefined) {
-    // An attachment is the same file in every run and conversation that has it.
+    // An attachment is the same file in every run and conversation of its space that has it.
     const isAttached =
       inWorkspace.startsWith('files/in/') &&
-      p.store().readTx((r) => r.prepare('SELECT 1 AS n FROM blobs WHERE sha256 = ?').get([tag])) !==
-        undefined;
+      p.store().readTx((r) => knownFile(r, tag, ctx.threadId)) !== null;
     return isAttached
       ? { place: `blob:${tag}`, ...privately(p, ctx.threadId) }
       : { place: inWorkspace, thread: ctx.threadId };

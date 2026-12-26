@@ -3,6 +3,7 @@ import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { readAction } from '../engine/rows.ts';
+import { shownTo } from '../engine/usage.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -144,23 +145,25 @@ export class StoredPolicy implements Policy {
     return this.#o.store().readTx((r) => authorityOf(r, readAction(r, actionId)));
   }
 
-  askedMost(since: number): ReturnType<Policy['askedMost']> {
-    const asked = "json_extract(offer, '$.asked.rule')";
-    const from = `FROM actions WHERE json_extract(offer, '$.asked.at') >= ?`;
+  askedMost(since: number, deviceId: string): ReturnType<Policy['askedMost']> {
+    const asked = "json_extract(a.offer, '$.asked.rule')";
+    const seen = shownTo(deviceId);
+    const from = `FROM actions a JOIN runs r ON r.id = a.run_id
+      WHERE json_extract(a.offer, '$.asked.at') >= ? AND ${seen.where}`;
     return this.#o.store().readTx((r) => {
       const row = r
         .prepare(
           `SELECT ${asked} AS rule_id, count(*) AS n ${from} GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
         )
-        .get([since]);
+        .get([since, ...seen.params]);
       if (row === undefined) return null;
       const ruleId = String(row['rule_id']);
       const most = r
         .prepare(
-          `SELECT bot, tool, operation ${from} AND ${asked} = ? GROUP BY bot, tool, operation
-           ORDER BY count(*) DESC, bot, tool, operation LIMIT 1`,
+          `SELECT a.bot, a.tool, a.operation ${from} AND ${asked} = ? GROUP BY a.bot, a.tool, a.operation
+           ORDER BY count(*) DESC, a.bot, a.tool, a.operation LIMIT 1`,
         )
-        .get([since, ruleId]);
+        .get([since, ...seen.params, ruleId]);
       const words = effectWords(`${String(most?.['tool'])}.${String(most?.['operation'])}`);
       return { ruleId, count: Number(row['n']), bot: String(most?.['bot']), words };
     });

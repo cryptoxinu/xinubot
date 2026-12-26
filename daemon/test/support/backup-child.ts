@@ -72,6 +72,7 @@ const runner = new BackupRunner({
     purges: () => lab.purges,
     head: () => lab.purges.length,
     exchange: () => Promise.resolve(lab.purges.length),
+    lacks: () => false,
   }),
   key: () => Promise.resolve(lab.key),
   superseded: () => Promise.resolve(),

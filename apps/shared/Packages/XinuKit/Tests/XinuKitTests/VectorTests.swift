@@ -80,6 +80,8 @@ private struct Vectors: Decodable {
     let said: [String: String]
     /// How many rows a number does not hold, in words, where there are any.
     let missing: [String: String]
+    /// What each sum inside a row lacks, by "block.row.column".
+    let lacks: [String: String]
   }
   struct SortCase: Decodable {
     let rows: [KitRow]
@@ -176,7 +178,7 @@ private struct Vectors: Decodable {
   let chosen: [ChosenCase]
   let taps: [TapCase]
   let cards: [CardCase]
-  let totals: Totals
+  let totals: [Totals]
 }
 
 /// The app gives the same answers as the host, from the one file that both read.
@@ -223,8 +225,18 @@ struct VectorTests {
         #expect(
           Rules.say(stat.value, unit: stat.unit ?? "") == c.said[stat.id], "\(c.name) \(stat.id)")
         #expect(
-          Rules.sayMissing(stat.value) == c.missing[stat.id] ?? "", "\(c.name) \(stat.id)")
+          Rules.sayMissing(stat.value, in: view) == c.missing[stat.id] ?? "", "\(c.name) \(stat.id)"
+        )
       }
+      var lacks: [String: String] = [:]
+      for case .table(let table) in view.blocks {
+        for (i, row) in table.rows.enumerated() {
+          for column in table.columns {
+            lacks["\(table.id).\(i).\(column.key)"] = Rules.sayLack(table, row.cells, [column.key])
+          }
+        }
+      }
+      #expect(lacks == c.lacks, "\(c.name)")
     }
   }
 
@@ -311,11 +323,13 @@ struct VectorTests {
 
   @Test("a total row stands below what is sorted, and is none of the rows that a card hides")
   func totals() throws {
-    let view = vectors.totals.view
-    let bill = try #require(view.blocks.first)
-    for c in vectors.totals.cases {
-      #expect(Rules.standing(view, bill, state: c.state).map(\.index) == c.rows, "\(c.state)")
-      #expect(Rules.cut(view, bill, state: c.state) == c.groups, "\(c.state)")
+    for totals in vectors.totals {
+      let bill = try #require(totals.view.blocks.first)
+      for c in totals.cases {
+        let standing = Rules.standing(totals.view, bill, state: c.state)
+        #expect(standing.map(\.index) == c.rows, "\(c.state)")
+        #expect(Rules.cut(totals.view, bill, state: c.state) == c.groups, "\(c.state)")
+      }
     }
   }
 }

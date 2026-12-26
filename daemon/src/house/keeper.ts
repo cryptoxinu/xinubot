@@ -54,7 +54,7 @@ export class Keeper {
   #lastHere: number | null = null;
   #again: { cancel(): void } | null = null;
   #says: { cancel(): void } | null = null;
-  #searchEnd: { at: number; timer: { cancel(): void } } | null = null;
+  #searchEnd: { cancel(): void } | null = null;
   #holds = 0;
   #turn: Promise<void> = Promise.resolve();
 
@@ -73,7 +73,7 @@ export class Keeper {
   }
   async end(): Promise<void> {
     this.#begun = false;
-    this.#searchEnd?.timer.cancel();
+    this.#searchEnd?.cancel();
     this.#searchEnd = null;
     await this.settle();
   }
@@ -98,9 +98,6 @@ export class Keeper {
   /** When the program was last there. Null when it was not since the start of the daemon. */
   get lastHere(): number | null {
     return this.#lastHere;
-  }
-  get searchUntil(): number | null {
-    return this.#searchEnd?.at ?? null;
   }
 
   /** Throws unless the server stands in a network that the owner has called home (rule 2). */
@@ -133,12 +130,11 @@ export class Keeper {
   /** Keeps it running for a search. A search that is open already goes on for longer. */
   search(ms: number): number {
     const at = this.#o.clock.now() + ms;
-    this.#searchEnd?.timer.cancel();
-    const timer = this.#o.clock.setTimer(ms, () => {
+    this.#searchEnd?.cancel();
+    this.#searchEnd = this.#o.clock.setTimer(ms, () => {
       this.#searchEnd = null;
       void this.settle();
     });
-    this.#searchEnd = { at, timer };
     return at;
   }
 

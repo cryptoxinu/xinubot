@@ -18,6 +18,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
 import { unlock } from '../store/datadir.ts';
+import { knownFile } from '../store/file-records.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { sha256 } from '../tools/files/hash.ts';
@@ -28,8 +29,8 @@ export { unlock };
 /** What is known of one file in a workspace. `relPath` begins with `files/` or `tmp/`. */
 export type FileRecord = { relPath: string; sha256: string; origin: Origin; labels: Labels };
 
-/** Where a file comes from that code puts into a workspace. */
-export type PlacedFrom = { blob: string } | { quarantine: string };
+/** Where a file comes from that code puts into a workspace. A stored one is what this conversation knows it as. */
+export type PlacedFrom = { blob: string; threadId: string } | { quarantine: string };
 
 export interface Workspace {
   /** Makes the workspace of a run unless it is there, and gives its real path. */
@@ -188,16 +189,10 @@ export class RunWorkspaces implements Workspace {
       const labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
       return { data: await readFile(join(this.#quarantine, from.quarantine)), origin: 'untrusted', labels };
     }
-    const row = this.#store().readTx((r) =>
-      r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([from.blob]),
-    );
-    if (row === undefined) throw new XinuError('not_found', 'no such file');
+    const known = this.#store().readTx((r) => knownFile(r, from.blob, from.threadId));
+    if (known === null) throw new XinuError('not_found', 'no such file');
     const data = await Array.fromAsync(this.#blobs().open(from.blob));
-    return {
-      data: Buffer.concat(data),
-      origin: row['origin'] as Origin,
-      labels: JSON.parse(String(row['labels'])) as Labels,
-    };
+    return { data: Buffer.concat(data), ...known };
   }
 
   labelsOf(runId: string, relPath: string): FileRecord {

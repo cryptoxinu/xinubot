@@ -2,7 +2,7 @@ import type { ReleaseEntry, UpdateState } from '@xinu/proto';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import type { TakenAway } from './taken.ts';
+import { type TakenAway, joined } from './taken.ts';
 
 /** The kept build before, with its data where that is needed. */
 export interface Kept {
@@ -30,6 +30,8 @@ export const againIn = (r: Reader): TakenAway => read<TakenAway>(r, 'update_agai
 export function putAgain(t: Tx, v: TakenAway, now: number): void {
   write(t, 'update_again', Object.keys(v).length === 0 ? null : v, now);
 }
+/** What an earlier way back has left to do is still to be done. */
+export const addAgain = (t: Tx, v: TakenAway, now: number): void => putAgain(t, joined(againIn(t), v), now);
 export const checkedAt = (r: Reader): number | null => {
   const at = metaOf(r, 'update_checked_at');
   return at === null ? null : Number(at);

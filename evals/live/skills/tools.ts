@@ -24,7 +24,7 @@ import { registeringAs } from '../../../daemon/src/registry.ts';
 import { viewsModule } from '../../../daemon/src/views/module.ts';
 
 /** Nothing here is run: a model is shown the tools, and what it calls is only looked at. */
-const unused = <T extends object>(has: Partial<T> = {}): T =>
+export const unused = <T extends object>(has: Partial<T> = {}): T =>
   new Proxy(has as T, {
     get(_, key) {
       if (key in has) return has[key as keyof T];

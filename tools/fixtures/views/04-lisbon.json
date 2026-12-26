@@ -109,11 +109,12 @@
         "events": [
           { "id": "d1", "at": "2027-03-12", "title": "Arrive" },
           { "id": "d2", "at": "2027-03-13", "title": "Walk in Sintra" },
+          { "id": "gap", "at": "2027-03-14", "title": "No room for the night yet" },
           { "id": "d3", "at": "2027-03-15", "title": "Day trip by train" },
           { "id": "d4", "at": "2027-03-17", "title": "Museum, booked" },
           { "id": "d5", "at": "2027-03-19", "title": "Larkwing LW 485, home" }
         ],
-        "marks": ["2027-03-12", "2027-03-13", "2027-03-15", "2027-03-17", "2027-03-19"]
+        "marks": ["2027-03-12", "2027-03-13", "2027-03-14", "2027-03-15", "2027-03-17", "2027-03-19"]
       },
       {
         "type": "stat",

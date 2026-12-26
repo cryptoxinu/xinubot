@@ -201,6 +201,7 @@ import Testing
     try form.save(to: Secrets(vault: vault))
     #expect(form.value.isEmpty)
     #expect(form.saved == "provider.main")
+    #expect(form.nextStep?.contains("iPhone") == true)
     #expect(vault.items.withLock { $0.keys.sorted() } == ["provider.main"])
   }
 
@@ -213,6 +214,7 @@ import Testing
     form.kind = .push
     (form.keyId, form.teamId) = (tenOf("K"), tenOf("T"))
     try form.save("the text\nof a file", to: Secrets(vault: vault))
+    #expect(form.nextStep == nil, "only a model has a sign-in on the phone")
     let stored = try #require(vault.items.withLock { $0["push.apns"] })
     #expect(
       try JSONDecoder().decode([String: String].self, from: stored)

@@ -91,8 +91,27 @@ const RULE =
 export const isRule = (words: string): boolean => RULE.test(words);
 
 /**
- * The parts of what was said of which more than a word stands nowhere in what was made of it. A model that sums up leaves
- * something out now and then, and what the owner said is theirs to take back, not its.
+ * What refuses all that comes after it in its part of a sentence. "Never forget to look" asks for the look, and "if you
+ * don't find one look at Kestrel" does too.
+ */
+const REFUSES =
+  /(?<!\p{L}|(?<!\p{L})(?:if|when|whenever|where|unless|because|wenn|falls)\s+(?:\p{L}+\s+)?)(?:(?:never|do not|don't|must not|should not|shouldn't|may not|cannot|can't|not to|nie|niemals|nunca|jamais)(?!\s+(?:ever\s+)?(?:forget|fail|hesitate|worry|mind)(?!\p{L}))(?:(?!(?<!\p{L})(?:but|instead|rather|then|so|aber|sondern)(?!\p{L})).)*|without(?:\s+\p{L}+)?)\s$/isu;
+/** "Never book anything", when only "book anything" was quoted of it: the whole of what is refused there. */
+export function refusalAt(said: readonly Said[], at: Span): Span | null {
+  const words = said.find((s) => s.messageId === at.messageId)?.words ?? '';
+  const part = clauses(words, { messageId: at.messageId, start: 0, end: words.length }).find(
+    (c) => c.start <= at.start && at.start < c.end,
+  );
+  if (part === undefined) return null;
+  const refused = REFUSES.exec(words.slice(part.start, at.start).replace(/[’‘]/gu, "'"));
+  return refused === null
+    ? null
+    : { ...at, start: part.start + refused.index, end: Math.max(part.end, at.end) };
+}
+
+/**
+ * The parts of what was said of which more than a word stands nowhere in what was made of it, and the rules of which any
+ * word does. A model that sums up leaves something out now and then, and what the owner said is theirs to take back.
  */
 export function leftOut(said: readonly Said[], whole: readonly Span[], used: readonly Span[]): Span[] {
   return whole.flatMap((span) => {
@@ -108,7 +127,8 @@ export function leftOut(said: readonly Said[], whole: readonly Span[], used: rea
         const start = at.start + m.index;
         return !used.some((u) => u.messageId === at.messageId && u.start <= start && start < u.end);
       });
-      return missing.length >= 2;
+      // "Never book anything" has one word that says what it is about.
+      return missing.length >= (isRule(part) ? 1 : 2);
     });
   });
 }

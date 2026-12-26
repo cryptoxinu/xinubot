@@ -272,3 +272,92 @@ describe('view.check on numbers that nobody can count with', () => {
       assert.doesNotMatch(JSON.stringify(view.blocks), /e\+|\d{17}|null,|1800000000000000/);
     });
 });
+
+describe('view.check: a word where a sum in the row needs a number', () => {
+  const offers = (fees: Json, of: string[] = ['price', 'fees']): Json =>
+    plainJson(
+      viewOf([
+        {
+          ...{ type: 'table', id: 't', title: 'Ferries', sort: 'total' },
+          columns: [
+            { key: 'name', title: 'Name' },
+            { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+            { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+            { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of },
+          ],
+          rows: [
+            { id: 'a', cells: { name: 'Morning star', price: 95, fees } },
+            { id: 'b', cells: { name: 'Seagull', price: 212, fees: 14 } },
+            { id: 'c', cells: { name: 'Night boat', price: 130, fees } },
+          ],
+        },
+      ]),
+    );
+
+  it('is asked about once, and stands when it is sent again', () => {
+    const first = checkView(offers('included'), context());
+    assert.deepEqual(
+      first.faults.map((f) => [f.path, f.code]),
+      [['blocks.t.rows[0].cells.fees', 'word_in_sum']],
+    );
+    assert.equal(first.ok, false);
+    assert.match(first.faults[0]?.says ?? '', /"included" is no number.*not ranked/);
+    const second = checkView(offers('included'), context({ last: true }));
+    assert.equal(second.ok, true);
+    const table = second.view?.blocks[0];
+    assert.ok(table?.type === 'table');
+    assert.deepEqual(
+      table.rows.map((r) => [r.cells['fees'], r.cells['total']]),
+      [
+        ['included', 95],
+        [14, 226],
+        ['included', 130],
+      ],
+    );
+  });
+
+  it('is no question where a number or nothing stands', () => {
+    for (const fees of [0, null]) assert.deepEqual(checkView(offers(fees), context()).faults, []);
+  });
+
+  it('tells of a column that is named twice in one line, and adds it once', () => {
+    const found = checkView(offers(5, ['price', 'fees', 'price']), context());
+    assert.deepEqual(found.faults, []);
+    assert.match(found.look ?? '', /names "price" twice/);
+    assert.ok(found.view?.blocks[0]?.type === 'table');
+    assert.equal(found.view.blocks[0].rows[0]?.cells['total'], 100);
+  });
+});
+
+describe('view.check on a small view that asks for much work', () => {
+  const columns = Array.from({ length: 12 }, (_, i) => ({ key: `c${i}`, title: `C${i}`, kind: 'number' }));
+  const cells = Object.fromEntries(columns.map((c, i) => [c.key, i]));
+  const table = { type: 'table', id: 't', columns, rows: Array.from({ length: 200 }, () => ({ cells })) };
+  const quick = (sent: Json): ReturnType<typeof checkView> => {
+    const began = process.cpuUsage();
+    const found = checkView(sent, context());
+    const used = process.cpuUsage(began);
+    const took = (used.user + used.system) / 1000;
+    assert.ok(took < 3000, `${took} ms`);
+    return found;
+  };
+
+  it('refuses hundreds of figures over one long table before it works them out', () => {
+    const sum = { rule: 'sum', of: { block: 't', field: 'c1' } };
+    const rows = Array.from({ length: 200 }, (_, i) => ({ title: `Row ${i}`, end: sum, endNote: sum }));
+    const found = quick(plainJson(viewOf([{ type: 'list', id: 'l', rows }, table])));
+    assert.deepEqual(
+      found.faults.map((f) => [f.path, f.code]),
+      [['', 'too_big']],
+    );
+    assert.match(found.faults[0]?.says ?? '', /send fewer of them, or fewer rows/);
+  });
+
+  it('goes through a table of nothing but totals once for each of them', () => {
+    const rows = table.rows.map((r, i) => ({
+      cells: { ...r.cells, c0: 'Total', c1: i * 7 + 1 },
+      isTotal: true,
+    }));
+    quick(plainJson(viewOf([{ ...table, rows }])));
+  });
+});
