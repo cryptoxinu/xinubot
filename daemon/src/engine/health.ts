@@ -71,6 +71,8 @@ export function putNotice(
     actionId?: string;
     /** Of a text with something of one space in it. */
     labels?: Labels;
+    /** What `open` leads to in the app. */
+    opens?: NoticeCard['opens'];
   },
 ): string | null {
   const threadId = n.threadId ?? noticeThread(t);
@@ -80,6 +82,7 @@ export function putNotice(
     body: {
       ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
       ...(n.raise === undefined ? {} : { raise: n.raise }),
+      ...(n.opens === undefined ? {} : { opens: n.opens }),
     },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),

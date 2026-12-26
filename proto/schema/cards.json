@@ -455,6 +455,7 @@
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "raise": { "$ref": "#/$defs/NoticeRaise" },
+        "opens": { "$ref": "#/$defs/NoticePlace" },
         "chips": {
           "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
           "type": "array",
@@ -472,6 +473,17 @@
         "limit": { "type": "string", "enum": ["run", "day", "month"] },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "ceilingMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NoticePlace": {
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place"],
+      "properties": {
+        "place": { "type": "string", "enum": ["connection_sheet"] },
+        "id": { "type": "string" },
+        "values": { "$ref": "common.json#/$defs/JsonObject" }
       }
     },
     "NoticeDevice": {

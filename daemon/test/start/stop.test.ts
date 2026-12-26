@@ -152,6 +152,33 @@ test('stop.deadline: when everything hangs, each has its turn and the store is s
   assert.throws(() => f.host?.store.head());
 });
 
+test('stop.deadline: what one has as its least is set aside, however many hang before it', async (t) => {
+  const f = fakeStart(t);
+  const began = f.clock.now();
+  const given = new Map<string, number>();
+  const hanging = (name: string) =>
+    fakeModule(name, {
+      core: true,
+      stop: (until) => (given.set(name, until - f.clock.now()), new Promise<void>(() => undefined)),
+    });
+  const daemon = await f.start([
+    { module: hanging('below') },
+    { module: hanging('engine'), stopMs: 3_000 },
+    ...Array.from({ length: 30 }, (_, n) => ({ module: hanging(`above ${n}`) })),
+  ]);
+  let over = 0;
+  void daemon.stop().then(() => (over = f.clock.now() - began));
+  await f.clock.advance(10_000);
+  assert.ok(over > 0 && over <= 10_000, `${over} ms`);
+  assert.ok((given.get('engine') ?? 0) >= 3_000, `${given.get('engine')} ms`);
+  assert.deepEqual(
+    [...given].filter(([, ms]) => ms < 100),
+    [],
+    'each has a turn of its own',
+  );
+  assert.equal(given.size, 32);
+});
+
 const ends = (m: DaemonModule): boolean => 'stop' in m;
 
 test('stop.shipped: with every part that ships hanging, the engine has the time of a send and the whole is in time', async (t) => {

@@ -33,6 +33,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['operation', 'origin', 'pick', 'privateSources', 'profile', 'provider', 'range', 'readAt', 'ref'],
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
+  // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
+  'task',
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

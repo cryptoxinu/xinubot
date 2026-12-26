@@ -44,7 +44,9 @@ test('tasks.frame.score: each of the four outcomes, false success and what is un
   for (const broken of [{ state: 'failed', reason: 'provider_quota' }, { state: 'out_of_budget' }, capped])
     assert.equal(scored({ ...broken, said: '' }).outcome, 'unmeasured');
   // Long work says which limit it is. That it got no further is its own.
-  const long = (reason: string): string => scored({ state: 'needs_owner', reason, said: '' }).outcome;
+  const hold = { kind: 'notice', body: { code: 'long_work_waits' } };
+  const long = (reason: string): string =>
+    scored({ state: 'needs_owner', reason, said: '', waiting: [hold] }).outcome;
   assert.deepEqual(['budget', 'provider', 'no_progress'].map(long), [
     'unmeasured',
     'unmeasured',

@@ -119,6 +119,15 @@
       "lane": "L05"
     },
     {
+      "rowId": "tools.wishes",
+      "kind": "operation",
+      "tool": "wish",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L87"
+    },
+    {
       "rowId": "files.read",
       "kind": "operation",
       "tool": "files",
@@ -369,6 +378,33 @@
       "reach": "own",
       "effect": "read",
       "lane": "L12"
+    },
+    {
+      "rowId": "vault.catch",
+      "kind": "operation",
+      "tool": "vault_catch",
+      "operation": "catch",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L80b"
+    },
+    {
+      "rowId": "connections.state",
+      "kind": "operation",
+      "tool": "connections",
+      "operation": "state",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L36d"
+    },
+    {
+      "rowId": "connections.offer",
+      "kind": "operation",
+      "tool": "connections",
+      "operation": "offer",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L36d"
     },
     {
       "rowId": "bots.ask",

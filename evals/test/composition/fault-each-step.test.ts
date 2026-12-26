@@ -23,9 +23,9 @@ const ONLY = process.env['XINU_EVALS_POINT'];
  * suites of L03 and L87 kill there.
  */
 const ELSEWHERE = around(['reask', 'checkpoint', 'leg']);
-/** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, backups, updates, the night, work that is handed on. */
+/** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, moves, backups, updates, the night, work that is handed on. */
 const OTHER_PARTS = new RegExp(
-  `^(vault\\.|intake\\.|catch\\.|purge_|kept_|file_|home_|rewrite_|migration_|(before|after)_(${[
+  `^(vault\\.|intake\\.|catch\\.|purge_|kept_|file_|move_|home_|rewrite_|migration_|(before|after)_(${[
     ...['snapshot', 'db_put', 'blob_put', 'manifest_put', 'home_pack', 'verify', 'prune', 'mend', 'put_back'],
     ...['ledger_\\w+', 'restore_\\w+', 'update_\\w+', 'expired_\\w+', 'claim', 'report'],
   ].join('|')})$)`,

@@ -140,9 +140,10 @@ extension Store {
   /// The newest messages of a thread. A cache that goes from one page to the next keeps a long thread from being
   /// decoded again with every change.
   public func observeThread(
-    _ id: ThreadId, limit: Int, notes: Set<String> = [], cache: ThreadCache = ThreadCache()
+    _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [],
+    cache: ThreadCache = ThreadCache()
   ) -> AsyncStream<ThreadContent> {
-    stream { try content(id, limit: limit, notes: notes, $0, cache) }
+    stream { try content(id, limit: limit, card: card, notes: notes, $0, cache) }
   }
 
   /// Nil when the card is gone.
@@ -310,7 +311,7 @@ public final class ThreadCache: Sendable {
 }
 
 private func content(
-  _ id: ThreadId, limit: Int, notes: Set<String> = [], _ db: Database,
+  _ id: ThreadId, limit: Int, card: CardId? = nil, notes: Set<String> = [], _ db: Database,
   _ cache: ThreadCache = ThreadCache()
 ) throws -> ThreadContent {
   func rows<T: Decodable & Sendable>(_ sql: String, _ arguments: StatementArguments) throws -> [T] {
@@ -325,14 +326,16 @@ private func content(
   content.more = messages.count > limit
   content.messages = messages.prefix(limit).reversed()
   let from = content.more ? content.messages.first.map { position($0.id) } ?? "" : ""
+  let onPage = "thread_id = ? AND position >= ?" + (card == nil ? "" : " OR id = ?")
+  var page: StatementArguments = [id, from]
+  if let card { page += [card] }
   content.cards = try rows(
-    "SELECT id, json FROM cards WHERE thread_id = ? AND position >= ? ORDER BY position",
-    [id, from])
+    "SELECT id, json FROM cards WHERE \(onPage) ORDER BY position", page)
   content.drafts = try rows(
     """
     SELECT id, json FROM drafts
-    WHERE card_id IN (SELECT id FROM cards WHERE thread_id = ? AND position >= ?)
-    """, [id, from])
+    WHERE card_id IN (SELECT id FROM cards WHERE \(onPage))
+    """, page)
   let named = content.cards.compactMap(actionId) + content.drafts.compactMap(\.actionId)
   for row in try Row.fetchAll(
     db, sql: "SELECT id, state FROM actions WHERE id IN (SELECT value FROM json_each(?))",

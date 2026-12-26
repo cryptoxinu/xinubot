@@ -123,6 +123,16 @@
     public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
 
+    private static let relays = LinkView(
+      choice: .auto, rev: 1,
+      relays: [
+        LinkRelay(kind: .free, url: "https://free.example.net/"),
+        LinkRelay(kind: .own, url: "https://relay.example.net/"),
+      ], freeOn: true, ownOn: true, spent: false,
+      spend: LinkSpend(
+        month: "2026-12", bytes: 3_200_000_000, limit: 20_000_000_000, most: 40_000_000_000,
+        cents: 108, moreCents: 50), billDay: 12)
+
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
     public init(
@@ -185,6 +195,7 @@
       }
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
+      await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
       if case .scene(let name) = scenario { connections.fill(name) }

@@ -155,6 +155,32 @@ import XinuSync
     }
   }
 
+  /// The one tap of an offer leads to the sheet of that service, with the space that was asked for.
+  @Test func anOfferOpensTheSheetOfItsService() async {
+    let card = samples.card(
+      Samples.connectOffer(["service": .string("google"), "space": .string("work")]))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["open"])
+    #expect(actions.map(\.style) == [.main])
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(actions[0].effect, card: card)
+    #expect(stage.surface?.surface == "connections")
+    #expect(stage.surface?.parameters == ["service": "google", "space": "work"])
+    // Once it is connected, or a day has gone by, there is nothing left to tap.
+    #expect(catalog.actions(card, CardStatus(state: .resolved)).isEmpty)
+    #expect(catalog.actions(card, CardStatus(state: .expired)).isEmpty)
+  }
+
+  /// A newer daemon may lead somewhere that this app has not got. It says so instead of a button that does nothing.
+  @Test func aPlaceThatThisAppDoesNotKnowHasNoButton() {
+    let place = NoticePlace(place: .unknown("somewhere_new"))
+    let new = NoticeCard(code: "x", text: "Look at this.", actions: [.open, .ack], opens: place)
+    #expect(ids(.notice(new)) == ["ack"])
+    #expect(NoticeModule.isUnknown(new))
+    #expect(ids(Samples.connectOffer([:])) == [])
+    #expect(!NoticeModule.isUnknown(NoticeCard(code: "x", text: "", actions: [.open])))
+  }
+
   @Test func aWordThatWaitsCanBeAnsweredNow() {
     let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
     #expect(ids(waits) == ["answer_now"])
