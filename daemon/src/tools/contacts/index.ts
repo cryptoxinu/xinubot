@@ -82,7 +82,7 @@ export function contactsTool(p: ContactsParts): Tool {
       return told(t, ctx, shown, {
         people: shown.map((x) => personFacts(x, of.get(x.entityId))),
         ...(all.length > shown.length ? { more: all.length - shown.length } : {}),
-        ...(shared.length === 0 ? {} : { sharedAddresses: shared as unknown as Json }),
+        ...(shared.length === 0 ? {} : { sharedAddresses: shared }),
         ...(incomplete.length === 0 ? {} : { incomplete }),
         ...(accounts.length === 0
           ? { note: 'No address book is connected in this space, so only people known from before are here' }

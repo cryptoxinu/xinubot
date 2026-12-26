@@ -42,7 +42,7 @@ daemon = await start({
   entries: [
     // The made-up services bring both suites, and a mail of their own.
     ...shipped({ dir, redactor, address: { port: Number(port) }, web: { net, ca } }, () => link).filter(
-      (e) => !['cloud-files', 'mail'].includes(e.module.name),
+      (e) => !['cloud-files', 'mail', 'calendar-contacts'].includes(e.module.name),
     ),
     {
       module: fakeModule('fake-connectors', {

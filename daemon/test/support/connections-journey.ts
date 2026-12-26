@@ -77,7 +77,7 @@ export async function journey(
   const d = await wholeDaemon(t, turns, {
     web,
     // The made-up services bring both suites, and a mail of their own.
-    without: ['cloud-files', 'mail'],
+    without: ['cloud-files', 'mail', 'calendar-contacts'],
     tools: o.tools?.(port) ?? [],
     ...(o.spaces === undefined ? {} : { spaces: o.spaces }),
     rules() {

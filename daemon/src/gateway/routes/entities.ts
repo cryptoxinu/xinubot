@@ -30,7 +30,7 @@ export function mountEntities(o: EntityRoutes): void {
       const found = o.people().find(t, { space }, q);
       const people = q.trim() === '' ? o.people().all(t, { space }) : found;
       const words = q.trim().toLowerCase();
-      const others = othersOf(t, space).filter((x) => String(x['name']).toLowerCase().includes(words));
+      const others = othersOf(t, space).filter((x) => (x['name'] as string).toLowerCase().includes(words));
       return ok({ people: people.map(shown), others });
     },
   });

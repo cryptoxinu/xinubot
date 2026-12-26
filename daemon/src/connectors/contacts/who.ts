@@ -12,7 +12,7 @@ export function ownAddresses(r: Reader): string[] {
     .all()
     .flatMap((a) => {
       const config = JSON.parse(String(a['config'])) as { address?: unknown; ownAddresses?: unknown };
-      const more = Array.isArray(config.ownAddresses) ? config.ownAddresses : [];
+      const more: unknown[] = Array.isArray(config.ownAddresses) ? config.ownAddresses : [];
       return [a['label'], config.address, ...more].flatMap((x) =>
         typeof x === 'string' ? (parseHandle('email', x)?.value ?? []) : [],
       );

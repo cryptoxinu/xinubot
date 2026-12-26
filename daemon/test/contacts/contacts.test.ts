@@ -49,7 +49,7 @@ both('contacts.contract, somebody is found by name, firm, address and number', a
   assert.equal(peopleIn(c)[2]?.['organisation'], 'Dana Foods');
   assert.deepEqual([c.origin, c.labels?.private, c.labels?.untrusted], ['imported', true, false]);
   const sources = c.labels?.privateSources ?? [];
-  assert.ok(sources.includes(id) && sources.includes(`contact:${String(peopleIn(c)[0]?.['entityId'])}`));
+  assert.ok(sources.includes(id) && sources.includes(`contact:${peopleIn(c)[0]?.['entityId'] as string}`));
   for (const [query, name] of [
     ['reed dana', 'Dana Reed'],
     ['acorn', 'Dana Reed'],
@@ -149,7 +149,10 @@ test('people.same_person: one tap joins two rows, and shows both before', async 
   assert.equal(c.wait?.needs, 'question');
   const card = x.cards('question').at(-1);
   assert.deepEqual(card?.body['options'], ['Yes', 'No']);
-  assert.match(String(card?.body['prompt']), /Same person\?\nAnna Lee: anna@acorn\.example\nA\. Lee: \+1212/);
+  assert.match(
+    card?.body['prompt'] as string,
+    /Same person\?\nAnna Lee: anna@acorn\.example\nA\. Lee: \+1212/,
+  );
   assert.equal(count(), 2);
   taps(x, 'Yes');
   const done = factsOf(await x.goOn(w, c));
@@ -230,7 +233,7 @@ test('contacts.suite: the book of one and the calendar of another stand side by 
   ]);
   const args = { from: '2027-01-18', to: '2027-01-18', minMinutes: 60, with: ['Kim'] };
   const facts = factsOf(await x.alone('free_busy', args));
-  assert.match(String((facts['free'] as JsonObject[])[0]?.['when']), /11:00/);
+  assert.match((facts['free'] as JsonObject[])[0]?.['when'] as string, /11:00/);
   const made = await x.alone('create', {
     ...{ account: calendar, title: 'Plans', attendees: ['Kim Vale'] },
     start: { at: '2027-01-18T11:00' },

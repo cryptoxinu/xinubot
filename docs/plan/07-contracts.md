@@ -581,7 +581,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` (always a new file) | per_result: those of the file, as with `files` | L45a, L45b |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
-| `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
+| `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal`, `same_person` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |

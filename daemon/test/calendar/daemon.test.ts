@@ -81,7 +81,7 @@ test('daemon.calendar_move: moving a meeting asks with before, after and who is 
   assert.equal(
     await d.ask(await d.thread(), 'Move my 3 pm with Dana to four.'),
     'needs_owner',
-    d.lines.slice(-8).join(''),
+    `${x.heard()}\n${d.lines.slice(-8).join('')}`,
   );
   const [card] = waiting(x);
   const shown = JSON.stringify(card);
@@ -125,7 +125,7 @@ test('daemon.calendar_killed: stopped right after the service took it, the next 
     d.lines.slice(-8).join(''),
   );
   const made = calendars.book(sam).entries.filter((e) => e.title === 'Gym');
-  assert.equal(made.length, 1);
+  assert.equal(made.length, 1, x.heard());
   assert.deepEqual(
     d.rows('SELECT state FROM actions').map((a) => a['state']),
     ['confirmed'],
@@ -176,4 +176,34 @@ test('daemon.calendar_people: Dana is found in the address book, and the owner j
   await phone.change('POST', `/entities/${kim}/voice`, { voice: null });
   await phone.change('POST', `/entities/${kim}/split`, { handles: ['+12125550101'] });
   assert.equal((await people('personal')).length, 2);
+});
+
+test('daemon.calendar_audience: a bot suggests who somebody is, and it holds once the owner says yes', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  assert.equal(await d.host.need('voices'), 'ready');
+  await x.book('google', sam);
+  calendars.book(sam).people.push({ name: 'Kim Vale', mails: ['kim@firm.example'] });
+  const entityId = (): string => /ent_\w+/.exec(x.heard())?.[0] ?? '';
+  next.push(
+    () => use('contacts', 'search', { query: 'kim' }),
+    () =>
+      use('contacts', 'set_audience_proposal', {
+        ...{ entityId: entityId(), audience: 'friend' },
+        reason: 'the owner calls them a friend',
+      }),
+    () => says('I have put it to you.'),
+  );
+  assert.equal(
+    await d.ask(await d.thread(), 'Kim is a friend of mine.'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  const kim = async (): Promise<JsonObject | undefined> =>
+    ((await d.phone.call('GET', '/entities?space=personal'))['people'] as JsonObject[])[0];
+  assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], [null, false]);
+  const [asked, ...more] = (await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[];
+  assert.deepEqual([asked?.['kind'], more], ['audience', []], x.heard());
+  await d.phone.change('POST', `/proposals/${asked?.['id'] as string}/resolve`, { decision: 'accept' });
+  assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], ['friend', true]);
 });

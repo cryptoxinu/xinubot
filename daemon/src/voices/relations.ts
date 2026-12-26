@@ -317,7 +317,7 @@ export function toldToWrite(said: string, people: readonly Person[], handle: str
 const BEGINS = '(?:that|if|whether|when|about|because|as)';
 
 /** Known people whom somebody of this name can be taken for: "Nora" and "Nora L. Lind" for Nora Lind. */
-export function takenFor(people: readonly Person[], name: string, said: string): Person[] {
+export function takenFor<P extends { name: string }>(people: readonly P[], name: string, said: string): P[] {
   const words = wordsOf(plain(name.replace(TITLE, '')));
   const [first = ''] = words;
   const exact = namedLike(people, name);
@@ -332,7 +332,7 @@ export function sharing(people: readonly Person[], name: string): Person[] {
   return first === undefined ? [] : people.filter((p) => wordsOf(plain(p.name)).includes(first));
 }
 /** Those whom a name can mean: the whole name counts before a part of it. */
-export function namedLike(people: readonly Person[], name: string): Person[] {
+export function namedLike<P extends { name: string }>(people: readonly P[], name: string): P[] {
   const wanted = plain(name);
   const whole = people.filter((p) => plain(p.name) === wanted);
   return whole.length > 0

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { ApprovalDecision, JsonObject } from '@xinu/proto';
+import type { ProposalDraft } from '../../src/bots/proposals.ts';
 import type { Account } from '../../src/connections/types.ts';
 import { rowOf } from '../../src/connections/rows.ts';
 import { calendarModule } from '../../src/connectors/calendar/module.ts';
@@ -40,6 +41,8 @@ export interface CalendarTest extends ConnectionsTest {
   actionOf(c: Called): Action;
   /** The text that the owner reads before they say yes. */
   shownFor(c: Called): Promise<string>;
+  /** What was suggested to the owner. */
+  proposed: ProposalDraft[];
   /** The notices with Undo, the oldest first. */
   changes(): { id: string; state: string; body: JsonObject }[];
   /** The owner presses Undo on this one, or on the newest, and it is looked at until the end. */
@@ -56,10 +59,14 @@ export async function calendarStart(
   o: { zone?: string; wire?: () => void } = {},
 ): Promise<CalendarTest> {
   let got!: ReturnType<typeof wireTools>;
+  const proposed: ProposalDraft[] = [];
   const c = await connectionsStart(t, {
     ...{ mail: 'ships', calendar: 'ships' },
     more(h) {
       got = wireTools(h);
+      h.provide('proposals', {
+        queue: (_: unknown, d: ProposalDraft) => proposed.push(d) && 'prp_1',
+      } as never);
       o.wire?.();
     },
     beside: (_, web) => [calendarModule({ ca: web.ca })],
@@ -84,6 +91,7 @@ export async function calendarStart(
     return id;
   };
   const x: CalendarTest = Object.assign(c, {
+    proposed,
     calendars: new FakeCalendars(c.web, c.clock, auth),
     async restart() {
       await again();

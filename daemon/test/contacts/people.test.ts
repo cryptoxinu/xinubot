@@ -241,10 +241,11 @@ test('people.narrow: only what the owner wrote in the last three months counts',
   const { p, people, make } = await peopleStart(t);
   const both = [make('Nora Lind', [mail('lind')]), make('Nora Falk', [mail('falk')])];
   const left = (): string[] => p.read((r) => people.narrow(r, WORK, both)).map((x) => x.name);
+  const long = p.clock.now() - 91 * 24 * 60 * 60_000;
+  p.tx((x) => p.port('contactsSent').record(x, p.mail, 'falk@post.example', long, 'owner'));
+  assert.equal(left().length, 2, 'that is too long ago');
   p.tx((x) => p.port('contactsSent').record(x, p.mail, 'lind@post.example', p.clock.now(), 'bot'));
   assert.equal(left().length, 2, 'a mail of a bot says nothing');
   p.tx((x) => p.port('contactsSent').record(x, p.mail, 'lind@post.example', p.clock.now(), 'owner'));
   assert.deepEqual(left(), ['Nora Lind']);
-  await p.clock.advance(91 * 24 * 60 * 60_000);
-  assert.equal(left().length, 2);
 });
