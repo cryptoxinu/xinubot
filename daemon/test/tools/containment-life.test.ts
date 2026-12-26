@@ -141,10 +141,14 @@ for n in range(200):
 
 test('containment.jobs_side_by_side', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
-  const slow = lab.run('echo $$ > pids; sleep 2; echo whole');
+  // It is at work until it is told to end, so that the other one runs beside it for certain.
+  const slow = lab.run('echo $$ > pids; while [ ! -e go ]; do sleep 0.05; done; echo whole');
   for (let n = 0; n < 100 && pidsIn(join(lab.files, 'pids')).length === 0; n++) await wait(50);
   const [pid] = pidsIn(join(lab.files, 'pids'));
+  assert.ok(pid !== undefined && pid > 1 && alive(pid), 'the first job is at work');
   const other = await lab.run(`kill -0 ${pid} && echo reached; kill -KILL ${pid} && echo ended; echo end`);
+  assert.ok(alive(pid), 'it still is, after the other one');
+  writeFileSync(join(lab.files, 'go'), '');
   assert.match(other.text, /end\n$/);
   assert.doesNotMatch(other.text, /reached|ended/);
   assert.equal((await slow).text, 'whole\n');
@@ -174,9 +178,9 @@ test('containment.silent_keeper', ON_MAC, async (t) => {
   assert.deepEqual([r.status, r.text], ['exited', 'done\n']);
   assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
   assert.ok(await lab.sandbox.available());
-  // Nobody can see the job, so it does not go on.
+  // Nobody can see the job, so it does not go on. It had begun, and that is what is said.
   writeFileSync(join(beside, 'bad'), 'look');
-  await assert.rejects(lab.run('sleep 20'), { code: 'sandbox_unavailable' });
+  await assert.rejects(lab.run('sleep 20'), { code: 'outcome_unknown' });
 });
 
 /** An invented name that is no mark of ours and that nobody has. A name of the system must never stand here. */

@@ -76,6 +76,8 @@ export interface Change {
   next: Uint8Array;
   /** Looks once more after a moment, for a program that has the file open and saves it as a whole (L45 rule 20). */
   looksTwice?: true;
+  /** Throws when it is over by now. It is asked right before the file changes, and then nothing does. */
+  mayGo?: () => void;
 }
 /** `crossed`: somebody saved over it at once. `unseen`: nobody can read it now. */
 export type Seen = 'written' | 'crossed' | 'unseen';
@@ -167,6 +169,7 @@ export class KeptFiles {
         ...{ old: c.old?.sha256 ?? null, temporary: row.temporary ?? temporaryFor(c.path) },
         ...{ row, isOut: (now: boolean) => void (isOut = now) },
         ...(c.looksTwice === true ? { pause: () => this.#pause() } : {}),
+        ...(c.mayGo && { mayGo: c.mayGo }),
       });
       // The file is written, so nothing here may say that it was not. The next look finds what is missing.
       return await this.#look(row);
@@ -199,6 +202,7 @@ export class KeptFiles {
     return this.#write(c.path, c.next, {
       ...{ old: c.old?.sha256 ?? null, temporary: temporaryFor(c.path) },
       ...{ row: c, isOut: () => undefined },
+      ...(c.mayGo && { mayGo: c.mayGo }),
     });
   }
 
@@ -211,6 +215,7 @@ export class KeptFiles {
       temporary: string;
       isOut: (now: boolean) => void;
       pause?: () => Promise<void>;
+      mayGo?: () => void;
     },
   ): Promise<void> {
     return replaceOwn(path, next, { ...o, publish: this.#p.publish }).catch((e: unknown) => {

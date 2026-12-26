@@ -10,7 +10,7 @@
     "id": "vw_01JZ0000000000000000000013",
     "rev": 1,
     "title": "Trip search",
-    "aside": { "rule": "count", "of": { "block": "rows" }, "unit": "rows", "result": 14 },
+    "aside": { "rule": "count", "of": { "block": "rows" }, "unit": "offers", "result": 14 },
     "asOf": 1801561980000,
     "lead": "pick",
     "blocks": [
@@ -222,7 +222,7 @@
     ],
     "actions": [
       { "id": "search_again", "label": "Search again", "role": "quiet", "does": { "step": "search_again" } },
-      { "id": "open", "label": "All 14 rows", "role": "soft", "does": { "local": { "op": "open" } } },
+      { "id": "open", "label": "All 14 offers", "role": "soft", "does": { "local": { "op": "open" } } },
       {
         "id": "copy",
         "label": "Copy",

@@ -111,7 +111,7 @@ export class FakeHelper {
       body.deviceKind === offer.kind &&
       body.signPub === offer.signPub &&
       body.approvePub === offer.approvePub &&
-      body.linkPub === offer.linkPub &&
+      JSON.stringify(body.link) === JSON.stringify(offer.link) &&
       body.hostInstalled === offer.hostInstalled;
     const { approvePub } = offer;
     if (!same || approvePub === undefined || signer.deviceId === c.deviceId)

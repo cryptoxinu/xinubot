@@ -1,11 +1,13 @@
 import type { Json, RouteId } from '@xinu/proto';
 import type { FileWords } from '../bots/file-words.ts';
 import type { Host } from '../host.ts';
+import type { LateWords } from './late-words.ts';
 import type { Intake } from '../vault/intake.ts';
 import type { OwnerWords } from './accept.ts';
 import type { Mutations } from '../routes.ts';
 import type { Devices } from './devices.ts';
 import type { Newcomers } from './newcomers.ts';
+import type { Offered } from './offered.ts';
 import type { Offers } from './offers.ts';
 import type { Owners } from './owners.ts';
 import type { OwnerSignedBodies } from './owner-signed.ts';
@@ -20,11 +22,13 @@ export interface Parts {
   devices: Devices;
   newcomers: Newcomers;
   offers: Offers;
+  offered: Offered;
   owners: Owners;
   ownerSigned: OwnerSignedBodies;
   pairing: Pairing;
   presence: PresenceBook;
   intake: Intake;
+  late: LateWords;
   words: OwnerWords;
   files: FileWords;
   sync: Sync;

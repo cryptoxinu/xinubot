@@ -50,12 +50,14 @@ public struct PairStatus: Codable, Sendable, Equatable {
   public var epoch: Int
   public var daemonPub: String
   public var hostTag: String?
+  public var link: LinkPlace?
 
-  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil) {
+  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil, link: LinkPlace? = nil) {
     self.deviceId = deviceId
     self.epoch = epoch
     self.daemonPub = daemonPub
     self.hostTag = hostTag
+    self.link = link
   }
 }
 
@@ -565,10 +567,12 @@ public struct StreamHello: Codable, Sendable, Equatable {
 public struct StreamPresence: Codable, Sendable, Equatable {
   public var presence: Presence
   public var timeZone: String
+  public var kit: Int?
 
-  public init(presence: Presence, timeZone: String) {
+  public init(presence: Presence, timeZone: String, kit: Int? = nil) {
     self.presence = presence
     self.timeZone = timeZone
+    self.kit = kit
   }
 
   public enum Presence: OpenEnum {
@@ -3866,6 +3870,35 @@ public struct RevokeRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct DeviceWorkAnswer: Codable, Sendable, Equatable {
+  public var work: [DeviceWork]
+
+  public init(work: [DeviceWork]) {
+    self.work = work
+  }
+}
+
+/// A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.
+public struct DeviceWork: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var threadId: ThreadId?
+  public var title: String?
+
+  public init(bot: Slug, threadId: ThreadId? = nil, title: String? = nil) {
+    self.bot = bot
+    self.threadId = threadId
+    self.title = title
+  }
+}
+
+public struct DeviceStopAnswer: Codable, Sendable, Equatable {
+  public var stopped: Int
+
+  public init(stopped: Int) {
+    self.stopped = stopped
+  }
+}
+
 public struct WhoseDevice: Codable, Sendable, Equatable {
   public var deviceId: DeviceId
   public var `is`: Is
@@ -4253,6 +4286,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/folders/{id}/close", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/limits/raise", auth: .device, approvalKey: ["limit"], mutation: true, transient: false),
     Route(method: "GET", path: "/audit", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/audit/head", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -4352,6 +4386,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/devices/{id}/work", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/devices/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/drop-approval", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/house", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/act", auth: .device, approvalKey: nil, mutation: true, transient: false),

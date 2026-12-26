@@ -1,6 +1,7 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { amountIn } from '../teach/checks.ts';
+import { type Amount, COUNTS, amountsIn, decimalOf } from '../teach/checks.ts';
+import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
 
 const MONTH =
@@ -86,6 +87,66 @@ const sideOf = (name: string): 'from' | 'to' | null =>
       ? 'to'
       : null;
 
+/** The words without the days in them, which are numbers of nothing else. */
+const withoutDays = (words: string, today: Day): string =>
+  withIsoDays(spelt(words), today)
+    .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
+    .replace(new RegExp(`(?<!\\p{L})(?:${MONTH}|in) 20[2-4]\\d(?!\\d)`, 'giu'), ' ');
+const BOUNDED =
+  /(?<!\p{L})(?:(?:under|below|up to|at most|max(?:imum)?|(?:less|more) than|over|above|budget|höchstens|unter|bis zu)(?: (?:is|of|about|around|roughly))*)[\s:]*$/iu;
+const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L})/iu;
+/** A part of a time, a range, a share or a name is no number by itself. */
+const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
+  /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
+const isBounded = (words: string, a: Amount): boolean =>
+  !COUNTS.test(words.slice(a.end)) &&
+  (BOUNDED.test(words.slice(0, a.start)) || BOUNDED_AFTER.test(words.slice(a.end)));
+
+/** The money that is meant: one with its currency, else one that is a bound, else the only number that counts nothing. */
+function moneyIn(words: string, today: Day): string | null {
+  const text = withoutDays(words, today);
+  const all = amountsIn(text);
+  const bare = all.filter(
+    (a) => a.currency === undefined && !isPart(text, a) && !COUNTS.test(text.slice(a.end)),
+  );
+  // "For 2" and "at 7" are people and an hour.
+  const free = bare.filter(
+    (a) => a.value.length > 2 || !/(?<!\p{L})(?:for|at|für|um) $/iu.test(text.slice(0, a.start)),
+  );
+  const found =
+    all.find((a) => a.currency !== undefined) ??
+    bare.find((a) => isBounded(text, a)) ??
+    (free.length === 1 ? free[0] : undefined);
+  return found === undefined ? null : [found.value, found.currency].filter(Boolean).join(' ');
+}
+
+const NUMBER = new RegExp(
+  `(?<![\\p{L}\\p{N}.,:/–-]|(?<!\\p{L})(?:at|um) )(\\d+(?:[.,]\\d+)*|${[...COUNT.keys()].join('|')})(?![\\p{L}\\p{N}:%]|[.,/–-]\\d)`,
+  'giu',
+);
+const LASTS = /^[ -](?:minutes?|hours?|days?|nights?|weeks?|months?|years?|stars?|km|miles?)(?!\p{L})/iu;
+/** The number that counts what the input is called, else the only one that can. Money and a time are none. */
+function numberIn(name: string, words: string, today: Day): string | null {
+  const text = withoutDays(words, today);
+  const rest = amountsIn(text)
+    .filter((a) => a.currency !== undefined || isBounded(text, a))
+    .reduce((w, a) => w.slice(0, a.start) + ' '.repeat(a.end - a.start) + w.slice(a.end), text);
+  const wanted = meant(name);
+  const found = [...rest.matchAll(NUMBER)].flatMap((m) => {
+    const said = (m[1] ?? '').toLowerCase();
+    const after = rest.slice(m.index + said.length);
+    const beside = meant(/^[ -]\p{L}+(?: \p{L}+)?/u.exec(after)?.[0] ?? '');
+    const isNamed = [...beside].some((w) => wanted.has(w));
+    // "The best one" counts nothing.
+    const isWord = said === 'one' && !COUNTS.test(after) && rest.trim().replace(/[.!]+$/u, '') !== m[0];
+    if (!isNamed && (isWord || LASTS.test(after))) return [];
+    const value = COUNT.get(said)?.toString() ?? decimalOf(said);
+    return value === null ? [] : [{ value, isNamed }];
+  });
+  const [only, ...more] = found;
+  return found.find((x) => x.isNamed)?.value ?? (more.length === 0 ? (only?.value ?? null) : null);
+}
+
 /** What some words of the owner give for one input, read by code alone (rule 24 of the lane). Null: nothing sure. */
 export function valueIn(
   input: Pick<TaskInput, 'name' | 'type' | 'choices'>,
@@ -97,17 +158,10 @@ export function valueIn(
       return spanIn(words, today);
     case 'date':
       return daysOf(words, today)[0] ?? null;
-    case 'money': {
-      const found = amountIn(words);
-      return found === null ? null : [found.value, found.currency].filter(Boolean).join(' ');
-    }
-    case 'number': {
-      const rest = withIsoDays(spelt(words), today).replace(/\d{4}-\d{2}-\d{2}/g, ' ');
-      if (amountIn(rest) !== null) return null;
-      const said = /(?<![\p{L}\p{N}.,:])(\d+(?:\.\d+)?)(?![\p{L}\p{N}:])/u.exec(rest)?.[1];
-      const word = /(?<!\p{L})(one|two|three|four|five|six|seven|eight|nine|ten)(?!\p{L})/iu.exec(rest)?.[1];
-      return said ?? (word === undefined ? null : String(COUNT.get(word.toLowerCase())));
-    }
+    case 'money':
+      return moneyIn(words, today);
+    case 'number':
+      return numberIn(input.name, words, today);
     case 'choice':
       return (
         (input.choices ?? [])

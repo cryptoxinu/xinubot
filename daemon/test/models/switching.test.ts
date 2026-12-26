@@ -354,7 +354,8 @@ test('adapters.allowed: a wire format that is not on the reviewed list is neithe
   assert.equal(textOf(await lab.ask({ chain: [ONE, TWO] })), 'two');
   assert.match(errorOf(await lab.ask({ chain: [at(ONE, lab.first)] }))?.detail ?? '', /not released/);
   await assert.rejects(lab.route('GET /models', { provider: 'one', spaces: 'work' }), codeIs('not_found'));
-  assert.ok((await lab.host.port('modelClient').catalogue()).every((m) => m.provider === 'two'));
+  const offered = await lab.host.port('modelClient').catalogue();
+  assert.deepEqual([...new Set(offered.map((m) => m.provider))], ['two']);
 });
 
 test('control.quota: each count ends at its own time of reset, and one without a time is what was seen', async (t) => {

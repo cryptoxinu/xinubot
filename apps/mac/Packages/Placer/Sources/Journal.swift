@@ -66,8 +66,9 @@ public struct JournalFile: Sendable {
   /// Bytes for nothing. They are given up when the disk is full, so that a way back can be written down.
   var spare: URL { folder.appending(path: "spare") }
   static let spareBytes = 1 << 20
-  /// For tests, in which a disk is full.
+  /// For tests, in which a disk is full, or cannot be read for a moment.
   var onWrite: @Sendable () throws -> Void = {}
+  var onRead: @Sendable () throws -> Void = {}
 
   /// Lays the spare bytes there. Without them everything still works while there is room.
   func keepSpare() {
@@ -85,6 +86,7 @@ public struct JournalFile: Sendable {
   func read() throws -> Journal {
     let data: Data
     do {
+      try onRead()
       data = try Data(contentsOf: file)
     } catch CocoaError.fileReadNoSuchFile {
       return Journal(.none)

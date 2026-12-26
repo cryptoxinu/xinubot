@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
-import type { DeviceChanged, DeviceRecord, OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
+import type { DeviceChanged, DeviceRecord, Json, OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
 import { offerProofText, parseSignedBody } from '@xinu/proto/signing';
 import { epochOf } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -64,7 +64,10 @@ export class FakeDevices
     this.ledger.push(`off ${itemId}`);
   }
 
-  dropApproval(deviceId: string, keyId: string): void {
+  dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {
+    // As the real one: only that Mac itself says that Xinu Host is on it.
+    if (hostInstalled === true && by !== deviceId)
+      throw new XinuError('policy_blocked', 'only the Mac itself says that Xinu Host is on it');
     this.#test.tx((t) => this.#retire(t, deviceId, [keyId], 'dropped'));
   }
   revoke(deviceId: string): void {
@@ -130,7 +133,7 @@ export class FakeDevices
     const old = o.for;
     p.tx((t) => {
       enrol(t, s, {
-        ...{ at: now, hostInstalled, state: 'pending', owner: { ...owner }, offer: { ...offer } },
+        ...{ at: now, hostInstalled, state: 'pending', owner: { ...owner }, offer: offer as unknown as Json },
         ...(old === undefined ? {} : { replaces: old.keyId }),
       });
     });

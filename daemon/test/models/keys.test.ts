@@ -28,6 +28,19 @@ test('keys.replaced: a key that the vendor refuses, or that cannot be tried, lea
   assert.notDeepEqual(row(), before);
 });
 
+test('keys.bundle: a key that comes as an entry of a bundle is refused, and the good one stays', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const good = d.mac.secrets.get(NAME);
+  const row = (): unknown => d.rows("SELECT state, rev, binding FROM accounts WHERE kind = 'provider'")[0];
+  const before = row();
+  await assert.rejects(
+    d.phone.change('POST', `/secrets/${NAME}`, { value: 'another-good-key', entry: 'key' }),
+    { code: 'invalid_argument' },
+  );
+  assert.equal(d.mac.secrets.get(NAME), good);
+  assert.deepEqual(row(), before);
+});
+
 test('keys.first: the first key of a vendor is kept, though the list of its models cannot be read', async (t) => {
   const d = await wholeDaemon(t, []);
   d.store.tx((tx) => tx.prepare("UPDATE accounts SET state = 'removing' WHERE kind = 'provider'").run([]));

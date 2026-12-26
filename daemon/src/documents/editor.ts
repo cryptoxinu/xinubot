@@ -9,13 +9,23 @@ import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { type Seen, saysKept } from '../tools/files/kept.ts';
-import { type FileParts, asNamed, isFree, joined, nameOf, writable } from '../tools/files/parts.ts';
+import {
+  type FileParts,
+  asNamed,
+  holdOf,
+  isFree,
+  joined,
+  nameOf,
+  requireOpen,
+  writable,
+} from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
 import { present, replaceFile } from '../tools/files/safe-write.ts';
 import type { Starts } from '../tools/files/starts.ts';
 import { judged } from '../tools/files/unasked-document.ts';
 import { isFromOutside } from '../tools/labels.ts';
+import { requireGoing } from '../tools/limits.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
@@ -645,20 +655,31 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (at.inWorkspace !== undefined) {
       const origin = plan.origin === 'untrusted' ? 'untrusted' : 'agent';
       p.workspaces.note(ctx.runId, { relPath: at.inWorkspace, sha256: tag, origin, labels });
+      requireGoing(ctx);
       await replaceFile(at.real, next, { old: old?.sha256 ?? null, folders: true });
       return 'written';
     }
     const { real: path, folderId } = at;
     if (folderId === undefined) throw new XinuError('policy_blocked', 'this lies in no folder of the owner');
     if (isFromOutside(labels)) p.outside.note([{ path, folderId, sha256: tag }]);
-    const change = { runId: ctx.runId, folderId, path, old, next };
-    // Without room for the version before, only a new file is written, and the owner has said yes to it.
-    if (!plan.keeps) {
-      if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
-      await p.kept.write(change);
-      return 'written';
+    const hold = holdOf(p, [at], ctx);
+    const mayGo = (): void => {
+      requireGoing(ctx);
+      requireOpen(hold);
+    };
+    const change = { runId: ctx.runId, folderId, path, old, next, mayGo };
+    try {
+      mayGo();
+      // Without room for the version before, only a new file is written, and the owner has said yes to it.
+      if (!plan.keeps) {
+        if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
+        await p.kept.write(change);
+        return 'written';
+      }
+      return await p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
+    } finally {
+      hold.release();
     }
-    return p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
   }
 
   tidy(): Promise<void> {

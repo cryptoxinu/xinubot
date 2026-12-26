@@ -6,7 +6,7 @@ import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
-import type { Folders } from '../paths/folders.ts';
+import type { FolderHold, Folders } from '../paths/folders.ts';
 import type { PathGuard, Resolved } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
@@ -153,4 +153,29 @@ export async function provably<T extends ToolResult>(
     const text = `${e.code}: ${e.message}`;
     return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
   }
+}
+
+/**
+ * For one step with things of the owner. It throws when a folder of theirs is not as open any more as when it was looked
+ * at. Its signal ends when one is closed meanwhile.
+ */
+export function holdOf(p: FileParts, all: readonly Resolved[], ctx: ToolContext): FolderHold {
+  const theirs = all.filter((at) => at.folderId !== undefined);
+  try {
+    const isSame = (at: Resolved): boolean => {
+      const now = p.guard.zoneOf(at.real, ctx.runId);
+      return now.zone === at.zone && now.folderId === at.folderId;
+    };
+    if (theirs.every(isSame))
+      return p.folders.hold(ctx.space, [...new Set(theirs.flatMap((at) => at.folderId ?? []))]);
+  } catch {
+    // It is closed, whatever the words for it are.
+  }
+  throw folderClosed();
+}
+export const folderClosed = (): XinuError =>
+  new XinuError('not_found', 'the folder is not open to you any more, so this was not done');
+/** Asked right before a step. */
+export function requireOpen({ signal }: FolderHold): void {
+  if (signal.aborted) throw folderClosed();
 }

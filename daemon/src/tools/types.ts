@@ -47,6 +47,8 @@ export interface Operation {
   waits?: true;
   /** Refused to the model. */
   engineOnly?: true;
+  /** Its arguments hold a value for the vault: no digest of them is kept. */
+  holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
@@ -111,7 +113,7 @@ export interface ToolContext {
   signal: AbortSignal;
   /**
    * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
-   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`, which looks at `signal` too).
    */
   stopping: AbortSignal;
   clock: Clock;

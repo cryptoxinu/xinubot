@@ -1,3 +1,6 @@
+/** Text of a page that is longer than this is of no use to anybody here, and would fill the cache. */
+export const MOST_TEXT = 2_000_000;
+
 /** What is asked of the program that reads pages, as one line before the bytes, and what it says. */
 export interface ExtractJob {
   /** Known to nobody before, and said again with the answer, so that no other line is taken for it. */
@@ -14,6 +17,7 @@ export type PageJob = Omit<ExtractJob, 'id' | 'size'>;
 export interface Read {
   title: string;
   site: string;
+  /** At most one sign more than `MOST_TEXT`, which says that there was more. */
   text: string;
   scripts: number;
   /** The page says that all of it is for those who pay. */

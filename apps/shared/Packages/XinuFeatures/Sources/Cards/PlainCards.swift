@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuKit
 import XinuProtocol
 import XinuStore
 
@@ -20,55 +21,43 @@ public enum TextModule: CardModule {
   @ViewBuilder
   public static func row(_ model: String, _ context: CardContext) -> some View {
     if model.allSatisfy(\.isWhitespace) {
-      Text("Nothing in it").foregroundStyle(Tint.text2)
+      nothing
     } else {
       MarkdownView(model, limit: blocksInThread, more: context.open)
     }
   }
 
+  @ViewBuilder
   public static func detail(_ model: String, _ context: CardContext) -> some View {
-    MarkdownView(model)
+    if model.allSatisfy(\.isWhitespace) { nothing } else { MarkdownView(model) }
   }
+
+  private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
 }
 
 public enum TableModule: CardModule {
   public static let kind = CardKind.table
+  public static let opensAsPage = true
 
-  public static func model(_ card: CardRecord) throws -> TableCard {
+  public static func model(_ card: CardRecord) throws -> KitView {
     guard case .table(let body) = card.body else { throw WrongBody() }
-    return body
+    return PlainViews.table(body, of: card.id)
   }
 
-  public static func actions(_ model: TableCard, _ status: CardStatus) -> [CardAction] { [] }
+  public static func actions(_ model: KitView, _ status: CardStatus) -> [CardAction] { [] }
 
-  public static func row(_ model: TableCard, _ context: CardContext) -> some View {
-    table(model, limit: Size.tableRowsInThread, context)
+  public static func row(_ model: KitView, _ context: CardContext) -> some View {
+    PlainView(model, context)
   }
 
-  public static func detail(_ model: TableCard, _ context: CardContext) -> some View {
-    table(model, limit: nil, context)
-  }
-
-  @MainActor
-  private static func table(_ model: TableCard, limit: Int?, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if let title = model.title, !title.isEmpty { Text(title).font(Letters.message.semibold) }
-      if model.rows.isEmpty {
-        Text("No rows").font(Letters.second).foregroundStyle(Tint.text2)
-      } else {
-        TableGrid(rows: [model.columns] + model.rows, limit: limit)
-        if let limit, model.rows.count > limit {
-          QuietAction(
-            to: Text("All \(model.rows.count) rows"), id: "table.all", action: context.open)
-        }
-      }
-    }
+  public static func detail(_ model: KitView, _ context: CardContext) -> some View {
+    PlainView(model, context)
   }
 }
 
 public enum ProgressModule: CardModule {
   public static let kind = CardKind.progress
-  public static let look = CardLook.headed
+  public static let opensAsPage = true
 
   public struct Model: Sendable {
     let body: ProgressCard
@@ -94,63 +83,30 @@ public enum ProgressModule: CardModule {
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
-    let steps = model.body.steps
-    let done = steps.count(where: \.isOver)
-    // What runs now counts for a good half.
-    let now = steps.contains { $0.state == .doing || $0.state == .waiting } ? 0.6 : 0
-    return VStack(alignment: .leading, spacing: Space.card) {
-      CardHead(
-        Text(model.body.title.isEmpty ? Words.kind("progress") : model.body.title),
-        line: steps.isEmpty
-          ? nil
-          : done == steps.count
-            ? Text("Done") : Text("Step \(min(done + 1, steps.count)) of \(steps.count)")
-      )
-      // "Stop" stands beside it.
-      .padding(.trailing, Size.touch + Space.s)
-      if !steps.isEmpty { ProgressBar((Double(done) + now) / Double(steps.count)) }
-      VStack(alignment: .leading, spacing: Space.m) {
-        ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-          StepLine(step: step, context: context)
-        }
-      }
-    }
+    drawn(model, context)
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
-    row(model, context)
+    drawn(model, context)
   }
 
-}
-
-private struct StepLine: View {
-  let step: ProgressStep
-  let context: CardContext
-
-  var body: some View {
-    StepRow(
-      Text(verbatim: step.label), state,
-      note: step.shownNote.map { Text(MarkedText.attributed($0)) }, bot: context.bot
-    ) {
-      if let button = step.button(in: context.stage.catalog) {
-        WordButton(button.title, .ink, id: "step.\(button.id)") {
-          switch button.effect {
-          case .follow(let url): context.stage.follow(url)
-          case .perform(let effect): Task { await context.stage.perform(effect, card: nil) }
-          }
-        }
-      }
-    }
+  @MainActor
+  private static func drawn(_ model: Model, _ context: CardContext) -> some View {
+    PlainView(view(model, context.stage.catalog), context) { tap($0, model, context.stage) }
   }
 
-  private var state: StepState {
-    switch step.state {
-    case .done: .done
-    case .doing: .now
-    case .waiting: .waiting
-    case .skipped: .leftOut
-    case .failed: .failed
-    default: .toCome
+  @MainActor static func view(_ model: Model, _ catalog: Catalog) -> KitView {
+    PlainViews.progress(model.body, of: model.card) { $0.button(in: catalog)?.title }
+  }
+
+  /// What a button of a step does is said by the app, and only for what this version can open.
+  @MainActor static func tap(_ act: KitAct, _ model: Model, _ stage: Stage) {
+    let steps = model.body.steps
+    guard let place = PlainViews.step(act), steps.indices.contains(place) else { return }
+    switch steps[place].button(in: stage.catalog)?.effect {
+    case .follow(let url): stage.follow(url)
+    case .perform(let effect): Task { await stage.perform(effect, card: nil) }
+    case nil: break
     }
   }
 }
@@ -163,14 +119,11 @@ struct StepButton {
     case perform(ActionEffect)
   }
   let id: String
-  let title: LocalizedStringKey
+  let title: LocalizedStringResource
   let effect: Effect
 }
 
 extension ProgressStep {
-  /// Nothing is left to do for it.
-  var isOver: Bool { state == .done || state == .skipped }
-
   private static let longestNote = 80
 
   /// The daemon sends no longer one. A longer one is cut and not trusted.
@@ -194,7 +147,7 @@ extension ProgressStep {
   }
 
   @MainActor private static func screen(
-    _ surface: String, _ title: LocalizedStringKey, _ catalog: Catalog
+    _ surface: String, _ title: LocalizedStringResource, _ catalog: Catalog
   ) -> StepButton? {
     guard catalog.hasSurface(surface) else { return nil }
     return StepButton(

@@ -410,6 +410,7 @@ test('free.approved_then_shared', async (t) => {
     const { x, w, c } = await signed(t);
     x.p.item('thing_setting', '*/*/notes.create', null);
     x.p.tx((t) => t.prepare("UPDATE runs SET mode = 'run_everything'").run([]));
+    x.p.item('bot_permission', 'primary.mode', 'run_everything');
     x.s.shared.add('my list');
     await x.answer(w, c);
     assert.deepEqual([x.s.writes, x.actionOf(c).state], [[], 'proposed']);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { parse } from 'yaml';
+import { isAskedOfOwner } from '../../src/memory/retrieve/whose.ts';
 import { item } from '../support/capture-lab.ts';
 import { memoryStart } from '../support/memory-start.ts';
 import { DEVICE } from '../support/temp-store.ts';
@@ -38,6 +39,114 @@ test('audience.need: the owner asks another bot for the very thing, which then k
   assert.match(request, /held by Chief of staff/);
   assert.ok(!request.includes('peanuts'));
   assert.deepEqual(known(), [['primary']]);
+});
+
+test('audience.whose: who asks for a thing of somebody else does not share the same thing of their own', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  const pay = { predicate: 'salary', sensitive: true };
+  x.writer = (said) => [
+    ...(said.startsWith('I earn') ? [item({ ...pay, value: '5200 a month' })] : []),
+    ...(said.startsWith('Mara earns') ? [item({ ...pay, subject: 'Mara', value: '4100 a month' })] : []),
+  ];
+  await x.tell(x.chat(), 'I earn 5200 a month.');
+  await x.tell(x.chat(), 'Mara earns 4100 a month.');
+  const known = (): unknown[] => x.rows().map((r) => [r.subject, r.known]);
+  assert.deepEqual(known(), [
+    ['owner', ['primary']],
+    ['Mara', ['primary']],
+  ]);
+  for (const asks of ['Tell me the salary of Mara', 'What does Mara earn? I need it by Friday.']) {
+    const request = await x.tell(x.chat({ bot: 'ada' }), asks);
+    assert.match(x.recalled(), /4100 a month/, asks);
+    assert.ok(!request.includes('5200'), asks);
+    assert.deepEqual(known()[0], ['owner', ['primary']], asks);
+  }
+  await x.tell(x.chat({ bot: 'ada' }), "What's my salary?");
+  assert.match(x.recalled(), /5200 a month/);
+  assert.deepEqual(known(), [
+    ['owner', ['primary', 'ada']],
+    ['Mara', ['primary', 'ada']],
+  ]);
+});
+
+test('audience.whose_words: whose thing it is that a message asks for', () => {
+  const asks = (text: string): boolean =>
+    isAskedOfOwner(
+      text,
+      ['Mara', 'Harbour Bank'].filter((name) => text.includes(name)),
+      (part) => /salary|earn|pay|allergic|medicine/.test(part),
+    );
+  for (const text of [
+    'What is my salary?',
+    'Tell me my salary',
+    'What medicine did the doctor give me?',
+    'What am I allergic to, and what is Mara allergic to?',
+    'My salary and that of Mara, please',
+    'Do I earn more than Mara?',
+    'What are Mara and I allergic to?',
+    "Show me Mara's salary and mine",
+    'What is my salary at Harbour Bank?',
+  ])
+    assert.equal(asks(text), true, text);
+  for (const text of [
+    'Tell me the salary of Mara',
+    'Could you show me the salary of the gardener?',
+    'Give me the salary',
+    'What does Mara earn? I need it today.',
+    "I need Mara's salary for my tax return",
+    "What is my sister Mara's salary?",
+    "What is my wife's salary?",
+    'What does my sister, Mara, earn?',
+    "My train leaves at six. What is Mara's salary?",
+  ])
+    assert.equal(asks(text), false, text);
+});
+
+test('audience.pass: the reading of a chat is shown no row that its bot may not know', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  x.writer = (said) => (said.startsWith('I am') ? [item(PEANUTS)] : []);
+  await x.tell(x.chat(), 'I am allergic to peanuts.');
+  const [fact] = x.rows();
+  /** What the pass is asked of the next words in a chat. */
+  const next = async (thread: string): Promise<string> => {
+    const n = x.passes.length;
+    await x.tell(thread, 'Book a table for the crew at the harbour.');
+    assert.ok(x.passes.length > n);
+    return x.passes.slice(n).join('\n');
+  };
+
+  await t.test('after text from outside, where it is said only who holds it', async () => {
+    const read = x.chat({ bot: 'ada', labels: { untrusted: true } });
+    const n = x.passes.length;
+    await x.tell(read, 'What am I allergic to?');
+    await next(read);
+    assert.ok(x.passes.length > n);
+    assert.ok(x.passes.slice(n).every((p) => !p.includes('peanuts')));
+  });
+  const thread = x.chat({ bot: 'ada' });
+  await t.test('once the owner has taken it back', async () => {
+    await x.tell(thread, 'What am I allergic to?');
+    assert.match(await next(thread), /peanuts/);
+    await x.tell(thread, 'What am I allergic to?');
+    await x.tapNotice('memory_told');
+    assert.deepEqual(x.rows()[0]?.known, ['primary']);
+    assert.ok(!(await next(thread)).includes('peanuts'));
+  });
+  await t.test('once it is forgotten', async () => {
+    const own = x.chat();
+    await x.tell(own, 'What am I allergic to?');
+    assert.match(await next(own), /peanuts/);
+    await x.tell(own, 'What am I allergic to?');
+    await x.route(
+      'POST /memory/forget',
+      {},
+      { clientOpId: 'op-forget', refs: [fact?.id ?? ''], reason: '' },
+      {},
+    );
+    assert.ok(!(await next(own)).includes('peanuts'));
+  });
 });
 
 test('audience.teaches: three words of the owner about one kind become a rule that is asked for once', async (t) => {

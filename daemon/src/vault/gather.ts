@@ -21,8 +21,12 @@ export interface Gathered {
   places: Place[];
   title: string;
   person?: string;
-  /** The item that this puts right. */
+  /** The item that this puts right, or a piece of which it is. */
   corrects?: string;
+  /** Several words without quotes: `password` may be too long, or `longer` beside it the right one. */
+  isDoubtful?: true;
+  /** What could be a value and waits for somebody who reads it. It is no thing, and compared with none. */
+  isHeld?: true;
   /** Other people's words gave it, so it replaces nothing by itself (R-529). */
   isTheirs?: boolean;
   /** Whose words those are, for the line that offers it. */
@@ -36,7 +40,26 @@ interface Piece extends Place {
   field: string;
   kind: Kind;
   by: FoundBy;
+  doubt?: NonNullable<Found['doubt']>;
 }
+/** The longer reading of a password in words, beside the shorter one in `password`. It is tried after it. */
+export const LONGER = 'longer';
+
+/** The name of what waits for the reader, or was never read. */
+const HELD_BACK = 'Held back';
+export const heldBack = (places: readonly Place[]): Gathered => ({
+  ...{ kind: 'note', by: 'reader', title: HELD_BACK, isHeld: true },
+  fields: places.map((p) => ({ ...p, name: 'text', secret: true })),
+  places: [...places],
+});
+
+/** The fields for pieces of a value that came after it: `more`, `more 2`. Which one goes where, only its owner knows. */
+const MORE = /^more(?: \d+)?$/;
+export const isMore = (name: string): boolean => MORE.test(name);
+export const moreAfter = (names: readonly string[]): string => {
+  const n = names.filter(isMore).length;
+  return n === 0 ? 'more' : `more ${n + 1}`;
+};
 
 /** A value as it is kept: spoken digits as figures, and a card or an account without the gaps of its print. */
 export function valueOf(kind: Kind, field: string, said: string): string {
@@ -83,17 +106,25 @@ function things(pieces: readonly Piece[], kept: (p: Piece) => string): Gathered[
     const open = lastOf.get(kind);
     const full =
       open?.fields.some((f) => f.name === name || (name === 'user' && f.name === 'password')) ?? true;
-    const field = { ...place, name, secret: isSecret };
+    const { doubt } = p;
+    const fields = [
+      { ...place, end: doubt?.first === undefined ? end : start + doubt.first, name, secret: isSecret },
+    ];
+    if (doubt?.first !== undefined) fields.push({ ...place, name: LONGER, secret: true });
     let mine = open;
     if (mine !== undefined && (!full || isList(kind, name))) {
-      mine.fields.push(field);
+      mine.fields.push(...fields);
       mine.places.push(place);
     } else {
-      mine = { kind, by: p.by, fields: [field], places: [place], title: '' };
+      mine = { kind, by: p.by, fields, places: [place], title: '' };
       out.push(mine);
       lastOf.set(kind, mine);
     }
-    if (isSecret) byValue.set(value, mine);
+    if (doubt !== undefined) mine.isDoubtful = true;
+    if (!isSecret) continue;
+    byValue.set(value, mine);
+    // Once more in its shorter reading, it is the same thing as well.
+    if (doubt?.first !== undefined) byValue.set(value.slice(0, doubt.first), mine);
   }
   return out;
 }
@@ -144,6 +175,9 @@ const NO_NAMES = wordSet(
   'out off down away up star pound hash get getting go going come do does did done will would can could should must may might',
   'who what where why how which there everyone somebody nobody nothing something everything anything all both each any some',
   'email e-mail mail correo courriel posta nummer número numéro numero nombre name one ones thing stuff details info',
+  'says say said saying told tells tell reads read quote quoted wrote writes wait hang hold hm hmm uh um uhm er well anyway like ends',
+  'sagt sagte schreibt moment warte dice dijo espera dit attends aspetta',
+  'melde melden meld geh gehe dich mich nimm logge log entra inicia entre connecte connecte-toi toi accedi neem',
   'nein nope sorry oops doch unlocks unlock disarm spin turn twist mot mio mia',
   'reminder shared guest guests access actual secret word words answer sitter babysitter cleaner downstairs upstairs',
   'haben habe hat hatte wir ich du ihr sie er man neue neuer neues neuen alte alter jetzt noch immer schon wieder ausschalten',
@@ -163,7 +197,7 @@ const isNameWord = (t: Token): boolean =>
   /^["'“(]?[\p{L}][\p{L}'’&+-]*[)"'”.,;:!?]*$/u.test(t.text) &&
   t.text.length <= 24 &&
   !/^\p{Ll}+\p{Lu}/u.test(t.text);
-const isNoName = (t: Token): boolean => SMALL.has(bare(t.text)) || NO_NAMES.has(bare(t.text));
+export const isNoName = (t: Token): boolean => SMALL.has(bare(t.text)) || NO_NAMES.has(bare(t.text));
 const shown = (words: readonly Token[]): string =>
   words
     .map((t) => t.text.replace(/^["'“(]+|[)"'”.,;:!?]+$/g, ''))
@@ -346,6 +380,9 @@ function repeats(texts: readonly string[], pieces: readonly Piece[]): Piece[] {
     const value = texts[p.block]?.slice(p.start, p.end) ?? '';
     if (!isSecretField(p.kind, p.field) || value.length < SHORTEST_REPEAT || isPlain(value)) continue;
     if (!values.has(value)) values.set(value, p);
+    const { doubt, ...plain } = p;
+    const short = value.slice(0, doubt?.first ?? 0);
+    if (short.length >= SHORTEST_REPEAT && !isPlain(short) && !values.has(short)) values.set(short, plain);
   }
   return texts.flatMap((text, block) => {
     const taken = pieces.filter((p) => p.block === block);

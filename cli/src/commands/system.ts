@@ -1,5 +1,13 @@
 import { execFile } from 'node:child_process';
-import type { AuditHead, DeviceRecord, HealthAnswer, JsonObject } from '@xinu/proto';
+import type {
+  AuditHead,
+  DeviceRecord,
+  DeviceStopAnswer,
+  DeviceWork,
+  DeviceWorkAnswer,
+  HealthAnswer,
+  JsonObject,
+} from '@xinu/proto';
 import type { Client } from '../client.ts';
 import { failed } from '../failure.ts';
 import { type Output, when } from '../io.ts';
@@ -53,6 +61,25 @@ export async function revoke(client: Client, out: Output, id: string, op?: strin
     (d) => `Nobody is left to say that ${d.id} “${d.name}” is yours. Pair it again at Xinu Host.`,
   );
   out.put(done, [`revoked ${id}`, ...lines].join('\n'));
+  // Its own key is void from here on.
+  if (id === client.pairing.deviceId) return;
+  const { work } = await client.get<DeviceWorkAnswer>(`/devices/${encodeURIComponent(id)}/work`);
+  if (work.length === 0) return;
+  const talks = work.map((w) => `  ${w.bot}  ${nameOf(w)}`);
+  const says =
+    'What it began goes on, but asks you from now on, also under “run everything” and full access:';
+  out.put({ work }, [says, ...talks, `To stop that as well: xinu devices stop ${id}`].join('\n'));
+}
+
+/** On one line, as the others of the list. */
+const nameOf = ({ threadId, title = '' }: DeviceWork): string => {
+  if (threadId === undefined) return 'a talk that only that device could read';
+  return title.trim() === '' ? threadId : title.replace(/\s+/g, ' ');
+};
+
+export async function stopWork(client: Client, out: Output, id: string, op?: string): Promise<void> {
+  const done = await client.change<DeviceStopAnswer>(`/devices/${encodeURIComponent(id)}/stop`, {}, op);
+  out.put({ ...done }, `stopped: ${done.stopped}`);
 }
 
 export async function usage(client: Client, out: Output): Promise<void> {

@@ -3,18 +3,22 @@ import { secretsIn } from '../redact/pattern-redactor.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
 import { reading } from '../redact/remembered.ts';
 import { withoutMark } from './asked.ts';
-import { clauses, isRemark, undescribed } from './clauses.ts';
+import { clauses, isOtherTalk, isRemark, isToWhom, undescribed } from './clauses.ts';
 import { cueOf } from './cues.ts';
+import { endOfWords } from './doubt.ts';
 import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
 import { cardParts, forms } from './forms.ts';
 import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 export type { Before, Found };
 export { contextOf };
+import { isMoment } from './moment.ts';
+import { nextSentence } from './next-sentence.ts';
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { cells, isDocument, isTold, unmarked } from './markup.ts';
 import { phrases } from './phrases.ts';
+import { isNumberOfAParcel } from './reference.ts';
 import { NUMBER_WORDS, bare, isAddress, isNumber, isOdd, isStrong, tokens } from './text.ts';
 import { company, names, pairs, words } from './words.ts';
 
@@ -56,7 +60,15 @@ function unset(text: string, { start, end }: Place): Place {
   return value === '' ? { start, end } : { start: from, end: from + value.length };
 }
 
-const RANK: Readonly<Record<FoundBy, number>> = { owner: 5, form: 4, word: 3, reader: 2, net: 1, pair: 0 };
+const RANK: Readonly<Record<FoundBy, number>> = {
+  owner: 5,
+  form: 4,
+  word: 3,
+  reader: 2,
+  model: 2,
+  net: 1,
+  pair: 0,
+};
 const PLAIN = new Set(['user', 'network', 'expiry', 'routing']);
 const isPlainField = (f: Found): boolean => PLAIN.has(f.field);
 /**
@@ -74,6 +86,8 @@ function merge(found: readonly Found[]): Found[] {
     const plain = Number(isPlainField(last)) - Number(isPlainField(f));
     const surer = plain !== 0 ? plain > 0 : RANK[f.by] > RANK[last.by];
     if (surer) Object.assign(last, { kind: f.kind, field: f.field, by: f.by });
+    // A form is a proof, and more words are another reading. A guess at a part of them ends no doubt.
+    if ((surer && f.by !== 'word') || f.end > last.end) delete last.doubt;
     last.end = Math.max(last.end, f.end);
   }
   return out;
@@ -127,6 +141,10 @@ function isInContext(text: string, s: Place): boolean {
   const around = `${before} ${after}`;
   return SIGN_IN.test(around) && !LASTING.test(around);
 }
+
+/** What code found, with what the reader adds. The reader makes nothing of it smaller (rule 26). */
+export const withReader = (found: readonly Found[], more: readonly Found[]): Found[] =>
+  more.length === 0 ? [...found] : merge([...found, ...more]);
 
 /** What the redactor still finds in the parts that stay once `taken` is out. */
 export function leftIn(text: string, taken: readonly Place[]): Found[] {
@@ -213,20 +231,32 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const byNet = net(text).map((f) => asUser(text, f));
   const cards = [...byNet, ...byForm].filter((f) => f.kind === 'card').flatMap((c) => cardParts(text, c));
   const { more, exact } = clauses(said, list);
-  const wide = [...words(said, list), ...figures(said, list), ...phrases(said, list), ...more];
+  const wide = [
+    ...words(said, list),
+    ...figures(said, list),
+    ...phrases(said, list),
+    ...more,
+    ...nextSentence(said, list),
+  ];
   const named = [
     ...exact,
     ...wide
       .filter((f) => !exact.some((e) => f.start <= e.start && e.end <= f.end))
       .filter((f) => f.field !== 'password' || !isRemark(text.slice(f.start, f.end)))
-      .map((f) => undescribed(text, f)),
+      .filter((f) => !isOtherTalk(text, f))
+      .map((f) => undescribed(text, f))
+      .filter((f, _, all) => !isToWhom(text, f, all)),
   ];
   const byWord = isMarked ? [...named.filter((f) => isTold(said, list, f)), ...cells(text)] : named;
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
-    .map((f) => withSigns(list, f));
-  const first = [...byForm, ...signed, ...pairs(list, isMarked), ...cards, ...byNet];
-  if (first.length === 0 && before !== undefined) first.push(...follows(said, before));
+    .filter((f) => !isMoment(text.slice(f.start, f.end), text))
+    .map((f) => withSigns(list, f))
+    .map((f) => endOfWords(text, f));
+  // The number of a parcel is none, whatever stands beside it.
+  const isOwn = (f: Found): boolean => !isNumberOfAParcel(said, f, list);
+  const first = [...byForm, ...[...signed, ...pairs(list, isMarked)].filter(isOwn), ...cards, ...byNet];
+  if (first.length === 0 && before !== undefined) first.push(...follows(said, before).filter(isOwn));
   let found = merge([...first, ...company(list, first, isMarked)]).map((f) => withoutMark(text, f));
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.

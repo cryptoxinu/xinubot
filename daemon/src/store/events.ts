@@ -25,12 +25,12 @@ export function checkItem(json: string, spare = 0): string {
   return json;
 }
 
-/** Adds an event. `seq` has no gap: it is the highest stored one plus one, and a rollback gives the number back. */
-export function append(o: Open, e: NewEvent): EventRow {
+/** Adds an event. `seq` has no gap: it is the highest stored one plus one, and a rollback gives the number back. `isOwners`: it is of words of theirs. */
+export function append(o: Open, e: NewEvent, isOwners = false): EventRow {
   // `message.delta` and `state.changed` are sent live and never stored.
   if (!EVENT_TYPES.includes(e.type)) fail('invalid_argument', 'no such type of a stored event');
   const at = o.clock.now();
-  const payload = cleaned(o, e.payload as unknown as Json);
+  const payload = cleaned(o, e.payload as unknown as Json, isOwners ? null : { thread: e.threadId });
   const seq = num(o.db.prepare('SELECT ifnull(max(seq), 0) + 1 AS n FROM events').get() ?? {}, 'n');
   const thread =
     e.threadId === undefined

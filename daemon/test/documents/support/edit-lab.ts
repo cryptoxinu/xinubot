@@ -37,7 +37,11 @@ export function labOf(o: {
   const folder = { id: FOLDER, space: 'work', label: 'Papers', path: dirname(file) };
   const parts = {
     guard: { resolve: at, zoneOf: at, holdsClosed: () => false },
-    folders: { list: () => [{ ...folder, access: 'write', editsCopied: false }], isAway: () => false },
+    folders: {
+      list: () => [{ ...folder, access: 'write', editsCopied: false }],
+      isAway: () => false,
+      hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
+    },
     ...{ store, kept, room: () => undefined, workspaces: { open: () => Promise.resolve() } },
     labels: () => ({ ...NO_LABELS, private: true, untrusted: true }),
     addresses: () => Promise.resolve(new Set<string>()),
@@ -54,7 +58,8 @@ export function labOf(o: {
     ...{ editor, kept },
     async edit(ask, of) {
       const ctx = {
-        ...{ ...of, space: 'work', clock, blobs, signal: new AbortController().signal },
+        ...{ ...of, space: 'work', clock, blobs },
+        ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
       } as unknown as ToolContext;
       const { target, payload } = await writeFacts({ files: parts, editor }, ask, ctx);
       return editor.run(ask, { ...ctx, approved: { target, payload } });

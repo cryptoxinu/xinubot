@@ -41,7 +41,8 @@ public enum PairingFailure: Error, Equatable {
 struct FormerMac: Sendable {
   /// How many messages stay here until the owner sends them.
   let waiting: @Sendable () async -> Int
-  /// How many talks have words that were never sent.
+  /// How many texts are here that did not go out and will not by themselves: what stands in a field, and messages that
+  /// were refused or came too late.
   let unsent: @Sendable () async -> Int
   let answers: @Sendable () async -> Bool
   let pause: @Sendable (UUID) async throws -> Void

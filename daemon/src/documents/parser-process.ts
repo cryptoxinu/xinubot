@@ -224,6 +224,8 @@ export class ParserProcess {
       const request: Request = { files: given, today, ...asked };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, Object.keys(files) as InputName[], signal);
+      // The stop can come once it has ended. Nobody asks for it any more then, and nothing is noted of it.
+      if (signal.aborted) throw stopped();
       try {
         const told = said(result, this.#limits(), mostAnswer);
         const left = 'work' in asked && asked.work.is === 'write' ? leftIn(folder) : {};
@@ -267,7 +269,7 @@ export class ParserProcess {
       { mode: 0o600 },
     );
     const scratch = join(folder, 'tmp');
-    return sandbox.run(
+    const run = sandbox.run(
       {
         ...{ folder, commandFile, cwd: folder, env: { ...ENV, HOME: scratch, TMPDIR: `${scratch}/` } },
         reach: {
@@ -288,6 +290,10 @@ export class ParserProcess {
       },
       signal,
     );
+    // It only reads, so it does not matter that it had begun.
+    return run.catch((e: unknown) => {
+      throw e instanceof XinuError && e.code === 'outcome_unknown' ? unavailable() : e;
+    });
   }
 }
 

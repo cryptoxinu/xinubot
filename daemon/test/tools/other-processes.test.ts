@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { profileFor } from '../../src/memory/embed/sandbox.ts';
+import { profileFor } from '../../src/local-model/sandbox.ts';
 import { canary } from '../../src/tools/shell/canary.ts';
 import { developerTools } from '../../src/tools/shell/developer.ts';
 import { profile } from '../../src/tools/shell/profile.ts';
 import type { Job, MacSandbox } from '../../src/tools/shell/runner.ts';
+import { ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { readerRules } from '../../src/web/fetch/page-process.ts';
 import { type Lab, ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
@@ -209,7 +210,7 @@ test('other_processes.canary', ON_MAC, async (t) => {
     ['others'],
   );
   // One that can no longer ask proves nothing, and that is no pass.
-  assert.deepEqual(await tried((rules) => `${rules}\n(deny process-exec (literal "/usr/bin/perl"))`), [
-    'blind',
-  ]);
+  const { program } = ownRuntime();
+  for (const no of [`(deny process-exec (literal "${program}"))`, '(deny process-info*)'])
+    assert.deepEqual(await tried((rules) => `${rules}\n${no}`), ['blind'], no);
 });
