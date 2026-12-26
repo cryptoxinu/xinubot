@@ -754,7 +754,7 @@ private func findings(
   @Test func allAreOffAfterTheInstall() throws {
     let host = try TestHost()
     let rows = host.service.switches.rows()
-    #expect(rows.count == 10)
+    #expect(rows.count == 9)
     #expect(rows.allSatisfy { !$0.switchOn })
     #expect(!host.service.switches.isOn(Switches.textGrants))
   }

@@ -1,4 +1,5 @@
 import type {
+  Labels,
   OwnerBody,
   OwnerSigned,
   ReleaseEntry,
@@ -16,7 +17,15 @@ import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
-import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, meta } from '../engine/rows.ts';
+import {
+  EXPECTED_BACK,
+  OF_AN_UPDATE,
+  PAUSED_BY,
+  WAY_BACK,
+  isPaused,
+  isPausedForUpdate,
+  meta,
+} from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -31,7 +40,7 @@ import type { Health } from '../works.ts';
 import { addedSince, asideOf, asidesIn, dropAside, handWorkIn, notePurge, writeAside } from './aside.ts';
 import { type Releases, freeBytes, isRepository } from './fetch.ts';
 import { sizeOf } from './folders.ts';
-import { handWords } from './hand-words.ts';
+import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
 import { type Night, isQuiet, nightAfter } from './night.ts';
@@ -49,6 +58,7 @@ import {
   snapshotSize,
 } from './snapshot.ts';
 import * as rows from './state.ts';
+import { type TakeAgain, TakesAgain } from './take-again.ts';
 import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 import { wentWords } from './went.ts';
@@ -78,7 +88,7 @@ const HANDOVER_MS = 2 * MINUTE;
 const FLOOR = 2 * 1000 ** 3;
 
 const UNREAD =
-  ' What you removed from your home, moved into the vault or switched off after the update may be back, as this could not be read: look through it.';
+  ' What you removed from your home, moved into the vault, put away or switched off after the update may be back, as this could not be read: look through it.';
 const ALL_OFF = ' What is on trial is switched off. You can switch it on again on the page "Update".';
 const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
@@ -103,11 +113,9 @@ export interface UpdateParts {
   /** Set when a newer build has changed the database and did not come up. */
   waits: Waits | null;
 }
-/**
- * Takes these away in the data of before, as the owner did it in the newer one. It throws when it cannot yet, and is asked
- * again. What is gone already is no fault. `ours`: the name of a purge that it begins.
- */
-export type TakeAgain = (ids: readonly string[], ours: (tombstoneId: string) => void) => Promise<void>;
+const ofSpace = (space: string): Labels => ({
+  ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
+});
 type Release = Extract<OwnerBody, { kind: 'release' }>;
 type Rollback = Extract<OwnerBody, { kind: 'rollback' }>;
 
@@ -131,11 +139,11 @@ export class Updates {
   /** What the data that a newer build left behind has more than the copy. It does not change any more. */
   #left: UpdateAdded | undefined;
 
-  /** How each kind of thing that was taken away is taken away once more. */
-  readonly #again = new Map<TakenKind, TakeAgain>();
-  #doing: Promise<void> = Promise.resolve();
-  /** Purges of ours and not of the owner, of which nobody has to be told. */
-  readonly #ours = new Set<string>();
+  readonly #again = new TakesAgain({
+    host: () => this.#h,
+    wait: (ms) => this.#wait(ms),
+    isOver: () => this.#stop.signal.aborted,
+  });
 
   constructor(p: UpdateParts) {
     this.#p = p;
@@ -213,8 +221,31 @@ export class Updates {
       throw new XinuError('not_found', 'nothing of this name was put aside', { reason: 'no_aside' });
     this.#audit(t, { what: 'aside_deleted', id, version: found.from ?? '' });
     openOf(t).afterCommit.push(() => {
-      dropAside(root, id);
+      const left = dropAside(root, id) ?? [];
+      if (left.length > 0) this.#tellLeft(id, left);
     });
+  }
+  #tellLeft(id: string, left: readonly string[]): void {
+    const { store } = this.#h;
+    store.tx((t) => {
+      const threadId = noticeThread(t);
+      if (threadId === null) return;
+      const { first, spacesOf } = this.#naming(t, threadId);
+      const mayName = (path: string): boolean =>
+        !path.startsWith('home/') || (spacesOf(path.slice('home/'.length))?.includes(first) ?? true);
+      putNotice(t, {
+        ...{ code: 'update_aside_left', text: leftWords(id, left, mayName), threadId },
+        labels: ofSpace(first),
+      });
+    });
+  }
+  /** The space of this conversation, and those that a name in `home/` belongs to. */
+  #naming(t: Tx, threadId: string): { first: string; spacesOf: (path: string) => readonly string[] | null } {
+    const parts = { home: this.#h.port('homeRepo'), roster: this.#h.port('roster') };
+    return {
+      first: String(t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']),
+      spacesOf: (path) => spacesOfName(t, parts, path),
+    };
   }
 
   /** Where the way back leads, and from when on data is lost with it. Null: there is none. */
@@ -954,16 +985,29 @@ export class Updates {
 
   #isBack(back: BackJournal): void {
     const { root } = this.#p;
-    dropSnapshot(root);
     const { dataFrom, added = {}, went, taken = {}, unread = [] } = back;
+    // The bots wait for what comes below, and nothing here is worth that: `tidy` drops the copy, and the page shows what
+    // lies aside also without a note.
+    const mayFail = (does: () => void): void => {
+      try {
+        does();
+      } catch (e) {
+        this.#h.log.error('update.back_note', e);
+      }
+    };
+    mayFail(() => {
+      dropSnapshot(root);
+    });
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
     // The newer build may have fallen before a purge had gone through its database.
     const holds = isAside && this.files.owesPurge();
     if (isAside)
-      writeAside(root, {
-        ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
-        ...(holds ? { holdsPurged: true as const } : {}),
+      mayFail(() => {
+        writeAside(root, {
+          ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
+          ...(holds ? { holdsPurged: true as const } : {}),
+        });
       });
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
@@ -983,7 +1027,7 @@ export class Updates {
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
       }
       // It always starts paused, and only the owner ends that.
-      this.#h.port('pauseSwitch').write(t, true, 'rollback');
+      this.#h.port('pauseSwitch').write(t, true, WAY_BACK);
     });
     this.files.keep(null);
     this.files.done('journal');
@@ -996,40 +1040,28 @@ export class Updates {
     const found = handWorkIn(asideOf(this.#p.root, id));
     const thread = noticeThread(t);
     if (thread === null) return;
-    const first = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([thread])?.['space']);
-    const parts = { home: this.#h.port('homeRepo'), roster: this.#h.port('roster') };
-    const texts = handWords({ found, id, first, edits, lies }, (path) => spacesOfName(t, parts, path));
+    const { first, spacesOf } = this.#naming(t, thread);
+    const texts = handWords({ found, id, first, edits, lies }, spacesOf);
     for (const [space, text] of texts) {
       const threadId = space === first ? thread : noticeThread(t, [space]);
-      const labels = { spaces: [space], private: false, untrusted: false, privateSources: [] };
-      if (threadId !== null) putNotice(t, { code: 'update_hand_work', text, threadId, labels });
+      if (threadId !== null)
+        putNotice(t, { code: 'update_hand_work', text, threadId, labels: ofSpace(space) });
     }
   }
 
   /** A module says how a kind of its own is taken away again. */
   onAgain(kind: TakenKind, fn: TakeAgain): void {
-    this.#again.set(kind, fn);
+    this.#again.on(kind, fn);
   }
-  /** What the owner took away after the copy was made does not come back with it. What cannot go yet goes later. */
   takeAgain(): void {
-    const { store, clock, log } = this.#h;
-    const work = async (): Promise<void> => {
-      for (const [kind, ids] of Object.entries(store.readTx(rows.againIn)) as [TakenKind, string[]][]) {
-        if (this.#stop.signal.aborted) return;
-        try {
-          await this.#again.get(kind)?.(ids, (id) => this.#ours.add(id));
-          if (!this.#again.has(kind)) continue;
-          store.tx((t) => {
-            const left = rows.againIn(t);
-            delete left[kind];
-            rows.putAgain(t, left, clock.now());
-          });
-        } catch (e) {
-          log.error('update.again', e, { kind });
-        }
-      }
-    };
-    this.#doing = this.#doing.then(work).catch((e: unknown) => log.error('update.again', e));
+    this.#again.begin();
+  }
+  /** What is still to be put to rest after a way back, in words for the owner. Null: nothing holds "Resume" up. */
+  restHoldsUp(r: Reader): string | null {
+    const held = this.#again.holdsUp(r);
+    if (held !== null) return held;
+    // Until this is read nobody knows what there is to put to rest.
+    return this.files.back() === null ? null : 'The way back is not finished yet. Try it again in a minute';
   }
 
   /** Each hour: the time of the build before is over, or a copy lies there that nothing needs. */
@@ -1054,7 +1086,7 @@ export class Updates {
    */
   purged(tombstoneId: string): void {
     const { files } = this;
-    if (this.#ours.has(tombstoneId)) return;
+    if (this.#again.isOurs(tombstoneId)) return;
     if (notePurge(files.root)) this.#tell('update_holds_aside', HOLDS_ASIDE);
     if (files.journal() === null) {
       dropSnapshot(files.root);
@@ -1084,7 +1116,20 @@ export class Updates {
   async stop(): Promise<void> {
     this.#stop.abort();
     await this.#work;
-    await this.#doing;
+    await this.#again.over();
+    try {
+      this.#looksOnceMore();
+    } catch (e) {
+      // What was written down when the owner signed stands.
+      this.#h.log.error('update.back_last_look', e);
+    }
+  }
+  /** The owner could still change something between their word and the end of this build, which the older one would lose. */
+  #looksOnceMore(): void {
+    const back = this.files.back();
+    if (back?.dataFrom === undefined || !back.swaps || back.from !== this.#p.version()) return;
+    const { epoch, ...left } = this.#leftBy(back.dataFrom);
+    this.files.writeBack({ ...back, minEpoch: epoch + 1, ...left });
   }
 
   // -- Parts

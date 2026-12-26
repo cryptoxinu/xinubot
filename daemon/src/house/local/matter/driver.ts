@@ -24,6 +24,7 @@ import {
   DeviceAttestationCheck,
   FabricAuthority,
   MaximumCommissionedFabricsReachedError,
+  NetworkProfiles,
   PasscodeMismatchError,
   Read,
 } from '@matter/protocol';
@@ -60,6 +61,7 @@ import {
 } from './map.ts';
 import { HouseNetwork } from './network.ts';
 import { MatterStorage } from './storage.ts';
+import { HouseProfiles, Turns } from './turns.ts';
 
 /** The clusters that say what a device is and not what it does. */
 const WHAT_IT_IS = new Set(['descriptor', 'parts', 'basicInformation', 'bridgedDeviceBasicInformation']);
@@ -129,6 +131,8 @@ interface NodeHere {
   /** The devices of a bridge that the bridge itself does not reach. */
   gone: Set<string>;
   reach: Reach['state'];
+  /** It has not spoken since this start. A sensor that sleeps is waited for, and what it told before is old. */
+  isAwaited?: boolean;
   since: number;
   /** What it is, or what it tells, has changed and is looked at in a moment. */
   isStale?: boolean;
@@ -158,14 +162,19 @@ export class MatterDriver implements HouseDriver {
   #controller: Promise<ServerNode> | null = null;
   /** Addings under way. While there is one the controller stays. */
   #adding = 0;
+  /** The owner removed the last device while one was being added. */
+  #isLeft = false;
   #forgetting: Promise<void> = Promise.resolve();
   /** The name of our fabric in what a device announces. */
   #fabric: string | null = null;
   /** The addresses that a device gave, for the controller that runs now. */
   #given = new Given();
+  /** Who begins a conversation when, for the controller that runs now. */
+  #turns: Turns;
 
   constructor(o: MatterOptions) {
     this.#o = o;
+    this.#turns = this.#newTurns();
     // Its log names addresses and codes, so nothing of it is kept.
     MatterLogger.level = 'fatal';
   }
@@ -175,8 +184,6 @@ export class MatterDriver implements HouseDriver {
     const { things } = this.#o;
     const found = [things.found, this.#storage.found];
     this.damaged = (['gone', 'copy'] as const).find((f) => found.includes(f));
-    // Its ids are for devices that no key here reaches any more.
-    if (this.#storage.found === 'gone') things.clear();
     if ('fabrics' in this.#storage.space('controller').data) await this.#open();
   }
 
@@ -191,12 +198,29 @@ export class MatterDriver implements HouseDriver {
 
   async #start(): Promise<ServerNode> {
     const storage = (this.#storage ??= await MatterStorage.open(this.#o));
+    let made: ServerNode | null = null;
+    try {
+      return await this.#made(storage, (node) => (made = node));
+    } catch (e) {
+      for (const here of this.#nodes.values()) here.off();
+      this.#nodes.clear();
+      this.#fabric = null;
+      await this.#ended(made);
+      // What a half start made of it is written nowhere. The next one reads again what is kept.
+      await storage.drop();
+      this.#storage = null;
+      throw e;
+    }
+  }
+  async #made(storage: MatterStorage, isMade: (node: ServerNode) => void): Promise<ServerNode> {
     const env = new Environment('house');
     const crypto = new NodeJsStyleCrypto(nodeCrypto);
     env.set(Entropy, crypto);
     env.set(Crypto, crypto);
     const given = (this.#given = new Given());
     env.set(Network, new HouseNetwork(this.#o.dialer, given));
+    const turns = (this.#turns = this.#newTurns());
+    env.set(NetworkProfiles, new HouseProfiles(turns, (peer) => idOf(peer.address.nodeId)));
     const service = new StorageService(env);
     service.registerDriver({
       id: 'house',
@@ -211,6 +235,7 @@ export class MatterDriver implements HouseDriver {
       controller: { adminFabricLabel: LABEL, ip: true, ble: false },
       network: { port: 0 },
     });
+    isMade(node);
     given.from(node.env);
     const fabric = await (await node.env.load(FabricAuthority)).defaultFabric({ adminFabricLabel: LABEL });
     this.#fabric = fabric.globalId.toString(16).padStart(16, '0').toUpperCase();
@@ -222,8 +247,16 @@ export class MatterDriver implements HouseDriver {
     node.peers.clusterInstalled(DescriptorClient).on((endpoint) => this.#changed(endpoint, 'descriptor'));
     await node.start();
     for (const peer of node.peers) if (peer.lifecycle.isCommissioned) this.#adopt(peer);
+    turns.open();
     return node;
   }
+  /** What the owner used last comes first, then all else, and what sleeps at the end: it answers when it wakes. */
+  #newTurns = (): Turns =>
+    new Turns(this.#o.clock, (id) => {
+      const here = this.#nodes.get(id);
+      if (here === undefined) return null;
+      return isSleeper(here) ? 1 : -this.#o.things.usedAt(id);
+    });
 
   async stop(): Promise<void> {
     const controller = await this.#controller?.catch(() => null);
@@ -287,14 +320,28 @@ export class MatterDriver implements HouseDriver {
       return await this.#add(code, signal);
     } finally {
       this.#adding -= 1;
-      // One that came to nothing leaves no key of ours behind either, in a house that has no device.
-      if (this.#adding === 0 && this.#nodes.size === 0) await (this.#forgetting = this.#forgotten());
+      // One that came to nothing leaves no key of ours behind either, in a house that is empty. One whose devices could
+      // not be read or started is not empty, and keeps all that it has.
+      if (this.#adding === 0 && this.#nodes.size === 0) {
+        if (this.#isLeft) await (this.#forgetting = this.#forgetFabric());
+        else if (this.#storage?.isKept === false) await (this.#forgetting = this.#unmade());
+      }
     }
   }
-  #forgotten = (): Promise<void> =>
-    this.#forgetFabric().catch((e: unknown) => this.#o.log.error('house.forget_failed', e));
+  /** Ends the controller. What is kept is not touched. */
+  async #ending(): Promise<void> {
+    const controller = await this.#controller?.catch(() => null);
+    this.#controller = null;
+    this.#fabric = null;
+    await this.#ended(controller);
+  }
+  async #unmade(): Promise<void> {
+    await this.#ending();
+    await this.#storage?.drop();
+  }
   async #add(code: Code, signal: AbortSignal): Promise<Paired> {
     const controller = await this.#open();
+    this.#storage?.needRoom();
     let node: ClientNode;
     let [isCodeRight, isMakerKnown] = [false, true];
     const adding = this.#given.adding(numberOf(code));
@@ -315,22 +362,36 @@ export class MatterDriver implements HouseDriver {
     } finally {
       adding.end();
     }
+    // The ids of devices that no key here reaches any more.
+    if (this.#storage?.hasLost === true) this.#o.things.clear();
     const here = this.#adopt(node);
     const paired = (here.paired ??= this.#describe(here.id, node, here.parts, here.gone));
-    await this.#storage?.flush();
+    await this.#storage?.keep();
     this.#tellAll(here);
     return isMakerKnown ? paired : { ...paired, unknownMaker: true };
   }
 
-  async unpair(ref: string, signal: AbortSignal): Promise<boolean> {
+  async unpair(ref: string, signal: AbortSignal, isLast = false): Promise<boolean> {
+    // The start may have failed. Then nobody has looked yet at what there is.
+    const isRead = await this.#reopened().then(
+      () => true,
+      (e: unknown) => (this.#o.log.error('house.driver_failed', e, { driver: this.name }), false),
+    );
     const nodes = this.#nodesOf(ref);
-    if (nodes.length === 0) throw new HouseError('not_known');
+    if (nodes.length === 0) {
+      if (!isRead && !isLast) throw new Error('what is kept of the devices cannot be read now');
+      if (!isLast || this.#nodes.size > 0) throw new HouseError('not_known');
+      // The owner removes the last that he has, and it cannot be told so. Here nothing of it is left all the same.
+      await (this.#forgetting = this.#forgetFabric());
+      return false;
+    }
     let answered = true;
     for (const [id, here] of nodes) {
       here.off();
       this.#nodes.delete(id);
       try {
-        await withDeadline(this.#o.clock, LEAVE_MS, aborted(signal, here.node.decommission()), late);
+        const leave = this.#turns.hurry(id, () => here.node.decommission());
+        await withDeadline(this.#o.clock, LEAVE_MS, aborted(signal, leave), late);
       } catch {
         answered = false;
         // The device does not answer. Our key for it goes all the same, so nothing here can reach it any more.
@@ -339,10 +400,20 @@ export class MatterDriver implements HouseDriver {
       this.#o.things.forget(id);
     }
     if (this.#nodes.size === 0 && this.#adding === 0) await (this.#forgetting = this.#forgetFabric());
-    else await this.#storage?.flush();
+    else {
+      this.#isLeft = this.#nodes.size === 0;
+      await this.#storage?.flush();
+    }
     return answered;
   }
-  holds = (ref: string): boolean => this.#nodesOf(ref).length > 0;
+  async #reopened(): Promise<void> {
+    if (this.#controller !== null || this.#adding > 0) return;
+    this.#storage ??= await MatterStorage.open(this.#o);
+    if (this.#storage.isKept) await this.#open();
+  }
+  /** Also one that a start which failed has not brought back: its key is here. */
+  holds = (ref: string): boolean =>
+    this.#nodesOf(ref).length > 0 || (this.#controller === null && this.#o.things.isOurs(ref));
   /** By the ids that were given out, not by what is known now: also one that has not spoken since a crash can be left. */
   #nodesOf(ref: string): [string, NodeHere][] {
     const { things } = this.#o;
@@ -351,12 +422,11 @@ export class MatterDriver implements HouseDriver {
   }
   /** With the last device our fabric is one of nobody: a new one is made at the next adding, and no key is kept. */
   async #forgetFabric(): Promise<void> {
-    const controller = await this.#controller?.catch(() => null);
-    this.#controller = null;
-    this.#fabric = null;
-    await this.#ended(controller);
-    await this.#storage?.forget();
-    this.#o.things.forget(FABRIC);
+    this.#isLeft = false;
+    await this.#ending();
+    const storage = (this.#storage ??= await MatterStorage.open(this.#o));
+    await storage.forget();
+    this.#o.things.clear();
   }
 
   paired = (): Paired[] => [...this.#nodes.values()].flatMap((n) => n.paired ?? []);
@@ -364,7 +434,7 @@ export class MatterDriver implements HouseDriver {
   // What a device is, tells and does.
 
   #adopt(node: ClientNode): NodeHere {
-    const id = `matter:${String(node.peerAddress?.nodeId ?? node.id)}`;
+    const id = idOf(node.peerAddress?.nodeId ?? node.id);
     const network = node.eventsOf(NetworkClient);
     const alive = (): void => this.#reached(here, 'ok');
     const active = (isActive: boolean): void => {
@@ -385,8 +455,12 @@ export class MatterDriver implements HouseDriver {
     this.#nodes.set(id, here);
     if (isWhole(node)) here.paired = this.#describe(id, node, here.parts, here.gone);
     // What was there before a start is old until the device has spoken again.
-    if (!node.lifecycle.isOnline) here.reach = 'no_answer';
-    else this.#mind(here);
+    if (node.lifecycle.isOnline) this.#mind(here);
+    else {
+      here.isAwaited = true;
+      here.reach = isSleeper(here) ? 'sleeping' : 'no_answer';
+      if (here.reach === 'sleeping') this.#waitFor(here);
+    }
     return here;
   }
 
@@ -535,10 +609,12 @@ export class MatterDriver implements HouseDriver {
 
   #reachOf(here: NodeHere, device: PairedDevice['id']): Reach {
     const state = here.reach === 'ok' && here.gone.has(device) ? 'no_answer' : here.reach;
-    return { device, state, since: here.since };
+    const isAwaited = here.isAwaited === true && state === 'sleeping';
+    return { device, state, since: here.since, ...(isAwaited ? { isAwaited } : {}) };
   }
   #reached(here: NodeHere, state: Reach['state']): void {
     if (here.reach === state) return;
+    here.isAwaited = false;
     here.reach = state;
     here.since = this.#o.clock.now();
     for (const d of here.paired?.devices ?? []) this.#sinks?.reach(this.#reachOf(here, d.id));
@@ -588,16 +664,15 @@ export class MatterDriver implements HouseDriver {
 
   /**
    * The device has missed its keep-alives. A sensor on a battery sleeps, and is given twice its own interval before it
-   * counts as one that does not answer (rule 22). Several sensors in one device have one battery, and one of them tells it.
+   * counts as one that does not answer (rule 22).
    */
   #silent(here: NodeHere): void {
-    const parts = [...here.parts.values()];
-    const onBattery = new Set(
-      parts.filter((p) => p.thing.endpoints.some((e) => battery(e))).map((p) => p.device),
-    );
-    const sleeps = parts.every((p) => p.thing.kind === 'sensor' && onBattery.has(p.device));
-    if (!sleeps || here.parts.size === 0) return this.#reached(here, 'no_answer');
+    if (!isSleeper(here)) return this.#reached(here, 'no_answer');
+    if (here.reach === 'sleeping') return;
     this.#reached(here, 'sleeping');
+    this.#waitFor(here);
+  }
+  #waitFor(here: NodeHere): void {
     const at = here.since;
     this.#later(here, SLEEP_MS, () => {
       if (here.reach === 'sleeping' && here.since === at) this.#reached(here, 'no_answer');
@@ -643,13 +718,13 @@ export class MatterDriver implements HouseDriver {
       part.asked.delete(ability);
       this.#tellAll(here);
     };
+    this.#o.things.used(here.id);
+    const send = async (): Promise<void> => {
+      if ('write' in ask) await endpoint.setStateOf(ask.cluster, ask.write as never);
+      else await endpoint.commandsOf(ask.cluster)[ask.command]?.(ask.args);
+    };
     try {
-      await aborted(
-        signal,
-        'write' in ask
-          ? endpoint.setStateOf(ask.cluster, ask.write as never)
-          : (endpoint.commandsOf(ask.cluster)[ask.command]?.(ask.args) as Promise<unknown>),
-      );
+      await aborted(signal, this.#turns.hurry(here.id, send));
     } catch (e) {
       release();
       if (isAnswer(e)) return ended('refused');
@@ -708,7 +783,10 @@ export class MatterDriver implements HouseDriver {
     const { here, part } = this.#part(id);
     let states: State[];
     try {
-      states = await aborted(signal, this.#look(here, part));
+      states = await aborted(
+        signal,
+        this.#turns.hurry(here.id, () => this.#look(here, part)),
+      );
     } catch (e) {
       if (!isAnswer(e)) this.#reached(here, 'no_answer');
       throw new HouseError('no_answer');
@@ -730,6 +808,16 @@ export class MatterDriver implements HouseDriver {
   }
   reaches = (): Reach[] =>
     [...this.#nodes.values()].flatMap((h) => (h.paired?.devices ?? []).map((d) => this.#reachOf(h, d.id)));
+}
+
+const idOf = (node: bigint | string): string => `matter:${String(node)}`;
+/** Nothing but sensors on a battery. Several of them in one device have one battery, and one of them tells it. */
+function isSleeper(here: NodeHere): boolean {
+  const parts = [...here.parts.values()];
+  const onBattery = new Set(
+    parts.filter((p) => p.thing.endpoints.some((e) => battery(e))).map((p) => p.device),
+  );
+  return parts.length > 0 && parts.every((p) => p.thing.kind === 'sensor' && onBattery.has(p.device));
 }
 
 /** The library listens to it, and so notices its silence. */

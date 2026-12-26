@@ -83,6 +83,41 @@ private struct Spy: NamespaceHandling {
   }
 }
 
+@Suite("house.host") struct HouseHostTests {
+  @Test func theDaemonIsToldOfTheNetworkAndTheHouseNeedsNoSwitch() async throws {
+    let mark = NetworkMark(mark: String(repeating: "m", count: 43), link: .wifi, since: 5)
+    let calls = Mutex<[HelperMethod]>([])
+    let now = Mutex(NetworkSeen())
+    let host = try TestHost(
+      handlers: ["house": Spy { method, _ in calls.withLock { $0.append(method) } }],
+      network: { now.withLock { $0 } })
+    let wire = Wire(host.service)
+    try await wire.greet()
+    #expect(try await wire.call("system.network_mark", .object([:]))["result"]?.fields == [:])
+    now.withLock { $0 = NetworkSeen(unknown: true) }
+    let locked = try await wire.call("system.network_mark", .object([:]))
+    let unknown: JSONObject = ["unknown": .bool(true)]
+    #expect(locked["result"]?.fields == unknown)
+    now.withLock { $0 = NetworkSeen(mark: mark) }
+    let answer = try await wire.call("system.network_mark", .object([:]))
+    #expect(answer["result"]?.fields == ["mark": try jsonValue(mark)])
+    let words: JSONObject = [
+      "word": .string(String(repeating: "w", count: 43)), "mark": .string(mark.mark),
+    ]
+    let word = JSONValue.object(words)
+    _ = try await wire.call("house.start", word)
+    #expect(calls.withLock { $0 } == [.houseStart])
+    // A word of another form never reaches it.
+    // Nor does one of an older daemon, which says no mark.
+    for wrong in [words.merging(["word": .string("w")]) { $1 }, words.filter { $0.key == "word" }] {
+      let answer = try await wire.call("house.start", .object(wrong))
+      #expect(errorCode(answer) == "invalid_argument")
+    }
+    #expect(calls.withLock { $0.count } == 1)
+    await wire.close()
+  }
+}
+
 @Suite("alarm") struct AlarmTests {
   private final class Post: AlarmSending {
     let sent = Mutex<[AlarmRequest]>([])

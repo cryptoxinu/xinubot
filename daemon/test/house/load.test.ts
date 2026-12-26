@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import type { HouseActAnswer } from '@xinu/proto';
+import type { HouseActAnswer, PartId } from '@xinu/proto';
 import type { HouseEvent } from '@xinu/proto/house';
 import { simulatedHouse } from '../../../fakes/house/index.ts';
 import { buildBundles } from '../../../tools/src/build.ts';
@@ -13,7 +13,7 @@ import { startProgram } from '../../src/house/simulated-host.ts';
 import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { fakeHouse } from './support/fake-house.ts';
-import { lines, secrets } from './support/program.ts';
+import { lines, runningHouse, secrets } from './support/program.ts';
 import { usageOf } from './support/usage.ts';
 import { act, now, pair, withHouse } from './support/with-daemon.ts';
 
@@ -115,6 +115,59 @@ test('house.idle: with 40 devices that rest, nobody asks them anything, and the 
   assert.equal(events.length, told, 'nothing changed, so nothing was told');
   assert.ok(is.rss <= 150, `${is.rss} MB`);
   assert.ok(share <= AT_REST, `${share} percent of a core`);
+});
+
+test('house.restart: 40 devices come back a few at a time, those that were used last first, and a tap waits for none', async (t) => {
+  const r = await runningHouse(t);
+  const lamps = await Promise.all(Array.from({ length: 40 }, (_, i) => r.house.lamp(`Lamp ${i}`)));
+  const [ids, parts]: [string[], PartId[]] = [[], []];
+  for (const lamp of lamps) {
+    const [device] = (await r.ask('pair', { proof: { code: lamp.square } })).devices;
+    ids.push(device?.id ?? '');
+    parts.push(device?.parts[0]?.id ?? 'prt_0');
+    // What a device of a home needs for an answer, with its radio.
+    lamp.manners.delayMs = 100;
+  }
+  const turnOn = (n: number) =>
+    r.ask('act', { part: parts[n] ?? 'prt_0', ability: 'power', value: 'on', deadlineMs: 5_000 });
+  const USED = [36, 37, 38, 39];
+  for (const n of USED) assert.equal((await turnOn(n)).result, 'confirmed');
+  const back = (): string[] =>
+    r.events.flatMap((e) => (e.event === 'reach' && e.reach.state === 'ok' ? [e.reach.device] : []));
+  async function restart(meanwhile = () => undefined as unknown): Promise<{ from: number; ready: number }> {
+    let from = 0;
+    await r.restart(() => {
+      meanwhile();
+      from = performance.now();
+    });
+    return { from, ready: performance.now() - from };
+  }
+  async function all(from: number, many: number): Promise<number> {
+    const end = performance.now() + 120_000;
+    while (new Set(back()).size < many && performance.now() < end) await pause(5);
+    assert.equal(new Set(back()).size, many);
+    return performance.now() - from;
+  }
+  const s = (ms: number): string => `${(ms / 1000).toFixed(2)} s`;
+
+  const one = await restart();
+  const took = await all(one.from, 40);
+  const first = back().slice(0, 4);
+  t.diagnostic(`40 devices: ready after ${s(one.ready)}, all back after ${s(took)}`);
+
+  const two = await restart();
+  const tapped = performance.now();
+  assert.equal((await turnOn(20)).result, 'confirmed');
+  const tap = performance.now() - tapped;
+  await all(two.from, 40);
+  t.diagnostic(`a tap right after the start: done after ${s(tap)}`);
+
+  const three = await restart(() => lamps.slice(0, 8).forEach((x) => (x.manners.isOff = true)));
+  t.diagnostic(`with 8 of them silent: the other 32 back after ${s(await all(three.from, 32))}`);
+
+  assert.deepEqual(new Set(first), new Set(USED.map((n) => ids[n])), 'those that were used');
+  assert.ok(took < 30_000, s(took));
+  assert.ok(tap < 3_000, s(tap));
 });
 
 test('house.idle: a still day in xinud asks no device and no model, and 40 parts take under 10 MB (rule 33)', async (t) => {

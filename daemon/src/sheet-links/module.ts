@@ -4,7 +4,8 @@ import type { DaemonModule } from '../host.ts';
 import { registerJob } from '../scheduler/registries.ts';
 import type { WatchFolder } from '../scheduler/triggers/folder-ears.ts';
 import { registerTriggerSource } from '../scheduler/triggers/port.ts';
-import { FOLLOWS, Follower, HELD, STEPPED, type SheetLinks } from './follow.ts';
+import { FOLLOWS, Follower, HELD, REVIEW, STEPPED, type SheetLinks } from './follow.ts';
+import { OnlineSheets } from './online.ts';
 import { SheetSource } from './source.ts';
 import { FOLLOW, SOURCE, STANDS, Starts, followParts, linkIn } from './starts.ts';
 
@@ -22,7 +23,7 @@ const MOVES_IT: ReadonlySet<string> = new Set([
 ]);
 
 /** Trackers that stay in step with a sheet that the owner keeps themselves (L94). */
-export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonModule {
+export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: number } = {}): DaemonModule {
   let settleNow = (): void => undefined;
   let source: SheetSource | null = null;
   let isOpen = false;
@@ -45,8 +46,16 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
         ...{ clock: h.clock, store: () => h.store, jobs: () => h.port('ownJobs') },
         log: (error) => h.log.error('sheet_links.starts', error),
       });
+      const online = new OnlineSheets({
+        ...{ clock: h.clock, store: () => h.store },
+        async cloud() {
+          const cloud = h.optional('cloudFiles');
+          return cloud === null || (await h.need('cloud-files')) === 'off' ? null : cloud;
+        },
+        ...(o.everyMs === undefined ? {} : { everyMs: o.everyMs }),
+      });
       const follower = new Follower({
-        ...{ clock: h.clock, store: () => h.store, starts: () => own },
+        ...{ clock: h.clock, store: () => h.store, starts: () => own, online },
         async workbooks() {
           const books = h.optional('workbooks');
           return books === null || (await h.need('documents')) === 'off' ? null : books;
@@ -65,7 +74,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
       const tellSource = (): void => h.optional('sourceChanged')?.(`registered:${SOURCE}`);
       source = new SheetSource({
         ...{ clock: h.clock, store: () => h.store, tell: tellSource },
-        news: (at) => follower.news(at),
+        news: (at, signal) => follower.news(at, signal),
         ...(o.watchFolder === undefined ? {} : { watch: o.watchFolder }),
       });
       registerTriggerSource(`registered:${SOURCE}`, source);
@@ -100,12 +109,13 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonM
         h.port('trackers').undoChange(t, card.id, c.deviceId);
         return 'final';
       });
-      onNoticeAction(HELD, (t, card, action, c) => {
-        follower.answered(t, card.id, action, c.deviceId);
-        // The file is the one that it has looked at already.
-        tellSource();
-        return 'final';
-      });
+      for (const code of [HELD, REVIEW])
+        onNoticeAction(code, (t, card, action, c) => {
+          follower.answered(t, card.id, action, c.deviceId);
+          // The file is the one that it has looked at already.
+          tellSource();
+          return 'final';
+        });
       onNoticeAction(STANDS, (t, card, action) => {
         if (action !== 'go_on' && action !== 'unfollow') throw noButton();
         const link = own.answered(t, card.id);

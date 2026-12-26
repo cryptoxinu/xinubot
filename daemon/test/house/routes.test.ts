@@ -253,7 +253,9 @@ test('house.crash: a daemon killed in the middle of a tap comes back, does not t
     };
     const d = await startDaemon(t, same === undefined ? { data } : { data, ...same });
     daemons.push(d);
-    await until('the daemon works', () => d.lines().some((l) => l.includes('"step":"work"')));
+    // Beside other suites a start takes longer than alone. One that never begins to work is ended, and that says how far it came.
+    const late = setTimeout(() => d.child.kill('SIGKILL'), 60_000);
+    await d.logged('start.step', { step: 'work' }).finally(() => clearTimeout(late));
     return d;
   };
   const first = await begin();

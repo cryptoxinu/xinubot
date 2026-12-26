@@ -156,8 +156,8 @@ public final class Secrets: Sendable {
   }
 
   public func list() throws -> [StoredSecret] {
-    try vault.list().filter {
-      SecretName($0.name) != nil && !["daemon.identity", "link.host"].contains($0.name)
+    try vault.list().filter { secret in
+      SecretName(secret.name).map { ![.identity, .link, .house].contains($0) } ?? false
     }
   }
 
@@ -193,4 +193,38 @@ public final class Secrets: Sendable {
       return key
     }
   }
+
+  /// For `xinu-house` alone: the keys of the devices at home. No operation of the daemon leads here.
+  public func houseRead(_ name: String) throws -> Data? {
+    try Self.needHouse(name)
+    return try vault.read(name)
+  }
+  /// Nothing in it: the last device is gone, and its key goes too.
+  public func houseStore(_ name: String, _ value: Data) throws {
+    try Self.needHouse(name)
+    guard value.count <= Self.largest else {
+      throw HelperFailure(.invalidArgument, "a secret has at most 64 KB")
+    }
+    try turn.withLock { _ in
+      if value.isEmpty { try vault.delete(name) } else { try vault.write(name, value) }
+    }
+  }
+  private static func needHouse(_ name: String) throws {
+    guard SecretName(name) == .house else {
+      throw HelperFailure(.policyBlocked, "this is no name of the house")
+    }
+  }
+
+  /// With it the mark of a network is made (R-486): one network has another mark in each installation. It is made here,
+  /// once, and nothing reads it out.
+  public func networkKey() throws -> Data {
+    try turn.withLock { _ in
+      if let key = try vault.read(Self.network) { return key }
+      let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+      try vault.write(Self.network, key)
+      return key
+    }
+  }
+  /// No name of a secret, so it is neither read, listed nor deleted by one.
+  static let network = "network.mark"
 }

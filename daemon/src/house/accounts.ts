@@ -15,7 +15,7 @@ import { type Kept, calledOf, dropOwn, keptAs, noteLeft, ownNamed, ownOnes, slug
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
 import type { PartRow } from './rows.ts';
-import { goesThrough, needsSignIn, onHold } from './words.ts';
+import { goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
 
 /** Accounts of makers, each a row of Connections (rule 68). A service of this kind is `house_maker.<slug>`. */
 export const HOUSE_MAKER = 'house_maker';
@@ -193,6 +193,11 @@ export class Accounts {
     this.#looking.set(id, run);
     return run;
   }
+  /** The same after something was done: a look that began before that says nothing of it. */
+  async #lookAnew(id: string): Promise<void> {
+    await this.#looking.get(id)?.catch(() => undefined);
+    await this.look(id);
+  }
   async #look(id: string): Promise<void> {
     const { clock, connections, store } = this.#o;
     const d = this.#needed(id);
@@ -249,9 +254,10 @@ export class Accounts {
         ),
       ),
     );
+    const at = clock.now();
     // It has taken it and has not said what the thing is now, so it is asked once.
-    if (done.result === 'sent') this.#met(account, () => this.look(account)).catch(() => undefined);
-    return { ...done, at: clock.now() };
+    if (done.result === 'sent') this.#met(account, () => this.#lookAnew(account)).catch(() => undefined);
+    return { ...done, at };
   }
 
   /**
@@ -282,6 +288,7 @@ export class Accounts {
 /** Why nothing can be asked of a thing now, in one sentence. Null: it goes on. */
 export function whyStopped({ via }: Pick<PartRow, 'via'>): string | null {
   if (via === undefined || via.state === 'ok') return null;
+  if (via.state === 'silent') return hasGoneSilent(via.maker);
   return via.state === 'paused' ? onHold(via.maker) : needsSignIn(via.maker);
 }
 

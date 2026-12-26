@@ -8,44 +8,59 @@ import { DimmableLightDevice } from '../../fakes/node_modules/@matter/node/dist/
 import { usageOf } from '../../daemon/test/house/support/usage.ts';
 import { simulatedHouse } from '../../fakes/house/index.ts';
 import { MatterDevice } from '../../fakes/house/matter.ts';
-import { buildBundles } from '../../tools/src/build.ts';
 import { type Running, memorySecrets, pause, programIn, round, say, startHouse, until } from './start.ts';
 
 /**
  * What the house process costs with more and more simulated nodes, and how it starts, stops and comes back.
- *   node cost.ts [--nodes 10,25,40,80] [--still 60] [--busy 60] [--sandbox] [--heap 96]
+ *   node cost.ts [--nodes 10,25,40,80] [--still 60] [--busy 60] [--asleep 150] [--sandbox] [--heap 96] [--program <file>]
+ * `--program`: an `xinu-house.mjs` that is built already, as in the kit for the server (`kit.ts`).
  */
 const { values } = parseArgs({
   options: {
     nodes: { type: 'string', default: '10,25,40,80' },
     still: { type: 'string', default: '60' },
     busy: { type: 'string', default: '60' },
+    asleep: { type: 'string', default: '150' },
+    program: { type: 'string' },
     sandbox: { type: 'boolean', default: false },
     heap: { type: 'string', default: '96' },
   },
 });
 const LEVELS = values.nodes.split(',').map(Number);
-const [STILL, BUSY] = [Number(values.still) * 1000, Number(values.busy) * 1000];
+const [STILL, BUSY, ASLEEP] = [values.still, values.busy, values.asleep].map((s) => Number(s) * 1000) as [number, number, number];
 
 const root = mkdtempSync(join(tmpdir(), 'e25-'));
-process.once('exit', () => rmSync(root, { recursive: true, force: true }));
+let last: Running | null = null;
+process.once('exit', () => {
+  // Also one that stands still: it cannot end by itself.
+  last?.child.kill('SIGKILL');
+  rmSync(root, { recursive: true, force: true });
+});
+for (const [i, name] of (['SIGHUP', 'SIGINT', 'SIGTERM'] as const).entries()) process.once(name, () => process.exit(129 + i));
+// Whoever started it is gone, and nobody watches the memory any more.
+const parent = process.ppid;
+setInterval(() => process.ppid !== parent && process.exit(5), 1_000).unref();
 const [out, dir] = [join(root, 'out'), join(root, 'house')];
 mkdirSync(dir, { mode: 0o700 });
-await buildBundles({
-  ...{ kind: 'release', outDir: out },
-  programs: [{ entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' }] as never,
-});
+if (values.program === undefined) {
+  const { buildBundles } = await import('../../tools/src/build.ts');
+  await buildBundles({
+    ...{ kind: 'release', outDir: out },
+    programs: [{ entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' }] as never,
+  });
+}
+const program = values.program ?? programIn(out);
 const secrets = memorySecrets();
 const home = await simulatedHouse();
 const flags = [
   ...['--max-semi-space-size=1', `--max-old-space-size=${values.heap}`, '--single-threaded-gc'],
   ...['--optimize-for-size', '--lite-mode'],
 ];
-const start = (): Promise<Running> =>
-  startHouse({
-    ...{ program: programIn(out), dir, args: ['--hub', String(home.hub.port)], secrets, flags },
+const start = async (): Promise<Running> =>
+  (last = await startHouse({
+    ...{ program, dir, args: ['--hub', String(home.hub.port)], secrets, flags },
     ...(values.sandbox ? { sandbox: { loopback: true } } : {}),
-  });
+  }));
 
 /** What macOS itself counts against a program: without the pages that all programs share. */
 function footprint(pid: number): { footprint?: number } {
@@ -138,11 +153,11 @@ for (const n of LEVELS) {
   say(`${n} busy, 10 acts a second`, await busy(r, BUSY));
 
   // Killed in the middle of its work.
-  const last = busy(r, 1_000);
+  const doing = busy(r, 1_000);
   await pause(500);
   r.child.kill('SIGKILL');
   await r.exit;
-  await last;
+  await doing;
   r = await start();
   say(`${n} after a kill`, { readyMs: round(r.readyMs), allBackMs: round(await allBack(r)), damaged: (await r.client.ask('describe', {}, 20_000)).damaged ?? 'no' });
   const [first, ends] = [[] as number[], {} as Record<string, number>];
@@ -161,14 +176,14 @@ for (const n of LEVELS) {
 
 // The Mac sleeps: the program stands still while its devices go on.
 r.child.kill('SIGSTOP');
-await pause(150_000);
+await pause(ASLEEP);
 r.child.kill('SIGCONT');
 {
   const [woke, took, ends] = [performance.now(), [] as number[], {} as Record<string, number>];
   while (took.length === 0 && performance.now() - woke < 120_000) if (lamps[0]) await act(r, lamps[0], took, ends);
   const firstMs = round(performance.now() - woke);
   for (const lamp of lamps) await act(r, lamp, took, ends);
-  say('after 150 s without the processor', { firstMs, ends, allBackMs: round(await allBack(r)) });
+  say(`after ${values.asleep} s without the processor`, { firstMs, ends, allBackMs: round(await allBack(r)) });
 }
 
 // A device that starts again, and with another port: for the program it is another address.
@@ -202,6 +217,6 @@ r.child.kill('SIGCONT');
   (r.child.stdio[3] as unknown as { destroy(): void }).destroy();
   say('the channel closed', { ...(await r.exit), afterMs: round(performance.now() - from) });
 }
-say('done');
+say('done', { minutes: round(process.uptime() / 60), devicesMb: round(process.memoryUsage.rss() / 2 ** 20) });
 await Promise.race([home.close().catch(() => undefined), pause(20_000)]);
 process.exit(0);

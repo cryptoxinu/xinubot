@@ -1,0 +1,192 @@
+import type { Account, Credentials } from '../../connections/types.ts';
+import type { EventTime, TimeRange } from './time.ts';
+
+export type { EventTime, TimeRange } from './time.ts';
+
+export type Response = 'accepted' | 'declined' | 'tentative';
+export interface Attendee {
+  address: string;
+  name?: string;
+  response: Response | 'none';
+  /** The owner of the account. */
+  isMe?: true;
+}
+/** One event of a service, as it says it. Ids are those of the service. */
+export interface FoundEvent {
+  id: string;
+  seriesId: string | null;
+  /** Of the event itself; `writable` says nothing of it. */
+  version: string;
+  title: string;
+  start: EventTime;
+  end: EventTime;
+  startUtc: number;
+  endUtc: number;
+  location?: string;
+  notes?: string;
+  organiser?: string;
+  /** The owner called this meeting, so a change of it goes to everybody who was invited. */
+  isMine: boolean;
+  attendees: Attendee[];
+  /** False: the service holds more of them than it says, or none may be read. */
+  attendeesKnown: boolean;
+  /** Rooms and things that are booked with it. They are nobody, and whoever keeps them hears of a change. */
+  rooms: string[];
+  myResponse?: Response | 'none';
+  /** Of the event that a series is made of. */
+  recurrence?: string;
+  status: 'confirmed' | 'tentative' | 'cancelled';
+  /** It takes no time: it is shown as free, or it is a birthday or a place of work. */
+  isFree: boolean;
+  /** A meeting with an address to join, which the service keeps in the text of the event. */
+  isOnline?: true;
+  /** Files hang on it, which everybody who is invited gets. Nobody here reads them. */
+  holdsFiles?: true;
+  /** Once it was deleted, `restore` makes the same of it again, with nothing left out. */
+  comesBack?: true;
+  /** Of these texts the service has more than is said here, and whoever writes over them cannot bring that back. */
+  richer?: ('location' | 'notes')[];
+  /** Single days are taken out of its series, or put into it, at times that the service keeps and nobody here moves. */
+  fixedDays?: true;
+  /** So many minutes before it the service reminds the owner, where `restore` has to say so. Null: it does not. */
+  reminder?: number | null;
+}
+/** What a bot reads. `id` holds the calendar too, as an id of a service may be that of several calendars. */
+export interface CalendarEvent extends FoundEvent {
+  accountId: string;
+  calendarId: string;
+  /** Texts out of which something was taken that would let somebody in. What stands here is not what the service has. */
+  hidden: ('title' | 'location' | 'notes')[];
+}
+
+export interface CalendarInfo {
+  id: string;
+  name: string;
+  /** Null: the service does not say, and the zone of the owner holds. */
+  timeZone: string | null;
+  writable: boolean;
+  /** Where an event goes when nobody says where. */
+  isDefault: boolean;
+  /** Somebody else has it, and lets the owner see it. */
+  owner?: string;
+  /** It is the calendar of one other person: it says when they are busy, and nothing of the owner. */
+  person?: string;
+  /** Changes whenever anything in it does. A service that has none is read anew each time. */
+  stamp?: string;
+}
+/** Who can see a calendar beside the owner. `unknown` when the service cannot say (rule S1). */
+export type StoreAudience = 'own' | 'others' | 'unknown';
+export interface Seen {
+  audience: StoreAudience;
+  /** Each of the others, by an address or in words. Whoever sees no more than busy times has `BUSY_ONLY` behind it. */
+  readers: string[];
+}
+/** More of them than this are not listed for anybody to sign, so nobody can say who they are. */
+export const MOST_READERS = 200;
+export { BUSY_ONLY } from '../../policy/readers.ts';
+export const EVERYBODY = 'everybody';
+
+export interface EventDraft {
+  title: string;
+  start: EventTime;
+  end: EventTime;
+  location?: string;
+  notes?: string;
+  attendees: readonly string[];
+  /** Text of a rule, or empty: it does not repeat. */
+  recurrence?: string;
+  /** Only of an event that is made once more. */
+  reminder?: number | null;
+}
+export type EventChanges = Partial<EventDraft>;
+/** The event as it was looked at. Nothing is written over another one. */
+export interface At {
+  id: string;
+  version: string;
+}
+/** What came of an answer to an invitation. */
+export interface Answered {
+  /** The event that was answered, as it stood then. */
+  event: FoundEvent;
+  /** Where it lies now, when it was moved at that very moment. */
+  movedTo?: FoundEvent;
+}
+export interface Listed {
+  events: FoundEvent[];
+  /** False: there are more than anybody here reads, or some that nobody can read. */
+  all: boolean;
+}
+export interface Calendars {
+  calendars: CalendarInfo[];
+  /** False: the account has more of them than are here. */
+  all: boolean;
+}
+
+/** One service. Each call gets the credentials of one piece of work and keeps nothing of them. */
+export interface CalendarBackend {
+  id: 'google' | 'graph' | 'dav';
+  /** Whether others can be invited and answered from here (rule 35). */
+  invites: boolean;
+  /** Whether the owner finds a deleted event again at the service (rule 9). */
+  keepsDeleted: boolean;
+  calendars(c: Credentials): Promise<Calendars>;
+  /** The address of the owner in this account. */
+  me(c: Credentials): Promise<string>;
+  /** Instances that touch the range, moved ones where they are now and cancelled ones left out. */
+  list(c: Credentials, cal: CalendarInfo, r: TimeRange, zone: string): Promise<Listed>;
+  /** `not_found` for one that is not there or was cancelled. */
+  get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent>;
+  audience(c: Credentials, cal: CalendarInfo): Promise<Seen>;
+  /** How many instances of a series still come, counted to `most` and no further. One that nobody can count is `most`. */
+  ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number): Promise<number>;
+  create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string): Promise<FoundEvent>;
+  /**
+   * The event that `create` made with this key. Null: it has made none. `unknown`: it is not to be found, which proves
+   * nothing. It only looks. `since`: no longer ago than this it was made.
+   */
+  made(
+    c: Credentials,
+    cal: CalendarInfo,
+    d: EventDraft,
+    key: string,
+    zone: string,
+    since?: number,
+  ): Promise<FoundEvent | null | 'unknown'>;
+  update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string): Promise<FoundEvent>;
+  remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void>;
+  /** Throws `unsupported` for what this service cannot keep, before anybody is asked. `e`: the event that is changed. */
+  check(d: EventChanges, e: FoundEvent | null, start: EventTime): void;
+  /** Answers the invitation as it was looked at. One that was moved since is a conflict, and nobody hears anything. */
+  respond(
+    c: Credentials,
+    cal: CalendarInfo,
+    at: At,
+    r: Response,
+    comment: string | undefined,
+    zone: string,
+  ): Promise<Answered>;
+  /** Brings a deleted event back, if it `comesBack`. `d`: as it was read. It may be asked for twice, and does it once. */
+  restore(
+    c: Credentials,
+    cal: CalendarInfo,
+    id: string,
+    d: EventDraft,
+    key: string,
+    zone: string,
+  ): Promise<FoundEvent>;
+  /** When these people are busy, as far as they let the owner see it. Null for one who does not. */
+  busyOf?(
+    c: Credentials,
+    addresses: readonly string[],
+    r: TimeRange,
+  ): Promise<Map<string, TimeRange[] | null>>;
+}
+
+/** `accounts.config` of a calendar account, beside `connection`. */
+export interface CalendarConfig {
+  backend: CalendarBackend['id'];
+  address?: string;
+  /** Calendars that the owner has left out: neither read nor polled. */
+  leftOut?: string[];
+}
+export type CalendarAccount = Account;

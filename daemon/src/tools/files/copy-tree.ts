@@ -3,7 +3,7 @@ import { type Stats, chmodSync, constants, lstatSync, lutimesSync, readdirSync }
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { unlock } from '../../engine/workspace.ts';
-import { XinuError, diskError } from '../../errors.ts';
+import { Quoted, XinuError, diskError } from '../../errors.ts';
 
 /** One gigabyte to a slow disk. */
 const MOST_MS = 10 * 60_000;
@@ -72,11 +72,12 @@ export async function copyTree(from: string, to: string, stop?: AbortSignal): Pr
   const all = entriesOf(from);
   const other = all.find(({ is }) => !is.isFile() && !is.isDirectory() && !is.isSymbolicLink());
   // A program that copies a pipe waits until somebody writes into it.
-  if (other !== undefined)
-    throw new XinuError(
-      'invalid_argument',
-      `${other.path} is a named pipe, a socket or a device, and of that there is no copy`,
-    );
+  if (other !== undefined) {
+    const no = `${other.path} is a named pipe, a socket or a device, and of that there is no copy`;
+    const e = new XinuError('invalid_argument', no);
+    // Of what lies in a folder nobody knows who has named it. What was asked for is known by its name already.
+    throw other.path === from ? e : new Quoted(e);
+  }
   try {
     requireNoStop(stop);
     const isMac = process.platform === 'darwin';

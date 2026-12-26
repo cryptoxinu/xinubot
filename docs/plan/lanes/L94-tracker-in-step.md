@@ -36,7 +36,7 @@ Written when L24 was joined.
 | 1. The step | Rules 3 to 8 and 13: the two tables, the three-way rule, rows and keys, the changed shape, Undo of a step, purge and restore of the link | nothing | yes |
 | 2. The link | Rules 1 and 10: `tracker.link` and `tracker.unlink`, "Keep in step" under the answer of a `fill` | a small addition to L24: the notice of a `fill` remembers the file, the table and the map of its columns | yes, with part 1 |
 | 3. What starts a step | Rules 2 and 9 | The `file` trigger of L19b, which is not built: `automation.ts` knows its form, and enabling one answers `unsupported` | in one of two ways, below |
-| 4. An online sheet | Rule 11 | L45c | no |
+| 4. An online sheet | Rule 11 | L45c | built since (CHANGES 1197, R-629) |
 | 5. Both ways | Rule 12 | L45b, in the train; no edit of an existing workbook ships before E20's check by hand | no |
 
 **What starts a step before L19b.** Parts 1 and 2 without a start would be a link that never moves, so they are not
@@ -62,8 +62,21 @@ the reader needs a way in for code that names the folder and the space.
 - The history of the tracker's rows is the line of rule 9: a revision of a step says "Your sheet", its file and line, and
   "Undo all" takes the step back.
 
-**Owed:** an online sheet (L45c), both ways (L45b, after E20). Until then
-"both ways" is answered with "I can only follow the sheet yet" by the bot: the answer of `link` says so (`goes`).
+- **An online sheet (CHANGES 1197, R-629)** is a link with an account and the id of a file in the place of a folder. Its pace,
+  who has to be able to open it and the owner's yes to what others may have written are in `sheet-links/online.ts` and
+  `review.ts`; the step is the same.
+
+**Owed:**
+
+- **Both ways** (L45b, after E20). Until then "both ways" is answered with "I can only follow the sheet yet" by the bot: the
+  answer of `link` says so (`goes`). For a sheet online it also needs an account that may edit, which a tracker never asks for.
+- **A sheet that the owner shares on purpose,** with a partner say. A safe yes to it would name the people, by the addresses that
+  the service gives, and be signed; it would end by itself when anybody else can open the sheet, a group, a company or a link
+  among them; and the rows would say that they came from a shared sheet and not from the owner. For that `cloudFiles.access` has
+  to tell who can open a file, and not only whether somebody else can.
+- **A short sharing between two looks** is not noticed: the service tells who can open the sheet now, and its versions name who
+  wrote only for some accounts.
+- **The rest of a long list of changes.** The card names twenty rows and counts the others, which the owner finds in the sheet.
 
 ## Read first
 
@@ -94,7 +107,7 @@ the reader needs a way in for code that names the folder and the space.
 
 ```ts
 interface SheetLink { id: string; space: string; collection: string;
-  source: { folderId: string; relPath: string; sheet?: string } | { online: string };   // online: a reference of L45c
+  source: { folderId: string; relPath: string } | { account: string; fileId: string; name: string };   // the second: online
   columns: Record<string, string>;            // column to field, as the first fill kept it
   keyColumns: string[]; direction: 'sheet_to_tracker' | 'both'; state: 'on' | 'held' | 'ended';
   lastStep?: { at: number; fileDigest: string; undo: string } }
@@ -125,7 +138,7 @@ function step(t: Tx, link: SheetLink, rows: SheetRow[]): StepResult;      // pur
 | 8 | **One Undo for a step.** Undo restores every row and `sheet_base` to before the step and sets the link to `held` for that digest of the file, so the same file is not applied again. The next change of the file steps as usual. |
 | 9 | **Quiet.** A step speaks only when it replaced a value he changed here ("3 of your changes in Pipeline were replaced by the sheet. Undo") or was refused by rule 7. Otherwise it is one line of the tracker's history: when, the counts, Undo. Nothing is offered to `Attention` above a row. |
 | 10 | **Ended by saying so.** "Stop following the sheet" ends the link; the rows stay as they are. A file deleted or moved out of the folder holds the link and says so once. |
-| 11 | **An online sheet** (second gate) is the same link with `source.online`: its changes come from L45c's change source at that lane's pace, a step reads the range through L45c, and rules 2 to 10 hold word for word. A sheet the connection can no longer read holds the link. |
+| 11 | **An online sheet** (second gate) is the same link with an account and a file there. One request for its facts every five minutes, a step reads it through L45c after a change alone, and rules 2 to 10 hold but for what R-629 says: only a sheet that nobody else can open is followed, and a held link goes on by "Go on". A sheet the connection can no longer read holds the link. |
 | 12 | **Both ways, only when he says it.** "Both ways" sets `direction: 'both'`. Then a value changed in the tracker and not in the sheet is written into its cell: through L45b's edit for a file, through L45c's for an online sheet, as one edit with that lane's own Undo and under that lane's rules for a write. A conflict is still the sheet's. Until L45b is merged the words are answered with "I can only follow the sheet yet", and nothing is set. |
 | 13 | **Failures.** A crash leaves a step whole or not begun: rows, `sheet_base` and the link's `lastStep` are one transaction. A file the reader refuses (too large, a format it does not read, a password) holds the link with the reader's own sentence. |
 
@@ -148,7 +161,7 @@ daemon/test/sheet-links/   evals/fixtures/sheet-links/ (invented workbooks and C
 | `step.shape` | integration | Rule 7: a renamed column, an emptied key column and a file cut to half its lines each change no row, hold the link and raise one card; "Use the sheet as it is now" is one new fill with its Undo |
 | `step.undo` | integration | Rule 8: Undo after three steps restores rows and base of the third only, the same file is not applied again, the next change is |
 | `step.quiet`, `step.ended` | integration | Rule 9: 20 steps that replace nothing raise no card and no notice; one that replaces 3 says so once. Rule 10: the words end it and the rows stay; a deleted file holds it and says so once |
-| `step.online` | integration, the fake of L45c | Rule 11: the same cases over an online sheet; a connection that lost its right holds the link |
+| `step.online`, `daemon.sheet_online` | integration, the fake of L45c; the whole daemon | Rule 11 and R-629: the same cases over an online sheet; the pace; each way in which somebody else can open it; the yes to what they may have written; a connection that lost its right holds the link |
 | `step.both_ways` | integration, after L45b | Rule 12: a value changed here lands in its cell and nowhere else, with that lane's Undo; before L45b the words set nothing |
 | `step.crash` | integration | Rule 13: a kill at each write leaves the step whole or not begun; a password-protected file holds the link with the reader's sentence |
 | `daemon.sheet_link` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: a sheet of 40 lines is filled, "keep it in step" is said, three lines are changed in the file, the tracker shows them, Undo takes them back, and the meter shows 0 requests after the first turn |
@@ -159,7 +172,7 @@ daemon/test/sheet-links/   evals/fixtures/sheet-links/ (invented workbooks and C
 |---|---|
 | `pnpm test:area sheet-links`, `pnpm check` | All green |
 | First gate (a file) | `step.three_way` in full; 0 model requests in `step.no_model`; `daemon.sheet_link`; `idle.still_day` still at 0 with ten links on |
-| Second gate (an online sheet), after L45c | `step.online`; no request to the sheet's service between two of its change notices |
+| Second gate (an online sheet), after L45c | `step.online`, `daemon.sheet_online`; no read without a change |
 | Rule 12, after L45b | `step.both_ways`; no cell changed that the step did not name |
 
 ## Security requirements

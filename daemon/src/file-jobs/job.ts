@@ -11,7 +11,7 @@ import { SOURCES } from '../documents/request.ts';
 import type { Change, Work } from '../documents/work.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { putNotice } from '../engine/health.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -149,10 +149,15 @@ export class FileJobs {
           'too_large',
           'the files of one job hold more than 200 MB together. Give fewer of them',
         );
-      if (!(await isPdf(join(folder, own))))
-        throw new XinuError('unsupported', `${file.name} is no PDF, and jobs on files take PDFs alone`);
+      const { labels } = await file.knownOf(copy.tag);
+      if (!(await isPdf(join(folder, own)))) {
+        const no = `${file.name} is no PDF, and jobs on files take PDFs alone`;
+        const e = new XinuError('unsupported', no);
+        // Whoever sent the file has named it.
+        throw labels.untrusted || labels.private ? new Quoted(e, labels) : e;
+      }
       inputs.push({ name: file.name, file: own, tag: copy.tag });
-      all.push((await file.knownOf(copy.tag)).labels);
+      all.push(labels);
     }
     return { inputs, labels: joined(all) };
   }
@@ -474,6 +479,10 @@ function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 function faultFrom(e: unknown): XinuError {
   if (e instanceof XinuError) return e;
   const fault = e instanceof Unread ? e.fault : e;
-  if (fault instanceof DocFault) return new XinuError(fault.code satisfies ErrorCode, fault.message);
+  if (fault instanceof DocFault) {
+    const known = new XinuError(fault.code satisfies ErrorCode, fault.message);
+    // Of a file whose bytes nobody has seen there is nothing to name.
+    return e instanceof Unread && e.tag === '' ? known : new Quoted(known);
+  }
   return new XinuError('tool_failed', 'the work on the file failed. Nothing was given out');
 }

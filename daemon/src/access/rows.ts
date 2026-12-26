@@ -69,6 +69,15 @@ const ON: OnRow[] = [
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),
+  op('calendar.list', 'calendar.list', 'read', 'L21'),
+  op('calendar.free_time', 'calendar.free_busy', 'read', 'L21'),
+  op('calendar.create', 'calendar.create', 'by_call', 'L21'),
+  op('calendar.update', 'calendar.update', 'by_call', 'L21'),
+  op('calendar.delete', 'calendar.delete', 'by_call', 'L21'),
+  op('contacts.search', 'contacts.search', 'read', 'L21'),
+  op('contacts.get', 'contacts.get', 'read', 'L21'),
+  op('contacts.suggest', 'contacts.set_audience_proposal', 'internal_write', 'L21'),
+  op('contacts.same', 'contacts.same_person', 'internal_write', 'L21'),
   op('find.search', 'find_file.search', 'read', 'L47a'),
   op('find.hand_over', 'find_file.hand_over', 'internal_write', 'L47a'),
   op('mail.label', 'mail.label', 'external_effect', 'L20b'),
@@ -136,6 +145,8 @@ const NEVER: NeverRow[] = [
   { what: 'docs', rule: 'R-192' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
+  // The house has rows of its own above. This is the program behind them, which only the owner's house starts.
+  { what: 'house', rule: 'R-462' },
   // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
   { what: 'cred', rule: 'R-619' },
   { what: 'connect', rule: 'R-154' },
@@ -163,6 +174,8 @@ const NEVER: NeverRow[] = [
   { what: 'schedule.create', rule: 'R-154' },
   { what: 'schedule.update', rule: 'R-154' },
   { what: 'schedule.enable', rule: 'R-154' },
+  // Text of an invitation asks for an answer, so each one is the owner's own word.
+  { what: 'calendar.respond', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

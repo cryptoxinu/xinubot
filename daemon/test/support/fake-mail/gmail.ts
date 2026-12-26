@@ -236,8 +236,8 @@ export class FakeGmail {
       return {
         ...{ partId, mimeType: f.type, filename: f.name },
         headers: [
-          { name: 'Content-Type', value: `${f.type}; name="${f.name}"` },
-          { name: 'Content-Disposition', value: `${how}; filename="${f.name}"` },
+          { name: 'Content-Type', value: `${f.type}; name="${f.line ?? f.name}"` },
+          { name: 'Content-Disposition', value: `${how}; filename="${f.line ?? f.name}"` },
         ],
         body: this.#body(m, partId, f.data, false),
       };

@@ -19,6 +19,7 @@ import {
   MARK_LINE,
   decodedAs,
   decodedWords,
+  fileNameOf,
   isAutomatic,
   isMarked,
   lineOf,
@@ -27,7 +28,6 @@ import {
   provedBy,
   saidByGoogle,
   subjectOf,
-  typedLine,
   valuesOf,
 } from './headers.ts';
 import type {
@@ -456,7 +456,7 @@ function partsOf(payload: JsonObject | undefined): Part[] {
     const type = textIn(p, 'mimeType').toLowerCase();
     const inner = listIn(p, 'parts');
     const lines = linesIn(p);
-    const name = typedLine(decodedWords(textIn(p, 'filename')), 255);
+    const name = fileNameOf(filenameIn(lines, textIn(p, 'filename')));
     // A mail that is attached has parts of its own, and is one file here.
     if (inner.length > 0 && !(type === 'message/rfc822' && p !== payload)) {
       open.unshift(...inner);
@@ -472,6 +472,15 @@ function partsOf(payload: JsonObject | undefined): Part[] {
     });
   }
   return out;
+}
+/**
+ * Google gives the name as it was meant. One that it hands on just as it stands in the line, and that the line has in no other
+ * form, was not read by it, and is read here.
+ */
+function filenameIn(lines: readonly HeaderLine[], given: string): string {
+  const said = ['content-disposition', 'content-type'].flatMap((name) => valuesOf(lines, name)).join(';');
+  const isRaw = said.includes(given) && !/\bname\*/i.test(said.replaceAll(/\bfilename\*/gi, 'name*'));
+  return isRaw ? decodedWords(given) : given;
 }
 const listed = (p: Part): MailAttachment[] =>
   p.type.startsWith('multipart/') || (p.size === 0 && p.name === '' && p.id === '')

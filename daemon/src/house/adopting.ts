@@ -101,9 +101,6 @@ export function adoptFrom(
     );
   }
   noteFirst(t, o.now);
-  // What came later goes the same way as the one that he has tried.
-  if (t.prepare(`SELECT 1 AS n FROM ${OF_ACCOUNT} AND tried_at IS NOT NULL`).get([account]) !== undefined)
-    noteTried(t, account, o.now);
   const parts = readParts(t).filter((p) => p.via?.account === account);
   const there = new Set(things.map((x) => x.ref));
   const missed = parts.filter((p) => !there.has(p.via?.ref ?? ''));
@@ -118,8 +115,10 @@ export function adoptFrom(
   const stay = parts.filter((p) => !gone.includes(p));
   return { parts: stay, added: stay.filter((p) => !before.has(p.id)), gone: gone.map((p) => p.id) };
 }
-const OF_ACCOUNT = 'house_parts WHERE device_id IN (SELECT id FROM house_devices WHERE account_id = ?1)';
-/** An act of the owner's was confirmed, so the way to all that this account has is one that works (R-468). */
+/**
+ * An act of the owner's was confirmed, so the way to all that this account has now is one that works (R-468). What comes
+ * later has to be tried by itself: it may be another kind of thing, or stand in the place of the one that he knows.
+ */
 export const noteTried = (t: Tx, account: string, now: number): string[] =>
   t
     .prepare(

@@ -5,7 +5,7 @@ import { XinuError } from '../../errors.ts';
 import { linkedInput } from '../../runtime/linked-input.ts';
 import { TALK } from '../../store/forks.ts';
 import { type KnownFile, knownFile } from '../../store/file-records.ts';
-import { isLent } from '../../store/guests.ts';
+import { IS_GUEST, isLent } from '../../store/guests.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
 import { readerOf } from './previews.ts';
@@ -42,9 +42,34 @@ export function heldFile(
   digest: string,
   { runId, threadId }: { runId?: string; threadId: string },
 ): KnownFile | null {
-  const given = runId === undefined ? [] : (linkedInput()?.files(r, runId) ?? []);
-  const isKept = isLent(r, digest, threadId) && !given.some((f) => f.blob === digest);
+  const isKept = isLent(r, digest, threadId) && (runId === undefined || !givenTo(r, runId).has(digest));
   return isKept ? null : knownFile(r, digest, threadId);
+}
+const givenTo = (r: Pick<Tx, 'prepare'>, runId: string): Set<string> =>
+  new Set((linkedInput()?.files(r, runId) ?? []).map((f) => f.blob));
+
+/**
+ * What bots have read of files that this run may not read, although its space has them (`doc_files`). A search shows and
+ * counts nothing of them, or a guest would find there what is in a file that it was not given (1203).
+ */
+export function withheldDocuments(
+  r: Pick<Tx, 'prepare'>,
+  { runId, threadId, space }: { runId: string; threadId: string; space: string },
+): string[] {
+  // Most conversations have no guest, and then nothing more is asked.
+  if (
+    r.prepare(`SELECT 1 FROM runs g WHERE g.thread_id = ? AND ${IS_GUEST} LIMIT 1`).get([threadId]) ===
+    undefined
+  )
+    return [];
+  const lent = r
+    .prepare("SELECT id, substr(place, 6) AS digest FROM doc_files WHERE space = ? AND place GLOB 'blob:*'")
+    .all([space])
+    .map((d) => ({ id: String(d['id']), digest: String(d['digest']) }))
+    .filter((d) => isLent(r, d.digest, threadId));
+  if (lent.length === 0) return [];
+  const given = givenTo(r, runId);
+  return lent.flatMap((d) => (given.has(d.digest) ? [] : [d.id]));
 }
 
 /**

@@ -87,6 +87,7 @@ const documents = (sheet: () => FakeSheet): DaemonModule => ({
       rows: () => Promise.resolve(sheet().read()),
       look: () => sheet().look(),
       rowsAt: () => Promise.resolve(sheet().read()),
+      rowsOnline: () => Promise.reject(new Error('this sheet is in a folder')),
     });
   },
 });
@@ -153,7 +154,8 @@ export interface SheetLab extends TrackerLab {
   followed(lines: Cell[][]): Promise<void>;
   /** The owner writes the file, and the next look finds it. */
   steps(lines?: Cell[][]): Promise<void>;
-  look(): Promise<void>;
+  /** A minute later, or so much later. */
+  look(ms?: number): Promise<void>;
   link(): Link | null;
   /** The rows that are there, by their first key. */
   now(): Record<string, Values>;
@@ -182,14 +184,24 @@ export async function told(x: SheetLab): Promise<void> {
   await x.wait(1);
 }
 
-/** `text`: the tracker, when it is another one. In the usual one `stage` is protected. */
-export async function sheetLab(t: TestContext, text?: string): Promise<SheetLab> {
+/**
+ * `text`: the tracker, when it is another one. In the usual one `stage` is protected. `reads`: what reads sheets in the
+ * place of the invented one, as the part `documents` and whatever that needs.
+ */
+export async function sheetLab(
+  t: TestContext,
+  text?: string,
+  o: { reads?: DaemonModule[] } = {},
+): Promise<SheetLab> {
   let sheet: FakeSheet | null = null;
   const heard: OnDisowned[] = [];
   const own = new FakeJobs();
   const its = (): FakeSheet => sheet ?? assert.fail('there is no sheet yet');
   const x = (await trackerLab(t, {
-    modules: [documents(its), devices(heard), ...starters(own), sheetLinksModule({ watchFolder: quiet })],
+    modules: [
+      ...(o.reads ?? [documents(its)]),
+      ...[devices(heard), ...starters(own), sheetLinksModule({ watchFolder: quiet })],
+    ],
   })) as SheetLab;
   x.own = own;
   sheet = new FakeSheet(() => x.clock.now());
@@ -205,9 +217,9 @@ export async function sheetLab(t: TestContext, text?: string): Promise<SheetLab>
   };
   x.tracker('pipeline', text);
   x.talk = x.chat();
-  x.look = async () => {
+  x.look = async (ms = MINUTE) => {
     // The time of day alone moves, so that no timer of the engine looks as well.
-    x.clock.set(MINUTE);
+    x.clock.set(ms);
     // As the watcher and the scheduler do it: the source says whether there is news, and the job runs for it.
     for (const [slug, now] of own.made) {
       const { a } = now;

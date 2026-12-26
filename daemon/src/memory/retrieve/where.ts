@@ -7,6 +7,8 @@ export interface Reach {
   ctx: SpaceContext;
   onBehalfOf?: string;
   kinds?: readonly RecallKind[];
+  /** Sources of documents that this run may not read, so nothing of them is found or counted. */
+  withheld: readonly string[];
   /** For the block of a turn: no document, no promise that is done, and a sensitive fact only for its own predicate. */
   auto: boolean;
   /** Sensitive predicates that the message names. */
@@ -44,6 +46,8 @@ const factIs = (q: Reach): string =>
       : ['(f.valid_from BETWEEN $from AND $to OR f.value GLOB $month OR f.due GLOB $month)']),
     `f.id NOT IN (${HIDDEN})`,
   ].join(' AND ');
+/** Of a document its path is `<source>#<place in it>`. */
+const SOURCE_OF_DOCUMENT = "substr(c.path, 1, instr(c.path, '#') - 1)";
 /** Of a chunk `c`: a note, a line of the journal, a round of talk or a document. */
 const chunkIs = (q: Reach): string =>
   [
@@ -53,6 +57,9 @@ const chunkIs = (q: Reach): string =>
       WHEN 'round' THEN c.scope IN ${IN('threads')} AND c.created_at < $before
       ${q.auto ? '' : `WHEN 'document' THEN c.scope IN ${IN('facts')} OR c.scope = $here`} ELSE 0 END`,
     ...(q.kinds === undefined ? [] : [`c.kind IN ${IN('kinds')}`]),
+    ...(q.withheld.length === 0
+      ? []
+      : [`(c.kind <> 'document' OR ${SOURCE_OF_DOCUMENT} NOT IN ${IN('withheld')})`]),
     ...(q.within === undefined ? [] : ['c.created_at BETWEEN $from AND $to']),
     ...(q.asOf === undefined ? [] : ['c.created_at <= $asOf']),
     `c.id NOT IN (${HIDDEN}) AND c.path NOT IN (${HIDDEN})`,
@@ -114,6 +121,7 @@ export function valuesOf(
       threads: list(q.rounds.threads.map((t) => `thread:${t}`)),
     },
     ...{ before: q.rounds.before, kinds: list(q.kinds), auto: q.auto ? 1 : 0, named: list(q.named) },
+    withheld: list(q.withheld),
     ...{ need: list(q.onBehalfOf === undefined ? q.need : []), asOf: q.asOf ?? null },
     ...{ from: q.within?.from ?? null, to: q.within?.to ?? null, month: q.within?.month ?? null },
   };

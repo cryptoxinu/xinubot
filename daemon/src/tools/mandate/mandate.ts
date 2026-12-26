@@ -5,6 +5,7 @@ import { XinuError } from '../../errors.ts';
 import { omit } from '../../policy/case.ts';
 import { termLine } from '../../policy/mandates/lines.ts';
 import type { Mandates } from '../../policy/mandates/index.ts';
+import { calendarSubjectRule } from '../../policy/registries.ts';
 import type { Store } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { LabelStore, Tool, ToolContext } from '../types.ts';
@@ -14,11 +15,11 @@ const text = (maxLength: number): Json => ({ type: 'string', minLength: 1, maxLe
 const list = (maxItems: number, items: Json): Json => ({ type: 'array', maxItems, items });
 const SUBJECT_KINDS = [
   ...['contact', 'conversation', 'recipients', 'people', 'domain', 'contacts_group', 'wrote_first'],
-  ...['site', 'folder', 'command', 'account', 'app', 'job'],
+  ...['site', 'folder', 'command', 'account', 'app', 'job', 'calendar'],
 ];
 const CONDITIONS = [
   ...['automation', 'package', 'first_contact', 'several_people', 'group', 'invitation', 'text', 'same_text'],
-  ...['desktop_commit', 'bulk_trash', 'new_bot'],
+  ...['desktop_commit', 'bulk_trash', 'new_bot', 'shared_calendar'],
 ];
 const TERM = {
   type: 'object',
@@ -31,6 +32,7 @@ const TERM = {
         ...{ account: text(128), handle: text(320), conversation: text(512), domain: text(253) },
         ...{ handles: list(200, text(320)), group: text(128), origin: text(2048), folderId: text(128) },
         ...{ prefix: list(32, text(256)), bundleId: text(256), nodeId: text(128), name: text(64) },
+        calendar: text(1024),
       },
       required: ['kind'],
       additionalProperties: false,
@@ -58,23 +60,34 @@ export function mandateTool(o: {
   mandates: () => Mandates;
   labels: () => Pick<LabelStore, 'read'>;
 }): Tool {
-  /** A job is one of the bot that asks, whatever it says. */
-  const termOf = (x: JsonObject, bot: string): TermDraft => {
-    const subject = x['subject'] as JsonObject;
-    const term = { ...x, subject: subject['kind'] === 'job' ? { ...subject, bot } : subject };
+  /** A job is one of the bot that asks, and a calendar has the name and the readers that its service says, whatever it says. */
+  const subjectOf = async (subject: JsonObject, { bot, space }: ToolContext): Promise<JsonObject> => {
+    if (subject['kind'] === 'job') return { ...subject, bot };
+    const { account, calendar } = subject;
+    const read = calendarSubjectRule();
+    if (subject['kind'] !== 'calendar' || typeof account !== 'string' || typeof calendar !== 'string')
+      return subject;
+    if (read === undefined) throw new XinuError('unsupported', 'no calendar can be read here');
+    return { ...(await read(space, { account, calendar })) };
+  };
+  const termOf = async (x: JsonObject, ctx: ToolContext): Promise<TermDraft> => {
+    const subject = await subjectOf(x['subject'] as JsonObject, ctx);
+    const term = { ...x, subject };
     if (!validateTermDraft(term))
       throw new XinuError('invalid_argument', `a term about ${termKind(subject)} needs other fields`);
     return term;
   };
 
-  function propose(wish: Wish, ctx: ToolContext): JsonObject {
+  async function propose(wish: Wish, ctx: ToolContext): Promise<JsonObject> {
     const { add, days } = wish;
+    const terms = await Promise.all((add ?? []).map((x) => termOf(x, ctx)));
     const draft: MandateDraft = {
       ...omit(wish, 'add', 'days'),
       ...{ bot: ctx.bot, space: ctx.space },
-      ...(add === undefined ? {} : { add: add.map((x) => termOf(x, ctx.bot)) }),
+      ...(add === undefined ? {} : { add: terms }),
       ...(days === undefined ? {} : { notAfter: ctx.clock.now() + days * DAY_MS }),
     };
+    await o.mandates().readGroups(draft);
     const made = o.store().tx((t) =>
       o.mandates().propose(t, draft, {
         ...{ bot: ctx.bot, runId: ctx.runId, threadId: ctx.threadId },
@@ -136,9 +149,9 @@ export function mandateTool(o: {
         },
       },
     },
-    run(op, args, ctx) {
-      const value = op === 'status' ? status(ctx) : propose(args as Wish, ctx);
-      return Promise.resolve({ origin: 'system', content: facts(value) });
+    async run(op, args, ctx) {
+      const value = op === 'status' ? status(ctx) : await propose(args as Wish, ctx);
+      return { origin: 'system', content: facts(value) };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: (op) => (op === 'status' ? 'Looking at its mandate' : 'Writing a mandate for you to sign'),

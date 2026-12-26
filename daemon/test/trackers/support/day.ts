@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../../src/documents/module.ts';
+import { sheetLinksModule } from '../../../src/sheet-links/module.ts';
 import { trackersModule } from '../../../src/trackers/module.ts';
 import type { Template } from '../../../src/trackers/types.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
@@ -39,9 +40,13 @@ export interface Row {
 export async function trackerDay(
   t: TestContext,
   turns: Turn[] | ((seen: Seen) => Turn | undefined),
-  o: { templates?: Template[] } & Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'root' | 'tools'> = {},
+  o: {
+    templates?: Template[];
+    /** So often a sheet online is asked whether it is another one. */
+    asksEveryMs?: number;
+  } & Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'root' | 'tools' | 'web' | 'rules'> = {},
 ): Promise<TrackerDay> {
-  const { templates = [], ...rest } = o;
+  const { templates = [], asksEveryMs, ...rest } = o;
   const d = (await wholeDaemon(t, turns, {
     ...rest,
     swap: (m, folder) =>
@@ -49,7 +54,9 @@ export async function trackerDay(
         ? documentsModule({ folder, sandbox: new PlainRunner() })
         : m.name === 'trackers'
           ? trackersModule({ templates: withShipped(templates) })
-          : onOneDisk(m, folder),
+          : m.name === 'sheet-links' && asksEveryMs !== undefined
+            ? sheetLinksModule({ everyMs: asksEveryMs })
+            : onOneDisk(m, folder),
   })) as TrackerDay;
   watch(d.script);
   // The first files of `home/` are those of the bots: a tracker before them would keep the first bot from being made.
