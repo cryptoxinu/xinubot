@@ -36,6 +36,8 @@ const rowsOf = async (d: WholeDaemon): Promise<HealthAnswer['components']> =>
 
 test('health.rows: every component that is ever reported has one row, and it goes when it is well again', async (t) => {
   const d = await wholeDaemon(t, []);
+  // The parts outside the core begin one after another in the first minute.
+  await d.waited(60_000);
   await until(() => d.host.health().every((m) => m.state !== 'starting'));
   const names = reported();
   for (const name of ['audit', 'home', 'job.x', 'policy', 'purge', 'quota.x', 'vault', 'host_memory'])
