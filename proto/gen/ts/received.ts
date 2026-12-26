@@ -74,6 +74,8 @@ export type PictureId = string;
 
 export type DocEditId = string;
 
+export type FileJobId = string;
+
 export type FindId = string;
 
 export type RoomId = string;
@@ -132,7 +134,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -1520,6 +1522,12 @@ export interface AutomationChanged {
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
+}
+
+/** A job on files of the owner (L50) has another state. */
+export interface FileJobChanged {
+  jobId: FileJobId;
+  state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
 export interface RecordChanged {
@@ -4516,6 +4524,47 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+export interface DocsStartParams {
+  jobId: FileJobId;
+  step: string;
+  op: "render" | "read" | "ocr" | "print" | "unknown";
+  files: string[];
+  pages?: DocsPage[];
+  dpi?: number;
+  edge?: number;
+  form?: "raw" | "png" | "unknown";
+  languages?: string[];
+}
+
+export interface DocsPage {
+  file: number;
+  page: number;
+  turn?: number;
+}
+
+export interface DocsJobParams {
+  jobId: FileJobId;
+}
+
+export interface DocsStarted {
+  started: boolean;
+}
+
+/** Of the newest step of the job, kept for 24 hours. done: pages that are ready. gone: nobody here knows of it. code and message: why it failed, in words that name nothing of the file. */
+export interface DocsStatus {
+  step?: string;
+  state: "running" | "done" | "failed" | "gone" | "unknown";
+  done: number;
+  code?: ErrorCode;
+  message?: string;
+}
+
+/** ended: no worker of this job is left. */
+export interface DocsCancelled {
+  ended: boolean;
+}
+
 export interface MediaConvertParams {
   blob: Sha256;
 }
@@ -5685,6 +5734,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
@@ -5759,6 +5809,7 @@ export interface ReceivedTypes {
   "DocFileId": DocFileId;
   "PictureId": PictureId;
   "DocEditId": DocEditId;
+  "FileJobId": FileJobId;
   "FindId": FindId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
@@ -6012,6 +6063,7 @@ export interface ReceivedTypes {
   "DeviceEnrolled": DeviceEnrolled;
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
+  "FileJobChanged": FileJobChanged;
   "RecordChanged": RecordChanged;
   "VaultSaved": VaultSaved;
   "VaultChanged": VaultChanged;
@@ -6425,6 +6477,12 @@ export interface ReceivedTypes {
   "FileFound": FileFound;
   "FileFindResult": FileFindResult;
   "FilePublishParams": FilePublishParams;
+  "DocsStartParams": DocsStartParams;
+  "DocsPage": DocsPage;
+  "DocsJobParams": DocsJobParams;
+  "DocsStarted": DocsStarted;
+  "DocsStatus": DocsStatus;
+  "DocsCancelled": DocsCancelled;
   "MediaConvertParams": MediaConvertParams;
   "MediaPageParams": MediaPageParams;
   "MediaTextParams": MediaTextParams;
