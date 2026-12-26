@@ -113,6 +113,12 @@ test('outbound.single_caller: one place in the daemon sends, and it is effect.ts
       .sort();
   assert.deepEqual(using(taken), ['outbound/effect.ts']);
   assert.deepEqual(using(/\bsender\??\.send\(|\.send\(a, key/), ['outbound/effect.ts']);
+  // Nor does anybody get hold of the senders as a whole, or of the one that the module of mail shows.
+  assert.deepEqual(using(/(?:import \* as [^;]*|export [^;]*|import\()['"][^'"]*\bsenders\.ts['"]/), []);
+  assert.deepEqual(
+    using(/(?:port|optional)\('mail'\)\??\.sender\b|\{[^}]*\bsender\b[^}]*\} = [^;]*'mail'/),
+    [],
+  );
   const effect = readFileSync(join(root, 'outbound/effect.ts'), 'utf8');
   assert.equal(effect.match(/\.send\(/g)?.length, 1);
 });

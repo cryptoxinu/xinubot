@@ -16,20 +16,28 @@ const address = searchParams.get('address') ?? '';
 const apple = Number(searchParams.get('apple'));
 /** Google as an owner's account meets it: where access is given and renewed, and where the mail, the files and the sheets are. */
 const SERVICES = ['oauth2', 'gmail', 'www', 'sheets'].map((name) => `${name}.googleapis.com`);
+/** A server beside the site: its name, its public address and port, and the port on this Mac behind which it stands. */
+type Beside = [name: string, address: string, port: number, here: number];
+const beside = JSON.parse(searchParams.get('beside') ?? '[]') as Beside[];
 const real = net.connect;
 const realHttp2 = http2.connect;
 
 const refused = (what: string): Error => new Error(`${what} is not in the internet of this test`);
 Object.assign(dns, {
-  lookup: (host: string) =>
-    /(^|\.)example\.(com|org|net)$/.test(host) || SERVICES.includes(host)
-      ? Promise.resolve([{ address, family: 4 }])
-      : Promise.reject(refused(host)),
+  lookup: (host: string) => {
+    const at =
+      /(^|\.)example\.(com|org|net)$/.test(host) || SERVICES.includes(host)
+        ? address
+        : beside.find(([name]) => name === host)?.[1];
+    return at === undefined ? Promise.reject(refused(host)) : Promise.resolve([{ address: at, family: 4 }]);
+  },
 });
 Object.assign(net, {
   connect: (...args: unknown[]) => {
     const [to] = args as [TcpNetConnectOpts];
     if (typeof to === 'object' && to.host === address) return real({ host: '127.0.0.1', port: site });
+    const other = beside.find(([, a, port]) => typeof to === 'object' && to.host === a && to.port === port);
+    if (other !== undefined) return real({ host: '127.0.0.1', port: other[3] });
     if (typeof to === 'object' && to.host !== undefined && !['127.0.0.1', 'localhost'].includes(to.host))
       throw refused(to.host);
     return (real as (...a: unknown[]) => net.Socket)(...args);

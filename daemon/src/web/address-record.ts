@@ -22,16 +22,27 @@ export interface ReadStep {
 }
 export type LinksOf = (s: ReadStep) => Link[];
 
-const readers = new Registry<string, { linksOf: LinksOf; opens: boolean }>('reader of links');
+/** Where the messages in a result want their answers, when that is not who wrote them. */
+export type AnswersOf = (s: ReadStep) => string[];
+interface ReaderOfLinks {
+  linksOf: LinksOf;
+  answersOf?: AnswersOf | undefined;
+  opens: boolean;
+}
+
+const readers = new Registry<string, ReaderOfLinks>('reader of links');
 /**
  * In `wire`: how the addresses in the results of a tool are found again. Code that read the source says where they
  * stood, never the page or the model. A tool of which nobody says so gives none: what a shell prints or a file of the
  * bot holds can be text that the model wrote itself. With `opens: false` its addresses may stand in a document, and no
  * page is opened for them. `tool` may end in `*`, for tools that are looked up when they are asked for.
  */
-export const registerLinks = (tool: string, linksOf: LinksOf, { opens = true } = {}): void =>
-  readers.add(tool, { linksOf, opens });
-const readerOf = (tool: string): { linksOf: LinksOf; opens: boolean } | undefined =>
+export const registerLinks = (
+  tool: string,
+  linksOf: LinksOf,
+  { opens = true, answersOf }: { opens?: boolean; answersOf?: AnswersOf } = {},
+): void => readers.add(tool, { linksOf, answersOf, opens });
+const readerOf = (tool: string): ReaderOfLinks | undefined =>
   readers.get(tool) ??
   readers
     .keys()
@@ -44,6 +55,8 @@ export interface AddressRecord {
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
   addresses(threadId: string): Promise<ReadonlySet<string>>;
+  /** Where the messages that a tool has read in this thread want their answers, when that is not who wrote them. */
+  answers(threadId: string): Promise<ReadonlySet<string>>;
   /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
   holds(threadId: string, words: string): Promise<boolean>;
 }
@@ -173,6 +186,20 @@ export class StoredAddresses implements AddressRecord {
     return new Set((await this.#given(threadId, { all: true })).map((l) => l.url));
   }
 
+  async answers(threadId: string): Promise<ReadonlySet<string>> {
+    const steps = this.#store().readTx((r) => threadsAbove(r, threadId).flatMap((id) => stepsIn(r, id)));
+    const all = new Set<string>();
+    for (const s of steps) {
+      const answersOf = readerOf(s.tool)?.answersOf;
+      if (answersOf === undefined) continue;
+      const found = await this.#ofStep('answers', s, (step) =>
+        answersOf(step).map((url) => ({ url, from: 'answers' })),
+      );
+      for (const { url } of found) all.add(url);
+    }
+    return all;
+  }
+
   async holds(threadId: string, words: string): Promise<boolean> {
     const phrase = (plainWords(words) ?? []).join(' ');
     if (phrase === '') return false;
@@ -234,8 +261,14 @@ export class StoredAddresses implements AddressRecord {
 
   async #inStep(s: { id: string; tool: string; blob: string }): Promise<Link[]> {
     const linksOf = readerOf(s.tool)?.linksOf;
-    if (linksOf === undefined) return [];
-    return this.#once(`${s.id} ${s.blob}`, async () => {
+    return linksOf === undefined ? [] : this.#ofStep('links', s, linksOf);
+  }
+  #ofStep(
+    what: 'links' | 'answers',
+    s: { id: string; tool: string; blob: string },
+    linksOf: LinksOf,
+  ): Promise<Link[]> {
+    return this.#once(`${what} ${s.id} ${s.blob}`, async () => {
       const { call, result } = await readJson<StoredCall>(this.#blobs(), s.blob);
       if (result === undefined || result.isError) return [];
       return linksOf({ tool: s.tool, operation: call.operation, args: call.args, result });

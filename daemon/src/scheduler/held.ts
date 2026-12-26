@@ -32,6 +32,8 @@ export interface Outdated {
 /** Which device says a firing itself, so that it gets no push for it (R-449), and what of it is no longer right (R-612). */
 export interface HeldFirings {
   speaks(deviceId: string, firing: { firingId: string; text: string; dueAt: number }): boolean;
+  /** What it said that it holds may be lost there, so from now on the daemon speaks at once. */
+  distrust(t: Tx, deviceId: string): void;
   /**
    * Looks at what the device holds of this reminder, which has changed, and keeps in mind what is wrong of it. Null: of all,
    * without what is known to be wrong already.
@@ -59,18 +61,23 @@ const outdatedOf = (row: Row): Outdated => ({
   before: Number(row['outdated_since']),
 });
 
+/** Hears which firings a device has rung by itself. */
+type Rang = (t: Tx, deviceId: string, firingIds: readonly string[]) => void;
+
 export class Held implements HeldFirings {
   readonly #p: Parts;
   readonly #reminders: Pick<Reminders, 'nextAt' | 'about'>;
   readonly #rows: () => ReminderRows | null;
+  readonly #rang: Rang;
 
   constructor(
     p: Parts,
-    o: { reminders: Pick<Reminders, 'nextAt' | 'about'>; rows: () => ReminderRows | null },
+    o: { reminders: Pick<Reminders, 'nextAt' | 'about'>; rows: () => ReminderRows | null; rang?: Rang },
   ) {
     this.#p = p;
     this.#reminders = o.reminders;
     this.#rows = o.rows;
+    this.#rang = o.rang ?? (() => undefined);
   }
 
   speaks(deviceId: string, { firingId, text, dueAt }: { firingId: string; text: string; dueAt: number }) {
@@ -83,6 +90,11 @@ export class Held implements HeldFirings {
           )
           .get([deviceId, firingId, revOf(text, dueAt)]) !== undefined,
     );
+  }
+
+  distrust(t: Tx, deviceId: string): void {
+    // The rows stay: what is wrong of them is still to be taken away there.
+    t.prepare('UPDATE held_firings SET is_backup = 1 WHERE device_id = ?').run([deviceId]);
   }
 
   /** What comes of these reminders after `from`, as this device may know it: the `rev` and the time of each firing. */
@@ -226,6 +238,7 @@ export class Held implements HeldFirings {
       const isRight = came === null ? stands?.has(firingId) === true : !this.#isAnswered(t, came);
       if (!isRight) gone.push(firingId);
     }
+    this.#rang(t, deviceId, shown);
     return [...new Set(gone)];
   }
 }
