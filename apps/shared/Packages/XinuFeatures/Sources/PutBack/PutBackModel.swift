@@ -21,6 +21,7 @@ final class PutBackModel {
   var lost: Int? { restore.flatMap { stage.host.entriesLost(by: $0) } }
 
   func read() async {
+    if !isLoaded { problem = nil }
     do {
       restore = try await stage.host.restore()
       unchecked = try await stage.host.openLedger()

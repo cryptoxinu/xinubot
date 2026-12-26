@@ -197,8 +197,14 @@
 
     public var restored: RestoreView?
     public var lost: Int?
+    /// So many answers about it are lost on the way.
+    public var losesRestore = 0
     public func restore() async throws -> RestoreView? {
       if let failure { throw failure }
+      if losesRestore > 0 {
+        losesRestore -= 1
+        throw TransportError.hostSilent
+      }
       return restored
     }
     public func entriesLost(by restore: RestoreView) -> Int? { lost }

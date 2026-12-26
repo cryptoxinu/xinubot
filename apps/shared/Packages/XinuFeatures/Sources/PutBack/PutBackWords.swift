@@ -9,9 +9,12 @@ enum PutBackWords {
     let id: String
     let title: String
     var line: String?
+    /// In place of that of its group.
+    var symbol: String?
   }
 
   static let goOn = "Go on"
+  static let first = "Look at this first"
   static let signIn = "Sign in again"
   static let grants = "Permissions that wait for you"
   static let automations = "Automations that wait for you"
@@ -44,7 +47,8 @@ enum PutBackWords {
     }
   }
 
-  static let waits = "Your bots do nothing until you go on. Nothing was sent."
+  /// What was under way when the backup was made can have gone out before that: see `firstRows`.
+  static let waits = "Your bots do nothing until you go on. Putting it back sent nothing."
 
   /// What the card on "You" says.
   static func cardTitle(_ kind: RestoreView.Kind) -> String {
@@ -53,6 +57,30 @@ enum PutBackWords {
   static func card(_ restore: RestoreView) -> String {
     if restore.paused { return "Your bots wait for you" }
     return restore.left == 1 ? "1 thing waits" : "\(restore.left) things wait"
+  }
+
+  // MARK: What the owner has to know before they go on
+
+  static func firstRows(_ restore: RestoreView) -> [Row] {
+    var rows: [Row] = []
+    let (sends, files) = (restore.unconfirmed, restore.lost)
+    if sends > 0 {
+      rows.append(
+        Row(
+          id: "unconfirmed",
+          title: sends == 1 ? "1 message may have gone out" : "\(sends) messages may have gone out",
+          line: "Look before you send \(sends == 1 ? "it" : "them") again", symbol: "envelope"))
+    }
+    if files > 0 {
+      rows.append(
+        Row(
+          id: "lost",
+          title: files == 1 ? "1 file did not come back" : "\(files) files did not come back",
+          line:
+            "The backup did not have \(files == 1 ? "it" : "them") or could not open \(files == 1 ? "it" : "them")",
+          symbol: "doc"))
+    }
+    return rows
   }
 
   // MARK: What could not be checked
@@ -143,6 +171,8 @@ enum PutBackWords {
 }
 
 extension RestoreView {
-  /// How many things the owner has not given back yet.
-  var left: Int { signIn.count + grants.count + automations.count + settings.count }
+  /// How many things the owner has not given back yet, as the page shows them.
+  var left: Int {
+    signIn.count + grants.count + automations.count + PutBackWords.settingRows(settings).count
+  }
 }

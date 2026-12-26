@@ -70,7 +70,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       hearAgain(t, at);
     }
     const facts = { epoch, setAt: f.setAt, auditN: f.auditHead.n };
-    noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at, ...facts }, did);
+    const files = { lost: f.lost.map((l) => l.plain), lostBefore: f.lostBefore };
+    noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at, ...facts, ...files }, did);
     p.audit.append(t, {
       kind: 'restore',
       body: { how: j.kind, set: j.set, setAt: f.setAt, from: f.auditHead.n, epoch },
@@ -79,7 +80,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     // What a way back changed is said by the update.
     if (j.kind === 'restore') tellOnce(t, 'restore_report', at, at);
     // The owner has read of these before they let the restore go on without them.
-    const lacks = [...f.lost.map((l) => l.plain), ...f.lostBefore];
+    const lacks = [...files.lost, ...files.lostBefore];
     noteTold(t, Object.fromEntries(lacks.map((name) => [name, 'lost' as const])), at);
   });
 }

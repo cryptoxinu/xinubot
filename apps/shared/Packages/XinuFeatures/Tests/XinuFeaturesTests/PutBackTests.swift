@@ -40,6 +40,23 @@ import XinuSync
     }
   }
 
+  /// Work goes on from this page alone, so it names what cannot be made good later.
+  @Test func whatMayHaveGoneOutAndWhatIsMissingComesFirst() {
+    #expect(!PutBackWords.waits.contains("Nothing was sent"))
+    let rows = PutBackWords.firstRows(restored)
+    #expect(
+      rows.map(\.title) == ["1 message may have gone out", "2 files did not come back"])
+    #expect(rows[0].line == "Look before you send it again")
+    var whole = restored
+    (whole.unconfirmed, whole.lost) = (0, 0)
+    #expect(PutBackWords.firstRows(whole).isEmpty)
+    (whole.unconfirmed, whole.lost) = (3, 1)
+    #expect(
+      PutBackWords.firstRows(whole).map(\.title) == [
+        "3 messages may have gone out", "1 file did not come back",
+      ])
+  }
+
   @Test func whatWaitsIsSaidInPlainWords() {
     #expect(
       PutBackWords.accountRows(restored.signIn).map(\.title) == [
@@ -95,7 +112,7 @@ import XinuSync
     #expect(PutBackWords.card(restored) == "Your bots wait for you")
     var later = restored
     later.paused = false
-    #expect(PutBackWords.card(later) == "9 things wait")
+    #expect(PutBackWords.card(later) == "8 things wait", "as many as the page has rows")
   }
 
   // MARK: The way on
@@ -164,6 +181,27 @@ import XinuSync
     host.restored?.seen = true
     await PutBackSurface.openIfUnread(stage)
     #expect(stage.surface == nil)
+  }
+
+  @Test func anAnswerThatIsLostIsAskedForAgain() async {
+    let host = HarnessHost()
+    host.restored = restored
+    let stage = Stage(host: host, catalog: Catalog(registrations))
+    let waits = [Duration](repeating: .milliseconds(1), count: 2)
+    host.losesRestore = 2
+    await PutBackSurface.openIfUnread(stage, waits: waits)
+    #expect(stage.surface?.surface == PutBackSurface.id)
+    // It ends, as the card on "You" is there still.
+    stage.surface = nil
+    host.losesRestore = 4
+    await PutBackSurface.openIfUnread(stage, waits: waits)
+    #expect(stage.surface == nil && host.losesRestore == 1)
+    // On the page itself the owner asks again.
+    let model = PutBackModel(stage: stage)
+    await model.read()
+    #expect(model.restore == nil && model.problem != nil)
+    await model.read()
+    #expect(model.restore == restored && model.problem == nil)
   }
 
   @Test func itTakesThePlaceOfNothing() async {

@@ -6,6 +6,8 @@ final class PutBackUITests: DemoCase {
     start("scene.back")
     see("put_back.time")
     seeText("7 entries of the log came after that and are gone.")
+    seeText("1 message may have gone out")
+    seeText("2 files did not come back")
     seeText("Sign in again")
     picture("put-back")
     tap("put_back.go_on")

@@ -144,7 +144,7 @@ import XinuVerify
     await new.restore(from: mac.backup)
     let view = RestoreView(
       id: 2, kind: .restore, setAt: 1, restoredAt: 2, auditN: 13, seen: false, paused: true,
-      signIn: [], grants: [], automations: [], settings: [])
+      unconfirmed: 0, lost: 0, signIn: [], grants: [], automations: [], settings: [])
     await new.cameBack(view)
     let pairing = try await scan(new, phone)
     #expect(await !new.seen.contains { $0.path == "/restore" }, "nobody asks before the yes")
@@ -212,7 +212,7 @@ import XinuVerify
       }
     }
     let pairing = try await scan(new, phone)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     let heard = await new.seen
     #expect(heard.map(\.path) == ["/pair/successor"])
     let own = try phone.vault.signers(try #require(before).keys).device
@@ -242,7 +242,7 @@ import XinuVerify
     }
     #expect(phone.identity?.gaveSecret == nil)
     let pairing = try await scan(new, phone)
-    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(pairing.step == .unproven)
     #expect(await new.greetings == 0)
     #expect(await new.seen.isEmpty)
     await workspace.close()

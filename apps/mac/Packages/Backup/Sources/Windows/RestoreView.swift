@@ -158,8 +158,8 @@ struct RestoreView: View {
       line: report.isWayBack
         ? "Your data is as it was \(BackupModel.day(report.setAt)). This Mac could not follow by itself. Until you "
           + "have read this, nothing that you sign on your iPhone works."
-        : "As it was \(BackupModel.day(report.setAt)). What came after that is gone, and your iPhone can show "
-          + "how much. \(report.pause)",
+        : "As it was \(BackupModel.day(report.setAt)). What came after that is gone, and your iPhone may be able "
+          + "to show how much. \(report.pause)",
       fault: flow.fault
     ) {
       VStack(alignment: .leading, spacing: 12) {

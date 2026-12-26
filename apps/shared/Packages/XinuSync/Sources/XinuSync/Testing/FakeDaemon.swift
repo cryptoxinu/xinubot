@@ -94,10 +94,12 @@
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
     /// It came back from a backup. While nobody has read this, no resume is taken.
-    public private(set) var restored: RestoreView?
+    public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
+    /// Changes of the rules that such a stand-in keeps. They stand in the one list beside those of `settings`.
+    public var rulesBeside: RulesBeside?
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
@@ -112,7 +114,11 @@
     public private(set) var strayed = 0
     private var isKnownAsImpostor = false
 
-    private var devices: [String: String] = [:]
+    /// What it says of its Mac.
+    public internal(set) var settings = FakeSettings()
+    var vault: [ItemId: FakeItem] = [:]
+    var devices: [String: String] = [:]
+    var names: [DeviceId: String] = [:]
     /// What a device will know it by after a restore.
     public private(set) var secrets: [DeviceId: String] = [:]
     /// The devices that a restore cut off, until they have paired again and called.
@@ -206,7 +212,9 @@
     }
 
     /// What a restore left for the owner. No device that pairs later is told in any other way that all is paused.
-    public func cameBack(_ view: RestoreView) { restored = view }
+    public func cameBack(_ view: RestoreView) {
+      (restored, settings.isPaused) = (view, view.paused)
+    }
 
     /// What a backup holds.
     public struct Backup: Sendable {
@@ -242,7 +250,7 @@
     }
 
     /// A client reads the stream.
-    public var isWatched: Bool { !sockets.isEmpty }
+    public var isWatched: Bool { sockets.values.contains { !$0.isClosed } }
     /// Streams that were ended here.
     public private(set) var cuts = 0
 
@@ -310,11 +318,23 @@
     /// How many files were uploaded or kept here.
     public var uploads: Int { blobs.count }
     public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
+    /// Uploads that no message names go after a day.
+    public func forgetFiles() { blobs = [:] }
 
     public func add(message: MessageRecord) {
       if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
       messages.append(message)
       append(.messageCreated(MessageCreated(message: message)), in: message.threadId)
+    }
+
+    /// Another text in the first block of a message.
+    func rewrite(_ id: MessageId, _ block: TextBlock, _ chips: [VaultChip]? = nil) {
+      guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+      messages[index].blocks[0] = .text(block)
+      messages[index].chips = chips
+      append(
+        .messageBlock(MessageBlockDone(messageId: id, blockIndex: 0, block: .text(block))),
+        in: messages[index].threadId)
     }
 
     public func add(card: CardRecord) {
@@ -365,6 +385,7 @@
       active[id] = state
       startedAt[id] = startedAt[id] ?? now().millis
       append(.runState(RunStateChanged(runId: id, state: state, needs: needs)), in: thread)
+      if state == .succeeded { set { $0.hasAsked = true } }
     }
 
     /// What the engine does with a stop word.
@@ -595,6 +616,12 @@
         let sha = sha256Hex(body)
         blobs[sha] = body
         return try json(BlobAnswer(sha256: sha, size: body.count))
+      case ("GET", _, _):
+        guard
+          let page = try page(
+            words, { name in query?.queryItems?.first { $0.name == name }?.value })
+        else { return try once(words, body, device) }
+        return page
       default: return try once(words, body, device)
       }
     }
@@ -626,6 +653,11 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("devices", "continuity"):
+        let secret = try read(ContinuityRequest.self, body).secret
+        guard secrets[device] ?? secret == secret else { throw refusal(.conflict) }
+        secrets[device] = secret
+        return try json(JSONObject())
       case ("rules", "undo"):
         guard case .string(let version)? = fields["version"] else {
           throw refusal(.invalidArgument)
@@ -636,10 +668,9 @@
         let request = try read(RulesApplyRequest.self, body)
         try said(request.messageId)
         return try json(TaskChangeAnswer(version: "\(request.version)-applied", gone: false))
-      case ("vault", "put-back"):
+      case ("vault", "put-back") where fields["valueOnly"] == .bool(true):
         // Under a line of code only the value goes back: the message stays as it is.
         let request = try read(VaultPutBackRequest.self, body)
-        guard request.valueOnly == true else { throw refusal(.invalidArgument) }
         return try json(["threadId": JSONValue.string(try said(request.messageId))])
       case ("vault", "use"):
         let request = try read(VaultUseRequest.self, body)
@@ -669,9 +700,15 @@
         return try accept(request, in: words[1], device, op)
       case ("runs", "cancel"):
         guard let thread = runs[words[1]] else { throw refusal(.notFound) }
+        if case .integer(let seen)? = fields["knownSeq"],
+          isJoined(words[1], in: thread, since: Int(seen), but: device)
+        {
+          return try json(CancelAnswer(runId: words[1], stopped: false, reason: .newerMessage))
+        }
         working[words[1]]?.cancel()
         // A run that has ended stays as it ended.
         if isActive(words[1]) { run(words[1], .cancelled, in: thread) }
+        return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
@@ -703,13 +740,10 @@
           return try json(["countsLater": JSONValue.bool(true)])
         }
       case ("policy", "confirm"):
-        if fields["authority"] != nil { _ = try owner(fields, [.policy, .folder], device) }
+        if let done = try change(words, fields, by: device) { return done }
         let grants: [SignedAuthority] = fields["grants"].flatMap(Lenient.decode) ?? []
-        guard fields["authority"] != nil || !grants.isEmpty else { throw refusal(.invalidArgument) }
+        guard !grants.isEmpty else { throw refusal(.invalidArgument) }
         for grant in grants { try renew(grant, device) }
-        if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
-      case ("limits", "raise"):
-        _ = try owner(fields, [.limit], device)
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
       case ("restore", "seen"):
@@ -717,13 +751,6 @@
         guard let restored else { throw refusal(.notFound) }
         guard restored.id == request.restore else { throw refusal(.conflict) }
         self.restored?.seen = true
-      case ("resume", _):
-        _ = try owner(fields, [.resume], device)
-        if restored?.seen == false {
-          throw refusal(.conflict, ["reason": .string("restore_unread")])
-        }
-        restored?.paused = false
-        append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
@@ -744,15 +771,43 @@
         }
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
-      case ("devices", "revoke"): try drop(words[1])
-      case ("devices", "continuity"):
-        let secret = try read(ContinuityRequest.self, body).secret
-        guard secrets[device] ?? secret == secret else { throw refusal(.conflict) }
-        secrets[device] = secret
+      case ("devices", "revoke"):
+        if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
+        try drop(words[1])
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
-      default: break
+      case ("vault", _): if let done = try vaulted(words, body) { return done }
+      default: if let done = try change(words, fields, by: device) { return done }
       }
       return Data("{}".utf8)
+    }
+
+    /// The last one that could answer says first whose the others are (R-541).
+    private func leave(_ about: [WhoseDevice]) throws {
+      let open = settings.inQuestion.filter { id in !about.contains { $0.deviceId == id } }
+      if !open.isEmpty {
+        throw refusal(
+          .conflict,
+          [
+            "reason": .string("whose_first"),
+            "devices": .array(
+              open.map { .object(["id": .string($0), "name": .string(names[$0] ?? "")]) }),
+          ])
+      }
+      for one in about where one.is == .notMe { try drop(one.deviceId) }
+      settings.inQuestion.removeAll { id in
+        about.contains { $0.deviceId == id && $0.is != .later }
+      }
+    }
+
+    /// The owner asked this run something more on another device since `seq`.
+    private func isJoined(
+      _ run: RunId, in thread: ThreadId, since seq: Int, but device: DeviceId
+    ) -> Bool {
+      log.contains {
+        guard $0.seq > seq, case .messageCreated(let new) = $0.payload else { return false }
+        return new.message.threadId == thread && new.message.role == .owner
+          && new.message.runId == run && new.message.deviceId != device
+      }
     }
 
     /// The thread of a message of the owner. Anything else is refused, as the daemon does.
@@ -768,7 +823,7 @@
       if case .proposal(let body) = card.body { body.proposalId } else { nil }
     }
 
-    private func owner(
+    func owner(
       _ fields: JSONObject, _ kinds: [SignedKind], _ device: DeviceId
     ) throws -> OwnerBody {
       try policy.owner(
@@ -950,6 +1005,11 @@
           guard words.attachments.allSatisfy({ blobs[$0.blob] != nil }) else {
             throw refusal(.notFound)
           }
+        }
+        if settings.keepsDraftsApart, parts[0] == "unsent" {
+          return try json(
+            StatePutAnswer(
+              rev: stored?.rev ?? 0, stateSeq: stateSeq, value: put.value, localOnly: true))
         }
         store(key, put.value, device)
       }
@@ -1143,14 +1203,14 @@
 
     // MARK: JSON
 
-    private func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
+    func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
     private func text(_ value: some Encodable) throws -> String {
       String(decoding: try json(value), as: UTF8.self)
     }
     private func value(_ value: some Encodable) throws -> JSONValue {
       try JSONDecoder().decode(JSONValue.self, from: json(value))
     }
-    private func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
       do { return try JSONDecoder().decode(type, from: data) } catch {
         throw refusal(.invalidArgument)
       }
@@ -1203,6 +1263,7 @@
     private let continuation: AsyncThrowingStream<String, any Error>.Continuation
     private let onText: @Sendable (FakeSocket, String) async -> Void
     private let headers: [String: String]
+    private let closed = Mutex(false)
 
     init(
       _ device: DeviceId, _ headers: [String: String],
@@ -1225,6 +1286,11 @@
         throw TransportError.hostSilent
       }.value
     }
-    func close() { continuation.finish() }
+    func close() {
+      closed.withLock { $0 = true }
+      continuation.finish()
+    }
+    /// By the app. The daemon ends one with `end`.
+    var isClosed: Bool { closed.withLock { $0 } }
   }
 #endif

@@ -2262,7 +2262,7 @@ export interface WaitingSetting {
   value: Json;
 }
 
-/** The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
+/** The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
 export interface RestoreView {
   id: number;
   kind: "restore" | "rollback" | "unknown";
@@ -2271,6 +2271,8 @@ export interface RestoreView {
   auditN: number;
   seen: boolean;
   paused: boolean;
+  unconfirmed: number;
+  lost: number;
   signIn: WaitingSignIn[];
   grants: GrantBody[];
   automations: WaitingAutomation[];
@@ -3037,6 +3039,39 @@ export interface PushRequest {
   pushKey: string;
   runId?: RunId;
   buildExpiresAt?: Millis;
+}
+
+/** What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data. */
+export interface PushSealed {
+  v: 1;
+  id: string;
+  epk: string;
+  nonce: string;
+  box: string;
+}
+
+/** What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing. */
+export interface PushBody {
+  kind: string;
+  title: string;
+  body: string;
+  url: string;
+  cardId?: CardId;
+  actionId?: ActionId;
+  badge?: number;
+  ids?: string[];
+}
+
+/** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */
+export interface CancelRequest {
+  clientOpId: ClientOpId;
+  knownSeq?: number;
+}
+
+export interface CancelAnswer {
+  runId: RunId;
+  stopped: boolean;
+  reason?: "newer_message" | "unknown";
 }
 
 /** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
@@ -4777,6 +4812,10 @@ export interface ReceivedTypes {
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
+  "PushSealed": PushSealed;
+  "PushBody": PushBody;
+  "CancelRequest": CancelRequest;
+  "CancelAnswer": CancelAnswer;
   "VaultPutBackRequest": VaultPutBackRequest;
   "VaultUseRequest": VaultUseRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;

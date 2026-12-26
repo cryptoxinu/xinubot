@@ -200,6 +200,71 @@ test('LN-6: a plan limit before any output continues the same run on the native 
   assert.ok(d.rows('SELECT 1 AS n FROM breakers').length > 0, 'the plan limit held the sign-in at a breaker');
 });
 
+// LN-38 (fifth look): a run HELD before the plan even starts (the breaker from an earlier limit) stores no step, so the
+// owner's words sit unconsumed. The native fallback must carry them over (begins:false), not skip them as it would if
+// `begins` were hardcoded true. First message hits a plan limit and is answered natively; the second is held before the
+// start, and the native model must receive the SECOND message's text, not just the first.
+test('LN-38: a run held before the plan starts keeps the owner message on the native fallback', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [
+      {
+        expect: { provider: 'other', lastTextIncludes: 'First message' },
+        events: [{ text: 'Answer one.' }, { stop: 'end' }],
+      },
+      {
+        expect: { provider: 'other', lastTextIncludes: 'Second message' },
+        events: [{ text: 'Answer two.' }, { stop: 'end' }],
+      },
+    ],
+  });
+  makePlanSignIn(d);
+  const thread = await d.thread();
+  const run1 = (await d.phone.send(thread, 'First message'))['runId'] as string;
+  assert.equal(await d.settled(run1), 'succeeded', d.lines.slice(-12).join(''));
+  const run2 = (await d.phone.send(thread, 'Second message'))['runId'] as string;
+  assert.equal(await d.settled(run2), 'succeeded', d.lines.slice(-12).join(''));
+  // The breaker from run 1 holds run 2 before any child opens: no second plan session, and the plan stored no step for
+  // run 2 — so only the native fallback's `begins:false` can carry the owner's "Second message".
+  assert.equal(d.probe.sessions.length, 1, 'run 2 opened no plan child; it was held before the start');
+  const two = d.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run2);
+  assert.equal(two.length, 1, `exactly one answer for run 2; got ${two.length}`);
+  assert.match(String(two[0]?.['blocks']), /Answer two\./, 'the native model answered the second message');
+});
+
+// LN-36 (fifth look): with a full plan and a dead second key, the owner must read the second model's own lost-sign-in,
+// not the plan's "limit reached" (which would hide a dead model for days). When the native fallback's own error is a
+// lost sign-in, show THAT.
+test('LN-36: a lost sign-in on the next model is shown, not hidden behind the plan limit', async (t) => {
+  const resetsAt = Date.now() + 3_600_000;
+  const limited = (): Promise<SdkMessage[]> =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [{ expect: { provider: 'other' }, events: [{ error: { code: 'provider_auth' } }] }],
+  });
+  makePlanSignIn(d);
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  await d.settled(runId);
+  // The lost-sign-in sentence is an owner-facing system line, written by `screen.say` (role 'system'), as the plan
+  // limit line is (handover.test reads it the same way) -- not a model answer (role 'bot').
+  const said = d.rows("SELECT blocks FROM messages WHERE role = 'system' AND run_id = ?", runId);
+  const shown = said.map((r) => String(r['blocks'])).join('\n');
+  assert.match(shown, /sign-in of the provider is no longer good/, 'the dead second key is surfaced');
+  assert.doesNotMatch(shown, /plan limit is reached/, 'not hidden behind the plan limit');
+});
+
 // audit N12: an attached picture reaches the child (the runtime builds a reader from the blob store).
 test('audit N12: an attached picture is passed to the child', async (t) => {
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'); // a PNG header, enough to be a blob

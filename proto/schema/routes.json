@@ -686,7 +686,7 @@
       }
     },
     "RestoreView": {
-      "description": "The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.",
+      "description": "The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -697,6 +697,8 @@
         "auditN",
         "seen",
         "paused",
+        "unconfirmed",
+        "lost",
         "signIn",
         "grants",
         "automations",
@@ -710,6 +712,8 @@
         "auditN": { "type": "integer", "minimum": 0 },
         "seen": { "type": "boolean" },
         "paused": { "type": "boolean" },
+        "unconfirmed": { "type": "integer", "minimum": 0 },
+        "lost": { "type": "integer", "minimum": 0 },
         "signIn": { "type": "array", "items": { "$ref": "#/$defs/WaitingSignIn" } },
         "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/GrantBody" } },
         "automations": { "type": "array", "items": { "$ref": "#/$defs/WaitingAutomation" } },
@@ -1897,6 +1901,55 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "PushSealed": {
+      "description": "What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "epk", "nonce", "box"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": { "type": "string", "maxLength": 64 },
+        "epk": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 32 },
+        "box": { "type": "string" }
+      }
+    },
+    "PushBody": {
+      "description": "What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "title", "body", "url"],
+      "properties": {
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "url": { "type": "string" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "badge": { "type": "integer", "minimum": 0 },
+        "ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CancelRequest": {
+      "description": "knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "knownSeq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CancelAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "stopped"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "stopped": { "type": "boolean" },
+        "reason": { "type": "string", "enum": ["newer_message"] }
+      }
+    },
     "VaultPutBackRequest": {
       "description": "Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is.",
       "type": "object",
@@ -2337,8 +2390,8 @@
     "POST /runs/{id}/cancel": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
-      "response": { "x-json": true }
+      "request": { "$ref": "#/$defs/CancelRequest" },
+      "response": { "$ref": "#/$defs/CancelAnswer" }
     },
     "POST /cards/{id}/answer": {
       "auth": "device",

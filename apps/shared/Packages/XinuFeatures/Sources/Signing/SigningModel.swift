@@ -14,8 +14,12 @@ final class SigningModel {
     case loading
     case decision(VerifiedApproval, differences: [DraftDifference])
     case renewal([GrantRenewal])
-    /// `connector`: the same text, cut into what it says of a connector and its tools.
-    case owner(OwnerBody, change: String?, connector: ChangeText? = nil)
+    /// Amounts of money that are signed together.
+    case limits([OwnerLimit])
+    /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
+    /// says of a connector and its tools. Only that text is signed.
+    case owner(
+      OwnerBody, change: String?, words: [String] = [], connector: ChangeText? = nil)
     /// Nothing can be signed. The sheet says why.
     case refused(String)
   }
@@ -108,6 +112,7 @@ final class SigningModel {
         if !approval.choices.contains(choice) { choice = .once }
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
+    case .limits(let limits): show(.limits(limits))
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
@@ -140,6 +145,7 @@ final class SigningModel {
       show(.decision(approval, differences: []))
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
+    case .limits(let limits): show(.limits(limits))
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
@@ -179,7 +185,10 @@ final class SigningModel {
       }
       let text = ChangeText(change, digest: policy.diffDigest)
       let isConnector = text?.parts.contains { ConnectorKey($0.item) != nil } == true
-      show(.owner(.policy(policy), change: change.diff, connector: isConnector ? text : nil))
+      show(
+        .owner(
+          .policy(policy), change: change.diff, words: isConnector ? [] : change.words ?? [],
+          connector: isConnector ? text : nil))
     } catch {
       guard workspace.link.isLive else {
         waitsForLink = true
@@ -243,7 +252,7 @@ final class SigningModel {
 
   /// The word for an update goes also to a Mac that takes nothing else.
   private var isReached: Bool {
-    if case .owner(.rollback, _, _) = content {
+    if case .owner(.rollback, _, _, _) = content {
       workspace.link.takesUpdate
     } else {
       workspace.link.isLive
@@ -258,7 +267,8 @@ final class SigningModel {
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
-    case .owner(let body, let change, _):
+    case .limits(let limits): return !limits.isEmpty
+    case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
       switch body {
       case .proposal, .policy: return change != nil
@@ -297,7 +307,11 @@ final class SigningModel {
         guard let card else { return }
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
-      case .owner(let body, _, _):
+      case .limits(let limits):
+        let counts = try await workspace.submit(
+          limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
+        if !counts { self.note = Words.countsLater }
+      case .owner(let body, _, _, _):
         let counts = try await workspace.submit(
           body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
@@ -328,7 +342,7 @@ final class SigningModel {
 
   /// The change of the rules that this sheet can put away.
   var change: ProposalId? {
-    if case .owner(.policy(let policy), _, _) = content { policy.pendingId } else { nil }
+    if case .owner(.policy(let policy), _, _, _) = content { policy.pendingId } else { nil }
   }
 
   func decline() async {

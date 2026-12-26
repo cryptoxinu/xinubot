@@ -15,6 +15,7 @@ import {
   rested,
   resume,
   resumeUnread,
+  spoilFiles,
   tryRestore,
   usedDaemon,
 } from '../support/used-daemon.ts';
@@ -138,10 +139,33 @@ test('restore.unread: a second restore asks again, also from a set in which the 
   await nothingGoesOn(next, back);
   const two = await shown(back);
   assert.ok(two !== undefined && two.id > one.id && !two.seen);
+  assert.ok(two.setAt > one.setAt && two.auditN > one.auditN, 'what is gone since the first is known');
   await assert.rejects(back.change('POST', '/restore/seen', { restore: one.id }), { code: 'conflict' });
   await assert.rejects(next.mac.call('daemon.restore_seen', { epoch: one.id }));
   await nothingGoesOn(next, back);
   assert.deepEqual(await resume(back), { paused: false });
+});
+
+test('restore.unread: who restores again before anyone had read the first is told of the whole gap', async (t) => {
+  const { d, phone, used } = await backOnNewMac(t);
+  const one = await shown(phone);
+  assert.ok(one !== undefined && !one.seen);
+  // The first set after a restore is made by itself.
+  await rested(Object.assign(d, { phone }));
+  await d.host.port('backupService').idle();
+  await d.stop();
+  const set = setsIn(used.disk).at(-1) ?? '';
+  assert.match(set, new RegExp(`-e${one.id}-`));
+
+  const next = await onNewMac(t, newMac(t, { ...used, set }), []);
+  const back = await pairAgain(next, phone);
+  const gap = (v?: RestoreView) => [v?.setAt, v?.auditN];
+  const two = await shown(back);
+  assert.ok(two !== undefined && two.id > one.id && !two.seen);
+  assert.deepEqual(gap(two), gap(one));
+  assert.equal((await statusOf(next)).report.setAt, one.setAt, 'in Xinu Host, too');
+  await readRestore(back);
+  assert.deepEqual(gap(await shown(back)), gap(one), 'the page says the same after it was read');
 });
 
 test('restore.unread: the old Mac, which still answers, can say nothing for the new one', async (t) => {
@@ -170,7 +194,8 @@ test('restore.unread: the old Mac, which still answers, can say nothing for the 
 
 test('restore.unread: an owner without a phone reads it in Xinu Host, also when the journal was damaged before there was a report', async (t) => {
   const used = await usedDaemon(t);
-  const mac = newMac(t, used);
+  const without = await spoilFiles(t, used);
+  const mac = newMac(t, { ...used, without });
   const killed = await tryRestore(t, mac, { XINU_FAULT: 'before_restore_replayed:1' });
   assert.equal(killed.signal, 'SIGKILL', killed.lines.slice(-4).join('\n'));
   assert.equal(mac.files.report(), null);
@@ -180,6 +205,8 @@ test('restore.unread: an owner without a phone reads it in Xinu Host, also when 
   const { state, report } = await statusOf(d);
   assert.equal(state, 'awaiting_owner');
   assert.deepEqual([report.set, report.expired], [used.set, 1]);
+  assert.ok(without.length > 0);
+  assert.deepEqual(new Set(report.lost), new Set(without), 'it names what did not come back');
   await assert.rejects(d.mac.call('daemon.resume', {}), /came back from a backup/);
   for (let i = 0; i < 2; i++) await d.mac.call('daemon.restore_seen', { epoch: report.epoch });
   assert.deepEqual(seenRows(d), [{ epoch: report.epoch, by: 'host' }]);

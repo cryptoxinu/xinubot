@@ -9,10 +9,7 @@ import type { Host } from '../host.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
-import { lastRestore, noteSeen, restoreToRead } from './restored.ts';
-
-/** What the apps know the refusal by: they open the page `put-back` with it. */
-const UNREAD = 'restore_unread';
+import { UNREAD, lastRestore, noteSeen, readWith, restoreToRead } from './restored.ts';
 
 /**
  * The restore that is still to be read, or else the newest, as the page `put-back` shows it (rule 41). Nothing of it is
@@ -22,9 +19,13 @@ function viewOf(r: Reader): RestoreView | null {
   const unread = restoreToRead(r);
   const last = unread ?? lastRestore(r);
   if (last === undefined) return null;
+  const all = readWith(r, last);
+  const { setAt, auditN } = all[0] ?? last;
+  const unconfirmed = r.prepare("SELECT count(*) AS n FROM actions WHERE state = 'unconfirmed'").get();
   return {
-    ...{ id: last.epoch, kind: last.kind, setAt: last.setAt, restoredAt: last.at, auditN: last.auditN },
-    ...{ seen: unread === undefined, paused: isPaused(r) },
+    ...{ id: last.epoch, kind: last.kind, setAt, restoredAt: last.at, auditN },
+    ...{ seen: unread === undefined, paused: isPaused(r), unconfirmed: Number(unconfirmed?.['n']) },
+    lost: new Set(all.flatMap((one) => [...one.lost, ...one.lostBefore])).size,
     signIn: allRows(r)
       .filter((a) => isRoot(a) && a.state === 'needs_sign_in' && !isUnfinished(a))
       .map((a) => ({
@@ -60,13 +61,7 @@ export function mountPutBack(h: Host): void {
     if (noteSeen(t, epoch, by, h.clock.now()))
       h.port('audit').append(t, { kind: 'restore.seen', body: { epoch, by } });
   };
-  registerResumeGuard('restore', (r) => {
-    if (restoreToRead(r) === undefined) return null;
-    return {
-      reason: UNREAD,
-      text: 'this Mac came back from a backup. First read what that changed, on your phone or in Xinu Host',
-    };
-  });
+  registerResumeGuard('restore', (r) => (restoreToRead(r) === undefined ? null : UNREAD));
 
   mount<RouteInput, RestoreAnswer>('GET /restore', {
     handle(t) {
