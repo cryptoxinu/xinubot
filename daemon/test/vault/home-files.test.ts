@@ -286,7 +286,30 @@ test('home.settings: a stand-in in a file of settings leaves the file whole', as
   const x = await homeLab(t);
   const at = 'spaces/personal/trackers/club.yaml';
   await x.edit(`name: club\nnote: the wifi password is ${PASSWORD}\n`, at);
-  assert.match((await x.inForce(at)) ?? '', /^name: club\nnote: ".*\[vault: Wi-Fi\]"\n$/);
+  const note = /note: ".*\[vault: Wi-Fi\]"\n$/;
+  const first = (await x.inForce(at)) ?? '';
+  assert.match(first, /^name: club\n/);
+  assert.match(first, note);
+  // The next edit of the owner goes the same way, and leaves the line as it is (GA-30).
+  await x.edit(first.replace('name: club', 'name: chess club'), at);
+  assert.equal(await x.inForce(at), first.replace('name: club', 'name: chess club'));
+});
+
+test('home.settings: a line with a stand-in goes into quotes once, with its name before them (GA-30)', async () => {
+  const { quoted } = await import('../../src/vault/file-text.ts');
+  for (const [line, once] of [
+    ['note: the code is [vault: Shed]', 'note: "the code is [vault: Shed]"'],
+    ['  - code: [vault: Shed]', '  - code: "[vault: Shed]"'],
+    ['- the code is [vault: Shed]', '- "the code is [vault: Shed]"'],
+    ['the code is [vault: Shed]', '"the code is [vault: Shed]"'],
+    ['Front door: ask for [vault: Shed]', 'Front door: "ask for [vault: Shed]"'],
+    ['"front door": ask for [vault: Shed]', '"front door": "ask for [vault: Shed]"'],
+    ["note: 'the code is [vault: Shed]'", "note: 'the code is [vault: Shed]'"],
+    ['note: he said "[vault: Shed]"', 'note: "he said \\"[vault: Shed]\\""'],
+  ] as const) {
+    assert.equal(quoted('a.yaml', line), once);
+    assert.equal(quoted('a.yaml', once), once);
+  }
 });
 
 test('home.start: what the owner put back is known after a new start', async (t) => {

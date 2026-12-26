@@ -65,6 +65,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.forget': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
+  'vault.catch':
+    'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'bots.ask': TOGETHER,
   'work.spawn': TOGETHER,
   'work.check': TOGETHER,
