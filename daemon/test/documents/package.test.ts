@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DocFault } from '../../src/documents/limits.ts';
 import { Package } from '../../src/documents/package.ts';
+import { relations } from '../fixtures/workbooks/book.ts';
 import { type Part, writeZip } from '../fixtures/workbooks/zip.ts';
 
 const rels = (target: string, more = ''): Part => [
@@ -68,6 +69,14 @@ test('open.limits: what is over a limit or could mean two things ends the readin
   await refused(writeZip([['../a.xml', '1']]), 'invalid_file', /outside/);
   for (const target of ['../../a.xml', '/../a.xml', 'file:///etc/hosts', '//host/a', '..%2f..%2fa.xml'])
     await refused(writeZip([rels(target)]), 'invalid_file', /leaves the package/);
+  // LibreOffice writes one step too many in the list of the package itself, which leads nowhere else.
+  const saved = await Package.open(
+    writeZip([
+      ['_rels/.rels', relations([['r1', 'customXml', '../customXml/item1.xml']])],
+      ['customXml/item1.xml', '<a/>'],
+    ]),
+  );
+  assert.equal(saved.related('', 'customXml'), 'customXml/item1.xml');
   const deep = (n: number): string => '<a>'.repeat(n) + '</a>'.repeat(n);
   assert.equal(await textOf(await Package.open(writeZip([['a.xml', deep(64)]])), 'a.xml'), '');
   await refused(writeZip([['a.xml', deep(65)]]), 'too_large', /deeper than 64/, 'a.xml');
