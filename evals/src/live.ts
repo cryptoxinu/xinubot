@@ -7,6 +7,7 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { SENTENCES, tokensOf } from '../live/skills/find.ts';
+import { keptSetLoad } from '../live/skills/set.ts';
 import { runsFor } from '../live/skills/share.ts';
 import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
 import { type Routed, ownSentences } from '../live/tasks/route.ts';
@@ -107,12 +108,19 @@ export const routesLoad = async (sentences: readonly Routed[] = ownSentences()):
   oneEach(sentences.length, await tokensOf(sentences, []));
 
 /** Those that take `only`, one provider, and those of them that take `part`, one part of the sentences. */
-const ONE_PROVIDER: ReadonlySet<string> = new Set(['skills', 'task-picks', 'task-routes', 'vault']);
+const ONE_PROVIDER: ReadonlySet<string> = new Set([
+  'skills',
+  'skills-set',
+  'task-picks',
+  'task-routes',
+  'vault',
+]);
 const IN_PARTS: ReadonlySet<string> = new Set(['task-routes']);
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
   'cache-share': traceLoad,
   skills: skillsLoad,
+  'skills-set': keptSetLoad,
   'task-picks': picksLoad,
   'task-routes': () => routesLoad(),
   // What it sends depends on what each model can do, or on what it says.

@@ -9,20 +9,38 @@ on:
         # An unknown word would start nothing and be green, so there is a list. The options are the jobs below.
         type: choice
         options:
-          [models, cache-share, memory, skills, style, prefix, tasks, told, task-picks, task-routes, vault]
+          [
+            models,
+            cache-share,
+            memory,
+            skills,
+            skills-set,
+            style,
+            prefix,
+            tasks,
+            told,
+            task-picks,
+            task-routes,
+            vault,
+          ]
       cap_dollars:
         description: The most this run may spend, in dollars (at most 5)
         default: '2'
         type: choice
         options: ['1', '2', '3', '4', '5']
       only:
-        description: One provider alone (skills, task-picks, task-routes and vault)
+        description: One provider alone (skills, skills-set, task-picks, task-routes and vault)
         default: all
         type: choice
         options: [all, anthropic, openai, google, ambient]
       part:
         description: Which part of the sentences, such as 1/2 (task-routes)
         default: '1/1'
+      room:
+        description: Tokens for the list of skills (skills-set); 390 is what it had before
+        default: '1490'
+        type: choice
+        options: ['1490', '390']
 
 permissions:
   contents: read
@@ -135,6 +153,32 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/skills/find.live.ts
+
+  skills-set:
+    if: inputs.suite == 'skills-set'
+    needs: sentinel
+    environment: live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the keys, and the wishes that the builder never saw. It prints counts, and nothing is kept.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
+          XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
+          XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
+          XINU_SKILLS_SET: ${{ secrets.XINU_SKILLS_SET }}
+          ROOM: ${{ inputs.room }}
+        run: |
+          printf '%s' "$XINU_SKILLS_SET" > "$RUNNER_TEMP/set.json"
+          unset XINU_SKILLS_SET
+          node evals/live/skills/set.live.ts --set "$RUNNER_TEMP/set.json" --room "$ROOM" --ask
 
   style:
     if: inputs.suite == 'style'
