@@ -7243,3 +7243,26 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-570. What the daemon can do for the owner has a door in the app.** Four things worked only through a route. Settled:
+
+1. **To take back is free, to give is signed.** Taking back a standing permission asks for one tap, also without the Mac: the
+   wish waits on the device, goes first and never grows old. Until the Mac has heard it the app says that the permission
+   still holds there, and never that it has ended.
+2. **An address whose letters can pass for others is looked at before it is agreed to.** It stands in the way wherever an
+   address is signed or opened, and "It is the right address" counts for that one time. It never becomes a permission that
+   lasts. Which addresses are meant is what the daemon and `Domain.warnings` mark already; no second list is kept.
+3. **What is known is shown with where it comes from.** The owner's correction is taken word for word and no model rewrites
+   it. The old value stays as history. To forget a message forgets what was kept from it, and both come back with one undo.
+   What was forgotten stays in the list, said to be forgotten, until it is deleted for good. Private threads never reach
+   the memory (R-140), so nothing of them stands there.
+4. **A new bot is a text that the owner signs.** The daemon makes the folder and the short name, never the app. Before the
+   signature nothing exists. The sheet says in plain words the name, the spaces, what it may ask to use, its routines and
+   all that it is told, and the app reads each of these out of the signed text; what the words do not tell is shown letter by
+   letter. A bot from the owner's own words may ask to use seven everyday tools (browser, calendar, drafts, files, mail,
+   reminders, routines), each in the mode `ask` (R-030). One wish of a device waits at a time. A device that the owner is
+   still asked about makes none (R-541).
+5. The short name of a bot that was removed is not given again, since what that bot knew is still kept under it.
+
+Tests: `grants.*`, `facts.correct`, `forget by a message`, `starters.list`, `own_bot.*`; in Swift `PermissionsTests`,
+`StrangeAddressTests`, `MemoryTests`, `NewBotTests`, and `ServerTests` against the real daemon.

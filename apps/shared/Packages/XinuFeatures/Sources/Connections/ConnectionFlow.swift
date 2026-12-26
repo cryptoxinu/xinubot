@@ -23,6 +23,8 @@ final class ConnectionFlow {
     case tools
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
+    /// The page on which the owner would sign in has letters in its name that can pass for others.
+    case strange(StrangeAddress)
     case choice(SignInAnswer)
     /// The window was closed and no answer came. Whether the owner changed their mind or the page showed an error that
     /// leads nowhere, only they know. The sign-in with this state is still open.
@@ -91,6 +93,8 @@ final class ConnectionFlow {
   @ObservationIgnored private var after: ActionEffect?
   /// The last sign-in that began, for whoever wants it once more.
   @ObservationIgnored private var last: (id: AccountId, use: OAuthStartRequest.Use?)?
+  /// Sites that the owner looked at and called right, for this sheet.
+  @ObservationIgnored private var passed: Set<StrangeAddress> = []
   /// What was just asked to be allowed, for the sentence of a refusal.
   @ObservationIgnored private var wanted: AccountId?
 
@@ -165,6 +169,11 @@ final class ConnectionFlow {
   /// The same sign-in from its beginning, where another account can be chosen. The one before ends with it.
   func signInOnceMore() async {
     await run { try await self.signIn(self.last?.id ?? self.id, use: self.last?.use) }
+  }
+
+  func insist(on site: StrangeAddress) async {
+    passed.insert(site)
+    await signInOnceMore()
   }
 
   /// The owner has read at the service that their organisation does not allow it. That page never leads back.
@@ -420,6 +429,9 @@ final class ConnectionFlow {
     let start = try await host.now(.connection(id, "oauth/start", body)).read(OAuthStart.self)
     guard let url = URL(string: start.url), url.scheme == "https" || Self.isLocal(url) else {
       throw DaemonError.unreadable
+    }
+    if let site = StrangeAddress(url.host() ?? ""), !passed.contains(site) {
+      return show(.strange(site))
     }
     back?.expect(start.state, home: Self.home)
     var found: SignInReturn?

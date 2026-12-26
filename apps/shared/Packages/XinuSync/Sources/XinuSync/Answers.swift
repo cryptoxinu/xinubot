@@ -175,6 +175,17 @@ extension Workspace {
     }
     return answer
   }
+
+  /// Something that the owner does now, whose answer the screen goes on with.
+  public func now<A: Decodable & Sendable>(_ mutation: Mutation, reading type: A.Type) async throws
+    -> A
+  {
+    let data = try await engine.now(mutation)
+    guard let answer = try? JSONDecoder().decode(A.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    return answer
+  }
 }
 
 /// What `GET /models` answers: the models that a key opens, and an entry for each space that the owner may sign.

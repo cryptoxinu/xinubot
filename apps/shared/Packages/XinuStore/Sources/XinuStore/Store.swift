@@ -140,6 +140,12 @@ public final class Store: Sendable {
       try db.execute(
         sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
     }
+    migrator.registerMigration("permissions") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE permissions (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+          """)
+    }
     return migrator
   }
 }

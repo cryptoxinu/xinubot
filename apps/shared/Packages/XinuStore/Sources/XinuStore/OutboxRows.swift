@@ -14,9 +14,11 @@ public enum OutboxState: String, Codable, Sendable {
 public struct Mutation: Codable, Sendable, Equatable {
   public enum Kind: String, Codable, Sendable, CaseIterable {
     case message, answer, decision, denial, cancel, seen, other
+    /// A standing permission is taken back.
+    case revoke
 
     /// What ends something. It never waits behind the rest.
-    public static let urgent: Set<Kind> = [.cancel, .denial]
+    public static let urgent: Set<Kind> = [.cancel, .denial, .revoke]
     public var isUrgent: Bool { Self.urgent.contains(self) }
   }
 
@@ -109,13 +111,13 @@ extension Store {
   ) async throws {
     try await db.write { db in
       let isUrgent = mutation.kind.isUrgent
-      if mutation.kind == .cancel {
-        // A new tap on Stop takes the place of one that got nowhere.
+      if [.cancel, .revoke].contains(mutation.kind) {
+        // A new tap on Stop, or on "Take back", takes the place of one that got nowhere.
         try db.execute(
           sql: """
-            DELETE FROM outbox WHERE kind = 'cancel' AND route = ?
+            DELETE FROM outbox WHERE kind = ? AND route = ?
               AND state IN ('held', 'refused', 'expired')
-            """, arguments: [mutation.route])
+            """, arguments: [mutation.kind.rawValue, mutation.route])
       }
       let waiting = try Int.fetchOne(
         db,
@@ -161,7 +163,9 @@ extension Store {
     try await db.read { try XinuStore.outbox($0) }
   }
 
-  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
+  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here. A
+  /// permission that was taken back never grows too old, and goes out in every epoch: the owner relies on it, and late is
+  /// better than not at all.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
@@ -169,7 +173,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired'
-          WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
+          WHERE state IN ('queued', 'sending')
+            AND ((created_at < ? AND kind != 'revoke') OR expires_at <= ?)
           """, arguments: [now - OutboxLimits.age, now])
       let epoch = try XinuStore.link(db).epoch
       let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""
@@ -177,7 +182,8 @@ extension Store {
         let row = try Row.fetchOne(
           db,
           sql: """
-            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
+            SELECT * FROM outbox WHERE state IN ('queued', 'sending')
+              AND (epoch = ? OR kind = 'revoke') \(filter)
             ORDER BY \(urgent) DESC, n LIMIT 1
             """, arguments: [epoch])
       else { return nil }
@@ -253,7 +259,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE kind = 'decision' AND state IN ('queued', 'sending', 'held');
-          UPDATE outbox SET state = 'held' WHERE state = 'sending';
+          UPDATE outbox SET state = 'held' WHERE state = 'sending' AND kind != 'revoke';
           UPDATE link SET needs_snapshot = 1;
           """)
       try put(

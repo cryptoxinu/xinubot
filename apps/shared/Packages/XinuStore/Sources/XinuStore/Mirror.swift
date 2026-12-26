@@ -96,7 +96,7 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in ["outbox", "ledger", "composer", "house"] {
+      for table in ["outbox", "ledger", "composer", "house", "permissions"] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(
@@ -371,7 +371,7 @@ extension Store {
   /// this device knows was removed, and any other is not told.
   func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
     try dropMirror(db)
-    try db.execute(sql: "DELETE FROM house")
+    try db.execute(sql: "DELETE FROM house; DELETE FROM permissions")
     if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
     try db.execute(
       sql: """
@@ -380,7 +380,7 @@ extension Store {
         """, arguments: [pairing, move.device, move.epoch, move.isProven])
   }
 
-  /// After a restore nothing goes out by itself, and a decision never again. A message that the earlier daemon had taken
+  /// After a restore nothing goes out by itself but what ends a permission, and a decision never again. A message that the earlier daemon had taken
   /// may be missing from the backup, so it waits too, until a daemon says that it has it.
   private func endEpoch(_ db: Database) throws {
     try db.execute(
@@ -388,7 +388,7 @@ extension Store {
         UPDATE outbox SET state = 'held' WHERE state = 'accepted' AND kind = 'message';
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
-        UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');
+        UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending') AND kind != 'revoke';
         """)
     // The daemon counts from an earlier number again, so what it has now may be anything.
     for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {

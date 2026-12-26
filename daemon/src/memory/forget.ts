@@ -27,6 +27,18 @@ export interface ForgetParts {
 /** The ids that memory itself keeps rows for, and where. */
 const OWN: Readonly<Record<string, string>> = { fct_: 'facts', chk_: 'chunks', msg_: 'messages' };
 
+const isMessage = (ref: string): boolean => ref.startsWith('msg_');
+const keptFrom = (ledger: Ledger, r: Reader, ref: string): string[] =>
+  isMessage(ref) ? ledger.fromMessage(r, ref).map((f) => f.id) : [];
+
+function wordsFor(refs: readonly string[]): string {
+  if (refs.length > 1) return `${refs.length} things forgotten.`;
+  // The thread is the owner's to read, and a bot reads it too while it works in there.
+  return refs.every(isMessage)
+    ? 'Forgotten. No bot finds this message again. Its words still stand in this thread.'
+    : 'Forgotten.';
+}
+
 /**
  * Forgetting (rules 22 and 23). At once nobody is shown the thing any more; its rows stay for an undo. Then the line for
  * older copies of the database is written, and the words leave the files that the bots begin with. What a stop cuts off
@@ -54,13 +66,15 @@ export class Forgetter {
    */
   begin(
     t: Tx,
-    refs: readonly string[],
+    named: readonly string[],
     reason: string,
     { threadId, messageId, said = true }: { threadId?: string; messageId?: string; said?: boolean } = {},
   ): string {
-    if (refs.length === 0) throw new XinuError('invalid_argument', 'nothing is named', { field: 'refs' });
+    if (named.length === 0) throw new XinuError('invalid_argument', 'nothing is named', { field: 'refs' });
     const { newId, clock, ledger, places } = this.#p;
-    for (const ref of refs) this.#requireOwner(t, ref);
+    for (const ref of named) this.#requireOwner(t, ref);
+    // What was kept from a message goes with it, as in a purge.
+    const refs = [...new Set(named.flatMap((ref) => [ref, ...keptFrom(ledger, t, ref)]))];
     const tombstoneId = newId('tmb');
     const match = matchOf(t, refs, { said });
     const kind = refs.every((r) => r.startsWith('fct_')) ? 'fact' : 'item';
@@ -73,7 +87,7 @@ export class Forgetter {
     if (threadId === undefined) return tombstoneId;
     const card = putNotice(t, {
       ...{ code: FORGOTTEN, threadId, actions: ['undo', 'ack'] },
-      text: refs.length === 1 ? 'Forgotten.' : `${refs.length} things forgotten.`,
+      text: wordsFor(named),
     });
     ledger.audit(t, { op: 'forget_card', target: card ?? '', after: tombstoneId, origin: 'system' });
     return tombstoneId;

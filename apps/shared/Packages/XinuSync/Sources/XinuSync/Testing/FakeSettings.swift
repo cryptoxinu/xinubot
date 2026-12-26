@@ -46,6 +46,8 @@
       "unattended_day": Limit(2_000_000, spent: 400_000),
     ]
     public var waiting: [Waiting] = []
+    /// The standing permissions, oldest first.
+    public var grants: [StandingGrants.Grant] = []
     public var policyVersion = 3
     /// The spaces in which a model may answer.
     public var answers: Set<Slug> = ["personal", "work"]
@@ -202,6 +204,16 @@
           guard !settings.silentVendor else { throw refusal(.providerError) }
         }
         settings.secrets[name] = value
+      case ("grants", "revoke"):
+        guard let grant = settings.grants.first(where: { $0.id == words[1] }) else {
+          throw refusal(.notFound)
+        }
+        settings.grants.removeAll { $0.id == grant.id }
+        append(
+          .grantChanged(
+            GrantChanged(
+              grantId: grant.id, state: .revoked, uses: grant.uses, notAfter: grant.notAfter)),
+          in: nil)
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
         settings.prices.append(entry)
@@ -305,7 +317,7 @@
         }
         var all: [String: Any] = [
           "policyVersion": settings.policyVersion, "items": try loose(others?.items ?? []),
-          "pending": waiting + asked,
+          "pending": waiting + asked, "grants": try loose(settings.grants),
         ]
         if let folders = others?.folders { all["folders"] = try loose(folders) }
         return all
