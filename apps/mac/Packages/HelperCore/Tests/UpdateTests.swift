@@ -144,6 +144,11 @@ private struct Bench {
     #expect(await b.verify() == nil)
     #expect(await b.install() == nil)
     #expect(try await b.ordered() == nil)
+    #expect(await b.order(try b.word({ $0.tonight = true })) == nil)
+    #expect(await b.verify() == nil)
+    #expect(await b.why(.systemUpdateForget, JSONValue.object([:])) == nil)
+    #expect(try await b.ordered() == nil)
+    #expect(await b.install() == "not_signed", "the owner has taken it back")
   }
 
   /// The word lives for minutes and the download may take hours: what counts then is the digest (R-542).

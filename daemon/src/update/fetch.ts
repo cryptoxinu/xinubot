@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { type FileHandle, open, rename, rm, statfs } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { type FileHandle, open, rename, rm, stat, statfs } from 'node:fs/promises';
 import type { ReleaseEntry } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
@@ -31,7 +32,7 @@ export interface Releases {
   /** The newest one. It says who asks as little as any reader of a web page does. `asked`: the owner has the page open. */
   newest(repository: string, signal: AbortSignal, asked: boolean): Promise<ReleaseEntry>;
   proof(repository: string, r: ReleaseEntry, signal: AbortSignal): Promise<string>;
-  /** Writes the image to `to`, whole and with the digest of the release, or not at all. */
+  /** Writes the image to `to`, whole and with the digest of the release, or not at all. One that is there is not asked for. */
   image(repository: string, r: ReleaseEntry, to: string, signal: AbortSignal): Promise<void>;
 }
 
@@ -107,6 +108,7 @@ type Into = (part: Buffer) => Promise<void>;
 
 /** A file under another name until its size and digest are right and it is on the disk. */
 async function whole(to: string, r: ReleaseEntry, load: (into: Into) => Promise<unknown>): Promise<void> {
+  if (await isThere(to, r)) return;
   const part = `${to}.part`;
   let file: FileHandle | null = null;
   try {
@@ -133,6 +135,18 @@ async function whole(to: string, r: ReleaseEntry, load: (into: Into) => Promise<
     // More bytes than were signed for: whatever comes after them, it is another file.
     if (e instanceof XinuError && e.code === 'unsupported') throw because('wrong_digest', 'bad_signature');
     throw diskError(e);
+  }
+}
+
+/** An earlier try has brought it, and nobody has touched it since. */
+async function isThere(path: string, r: ReleaseEntry): Promise<boolean> {
+  try {
+    if ((await stat(path)).size !== r.size) return false;
+    const hash = createHash('sha256');
+    for await (const part of createReadStream(path)) hash.update(part as Buffer);
+    return hash.digest('hex') === r.sha256;
+  } catch {
+    return false;
   }
 }
 

@@ -28,7 +28,11 @@ const WORTH_KNOWING = new Set([
   'long_work_waits',
   // An order of the owner's has no answer, and one tap sends it again.
   'connection_broke',
+  // Every bot stands still after a way back, and only the owner can help.
+  'update_rest_waits',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
+  'update_safety',
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */

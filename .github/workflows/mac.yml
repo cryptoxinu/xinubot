@@ -103,6 +103,13 @@ jobs:
       # The command `xinu stop` finds the Xinu Host that runs. Two of these tests need macOS, and nothing else runs them on it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm --filter @xinu/cli test -- stop.elsewhere
+      # How `testflight.yml` takes the project of the phone. A setting that the list there does not know is said here, and
+      # not on the day of a release.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          tar -cf "$RUNNER_TEMP/project.tar" apps/ios/XinuPhone.xcodeproj apps/ios/Config
+          rm -rf apps/ios/XinuPhone.xcodeproj
+          apps/ios/Tools/take-project.sh "$RUNNER_TEMP/project.tar"
       # The release as it is built for signing, with every file in it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: ./.github/actions/host-app
