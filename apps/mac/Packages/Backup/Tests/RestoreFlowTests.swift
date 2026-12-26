@@ -282,6 +282,7 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.begin()
     try fails("destination_missing")
     #expect(bench.parts.files.reasonToStay() != nil, "nothing starts it again by itself")
+    #expect(bench.parts.files.holdsBuild)
     await flow.look()
     await flow.lookForOlder()
     #expect(stop?.line == "The disk with the backup is not connected.")
@@ -396,6 +397,16 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.look()
     #expect(stop?.title == "Going back to the version before has stopped")
     #expect(stop?.mayMove == false && stop?.mayLeave == false)
+    // Its owner may be far away, so it is tried again and its version is judged as ever (R-542).
+    let files = bench.parts.files
+    #expect(files.isUnderWay && !files.holdsBuild && files.reasonToStay() == nil)
+    let journal = bench.data.appending(path: "restore/journal.json")
+    try Data("{".utf8).write(to: journal)
+    #expect(files.holdsBuild && files.reasonToStay() != nil)
+    let update = bench.data.appending(path: "update")
+    try FileManager.default.createDirectory(at: update, withIntermediateDirectories: true)
+    try Data("{}".utf8).write(to: update.appending(path: "back.json"))
+    #expect(!files.holdsBuild && files.reasonToStay() == nil)
   }
 
   /// Rule 23: the word is for the files that were shown, and for nothing else.

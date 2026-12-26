@@ -9,23 +9,24 @@ import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { startDaemon } from './daemon-process.ts';
+import { Gone } from './fake-helper.ts';
 import { until } from './model-lab.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { tempRoot, typed } from './temp-store.ts';
-import { type FakeTool, factsOf, fakeTool } from './tool-start.ts';
+import { type FakeTool, factsOf, fakeTool, words } from './tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const posts = (text: string): Turn => ({
   events: [{ tool_call: { name: 'post', args: { op: 'send', text } } }, { stop: 'tool_calls' }],
 });
-/** A tool whose every use asks the owner. */
-export const postTool = (): FakeTool =>
+/** A tool whose every use asks the owner. `ends`: how long the sending takes. */
+export const postTool = (ends: Promise<void> = Promise.resolve()): FakeTool =>
   fakeTool(
     'post',
-    { send: { effect: 'external_effect' } },
+    { send: { effect: 'external_effect', does: () => ends.then(() => words('sent')) } },
     { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload: Buffer.from('noon') })) },
   );
 
@@ -156,7 +157,10 @@ export async function tryRestore(
       continue;
     }
     const now = await Promise.race([
-      run.helper.call('daemon.restore_status', {}),
+      run.helper.call('daemon.restore_status', {}).catch((e: unknown) => {
+        if (e instanceof Gone) return null;
+        throw e;
+      }),
       run.ended.then(() => null),
     ]);
     const said = now as { journal: unknown } | null;

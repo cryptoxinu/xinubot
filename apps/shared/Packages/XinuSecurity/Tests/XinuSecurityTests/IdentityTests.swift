@@ -24,6 +24,7 @@ import XinuVerify
     #expect(identity.daemonPub == "pub" && identity.deviceId == "dev_1" && identity.epoch == 3)
     #expect(identity.keys.pairing == "aa.P1" && identity.keys.id == "K1")
     #expect(identity.auditN == 5 && identity.auditHash == "h5")
+    #expect(identity.hostSignPub == nil && identity.gaveSecret == nil)
   }
 
   @Test func aPairingFromBeforeTheLinkIsRead() throws {
@@ -52,6 +53,21 @@ import XinuVerify
     let written = String(
       decoding: try JSONEncoder().encode(PairingRecord.paired(identity)), as: UTF8.self)
     #expect(try read(written) == .paired(identity))
+  }
+
+  /// Until the store has moved, both names are known, and the new one counts.
+  @Test func aMoveToTheRestoredMacReadsBack() throws {
+    let before = try #require(try read(#"{"paired":{"_0":\#(Self.old)}}"#).identity)
+    var after = Identity(
+      place: .name("new.example.net"), daemonPub: "other", deviceId: "dev_2", epoch: 4,
+      keys: KeyRef(with: "other"))
+    after.hostSignPub = "sign"
+    after.gaveSecret = true
+    let moving = PairingRecord.moving(from: before, to: after)
+    let written = String(decoding: try JSONEncoder().encode(moving), as: UTF8.self)
+    #expect(try read(written) == moving && moving.identity == after)
+    after.auditN = 6
+    #expect(moving.with(after) == .moving(from: before, to: after))
   }
 
   @Test func aPairingThatNamesNoHostIsNone() {

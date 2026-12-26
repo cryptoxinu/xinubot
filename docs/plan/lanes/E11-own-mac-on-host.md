@@ -32,8 +32,7 @@ Agree on these before the first host step.
 
 ## What is known already
 
-Measured on the host on 2026-12-23 from a remote session, screen locked, lid closed, with a ready-made image and a
-tool that is not shipped. These are starting points, not results of this spike.
+Measured on a shared Mac from a remote session, screen locked, with a ready-made image and a tool that is not shipped. These are starting points, not results of this spike.
 
 | Fact | Reading |
 |---|---|

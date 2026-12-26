@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import contract from '@xinu/proto/store.json' with { type: 'json' };
-import { shippedMigrations } from '../../src/store/migrate.ts';
+import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
+import { knowsAll, newestSchema, shippedMigrations } from '../../src/store/migrate.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
 
 interface Column {
@@ -255,6 +256,12 @@ test('migrate.any_order: a migration with a lower number still runs when its lan
     assert.equal(version?.['value'], String(highest + 3));
   });
   assert.throws(() => open(1, 2), codeIs('conflict'));
+  // The highest number is the same, and still the database is newer than this program.
+  const db = openDatabase(s.dir.database, { waitMs: 1000, readOnly: true });
+  t.after(() => db.close());
+  assert.equal(knowsAll(db, [...shipped, one(1), one(2), one(3)]), true);
+  assert.equal(knowsAll(db, [...shipped, one(1), one(3)]), false);
+  assert.equal(newestSchema(), highest);
 });
 
 test('migrate: a file of another program or a damaged one is refused', (t) => {
