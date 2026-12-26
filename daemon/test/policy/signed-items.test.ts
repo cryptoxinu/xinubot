@@ -432,8 +432,8 @@ test('run.cli', async (t) => {
         (t) =>
           void t
             .prepare(
-              `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
-               VALUES (?, ?, ?, ?, '', '', ?, '{}', ?)`,
+              `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at, from_seq)
+               VALUES (?, ?, ?, ?, '', '', ?, '{}', ?, iif(?4 = 'reset', (SELECT max(seq) FROM events), 0))`,
             )
             .run([`ses_${no}`, thread, no, reason, p.clock.now(), p.clock.now()]),
       );

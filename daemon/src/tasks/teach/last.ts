@@ -34,7 +34,7 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
   );
   const told = r
     .prepare(
-      `SELECT m.n, m.run_id, m.created_at, b.value AS block FROM messages m, json_each(m.blocks) b
+      `SELECT m.id, m.n, m.run_id, b.value AS block FROM messages m, json_each(m.blocks) b
        WHERE m.thread_id = ? AND m.role = 'bot' AND m.n >= ? AND b.value ->> 'type' = 'receipt'
          AND (b.value ->> 'version' IS NOT NULL OR b.value ->> 'change' = 'replaced')
          -- It says who keeps a rule, and changed nothing.

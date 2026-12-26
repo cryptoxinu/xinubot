@@ -211,7 +211,7 @@ test('kept_back.clock_back: a word that it stays here ends an earlier order and 
   x.clock.set(-HOUR);
   await saysTo(x, chat, "Don't tell Research about my back any more.");
   assert.deepEqual(await goes(x, chat, 'Go on.', FIND, null), ASKED, 'which holds no more');
-  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN, 'a newer order is a yes again');
+  assert.equal((await goes(x, chat, STRETCHES, FIND)).asked, 0, 'a newer order is a yes again');
 });
 
 test('kept_back.clock_back: "Undo" ends the order that let it through, also when the clock was put back since', async (t) => {

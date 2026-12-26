@@ -118,9 +118,9 @@ test('days that were said for another time are asked again', async (t) => {
 test('"take it back" is of the card that came last, also when the clock was put back before it (R-509)', async (t) => {
   const { d, thread, tell, state } = await talk(t, { signIns: [SECOND] });
   // No request may be older than the daemon.
-  d.host.clock.set(3 * 3_600_000);
+  d.setClock(3 * 3_600_000);
   await tell('Always answer me in short sentences.');
-  d.host.clock.set(-3_600_000);
+  d.setClock(-3_600_000);
   await tell('Switch to second from now on.');
   await tell('Take it back.');
   assert.deepEqual(state(), { isSame: true, rules: 1 });

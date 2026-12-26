@@ -134,7 +134,7 @@ test('clock_back.reset: a word on a command line counts from the reset on, whate
           `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels,
              created_at, from_seq)
            SELECT ?1, ?2, ifnull(max(session_no), 0) + 1, 'reset', 'x', 'x', ?3, ?4, ?3,
-             (SELECT max(seq) FROM events) FROM sessions WHERE thread_id = ?2`,
+             ifnull((SELECT max(seq) FROM events), 0) FROM sessions WHERE thread_id = ?2`,
         )
         .run([x.s.newId('ent'), x.thread, x.s.clock.now(), JSON.stringify(NO_LABELS)]),
     );

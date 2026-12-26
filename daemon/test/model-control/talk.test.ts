@@ -192,10 +192,10 @@ test('talk: a yes or an undo that is about something else goes to the model', as
 test('talk: a yes is about what the bot said last, also when the clock was put back since the card', async (t) => {
   const d = await twoModels(t, [says('fake', 'Shall I tell it to the end?'), says('fake', 'They lived on.')]);
   // No request may be older than the daemon.
-  d.host.clock.set(3 * 3_600_000);
+  d.setClock(3 * 3_600_000);
   const id = await d.thread();
   await d.ask(id, 'Use second for everyone');
-  d.host.clock.set(-3_600_000);
+  d.setClock(-3_600_000);
   for (const text of ['Tell me a story', 'Yes']) await d.ask(id, text);
   assert.deepEqual(
     cards(d, 'model_picker', id).map((c) => c.state),
