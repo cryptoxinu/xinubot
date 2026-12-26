@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { scanKeep } from '../../../tools/src/leaks.ts';
 import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts';
@@ -11,9 +11,10 @@ import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
 import { CHANNEL_SHIPS, EMPTY, NEEDS_CHANNEL, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
+import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
-import { LATER, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
+import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -39,11 +40,11 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
-/** The oldest and the two newest, and before the first release one that the build of today has made. */
-async function installations(t: TestContext): Promise<{ version: string; packed: Buffer }[]> {
+/** The oldest and the two newest, and before the first release the one of today. */
+function installations(today: Buffer): { version: string; packed: Buffer }[] {
   const all = releasesIn(ROOT);
   const some = all.filter((_, i) => i < 2 || i === all.length - 1);
-  if (some.length === 0) return [{ version: 'today', packed: await makeInstallation(t, '0.0.1') }];
+  if (some.length === 0) return [{ version: 'today', packed: today }];
   return some.map((version) => ({
     version,
     packed: readFileSync(join(ROOT, 'releases', version, INSTALLATION)),
@@ -51,11 +52,15 @@ async function installations(t: TestContext): Promise<{ version: string; packed:
 }
 
 test('kept: every release is opened by the build of today, and works there as it did', async (t) => {
-  const all = await installations(t);
-  const [newest] = all;
-  assert.ok(newest !== undefined);
+  // What the build of today fills and says is asked of its own installation: an older one knows no table that is new.
+  let saidThen: Promise<Said[]> = Promise.resolve([]);
+  const today = await makeInstallation(t, '0.0.1', async (w) => {
+    saidThen = saidWhileMade(w);
+    // Whatever went wrong is told below, by the test that is about it.
+    await saidThen.catch(() => undefined);
+  });
 
-  for (const { version, packed } of all)
+  for (const { version, packed } of installations(today))
     await t.test(`kept.upgrade ${version}`, async (one) => {
       const opened = await openInstallation(one, packed);
       const known = version === 'today' ? {} : { version };
@@ -64,7 +69,7 @@ test('kept: every release is opened by the build of today, and works there as it
     });
 
   await t.test('kept.every_table: a part fills it, or there is a reason', (one) => {
-    const db = new DatabaseSync(unpacked(one, newest.packed).database);
+    const db = new DatabaseSync(unpacked(one, today).database);
     const tables = db
       .prepare(
         `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE '%VIRTUAL%'
@@ -101,31 +106,39 @@ test('kept: every release is opened by the build of today, and works there as it
   await t.test(
     'kept.said: every answer that an app reads is there for the app of another release',
     async (one) => {
-      const { w } = await openInstallation(one, newest.packed);
-      const said = await whatIsSaid(w);
-      const routes = new Set(said.flatMap((s) => ('route' in s ? [s.route] : [])));
-      assert.deepEqual([...routes, ...Object.keys(UNASKED)].sort(), [...TYPED].sort());
+      const { w } = await openInstallation(one, today);
+      const said = [...(await whatIsSaid(w)), ...(await saidThen)];
+      // Each is there or has its reason, and none has a reason and is there.
+      const whole = (seen: string[], reasons: Readonly<Record<string, string>>): string[] =>
+        [...seen, ...Object.keys(reasons)].sort();
+      assert.deepEqual(
+        whole(routesOf(said), { ...UNASKED, ...UNDONE }),
+        [...TYPED, ...DONE].sort(),
+        'a new route needs a call in more.ts or in a part, or a reason',
+      );
+      assert.deepEqual(
+        whole(typesOf(said), UNMADE),
+        [...EVENTS].sort(),
+        'a new event needs a part, or a reason',
+      );
       for (const [route] of Object.entries(UNASKED).filter(([, why]) => why === LATER))
         await assert.rejects(w.d.phone.call('GET', route.slice('GET '.length)), `${route} is there now`);
-      const events = new Set(said.flatMap((s) => ('event' in s ? [s.event['type']] : [])));
-      for (const type of ['message.created', 'card.created', 'run.state'])
-        assert.ok(events.has(type), `no event ${type}`);
       assert.throws(() => pathsOf('GET /tasks/{bot}', {}), /no path for GET \/tasks\/\{bot\}/);
     },
   );
 
   await t.test('kept.small: it takes little room in the repository', () => {
-    const largest = readKeep(newest.packed)
+    const largest = readKeep(today)
       .map(({ path, content }) => ({ path, packed: gzipSync(content).length, open: content.length }))
       .sort((a, b) => b.packed - a.packed)
       .slice(0, 12);
-    const size = `${newest.packed.length} bytes: ${JSON.stringify(largest)}`;
-    assert.ok(newest.packed.length <= MAX_KEPT_BYTES, size);
+    const size = `${today.length} bytes: ${JSON.stringify(largest)}`;
+    assert.ok(today.length <= MAX_KEPT_BYTES, size);
   });
 
   await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', () => {
-    assert.deepEqual(scanKeep('kept', newest.packed, { file: 'kept' }), []);
-    const texts = textsOfKeep(newest.packed) ?? assert.fail('it is not whole');
+    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
+    const texts = textsOfKeep(today) ?? assert.fail('it is not whole');
     assert.deepEqual(
       scanPieces(texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false }))),
       [],
@@ -135,7 +148,7 @@ test('kept: every release is opened by the build of today, and works there as it
   for (const { letter, part, does } of FAULTS)
     await t.test(`kept.planted (${letter}): ${part}`, async (one) => {
       const isRow = typeof does === 'string';
-      const opened = await openInstallation(one, newest.packed, isRow ? does : undefined);
+      const opened = await openInstallation(one, today, isRow ? does : undefined);
       if (!isRow) await does(opened.w);
       const faults = await (part === 'tables'
         ? triesTables(one, opened)

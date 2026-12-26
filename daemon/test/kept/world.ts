@@ -22,6 +22,7 @@ import { PARTS } from './parts/index.ts';
 import { SITE } from './parts/rules.ts';
 import { CUT, NEWS_PAGE } from './parts/sends.ts';
 import { TRIP } from './parts/tasks.ts';
+import { listens } from './said.ts';
 import { plays } from './talk.ts';
 
 type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
@@ -92,7 +93,7 @@ export async function world(t: TestContext, version: string, o: Options): Promis
           : m,
   });
   made.port = d.host.port('connections');
-  return { t, d, version, web, sent, letGo: () => over.resolve(), ...hands(d) };
+  return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
 /** The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs. */
@@ -115,7 +116,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
 
 /** What the owner does with the phone. */
-function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'sent' | 'letGo'> {
+function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'heard' | 'sent' | 'letGo'> {
   return {
     async thread(bot = 'primary', space = 'personal') {
       const { thread } = await d.phone.change('POST', '/threads', { bot, space });

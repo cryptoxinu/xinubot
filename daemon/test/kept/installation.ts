@@ -60,9 +60,14 @@ async function carriesPhone(d: WholeDaemon): Promise<void> {
 
 /**
  * An installation of the release `version` with everything that the parts put into it, as one file: its folder at the
- * moment in which the Mac lost its power, a backup, and what stands beside it.
+ * moment in which the Mac lost its power, a backup, and what stands beside it. `then` may do with the daemon that made it
+ * what it likes: nothing of that is kept.
  */
-export async function makeInstallation(t: TestContext, version: string): Promise<Buffer> {
+export async function makeInstallation(
+  t: TestContext,
+  version: string,
+  then: (w: World) => Promise<void> = () => Promise.resolve(),
+): Promise<Buffer> {
   const seed = version;
   const keep = join(dirname(tempRoot(t)), 'keep');
   const disk = join(keep, 'disk');
@@ -114,7 +119,9 @@ export async function makeInstallation(t: TestContext, version: string): Promise
       },
     };
     writeFileSync(join(keep, 'beside.json'), `${JSON.stringify(beside, null, 1)}\n`);
-    return packFolder(keep);
+    const packed = packFolder(keep);
+    await then(w);
+    return packed;
   } finally {
     w.letGo();
   }

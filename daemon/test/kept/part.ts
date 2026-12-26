@@ -3,6 +3,7 @@ import type { TestContext } from 'node:test';
 import type { FixtureWeb } from '../support/fixture-web.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
+import type { Said } from './said.ts';
 
 /** What the model does when the owner says these words: one turn after another, until it has answered. */
 export type Talk = Readonly<Record<string, readonly Turn[]>>;
@@ -27,6 +28,8 @@ export interface World {
   decide(thread: string, decision: Extract<ApprovalDecision, 'once' | 'never'>, ends?: string): Promise<void>;
   /** Signs a change of the policy: the whole way that the app goes. */
   sign(item: JsonObject): Promise<void>;
+  /** What the daemon has answered whenever the phone did something. */
+  heard: Said[];
   /** What the tool of the test has sent since this daemon began. */
   sent: string[];
   /** Ends the sending that is under way, once the installation is kept. */

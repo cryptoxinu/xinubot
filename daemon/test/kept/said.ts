@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { type RawFile, readRaw } from '../../../proto/src/schema.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
 
@@ -17,11 +18,44 @@ export const UNASKED: Readonly<Record<string, string>> = {
   'GET /extensions': LATER,
 };
 
+const raw = readRaw(join(import.meta.dirname, '../../..'));
+const { routes = {} } = raw['routes'] as RawFile;
+const typed = Object.keys(routes).filter((route) => routes[route]?.response?.$ref !== undefined);
 /** The routes that are read, and whose answer has a type. */
-const { routes = {} } = readRaw(join(import.meta.dirname, '../../..'))['routes'] as RawFile;
-export const TYPED: readonly string[] = Object.entries(routes).flatMap(([route, { response }]) =>
-  route.startsWith('GET ') && response?.$ref !== undefined ? [route] : [],
+export const TYPED: readonly string[] = typed.filter((route) => route.startsWith('GET '));
+/** The routes that do something, and whose answer has a type. */
+export const DONE: readonly string[] = typed.filter((route) => !route.startsWith('GET '));
+/** The events that stay. A live one goes over the stream alone, which that reader does not know. */
+export const EVENTS: readonly string[] = Object.entries((raw['events'] as RawFile).events ?? {}).flatMap(
+  ([type, { live }]) => (live === true ? [] : [type]),
 );
+
+const asPattern = (route: string): RegExp => new RegExp(`^${route.replaceAll(/\{\w+\}/g, '[^/]+')}$`);
+const patterns = DONE.map((route) => ({ route, pattern: asPattern(route) }));
+
+/** Keeps from now on what the daemon answers whenever this phone does something. */
+export function listens(phone: ScriptedDevice): Said[] {
+  const heard: Said[] = [];
+  const call = phone.call.bind(phone);
+  phone.call = async (method, path, ...more) => {
+    const body = await call(method, path, ...more);
+    const route = patterns.find(({ pattern }) => pattern.test(`${method} ${path}`))?.route;
+    if (route !== undefined) heard.push({ route, body });
+    return body;
+  };
+  return heard;
+}
+
+/** Every event since this daemon began. */
+export async function allEvents({ d }: World): Promise<Said[]> {
+  const said: Said[] = [];
+  for (let after = 0; ;) {
+    const page = await d.phone.call('GET', `/sync?after=${after}&epoch=${d.phone.epoch}`);
+    said.push(...(page['events'] as JsonObject[]).map((event) => ({ event })));
+    if (page['more'] !== true) return said;
+    after = Number(page['next']);
+  }
+}
 
 const q = encodeURIComponent;
 
