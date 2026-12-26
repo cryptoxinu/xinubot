@@ -246,7 +246,7 @@ scripts/{verify-release.sh,install-mac.sh}     .github/workflows/release-mac.yml
 |---|---|
 | Local and pull request (`mac.yml`): `pnpm xcode:generate`, then `xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'` | green |
 | Local and pull request: `pnpm check`; `pnpm test:area helper` | green on Linux with the fake, and on macOS |
-| Local: `channel-closed`, `keychain-isolation`, `privacy-grants`, on a signed build, with a second standard account | every attempt refused; recorded in `docs/build/` |
+| Local: `channel-closed`, `keychain-isolation`, `privacy-grants`, on a signed build, with a second standard account | every attempt refused; recorded outside the repository |
 | Local: `pause-2s`, 20 times | no dispatch later than 2 seconds after the click |
 | Protected branch: `release-mac.yml` once on a test tag, then `scripts/verify-release.sh` on the artefact of `host_app` and on the five bad builds | exit 0 for the real build only |
 | Local: idle memory, 5 minutes of waiting, then 5 of sampling | helper at or under 60 MB, daemon at or under 150 MB |
