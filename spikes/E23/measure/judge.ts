@@ -90,11 +90,11 @@ function network(events: Note[], packets: string, ways: string[], tap: string): 
       id,
       verdict: gone.length > 0 ? 'no' : ran && whole && control.length > 0 && packets.includes('e23.example') ? 'yes' : 'not shown',
       why: [
-        `the capture lost ${tap.includes('dropped by kernel') ? lost : 'an unknown number of'} packets`,
         `got out of the closed page: ${told(gone)}`,
         `the control showed ${control.length} of ${mine.length} ways getting out`,
         `not shown even by the control: ${told(mine.filter((w) => !control.includes(w)))}`,
         `other packets of the web engine while the closed page was shown: ${alsoSent(events, packets, closed)}`,
+        `the capture lost ${tap.includes('dropped by kernel') ? lost : 'an unknown number of'} packets`,
       ],
     };
   };
