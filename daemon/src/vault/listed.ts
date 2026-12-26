@@ -29,7 +29,9 @@ const FIRST_OF_ENTRIES = new RegExp(`${ENTRIES}$`, 'iu');
 const GOES_ON = new RegExp(String.raw`^${AND}\d{1,6}(?!\d)`, 'iu');
 
 const PLACE =
-  /^(?:flats?|apartments?|apt|buildings?|house|home|office|studio|street|road|avenue|floor|stairs?|staircase|hall|hallway|lobby|address|tenants?|neighbou?rs?|buzz(?:er)?|bell|ring|key|keys|front|back|side|rear|main|get|gets|got|let|lets|come|comes|parking|courtyard|hotel|airbnb|rental|doors|gates)$/;
+  /^(?:flats?|apartments?|apt|buildings?|house|home|office|studio|street|road|avenue|floor|stairs?|staircase|hall|hallway|lobby|address|tenants?|neighbou?rs?|buzz(?:er)?|bell|ring|key|keys|front|back|side|rear|main|parking|courtyard|hotel|airbnb|rental|doors|gates)$/;
+/** How somebody comes in: "we get in from entry 4821". */
+const COMES = /^(?:gets?|got|lets?|comes?)$/;
 /** What has a PIN or a code, beyond the names of a lock. */
 const OF_MONEY = /^(?:banks?|cards?|pins|debit|credit|atm|cash|visa|mastercard)$/;
 
@@ -48,8 +50,8 @@ const wordsOf = (said: string): string[] => said.toLowerCase().match(/[\p{L}-]+/
 const isOfALock = (w: string): boolean => cueOf(w)?.kind === 'code' || cueOf(w)?.kind === 'card';
 
 /** `itself` is the word that the pattern has read. */
-const isOfAPlace = (said: string, itself: string): boolean =>
-  wordsOf(said).some((w) => w !== itself && (PLACE.test(w) || OF_MONEY.test(w) || isOfALock(w)));
+const isOfAPlace = (words: readonly string[], itself: string): boolean =>
+  words.some((w) => w !== itself && (PLACE.test(w) || OF_MONEY.test(w) || isOfALock(w)));
 
 /** "closes the device's sockets with code 4401", "the connection closed with code 4408", "the error frame and the close code 4426". */
 const LINE = String.raw`(?:(?:web)?sockets?|connections?)`;
@@ -81,7 +83,9 @@ export function isListed(text: string, f: Pick<Found, 'start' | 'end' | 'kind'>)
   if (OF_CHANGES.test(first)) return true;
   // What closes can be a gate all the same: then the code is of the gate.
   if (CLOSE_CODE.test(value) && CLOSES.test(first))
-    return !isOfAPlace(`${before(text, f, 80)} ${rest}`, 'code');
+    return !isOfAPlace(wordsOf(`${before(text, f, 80)} ${rest}`), 'code');
   const isOfEntries = LAST_OF_ENTRIES.test(first) || (FIRST_OF_ENTRIES.test(first) && GOES_ON.test(rest));
-  return (isOfEntries || OF_A_LIST.test(first)) && !isOfAPlace(`${first} ${rest}`, 'entry');
+  if (!isOfEntries && !OF_A_LIST.test(first)) return false;
+  const words = wordsOf(`${first} ${rest}`);
+  return !isOfAPlace(words, 'entry') && !words.some((w) => COMES.test(w));
 }
