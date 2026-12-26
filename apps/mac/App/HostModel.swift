@@ -130,6 +130,7 @@ final class HostModel {
     case .stopped: "What may have taken effect is listed after a start."
     case .stopIncomplete: "Something may still run. Health says what to do."
     case .silent: "Stop it if it must not go on."
+    case .serving: diskLine(rows)
     default: nil
     }
   }

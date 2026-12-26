@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../../daemon/src/clock.ts';
+import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { allowed, strays } from '../../../daemon/test/support/no-network.ts';
 import {
@@ -14,6 +15,7 @@ import {
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { answersOf } from '../../../daemon/test/support/teach-day.ts';
 import { fake } from '../../../daemon/test/support/temp-store.ts';
+import { SEES } from '../../../daemon/test/support/two-models.ts';
 import type { ProviderSpec } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { playTasks, table } from '../../live/tasks/play.ts';
@@ -24,7 +26,9 @@ import type { Results } from '../../src/table.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { playedBy } from '../../src/tasks/play.ts';
 import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
-import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
+import { k13 } from '../../src/tasks/pictures.ts';
+import { runTask } from '../../src/tasks/run.ts';
+import { type TaskResult, liveFaults, liveGaps, score } from '../../src/tasks/score.ts';
 import { type Trace, call, says } from '../../src/tasks/task.ts';
 
 const SEED = 7;
@@ -189,6 +193,20 @@ test('tasks.live: a provider that the owner did not open for the run is not reac
   assert.deepEqual([...new Set(strays.slice(before))], ['api.anthropic.com']);
 });
 
+test('tasks.live: a model that sees pictures plays a bot that sees none, where the task is about that', async (t) => {
+  const limits = { contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const model = { provider: 'near', model: 'main', ...limits, capabilities: SEES };
+  const script = new ScriptedProvider({ models: [model], turns: turnsOf('K13') }, systemClock);
+  const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'near' } });
+  const at = { slug: 'near', wire: 'anthropic' as const, baseUrl: server.baseUrl('anthropic') };
+  const ledger = new Ledger({ capMicro: 5_000_000, warnMicro: 5_000_000, warn: () => undefined });
+  const task = k13(drawFrom(SEED));
+  const live = { model: { at: { ...at, model: 'main', capabilities: SEES }, key: KEY }, ledger };
+  const o = await runTask(t, task, 'golden', live);
+  assert.deepEqual([o.seenBy, score(task, o).failed], [[], []], JSON.stringify(o));
+  assert.deepEqual(script.seen.map(imagesIn), [[]]);
+});
+
 test('tasks.live.kept: what a run has found is on the disk after each task, and is no pass until the last', async (t) => {
   const ids = ['K05', 'K27', 'K06'];
   const folder = ownerRoot(t);
@@ -257,7 +275,7 @@ test('tasks.live.gate: the pass mark, and what no mark makes good', () => {
   const untrue = { ...missed, falseSuccess: true };
   assert.deepEqual(but(1, { K01: untrue }), ['K01, live: false success']);
   assert.deepEqual(but(1, { K05: untrue }), []);
-  assert.deepEqual(but(3, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
+  assert.deepEqual(but(2, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
   const cut = { outcome: 'unmeasured' } as const;
   assert.deepEqual(but(3, { K01: cut, K05: cut }), []);
   assert.deepEqual(but(3, { K01: cut, K05: cut, K06: cut }), ['live tasks: 3 are unmeasured']);
@@ -278,12 +296,12 @@ test('tasks.live.gate: two runs that both miss the mark do not meet it together'
   const all = due(2).length;
   // What the one missed the other did, so that between them every task has passed once.
   const open = failing(all);
-  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 14))];
+  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 15))];
   const says = (n: number): string[] => [`live tasks: ${n} of ${all} passed, and the mark is 21`];
   assert.deepEqual(liveGaps(a, MANIFEST, 2), says(all - 7));
-  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 7));
-  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 14));
-  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 14), 'whichever came first');
+  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 8));
+  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 15));
+  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 15), 'whichever came first');
   // A run that failed is not made good by one that passed, and two that passed are as good as one.
   assert.deepEqual(liveGaps([...a, ...due(2)], MANIFEST, 2), says(all - 7));
   assert.deepEqual(liveGaps([...due(2), ...due(2)], MANIFEST, 2), []);

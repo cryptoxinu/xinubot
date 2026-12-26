@@ -99,6 +99,10 @@ struct MacPage: View {
           Compat.isPhone
             ? "Your Mac is connected, and what you see here is up to date."
             : "Your bots are connected, and what you see here is up to date."))
+    } else if let disk = faults.first(where: { $0.id == "disk" }) {
+      Hero(
+        face, state: .needs, title: Text("Your Mac needs room"),
+        line: Text(verbatim: disk.line ?? ""))
     } else {
       Hero(
         face, state: .needs,

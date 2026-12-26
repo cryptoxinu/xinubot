@@ -344,6 +344,7 @@
         await talk.show(
           "11:21", samples,
           .file(FileCard(blob: sha256Hex(paper), name: "Renewal 2027.pdf", preview: "3 pages")))
+      case "pictures": await pictures(samples)
       case "steps":
         let talk = await talk("poppy", "Sorting the tax papers", "14:10")
         await talk.say("14:10", .owner, "Start on the tax papers.")
@@ -390,6 +391,36 @@
         await talk.say("9:38", .owner, "A. Friday at 19:00.")
         await talk.work("9:39", "Choosing 19:00 for four")
       }
+    }
+
+    /// What a bot sends and what it is sent: one picture, four of them, and what is only named.
+    private func pictures(_ samples: Samples) async {
+      let talk = await talk("poppy", "The walk on Sunday", "18:02")
+      let mine = (11...13).map { DemoPictures.photo($0) }
+      for photo in mine { await daemon.keep(photo) }
+      await talk.say(
+        "18:02", .owner, "Which of these three is the one for the cover?",
+        files: mine.enumerated().map { ($1, "IMG_\(2001 + $0).jpg", "image/jpeg") })
+      await talk.say("18:03", .bot, "The first one. I made it a little warmer:")
+      let cover = DemoPictures.photo(15, width: 1600, height: 1000, type: .png)
+      await daemon.keep(cover)
+      await talk.show(
+        "18:03", samples, .file(FileCard(blob: sha256Hex(cover), name: "Cover.png")))
+      await talk.say("18:04", .owner, "Good. Four more like it, and the chart as you drew it.")
+      let sizes = [(1200, 900), (900, 1200), (1600, 900), (1000, 1000)]
+      for (number, size) in sizes.enumerated() {
+        let more = DemoPictures.photo(16 + number, width: size.0, height: size.1)
+        await daemon.keep(more)
+        await talk.show(
+          "18:0\(5 + number)", samples,
+          .file(FileCard(blob: sha256Hex(more), name: "Cover \(number + 2).jpg")))
+      }
+      // A drawing can hold a program, so it is never drawn here.
+      let chart = Data(
+        #"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#.utf8)
+      await daemon.keep(chart)
+      await talk.show(
+        "18:09", samples, .file(FileCard(blob: sha256Hex(chart), name: "Chart.svg")))
     }
 
     /// What the owner wrote down for the vault, in a message and in a file.
@@ -593,14 +624,24 @@
       let daemon: FakeDaemon
       let day: Date
 
-      func say(_ time: String, _ role: MessageRecord.Role, _ text: String) async {
+      func say(
+        _ time: String, _ role: MessageRecord.Role, _ text: String,
+        files: [(data: Data, name: String, type: String)] = []
+      ) async {
+        let pictures = files.map {
+          MessageBlock.attachment(
+            AttachmentBlock(
+              blob: sha256Hex($0.data), name: $0.name, mediaType: $0.type, size: $0.data.count,
+              inputKind: "attached"))
+        }
         let date = DemoScenes.moment(time, day)
         await daemon.add(
           message: MessageRecord(
             id: daemon.id("msg", at: date), threadId: id, role: role,
             source: role == .owner ? .owner : .bot,
-            blocks: [.text(TextBlock(text: text, inputKind: role == .owner ? .typed : nil))],
-            origin: role == .owner ? .owner : .agent, createdAt: date.millis))
+            blocks: pictures + [
+              .text(TextBlock(text: text, inputKind: role == .owner ? .typed : nil))
+            ], origin: role == .owner ? .owner : .agent, createdAt: date.millis))
       }
 
       func show(

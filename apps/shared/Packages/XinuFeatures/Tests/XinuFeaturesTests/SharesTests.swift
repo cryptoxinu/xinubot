@@ -84,7 +84,8 @@ import XinuSync
     #expect(faces(demo) == 1)
 
     // The same way back: it covers less then, and not both.
-    let less = try #require(try await access.change(try #require(now.first), tainted: false))
+    let first = try #require(now.first)
+    let less = try #require(try await access.change(first, tainted: false))
     guard case .mandate(let next) = less else {
       Issue.record("another request")
       return
