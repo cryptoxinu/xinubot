@@ -10,10 +10,12 @@ enum HostChild: String, Sendable, CaseIterable {
   case link
   /// Speaks with the devices at home.
   case house
+  /// Speaks with one device at home, for a connector.
+  case near
 
   /// macOS counts what it does as done by this app: the question "Local Network" names Xinu Host, and every other
   /// permission of this app is lent too. So such a one runs inside a profile that takes them away again.
-  var keepsResponsibility: Bool { self == .house }
+  var keepsResponsibility: Bool { self == .house || self == .near }
 }
 
 extension RunningDaemon {

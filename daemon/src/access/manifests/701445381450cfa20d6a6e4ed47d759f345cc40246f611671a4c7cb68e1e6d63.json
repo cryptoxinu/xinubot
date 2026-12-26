@@ -1072,6 +1072,10 @@
       "rule": "R-462"
     },
     {
+      "what": "near",
+      "rule": "R-631"
+    },
+    {
       "what": "cred",
       "rule": "R-619"
     },

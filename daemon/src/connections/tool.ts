@@ -12,7 +12,7 @@ import { type Match, type Nameable, nameables, plainWords, serviceCalled } from 
 import { isOfOwner, namedByOwner, offerCard } from './offers.ts';
 import type { Connections, ConnectionInSpace } from './service.ts';
 import { heldBack } from './take.ts';
-import type { ConnectionReason } from './types.ts';
+import { type ConnectionReason, mayPass } from './types.ts';
 
 // What a bot may do about connections: say how those of its own space are, and put the offer of one before the owner
 // (rules 57 to 60). It makes, pauses, resumes and removes none (ST-10).
@@ -201,6 +201,11 @@ function standingOf(rows: readonly ConnectionInSpace[]): JsonObject | null {
   const works = first('working');
   if (works !== undefined) return { status: 'already_connected', ...told(works) };
   const waits = first('needs_you');
+  if (waits !== undefined && mayPass((waits.view.reason ?? null) as ConnectionReason | null))
+    return {
+      ...{ status: 'does_not_answer', ...told(waits) },
+      note: 'Xinu Bot asks it again by itself. The owner has nothing to sign in to.',
+    };
   if (waits !== undefined)
     return {
       ...{ status: 'needs_sign_in', ...told(waits) },
