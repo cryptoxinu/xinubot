@@ -5,6 +5,7 @@ import { type Reader, isActive, runsWhere } from '../engine/rows.ts';
 import { isBelow } from '../engine/links.ts';
 import { LeaseLost, LegEnded, type Legs, type RunContext } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { saysForgotten } from '../memory/tombstones.ts';
 import type { ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
@@ -31,9 +32,9 @@ import {
 } from './history.ts';
 import { MOST_OWNER_WORDS } from './limits.ts';
 import { aside, deadline, quietly, transcript } from './log-writer.ts';
-import { EMPTY, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
+import { EMPTY, HEADINGS, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { NOBODY, UNKNOWN, infoOf } from './native.ts';
-import { clipped, ownWords, stamp, wordsLine } from './notes.ts';
+import { ownWords, stamp, wordsLine } from './notes.ts';
 import { asText } from './pictures.ts';
 import { checked, contextPolicy, openNow } from './provider-check.ts';
 import type { PickModels } from './resolve-models.ts';
@@ -59,8 +60,14 @@ const FULL = 0.6;
 const RECENT = 6_000;
 /** The lines of all checkpoints before, for a later shortening of the conversation too. */
 const NOTES = 3_000;
-const LINE_TOKENS = 120;
-const LINE_CHARS = 200;
+// A line, a word of a call and the last words are kept whole or not at all. Half of one could be half of a value that
+// nobody knows for a secret yet, and whoever takes that value out later finds no halves.
+const LINE_TOKENS = 240;
+/** Of the sentence for the owner. */
+const LINE_CHARS = 300;
+const ARGS_CHARS = 200;
+const WORDS_CHARS = 400;
+const TOO_LONG = '- (One line was too long to be kept.)';
 
 const FORM = `Answer with nothing but these five parts, each heading on a line of its own, with "- none" under one that has nothing:
 ## Done
@@ -70,7 +77,7 @@ const FORM = `Answer with nothing but these five parts, each heading on a line o
 ## Open questions
 
 Rules:
-- One fact a line, each beginning with "- ". At most 40 lines in all.
+- One fact a line, each beginning with "- ". At most 40 lines in all, and none longer than 300 characters: a longer one is lost.
 - The first line under "Done" is one sentence for the owner that says how far the work has come, in the language they write in. No ids, no names of tools.
 - "Done" holds only what a tool confirmed. "Next" holds what is still to do of what the owner asked for, in its order, and nothing else.
 - Copy names, numbers, amounts, addresses, links and paths exactly.
@@ -110,7 +117,7 @@ const DROP = [
   { from: 'Next', but: 1 },
 ] as const;
 export function cutCheckpoint(c: Checkpoint, tokens = CHECKPOINT_TOKENS): Checkpoint {
-  const short = (l: string): string => clipped(l, LINE_TOKENS).replace(/\s+/g, ' ');
+  const short = (l: string): string => (textTokens(l) <= LINE_TOKENS ? l.replace(/\s+/g, ' ') : TOO_LONG);
   const cut = Object.fromEntries(PARTS.map((p) => [p, c[p].map(short)])) as Record<CheckpointPart, string[]>;
   for (const { from, but } of DROP)
     while (cut[from].length > but && textTokens(showCheckpoint(cut)) > tokens)
@@ -134,11 +141,9 @@ export function digestOf(c: Checkpoint): string {
 }
 /** The one sentence that the owner reads of this leg. */
 export function sentenceOf(c: Checkpoint): string {
-  const [first = 'Nothing was finished in this stretch.'] = c.Done;
-  const text = first.replace(/^- /, '');
-  const [one = text] = text.split(/(?<=[.!?])\s+(?=\p{Lu})/u);
-  // Between two words, so that no half of a value is left that nobody would find later.
-  return one.length <= LINE_CHARS ? one : `${one.slice(0, LINE_CHARS).replace(/\s+\S*$/, '')}…`;
+  const [first = '- Nothing was finished in this stretch.'] = c.Done;
+  const isShown = first !== TOO_LONG && first.length <= LINE_CHARS;
+  return isShown ? first.replace(/^- /, '') : 'One more stretch of the work is over.';
 }
 
 /** The children of this run as the rows know them; no model writes this part. */
@@ -156,8 +161,21 @@ const isObject = (v: Json): v is Record<string, Json> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const nameOf = ({ call }: StoredCall): string => `${call.name}.${call.operation}`;
 
+/** The words of a call without what is known for a secret or looks like one, as many of them as there is room for. */
+function shownArgs(args: Json, clean: (v: Json) => Json): string {
+  const all = clean(args);
+  if (!isObject(all)) return '';
+  const shown: Record<string, Json> = {};
+  for (const [name, v] of Object.entries(all))
+    if (JSON.stringify({ ...shown, [name]: v }).length <= ARGS_CHARS) shown[name] = v;
+  return ` ${JSON.stringify(shown)}`;
+}
 /** When no model writes it: what the calls of this leg were and what came of them. */
-function byCode(calls: readonly StoredCall[], entries: readonly Entry[]): Checkpoint {
+function byCode(
+  calls: readonly StoredCall[],
+  entries: readonly Entry[],
+  clean: (v: Json) => Json,
+): Checkpoint {
   const count = new Map<string, number>();
   for (const { call } of calls) count.set(call.name, (count.get(call.name) ?? 0) + 1);
   const most = [...count].toSorted((a, b) => b[1] - a[1]).slice(0, 3);
@@ -171,19 +189,19 @@ function byCode(calls: readonly StoredCall[], entries: readonly Entry[]): Checkp
   const said = entries.findLast(
     (e) => e.role === 'assistant' && plainText(e.parts.map((p) => p.block)) !== '',
   );
-  const words = said === undefined ? '' : plainText(said.parts.map((p) => p.block));
+  const last = said === undefined ? '' : clean(plainText(said.parts.map((p) => p.block)));
+  const words =
+    typeof last === 'string' && last.length <= WORDS_CHARS ? last.replace(/\s+/g, ' ').trim() : '';
   return {
     Done: [
       calls.length === 0
         ? '- Nothing was finished in this stretch.'
         : `- ${calls.length} steps are done, most of them with ${how}.`,
-      ...calls
-        .slice(-15)
-        .map((c) => `- ${nameOf(c)} ${clipped(JSON.stringify(c.call.args), 50)}: ${done(c)}`),
+      ...calls.slice(-15).map((c) => `- ${nameOf(c)}${shownArgs(c.call.args, clean)}: ${done(c)}`),
     ],
     Next: [
       '- Go on with what the owner asked for.',
-      ...(words === '' ? [] : [`- The last words before this were: ${clipped(words, 80)}`]),
+      ...(words === '' ? [] : [`- The last words before this were: ${words}`]),
     ],
     Files: [...new Set(files)].slice(-20),
     'Child tasks': [],
@@ -215,12 +233,25 @@ export function storedCheckpoint(r: Pick<Tx, 'prepare'>, runId: string): Checkpo
   const row = r
     .prepare(
       `SELECT blocks FROM messages WHERE run_id = ? AND role = 'system'
-         AND json_extract(blocks, '$[#-1].checkpoint') = 1 ORDER BY id DESC LIMIT 1`,
+         AND json_extract(blocks, '$[#-1].checkpoint') = 1 ORDER BY n DESC LIMIT 1`,
     )
     .get([runId]);
   const last = row === undefined ? undefined : (JSON.parse(String(row['blocks'])) as MessageBlock[]).at(-1);
   return last?.type === 'text' ? parseCheckpoint(last.text) : null;
 }
+
+/** Without the lines that say what the owner has had forgotten. */
+const without = <K extends string>(
+  parts: Readonly<Record<K, readonly string[]>>,
+  names: readonly K[],
+  isGone: (line: string) => boolean,
+): Record<K, readonly string[]> =>
+  Object.fromEntries(names.map((p) => [p, parts[p].filter((l) => !isGone(l))])) as unknown as Record<
+    K,
+    readonly string[]
+  >;
+/** A leg of which nothing is known any more. */
+const NOTHING_KNOWN = byCode([], [], (v) => v);
 
 export interface CheckpointParts extends CompactionParts {
   pickModels: PickModels;
@@ -263,14 +294,14 @@ export class Checkpoints {
     const entries = await this.record(o, leg);
     const written = await this.#byModel(o, entries);
     if (ctx.signal.aborted) throw new LeaseLost();
-    const made = written ?? byCode(await contexts.callsOfLeg(run.id, leg), entries);
+    const whose = { thread: run.threadId };
+    const cleaned = (v: Json): Json => redactor().redactJson(v, 'store', whose).value;
+    const made = written ?? byCode(await contexts.callsOfLeg(run.id, leg), entries, cleaned);
     const children = store().readTx((r) => childrenOf(r, run.id));
-    const clean = parseCheckpoint(
-      redactor().redact(showCheckpoint({ ...made, 'Child tasks': children }), 'store', {
-        thread: run.threadId,
-      }).text,
-    );
-    const checkpoint = cutCheckpoint(clean ?? { ...byCode([], []), 'Child tasks': children });
+    // All of it is read for secrets before any of it is left out.
+    const whole = showCheckpoint({ ...made, 'Child tasks': children });
+    const clean = parseCheckpoint(redactor().redact(whole, 'store', whose).text);
+    const checkpoint = cutCheckpoint(clean ?? { ...NOTHING_KNOWN, 'Child tasks': children });
     const rules = o.volatile.flatMap((p) =>
       p.kind === 'rules' && p.block.type === 'text' ? [p.block.text] : [],
     );
@@ -293,11 +324,13 @@ export class Checkpoints {
     const { ctx, session, volatile } = o;
     const { run } = ctx;
     const { clock, store, noteOf } = this.#p;
-    const { zone, checkpoint } = store().readTx((r) => ({
+    const { zone, stored, isForgotten } = store().readTx((r) => ({
       zone: ownerZone(r),
-      // A purge has taken it: what is left of the leg is all that there is to tell.
-      checkpoint: storedCheckpoint(r, run.id) ?? byCode([], []),
+      stored: storedCheckpoint(r, run.id),
+      isForgotten: saysForgotten(r, run.space),
     }));
+    // A purge has taken it: what is left of the leg is all that there is to tell.
+    const checkpoint = without(stored ?? NOTHING_KNOWN, PARTS, isForgotten);
     const all = (await this.record(o, leg)).map((e) => withoutVolatile(withoutState(asText(e, noteOf))));
     const history = afterNotes(all);
     const cut = cutPoint(history, RECENT);
@@ -310,7 +343,7 @@ export class Checkpoints {
     const at = kept.findIndex(isInput);
     const begins = kept.flatMap((e, i) => (i === at ? withVolatile([e], volatile) : [e]));
 
-    const earlier = parseNotes(session.opening?.notes ?? '');
+    const earlier = without(parseNotes(session.opening?.notes ?? ''), HEADINGS, isForgotten);
     const past = { ...earlier, Open: earlier.Open.filter((l) => !l.includes(NEXT)) };
     const words = ownWords(
       old.filter((e) => e !== input),

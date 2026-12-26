@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { putTombstone } from '../../src/memory/tombstones.ts';
+import { putTombstone, saysForgotten } from '../../src/memory/tombstones.ts';
+import { registerFacts } from '../../src/policy/registries.ts';
 import { forget, item } from '../support/capture-lab.ts';
+import { ASKS_CHECKPOINT, checkpoint, shortLegs } from '../support/checkpoints.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import type { MemoryLedgerEntry } from '../../src/ports.ts';
 import { NOBODY } from '../support/fake-ledger.ts';
+import { calls, says, textOf } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
 
 const SHEET = 'bots/primary/memory/work/MEMORY.md';
 const LINES = '- Orla Quist is a baker in Lund.\n- The office opens at nine.\n';
@@ -211,3 +215,50 @@ for (const act of ['correct', 'forget'] as const)
     assert.equal(x.file(DAY), linesOf('work'));
     assert.equal(x.file(RULES), linesOf('work'));
   });
+
+test('forget.checkpoint: long work goes into its next legs without what was forgotten, and an undo gives it back', async (t) => {
+  const PAGES = 5;
+  let undo = '';
+  const desk = fakeTool('desk', {
+    read: {
+      async does({ n }) {
+        // The owner has it forgotten while the work goes on.
+        if (n === 1) undo = (await x.port('memoryService').forget([id], '')).tombstoneId;
+        return words(`page ${JSON.stringify(n)}`);
+      },
+    },
+  });
+  let isAtWork = false;
+  let stretch = 0;
+  const work: string[] = [];
+  const x: MemoryTest = await memoryStart(t, {
+    tools: [desk],
+    answer(s) {
+      if (!isAtWork) return undefined;
+      if (textOf(s).includes(ASKS_CHECKPOINT)) {
+        return says(checkpoint(`Stretch ${++stretch} is read.\n- Orla is a Baker in Lund, says page 1.`));
+      }
+      work.push(textOf(s));
+      return desk.ran.length < PAGES
+        ? calls({ name: 'desk', args: { op: 'read', n: desk.ran.length } })
+        : says('All are read.');
+    },
+    extend(h) {
+      registerFacts('desk', '*', []);
+      shortLegs(h, 4);
+    },
+  });
+  const id = await told(x);
+  isAtWork = true;
+  await x.tell(x.chat(), 'Read all five.');
+  assert.equal(stretch, 2);
+  for (const [n, request] of [work[2], work[4]].entries()) {
+    assert.match(request ?? '', new RegExp(`- Stretch ${n + 1} is read\\.`));
+    assert.doesNotMatch(request ?? '', /Lund/);
+  }
+  const isGone = (): boolean =>
+    x.store.readTx((r) => saysForgotten(r, 'work')('- Orla is a Baker in Lund, says page 1.'));
+  assert.equal(isGone(), true);
+  await x.port('memoryService').unforget(undo);
+  assert.equal(isGone(), false);
+});

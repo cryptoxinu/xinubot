@@ -11,7 +11,7 @@ import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
-import { letGoIn } from '../../store/purge.ts';
+import { IS_CHECKPOINT, REMOVED, letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
 import { type Said, ofSpace } from '../forget.ts';
 import { placesOf, plain, wordsOnly } from '../tombstones.ts';
@@ -162,6 +162,18 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
     .all([JSON.stringify(refs)])
     .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
 }
+
+/** What was written down there between two legs of long work since then, as it can say the same in other words. */
+export const checkpointsWith = (r: Reader, refs: readonly string[]): string[] =>
+  conversations(r, refs).flatMap(({ threadId, since }) =>
+    r
+      .prepare(
+        `SELECT id FROM messages WHERE thread_id = ? AND created_at >= ? AND role = 'system' AND ${IS_CHECKPOINT}
+           AND blocks ->> '$[#-1].text' <> ?`,
+      )
+      .all([threadId, since, REMOVED])
+      .map((x) => String(x['id'])),
+  );
 
 /**
  * Deletes the files, and says so in the rows that name them. What a step or the opening of a session has kept beside its

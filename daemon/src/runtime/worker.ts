@@ -13,6 +13,7 @@ import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import type { AnsweredBy } from '../store/messages.ts';
+import { IS_CHECKPOINT } from '../store/purge.ts';
 import { unionLabels } from '../store/tx.ts';
 import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
@@ -515,8 +516,9 @@ export class Worker implements RunWorker {
 
   /** A crash after that line comes here once more. */
   #hasTold({ id }: Run): boolean {
-    const sql =
-      "SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'system' AND source = 'system' LIMIT 1";
+    // What long work wrote down between two legs is no such line.
+    const sql = `SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'system' AND source = 'system'
+      AND NOT ${IS_CHECKPOINT} LIMIT 1`;
     return this.#p.store().readTx((r) => r.prepare(sql).get([id])) !== undefined;
   }
   /** Whether anybody has something of this run to read. The owner of an attended one has watched it. */

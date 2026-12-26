@@ -7,7 +7,7 @@ import { textAt } from '../../src/tools/files/parts.ts';
 import { below, refusedWith, said, words } from '../support/core-tools.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf, makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
-import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
+import { DEARER, PRICES, digest, editTools, isDearer, made } from './support/edits.ts';
 import { asks, placeOf } from './support/hands.ts';
 import { certificate, signedBy } from './support/signed-office.ts';
 import { officeForm, signer } from './support/signed.ts';
@@ -439,4 +439,18 @@ test('signed.order: only words of the owner in this run order the change of a si
   const answer = made(await order());
   assert.match((answer['notes'] as string[]).join(), /has to be signed again by Ana Example/);
   assert.deepEqual([answer['state'], x.bytes('letter.docx').equals(letter)], ['copy', true]);
+});
+
+test('edit.locked: a file with a password is told as something that only the owner can open, also through a change', async (t) => {
+  const x = await editTools(t);
+  const locked = Buffer.concat([
+    Buffer.from('d0cf11e0a1b11ae1'.padEnd(2048, '0'), 'hex'),
+    Buffer.from('EncryptedPackage', 'utf16le'),
+  ]);
+  x.put('papers/locked.xlsx', locked);
+  const w = await x.p.atWork();
+  const source = { path: x.path('locked.xlsx') };
+  const c = await x.call(w, 'sheet', { op: 'edit', source, baseTag: digest(locked), ...DEARER });
+  refusedWith(c, 'unsupported', /^unsupported \(needs_you\): .*password/);
+  assert.deepEqual([x.bytes('locked.xlsx'), x.edits()], [locked, []]);
 });

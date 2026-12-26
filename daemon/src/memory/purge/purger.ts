@@ -39,6 +39,7 @@ import {
   blobRef,
   blobsWith,
   botsWithout,
+  checkpointsWith,
   conversations,
   homeItem,
   filesOfRuns,
@@ -530,6 +531,7 @@ export class DataPurger implements Purger {
         .filter((p) => p.goes !== undefined && p.table !== 'events')
         .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
         .map((x) => String(x['ref'])),
+      ...checkpointsWith(r, refs),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];

@@ -9,6 +9,8 @@ export const REMOVED = '[removed]';
 const LEFT: MessageBlock[] = [{ type: 'text', text: REMOVED }];
 /** The blocks of a message whose content was purged. */
 export const NOTHING_LEFT = JSON.stringify(LEFT);
+/** A row of `messages` that holds what a run wrote down between two legs of long work. */
+export const IS_CHECKPOINT = "ifnull(json_extract(blocks, '$[#-1].checkpoint'), 0) = 1";
 /** What stands in a column whose content was purged. */
 export const marker = (tombstoneId: string): string => JSON.stringify({ purged: tombstoneId });
 /** Unsent text, and what else the owner's devices share. */
@@ -39,7 +41,11 @@ const OWN = {
     if (row === undefined) return;
     for (const b of json(row, 'blocks') as unknown as MessageBlock[])
       if (b.type === 'attachment') letGo(o, b.blob);
-    db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([NOTHING_LEFT, message]);
+    // The apps leave out what a run wrote down for itself, and go on doing so.
+    const last = (json(row, 'blocks') as unknown as MessageBlock[]).at(-1);
+    const isNoted = last?.type === 'text' && last.checkpoint === true;
+    const left = isNoted ? JSON.stringify(LEFT.map((b) => ({ ...b, checkpoint: true }))) : NOTHING_LEFT;
+    db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([left, message]);
     mirrorMessage(db, message, LEFT);
   },
   cards(o: Open, card: string, id: string) {

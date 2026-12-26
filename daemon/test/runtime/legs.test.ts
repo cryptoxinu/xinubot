@@ -146,6 +146,26 @@ test('legs.boundary: an order that is taken up again goes into the next leg in t
   );
 });
 
+test('legs.boundary: a model that turns the work down in a later leg is named, whatever was noted before', async (t) => {
+  const desk = fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+  const x = await loopLab(t, [{ events: [{ stop: 'refused' }] }, judgedAs('declined')], {
+    tools: [desk],
+    answer: (s) =>
+      asksCheckpoint(s)
+        ? says(checkpoint('Two are read.'))
+        : desk.ran.length < 2
+          ? calls(page(desk.ran.length))
+          : undefined,
+    extend: (h) => shortLegs(h, 4),
+  });
+  x.policy.allow('desk.read');
+  x.script.script.judge = true;
+  const thread = x.thread();
+  const id = await x.ask(thread, 'Read all five.');
+  assert.deepEqual([x.run(id).state, x.run(id).stateReason, x.run(id).leg], ['failed', 'declined', 2]);
+  assert.match(x.messages(thread).at(-1)?.text ?? '', /turned this down\.$/);
+});
+
 test('legs.boundary: when the model writes no checkpoint, code does', async (t) => {
   const { x } = await reading(t, 4, { write: () => says('I am at it.') });
   const thread = x.thread();

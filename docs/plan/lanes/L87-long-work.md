@@ -67,7 +67,8 @@ Read on `build/next` and on the branch of L14, which is in work. A builder check
 `tool`, `operation`, `lane?`, `count`, `thread_id`), content by its thread's labels.
 
 **The checkpoint** is a message of origin `system` in the run's thread: done, next, files, child tasks, open
-questions; at most 1,500 tokens; written by the flush turn (R-117) and checked by code for its five parts.
+questions; at most 1,500 tokens; written by the flush turn (R-117) and checked by code for its five parts. A line is
+kept whole or left out, never cut, and only after the whole text was read for secrets.
 
 **Events.** `run.leg` `{ runId, leg, line, spentMicro, limitMicro, deadlineAt }`, the one line of progress and
 the head of its row. `run.waits` with `needs: 'limit'` and a reason

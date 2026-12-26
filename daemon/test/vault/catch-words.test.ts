@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { DaemonModule } from '../../src/host.ts';
+import { ASKS_CHECKPOINT, checkpoint, withShortLegs } from '../support/checkpoints.ts';
 import { until } from '../support/model-lab.ts';
 import { finds } from '../support/spellings.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -376,4 +378,79 @@ test('long work is named by the start of a message: when that ends within the va
   assert.match(lines, /The shed is done/);
   assert.match(cards, /bring the shed and garden in order.*waits for you after 2 h/);
   assert.doesNotMatch(lines + cards, /marigol/);
+});
+
+/** What long work wrote down for itself, and the lines about it that the owner reads. */
+const noted = (d: WholeDaemon): string =>
+  JSON.stringify([
+    d.rows("SELECT blocks FROM messages WHERE role = 'system' ORDER BY n"),
+    d.rows("SELECT payload FROM events WHERE type = 'run.leg' ORDER BY seq"),
+  ]);
+const desk = () => fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+const legsOf = (stepLimit: number) => ({
+  swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m),
+});
+
+test('catch.long_work: a model has said the value in its own notes between two legs, and a later catch reaches those', async (t) => {
+  const pages = desk();
+  const value = 'Heron#Lamp';
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const asked = JSON.stringify(seen);
+      if (asked.includes(ASKS_CHECKPOINT))
+        return says(checkpoint(`The sign ${value} hangs.`, `paint ${value}`));
+      if (asked.includes('It is in the vault now')) return says('I put it away.');
+      return pages.ran.length < 5 ? calls('desk', { op: 'read', n: pages.ran.length }) : catches(value);
+    },
+    { tools: [pages], ...legsOf(4) },
+  );
+  const threadId = await d.thread();
+  assert.equal(
+    await d.ask(threadId, `read all five, they know me as ${value} over there`),
+    'succeeded',
+    d.lines.slice(-5).join(''),
+  );
+  assert.equal(items(d).length, 1);
+  assert.match(noted(d), /## Done\\+n- The sign \[vault: [^\]]+\] hangs\./);
+  assert.match(noted(d), /"?line\\*"?:\\*"The sign \[vault: [^\]]+\] hangs\./);
+  assert.deepEqual(finds(value, await everywhere(d)), []);
+});
+
+test('catch.long_work: notes that code has cut short hold no half of a value that is caught later', async (t) => {
+  const pages = desk();
+  const value = 'Heron#Lamp';
+  const MANY = 14;
+  /** Long texts in which the value stands a little further from the end each time, so that any cut meets it once. */
+  const all = Array.from({ length: MANY }, (_, n) => ({
+    tool_call: {
+      name: 'desk',
+      args: { op: 'read', n, note: `${'pine '.repeat(80)}${value}${'.'.repeat(n + 4)}` },
+    },
+  }));
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const asked = JSON.stringify(seen);
+      if (asked.includes(ASKS_CHECKPOINT) || asked.includes('Write only the five parts now'))
+        return says('I am at it.');
+      if (asked.includes('It is in the vault now')) return says('I put it away.');
+      return pages.ran.length === 0
+        ? { events: [{ text: `${'fir '.repeat(120)}${value}` }, ...all, { stop: 'tool_calls' }] }
+        : catches(value);
+    },
+    { tools: [pages], ...legsOf(MANY + 1) },
+  );
+  const threadId = await d.thread();
+  assert.equal(
+    await d.ask(threadId, `read them, they know me as ${value} over there`),
+    'succeeded',
+    d.lines.slice(-5).join(''),
+  );
+  assert.equal(pages.ran.length, MANY);
+  assert.equal(items(d).length, 1);
+  assert.match(noted(d), /14 steps are done, most of them with desk/);
+  assert.match(noted(d), /desk\.read/);
+  for (let at = 0; at + 4 <= value.length; at++)
+    assert.ok(!noted(d).includes(value.slice(at, at + 4)), `${value.slice(at, at + 4)} in ${noted(d)}`);
 });
