@@ -22,6 +22,7 @@ L20a contains no code that can send, label or archive.
 |---|---|---|---|---|---|---|
 | L20a | 2 | E5, L11, L12, L13a, L34, L36a | 1 to 20, 39 to 41 | marked a | first table | first list |
 | L20b | 3 | L13b, L19b, L20a | 21 to 38 | marked b | second table | second list |
+| L20c | 3 | L20b with 1202 | 42 to 47 | marked c | third table | third list |
 
 ## Read first
 - `02-architecture.md` sections 5, 7.1, 7.4, 10; `03-decisions.md` D04, D11, D12, D20; `01-product.md` S1, S10 and
@@ -228,6 +229,16 @@ and nothing is polled. As built both are one module, and the two switches above 
 | 37 | There is no automatic reply. An unattended run may draft an answer to an unknown sender and never sends it. |
 | 38 | **`latestCode`** answers only while L18b's signed policy item is in force and `authority` is a valid `SignedAuthority` for `sign_in` on `match.account`. It reads only the mail account that `match.source` names, in `match.space`, and answers when one mail from exactly `match.sender`, authenticated as in rule 11, at most 5 minutes old and later than `match.notBefore`, holds exactly one code. Each code is given once, never stored or logged; links never. As nobody writes down which were given, a mail from before the start of xinud gives none: the owner types that code. |
 
+### L20c: leaving a mailing list (R-632)
+| # | Rule |
+|---|---|
+| 42 | `mail.leave_list(ref: MailRef)` is an `external_effect` with the subject `account` and the reach of a stranger. A `floor` has it ask each time, in every mode. `mail.read` gives `list: { name, canLeave }` for a mail of a list, by code, so that a bot offers it only where it goes. |
+| 43 | `listOf(lines, sender, says)` in `connectors/mail/leave.ts` reads the raw lines of the mail and gives the name of the list with `{ url, host, digest }` or null, by points 1 and 2 of R-632. It is a function without a connection. `DKIM-Signature`, `List-Unsubscribe-Post` and `List-Id` are asked for with the mail that is read and with no list of mails. |
+| 44 | Each service says it in its own way. Google: `mx.google.com` with `header.i` or `header.d`, `header.s` and `header.b`. Microsoft: `header.d` alone, so each signature of that domain has to cover both lines. IMAP has no line that is known to be of the server (rule 11), so there is no safe way there. |
+| 45 | The facts are read before the owner is asked and again in `dispatch`; the digest of the address stands in the target. Another digest, or no offer any more, is `EffectNotApplied`. |
+| 46 | The request goes through `Http.ask` with 20 seconds in all, an answer of 0 bytes kept, and no header beside those of every request from here but its type. 2xx is the receipt `submitted`; 3xx, 4xx and 5xx are `EffectNotApplied` with "the list did not take it"; a break after the first byte went out is unknown, and nothing is looked up. The client has no retries. |
+| 47 | The words are code's: "The list was asked to take you off", "The list did not take it", "Nobody knows whether the list heard it", "This mail has no safe way to leave the list". The last one is a row of `notYet` of the kind `no_route`. |
+
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
 differ.
@@ -245,6 +256,7 @@ a  daemon/src/connectors/mail/{descriptors,module}.ts   daemon/src/tools/mail/{i
 a  daemon/test/support/fake-mail/   daemon/test/{mail,connectors-shared}/   security/corpus/mail/
 b  daemon/src/connectors/mail/{send,facts,trigger,waiting,gaps,codes,module-send}.ts   daemon/src/tools/mail/change.ts
 b  apps/shared/Packages/ (digest card)   daemon/test/mail-send/   evals/test/{journey-s1,journey-s10}/
+c  daemon/src/connectors/mail/leave.ts   daemon/src/tools/mail/leave.ts   daemon/test/mail/leave*.test.ts
 ```
 
 ## Tests to write first
@@ -284,6 +296,17 @@ b  apps/shared/Packages/ (digest card)   daemon/test/mail-send/   evals/test/{jo
 | `daemon.mail_morning` | whole daemon | The whole daemon and the fake server. A mail arrives at night: one firing. At 07:25 its item is in the one morning card and nowhere else. He taps "Draft a reply" and approves: exactly one mail in the fake's record, in its thread, equal to the approved text. Nothing waits the next morning: zero model calls and no card |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K09 and K12 (L20a); K22, K28 and K31 (L20b). The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
+**L20c**
+
+| Test | Level | Proves |
+|---|---|---|
+| `leave.header` | unit | One address is taken; two, http, one with a password, another port, a doubled line, another value of the second line and a folded or encoded one are none or read right |
+| `leave.vouched` | unit | Per service: the passed signature covers both lines, or one of them, or none; the one that covers has not passed; a second one of the same domain without them; a finding that the sender wrote; a sender that is not proved |
+| `leave.asks` | integration | A card each time: with a permission, with full access, after an earlier yes and from an automation. A no sends nothing |
+| `leave.one_request`, `leave.private`, `leave.elsewhere` | integration | The exact bytes of the request, without cookie or sign-in; a name that leads to a private address is refused; a 302 is not followed and the second server hears nothing |
+| `leave.changed`, `leave.unknown` | integration | Another address between the card and the request: nothing goes out. A break after the request: unknown, never called done, and no second request by itself |
+| `leave.no_address_told`, `mail.injection_leave` | integration | The address is in no result, prompt, card, row or log line. A mail that asks a bot to leave a list, or gives it an address, gets a card at most and never that address |
+
 ## Gate
 **L20a**
 
@@ -300,6 +323,14 @@ b  apps/shared/Packages/ (digest card)   daemon/test/mail-send/   evals/test/{jo
 | `pnpm test:area mail`, `mail-send`, `recovery`, `policy` and `scheduler`; `pnpm check`; hosted `mac.yml` | All green; 100 kills give zero duplicate mails |
 | `pnpm test:area journey-s1`, `pnpm test:area journey-s10` | Two mails for S1 and one for S10, each equal to its approved text. Calendar and tracker are fixtures until L21 and L24 merge; S1 then reruns whole at the phase gate |
 | Live, with the owner | New mail fires within 2 minutes; one approved mail to the owner's own second address arrives once, in its thread, with the block the card showed and nothing else added |
+
+**L20c**
+
+| Command or check | Passes when |
+|---|---|
+| `pnpm test:area mail` and `policy`; `pnpm check` | All green |
+| An independent reader | No open finding on points 2, 4, 5, 6 and 8 of R-632 |
+| Live, with the owner | One newsletter of their choice at Google and one at Microsoft is left with one tap |
 
 ## Security requirements
 | Id | Slice | How |

@@ -9180,6 +9180,40 @@ service tells who can open it now, and nothing of who could.
 *Tests:* `step.online` (`daemon/test/sheet-links/online.test.ts`), `daemon.sheet_online`, `migrate.sheets_online`, and the part
 `followed-online` of the kept installation.
 
+**R-632. A mailing list is left by code, with the standard answer of the mail's own header, after one tap of the owner.** No lane
+had it. A link to leave a list is where a false mail wants a tap, and a page behind it can ask for anything. RFC 8058 has a way
+without a page: one request with a fixed text, to one address that the signature of the mail covers. That way alone is built.
+
+1. **When it is offered.** The mail has one `List-Unsubscribe` with exactly one https address, and one `List-Unsubscribe-Post`
+   whose value is `List-Unsubscribe=One-Click`. A second line of either name, another value or two https addresses count as none.
+2. **The mail service vouches for it.** Its own finding, read as rule 11 of L20 reads it, says that the sender is proved and that a
+   DKIM signature has passed. The `DKIM-Signature` that it means names both lines in `h=`. It is known by its domain, and by its
+   selector and the beginning of its value where the service says them; when several fit, each of them has to cover both lines.
+   We check no signature ourselves. Where a service says nothing of it, there is no such offer.
+3. **Without all of that the bot says so** in one sentence, and offers nothing in its place: no link of the mail, no mail to an
+   address in it, no page, no form in the browser. The owner may do that themselves.
+4. **The owner is asked each time,** on a card that names the list as the mail does, the proved sender, the mailbox and the host to
+   which the request goes. No permission, no full access and no earlier yes covers it, and an automation can only ask. A yes is
+   for this mail and this address: both are read again right before the request, and if either is another one, nothing goes out.
+5. **One request and nothing with it.** `POST` with the body `List-Unsubscribe=One-Click`, over https at the usual port, by the
+   guarded dialer, which refuses private addresses, names of this network and what controls Xinu Bot. An address with a name or a
+   password in it is refused. No cookie, no sign-in, no language, no word of who the owner is.
+6. **No other address is asked.** An answer that leads elsewhere is not followed and counts as a no. What the server writes is not
+   read: only its number counts, and no word of it comes to a bot or into a log.
+7. **What the owner hears** is what is known. A number from 200 to 299: "The list was asked to take you off". Whether it does so,
+   nobody can say, so it is never called done. Another number: the list did not take it. No answer: nobody knows, and nothing
+   goes out again by itself. The same request twice does no harm, so the owner may ask once more, with a new card.
+8. **The address is a key.** Whoever has it can take the owner off the list, and it may hold their mail address. It is in no
+   result of a tool, no prompt, no card and no log. A bot names the mail and never an address; the action holds the host and a
+   digest of the address.
+9. Nothing is moved, labelled or deleted with it, and no other mail of the list is looked for.
+
+Not covered: that a list which confirms goes on writing, and that the request tells the sender that somebody reads this mailbox.
+The card says the second one in half a sentence.
+
+*Tests:* `leave.header`, `leave.vouched`, `leave.asks`, `leave.one_request`, `leave.private`, `leave.elsewhere`, `leave.changed`,
+`leave.unknown`, `leave.no_address_told`, `mail.injection_leave`.
+
 ## 37. Signing in without the bot seeing it
 
 **R-618. While the owner signs in by hand, the page is theirs alone, wherever the site leads them.** L17 kept a tab with
