@@ -110,6 +110,7 @@ private final class Host {
     try host.says(HostWord(stop: true))
     await until { [system] in system.state.withLock { $0.shutDowns } == 1 }
     #expect(system.state.withLock { $0.clock } == 5)
+    #expect(asked.count.withLock { $0 } == 2, "it was answered")
   }
 
   @Test("it takes another helper from the disk once, and none when the disk holds the same")

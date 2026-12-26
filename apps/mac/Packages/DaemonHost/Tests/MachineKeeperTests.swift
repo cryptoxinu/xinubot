@@ -27,6 +27,8 @@ final class Around: Sendable {
   let isOurs = Mutex(true)
   let place: Mutex<MachinePlace>
   let softened = Mutex<[Int32]>([])
+  /// So many looks for the process of the guest find none.
+  let looksInVain = Mutex(0)
   let kit = Mutex<URL?>(URL(filePath: "/kit.cdr"))
   /// The password of each space that is kept.
   let logins = Mutex<[String: String]>([:])
@@ -63,8 +65,11 @@ struct MachineBench {
     }
     parts.place = { around.place.withLock { $0 } }
     parts.soften = { _, own in
-      around.softened.withLock { $0.append(own) }
-      return true
+      let looks = around.softened.withLock {
+        $0.append(own)
+        return $0.count
+      }
+      return looks > around.looksInVain.withLock { $0 }
     }
     keeper = MachineKeeper(parts)
     if meets { keeper.met() }
@@ -152,6 +157,24 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     await b.leaves()
     try await b.reaches(.off)
     #expect(try await b.status().attempt == 1 && b.roles.isEmpty)
+  }
+
+  @Test("the process of the guest is looked for each second until it is found, and then no more")
+  func isSoftenedOnce() async throws {
+    let b = try MachineBench()
+    b.around.looksInVain.withLock { $0 = 2 }
+    try await b.start()
+    let pid = b.launcher.last.pid
+    for looks in 1...2 {
+      await until { b.clock.waits(MachineKeeper.softenEvery) }
+      #expect(b.around.softened.withLock { $0 } == Array(repeating: pid, count: looks))
+      b.clock.advance(MachineKeeper.softenEvery)
+    }
+    await until { b.around.softened.withLock { $0.count } >= 3 }
+    try b.say(.off)
+    await b.leaves()
+    try await b.reaches(.off)
+    #expect(b.around.softened.withLock { $0.count } == 3)
   }
 
   @Test("without its record it gets no order and is ended at once")

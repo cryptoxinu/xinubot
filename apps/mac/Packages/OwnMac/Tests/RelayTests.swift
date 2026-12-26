@@ -129,7 +129,7 @@ import Testing
     #expect("\(credential)" == "the credential of this start")
     let order = Order.start(
       attempt: 1, folder: "/x", size: GuestSize(memoryMb: 1, cpus: 1), way: "/x",
-      proxy: ProxyCredential(username: "u", password: "very-secret"))
+      proxy: ProxyCredential(username: "u", password: "very-secret"), kit: nil)
     #expect(
       !"\(order)".contains("very-secret") && !String(reflecting: order).contains("very-secret"))
   }

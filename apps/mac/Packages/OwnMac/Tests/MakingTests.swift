@@ -162,7 +162,7 @@ import Testing
 
   @Test(arguments: ["fetch", "install"])
   func aStopOrAPauseInTheMiddleEndsItAtOnce(_ step: String) async throws {
-    lab.tools.within[step] = { [lab] in
+    lab.tools.within[step] = { [unowned lab] in
       lab.maker.take(.stop(attempt: 2))
       #expect(lab.hasLeft == 0, "that was another one")
       lab.maker.take(step == "fetch" ? .stop(attempt: 3) : .pause(attempt: 3))

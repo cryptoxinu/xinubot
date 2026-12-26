@@ -330,7 +330,8 @@ public actor MachineKeeper: NamespaceHandling {
   }
 
   func soften(_ disk: URL, _ process: any RunningDaemon) async {
-    for _ in 0..<Self.softenings where !parts.soften(disk, process.pid) {
+    for _ in 0..<Self.softenings {
+      if parts.soften(disk, process.pid) { return }
       guard (try? await parts.clock.sleep(seconds: Self.softenEvery)) != nil else { return }
     }
   }

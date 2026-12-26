@@ -86,7 +86,10 @@ public actor GuestHelper {
   /// It blocks, so it has a thread of its own. What comes back the host sees itself.
   private func askOnce() {
     Thread.detachNewThread { [ask] in
-      for _ in 0..<Self.asks where !ask() { sleep(1) }
+      for _ in 0..<Self.asks {
+        if ask() { return }
+        sleep(1)
+      }
     }
   }
 

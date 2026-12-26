@@ -69,11 +69,15 @@ import Testing
   @Test func anOrderAndAReportComeBackAsTheyWere() throws {
     let start = Order.start(
       attempt: 3, folder: "/x/mac", size: GuestSize(memoryMb: 4096, cpus: 2),
-      way: "/x/run/web.sock", proxy: ProxyCredential(username: "u", password: "p"))
+      way: "/x/run/web.sock", proxy: ProxyCredential(username: "u", password: "p"),
+      kit: "/x/kit.cdr")
     let orders: [Order] = [
       start, .stop(attempt: 3), .pause(attempt: 3), .rest(attempt: 3),
       .wake(attempt: 3, proxy: nil),
-      .wake(attempt: 3, proxy: ProxyCredential(username: "u", password: "p")),
+      .wake(attempt: 3, proxy: ProxyCredential(username: "u", password: "p")), .look,
+      .make(
+        attempt: 3, folder: "/x/mac", size: GuestSize(memoryMb: 4096, cpus: 2), kit: "/x/kit.cdr",
+        login: .new()),
     ]
     for order in orders {
       #expect(try JSONDecoder().decode(Order.self, from: JSONEncoder().encode(order)) == order)
@@ -83,6 +87,8 @@ import Testing
       .stage(
         attempt: 3, stage: .ready, os: "27.0", helper: "1", isResting: true,
         inside: Inside(level: .normal, swap: 0, diskFree: 1)),
+      .image(os: "27.0.0"), .image(os: nil), .making(attempt: 3, step: .setUp, percent: nil),
+      .made(attempt: 3, os: "27.0.0"), .notMade(attempt: 3, fault: .shutDown),
     ]
     for report in reports {
       #expect(try JSONDecoder().decode(Report.self, from: JSONEncoder().encode(report)) == report)
