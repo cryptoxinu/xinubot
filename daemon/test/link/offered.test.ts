@@ -176,59 +176,74 @@ const knownMac = async (p: Start): Promise<ScriptedDevice> => {
   await until(() => p.told.last?.offered === undefined, 'the shorter list');
   return mac;
 };
+/** Two codes of a new Mac have no device id in common, only its keys. What Xinu Host takes back there is refused for good. */
+const either = [
+  ['a known Mac', knownMac],
+  ['a new Mac', macOf],
+] as const;
 
-void test('link.offered_mac: the newest code of a Mac counts, also when the call to an older one ends late', async (t) => {
-  const p = await toldGateway(t);
-  const mac = await knownMac(p);
-  const answers = [0, 1].map(() => Promise.withResolvers<{ link: typeof HOST_LINK }>());
-  const [first, second] = answers;
-  const left = [...answers];
-  p.told.reaches = () => left.shift()?.promise ?? Promise.resolve({});
-  const older = p.phone.enrol(offerOf(mac, newLinkKey()), 'older');
-  older.catch(() => undefined);
-  await until(() => p.told.dialled.length === 2, 'the call to the older one');
-  const key = newLinkKey();
-  const newer = p.phone.enrol(offerOf(mac, key), 'newer');
-  newer.catch(() => undefined);
-  await until(() => p.told.dialled.length === 3, 'the call to the newer one');
+for (const [which, comes] of either)
+  void test(`link.offered_mac: the newest code of ${which} counts, also when the call to an older one ends late`, async (t) => {
+    const p = await toldGateway(t);
+    const mac = await comes(p);
+    const [dialled, stored] = [p.told.dialled.length, p.g.mac.enrolled.length];
+    const answers = [0, 1].map(() => Promise.withResolvers<{ link: typeof HOST_LINK }>());
+    const [first, second] = answers;
+    const left = [...answers];
+    p.told.reaches = () => left.shift()?.promise ?? Promise.resolve({});
+    const older = p.phone.enrol(offerOf(mac, newLinkKey()), 'older');
+    older.catch(() => undefined);
+    await until(() => p.told.dialled.length === dialled + 1, 'the call to the older one');
+    const key = newLinkKey();
+    const newer = p.phone.enrol(offerOf(mac, key), 'newer');
+    newer.catch(() => undefined);
+    await until(() => p.told.dialled.length === dialled + 2, 'the call to the newer one');
 
-  first?.resolve({ link: HOST_LINK });
-  await assert.rejects(older, { code: 'conflict' });
-  assert.deepEqual(p.told.last?.offered, [key], 'the way of the newer one stays');
-  second?.resolve({ link: HOST_LINK });
-  await newer;
-  assert.deepEqual(
-    [p.g.mac.enrolled.length, p.g.mac.calls],
-    [2, []],
-    'the older one never came to Xinu Host',
-  );
-  await mac.wait();
-  assert.deepEqual([mac.hostTag, mac.link], ['newer', HOST_LINK]);
-});
+    first?.resolve({ link: HOST_LINK });
+    await assert.rejects(older, { code: 'conflict' });
+    assert.deepEqual(p.told.last?.offered, [key], 'the way of the newer one stays');
+    second?.resolve({ link: HOST_LINK });
+    await newer;
+    assert.deepEqual(
+      [p.g.mac.enrolled.length, p.g.mac.calls],
+      [stored + 1, []],
+      'the older one never came to Xinu Host',
+    );
+    await mac.wait();
+    assert.deepEqual([mac.hostTag, mac.link], ['newer', HOST_LINK]);
 
-void test('link.offered_mac: while Xinu Host stores a Mac another code of it is refused, undoes nothing, and stays good', async (t) => {
-  const p = await toldGateway(t);
-  const mac = await knownMac(p);
-  const stored = Promise.withResolvers<void>();
-  p.g.mac.meanwhile = () => stored.promise;
-  const first = p.phone.enrol(offerOf(mac, newLinkKey()), 'first');
-  first.catch(() => undefined);
-  await until(() => p.g.mac.enrolled.length === 2, 'Xinu Host at work');
-  const next = offerOf(mac, newLinkKey());
-  await assert.rejects(p.phone.enrol(next, 'next'), { code: 'conflict' });
-  stored.resolve();
-  await first;
-  assert.deepEqual(p.g.mac.calls, []);
-  await mac.wait();
-  assert.deepEqual([mac.hostTag, mac.link], ['first', HOST_LINK]);
+    p.told.reaches = () => Promise.resolve({ link: HOST_LINK });
+    await p.phone.enrol(offerOf(mac, newLinkKey()), 'one more');
+    await mac.wait();
+    assert.deepEqual([mac.hostTag, devices(p)], ['one more', 2]);
+    assert.ok(!p.g.mac.calls.some((c) => c.startsWith('forget')));
+  });
 
-  p.g.mac.meanwhile = () => undefined;
-  await p.phone.enrol(next, 'next');
-  await mac.wait();
-  assert.equal(mac.hostTag, 'next');
-  await mac.call('GET', '/inbox');
-  await until(() => p.g.mac.keys.get(mac.approve?.keyId ?? '') === 'active', 'its newest key');
-});
+for (const [which, comes] of either)
+  void test(`link.offered_mac: while Xinu Host stores ${which} another code of it is refused, undoes nothing, and stays good`, async (t) => {
+    const p = await toldGateway(t);
+    const mac = await comes(p);
+    const before = p.g.mac.enrolled.length;
+    const stored = Promise.withResolvers<void>();
+    p.g.mac.meanwhile = () => stored.promise;
+    const first = p.phone.enrol(offerOf(mac, newLinkKey()), 'first');
+    first.catch(() => undefined);
+    await until(() => p.g.mac.enrolled.length === before + 1, 'Xinu Host at work');
+    const next = offerOf(mac, newLinkKey());
+    await assert.rejects(p.phone.enrol(next, 'next'), { code: 'conflict' });
+    stored.resolve();
+    await first;
+    assert.deepEqual(p.g.mac.calls, []);
+    await mac.wait();
+    assert.deepEqual([mac.hostTag, mac.link], ['first', HOST_LINK]);
+
+    p.g.mac.meanwhile = () => undefined;
+    await p.phone.enrol(next, 'next');
+    await mac.wait();
+    assert.equal(mac.hostTag, 'next');
+    await mac.call('GET', '/inbox');
+    await until(() => p.g.mac.keys.get(mac.approve?.keyId ?? '') === 'active', 'its newest key');
+  });
 
 void test('link.offered_mac: after a lost answer the way comes with the tag of the new code, and not with the old one', async (t) => {
   const p = await toldGateway(t);
