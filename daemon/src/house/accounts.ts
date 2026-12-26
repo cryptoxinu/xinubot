@@ -11,7 +11,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Description } from './describe/check.ts';
-import { type Kept, calledOf, dropOwn, keptAs, ownNamed, ownOnes, slugs } from './describe/own.ts';
+import { type Kept, calledOf, dropOwn, keptAs, noteLeft, ownNamed, ownOnes, slugs } from './describe/own.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
 import type { PartRow } from './rows.ts';
@@ -116,8 +116,12 @@ export class Accounts {
         this.#looked.delete(a.id);
         this.#o.store().tx((t) => {
           this.#o.gone(t, a.id);
-          // What the owner signed for this account goes with it. For another one he is asked again.
-          this.#drop(t, slugOf(a), a.id);
+          const { inForce, since } = stateOf(a);
+          // Nobody has worked with it yet, so what the owner signed waits for the next try.
+          if (inForce === 0) return noteLeft(t, slugOf(a), this.#o.clock.now());
+          // What the owner signed for this account goes with it. For another one he is asked again. A removal is tried
+          // until it is done, and what was signed after it began is of another account.
+          if ((keptAs(t, slugOf(a))?.at ?? 0) <= since) this.#drop(t, slugOf(a), a.id);
         });
         return Promise.resolve();
       },
@@ -163,6 +167,7 @@ export class Accounts {
     );
     if (isUsed || keptAs(t, slug) === null) return;
     dropOwn(t, slug);
+    this.#o.connections().endOffersOf(t, service);
     this.#o.dropped(t, slug);
   }
   /** The connectors that were signed before `at` and that nobody has connected. */

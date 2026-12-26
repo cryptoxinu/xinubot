@@ -20,7 +20,7 @@ import type { By } from './attempt.ts';
 import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
 import { nameables } from './names.ts';
-import { anyOver, offerNamed, settleOffers } from './offers.ts';
+import { anyOver, endOffersOf, offerNamed, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
 import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
@@ -207,6 +207,10 @@ export class Connections {
     const one = nameables(this.services(t)).find((n) => n.id === service);
     if (one === undefined) return null;
     return offerNamed(t, this.#p.clock, { ...by, service: one }, (space, id) => heldBack(space, id) !== null);
+  }
+  /** In the transaction that takes a service away. */
+  endOffersOf(t: Tx, service: string): void {
+    endOffersOf(t, service);
   }
   /** Offers of bots that nobody took in time. Nothing is written while there is none. */
   endOffers(): void {
