@@ -13,6 +13,7 @@ extension ThreadModel {
   var ranges: [TextSpan] { composer.ranges }
   var problem: String? { composer.problem }
   var other: UnsentText? { composer.other }
+  var about: String? { composer.about }
   var attachments: [AttachmentBlock] { composer.attachments }
   var attaching: Int { composer.attaching }
   var leftOut: String? { composer.leftOut }

@@ -1,8 +1,8 @@
 /**
  * Builds the one user message pushed to the child for a turn, split out of `runtime.ts` (round-B N26). It carries, in
  * order: the handover record (first turn of a session only), a line for each call the owner has just approved (N2), and
- * the owner's own input — text redacted at the provider boundary, the copy of a picture that it may see or, when there is none,
- * replaced by a plain note so no picture is dropped in silence (N12). Nothing here reads runtime state.
+ * the owner's own input — text redacted at the provider boundary, a picture as the copy that this model may see or, when
+ * there is none, as a plain note, so that no picture is dropped in silence (N12). Nothing here reads runtime state.
  */
 import type { Logger } from '../../log.ts';
 import type { Redactor } from '../../ports.ts';
