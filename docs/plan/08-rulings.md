@@ -8309,3 +8309,66 @@ what was read stays with its day, and files and the owner's words go on (R-507).
 *Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
 `views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
 page), `views.own_page` (a page that is not the bank's own is refused).
+
+## 35. After the audits of what is built
+
+**R-531. A login made by naming a site serves what the owner began.** With R-498 a site is connected when he names it,
+and he signs in there once. The audit of L17 showed that from then on every run of that bot acted there as him, also
+one that a mail or a timer began, and that a task given on by the bot, or a sentence such as "never go there again",
+connected a site as well. Settled:
+
+1. The bot he has named a site to may use the login he made there until he signs a list (`browser.account.<id>`), in
+   runs whose root is his own message and in no automation. A signed list always wins, also one whose signature no
+   longer holds.
+2. A bot that was only given a task by that bot may not. Naming counts in the talk where he named it, and nowhere
+   above or below it. A login of the vault proves a site only for the bot he talks to.
+3. An automation of a bot he named the site to asks once: a card "Use your login at <site> also in runs that begin by
+   themselves" that leads to the signed list. His "no" stands until he changes the list in Settings. A run of the
+   program, or of a mail, never asks and never gets in.
+4. Two questions, two answers. **Connecting:** a sentence that forbids a site connects nothing, in any talk of the
+   space, and here a doubt counts as "no": then the bot asks him. **Ending:** a login made by naming ends only at a
+   plain "no" to the site itself ("don't use X", "stay away from X", "skip X", "X: no", "log out of X"). On a doubt it
+   stays: "find me a non-stop flight on X" ends nothing. When one ends, he is told in one line in the talk where he
+   said it, with the way back. Code reads both by a reviewed list in English, German, French and Spanish. A list that
+   he signed is his to change, so no sentence ends that.
+5. "His own message" is the message that began the root run. A tap on a view is stored under his name and is not his
+   word (R-414), and a talk in which a command line, or a device in question (R-541), had a word is not his alone (R-264): neither gets the login of a
+   site that he only named. A bot on a list that he signed keeps it.
+
+Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).
+
+**R-540. The owner's own message is the yes for looking things up.** "Compare flights on these three sites" asked again at
+each field and each press once something private stood in the context. Told is told (R-547): an act that only looks
+something up on a site goes without a card when the owner's yes for the task is there. Settled:
+
+1. **What a lookup is.** It searches, sorts, filters, turns a page, makes a choice in a search, applies a code to a
+   price, or takes one of what was found to look at it. Code decides that from the form, the fields it sends and reviewed
+   lists of words in English, German, French and Spanish, never from what a page says of itself. A form that asks who
+   somebody is, a card field, words that bind or cost something, a part of the page that cannot be read: then it is no
+   lookup, and it is judged as before. **A lookup is only what is known as one.** A control that the lists of what changes
+   something name is none, whatever stands behind the word ("Delete details", "Reset all settings"). Where the owner is
+   signed in, a choice in a menu, a list or a dialog has to belong to a search, to a field for a place or to a panel of
+   filters, and "Continue" to a form that searches; any other asks. "Confirm", "OK", "Done" and "Continue" in a dialog mean
+   what the dialog says: a calendar or a count of travellers, known by every word of it, goes on, and a dialog that code
+   cannot place asks. A needless question costs the owner a tap; a wrong yes may cost them an account.
+2. **Whose yes.** One of three: the owner named the site, by its address or by its name as a place to look, in a message
+   of this task, and that is their last word on it ("skip Kayak" is a no, and a town after "in", "from" or "to" names no
+   site); they are signed in there and began the task themselves; or they gave
+   a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line, or a device that
+   the owner has not called theirs, had a word are no yes, for a press as for typing (R-531, points 4 and 5; R-541).
+   Nor is a word in what a device began that was removed since (R-578), and work of a mandate looks things up only where
+   its sheet says so.
+3. **A site that nobody named asks once** for the task, not for each act: "Let Primary search on <site>?", with "For the
+   rest of this task", "Always on this site", "Never" and "No". It covers lookups on that site and nothing else. After a
+   "No" the bot goes on with another source and says that this one is left out.
+4. **What may be typed.** Words the owner used in this task beside everyday words, days, numbers and codes of places;
+   what is remembered, not sensitive, open to this bot and says nothing of who the owner is or how they are reached; and what
+   stood in a public result of this task. At most 512 characters for one site in one task. Any other text is judged as
+   before, so a page that asks for an address gets none without a card.
+5. **What stays a question or the owner's own:** booking, buying, paying, sending, signing in, contact and payment fields,
+   settings, and every site that controls Xinu Bot or this Mac.
+6. **A search without an answer** is no unclear effect: nothing hangs on it, so the bot looks at the page and goes on. Any
+   other press without an answer is unclear, and is never told as done or made again.
+
+Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
+`act.unclear`, `site.session` (L17).

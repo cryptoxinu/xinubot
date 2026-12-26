@@ -45,7 +45,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
 };
 /** The events that do not come about here, each with its reason. */
 export const UNMADE: Readonly<Record<string, string>> = {
-  'draft.changed': NOT_DONE,
   'budget.warning': NOT_DONE,
   'budget.reached': NOT_DONE,
   'system.paused': NOT_DONE,
@@ -134,6 +133,7 @@ async function doesMore(w: World): Promise<void> {
       const app = automationApp(phone);
       const { slug } = await app.remind({ text: 'Water the fern', at: '30m' });
       await app.reminder(slug, { state: 'remove' });
+      await phone.change('POST', '/reminders/dayparts', { part: 'morning', time: '07:30' });
     },
     async models() {
       const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");
