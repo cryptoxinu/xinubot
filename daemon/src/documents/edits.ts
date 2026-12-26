@@ -1,3 +1,4 @@
+import type { Condition } from './query/conditions.ts';
 import type { CellValue, TableRef } from './types.ts';
 
 /** Sets cells of one sheet to literal values. */
@@ -12,8 +13,18 @@ export interface AppendRows {
   table: TableRef;
   rows: Record<string, CellValue>[];
 }
+/**
+ * Takes the rows out of a table that meet all conditions of `remove`, and puts those that stay in the order of `sort`. It
+ * stands alone in its edit.
+ */
+export interface ArrangeRows {
+  op: 'arrange';
+  table: TableRef;
+  remove?: Condition[];
+  sort?: { field: string; dir: 'asc' | 'desc' }[];
+}
 /** What can be done to a file on the disk. */
-export type LocalChange = SetCells | AppendRows;
+export type LocalChange = SetCells | AppendRows | ArrangeRows;
 /** Beside them what a service online does by itself. */
 export type CellChange =
   | LocalChange
@@ -28,11 +39,18 @@ export type CellChange =
 /** The rows that an edit adds. Null for one that sets cells. */
 export const rowsOf = (changes: readonly LocalChange[]): AppendRows | null =>
   changes.find((c) => c.op === 'append') ?? null;
+/** The rows that an edit takes out or puts in order. Null for any other one. */
+export const arrangedOf = (changes: readonly LocalChange[]): ArrangeRows | null =>
+  changes.find((c) => c.op === 'arrange') ?? null;
 export const setsOf = (changes: readonly LocalChange[]): SetCells[] => changes.filter((c) => c.op === 'set');
 
-/** Every value that a change brings. */
+/** Every value that a change brings. Rows that go or move bring none. */
 export const valuesOf = (c: LocalChange): CellValue[] =>
-  c.op === 'set' ? c.cells.map((x) => x.value) : c.rows.flatMap((r) => Object.values(r));
+  c.op === 'set'
+    ? c.cells.map((x) => x.value)
+    : c.op === 'append'
+      ? c.rows.flatMap((r) => Object.values(r))
+      : [];
 
 /** Cells that one edit may name (L45, "Interfaces"). */
 export const MOST_CELLS = 2_000;

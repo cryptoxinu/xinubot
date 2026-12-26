@@ -43,7 +43,7 @@ export function* bodiesIn(text: string, name: string, from: number, to: number):
 }
 
 /** Places in a list of them, each with its own text. Whole columns hold every row already. */
-const placesOf = (sheet: number, text: string): { said: string; area: Area }[] =>
+export const placesOf = (sheet: number, text: string): { said: string; area: Area }[] =>
   text
     .trim()
     .split(/\s+/)
@@ -51,10 +51,34 @@ const placesOf = (sheet: number, text: string): { said: string; area: Area }[] =
       const range = areaOf(sheet, said) ?? parseRange(said);
       return range === null ? [] : [{ said, area: { ...range, sheet } }];
     });
-const a1 = (a: Area, [top, bottom]: readonly [number, number]): string =>
+export const a1 = (a: Area, [top, bottom]: readonly [number, number]): string =>
   a.top === a.bottom && a.left === a.right && top === bottom
     ? `${letterOf(a.left)}${top}`
     : `${letterOf(a.left)}${top}:${letterOf(a.right)}${bottom}`;
+
+/** A format with a rule, a rule for values or a small chart: its element, the cells that it holds for, and its name. */
+export interface Rule {
+  tag: Tag;
+  kind: string;
+  /** Where its element ends. */
+  close: number;
+  cells: Value | null;
+  places: { said: string; area: Area }[];
+  areas: Area[];
+  what: string;
+}
+export function rulesIn({ text, index, name }: Scanned, from: number, to: number): Rule[] {
+  return [...tagsIn(text, 'conditionalFormatting|dataValidation|sparkline', from, to)].map((tag) => {
+    const kind = /^<(?:[\w.-]+:)?(\w+)/.exec(text.slice(tag.from, tag.from + 80))?.[1] ?? '';
+    const close = tag.attributes.endsWith('/')
+      ? tag.head
+      : tag.head + text.slice(tag.head).search(new RegExp(`</(?:[\\w.-]+:)?${kind}>`));
+    const cells = valueIn(tag, 'sqref') ?? [...bodiesIn(text, 'sqref', tag.head, close)][0] ?? null;
+    const places = placesOf(index, cells?.text ?? '');
+    const what = `a ${kind === 'dataValidation' ? 'rule for values' : kind === 'sparkline' ? 'small chart' : 'format with a rule'} on "${name}"`;
+    return { tag, kind, close, cells, places, areas: places.map((x) => x.area), what };
+  });
+}
 
 interface Known {
   parts: Parts;
@@ -100,20 +124,11 @@ export class Around {
 
   /** Formats and rules for values: their cells, and the formulas in them. */
   #rules(sheet: Scanned, from: number, to: number): void {
-    const { text, part, index, name } = sheet;
+    const { text, part, index } = sheet;
     const { follow, plan } = this.#o;
     const isOurs = index === this.#o.index;
-    const all = [...tagsIn(text, 'conditionalFormatting|dataValidation|sparkline', from, to)].map((tag) => {
-      const kind = /^<(?:[\w.-]+:)?(\w+)/.exec(text.slice(tag.from, tag.from + 80))?.[1] ?? '';
-      const close = tag.attributes.endsWith('/')
-        ? tag.head
-        : tag.head + text.slice(tag.head).search(new RegExp(`</(?:[\\w.-]+:)?${kind}>`));
-      const cells = valueIn(tag, 'sqref') ?? [...bodiesIn(text, 'sqref', tag.head, close)][0] ?? null;
-      const places = placesOf(index, cells?.text ?? '');
-      return { tag, kind, close, cells, places, areas: places.map((x) => x.area) };
-    });
-    for (const { tag, kind, close, cells, places, areas } of all) {
-      const what = `a ${kind === 'dataValidation' ? 'rule for values' : kind === 'sparkline' ? 'small chart' : 'format with a rule'} on "${name}"`;
+    const all = rulesIn(sheet, from, to);
+    for (const { tag, kind, close, cells, places, areas, what } of all) {
       const next = (f: string): string =>
         kind === 'sparkline' ? follow.cell(f, null, what) : follow.rule(f, index, areas, what);
       for (const value of bodiesIn(text, 'formula|formula1|formula2|f', tag.head, close))

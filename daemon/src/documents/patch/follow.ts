@@ -30,7 +30,7 @@ function endOf(text: string): End | null {
   };
 }
 /** The ends of a reference with rows. Null for whole columns, which hold every row already. */
-function endsOf(cells: string): { ends: End[]; reach: Reach } | null {
+export function endsOf(cells: string): { ends: End[]; reach: Reach } | null {
   const ends = cells.split(':').flatMap((x) => endOf(x) ?? []);
   const [a, b = a] = ends;
   if (a === undefined || b === undefined) return null;
@@ -44,11 +44,11 @@ function endsOf(cells: string): { ends: End[]; reach: Reach } | null {
     },
   };
 }
-const joined = (ends: readonly End[], rows: readonly number[]): string =>
+export const joined = (ends: readonly End[], rows: readonly number[]): string =>
   ends.map((e, i) => `${e.before}${e.mark}${rows[i] ?? e.row}`).join(':');
 
 /** The rows of both ends in the order in which they are written. */
-const inOrder = ([a, b = a]: readonly End[], [top, bottom]: readonly [number, number]): number[] =>
+export const inOrder = ([a, b = a]: readonly End[], [top, bottom]: readonly [number, number]): number[] =>
   (a?.row ?? 0) <= (b?.row ?? 0) ? [top, bottom] : [bottom, top];
 
 /** The text of a formula for a cell that stands some cells further, as an app fills it down. */

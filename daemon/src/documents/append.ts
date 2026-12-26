@@ -31,7 +31,7 @@ export interface RowsPlan {
   carried: number[];
 }
 
-const DOES_NOT_KNOW =
+export const DOES_NOT_KNOW =
   'Give the table as {sheet, range, headerRows}, with a range that ends at the last row of its data';
 
 /** The place of the new rows, once every value fits the column that it goes to (rule 23). */
@@ -67,7 +67,7 @@ export async function planRows(book: Book, { table: ref, rows }: AppendRows): Pr
 }
 
 /** Whether records stand below a blank row. A total there is none, and a table that the file names ends where it says. */
-function goesOnBelow({ kind, grid, range, rows, unsure }: Table): boolean {
+export function goesOnBelow({ kind, grid, range, rows, unsure }: Table): boolean {
   if (kind === 'named') return false;
   const out = new Set(unsure.flatMap((u) => (u.isOut ? u.rows : [])));
   return rows.some((i) => grid.rowNumber(i) > range.bottom && !out.has(i));

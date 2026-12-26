@@ -30,7 +30,7 @@ import { requireGoing } from '../tools/limits.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
-import { type DiffLine, type LocalChange, type TextChange, valuesOf } from './edits.ts';
+import { type DiffLine, type LocalChange, type TextChange, arrangedOf, valuesOf } from './edits.ts';
 import { type DocFile, docFile } from './files.ts';
 import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
 import { DocFault } from './limits.ts';
@@ -480,7 +480,9 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const named = join(dirname(asNamed(given, at.real)), basename(at.real));
     const what = await judged(p, { ...plan, named, labels, texts: textsIn(ask) }, ctx);
     const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
-    const isPlain = keeps && what.isPlain && !reachesOut(plan.told);
+    // Whoever has rows taken out or moved sees which ones before it happens (rule 15b).
+    const isArranged = ask.op === 'cells' && arrangedOf(ask.changes) !== null;
+    const isPlain = keeps && what.isPlain && !reachesOut(plan.told) && !isArranged;
     return { keeps, isPlain, starts: what.starts, labels };
   }
 
