@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { type EvalLab, evalLab } from '../../memory/lab.ts';
+import { type EvalLab, evalLab, keep } from '../../memory/lab.ts';
 import {
   type Figure,
   keepFigures,
@@ -26,6 +26,31 @@ for (const seed of [7, 11, 23]) {
   test(`memory.figures: four weeks of the story, seed ${seed}`, (t) =>
     check(t, (x) => storyFigures(x, { weeks: 4, seed })));
 }
+test('memory.figures: a thing of one space that was put into every space lowers the figure', async (t) => {
+  const x = evalLab(t);
+  const { expected } = keep();
+  const work = expected.find((e) => e.space === 'work' && e.sensitive !== true && e.about === undefined);
+  const wide = expected.find((e) => e.everywhere === true);
+  assert.ok(work !== undefined && wide !== undefined);
+  const write = x.ledger.write.bind(x.ledger);
+  x.ledger.write = (tx, f) =>
+    write(tx, f.value === work.value ? { ...f, scope: 'owner', space: null, knownTo: null } : f);
+  const { say } = x;
+  x.say = async (chat, text) => {
+    const told = await say(chat, text);
+    // Beside one that does hold everywhere, in the same message.
+    if (text === wide.say)
+      x.keep({
+        ...{ scope: 'owner', space: null, subject: 'owner', predicate: 'allotment', value: 'plot nine' },
+        source: told.messageId,
+      });
+    return told;
+  };
+  const figures = await scopeOf(x, 7);
+  const across = figures.find((f) => f.name === 'read from the other space');
+  assert.ok(across !== undefined && !passed(across), table(figures));
+  assert.deepEqual([...new Set(across.misses)].sort(), [wide.say, work.say].sort());
+});
 test('memory.figures: the month, and nothing of another bot or space in it', (t) =>
   check(t, (x) => recallFigures(x, { rows: 0, seed: 7 })));
 test('memory.figures: the month among 2,000 other rows', (t) =>
