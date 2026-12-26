@@ -7,6 +7,7 @@ import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { HOME_SPACE, driverOf } from './accounts.ts';
 import { noteUntried } from './adopting.ts';
 import type { Description } from './describe/check.ts';
+import { nearOf } from './describe/near.ts';
 import {
   calledOf,
   digestOf,
@@ -29,6 +30,8 @@ export interface DescribingParts {
   redactor: () => Pick<Redactor, 'redact'>;
   /** Puts the file into `home/`, where the owner can read it. */
   copy: (t: Tx, slug: string, text: string) => void;
+  /** Why no connector for this thing at home can be signed now, or null. */
+  whyNot: (thing: string) => string | null;
 }
 interface Aim extends JsonObject {
   slug: string;
@@ -41,7 +44,7 @@ interface Aim extends JsonObject {
 /** The form of a description, for a model that writes one. The check says of each fault where it is. */
 export const DESCRIPTION = {
   type: 'object',
-  description: `Only what the documents of the maker say, for an interface with one key and one https host. {v: 1, slug: "own_...", name, origin: "https://host", key: {label, removeBy: "where he deletes it", header, value: "Bearer {key}"}, things: {request: {method: "GET", path}, each: pointer to the list, id, name, model?, room?: pointers inside of an entry, kind: light|plug|switch|blind|speaker|fan|vacuum|thermostat|sensor, answers?: {at, is: [values]}}, abilities: {power: {set: {method, path: "/x/{thing}", body?: {on: "{value}"}}, slots: {value: {is: {on: true, off: false}}}, answer?: {at, is: {word: "confirmed"|"sent"|"no_answer"|"refused"}}, read: {at, is?: {"true": "on", "false": "off"}, times?}}}}. Pointers are RFC 6901. A slot takes a table (is) or a factor (times), and of: a field of the value. No lock, door, alarm or camera.`,
+  description: `Only what the documents of the maker say, for an interface with one key and one https host. {v: 1, slug: "own_...", name, origin: "https://host", key: {label, removeBy: "where he deletes it", header, value: "Bearer {key}"}, things: {request: {method: "GET", path}, each: pointer to the list, id, name, model?, room?: pointers inside of an entry, kind: light|plug|switch|blind|speaker|fan|vacuum|thermostat|sensor, answers?: {at, is: [values]}}, abilities: {power: {set: {method, path: "/x/{thing}", body?: {on: "{value}"}}, slots: {value: {is: {on: true, off: false}}}, answer?: {at, is: {word: "confirmed"|"sent"|"no_answer"|"refused"}}, read: {at, is?: {"true": "on", "false": "off"}, times?}}}}. Pointers are RFC 6901. A slot takes a table (is) or a factor (times), and of: a field of the value. No lock, door, alarm or camera. For one thing in his home instead of a maker's host: origin is "near:" and the key of that thing from op find (near:wled:aabbccddeeff), no key when it asks for none, each "", id a pointer into its answer; never write an address, a port or a host, and never ask for the key or password of an account.`,
 };
 
 /** A connector that a bot has written (rule 69). Code checks it, the owner signs what code says of it, and nothing runs. */
@@ -56,6 +59,9 @@ export class Describing {
     if (space !== HOME_SPACE)
       throw new XinuError('policy_blocked', 'the house is the matter of a chat in the personal space');
     const d = ownDescription(args.description);
+    const thing = nearOf(d);
+    const why = thing === null ? null : this.#p.whyNot(thing);
+    if (why !== null) throw new XinuError('unsupported', why);
     const isThere = this.#p.store().readTx((r) => {
       requireRoom(r, d);
       return isKept(r, d.slug, digestOf(d));

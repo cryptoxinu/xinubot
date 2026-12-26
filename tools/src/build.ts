@@ -20,6 +20,7 @@ export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
   { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
   { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
+  { entry: 'daemon/src/house/near/main.ts', out: 'xinu-near.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
   // Reads web pages, away from the daemon.
   { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },

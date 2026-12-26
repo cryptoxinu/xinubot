@@ -8,6 +8,7 @@ import type { Tx } from '../../store/index.ts';
 import { refusedHost } from '../../web/egress/addresses.ts';
 import { shownText } from '../model.ts';
 import { type Description, type Doing, MOST_BODY, checkDescription } from './check.ts';
+import { faultsOfNear, nearOf } from './near.ts';
 
 // Descriptions that a bot has written from the documents of a maker (R-468). The owner signs a text that is made here from
 // the file, and what is kept is what that text says: a file that is another now is another connector, and asks again.
@@ -27,7 +28,10 @@ const PLACE_IN_NAME = /[\p{Ps}\p{Pe}]|[.\u3002\uff0e\uff61\u2024]\p{L}{2}/u;
 /** Where the file itself begins in the text that is signed. */
 const FILE = '\nThe whole file:\n';
 
-export const hostOf = (d: Description): string => new URL(d.origin).host;
+const AT_HOME = 'a thing in your home';
+export const hostOf = (d: Description): string => (nearOf(d) === null ? new URL(d.origin).host : AT_HOME);
+/** Where there is no key, nothing has to be taken back. */
+const NO_KEY = 'nothing: no key was made for it.';
 /** The host stands beside a name that a bot gave, on the sheet and in Connections: the key goes there. */
 export const calledOf = (d: Description): string => `${d.name} (${hostOf(d)})`;
 const fail = (faults: readonly string[]): never => {
@@ -61,28 +65,54 @@ export function ownDescription(given: unknown): Description {
   const can = { reads: [`your things at ${name} and how they are`], asks: [] };
   const checked = checkDescription({ ...file, can });
   if ('faults' in checked) return fail(checked.faults);
-  const { label, removeBy, header, value, ...page } = checked.description.key;
   // One order, so that the words for the owner stand in the same place of every file.
-  const d = { ...checked.description, key: { label, removeBy, header, value, ...page } };
+  const d = { ...checked.description, ...inOrder(checked.description.key) };
   if (isTooLong(d)) fail(['the description is larger than 32 KB']);
-  const { hostname } = new URL(d.origin);
+  const isNear = nearOf(d) !== null;
   const faults = [
     ...(d.slug.startsWith(OWN) ? [] : [`slug does not begin with ${OWN}`]),
     ...(isPlainName(d.name) ? [] : ['name is no plain name of 40 characters at most']),
     ...(PLACE_IN_NAME.test(d.name) ? ['name has brackets or an address in it'] : []),
-    ...(isPlainName(d.key.label) ? [] : ['key.label is no plain name of 40 characters at most']),
-    ...(shownText(d.key.removeBy) === d.key.removeBy
-      ? []
-      : ['key.removeBy is no plain text of 64 characters at most']),
-    // The button beside the form would open it. The owner finds the page of the maker himself.
-    ...(d.key.page === undefined ? [] : ['key.page is taken from no bot: tell the owner where the key is']),
-    ...(isPublicName(hostname) ? [] : ['origin is no name of a public host']),
+    ...(d.key === undefined ? [] : faultsOfKey(d.key)),
+    ...(isNear || isPublicName(new URL(d.origin).hostname) ? [] : ['origin is no name of a public host']),
+    ...(isNear ? faultsOfNear(d) : []),
     // It is sent by itself, whenever a screen opens.
     ...(d.things.request.method === 'GET' ? [] : ['things.request.method is not GET']),
     ...Object.entries(d.abilities).flatMap(faultsOfWakes),
   ];
   return faults.length === 0 ? d : fail(faults);
 }
+
+type Key = NonNullable<Description['key']>;
+function inOrder(key: Key | undefined): { key?: Key } {
+  if (key === undefined) return {};
+  const { label, removeBy, header, value, ...page } = key;
+  return { key: { label, removeBy, header, value, ...page } };
+}
+const faultsOfKey = ({ label, removeBy, page }: Key): string[] => [
+  ...(isPlainName(label) ? [] : ['key.label is no plain name of 40 characters at most']),
+  ...(shownText(removeBy) === removeBy ? [] : ['key.removeBy is no plain text of 64 characters at most']),
+  // The button beside the form would open it. The owner finds the page of the maker himself.
+  ...(page === undefined ? [] : ['key.page is taken from no bot: tell the owner where the key is']),
+];
+
+/** What the owner has to know of a thing at home: its requests cross his network as they are (R-631). */
+function linesOfNear(d: Description, key: string): string[] {
+  const open = 'over your home network unprotected, and another program there can pretend to be this thing';
+  return [
+    `It is the one that calls itself "${key.slice(key.indexOf(':') + 1)}" (${key.split(':')[0] ?? ''}).\n`,
+    ...(d.key === undefined
+      ? [`No key is asked for. All of this goes ${open}.\n`]
+      : [
+          `The key that you type goes to it in the header "${d.key.header}", and nowhere else. It goes ${open}.\n`,
+          'Type only a key of this one thing, and never the password or a key of an account.\n',
+        ]),
+  ];
+}
+const linesOfKey = (d: Description): string[] =>
+  d.key === undefined
+    ? []
+    : [`The key that you type goes to ${hostOf(d)} in the header "${d.key.header}", and nowhere else.\n`];
 
 const requestLine = (what: string, { set, wakes }: Pick<Doing, 'set' | 'wakes'>): string => {
   if (set === undefined) return '';
@@ -100,12 +130,13 @@ export function textOfOwn(d: Description): string {
   const sets = Object.entries(d.abilities).flatMap(([ability, a]) =>
     a.set === undefined ? [] : [requestLine(`Sets ${ability}`, a)],
   );
+  const near = nearOf(d);
   return [
     `A new connector for the house: ${calledOf(d)}\n`,
     `It speaks only with ${hostOf(d)}, with ${sets.length + 1} requests:\n`,
     requestLine('Reads your things and how they are', { set: d.things.request }),
     ...sets,
-    `The key that you type goes to ${hostOf(d)} in the header "${d.key.header}", and nowhere else.\n`,
+    ...(near === null ? linesOfKey(d) : linesOfNear(d, near)),
     FILE,
     fileOf(d),
   ].join('');
@@ -120,6 +151,7 @@ export function ownFrom(text: string): Description {
   const d = ownDescription(JSON.parse(text.slice(at + FILE.length)));
   return textOfOwn(d) === text ? d : mismatch();
 }
+export const removeByOf = (d: Description): string => d.key?.removeBy ?? NO_KEY;
 export const digestOf = (d: Description): string => sha256Hex(textOfOwn(d));
 
 /**
@@ -184,7 +216,7 @@ export function keepOwn(t: Tx, d: Description, o: { action: string; now: number 
   requireRoom(t, d);
   const row: Json = {
     ...{ text: textOfOwn(d), action: o.action, at: o.now },
-    ...{ called: calledOf(d), origin: d.origin, removeBy: d.key.removeBy },
+    ...{ called: calledOf(d), origin: d.origin, removeBy: removeByOf(d) },
   };
   writeMeta(t, `house_connector:${d.slug}`, row, o.now);
 }

@@ -20,10 +20,10 @@ import { filesKept } from './describe/own.ts';
 import { Describing } from './describing.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
-import type { HostSide } from './ports.ts';
+import type { HostSide, NearSide } from './ports.ts';
 import { mountHouse } from './routes.ts';
 import { readRooms } from './rows.ts';
-import { simulatedHost } from './simulated-host.ts';
+import { simulatedHost, simulatedNear } from './simulated-host.ts';
 import { HouseTalk } from './talk.ts';
 import { houseTool } from './tool.ts';
 import { keepHouseSmall } from './upkeep.ts';
@@ -44,6 +44,7 @@ export interface HouseModuleOptions {
   dir: DataDir;
   /** In a test. Else a development build has a simulated house, and a release has none until L92j. */
   host?: HostSide;
+  near?: NearSide;
 }
 /** What starts the house program, where nothing can: no network is known, so none is ever home. */
 const NO_HOST: HostSide = {
@@ -54,7 +55,7 @@ const NO_HOST: HostSide = {
 };
 
 /** The things of the home: found, added, switched and shown (R-460 to R-476). */
-export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonModule {
+export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOptions): DaemonModule {
   let house: House | null = null;
   let close = (): void => undefined;
   return {
@@ -64,11 +65,14 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
     wire(h) {
       let host = given ?? NO_HOST;
       let isSimulated = false;
+      // Until the three proofs of R-631 are there a release has none, and says so to whoever writes such a connector.
+      let near = givenNear;
       SIMULATED: if (given === undefined) {
         const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });
         [host, close, isSimulated] = [made, made.close, true];
+        near ??= simulatedNear();
       }
-      house = build(h, isSimulated ? alwaysHome(host, h, () => house) : host);
+      house = build(h, isSimulated ? alwaysHome(host, h, () => house) : host, near);
     },
     work: async () => {
       await house?.begin();
@@ -98,12 +102,13 @@ function alwaysHome(host: HostSide, h: Host, house: () => House | null): HostSid
   };
 }
 
-function build(h: Host, host: HostSide): House {
+function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   const { clock } = h;
   const store = (): Store => h.store;
   const log = () => h.log;
   const house = new House({
     host,
+    ...(near === undefined ? {} : { near }),
     clock,
     log,
     store,
@@ -123,6 +128,7 @@ function build(h: Host, host: HostSide): House {
     store,
     redactor: () => h.port('redactor'),
     copy: (t, slug, text) => copy(h, t, connectorFile(slug), text),
+    whyNot: (thing) => house.whyNoConnector(thing),
   });
 
   h.provide('house', house);

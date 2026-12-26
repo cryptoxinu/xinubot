@@ -7,7 +7,8 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { ownFolder } from './local/folder.ts';
 import { serveSecrets } from './local/secrets.ts';
-import type { Channel, HostSide, Mark, SecretSide } from './ports.ts';
+import { sayWaysOut } from './local/ways-out.ts';
+import type { Channel, HostSide, Mark, NearSide, SecretSide } from './ports.ts';
 
 /** `house simulate` writes here where its house is, and takes it away again. */
 export const PLACE = 'simulated.json';
@@ -26,30 +27,65 @@ const SMALL = [
 const flagsOf = (program: string): string[] => (program.endsWith('.mjs') ? [...SMALL, '--lite-mode'] : SMALL);
 
 /** Beside the daemon in a build, and in its folder in the sources. */
-const programOf = (): string => {
-  const bundled = join(import.meta.dirname, 'xinu-house.mjs');
-  return existsSync(bundled) ? bundled : join(import.meta.dirname, 'local', 'main.ts');
+const programOf = (name: 'xinu-house' | 'xinu-near'): string => {
+  const bundled = join(import.meta.dirname, `${name}.mjs`);
+  const folder = name === 'xinu-house' ? 'local' : 'near';
+  return existsSync(bundled) ? bundled : join(import.meta.dirname, folder, 'main.ts');
 };
+
+/** As Xinu Host does it: a channel to the daemon, and one on which it says something itself. */
+function started(
+  program: string,
+  args: readonly string[],
+): { channel: Channel; child: ChildProcess; own: Duplex } {
+  const child = spawn(
+    process.execPath,
+    [...flagsOf(program), program, ...args],
+    // Its log goes into the log of the daemon, line by line.
+    { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'], env: {} },
+  );
+  const [stream, own] = [child.stdio[3], child.stdio[4]] as unknown as [Duplex, Duplex];
+  for (const s of [stream, own]) s.on('error', () => undefined);
+  const ended = Promise.withResolvers<void>();
+  child.once('error', () => ended.resolve());
+  child.once('exit', () => ended.resolve());
+  return { child, own, channel: { stream, onEnd: (fn) => void ended.promise.then(fn) } };
+}
 
 /** Starts `xinu-house` against a simulated house whose relay is at the port `hub` of the loopback interface. */
 export function startProgram(o: { dir: string; hub: number; secrets: SecretSide; program?: string }): {
   channel: Channel;
   child: ChildProcess;
 } {
-  const program = o.program ?? programOf();
-  const child = spawn(
-    process.execPath,
-    [...flagsOf(program), program, '--dir', o.dir, '--hub', String(o.hub)],
-    // Its log goes into the log of the daemon, line by line.
-    { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'], env: {} },
-  );
-  const [stream, secrets] = [child.stdio[3], child.stdio[4]] as unknown as [Duplex, Duplex];
-  serveSecrets(secrets, o.secrets);
-  stream.on('error', () => undefined);
-  const ended = Promise.withResolvers<void>();
-  child.once('error', () => ended.resolve());
-  child.once('exit', () => ended.resolve());
-  return { child, channel: { stream, onEnd: (fn) => void ended.promise.then(fn) } };
+  const program = o.program ?? programOf('xinu-house');
+  const { child, channel, own } = started(program, ['--dir', o.dir, '--hub', String(o.hub)]);
+  serveSecrets(own, o.secrets);
+  return { child, channel };
+}
+
+/** The router of the simulated house. Nothing is there. */
+export const ROUTER = '127.0.0.254';
+/** Starts `xinu-near` for things of the simulated house, each in a place of its own. */
+export function simulatedNear(routers: () => readonly string[] | null = () => [ROUTER]): NearSide {
+  const running = new Map<number, ReturnType<typeof started>>();
+  const stop = async (slot: number): Promise<void> => {
+    const was = running.get(slot);
+    running.delete(slot);
+    if (was === undefined) return;
+    const gone = new Promise<void>((resolve) => was.channel.onEnd(resolve));
+    was.child.kill('SIGKILL');
+    await gone;
+  };
+  return {
+    async start(slot, port) {
+      await stop(slot);
+      const one = started(programOf('xinu-near'), ['--port', String(port), '--simulated']);
+      sayWaysOut(one.own, routers());
+      running.set(slot, one);
+      return one.channel;
+    },
+    stop,
+  };
 }
 
 interface Place {
