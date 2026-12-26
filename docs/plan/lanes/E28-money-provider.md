@@ -22,7 +22,8 @@ Rows from his words and from export files do not wait for this spike (R-507). On
 
 - The names of his broker and of his banks, once, in a sentence. The part from published pages is done without them
   (`spike-results/E28.md`): a name picks a row there. Nothing is measured before it.
-- Nothing else for the first half. No real login, no real key and no real account is asked for, used or shown.
+- The keys of the test environments, made by `spikes/E28/OWNER-STEPS.md`. No real login and no real account is asked for,
+  used or shown. The one real key is that of the plan in point 3 of R-615: the owner alone uses it, for one call.
 - For the second half, before L43b: his word that real orders are wanted at all (the gate of L43b).
 
 ## Questions
@@ -82,7 +83,7 @@ account number, key, balance or name of a person.
 | Test | Level | Proves |
 |---|---|---|
 | `key_from_env` | unit | Each script reads its key from the environment and stops with a plain message when it is missing; no file of the spike holds a key |
-| `test_address_only` | unit | Each script refuses to run against an address that is not on its list of test environments |
+| `test_address_only` | unit | Each script refuses to run against an address that is not on its list of test environments. The one script for point 3 of R-615 has one real address and one call that reads, and sends nothing without the owner's yes at the screen |
 | `result_no_values` | unit | The writer of the result takes field names, yes and no, days and a price; a number that looks like an account or a balance fails it |
 
 ## Gate
