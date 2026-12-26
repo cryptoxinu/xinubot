@@ -52,11 +52,21 @@ export interface Snapshot {
   /** What the reader of the outline has to know of it: a part of the page is closed to every reader. */
   note?: string;
 }
+/**
+ * What became of what a press has sent. `taken`: the site answered well. `refused`: with a status of 400 or more.
+ * `waiting`: not yet. `lost`: the line broke off. `unseen`: it went to another site, whose answer says nothing here.
+ */
+export interface Sent {
+  is: 'nothing' | 'asked' | 'taken' | 'refused' | 'waiting' | 'lost' | 'unseen';
+  status?: number;
+}
 export interface ActResult {
   outcome: 'done' | 'no_change' | 'navigated' | 'unverified';
   url: string;
   title: string;
   dialog?: { type: string; message: string; answered: 'dismissed' };
+  /** Of a press or an upload. */
+  sent?: Sent;
   closedPopups?: number;
   /** A tab that the page opened, within the limits. */
   popups?: string[];

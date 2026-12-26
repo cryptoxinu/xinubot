@@ -71,7 +71,7 @@ export const testChrome = (web: FixtureWeb, headless = HEADLESS): Omit<BrowserOp
 });
 
 /** An invented list of advertising, as an installation has it after its first fetch: with it there are three tabs. */
-function putAdList(root: string, more: readonly string[]): void {
+export function putAdList(root: string, more: readonly string[]): void {
   const names = ['doubleclick.net', 'googlesyndication.com', 'adnxs.com', ...more];
   for (let i = 0; i < 20_000; i++) names.push(`ads${i}.example`);
   mkdirSync(join(root, 'browser'), { recursive: true, mode: 0o700 });

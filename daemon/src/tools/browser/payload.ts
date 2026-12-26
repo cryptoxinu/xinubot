@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
+import type { ActResult } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Risk } from '../../policy/types.ts';
 
@@ -93,11 +94,52 @@ export const mayEndUnclear = (op: string, approved: Approved): boolean =>
   op === 'act' && approved?.target['class'] === 'lookup';
 /** What it gives the site stands in a field of the page, and that is all it was. Whatever is pressed may do more. */
 const FILLS: ReadonlySet<BrowserAct['kind']> = new Set(['type', 'select']);
-/** For an approved act that the page gave no answer to: of a press nobody may say "done" (rule 19). */
-export function refuseUnclear(outcome: string, act: BrowserAct, approved: Approved): void {
-  if (outcome !== 'unverified' || approved === undefined || mayEndUnclear('act', approved)) return;
-  if (FILLS.has(act.kind) && approved.target['class'] === 'read') return;
-  throw new XinuError('tool_failed', 'the page gave no answer after it', { applied: 'unknown' });
+export type Done = Pick<ActResult, 'outcome' | 'dialog' | 'sent'>;
+/**
+ * What stands against saying "done" of an approved act (rule 19). `applied: false`: it came to nothing, for sure. Its
+ * words are ours alone, so that they can stand in the row of the action.
+ */
+export function notDone(
+  { outcome, dialog, sent }: Done,
+  act: BrowserAct,
+  approved: { target: JsonObject },
+): { applied: false | 'unknown'; why: string } | null {
+  if (FILLS.has(act.kind) && approved.target['class'] === 'read') return null;
+  if (sent?.is === 'refused')
+    return {
+      applied: mayEndUnclear('act', approved) ? false : 'unknown',
+      why: `the site answered ${sent.status ?? 'no'} to it`,
+    };
+  // The question was answered with "no" for the page, which mostly sends nothing then.
+  if (dialog !== undefined && dialog.type !== 'alert' && outcome !== 'navigated') {
+    const isNothing = outcome === 'no_change' && sent?.is === 'nothing';
+    const why = 'the page asked a question after it, which was answered with no';
+    return { applied: isNothing ? false : 'unknown', why };
+  }
+  if (sent?.is === 'waiting') return { applied: 'unknown', why: 'the site did not answer it in time' };
+  if (outcome === 'unverified') return { applied: 'unknown', why: 'the page gave no answer after it' };
+  if (sent?.is === 'lost')
+    return { applied: 'unknown', why: 'the line to the site broke off before it answered' };
+  return null;
+}
+/** What the model reads beside the outcome when that alone would say too much. */
+export function answerOf({ sent }: Done, isApproved: boolean): string | null {
+  switch (sent?.is) {
+    case 'refused':
+      return `the site answered ${sent.status ?? 'no'} to it`;
+    case 'waiting':
+      return 'the site has not answered yet: take a snapshot to see what comes of it';
+    case 'lost':
+      return 'the line to the site broke off before it answered: take a snapshot';
+    case 'unseen':
+      if (!isApproved) return null;
+      return (
+        `it was pressed${sent.status === undefined ? '' : `, and the other site that it went to answered ${sent.status}`}. ` +
+        'What came of it is not known: take a snapshot to see what the site made of it, before you say that it is done'
+      );
+    default:
+      return null;
+  }
 }
 
 /** What is signed beside the payload. */

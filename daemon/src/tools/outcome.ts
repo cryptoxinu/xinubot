@@ -1,7 +1,7 @@
 import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
-import { type Action, EffectNotApplied } from '../engine/types.ts';
+import { type Action, EffectNotApplied, saidOf } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
@@ -11,13 +11,15 @@ import type { Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts
 
 /**
  * `ours`: the text was written here, so it has no labels to declare. `unclear`: of a read that broke off when what it
- * carries, such as a text for a page, may have arrived already.
+ * carries, such as a text for a page, may have arrived already. `because`: why nobody knows what came of it, in words of
+ * ours that may stand in the row.
  */
 export type Outcome = ToolResult & {
   code?: ErrorCode;
   unsupported?: Unsupported;
   ours?: true;
   unclear?: true;
+  because?: string;
 };
 
 export const said = (text: string, code?: ErrorCode): Outcome => ({
@@ -69,9 +71,11 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
     return reads ? { ...stopped(), unclear: true } : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
   const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
-  if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true } : {}) };
+  const reason = known ? e.details?.['because'] : undefined;
+  const because = typeof reason === 'string' ? { because: reason } : {};
+  if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true, ...because } : {}) };
   if (known && !BROKE.has(e.code)) return failure(e);
-  return unknown(known ? e.message : 'the tool failed');
+  return { ...unknown(known ? e.message : 'the tool failed'), ...because };
 }
 
 /**
@@ -193,8 +197,15 @@ const because = (a: Action): string => (a.stateReason === undefined ? '' : ` (${
 
 /** An action as its row alone tells of it, when no result of the tool is at hand. */
 function outcomeOf(a: Action): Outcome {
+  const why = saidOf(a);
   switch (a.state) {
     case 'confirmed':
+      // It was given to a site, and nobody saw what the site made of it.
+      if ((a.receipt?.ref as { outcome?: unknown } | undefined)?.outcome === 'unverified')
+        return {
+          ...said('it was given to the site, and what came of it is not known: look first'),
+          isError: false,
+        };
       return { ...said(`done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`), isError: false };
     case 'refused':
       return said('the owner has refused this');
@@ -220,6 +231,7 @@ function outcomeOf(a: Action): Outcome {
       return refused('conflict', 'it was not done');
     case 'dispatched':
     case 'unconfirmed':
+      if (why !== undefined) return unknown(why);
       return refused('outcome_unknown', 'nobody knows whether it was done; it is not tried again');
   }
 }

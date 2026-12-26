@@ -11,6 +11,7 @@ import type {
   RunState,
   SendTarget,
 } from '@xinu/proto';
+import { XinuError, errorFields } from '../errors.ts';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 
@@ -107,6 +108,17 @@ export interface Action {
   expiresAt: number;
   createdAt: number;
 }
+
+/** Before a sentence of ours in `stateReason`, where else there is a code. */
+const SAID = 'said:';
+/** Why nobody knows what came of an effect: what the tool says of it in words of ours, else the code of the error. */
+export function unknownBy(e: unknown): string {
+  const because = e instanceof XinuError ? e.details?.['because'] : undefined;
+  return typeof because === 'string' ? `${SAID}${because}` : errorFields(e).error;
+}
+/** The sentence of the tool that stands in the row, if there is one. */
+export const saidOf = ({ stateReason }: Pick<Action, 'stateReason'>): string | undefined =>
+  stateReason?.startsWith(SAID) === true ? stateReason.slice(SAID.length) : undefined;
 
 export interface NewAction {
   runId: string;

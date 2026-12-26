@@ -25,7 +25,7 @@ import { NeverBegun, requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
-import { mayEndUnclear, refuseUnclear, risksOf, shownAct, signedClass, targetOf } from './payload.ts';
+import { answerOf, mayEndUnclear, notDone, risksOf, shownAct, signedClass, targetOf } from './payload.ts';
 
 export const BROWSER_TOOL = 'browser';
 /** A tab can wait for a quarter of an hour in the line; then the page has its own time. */
@@ -328,25 +328,32 @@ export function browserTool(p: BrowserToolParts): Tool {
       };
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
-      refuseUnclear(done.outcome, a, ctx.approved);
-      const facts = { ...(done as unknown as JsonObject), tab: o.id };
+      const { sent, ...shown } = done;
+      // A page that has changed says nothing of a request whose answer nobody saw.
+      const isUnseen = ctx.approved !== undefined && (sent?.is === 'unseen' || sent?.is === 'lost');
+      const outcome = isUnseen && done.outcome !== 'navigated' ? 'unverified' : done.outcome;
+      const answer = answerOf(done, ctx.approved !== undefined);
+      const facts = {
+        ...{ ...(shown as unknown as JsonObject), outcome, tab: o.id },
+        ...(answer === null ? {} : { answer }),
+      };
       const out = seen === undefined ? result(browser.labelsOf(o), facts) : await page(o, seen, ctx, facts);
       if (ctx.approved === undefined) return out;
-      if (seen?.refusal !== undefined) return refusedAfter(op, out, ctx);
+      const noPageOf = out.isError === true ? { applied: 'unknown' as const, why: noPage(seen) } : null;
+      const against = notDone(done, a, ctx.approved) ?? noPageOf;
+      // A check that waits for the owner comes first: what the site made of the press is seen after it.
+      if (against !== null && out.wait === undefined) {
+        const looksUp = mayEndUnclear(op, ctx.approved);
+        // Of anything but a lookup nobody knows whether the site has it, and a receipt would say that it is done.
+        if (against.applied === 'unknown' && !looksUp)
+          throw new XinuError('tool_failed', against.why, { applied: 'unknown', because: against.why });
+        if (against.applied === false || out.isError === true)
+          return { ...out, isError: true, applied: false };
+      }
       // That it was pressed is all that is known; what the site made of it is on the page.
-      const ref = { origin: o.page?.origin ?? at.origin, outcome: done.outcome };
+      const ref = { origin: o.page?.origin ?? at.origin, outcome };
       return { ...out, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     });
-  };
-  /**
-   * The site answered an approved press with a refusal. A lookup came to nothing, and the task goes on elsewhere. Of
-   * anything else nobody knows whether the site has it, and a receipt would say that it is done.
-   */
-  const refusedAfter = (op: string, out: ToolResult, ctx: ToolContext): ToolResult => {
-    if (mayEndUnclear(op, ctx.approved)) return { ...out, applied: false };
-    const [said] = out.content;
-    const why = said?.type === 'text' ? said.text.replace(/^tool_failed: /, '') : 'the site refused it';
-    throw new XinuError('tool_failed', why, { applied: 'unknown' });
   };
   const downloaded = async (
     o: OpenTab,
@@ -500,6 +507,11 @@ const WORDS: Readonly<Record<string, string>> = {
   ...{ scroll: 'Scrolling', upload: 'Uploading a file' },
 };
 const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 MB are uploaded at once');
+/** Why an approved press has no page to show for it, although the site answered. */
+const noPage = (seen: Snapshot | undefined): string =>
+  seen?.refusal === undefined
+    ? 'after it the site asked for a person, and no more checks can wait for the owner'
+    : 'the site turned it away';
 const plain = (text: string): ToolResult => ({
   ...{ content: [{ type: 'text', text }], origin: 'system', labels: NONE },
 });

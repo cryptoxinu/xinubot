@@ -162,6 +162,7 @@ describe('what a form asks', { skip: noChrome }, () => {
   const opened = async (path: string): Promise<Tab> => {
     const t = await Tab.on(await chrome.profile.newPage(), {
       ...{ clock: systemClock, isPublic: true, rules: { why: () => null }, siteRule: () => null },
+      isOfAds: () => false,
       ...{ isPlanned: () => false, reopenWay: () => chrome.reopenWay(chrome.profile) },
     });
     await t.open(`${SITE}${path}`);

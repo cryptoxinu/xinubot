@@ -151,6 +151,7 @@ export class Browser implements BrowserService {
       why: (o, url) => this.#why(o, url),
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
+      isOfAds: (host) => this.ads.has(host),
       adopt: (from, make) => this.tabs.adopt(from, make),
       lost: (o) => this.#lost(o),
       born: (page, opener) => this.files.watch(page, opener),

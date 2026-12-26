@@ -113,7 +113,8 @@ interface Snapshot { snapshotId: string; tab: string; url: string; title: string
   challenge?: { kind: 'embedded' | 'wall'; frameRef?: string; solved: boolean };              // rule 29
   note?: string }                                         // a part of the page is closed to every reader
 interface ActResult { outcome: 'done' | 'no_change' | 'navigated' | 'unverified'; url: string; title: string;
-  dialog?: { type: string; message: string; answered: 'dismissed' }; closedPopups?: number }
+  dialog?: { type: string; message: string; answered: 'dismissed' }; sent?: { is: 'nothing' | 'asked' | 'taken' |
+  'refused' | 'waiting' | 'lost' | 'unseen'; status?: number }; closedPopups?: number }
 interface ControlFacts { role: string; name: string; tag: string; inputType?: string; hrefOrigin?: string; hrefScheme?: string;
   frameOrigin?: string;                                  // set when the control sits in a frame of another origin
   form?: { method: 'get' | 'post' | 'dialog'; actionOrigin: string; isSearch: boolean; hasTypedText: boolean;
@@ -215,11 +216,21 @@ of kind `tab` whose `resource` is its address. Every change emits `lease.changed
     `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered. Code waits
     for that first, with the pointer over it and nothing pressed. What ends there was given nothing and says so.
 19. An action waits at most 15 seconds, all its parts together, a navigation 30. With less than two left nothing is
-    given to the page any more. A question of the page that was dismissed is no change: `no_change`. `unverified` is an honest answer. A page that gives no answer
-    after it was pressed may have taken it: the action is `unconfirmed`, never `failed`. The same holds for an approved
-    text that was typed, and for every approved read that ran out of time or was stopped while it ran. Right before
-    anything is given to the page code asks once more whether the run still goes on and the owner has not taken over;
-    if not, nothing is pressed and the action is `failed`.
+    given to the page any more. A question of the page that was dismissed is no change: `no_change`. `unverified` is an
+    honest answer. A page that gives no answer after it was pressed may have taken it: the action is `unconfirmed`,
+    never `failed`. The same holds for an approved text that was typed, and for every approved read that ran out of time
+    or was stopped while it ran.
+
+    **What the site answered decides, and not that the page has changed.** Every form that a press or an upload sends is
+    followed, also one that a script sends, and the act waits for its answer within its 15 seconds. An approved act has
+    a receipt only when the site took it. After a status of 400 or more, no answer, a broken line, or a check that can
+    get no card it is `unconfirmed`, a lookup `failed` (or, without an answer, told as `unverified`). When a question of
+    the page was dismissed and nothing was sent, it is `failed`. What went to another site than that of the page is told
+    as pressed, with `unverified` and never as done; a host of advertising counts for nothing. The reason stands in the
+    row of the action, in words of ours, and every later run reads it there.
+
+    Right before anything is given to the page code asks once more whether the run still goes on and the owner has not
+    taken over; if not, nothing is pressed and the action is `failed`.
 20. **Classes.** `classify` is a pure function. First match wins. `write` and `unclassified` are external effects.
 
     | # | Case | Class |
@@ -374,6 +385,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `chrome.proxy_only`, `profile.per_space` | integration, macOS | ST-60 and the browser part of ST-23: page, worker, WebSocket, WebRTC, QUIC, DNS and prefetch reach only the proxy; with it stopped nothing loads. A cookie set in Work is absent in Personal; clearing one leaves the other |
 | `snapshot.stale`, `snapshot.secrets_and_cap` | integration | Old references after navigation, re-render, new snapshot and restart touch nothing. Password value absent; cap held |
 | `act.approval_recheck`, `nav.blocked`, `files.quarantine` | integration | ST-25: a label, value or form target changed after approval; schemes and control sites by link, redirect, script and history; limits, refused types, an unasked download, a sensitive upload |
+| `act.answer`, `act.question` | integration; macOS for the pages | A page that says "Sending" at once and posts by script: no answer, 429 and 500 leave no receipt and their reason in the row; 200 leaves one, also after a while; one request each. To another site: pressed and not known. A form behind `confirm()` sends nothing and is `failed`. A check after a press that gets no card leaves no receipt |
 | `files.starts` | integration | What was downloaded asks each time before it stands where something runs it, with full access, with a permission for the folder and in `run_everything`; a document goes unasked and stays one from outside |
 | `type.disclosure`, `restart.lost_challenge`, `watchdog.stop` | integration, macOS | ST-61 for typed text in each of the four contexts; the ST-22 channels of a page. SEC-148: card `lost`, `challenge_lost`, form submitted once, effect in flight `unconfirmed` |
 | `ladder.browser_rungs`; `challenge.resume` | integration; journey S6 | Code-built search pages on rungs 5 and 6; an unlisted page, a site without a connection and one this bot may not use are skipped; five failures elsewhere still leave the browser its try. Card, zero agent input, tab still open after 12 minutes, resume, cited answer, no approval prompt |

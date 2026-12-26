@@ -14,6 +14,7 @@ export interface PageRules {
   why(o: OpenTab, url: URL): string | null;
   isPlanned(o: OpenTab, origin: string, text: string): boolean;
   siteRule(o: OpenTab, origin: string): SiteRule | null;
+  isOfAds(host: string): boolean;
 }
 export interface ChromePagesParts extends PageRules {
   clock: Clock;
@@ -70,6 +71,7 @@ export class ChromePages implements Pages {
       rules: { why: (url) => this.#p.why(o, url) },
       isPlanned: (origin, text) => this.#p.isPlanned(o, origin, text),
       siteRule: (origin) => this.#p.siteRule(o, origin),
+      isOfAds: (host) => this.#p.isOfAds(host),
       reopenWay: () => this.#own(page.context(), () => chrome.reopenWay(page.context())),
     });
     const { guard } = tab;

@@ -4,6 +4,7 @@ import { after, afterEach, before, describe, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { NONE } from '../../src/tools/labels.ts';
+import { standing } from '../../src/tools/outcome.ts';
 import {
   type BrowserLab,
   type Facts,
@@ -205,6 +206,61 @@ describe('the tool browser', { skip: noChrome }, () => {
       assert.equal(end, 'outcome_unknown');
       await x.browser.running.close();
     });
+
+  /** The owner allows the one button of a page, and this is how it ended and what a later run reads of it. */
+  const allowed = async (path: string, name: string) => {
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at(path));
+    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', name) });
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    const told = await x.answer(w, c).then(words, (e: unknown) => {
+      assert.ok(e instanceof LeaseLost, String(e));
+      return null;
+    });
+    const { state } = x.actionOf(c);
+    const later = words(x.p.read((r) => standing(r, x.actionOf(c))));
+    await w.end();
+    return { state, told, later };
+  };
+  test('act.answer: a page that says "Sending" at once has not sent it before the site took it', async (t) => {
+    const slow = async (): Promise<{ body: string }> => {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      return { body: 'ok' };
+    };
+    const cases = {
+      'no answer': [{ stall: 'start' }, 'unconfirmed', /did not answer it in time/],
+      '429': [{ status: 429, body: 'later' }, 'unconfirmed', /answered 429 to it/],
+      '500': [{ status: 500, body: 'broken' }, 'unconfirmed', /answered 500 to it/],
+      '200': [{ body: 'ok' }, 'confirmed', /^done: submitted$/],
+      '200 after a while': [slow, 'confirmed', /^done: submitted$/],
+    } as const;
+    for (const [n, [name, [answer, state, says]]] of Object.entries(cases).entries())
+      await t.test(name, async () => {
+        const does = `this.textContent='Sending…';fetch('/api/${n}',{method:'POST',body:'x'})`;
+        x.web.set(`/sending/${n}`, { body: `<title>Write</title><button onclick="${does}">Send</button>` });
+        x.web.set(`/api/${n}`, answer);
+        const r = await allowed(`/sending/${n}`, 'Send');
+        assert.deepEqual([x.web.hits(`/api/${n}`), r.state], [1, state], r.later);
+        assert.match(r.later, says);
+      });
+  });
+  test('act.answer: a form that goes to another site is told as pressed, and what came of it as not known', async () => {
+    const does = `this.textContent='Sent';fetch('https://docs.example.org/api',{method:'POST',mode:'no-cors',body:'x'})`;
+    x.web.set('/elsewhere', { body: `<title>Write</title><button onclick="${does}">Send</button>` });
+    x.web.set('docs.example.org/api', { body: 'ok' });
+    const r = await allowed('/elsewhere', 'Send');
+    assert.deepEqual([x.web.hits('docs.example.org/api'), r.state], [1, 'confirmed']);
+    assert.match(r.told ?? '', /"outcome":"unverified".*take a snapshot/);
+    assert.match(r.later, /what came of it is not known/);
+  });
+  test('act.question: a form behind a question sends nothing, and is told as not done', async () => {
+    x.web.set('/asks', {
+      body: `<title>Write</title><form method=post action="/asked" onsubmit="return confirm('Send it?')"><button>Send</button></form>`,
+    });
+    const r = await allowed('/asks', 'Send');
+    assert.deepEqual([x.web.hits('/asked'), r.state], [0, 'failed']);
+    assert.match(r.told ?? '', /Send it\?/);
+  });
 
   test('orders, signatures and passwords are refused, and a hidden trick asks', async () => {
     x.web.set('/cart', {

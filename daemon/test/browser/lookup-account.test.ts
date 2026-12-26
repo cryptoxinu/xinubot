@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { type ControlFacts, classify } from '../../src/browser/classify.ts';
 import { bindsIn, placeOf, stakesIn } from '../../src/browser/dialog-words.ts';
 import { isPlaceToLook } from '../../src/browser/lookup-words.ts';
-import { mayEndUnclear, refuseUnclear } from '../../src/tools/browser/payload.ts';
+import { mayEndUnclear } from '../../src/tools/browser/payload.ts';
 import { actOf, asks, control, page, search } from './controls.ts';
 
 /** On a site where the owner is signed in, a lookup is only what is known as one. A press that nobody knows asks. */
@@ -146,7 +146,6 @@ test('dialog.field: the list under a field for a place belongs to a search, and 
 
 test('act.unclear: only a press that looks something up may end without an answer', () => {
   const of = (is: string) => ({ target: { class: is } });
-  const click = { kind: 'click', ref: 'e1' } as const;
   assert.deepEqual(
     [
       mayEndUnclear('act', of('lookup')),
@@ -157,20 +156,6 @@ test('act.unclear: only a press that looks something up may end without an answe
     ],
     [true, false, false, false, false],
   );
-  for (const is of ['write', 'unclassified'])
-    assert.throws(
-      () => refuseUnclear('unverified', click, of(is)),
-      (e: unknown) => (e as { details?: { applied?: unknown } }).details?.applied === 'unknown',
-      is,
-    );
-  // A lookup is made again, and what the page answered is known.
-  for (const [outcome, is] of [
-    ['unverified', 'lookup'],
-    ['navigated', 'write'],
-    ['no_change', 'write'],
-  ] as const)
-    assert.doesNotThrow(() => refuseUnclear(outcome, click, of(is)));
-  assert.doesNotThrow(() => refuseUnclear('unverified', click, undefined));
 });
 
 test('account.fields: a form that asks for more than a search is none, whatever its button says', () => {

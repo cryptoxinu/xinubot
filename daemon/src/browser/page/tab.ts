@@ -28,7 +28,7 @@ import {
 import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
 import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
-import type { ChallengeSeen, FormFacts, FormField } from '../types.ts';
+import type { ActResult, ChallengeSeen, FormFacts, FormField, Sent } from '../types.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
 import { Guard, type GuardRules } from './guard.ts';
@@ -67,11 +67,26 @@ const SETTLE_MS = 5000;
 /** On the longest side of a picture. The window has fewer. */
 const MOST_PIXELS = 1280;
 const TYPED_LIKE_A_PERSON = 200;
+/** How often it is looked whether the site has answered what a press sent. */
+const ANSWER_MS = 100;
+/** What sends by itself what it was given. */
+const SENDS: ReadonlySet<BrowserAct['kind']> = new Set(['click', 'key', 'upload']);
 
 /** An address, a mark of the last answer to it, and what it began with. */
 interface Answer {
   status: number;
   headers: Record<string, string>;
+}
+/** One request of a press, however often it was led on. */
+interface PressRequest {
+  request: Request;
+  /** `page`: a document. `form`: a page that sends its form by itself. `other`: something is only asked for. */
+  kind: 'page' | 'form' | 'other';
+  /** To the site of the page. Whatever counts its visitors goes elsewhere, and so do some forms. */
+  isOwn: boolean;
+  status: number | null;
+  /** No other answer comes to it. */
+  isOver: boolean;
 }
 interface Known {
   line: Line;
@@ -102,6 +117,8 @@ export interface TabParts {
   /** Whether this text, typed at this origin, was planned before any page was read (R-378). */
   isPlanned(origin: string, text: string): boolean;
   siteRule(origin: string): SiteRule | null;
+  /** A host of advertising or of counting: what goes there is nothing that the page was asked to do. */
+  isOfAds(host: string): boolean;
   /** The part of Chrome that knows the way out has died. */
   reopenWay(): Promise<void>;
 }
@@ -133,11 +150,19 @@ const noPicture = (): XinuError =>
 const stale = (): XinuError =>
   new XinuError('stale_reference', 'the page has changed since then: take a new snapshot');
 const originOf = (url: string): string => URL.parse(url)?.origin ?? 'null';
+const siteOf = (url: string): string => (URL.parse(url)?.hostname ?? '').replace(/^www\./, '');
+/** One host, or one below the other, as `api.example.com` is below `www.example.com`. */
+const isOneSite = (a: string, b: string): boolean => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 /** How strict a class is, for the comparison of what was judged with what is there now. */
 const RANK: Readonly<Record<ControlClass, number>> = {
   ...{ read: 0, lookup: 1, write: 2, unclassified: 3, password_change: 4, sign: 4, order: 4 },
 };
 export const isStricter = (now: ControlClass, then: ControlClass): boolean => RANK[now] > RANK[then];
+
+type Outcome = ActResult['outcome'];
+/** Statuses that lead on to another address. */
+const LED_ON: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+const isNo = (status: number | null): boolean => status !== null && status >= 400;
 
 /** One page of Chrome, as a run sees it: what stands there, what a control is, and one act at a time. */
 export class Tab {
@@ -150,8 +175,8 @@ export class Tab {
   /** Counts the documents that this tab has shown. */
   #documents = 0;
   #answer: Answer | null = null;
-  /** What the last press has sent: the form's own request, however often it was led on, and its answer. */
-  #sent: { request: Request; status: number | null } | null = null;
+  /** What the last press has sent, in its order. */
+  #sent: PressRequest[] = [];
   #isPressing = false;
   #dialog: { type: string; message: string } | null = null;
 
@@ -165,6 +190,10 @@ export class Tab {
     });
     page.on('request', (q) => this.#noteSent(q));
     page.on('response', (r) => this.#note(r));
+    page.on('requestfailed', (q) => {
+      const sent = this.#sentAs(q);
+      if (sent !== undefined) sent.isOver = true;
+    });
   }
 
   static async on(page: Page, p: TabParts): Promise<Tab> {
@@ -179,22 +208,30 @@ export class Tab {
   }
   #noteSent(q: Request): void {
     if (!this.#isPressing || q.redirectedFrom() !== null) return;
+    const add = (kind: PressRequest['kind'], isOwn: boolean): void =>
+      void this.#sent.push({ request: q, kind, isOwn, status: null, isOver: false });
+    const onlyAsks = ['GET', 'HEAD', 'OPTIONS'].includes(q.method());
     if (q.isNavigationRequest()) {
-      if (q.frame().parentFrame() === null || q.method() !== 'GET') this.#sent = { request: q, status: null };
+      if (q.frame().parentFrame() === null || !onlyAsks) add('page', true);
       return;
     }
-    // A page that sends its form by itself. Whatever counts its visitors goes elsewhere.
-    const isForm =
-      ['xhr', 'fetch'].includes(q.resourceType()) && !['GET', 'HEAD', 'OPTIONS'].includes(q.method());
-    const isNav = this.#sent?.request.isNavigationRequest() === true;
-    if (isForm && !isNav && originOf(q.url()) === originOf(q.frame().url()))
-      this.#sent = { request: q, status: null };
+    // Once a page is on its way, what is asked for beside it is its own business.
+    if (!['xhr', 'fetch'].includes(q.resourceType()) || this.#sent.some((s) => s.kind === 'page')) return;
+    if (this.#p.isOfAds(URL.parse(q.url())?.hostname ?? '')) return;
+    add(onlyAsks ? 'other' : 'form', isOneSite(siteOf(q.url()), siteOf(q.frame().url())));
+  }
+  #sentAs(q: Request): PressRequest | undefined {
+    let first = q;
+    for (let from = q.redirectedFrom(); from !== null; from = from.redirectedFrom()) first = from;
+    return this.#sent.find((s) => s.request === first);
   }
   #note(r: Response): void {
     const q = r.request();
-    let first = q;
-    for (let from = q.redirectedFrom(); from !== null; from = from.redirectedFrom()) first = from;
-    if (this.#sent?.request === first) this.#sent.status = r.status();
+    const sent = this.#sentAs(q);
+    if (sent !== undefined) {
+      sent.status = r.status();
+      sent.isOver = !LED_ON.has(sent.status);
+    }
     if (!q.isNavigationRequest() || q.frame() !== this.page.mainFrame()) return;
     this.#answer = { status: r.status(), headers: r.headers() };
   }
@@ -206,8 +243,27 @@ export class Tab {
     return originOf(this.page.url());
   }
   get lastRequest(): { status: number; method: string } | null {
-    const sent = this.#sent;
+    const sent =
+      this.#sent.findLast((s) => s.kind === 'page') ??
+      this.#sent.findLast((s) => s.kind === 'form' && s.isOwn);
     return sent?.status == null ? null : { status: sent.status, method: sent.request.method() };
+  }
+  /** What is known of the answers to the last press. A page that comes is the answer to all that went before it. */
+  get #answers(): Sent {
+    const page = this.#sent.findLast((s) => s.kind === 'page');
+    const forms = this.#sent.filter((s) => s.kind === 'form');
+    const own = forms.filter((s) => s.isOwn);
+    const status = [...(page === undefined ? [] : [page]), ...own].find((s) => isNo(s.status))?.status;
+    if (status != null) return { is: 'refused', status };
+    const asked = page === undefined ? own : [page];
+    if (asked.some((s) => !s.isOver)) return { is: 'waiting' };
+    // A download that nobody asked for breaks off too, and so does a page that another one overtakes.
+    const isLost = asked.some((s) => s.status === null);
+    if (isLost) return { is: page?.request.method() === 'GET' ? 'unseen' : 'lost' };
+    if (asked.length > 0) return { is: 'taken' };
+    if (forms.length === 0) return { is: this.#sent.length === 0 ? 'nothing' : 'asked' };
+    const no = forms.find((s) => isNo(s.status))?.status;
+    return { is: 'unseen', ...(no == null ? {} : { status: no }) };
   }
   get snapshotId(): string | null {
     return this.#look?.id ?? null;
@@ -242,7 +298,7 @@ export class Tab {
     this.#guard.take();
     for (let n = 1; ; n++) {
       try {
-        [this.#answer, this.#sent] = [null, null];
+        [this.#answer, this.#sent] = [null, []];
         await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_MS });
         break;
       } catch (e) {
@@ -573,8 +629,9 @@ export class Tab {
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
   ): Promise<{
-    outcome: 'done' | 'no_change' | 'navigated' | 'unverified';
+    outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
+    sent?: Sent;
   }> {
     if (this.#look?.id !== snapshotId) throw stale();
     const look = this.#look;
@@ -583,7 +640,7 @@ export class Tab {
     const [documents, before] = [this.#documents, this.#before];
     this.#dialog = null;
     this.#guard.take();
-    if (a.kind === 'click' || a.kind === 'key') this.#sent = null;
+    if (SENDS.has(a.kind)) this.#sent = [];
     const end = this.#p.clock.elapsed() + ACT_MS;
     // Zero would be no limit at all for the library.
     const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
@@ -594,7 +651,7 @@ export class Tab {
     } catch (e) {
       throw notGiven(e, this.page.isClosed());
     }
-    this.#isPressing = a.kind === 'click' || a.kind === 'key';
+    this.#isPressing = SENDS.has(a.kind);
     try {
       await this.#do(a, target, look, files, left);
     } catch (e) {
@@ -603,7 +660,7 @@ export class Tab {
       if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
       throw actFailure(firstLine(e));
     }
-    const changed = await this.#afterwards(documents, before).finally(() => (this.#isPressing = false));
+    const changed = await this.#answered(documents, before, left).finally(() => (this.#isPressing = false));
     const { refused } = this.#guard.take();
     if (refused !== null) throw blocked(refused);
     if (a.kind !== 'scroll' && a.kind !== 'hover' && this.#look === look) await this.#again(look);
@@ -618,6 +675,7 @@ export class Tab {
       // A question that was answered with "no" for them has done nothing.
       outcome: changed === 'no_change' && (moves || dialog?.type === 'alert') ? 'done' : changed,
       ...(dialog === null ? {} : { dialog: { ...dialog, answered: 'dismissed' as const } }),
+      ...(SENDS.has(a.kind) ? { sent: this.#answers } : {}),
     };
   }
 
@@ -734,10 +792,21 @@ export class Tab {
     return this.page.keyboard.insertText(text);
   }
 
-  async #afterwards(
-    documents: number,
-    before: string,
-  ): Promise<'done' | 'no_change' | 'navigated' | 'unverified'> {
+  /**
+   * How the page stands when the site has answered what the press sent. A page often says "Sending…" at once, which is no
+   * answer. What is still open when the time of the act is over ends `unverified`.
+   */
+  async #answered(documents: number, before: string, left: () => number): Promise<Outcome> {
+    for (;;) {
+      const outcome = await this.#afterwards(documents, before);
+      if (this.#answers.is !== 'waiting') return outcome;
+      while (this.#answers.is === 'waiting') {
+        if (left() <= ANSWER_MS || this.page.isClosed()) return 'unverified';
+        await this.pause(ANSWER_MS);
+      }
+    }
+  }
+  async #afterwards(documents: number, before: string): Promise<Outcome> {
     let isSilent = false;
     const changed = async (): Promise<boolean> => {
       const now = await this.#soon(this.page.ariaSnapshot({ mode: 'ai', timeout: TELL_MS }));

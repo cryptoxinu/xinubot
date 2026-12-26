@@ -71,6 +71,33 @@ test('executor.outcome: what is proved not to have been done is told in the word
   await w.end();
 });
 
+test('executor.outcome: the reason why nobody knows stands in the row, for whoever reads that later', async (t) => {
+  const why = 'the site answered 429 to it';
+  const cases = [
+    [
+      new XinuError('tool_failed', why, { applied: 'unknown', because: why }),
+      /outcome_unknown: the site answered 429/,
+    ],
+    // Words that no tool gave for the row do not get there.
+    [
+      new XinuError('tool_failed', why, { applied: 'unknown' }),
+      /outcome_unknown: nobody knows whether it was done/,
+    ],
+  ] as const;
+  for (const [e, says] of cases) {
+    const { x, w, state } = await approved(t, 'external_effect', () => Promise.reject(e));
+    assert.equal(state, 'unconfirmed');
+    const step = x.store.readTx((r) => String(r.prepare('SELECT step_id FROM actions').get()?.['step_id']));
+    const tail = {
+      ...{ runId: w.run.id, stopped: false, step: {} as StoredStep },
+      tools: [{ id: step, stored: null }],
+    };
+    const calls = [{ id: 'call_1', name: 'desk', args: { op: 'go' } }];
+    assert.match(JSON.stringify(resultsFor(x.store, { calls, tail, resumed: [] })), says);
+    await w.end();
+  }
+});
+
 test('executor.outcome: a read whose text may have arrived is not told as one that never was', async (t) => {
   for (const [e, is] of [
     [new XinuError('timeout', 'the page gave no answer in time'), 'unconfirmed'],

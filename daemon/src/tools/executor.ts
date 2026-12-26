@@ -435,7 +435,9 @@ export class Executor implements ToolExecutor {
         // says that.
         if (ready.effect === 'read' && ran.unclear !== true) ran = { ...ran, applied: false };
         if (ran.applied === false) throw new EffectNotApplied();
-        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
+        const { because } = ran;
+        const details = because === undefined ? undefined : { because };
+        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error', details);
       });
       return told(a, ran, this.#standing(a));
     } catch (e) {

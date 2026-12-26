@@ -4,14 +4,12 @@ import type { BrowserAct } from '../../src/browser/classify.ts';
 import type { RawForm } from '../../src/browser/page/in-page.ts';
 import type { Judged } from '../../src/browser/page/tab.ts';
 import { result } from '../../src/tools/browser/browser-tool.ts';
-import { refuseUnclear, shownAct } from '../../src/tools/browser/payload.ts';
+import { notDone, shownAct } from '../../src/tools/browser/payload.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { citedIn } from '../../src/web/results.ts';
 import { control, form } from './controls.ts';
 
 const of = (is: string) => ({ target: { class: is } });
-const isUnknown = (e: unknown): boolean =>
-  (e as { details?: { applied?: unknown } }).details?.applied === 'unknown';
 const click: BrowserAct = { kind: 'click', ref: 'e1' };
 const type: BrowserAct = { kind: 'type', ref: 'e1', text: 'dry coats' };
 
@@ -21,17 +19,16 @@ test('act.unclear: of an approved press without an answer nobody says "done", al
     { kind: 'key', key: 'Enter', ref: 'e1' },
     { kind: 'hover', ref: 'e1' },
   ];
+  const applied = (outcome: 'unverified' | 'navigated', act: BrowserAct, is: string) =>
+    notDone({ outcome }, act, of(is))?.applied;
   for (const act of presses)
     for (const is of ['read', 'write', 'unclassified'])
-      assert.throws(() => refuseUnclear('unverified', act, of(is)), isUnknown, `${act.kind} ${is}`);
-  assert.throws(() => refuseUnclear('unverified', type, of('write')), isUnknown);
+      assert.equal(applied('unverified', act, is), 'unknown', `${act.kind} ${is}`);
+  assert.equal(applied('unverified', type, 'write'), 'unknown');
   // A text stands in its field, and what the page answered is known.
-  assert.doesNotThrow(() => refuseUnclear('unverified', type, of('read')));
-  assert.doesNotThrow(() =>
-    refuseUnclear('unverified', { kind: 'select', ref: 'e1', values: ['a'] }, of('read')),
-  );
-  assert.doesNotThrow(() => refuseUnclear('navigated', click, of('write')));
-  assert.doesNotThrow(() => refuseUnclear('unverified', click, undefined));
+  assert.equal(applied('unverified', type, 'read'), undefined);
+  assert.equal(applied('unverified', { kind: 'select', ref: 'e1', values: ['a'] }, 'read'), undefined);
+  assert.equal(applied('navigated', click, 'write'), undefined);
 });
 
 test('card.own_lines: what a page or a text says cannot look like a line of the card, and hidden fields are counted', () => {

@@ -26,6 +26,7 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     if (body !== undefined) x.web.set(path, { body });
     const t = await Tab.on(await chrome.profile.newPage(), {
       ...{ clock: systemClock, isPublic, rules: { why: why ?? (() => null) }, siteRule: () => null },
+      isOfAds: () => false,
       isPlanned: (_, text) => planned.has(text),
       reopenWay: () => chrome.reopenWay(chrome.profile),
     });
