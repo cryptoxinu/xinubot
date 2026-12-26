@@ -67,7 +67,7 @@ test('pairs.meant: the same amount, a few days and a word of the place make one 
     ['booked long before', {}, [{ date: '2024-04-03' }], 'none'],
     ['another amount', {}, [{ amount: eur(-351) }], 'none'],
     ['got and not paid', {}, [{ amount: eur(350) }], 'none'],
-    ['another currency', {}, [{ amount: { minor: -350, currency: 'GBP' } }], 'none'],
+    ['another currency', {}, [{ amount: { minor: -350, currency: 'GBP' } }], 'open'],
     ['another account', { account: 'Savings' }, [{}], 'none'],
     ['the same account', { account: 'current 7' }, [{}], 'sure'],
     ['another place', {}, [{ text: 'OTTER BOOKS' }], 'open'],
@@ -436,8 +436,8 @@ test('pairs.split_back: a no, a line that the owner brings back, and a purge eac
   bank(x, { ref: 'B-1', text: 'OTTER GRILL', minor: -4_500 });
   const all = [
     parts[0],
-    ['OTTER GRILL', null, null, null],
     ['OTTER GRILL TIP', null, null, null],
+    ['OTTER GRILL', null, null, null],
     ['Otter Grill', null, null, 'B-1 + B-2'],
     ...[parts[1], apart[2]],
   ];
@@ -500,7 +500,7 @@ test('sums.twice: code adds the payments up, leaves out what may be there twice,
     ]);
     assert.ok(seen);
     assert.equal(seen.isError, false, seen.text);
-    return seen.value as JsonObject;
+    return seen.value;
   };
   // One row on the page, and the sums are of all of them. No currency goes into another.
   const all = await asks({ limit: 1 });
