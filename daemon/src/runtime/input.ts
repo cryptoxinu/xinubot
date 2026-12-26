@@ -170,7 +170,7 @@ export function unread(
   if (!hearsOwner(run)) return news;
   const messages = r
     .prepare(
-      `SELECT id, blocks, origin FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id`,
+      `SELECT id, blocks, origin FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n`,
     )
     .all([run.threadId])
     .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
@@ -209,14 +209,14 @@ export const orderAgain = (r: Reader, run: Pick<Run, 'id' | 'rootId' | 'parentId
 export const askedOf = (r: Reader, runId: string): Part[][] =>
   r
     .prepare(
-      `SELECT blocks, origin FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY id`,
+      `SELECT blocks, origin FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY n`,
     )
     .all([runId])
     .map(ownersParts);
 /** What the owner wrote to this run itself, also while it was at work. */
 export const askedIn = (r: Reader, runId: string): { id: string; parts: Part[] }[] =>
   r
-    .prepare("SELECT id, blocks, origin FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .prepare("SELECT id, blocks, origin FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n")
     .all([runId])
     .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
 

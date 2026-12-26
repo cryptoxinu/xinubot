@@ -41,7 +41,8 @@ export type RuleCheck =
   | { kind: 'order'; by: { field: string; dir: 'asc' | 'desc' }[] }
   | { kind: 'must_show'; field: string }
   | { kind: 'in_order' }
-  | { kind: 'ask_before'; act: Act };
+  | { kind: 'ask_before'; act: Act }
+  | { kind: 'ask_site'; origin: string };
 /** Where words of the owner stand. */
 export interface Span {
   messageId: string;
