@@ -923,6 +923,7 @@ test('purge.checkpoint: what a model noted between two legs goes with what it ha
 
 test('purge.checkpoint: it goes as well when the clock was put back before it was written, and those of earlier runs stay', async (t) => {
   const PAGES = 5;
+  const HOURS = 3 * 60 * 60_000;
   let isAtWork = false;
   /** Set back while a run is at work: it has read the item by now, and writes its notes down three hours earlier. */
   let back = 0;
@@ -972,6 +973,8 @@ test('purge.checkpoint: it goes as well when the clock was put back before it wa
     assert.ok(made.length > 0, 'there are notes');
     return made;
   };
+  // No price is older than the daemon.
+  x.clock.set(HOURS);
   const [thread, other] = [x.chat(), x.chat()];
   const [early, earlyThere] = [await work(thread, 'Read all five.'), await work(other, 'Read all five.')];
   await x.tell(thread, SAID, says('Noted.'));
@@ -981,7 +984,7 @@ test('purge.checkpoint: it goes as well when the clock was put back before it wa
   const withThese = (ref: string): string[] => x.store.readTx((r) => checkpointsWith(r, [ref]));
 
   // Nobody said it in that chat: this run is told of it, and the clock goes back while it is at work.
-  back = 3 * 60 * 60_000;
+  back = HOURS;
   const lateThere = await work(other, `${ASKS} Read all five.`);
   assert.deepEqual(withThese(row.id), lateThere, 'what a run was told');
   const [step] = x.store.readTx((r) =>
