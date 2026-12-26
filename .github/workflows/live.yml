@@ -15,7 +15,7 @@ on:
         type: choice
         options: ['1', '2', '3', '4', '5']
       only:
-        description: One provider alone (skills, task-picks and task-routes)
+        description: One provider alone (skills, task-picks, task-routes and vault)
         default: all
         type: choice
         options: [all, anthropic, openai, google, ambient]
@@ -255,6 +255,7 @@ jobs:
       # Only this step has the keys.
       - env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ONLY: ${{ inputs.only }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
           XINU_LIVE_OPENAI_KEY: ${{ secrets.XINU_LIVE_OPENAI_KEY }}
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}

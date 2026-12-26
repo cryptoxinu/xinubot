@@ -59,8 +59,9 @@ export async function askProviders<R>({ load, ask, passed, table, none }: LiveSu
   for (const { spec, key } of providers) {
     const clean: (() => unknown)[] = [];
     const share = shares.get(spec.slug) ?? 0;
+    // Its share is its own: what one leaves over, or spends before it breaks off, moves nobody else's.
+    const ledger = new Ledger({ capMicro: share, warnMicro: share * 0.8, warn });
     try {
-      const ledger = new Ledger({ capMicro: share, warnMicro: share * 0.8, warn });
       const lab = await liveLab(
         { after: (fn) => void clean.push(fn as () => unknown) },
         { spec, key, ledger },
@@ -71,7 +72,7 @@ export async function askProviders<R>({ load, ask, passed, table, none }: LiveSu
     } catch (e) {
       // The name alone: a message could quote what a provider said.
       const trouble = e instanceof Error ? e.name : 'an unexpected error';
-      reports.push(none({ provider: spec.slug, model: 'none', costMicro: 0, trouble }));
+      reports.push(none({ provider: spec.slug, model: 'none', costMicro: ledger.spentMicro, trouble }));
     } finally {
       for (const fn of clean.reverse()) await fn();
     }
