@@ -210,6 +210,61 @@ its line in `ACTS`; both routes need a device key, so `OPEN` gains none; `runs.o
 5. Nothing else writes the column: no route, no tool, no result of a tool, no sentence of a model. A run that is
    compacted, resumed after a crash or continued in a new leg keeps it.
 
+### L18a: one sign-in is one attempt (CHANGES 1149)
+
+Two readers went through L18a as it was joined. Most of what they found has one cause: a sign-in was known to the
+route, the card, the page and the helper, and each had its own idea of whether it still ran. So it is one thing now, and
+rules 6 to 28 are about it. Where an older sentence below says something else, this section holds.
+
+a. **One row.** `sign_ins` has one row for each attempt: its name (the `attempt` that the owner signs), the account and
+   its `binding`, the card, the device, the run, the tab with its lease, the document that the owner had in front of them,
+   whether it is to be kept, the names of its stages, how many codes went, its phase, its end in time and its outcome. It
+   never has a value, a token, a text of the page or a whole address of which a part could be a secret.
+b. **Its phases** only go forward: `waiting` (the owner types), `released` (the signature is spent and the helper may be
+   asked), `sent` (written before the password or a code goes into the page), `code` (the site waits for one),
+   `confirm` (rule h), `over`. From `code` it goes to `sent` again with the next code. `over` has the one outcome, and
+   nothing writes it a second time.
+c. **Written before it happens.** The transaction that accepts the owner's signature spends it, writes the audit line and
+   sets `released`. Only after that commit is the helper asked, so an authority that ends meanwhile, a lost answer or a
+   kill never leaves a login given out of which nobody knows. The route answers from the row, so the same request sent
+   again gets the same outcome and starts nothing.
+d. **One end in time.** Two minutes from the tap, and once, at the release, moved to five minutes from there. No step, no
+   second code and no other device moves it again. The helper counts the same five minutes from the same release.
+e. **One way to stop it.** The owner's cancel under any name that a stage of it had, another device that takes over, Pause,
+   a revoked device, an account that became another one, the card that is given up or over, the run that ends, the tab or
+   Chrome that is gone, the stop of the daemon: each only writes its reason into the attempt. The attempt asks for it
+   after every wait and once more right before a value goes into the page. Before `sent` it ends with that reason and
+   nothing is typed. A stage or a value that comes after it ended is dropped.
+f. **Once sent, nobody guesses.** From `sent` on the outcome is `ok` when the site names the right person, `rejected`
+   when the site says so in clear words, and else `unconfirmed`: "sent, not known". Code never sends a login a second time
+   by itself. After a kill the start ends what was left: `unconfirmed` from `sent` on, and else `expired`, for then
+   nothing was typed.
+g. **Its page.** The attempt belongs to one document of one tab. A page that was loaded anew, also at the same address, a
+   tab that was closed and opened again, and a window in front of the page get nothing: for them the owner taps again.
+h. **A site that shows no name.** There no code can tell who is signed in. When the site asks for no login any more, the
+   phase is `confirm`: the owner sees the page, and one tap on "Done" of the same card says that it is them. Only that
+   makes it `ok`.
+i. **The covered page is what the bot gets.** The page that was looked at after the sign-in is handed back as it is, or
+   an empty one. It is not opened a second time. When it cannot be covered, the tab goes, and phone, card and run say
+   the same.
+j. **A second request** is looked at whole, page and device, before the first one is let go. The device that lost its
+   attempt hears `replaced`.
+k. **Which form.** A form is typed into only where the page shows that it is one to sign in: by its button, its heading, its
+   title, its address, its own name or what its fields say of themselves. One for a new account, a new password or a
+   newsletter gets nothing, and the owner is told to look. The sheet has the fields that the page has: a password alone
+   where it asks for that alone. A next step that comes late is waited for, ten seconds, and never taken for a success.
+l. **What the site told back.** Everything that was released stays in memory until the cover is done, for comparison
+   alone. The comparison is made in the daemon with what Chrome holds of every frame, never in the page. A short value
+   counts as a word of its own. In doubt the page is empty.
+m. **The recorded steps** are a digest of each step's path and names, for a path can carry a secret as well.
+n. **While the owner signs in by hand** the bot may ask whether they are done, and nothing moves on the page for it.
+
+What can be overwritten in memory and what cannot: the bytes of a value in the helper (`SecretBytes`) and in the fill
+module are overwritten. The text of the request that brought it, the string that goes to Chrome, the message on the way
+there, the request that Chrome sends and what the automation library keeps of it are strings of a language that gives no
+way to overwrite them. They are dropped at once, are in no file, and are gone when their memory is used again or the
+process ends. Nobody may say more than that.
+
 ### L18a: the stage
 
 6. A stage is opened only while the tab of that attempt is under L17's hold `fill`; the daemon checks it before
@@ -398,6 +453,13 @@ reads pictures with a text recogniser on macOS.
 ## Gate
 
 **Gate, L18a**
+
+L18a is done with a login that the owner gives at the sheet. Three things that this brief describes belong to the lanes
+that have what they need, and their gates carry them: **the kept logins** (rules 29 to 32, `KeptRelease`, "Keep it") and
+**refused versions** (rule 27's `refused`, no second try of a version in a later run) to **L82a**; **the choice among
+several logins of a site** (rule 33) and the connections to sites to **L36a**. Until L36a provides `siteConnections`,
+`sign_in` answers `unsupported`, and L18a is not switched on. The tests `keep.whole`, `keep.version` and `link.found`
+and the second half of `fill.refused_once` go with them.
 
 | Command or step | Where | Passes when |
 |---|---|---|
