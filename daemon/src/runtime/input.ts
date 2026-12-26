@@ -6,6 +6,7 @@ import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
+import { GUEST_WORDS } from '../store/guests.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
@@ -228,6 +229,8 @@ const ANSWERED =
 const ANSWERED_TOKENS = 1_000;
 /** What the owner was shown by the handler that ended this run, as it stands now. */
 function answeredPart(r: Reader, runId: string): Part {
+  const called = linkedInput()?.called(r, runId) ?? null;
+  if (called !== null) return called;
   const cards = r
     .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY id')
     .all([runId]);
@@ -343,20 +346,26 @@ function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
  * one begins with it, oldest first. The word that stopped a run is no message to a model; what the run had taken in is
  * told as stopped, and what a handler has answered comes with its answer. A message that was refused as too long does
  * not come back, and neither does what was refused with it: that run has read all up to its `input_seq`, so nothing
- * before it is looked at again.
+ * before it is looked at again. `since`: the event with which the run began that last looked here; what a guest of the
+ * talk has said after it, no request of that run has brought.
  */
-export function leftOver(r: Reader, o: { threadId: string; after: number }): Part[] {
+export function leftOver(r: Reader, o: { threadId: string; after: number; since: number }): Part[] {
+  const from = refusedTo(r, o.threadId);
   const rows = r
     .prepare(
-      `SELECT m.blocks, m.origin, m.run_id, r.state, r.state_reason, r.handled_by,
+      `SELECT m.role, m.blocks, m.origin, m.run_id, r.state, r.state_reason, r.handled_by,
          json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
-       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND m.role = 'owner'
-         AND ${FROM_OWNER} ORDER BY e.seq`,
+       WHERE e.thread_id = ? AND e.type = 'message.created'
+         AND (e.seq > ? AND m.role = 'owner' AND ${FROM_OWNER} OR e.seq > ? AND ${GUEST_WORDS}) ORDER BY e.seq`,
     )
-    .all([o.threadId, Math.max(o.after, refusedTo(r, o.threadId))]);
+    .all([o.threadId, Math.max(o.after, from), Math.max(o.since, from)]);
   const found: Part[][] = [];
   for (const row of rows) {
+    if (row['role'] === 'peer') {
+      found.push(guestParts(r, row));
+      continue;
+    }
     const [state, reason] = [row['state'], row['state_reason']];
     if (row['stops'] === 1) continue;
     const parts = ownersParts(row);
@@ -366,6 +375,20 @@ export function leftOver(r: Reader, o: { threadId: string; after: number }): Par
   }
   return found.flat();
 }
+const guestParts = (r: Reader, row: Record<string, unknown>): Part[] =>
+  linkedInput()?.guest(r, String(row['run_id']), blocksOf(row)) ?? [];
+/** The event with which this run began to work, for `leftOver`; 0 when there is none. */
+export const workedFrom = (r: Reader, threadId: string, runId: string | undefined): number =>
+  runId === undefined
+    ? 0
+    : Number(
+        r
+          .prepare(
+            `SELECT min(seq) AS seq FROM events WHERE thread_id = ? AND type = 'run.state'
+               AND json_extract(payload, '$.runId') = ? AND json_extract(payload, '$.state') = 'running'`,
+          )
+          .get([threadId, runId])?.['seq'] ?? 0,
+      );
 /** The last event that a run of this thread had read which ended as its input was too long. */
 const refusedTo = (r: Reader, threadId: string): number =>
   Number(
@@ -447,12 +470,13 @@ export function entriesFromRows(
   const strangers = new Strangers(r);
   return r
     .prepare(
-      `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by
+      `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by,
+         r.thread_id <> m.thread_id AS by_guest
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot')
          AND (m.created_at >= ?4 OR (?5 AND ifnull(r.ended_at >= ?4, 1)))
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL
-           OR ?6 AND ${TASK} AND r.thread_id = m.thread_id)
+           OR ?6 AND ${TASK} AND r.thread_id = m.thread_id OR ${GUEST_WORDS})
          AND (NOT ?6 OR e.seq <= ?3 AND m.id NOT IN (${HIDDEN}))
          AND ${FROM_OWNER}
          AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
@@ -475,7 +499,9 @@ export function entriesFromRows(
           )
         : isOwners
           ? ownersParts(m)
-          : taskParts(m, o.about);
+          : m['role'] === 'peer' && m['by_guest'] === 1
+            ? guestParts(r, m)
+            : taskParts(m, o.about);
       if (parts.length === 0) return [];
       if (isOwners && m['handled_by'] !== null) parts.push(answeredPart(r, String(m['run_id'])));
       return [

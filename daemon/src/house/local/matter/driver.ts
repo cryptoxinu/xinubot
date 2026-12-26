@@ -41,9 +41,10 @@ import type { Logger } from '../../../log.ts';
 import type { Clock } from '../../../ports.ts';
 import { classOf } from '../../classes.ts';
 import { ABILITIES, type Ability, type Value, isWhatWasAsked, shownText } from '../../model.ts';
-import type { ActResult, HouseDriver, LocalDialer, SecretSide, Sign } from '../../ports.ts';
+import type { ActResult, HouseDriver, MatterDialer, SecretSide, Sign } from '../../ports.ts';
 import { HouseError } from '../fault.ts';
 import type { Things } from '../things.ts';
+import { Given, type Numbered } from './given.ts';
 import {
   BRIDGE,
   BRIDGED,
@@ -94,7 +95,7 @@ const SLEEP_MS = 2 * 3_600_000;
 
 export interface MatterOptions {
   dir: string;
-  dialer: LocalDialer;
+  dialer: MatterDialer;
   secrets: SecretSide;
   clock: Clock;
   log: Logger;
@@ -160,6 +161,8 @@ export class MatterDriver implements HouseDriver {
   #forgetting: Promise<void> = Promise.resolve();
   /** The name of our fabric in what a device announces. */
   #fabric: string | null = null;
+  /** The addresses that a device gave, for the controller that runs now. */
+  #given = new Given();
 
   constructor(o: MatterOptions) {
     this.#o = o;
@@ -192,7 +195,8 @@ export class MatterDriver implements HouseDriver {
     const crypto = new NodeJsStyleCrypto(nodeCrypto);
     env.set(Entropy, crypto);
     env.set(Crypto, crypto);
-    env.set(Network, new HouseNetwork(this.#o.dialer));
+    const given = (this.#given = new Given());
+    env.set(Network, new HouseNetwork(this.#o.dialer, given));
     const service = new StorageService(env);
     service.registerDriver({
       id: 'house',
@@ -207,6 +211,7 @@ export class MatterDriver implements HouseDriver {
       controller: { adminFabricLabel: LABEL, ip: true, ble: false },
       network: { port: 0 },
     });
+    given.from(node.env);
     const fabric = await (await node.env.load(FabricAuthority)).defaultFabric({ adminFabricLabel: LABEL });
     this.#fabric = fabric.globalId.toString(16).padStart(16, '0').toUpperCase();
     node.env.get(ChangeNotificationService).change.on((c) => {
@@ -282,12 +287,17 @@ export class MatterDriver implements HouseDriver {
       return await this.#add(code, signal);
     } finally {
       this.#adding -= 1;
+      // One that came to nothing leaves no key of ours behind either, in a house that has no device.
+      if (this.#adding === 0 && this.#nodes.size === 0) await (this.#forgetting = this.#forgotten());
     }
   }
+  #forgotten = (): Promise<void> =>
+    this.#forgetFabric().catch((e: unknown) => this.#o.log.error('house.forget_failed', e));
   async #add(code: Code, signal: AbortSignal): Promise<Paired> {
     const controller = await this.#open();
     let node: ClientNode;
     let [isCodeRight, isMakerKnown] = [false, true];
+    const adding = this.#given.adding(numberOf(code));
     try {
       node = await controller.peers.commission({
         ...{ ...code, abort: signal, timeout: Seconds(FIND_S), autoSubscribe: true },
@@ -301,7 +311,9 @@ export class MatterDriver implements HouseDriver {
       });
     } catch (e) {
       this.#o.log.info('house.pair_failed', { reason: nameOf(e) });
-      throw new HouseError(whyNot(e, isCodeRight));
+      throw new HouseError(!isCodeRight && adding.isOutside() ? 'outside' : whyNot(e, isCodeRight));
+    } finally {
+      adding.end();
     }
     const here = this.#adopt(node);
     const paired = (here.paired ??= this.#describe(here.id, node, here.parts, here.gone));
@@ -753,6 +765,8 @@ interface Code {
   vendorId?: VendorId;
   productId?: number;
 }
+const numberOf = ({ discriminator, shortDiscriminator = 0 }: Code): Numbered =>
+  discriminator === undefined ? { shortDiscriminator } : { longDiscriminator: discriminator };
 function codeOf(given: string): Code | null {
   const text = given.trim();
   try {
