@@ -58,7 +58,8 @@ export interface AddressRecord {
   addresses(threadId: string): Promise<ReadonlySet<string>>;
   /**
    * Where the messages want their answers that a tool has read in this thread or in any other of the same task, when that
-   * is not who wrote them. It throws while one of those results cannot be read: nobody is told then that there is none.
+   * is not who wrote them. It throws while not all of those results can be looked through: nobody is told then that there is
+   * none. Only what was purged on purpose counts as nothing.
    */
   answers(threadId: string): Promise<ReadonlySet<string>>;
   /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
@@ -193,7 +194,12 @@ export class StoredAddresses implements AddressRecord {
 
   async answers(threadId: string): Promise<ReadonlySet<string>> {
     const tools = readers.keys().filter((k) => readers.get(k)?.answersOf !== undefined);
-    const steps = this.#store().readTx((r) => stepsOfTask(r, threadId, tools));
+    const steps = this.#store().readTx((r) => stepsOfTask(r, threadId, tools, MAX_STEPS + 1));
+    if (steps.length > MAX_STEPS)
+      throw new XinuError(
+        'tool_failed',
+        'too much was read in this chat to look through all of it, and it says where answers may go. Do this in a new chat',
+      );
     const all: string[] = [];
     for (const s of steps) all.push(...(await this.#answersIn(s)));
     return new Set(all);
@@ -203,16 +209,25 @@ export class StoredAddresses implements AddressRecord {
     const there = this.#answers.get(key);
     if (there !== undefined) return there;
     try {
+      // What was purged is gone for the model too, and nobody can answer to it any more.
+      if (this.#isPurged(s.blob)) return [];
       const said = await this.#stepOf(s);
+      if (said?.result.full !== undefined && this.#isPurged(said.result.full)) return [];
       const found = said === null ? [] : (readerOf(s.tool)?.answersOf?.(await this.#whole(said)) ?? []);
       keep(this.#answers, key, found);
       return found;
     } catch (e) {
-      // What was purged is gone for the model too, and nobody can answer to it any more.
-      if (e instanceof XinuError && e.code === 'not_found') return [];
-      const what = 'what was read here before cannot be read now, and it says where answers may go. Try again';
+      const what =
+        'what was read here before cannot be read now, and it says where answers may go. Try again';
       throw Object.assign(new XinuError('tool_failed', what), { cause: e });
     }
+  }
+  /** Only a purge takes the row of a file that something still names. One that is lost or broken keeps its row. */
+  #isPurged(sha256: string): boolean {
+    if (sha256.startsWith('purged:')) return true;
+    return this.#store().readTx(
+      (r) => r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([sha256]) === undefined,
+    );
   }
   /** The model got the two ends of a long result. What was left out between them counts too. */
   async #whole(s: ReadStep): Promise<ReadStep> {
@@ -369,7 +384,7 @@ interface StoredStep {
  * The steps of these tools in every thread of the task that this one belongs to: what a bot was told by the one that it
  * gave a part of its work counts as read by it. Each thread begins anew with a reset of its own.
  */
-function stepsOfTask(r: Reader, threadId: string, tools: readonly string[]): StoredStep[] {
+function stepsOfTask(r: Reader, threadId: string, tools: readonly string[], most: number): StoredStep[] {
   return r
     .prepare(
       `WITH RECURSIVE task (id) AS (
@@ -381,7 +396,7 @@ function stepsOfTask(r: Reader, threadId: string, tools: readonly string[]): Sto
            WHERE thread_id = t.id AND reason = 'reset'), 0)
        ORDER BY s.started_at DESC, s.id DESC LIMIT ?3`,
     )
-    .all([threadsAbove(r, threadId).at(-1) ?? threadId, JSON.stringify(tools), MAX_STEPS])
+    .all([threadsAbove(r, threadId).at(-1) ?? threadId, JSON.stringify(tools), most])
     .map((s) => ({ id: String(s['id']), tool: String(s['tool']), blob: String(s['result_blob']) }));
 }
 function stepsIn(r: Reader, id: string): StoredStep[] {

@@ -2244,7 +2244,7 @@ export interface RecipientName {
   name?: string;
 }
 
-/** An action or a hand-off that may have gone or was sent. */
+/** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
 export interface EarlierCopy {
   id: string;
   state: string;
@@ -3256,6 +3256,7 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  notes?: DraftNote[];
   mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;

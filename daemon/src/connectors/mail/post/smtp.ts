@@ -109,7 +109,8 @@ class Talk {
       this.#have = this.#have.slice(end + 1);
       const [, code, more, text = ''] = /^(\d{3})(?:([ -])(.*))?$/.exec(line) ?? [];
       // Every line of one answer has the same number. What does not is no answer at all.
-      if (code === undefined || (first !== null && first !== code) || lines.length >= MOST_LINES) throw broke();
+      if (code === undefined || (first !== null && first !== code) || lines.length >= MOST_LINES)
+        throw broke();
       first = code;
       lines.push(text);
       if (more !== '-') return { code: Number(code), lines };
@@ -143,7 +144,7 @@ export class SmtpPoster implements Poster {
     this.#p = p;
   }
 
-  async post(c: Credentials, { letter }: Submission, signal: AbortSignal): Promise<Taken> {
+  async post(c: Credentials, { letter, mayGo }: Submission, signal: AbortSignal): Promise<Taken> {
     const { entered, way, readers, raw } = await beforeIt(() => {
       const from = enteredIn(c);
       const to = wayOut(from.host);
@@ -171,6 +172,7 @@ export class SmtpPoster implements Poster {
       await this.#envelope(talk, letter.from.address, readers);
       if ((await talk.say('DATA')).code !== 354)
         throw new EffectNotApplied('the mail service takes no mail now');
+      mayGo();
       talk.write(raw);
       isSaid = true;
       talk.write(Buffer.from('.\r\n'));

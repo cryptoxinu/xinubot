@@ -13,6 +13,7 @@ import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { oneDisk } from '../support/mac-disk.ts';
+import { askedOnceRead } from '../support/mail-daemon.ts';
 import { trashIn } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { answersOf } from '../support/teach-day.ts';
@@ -198,7 +199,7 @@ function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'hea
       assert.equal(await d.settled(String(row['run_id']), 'needs_owner'), ends, latest(d));
     },
     async sign(item) {
-      const asked = await d.phone.change('POST', '/policy/pending', { items: [item] });
+      const asked = await askedOnceRead(d.phone, [item]);
       await confirms(d, asked as unknown as Asked);
     },
   };

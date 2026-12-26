@@ -71,7 +71,7 @@ export class DraftStates {
 
   /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
   #over(t: Tx, d: Draft, a: Action): void {
-    const why = a.authorisedBy === undefined ? null : whyNot(a);
+    const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
     const context = why === null ? d.context : { ...d.context, notSent: why };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
   }
