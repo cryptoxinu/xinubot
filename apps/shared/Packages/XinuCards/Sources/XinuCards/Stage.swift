@@ -10,7 +10,11 @@ public protocol StageHost: AnyObject {
   var link: LinkState { get }
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
+  /// What became of it in the outbox, now and at every change. Nil when it is not there, as when it has been taken.
+  func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?>
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// What a screen asks for and nothing keeps.
+  func read(_ path: String) async throws -> Data
   func atHome(_ mutation: Mutation) async throws
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
@@ -38,6 +42,9 @@ public protocol StageHost: AnyObject {
 
 extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+    store.observeWaiting(mutation)
+  }
   public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)

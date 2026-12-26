@@ -80,6 +80,8 @@ struct OpenMac: MacFacts {
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 << 40 }
+  func freeOutsideBytes() -> Int? { nil }
+  func memory() -> HostMemory? { nil }
 }
 struct NoSleepBlock: SleepBlocking {
   func block(_ name: String, seconds: Int) -> UInt32? { nil }

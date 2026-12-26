@@ -95,6 +95,7 @@ export const trackerRows: RowPlace[] = [
     // The names of its fields. What stands in the file of the tracker is read again when the purge is done.
     ...{ name: 'collections.schema collections.views', table: 'collections', kind: KIND, ids: 'col:' },
     ...{ key: "x.space || '/' || x.slug", at: 'x.created_at' },
+    title: "'The columns of a tracker'",
     remove: "UPDATE collections SET schema = :marker, views = '[]' WHERE space || '/' || slug = :key",
   },
 ];

@@ -19,6 +19,7 @@ import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
@@ -43,6 +44,7 @@ import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
+import { voicesModule } from './voices/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -77,6 +79,8 @@ export const modules = (o: {
 }): ModuleEntry[] => {
   const entries: ModuleEntry[] = [
     { module: storeModule(o) },
+    // The record of being up (L85b). One that waits for the owner's word does no work, so that time counts as away.
+    ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule(o), whenPaused: true },
     { module: modelsModule(o.models) },
@@ -100,6 +104,8 @@ export const modules = (o: {
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
+    ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined
@@ -196,7 +202,7 @@ export const rescueModules = (o: {
   parts: () => Health[];
 }): ModuleEntry[] => [
   { module: storeModule(o), whenPaused: true },
-  { module: helperModule(o), whenPaused: true },
+  { module: helperModule({ ...o, rescues: true }), whenPaused: true },
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   {
     module: gatewayModule({

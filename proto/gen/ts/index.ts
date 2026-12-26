@@ -64,6 +64,8 @@ export type FolderId = string;
 
 export type DocFileId = string;
 
+export type DocEditId = string;
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -120,7 +122,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -1971,7 +1973,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough";
 
 export interface RecipientName {
   handle: string;
@@ -1990,6 +1992,32 @@ export interface EarlierCopy {
 export interface Settles {
   handoffId?: string;
   actionId?: ActionId;
+}
+
+/** Why nothing but the owner's own Send may send it (R-119). */
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
+
+/** One line for the owner about a flag, with the time, the bot or the figure it is about. */
+export interface DraftNote {
+  flag: DraftFlag;
+  text: string;
+}
+
+/** Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none. */
+export interface DraftAudience {
+  handle: string;
+  entity?: string;
+  name?: string;
+  taken?: string;
+  choices: string[];
+}
+
+/** "Same person as {name}, {known}?" Only the answer `join` joins them. */
+export interface SamePerson {
+  handle: string;
+  entity: string;
+  name: string;
+  known: string;
 }
 
 export interface DraftCard {
@@ -2014,6 +2042,11 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  accountName?: string;
+  noGrant?: NoGrant;
+  notes?: DraftNote[];
+  audience?: DraftAudience;
+  samePerson?: SamePerson;
   earlier: EarlierCopy[];
 }
 
@@ -3844,6 +3877,15 @@ export interface HealthResult {
   dates: DateRow[];
   loadPerCore: Json;
   freeDiskBytes: number;
+  freeOutsideBytes?: number;
+  memory?: HostMemory;
+}
+
+/** freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started. */
+export interface HostMemory {
+  freeBytes: number;
+  pressure: number;
+  swappedOutBytes: number;
 }
 
 export interface SessionState {
@@ -4516,6 +4558,17 @@ export interface LinkPlace {
   relays: LinkRelay[];
 }
 
+export interface AlarmDevice {
+  token: string;
+  environment: string;
+  topic: string;
+}
+
+/** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
+export interface AlarmDevicesParams {
+  devices: AlarmDevice[];
+}
+
 /** The whole list of who may call over the link. `code` is the key of the open pairing code. */
 export interface LinkAdmitParams {
   devices: LinkKey[];
@@ -4756,6 +4809,7 @@ export interface DaemonStatus {
   paused: boolean;
   epoch: number;
   counts: JsonObject;
+  atWork?: number;
   components?: HealthComponent[];
 }
 
@@ -4987,7 +5041,7 @@ export interface LiveEventPayloads {
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -5240,6 +5294,7 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
@@ -5345,6 +5400,7 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;

@@ -101,7 +101,7 @@ worked out from a code.
 | 19 | **The key list** goes to our relay as in R-356, with the time, the relay's own address and the month's figure signed; the answer is the relay's own figure (R-363). A refusal is one line in Health and is tried again after a minute. |
 | 20 | **The free relay** the host is on is in `LinkView`, which every device reads over the signed way; when it is gone for 10 minutes the host moves (R-358). |
 | 21 | **The relay's folder** exists from E22 (`relay/`). This slice builds its image in `ci.yml` without publishing it, runs its tests, and adds its version to `check:vulns`. |
-| 22 | **"Add your own relay"** is a page behind "Connection", never needed: it says what it costs, opens the steps, shows the host's key for `HOST_KEYS`, takes the address with the approval key, and is done when both ends have used it once. The lane that builds the page "Set up" adds a row after `pair` that opens it. The owner enters the day of the bill, which joins "Dates". |
+| 22 | **"Add your own relay"** is a page behind "Connection", never needed: it says what it costs, opens the steps, shows the host's key for `HOST_KEYS`, also while a relay is in use, since a restored host has a new one, takes the address with the approval key, and is done when both ends have used it once. The lane that builds the page "Set up" adds a row after `pair` that opens it. The owner enters the day of the bill, which joins "Dates". |
 
 ## Files
 

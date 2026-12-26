@@ -69,7 +69,7 @@ enum OwnerWords {
           ? [
             ("What goes", "Everything that was read through it, and what your bots made of that"),
             ("Stays", "What you wrote yourself"), ("Undo", "Not possible"),
-          ] : [("Items", purge.refs.joined(separator: "\n"))]
+          ] : [("What goes", things(purge.refs.count))]
       case .resume: []
       case .houseRemove: []
       case .houseNoHeat(let thing):
@@ -97,6 +97,7 @@ enum OwnerWords {
               : folder.copiedBy == nil
                 ? "Your bots ask when others can read it too" : "Your bots ask each time"
           ),
+          ("Folders inside", "One that you took back stays closed until you share it itself"),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -154,6 +155,13 @@ enum OwnerWords {
     case .automation(let automation): automation.items
     default: []
     }
+  }
+
+  /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
+  static func things(_ count: Int) -> String {
+    count == 1
+      ? "The one thing on the list before this"
+      : "The \(count) things you picked on the list before this"
   }
 
   /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.

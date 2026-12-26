@@ -129,6 +129,28 @@ test('disk.owner_answer', async (t) => {
     });
 });
 
+test('disk.fills_further: the owner hears it when questions are no longer answered, once', async (t) => {
+  const x = await engineStart(t);
+  const texts = () => x.cards('notice').map((c) => (c.body as { text: string }).text);
+  // A notice needs a conversation to stand in.
+  x.thread();
+  const now = async (free: number): Promise<void> => {
+    x.host.freeDiskBytes = free;
+    await x.clock.advance(MINUTE);
+    await rest();
+  };
+  await now(4 * GB);
+  assert.match(texts().join(), /answers your questions/);
+  await now(499 * MB);
+  assert.match(texts()[1] ?? '', /starts nothing new until there is room/);
+  await now(501 * MB);
+  await now(499 * MB);
+  assert.equal(texts().length, 2);
+  await now(100 * GB);
+  await now(499 * MB);
+  assert.equal(texts().length, 3);
+});
+
 test('disk.floor_and_quota', async (t) => {
   const x = await engineStart(t);
   x.e.quotas.report('files', 20 * GB - 1);
@@ -316,6 +338,17 @@ test('admission.load', async (t) => {
     assert.deepEqual([x.run(run).state, x.run(owner).state], ['queued', 'succeeded']);
     x.host.loadPerCore = 1.4;
     await x.clock.advance(MINUTE);
+    await rest();
+    assert.equal(x.run(run).state, 'succeeded');
+  });
+  await t.test('a host that stays busy: ten minutes, then it runs', async (t) => {
+    const x = await engineStart(t);
+    x.host.loadPerCore = 4;
+    const run = queueRun(x, { thread: x.thread(), source: 'webhook' });
+    await x.clock.advance(9 * MINUTE);
+    await rest();
+    assert.equal(x.run(run).state, 'queued');
+    await x.clock.advance(2 * MINUTE);
     await rest();
     assert.equal(x.run(run).state, 'succeeded');
   });

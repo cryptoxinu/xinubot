@@ -148,3 +148,33 @@ test('the least and the most are two rules, and a rule whose place is taken is n
   assert.equal(less?.task.rules.length, 3);
   assert.match(less.line, /This holds no more: "Never above 900 euros"\.$/);
 });
+
+test('a limit at one place leaves the place in the task, and is a rule', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  for (const words of [
+    'Never above 900 euros on Kestrel.',
+    'Not under 4 stars at Kestrel.',
+    'On Kestrel, nothing above 1,200 euros.',
+  ]) {
+    const now = after(task, words)?.task;
+    assert.deepEqual(labels(now), labels(task), words);
+    assert.deepEqual([now?.rules.at(-1)?.words, now?.rules.at(-1)?.check], [words, undefined]);
+  }
+  // What is to go beside it goes, and the limit is kept.
+  const both = after(task, 'Drop Rondo, and never above 900 euros on Kestrel.')?.task;
+  assert.deepEqual(labels(both), ['award seats at Larkwing', 'fares on Farefinch', 'Kestrel', 'Wayline']);
+  assert.equal(both?.rules.length, 2);
+});
+
+test('a reading that the owner picks takes the place of the words that were not clear', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const words = (t: TaskJson | undefined): (string | undefined)[] => (t?.rules ?? []).map((r) => r.words);
+  const unclear = after(task, 'Hotels above 4 stars.')?.task ?? task;
+  const picked = after(unclear, 'at least 4 stars');
+  assert.deepEqual(words(picked?.task), ['Never book anything.', 'at least 4 stars']);
+  assert.match(picked?.line ?? '', /This holds no more: "Hotels above 4 stars"\.$/);
+  // Another number is no reading of it, and what says more than the limit stays.
+  assert.equal(after(unclear, 'at least 3 stars')?.task.rules.length, 3);
+  const more = after(task, 'No breakfast under 4 stars.')?.task ?? task;
+  assert.equal(after(more, 'at least 4 stars')?.task.rules.length, 3);
+});

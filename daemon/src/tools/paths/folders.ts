@@ -34,15 +34,17 @@ export interface Layer {
 
 /** Folders of the owner that a program has been given, for as long as it runs. */
 export interface FolderHold {
-  /** Ends as soon as one of them is closed to it, or a part of one. */
+  /** Ends as soon as one of them is closed to it, or a part of one, or a part that it may write is for reading only. */
   signal: AbortSignal;
   release(): void;
 }
 interface Held {
   space: string;
   ids: readonly string[];
-  /** What was closed to it when it began. */
-  closed: ReadonlySet<string>;
+  /** Those that it may write in, too. */
+  writes: readonly string[];
+  /** How it was when it began. */
+  shut: Shut;
   end: AbortController;
 }
 
@@ -87,8 +89,11 @@ export interface Folders {
   revoke(t: Tx, folderId: string): void;
   /** The same for a tap of the owner, which may come twice. False when it was closed already. */
   takeBack(t: Tx, folderId: string): boolean;
-  /** Before a program gets these. Throws `not_found` when one of them is not open to the space. */
-  hold(space: string, folderIds: readonly string[]): FolderHold;
+  /**
+   * Before a program gets these. Throws `not_found` when one of them is not open to the space. `writes`: those of them
+   * that it may write in, which are all that are open for it unless it says less.
+   */
+  hold(space: string, folderIds: readonly string[], writes?: readonly string[]): FolderHold;
   /** A folder may be closed now that was open, by whatever way: each program that has it hears of it. */
   changed(): void;
   /** Tells the owner, once, of each folder whose path leads elsewhere now. */
@@ -154,6 +159,8 @@ export class StoredFolders implements Folders {
       ...[folderId, space, t.clean(label), path, access, deviceId],
       ...[authority.body, authority.keyId, authority.signature, this.#clock.now()],
     ]);
+    // It can lie in one that somebody has, and give less than that one.
+    openOf(t).afterCommit.push(() => this.changed());
   }
 
   isAway(folderId: string): boolean {
@@ -179,11 +186,11 @@ export class StoredFolders implements Folders {
     return true;
   }
 
-  hold(space: string, folderIds: readonly string[]): FolderHold {
+  hold(space: string, folderIds: readonly string[], writes = folderIds): FolderHold {
     const end = new AbortController();
     if (folderIds.length === 0) return { signal: end.signal, release: () => undefined };
     const layers = this.layers(space);
-    const held: Held = { ...{ space, ids: folderIds, end }, closed: closedOf(layers) };
+    const held: Held = { ...{ space, ids: folderIds, writes, end }, shut: shutOf(layers) };
     if (!hasAll(layers, held)) throw new XinuError('not_found', 'a folder is not open any more');
     this.#held.add(held);
     return { signal: end.signal, release: () => void this.#held.delete(held) };
@@ -230,13 +237,26 @@ interface Confirmed extends Omit<Folder, 'id' | 'copiedBy' | 'editsCopied'> {
   authority: { body: string; keyId: string; signature: string };
 }
 
-const closedOf = (layers: readonly Layer[]): Set<string> =>
-  new Set(layers.flatMap((l) => (l.folder === null ? [l.path] : [])));
-/** Each of its folders is open, and nothing in one of them was closed since. */
-function hasAll(layers: readonly Layer[], { ids, closed }: Pick<Held, 'ids' | 'closed'>): boolean {
+/** The paths where nothing is open, and those where nothing may be written. */
+interface Shut {
+  closed: ReadonlySet<string>;
+  fixed: ReadonlySet<string>;
+}
+const shutOf = (layers: readonly Layer[]): Shut => ({
+  closed: new Set(layers.flatMap((l) => (l.folder === null ? [l.path] : []))),
+  fixed: new Set(layers.flatMap((l) => (l.folder?.access === 'write' ? [] : [l.path]))),
+});
+/** Each of its folders is open, and nothing in one of them gives less since. */
+function hasAll(
+  layers: readonly Layer[],
+  { ids, writes, shut }: Pick<Held, 'ids' | 'writes' | 'shut'>,
+): boolean {
   const open = layers.flatMap(({ folder }) => (folder !== null && ids.includes(folder.id) ? [folder] : []));
-  const isNew = (path: string): boolean => !closed.has(path) && open.some((f) => isIn(path, f.path));
-  return new Set(ids).size === open.length && ![...closedOf(layers)].some(isNew);
+  const written = open.filter((f) => f.access === 'write' && writes.includes(f.id));
+  const now = shutOf(layers);
+  const isLess = (what: keyof Shut, of: readonly Folder[]): boolean =>
+    [...now[what]].some((path) => !shut[what].has(path) && of.some((f) => isIn(path, f.path)));
+  return new Set(ids).size === open.length && !isLess('closed', open) && !isLess('fixed', written);
 }
 
 /** Where the folder is now; null when there is none. */

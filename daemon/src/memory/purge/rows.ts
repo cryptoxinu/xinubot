@@ -7,7 +7,8 @@ import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
-import { type Finder, preview, textsIn } from './texts.ts';
+import { draftTo } from './names.ts';
+import { type Finder, preview, saidIn } from './texts.ts';
 
 export type Digest = (text: string) => string;
 
@@ -30,6 +31,11 @@ export interface RowPlace {
   within?: (row: Row) => string[];
   /** What is said in a row, by which copies of it are found. */
   says?: string;
+  /** What it says is a value of a few letters, and is looked for as it stands. */
+  isValue?: true;
+  /** What a card shows of a row and calls it: expressions. Without them the first words in it, and its kind. */
+  shows?: string;
+  title?: string;
   remove: string | ((t: Tx, keys: string[], tombstoneId: string, rows: Row[]) => void);
 }
 
@@ -57,6 +63,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'facts.subject facts.predicate facts.value facts.reason facts.search_terms' },
     ...{ table: 'facts', kind: 'fact', ids: 'fct_', key: 'x.id', at: 'x.created_at', says: 'x.value' },
+    isValue: true,
     // What was kept from a message goes with it.
     goes: `SELECT id AS ref FROM facts WHERE source_msg IN ${REFS} AND source_msg GLOB 'msg_*'`,
     remove: 'DELETE FROM facts WHERE id = :key',
@@ -64,6 +71,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'chunks.path chunks.heading chunks.text', table: 'chunks', kind: 'note' },
     ...{ ids: 'chk_', key: 'x.id', at: 'x.created_at', says: 'x.text' },
+    title: "iif(x.kind = 'round', 'Part of a chat', NULL)",
     goes: `SELECT id AS ref FROM chunks WHERE kind = 'round' AND (path IN ${REFS}
              OR file_sha IN (SELECT run_id FROM messages WHERE id IN ${REFS}))`,
     remove: 'DELETE FROM chunks WHERE id = :key',
@@ -92,7 +100,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
-               AND (j.atom GLOB 'msg_*' OR p.kind = 'tracker_field'))`,
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR p.kind = 'tracker_field'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -113,6 +121,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },
     ...{ at: 'x.created_at', remove: own('messages') },
     says: `(SELECT group_concat(j.value ->> 'text', char(10)) FROM json_each(x.blocks) j)`,
+    title: "CASE x.role WHEN 'owner' THEN 'Your message' WHEN 'bot' THEN 'What a bot said' END",
   },
   {
     ...{
@@ -122,11 +131,15 @@ export const rowPlaces = (o: Others): RowPlace[] => [
       ids: 'crd_',
       key: 'x.id',
       at: 'x.created_at',
+      shows: "iif(x.kind = 'draft', x.body ->> 'text', x.fallback)",
+      title: `CASE x.kind WHEN 'draft' THEN ${draftTo('x.body')} WHEN 'question' THEN 'A question to you'
+                WHEN 'notice' THEN 'A notice' WHEN 'text' THEN 'What a bot said' WHEN 'file' THEN 'A file' END`,
     },
     goes: `SELECT id AS ref FROM cards WHERE action_id IN ${REFS}
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -216,15 +229,23 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'drafts.target drafts.text_blob drafts.claims drafts.lint', table: 'drafts' },
     ...{ kind: 'draft', ids: 'drf_', key: 'x.id', at: 'x.created_at', blobs: ['text_blob'] },
-    goes: `SELECT id AS ref FROM drafts WHERE action_id IN ${REFS} OR card_id IN ${REFS}`,
+    shows: "(SELECT c.body ->> 'text' FROM cards c WHERE c.id = x.card_id)",
+    title: draftTo('(SELECT c.body FROM cards c WHERE c.id = x.card_id)'),
+    // A draft that was opened again has a card from before beside its own.
+    goes: `SELECT id AS ref FROM drafts WHERE action_id IN ${REFS} OR card_id IN ${REFS}
+             OR id IN (SELECT json_extract(body, '$.draftId') FROM cards WHERE kind = 'draft' AND id IN ${REFS})`,
     remove: `UPDATE drafts SET target = :marker, text_blob = :gone, claims = '[]', lint = '{}' WHERE id = :key`,
   },
   {
-    ...{ name: 'style_events.draft_blob style_events.final_blob style_events.diff style_events.lint' },
+    ...{
+      name: 'style_events.draft_blob style_events.final_blob style_events.diff style_events.lint style_events.recipients',
+    },
     ...{ table: 'style_events', kind: 'draft', ids: 'sty_', key: 'x.id', at: 'x.created_at' },
+    title: "'What you changed in a draft'",
     blobs: ['draft_blob', 'final_blob'],
     goes: `SELECT id AS ref FROM style_events WHERE draft_id IN ${REFS}`,
-    remove: `UPDATE style_events SET draft_blob = :gone, final_blob = NULL, diff = NULL, lint = '{}' WHERE id = :key`,
+    remove: `UPDATE style_events SET draft_blob = :gone, final_blob = NULL, diff = NULL, lint = '{}',
+               recipients = '[]' WHERE id = :key`,
   },
   // Work.
   {
@@ -431,13 +452,14 @@ export async function searchRows(
 }
 const selectOf = (p: RowPlace): string =>
   `x.*, x.rowid AS row_no, ${p.at} AS at_ms, ${typeof p.key === 'string' ? p.key : 'NULL'} AS key_text,
-   ${p.says ?? 'NULL'} AS said`;
+   ${p.says ?? 'NULL'} AS said, ${p.shows ?? 'NULL'} AS shown_text, ${p.title ?? 'NULL'} AS title_text`;
 const refOf = (p: RowPlace, row: Row, digest: Digest): string =>
   p.ids.includes('_')
     ? String(row['key_text'])
     : `${p.ids}${typeof p.key === 'string' ? String(row['key_text']) : p.key(row, digest)}`;
 const itemOf = (p: RowPlace, row: Row, text: string, digest: Digest): PlaceItem => ({
   ...{ ref: refOf(p, row, digest), kind: p.kind, at: Number(row['at_ms']), preview: preview(text) },
+  ...(typeof row['title_text'] === 'string' ? { title: row['title_text'] } : {}),
 });
 
 /** The refs of the rows for which a condition holds. It is given `ids` as `?1` and knows a row as `x`. */
@@ -453,7 +475,7 @@ export function rowsOf(
   p: RowPlace,
   refs: readonly string[],
   digest: Digest,
-): { key: string; row: Row; item: PlaceItem; said: string | null }[] {
+): { key: string; row: Row; item: PlaceItem; said: string | null; isValue: boolean }[] {
   const mine = refs.filter((x) => x.startsWith(p.ids));
   if (mine.length === 0) return [];
   const keyOf = (ref: string): string => (p.ids.includes('_') ? ref : ref.slice(p.ids.length));
@@ -471,10 +493,16 @@ export function rowsOf(
           .filter((row) => keys.has(keyOf(refOf(p, row, digest))));
   return rows.map((row) => {
     const said = row['said'] ?? null;
-    const words = said ?? columnsOf(p).flatMap((c) => textsIn(row[c] ?? null))[0] ?? '';
+    const words =
+      said ??
+      row['shown_text'] ??
+      columnsOf(p)
+        .map((c) => saidIn(row[c] ?? null))
+        .find((x) => x !== '') ??
+      '';
     return {
       ...{ key: keyOf(refOf(p, row, digest)), row, item: itemOf(p, row, String(words), digest) },
-      said: said === null ? null : String(said),
+      ...{ said: said === null ? null : String(said), isValue: p.isValue === true },
     };
   });
 }

@@ -450,8 +450,12 @@ public final class Workspace {
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
     let data = try await engine.now(mutation)
+    if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
+
+  /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
+  public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
@@ -526,10 +530,12 @@ public final class Workspace {
     try await links.consent(url, callbackScheme: callbackScheme)
   }
 
-  /// The card was in front of the owner for a second.
-  public func seen(_ card: CardRecord) async {
-    _ = try? await engine.now(
+  /// The card was in front of the owner for a second. Returns whether the Mac knows it now.
+  @discardableResult
+  public func seen(_ card: CardRecord) async -> Bool {
+    let told = try? await engine.now(
       Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+    return told != nil
   }
 
   /// Older events of a thread. Returns whether there are more.

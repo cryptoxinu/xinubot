@@ -48,6 +48,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  // The entries of the search that belong to them are in `chunks`.
+  'doc_files',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
@@ -61,6 +63,11 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  // The same for the documents that a bot has changed, with the lines of each change.
+  doc_edits: {
+    why: 'changes of files that are not ours, with their earlier versions, for a short time',
+    blob: 'earlier',
+  },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };

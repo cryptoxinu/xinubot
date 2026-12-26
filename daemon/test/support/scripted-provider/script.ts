@@ -42,6 +42,8 @@ export type ScriptEvent =
   /** Frames of the wire format, sent as they are; the answer then ends without one of ours. */
   | { raw: Json[] }
   | { cut: true }
+  /** The connection breaks before a byte of the answer: reset, or closed. */
+  | { breaks: 'reset' | 'closed' }
   | { error: ScriptError }
   | { usage: 'auto' | 'omit' | UsageNumbers }
   | { stop: 'end' | 'tool_calls' | 'length' | 'refused' | 'bad_shape' };
@@ -99,6 +101,7 @@ export type Beat =
   | { type: 'stall'; ms: number }
   | { type: 'raw'; frames: Json[] }
   | { type: 'cut' }
+  | { type: 'breaks'; how: 'reset' | 'closed' }
   | { type: 'error'; error: ScriptError; begun: boolean }
   | {
       type: 'end';
@@ -220,6 +223,7 @@ export class ScriptedProvider {
       } else if ('stall_ms' in e) beats.push({ type: 'stall', ms: e.stall_ms });
       else if ('raw' in e) beats.push({ type: 'raw', frames: e.raw });
       else if ('cut' in e) beats.push({ type: 'cut' });
+      else if ('breaks' in e) beats.push({ type: 'breaks', how: e.breaks });
       else if ('error' in e)
         beats.push({ type: 'error', error: e.error, begun: beats.some((b) => b.type !== 'stall') });
       else if ('usage' in e) usage = e.usage;
