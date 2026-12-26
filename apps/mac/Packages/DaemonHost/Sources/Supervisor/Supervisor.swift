@@ -208,11 +208,14 @@ public actor Supervisor {
   }
 
   /// Ends the daemon and does this while nothing can start it: both run on this actor, and `work` does not wait. False
-  /// when the daemon lives on. Then nothing was done.
+  /// when the daemon lives on. Then nothing was done, and nothing either when one that is not ours has the data folder.
   public func whileStopped(_ work: @Sendable () throws -> Void) async throws -> Bool {
     guard !isHeld else { return false }
     await stop()
     guard !isHeld, loop == nil, daemon == nil else { return false }
+    let lock: WriterLock
+    do { lock = try WriterLock(parts.run) } catch { throw error.failure }
+    defer { lock.release() }
     try work()
     return true
   }
@@ -233,7 +236,12 @@ public actor Supervisor {
     while mayRun {
       condition = .starting
       guard await isOurs() else { return }
-      if let why = parts.beforeStart() { return await wait(why) }
+      let why: String?
+      do { why = try settled() } catch {
+        guard await waits(for: error.by) else { return }
+        continue
+      }
+      if let why { return await wait(why) }
       let now = parts.clock.now()
       starts = starts.filter { now.timeIntervalSince($0) < Self.window } + [now]
       let ended = await runOnce()
@@ -242,8 +250,7 @@ public actor Supervisor {
       if case .ended(let exit) = ended, exit.code == Self.busy {
         // Not a fall: nothing is wrong with the daemon.
         starts.removeLast()
-        condition = .busy(HeldBy(exit.failure))
-        guard (try? await parts.clock.sleep(seconds: Self.busyPause)) != nil else { return }
+        guard await waits(for: HeldBy(exit.failure)) else { return }
         continue
       }
       let end = parts.clock.now()
@@ -263,6 +270,19 @@ public actor Supervisor {
       let pause = Double(1 << max(0, starts.count - 1))
       guard (try? await parts.clock.sleep(seconds: pause)) != nil else { return }
     }
+  }
+
+  /// Not beside a daemon that still writes to the data folder. The lock is free again before ours starts, which takes it.
+  private func settled() throws(WriterLock.Fault) -> String? {
+    let lock = try WriterLock(parts.run)
+    defer { lock.release() }
+    return parts.beforeStart()
+  }
+
+  /// False when it was ended meanwhile.
+  private func waits(for other: HeldBy) async -> Bool {
+    condition = .busy(other)
+    return (try? await parts.clock.sleep(seconds: Self.busyPause)) != nil
   }
 
   /// It answers the devices of the owner, and does nothing else. False when nothing may be started after it.

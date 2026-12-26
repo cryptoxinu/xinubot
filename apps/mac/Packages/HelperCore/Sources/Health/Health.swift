@@ -151,7 +151,10 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   let reported = i.reported.filter {
     $0.component != diskComponent && ($0.component != "link" || i.link == nil)
   }
+  // While a restore is under way both say so, and one sentence is enough.
+  let daemon = daemonRow(i.daemon).sentence
   rows += reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
+    .filter { $0.component != "restore" || $0.sentence != daemon }
   return rows
 }
 
@@ -207,7 +210,10 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   // Nothing is missing for a feature that the owner has not turned on.
   guard row.switchOn else { return nil }
   if row.permission == .ok || row.permission == .notNeeded {
-    return .init(component, "ok", "\(name) works.", .fine)
+    // Whether there is a folder, and a backup in it, only the daemon knows. It has a row of its own for that.
+    let sentence =
+      row.name == "backup" ? "Xinu Bot may use the backup folder." : "\(name) works."
+    return .init(component, "ok", sentence, .fine)
   }
   if let last = i.lastGood[row.name], last != i.version {
     return .init(

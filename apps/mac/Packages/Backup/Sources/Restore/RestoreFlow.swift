@@ -125,6 +125,7 @@ final class RestoreFlow {
 
   /// Why it stands still, and what there is to do beside trying again.
   struct Stop: Equatable {
+    static let wayBack = "Going back to the version before has stopped"
     var title = "The restore has stopped"
     let line: String
     /// Those that it waits for a word about.
@@ -283,11 +284,14 @@ final class RestoreFlow {
       return Stop(
         line: RestoreTrouble.sentence("journal_damaged"), mayLeave: true, before: parts.aside.before
       )
+    case .damagedWayBack:
+      return Stop(
+        title: Stop.wayBack, line: "Its notes cannot be read. Xinu Bot tries again by itself.")
     case .underWay(let journal):
       // Without a reason of its own the daemon was given up, or never came so far.
       guard let line = journal.error.map(RestoreTrouble.sentence) ?? stillness else { return nil }
       guard journal.isRestore else {
-        return Stop(title: "Going back to the version before has stopped", line: line)
+        return Stop(title: Stop.wayBack, line: line)
       }
       var stop = Stop(
         line: line, mayMove: journal.isBeforePlacing, mayLeave: look.mayBeGivenUp,

@@ -110,8 +110,8 @@ export interface Store {
   /** The newest `stateSeq`. */
   stateHead(): number;
   onState(fn: (rows: OwnerStateRow[]) => void): () => void;
-  /** What waits for the owner, as this device may see it (R-127). */
-  inbox(deviceId: string): InboxCounts;
+  /** What waits for the owner, as this device may see it (R-127). Null: all of it, which names nothing. */
+  inbox(deviceId: string | null): InboxCounts;
 }
 export interface OpenedStore extends Store {
   close(): void;
@@ -453,7 +453,7 @@ class SqliteStore implements OpenedStore {
     return () => this.#states.delete(fn);
   }
 
-  inbox(deviceId: string): InboxCounts {
+  inbox(deviceId: string | null): InboxCounts {
     return countInbox(this.#db, deviceId);
   }
 

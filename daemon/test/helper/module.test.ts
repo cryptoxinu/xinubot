@@ -8,7 +8,7 @@ import { HOST_MS, type HelperLink, connectHelper, helperModule } from '../../src
 import { type DaemonModule, type Host, type Running, start } from '../../src/host.ts';
 import { FakeHelper, type FakeHelperOptions, type PermissionMap } from '../support/fake-helper.ts';
 import { settle } from '../support/fake-clock.ts';
-import { codeIs, fake, tempStore } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs, fake, tempStore } from '../support/temp-store.ts';
 
 const DEVICE = 'dev_01JZ0000000000000000000000';
 const DAY = 24 * 60 * 60 * 1000;
@@ -327,6 +327,58 @@ void test('the status says what is served, whether it is paused, and what waits'
   assert.deepEqual(await d.helper.call('daemon.shutdown', {}), { ok: true });
   await d.clock.advance(1);
   assert.equal(d.shutdowns(), 1);
+});
+
+void test('status.backup: Xinu Host hears how the backups, the ledger and a restore are, and no row twice', async (t) => {
+  const backups: DaemonModule = {
+    ...{ name: 'backup', core: true, requires: [] },
+    wire: (h) =>
+      h.extend('healthParts', (parts) =>
+        parts.also(() => [
+          { component: 'backup', state: 'destination_full' },
+          { component: 'ledger', state: 'corrupt' },
+          { component: 'restore_test', state: 'never' },
+          { component: 'restore', state: 'begun' },
+        ]),
+      ),
+  };
+  const d = await daemon(t, { modules: [backups] });
+  const { components = [] } = await d.helper.call('daemon.status', {});
+  assert.deepEqual(
+    components.filter((c) => !c.component.startsWith('module.')).map((c) => `${c.component} ${c.state}`),
+    ['backup destination_full', 'ledger corrupt', 'restore_test never', 'restore begun'],
+  );
+});
+
+void test('status.waiting: Xinu Host counts what waits for the owner, as every other client does', async (t) => {
+  const d = await daemon(t);
+  const threadId = d.thread();
+  const about = { threadId, createdBy: 'engine', labels: NO_LABELS } as const;
+  const waits = async (): Promise<number> =>
+    Object.values((await d.helper.call('daemon.status', {})).counts).reduce<number>(
+      (all, n) => all + Number(n),
+      0,
+    );
+  d.store.tx((tx) =>
+    tx.putCard({
+      ...about,
+      ...{ kind: 'notice', body: { code: 'files_changed', text: 'A file was changed.', actions: ['undo'] } },
+    }),
+  );
+  assert.equal(await waits(), 0, 'what can be taken back asks for nothing');
+  d.store.tx((tx) =>
+    tx.putCard({ ...about, kind: 'question', body: { prompt: 'Which one?', allowFreeText: true } }),
+  );
+  assert.equal(await waits(), 1);
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
+         VALUES (?, 'home_edit', 'a file', 'd', 'agent', '{}', 0, 1, 'open', 0)`,
+      )
+      .run([d.newId('prp')]),
+  );
+  assert.equal(await waits(), 2, 'no chat shows this one');
 });
 
 void test('GET /health gets what only Xinu Host knows', async (t) => {

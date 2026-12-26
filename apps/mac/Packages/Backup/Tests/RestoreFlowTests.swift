@@ -407,6 +407,15 @@ private let older = "20261223T033000Z-e7-s1100"
     try FileManager.default.createDirectory(at: update, withIntermediateDirectories: true)
     try Data("{}".utf8).write(to: update.appending(path: "back.json"))
     #expect(!files.holdsBuild && files.reasonToStay() == nil)
+    // GA-6: nor is there anything to give up when nobody can read how far it was.
+    await flow.look()
+    #expect(stop?.title == "Going back to the version before has stopped")
+    #expect(stop?.mayLeave == false && stop?.mayMove == false)
+    #expect(stop?.line.contains("restore") == false)
+    try bench.scratch.write("data/xinu.db", "all of it")
+    let all = bench.scratch.files("data")
+    #expect(throws: HelperFailure.self) { try bench.parts.aside.giveUp(at: bench.clock.now()) }
+    #expect(bench.scratch.files("data") == all)
   }
 
   /// Rule 23: the word is for the files that were shown, and for nothing else.

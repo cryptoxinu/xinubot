@@ -66,6 +66,15 @@ test('health.rows: every component that is ever reported has one row, and it goe
   );
 });
 
+test('health.backup: Xinu Host hears that there is no backup, though it may use a folder for one', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const { components = [] } = await d.mac.call('daemon.status', {});
+  const states = ['backup', 'ledger', 'restore_test', 'restore'].map((name) =>
+    components.filter((c) => c.component === name).map((c) => c.state),
+  );
+  assert.deepEqual(states, [['not_configured'], ['ok'], ['never'], ['none']]);
+});
+
 test('health.disk: a full disk is the first row on the phone, and Xinu Host hears of it', async (t) => {
   const d = await wholeDaemon(t, []);
   const row = async () => (await rowsOf(d)).find((r) => r.component === 'disk');

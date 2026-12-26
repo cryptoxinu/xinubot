@@ -95,7 +95,7 @@ and only the entitlements E6 listed. Xcode project and scheme are `XinuHost`.
 
 | Helper to daemon | Does |
 |---|---|
-| `daemon.status` | serving state, port, `paused`, `epoch`, counts of what needs the owner |
+| `daemon.status` | serving state, port, `paused`, `epoch`, counts of what needs the owner, as `inbox.changed` tells them to every client; `components`: each module, and `disk`, `link`, `update`, `backup`, `ledger`, `restore_test` and `restore` |
 | `daemon.pairing_begin` | `{pairingId, code, qr, expiresAt}` of L02. The `pairingId` is new for every code and every offer |
 | `daemon.pairing_cancel` | `{pairingId}`: ends that one attempt. Any other id changes nothing, as two offers of one Mac share a device id |
 | `daemon.pairing_confirm` | `{pairingId, keyId?, hostTag?}`. For a QR pairing it calls L02's `PairingService.hostSaidYes(pairingId, keyId)`. For an offer it is `PairingService.confirmOffer`: without `hostTag` the owner declined. It answers `active` only after the new device's own answer to the six digits, or `declined`; it may take 120 seconds |
@@ -209,6 +209,7 @@ the copy that is recorded and alive, and the one in the usual place when there i
 | A daemon part starting, or switched off after a fault (R-101) | `module.<name>`, `starting` or `degraded` | L01's module list: name and one sentence |
 | A date within 14 days | `dates`, `near` | Rule 29 |
 | Disk nearly full; audit chain broken; a job failing | `disk`, `low`; `audit`, `broken`; `job.<name>` | L03; L06; shown here |
+| No backup, a late or failed one, a full or missing disk of the backups; the list of what was deleted; the last test; a restore | `backup`, `ledger`, `restore_test`, `restore` | L34, through `daemon.status`. `permission.backup` says only that the folder may be used |
 | Browser, accounts, approvals waiting, outcome unknown | reported by L17, L18a, L20a to L23, L03 and L06 | The same screen, under "Needs you" |
 
 ## Files
