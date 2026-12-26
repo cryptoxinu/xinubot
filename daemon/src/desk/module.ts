@@ -192,7 +192,7 @@ const proposed = (life: MacLife, room: BigPieces): number | undefined =>
 /** What Xinu Host asks for the page at the Mac. */
 function answer(
   h: Host,
-  own: () => { life: MacLife; ready: MacReady; letGoOn(t: Tx): void },
+  own: () => { life: MacLife; ready: MacReady; letGoOn: (t: Tx) => void },
   look: (space?: string) => Promise<void>,
 ): void {
   const spaceIn = (space: string): string => {

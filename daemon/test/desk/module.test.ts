@@ -124,7 +124,7 @@ async function sign(d: WholeDaemon, { pendingId, diffDigest, policyVersion }: Pe
     ...{ v: 1, kind: 'policy', pendingId, diffDigest, policyVersion },
     ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
     epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
-  } as JsonObject);
+  });
   await d.phone.change('POST', '/policy/confirm', {
     authority: { body, keyId: by.keyId, signature: by.sign(body) },
   });

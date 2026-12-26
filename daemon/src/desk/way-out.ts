@@ -79,7 +79,7 @@ const heldText = (limit: PaceLimit): string =>
  * What the guest may do in a time. When it was too much its way out stays closed, also after a restart, until the owner lets
  * it go on: with the button of the notice, or with a start at the Mac.
  */
-export function wayPace(h: Host, store: () => Store): { pace: WayPace; letGoOn(t: Tx): void } {
+export function wayPace(h: Host, store: () => Store): { pace: WayPace; letGoOn: (t: Tx) => void } {
   const pace = new WayPace({
     clock: h.clock,
     kept: {
