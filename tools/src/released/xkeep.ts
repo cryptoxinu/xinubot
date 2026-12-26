@@ -4,9 +4,10 @@ import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 
 /**
  * The most that a kept installation may add to the repository with each release. Most of it is the backup, whose copy of
- * the database is sealed and gets no smaller.
+ * the database is sealed and gets no smaller. Each new table adds a few pages to that copy, so it grows with
+ * the program.
  */
-export const MAX_KEPT_BYTES = 4_000_000;
+export const MAX_KEPT_BYTES = 6_000_000;
 /** What it may be when it is open. More is not one of ours. */
 const MAX_OPEN_BYTES = 200_000_000;
 /** It looks back over all of it, since the log of the database repeats its pages. */

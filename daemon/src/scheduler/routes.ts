@@ -3,6 +3,7 @@ import type {
   AutomationPutRequest,
   AutomationStateRequest,
   AutomationsAnswer,
+  HeldAnswer,
   HeldRequest,
   Json,
   Operation,
@@ -25,27 +26,37 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type AutomationId, addressesOf, readAutomation } from './automation.ts';
+import type { Held } from './held.ts';
 import { type StoredHolds, holdWords, inForce, waitingForOwner } from './holds.ts';
 import { fire } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import type { ReminderEdit, Reminders } from './reminders.ts';
+import type { ReminderRows } from './reminder-form.ts';
+import { type ReminderWords, reminderParams } from './reminder-job.ts';
+import type { MoreAsked, ReminderEdit, Reminders } from './reminders.ts';
+import { isOurs } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
-import { keepHeld, upcoming } from './upcoming.ts';
+import { upcoming } from './upcoming.ts';
 import type { Asked, Versions } from './versions.ts';
 import { restingOf, viewsOf, whyNotNow } from './view.ts';
 import type { WhenAsked } from './when.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
-/** Fields of a reminder that L91a builds. Their names are taken, and nothing keeps them in silence. */
-const LATER = ['unless', 'nag', 'doneWhen', 'last'] as const;
+/** What a device said longer ago than this is said now: its clock is wrong, or it was away for a very long time. */
+const SAID_MS = 30 * 24 * 60 * 60_000;
+
+/** What may stand beside `words` in a new reminder. */
+const WITH_WORDS: readonly string[] = ['clientOpId', 'bot', 'space', 'words', 'said'];
 
 interface RouteParts {
   p: Parts;
   versions: Versions;
   reminders: Reminders;
   holds: StoredHolds;
+  held: Held;
   authority: () => Pick<OwnerAuthority, 'require'>;
   pulse: () => void;
+  rows: () => ReminderRows | null;
+  words: () => ReminderWords | null;
 }
 
 /** An automation that was asked for, or that works, in a thread of another device is nobody else's to see. */
@@ -56,7 +67,7 @@ export const waitingItems =
   (p: Parts): InboxItems =>
   (r, seen) =>
     waitingForOwner(r)
-      .filter((s) => isShown(seen, s))
+      .filter((s) => isShown(seen, s) && !isOurs(inForce(p, r, s)))
       .map((s) => ({
         ...{ kind: 'automation', bot: s.bot, slug: s.slug, name: inForce(p, r, s)?.name ?? s.slug },
         text: s.holds.map((h) => holdWords(h.cause)).join(' '),
@@ -75,6 +86,17 @@ export function mountScheduler(o: RouteParts): void {
   const asked = (bot: string, c: CallContext): Asked => ({
     ...{ bot, by: 'owner', provenance: 'user', labels: NONE, given: [], deviceId: c.deviceId },
   });
+
+  const saidIn = ({ said }: { said?: number }): { said?: number } => {
+    const now = p.clock.now();
+    return said === undefined || said >= now || said < now - SAID_MS ? {} : { said };
+  };
+  function reader(): ReminderWords {
+    const found = o.words();
+    if (found === null)
+      throw new XinuError('unsupported', 'nothing here reads words now', { reason: 'not_ready' });
+    return found;
+  }
 
   mount<RouteInput, AutomationsAnswer>('GET /automations', {
     handle(t, _, c) {
@@ -145,12 +167,19 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput<ReminderRequest>, ReminderAnswer>('POST /reminders', {
     handle(t, { body }, c) {
-      notLater(body);
-      const { bot, text } = body;
+      const { bot, text, words } = body;
       const space = body.space ?? usualSpace(t, bot);
-      const made = reminders.make(t, { space, text, when: whenIn(body) }, asked(bot, c));
+      const from = asked(bot, c);
       ownerActed(t, c.deviceId, p.clock.now());
-      return ok(made);
+      if (words !== undefined) {
+        const fields = Object.keys(body).filter((k) => !WITH_WORDS.includes(k));
+        if (fields.length > 0)
+          throw new XinuError('invalid_argument', 'words say all of it', { field: fields[0] ?? '' });
+        return ok(reader().make(t, { space, words, ...saidIn(body) }, from));
+      }
+      if (text === undefined) throw new XinuError('invalid_argument', 'give a text', { field: 'text' });
+      const wanted = { space, text, when: whenIn(body), ...moreIn(body), ...saidIn(body) };
+      return ok(reminders.make(t, wanted, from));
     },
     after,
   });
@@ -160,26 +189,44 @@ export function mountScheduler(o: RouteParts): void {
       const s = named(t, params, c);
       const { deviceId } = c;
       ownerActed(t, deviceId, p.clock.now());
+      const of = { ...(body.firingId === undefined ? {} : { firingId: body.firingId }), ...saidIn(body) };
+      const { words, change: typed } = body;
       switch (body.state) {
         case 'done':
           return ok(reminders.done(t, s, body.firingId, deviceId));
         case 'snooze': {
-          const { until, firingId } = body;
+          const { until } = body;
+          if (words !== undefined && until === undefined)
+            return ok(reader().snooze(t, s, { ...of, words }, asked(s.bot, c)));
           if (until === undefined)
             throw new XinuError('invalid_argument', 'say until when', { field: 'until' });
+          return ok(reminders.snooze(t, s, { ...of, until, deviceId }));
+        }
+        case 'change': {
+          if ((words === undefined) === (typed === undefined))
+            throw new XinuError('invalid_argument', 'say the change, in words or typed', { field: 'change' });
+          const said = { ...of, ...(words === undefined ? {} : { words }) };
           return ok(
-            reminders.snooze(t, s, {
-              ...{ until, deviceId },
-              ...(firingId === undefined ? {} : { firingId }),
-            }),
+            reader().change(
+              t,
+              s,
+              { ...said, ...(typed === undefined ? {} : { change: typed }) },
+              asked(s.bot, c),
+            ),
           );
         }
         case 'edit': {
           const change: ReminderEdit = {
-            ...whenIn(body),
+            ...{ ...whenIn(body), ...moreIn(body), ...saidIn(body) },
             ...(body.text === undefined ? {} : { text: body.text }),
+            ...(body.without === undefined ? {} : { without: body.without }),
           };
-          return ok(reminders.edit(t, s, change, asked(s.bot, c)));
+          const { readAs } = reminderParams(inForce(p, t, s)?.job?.params ?? {});
+          const from = asked(s.bot, c);
+          const answer = reminders.edit(t, s, change, from);
+          // Another time than code had read is a correction, and three alike teach (rule 64).
+          if (body.at !== undefined || body.every !== undefined) o.words()?.corrected(t, s, readAs, from);
+          return ok(answer);
         }
         case 'remove':
           return ok(reminders.remove(t, s, deviceId));
@@ -193,16 +240,17 @@ export function mountScheduler(o: RouteParts): void {
   mount<RouteInput<null, UpcomingQuery>, UpcomingAnswer>('GET /reminders/upcoming', {
     handle(t, { query }, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok({ firings: upcoming(p, t, { ...query, sees: (id) => seen.thread(id) }) });
+      const seq = Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
+      const firings = upcoming(p, t, { ...query, sees: (id) => seen.thread(id), rows: o.rows() });
+      return ok({ seq, firings });
     },
   });
 
-  mount<RouteInput<HeldRequest>, Json>('POST /reminders/held', {
+  mount<RouteInput<HeldRequest>, HeldAnswer>('POST /reminders/held', {
     handle(t, { body }, c) {
       if (body.deviceId !== c.deviceId)
         throw new XinuError('invalid_argument', 'a device speaks for itself alone', { field: 'deviceId' });
-      keepHeld(t, c.deviceId, body.held, p.clock.now());
-      return ok({ held: body.held.length });
+      return ok({ gone: o.held.keep(t, c.deviceId, body) });
     },
   });
 }
@@ -211,20 +259,24 @@ const idOf = (params: RouteInput['params']): AutomationId => ({
   ...{ bot: params['bot'] ?? '', slug: params['slug'] ?? '' },
 });
 function whenIn(b: WhenAsked): WhenAsked {
-  const { at, every, tz, until } = b;
+  const { at, every, tz, until, except } = b;
   return {
+    ...(except === undefined ? {} : { except }),
     ...(at === undefined ? {} : { at }),
     ...(every === undefined ? {} : { every }),
     ...(tz === undefined ? {} : { tz }),
     ...(until === undefined ? {} : { until }),
   };
 }
-function notLater(body: ReminderRequest): void {
-  const field = LATER.find((x) => body[x] !== undefined);
-  if (field !== undefined)
-    throw new XinuError('unsupported', 'a reminder cannot do this yet', {
-      ...{ kind: 'not_built', field, lane: 'L91a' },
-    });
+/** Everything about a reminder that is beside its text and its time. */
+function moreIn(b: Pick<ReminderRequest, 'nag' | 'doneWhen' | 'unless' | 'last'>): MoreAsked {
+  const { nag, doneWhen, unless, last } = b;
+  return {
+    ...(nag === undefined ? {} : { nag }),
+    ...(doneWhen === undefined ? {} : { doneWhen }),
+    ...(unless === undefined ? {} : { unless }),
+    ...(last === undefined ? {} : { last }),
+  };
 }
 /** Of a bot with several, the private one. */
 function usualSpace(t: Tx, bot: string): string {

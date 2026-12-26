@@ -1302,7 +1302,8 @@
         "earlier": { "type": "text", "optional": true, "mark": "content" },
         "undone_by": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "online": { "type": "json", "optional": true, "mark": "content" }
       },
       "primaryKey": ["id"]
     },
@@ -1681,7 +1682,10 @@
         "device_id": { "type": "text", "mark": "metadata" },
         "firing_id": { "type": "text", "mark": "metadata" },
         "rev": { "type": "text", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "due_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "is_backup": { "type": "flag", "mark": "metadata" },
+        "outdated_since": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["device_id", "firing_id"]
     },

@@ -1,7 +1,11 @@
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, ReminderAnswer, ReminderChange, ReminderOther } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { AutomationId } from './automation.ts';
+import type { Occurrence, Stored } from './rows.ts';
+import type { Asked } from './versions.ts';
+import { type Extras, extrasFault } from './reminder-form.ts';
 import { type JobInput, type JobOutput, registerJob } from './registries.ts';
 
 export const REMINDER = 'reminder';
@@ -10,7 +14,7 @@ export const REMINDER_CHARS = 500;
 const LATE_MS = 5 * 60_000;
 
 /** The parameters of the job. The text is the owner's or a bot's, and nothing ever reads it as an order. */
-export interface ReminderParams {
+export interface ReminderParams extends Extras {
   text: string;
   /** How often it comes, in words of ours. */
   every?: string;
@@ -37,9 +41,32 @@ export type BeforeReminder = 'fire' | 'skip' | { moveTo: number };
 export interface ReminderChecks {
   before(t: Tx, f: ReminderFiring): BeforeReminder;
 }
+/** What the owner says about one, and the typed change that an app sends (R-496). `said`: when, on the device. */
+export interface SaidOfOne {
+  change?: ReminderChange;
+  words?: string;
+  firingId?: string;
+  said?: number;
+}
+/** Reads the owner's words about reminders and carries out what they change (L91a). */
+export interface ReminderWords {
+  make(t: Tx, m: { space: string; words: string; said?: number }, from: Asked): ReminderAnswer;
+  change(t: Tx, s: Stored, o: SaidOfOne, from: Asked): ReminderAnswer;
+  /** Words that say until when, such as "after lunch". */
+  snooze(t: Tx, s: Stored, o: SaidOfOne & { words: string }, from: Asked): ReminderAnswer;
+  /** What the second button of a line does. */
+  other(t: Tx, cardId: string, deviceId: string): void;
+  /** Rule 63: what an hour can mean as well, of which nothing said the half of the day. */
+  otherHalf(r: Reader, id: AutomationId, readAs: string | undefined): ReminderOther | undefined;
+  /** The owner has given another time to one that was read as `readAs` (rule 64). */
+  corrected(t: Tx, id: AutomationId, readAs: string | undefined, from: Asked): void;
+  /** One was seen to be done: a line, with the way back. */
+  tellDone(t: Tx, s: Stored, text: string): void;
+}
 declare module '../host.ts' {
   interface PortMap {
     reminderChecks: ReminderChecks;
+    reminderWords: ReminderWords;
   }
 }
 
@@ -50,9 +77,10 @@ function check(p: JsonObject): void {
   const fits =
     isShort(text, REMINDER_CHARS) &&
     (every === undefined || isShort(every, 200)) &&
-    (source === undefined || isShort(source, 300)) &&
-    Object.keys(rest).length === 0;
+    (source === undefined || isShort(source, 300));
   if (!fits) throw new XinuError('invalid_argument', 'a reminder has a text of 1 to 500', { field: 'text' });
+  const fault = extrasFault(rest);
+  if (fault !== null) throw new XinuError('invalid_argument', fault, { field: 'job' });
 }
 
 function run(i: JobInput, params: JsonObject): Promise<JobOutput> {
@@ -67,15 +95,25 @@ function run(i: JobInput, params: JsonObject): Promise<JobOutput> {
   return Promise.resolve({ result: 'report', card: { kind: 'reminder', body } });
 }
 
+/** What a reminder itself says about a firing, and what follows from one that has come. */
+export interface OwnChecks {
+  before(t: Tx, o: Occurrence): BeforeReminder | null;
+  came(t: Tx, o: Occurrence): void;
+}
 /** In `wire`. A reminder is an automation that only code runs (rule 48). */
-export function registerReminderJob(checks: () => ReminderChecks | null): void {
+export function registerReminderJob(own: OwnChecks, checks: () => ReminderChecks | null): void {
   registerJob(REMINDER, run, {
     ...{ check, effectOf: () => 'free', onTime: true, endsItself: true },
     describe: (p) => [{ text: 'Reminds you: ' }, { name: reminderParams(p).text }],
     before: (t, o) =>
+      own.before(t, o) ??
       checks()?.before(t, {
         ...{ bot: o.bot, slug: o.slug, occurrenceId: o.id, dueAt: o.dueAt },
         firingId: firingIdOf(o, o.key),
-      }) ?? 'fire',
+      }) ??
+      'fire',
+    ended: (t, o, _, cardId) => {
+      if (cardId !== null) own.came(t, o);
+    },
   });
 }
