@@ -31,7 +31,8 @@ export function outcomeOf(
   const { facts, map } = after;
   if (facts.pressed === 'unsure' && facts.strayed !== undefined)
     return {
-      ...unsure(`the page wanted to send it to ${facts.strayed}, which is not on the sheet, and was not let`),
+      state: 'unconfirmed',
+      said: `the page wanted to send it to ${facts.strayed}, which is not on the sheet, and was not let`,
       because: 'the page wanted to send it to somebody who is not on the sheet, and was not let',
     };
   const isStillThere = map.fields.some((f) => o.sent.includes(f.id));

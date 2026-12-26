@@ -11,6 +11,7 @@ import type {
 } from 'playwright-core';
 import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../../clock.ts';
+import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { isChallenge } from '../../web/fetch/signals.ts';
