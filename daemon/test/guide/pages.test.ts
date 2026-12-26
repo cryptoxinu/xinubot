@@ -20,9 +20,11 @@ test('guide.pages: every page of the apps is registered, and something opens it'
   );
   assert.ok(pages.length > 0, 'the pages are written in another way now');
   const opens = ({ name, id, path }: (typeof pages)[number]): boolean =>
-    files.some(
-      (f) =>
-        f.path !== path && f.text !== list && (f.text.includes(`${name}.`) || f.text.includes(`"${id}"`)),
+    files.some((f) =>
+      // The button of a card can stand in the file of the page that it opens.
+      f.path === path
+        ? f.text.includes(`surface: ${name}.id`)
+        : f.text !== list && (f.text.includes(`${name}.`) || f.text.includes(`"${id}"`)),
     );
   assert.deepEqual(
     [

@@ -66,8 +66,8 @@ function linkPackages(from: string, to: string): void {
 
 function run(root: string, args: readonly string[]): Promise<Ran> {
   const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  delete env.XINU_TEST_DATABASE;
+  delete env['NODE_TEST_CONTEXT'];
+  delete env['XINU_TEST_DATABASE'];
   const child = spawn(process.execPath, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const said: Buffer[] = [];
   child.stdout.on('data', (b: Buffer) => said.push(b));
