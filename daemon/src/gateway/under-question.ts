@@ -110,6 +110,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
+  'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
   // Connections: whose account it is, only the owner can say.
