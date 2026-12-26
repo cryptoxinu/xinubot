@@ -21,6 +21,8 @@ const sheet = (changes: Record<number, string>): string =>
 /** The system tells of a change at once, and nothing here takes the five minutes after which it is looked for anyway. */
 const SOON_MS = 60_000;
 
+/** The same daemon as a process, with a plain child in the place of the sandbox. */
+const CHILD = join(import.meta.dirname, 'child.ts');
 /** What there is of the automations of links. */
 const MADE = "SELECT 1 FROM automations WHERE provenance = 'system'";
 
@@ -202,7 +204,7 @@ test('daemon.sheet_starts: the owner sees what follows the sheet, stops it there
 });
 
 test('daemon.sheet_starts_killed: a link of an older build gets its automation at the next start, once, whatever the moment', async (t) => {
-  const { d, own, writes, rows } = await followed(t);
+  const { d, own, writes, rows, link } = await followed(t);
   const [{ slug } = assert.fail()] = await own();
   // As an older build has left it: the link is there, and nothing beside it.
   d.store.tx((tx) => {
@@ -213,21 +215,30 @@ test('daemon.sheet_starts_killed: a link of an older build gets its automation a
   d.store.tx((tx) => tx.prepare("UPDATE sheet_links SET state = 'on'").run([]));
   writes(sheet({ 3: 'Firm 3,Person 3,meeting,Call' }));
   d.phone.drop();
-  const first = await d.asProcess({ XINU_FAULT: 'amid_watch_move:1' });
+  const first = await d.asProcess({ XINU_FAULT: 'amid_watch_move:1' }, CHILD);
   await beginNow(d.phone);
   assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
   assert.equal(d.rows(MADE).length, 1);
 
-  const second = await d.asProcess();
+  const second = await d.asProcess({}, CHILD);
+  const ends = async (): Promise<void> => {
+    second.child.kill('SIGTERM');
+    assert.equal((await second.ended).code, 0);
+  };
   await beginNow(d.phone);
-  const end = performance.now() + 120_000;
+  const end = performance.now() + SOON_MS;
   while ((await rows()).get('Firm 3')?.data['stage'] !== 'meeting') {
-    assert.ok(performance.now() < end, second.lines().slice(-30).join('\n'));
+    if (performance.now() > end) {
+      const lines = second.lines().filter((line) => !line.includes('"gateway.request"'));
+      // Nobody else can read the database while a daemon is at work.
+      await ends();
+      const [due, watched] = [d.rows('SELECT * FROM occurrences'), d.rows('SELECT * FROM watches')];
+      assert.fail(JSON.stringify({ due, watched, link: link(), lines: lines.slice(-40) }));
+    }
     await d.phone.sync();
   }
   assert.equal((await own()).length, 1);
-  await second.helper.call('daemon.shutdown', {});
-  await second.ended;
+  await ends();
   assert.equal(d.rows(MADE).length, 1);
   assert.deepEqual(
     d.rows("SELECT automation FROM watches WHERE source = 'registered:sheet'").map((w) => w['automation']),
