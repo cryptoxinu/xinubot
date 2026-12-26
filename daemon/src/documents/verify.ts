@@ -227,7 +227,7 @@ export const isAsked = (v: Value, given: OneCell['value'], isText: boolean, was:
 export interface Verified {
   diff: DiffLine[];
   /** Cells and stored values that were changed, or rows that went or moved. */
-  counts: { cells: number; derived: number } | { removed: number; moved: number };
+  counts: { derived: number } & ({ cells: number } | { removed: number; moved: number });
   /** Numbers that somebody typed and that fitted the old values: nothing works them out again. */
   stale: string[];
 }

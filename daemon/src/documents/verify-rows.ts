@@ -22,7 +22,16 @@ import {
 import { SumCheck } from './xlsx/check.ts';
 import { moved } from './xlsx/formula.ts';
 import type { Book } from './xlsx/workbook.ts';
-import { FORMULAS, LISTS, type Mark, PIECES, compareMarks, mapList, marksOf } from './verify-marks.ts';
+import {
+  FORMULAS,
+  LISTS,
+  type Mark,
+  PIECES,
+  checkChain,
+  compareMarks,
+  mapList,
+  marksOf,
+} from './verify-marks.ts';
 
 type From = { row: number; column: number } | null;
 /** How a reference is meant: that of a cell, of a name, or of a rule that is written for its first cell. */
@@ -254,26 +263,7 @@ async function checkAround(
       if (type === 'drawing' && expected.isOurs(name)) await check(to, (marks) => drawingAfter(marks, plan));
     }
   }
-  const chain = o.old.related(main, 'calcChain');
-  const id = said.find((m) => m.name === 'sheet' && expected.isOurs(m.attributes['name'] ?? ''))?.attributes[
-    'sheetId'
-  ];
-  if (chain === null || !o.old.has(chain)) return;
-  /** Entries of our sheet for a cell without a formula: the app takes the file for damaged. */
-  const lost = async (p: Package, b: Book): Promise<number> => {
-    const grid = (await b.sheet(plan.sheet))?.grid;
-    let own = '';
-    let count = 0;
-    for (const m of await marksOf(p, chain)) {
-      if (m.name !== 'c') continue;
-      own = m.attributes['i'] ?? own;
-      const at = own === id ? parseRef(m.attributes['r'] ?? '') : null;
-      if (at !== null && grid?.formulas.has(grid.find(at.row, at.column)) !== true) count++;
-    }
-    return count;
-  };
-  if ((await lost(o.next, next)) > (await lost(o.old, book)))
-    throw failed('the order of its formulas names a cell without one');
+  await checkChain({ ...o, sheet: plan.sheet, books: { old: book, next } });
 }
 
 /** Whether a place holds what an edit that adds rows may write there. */

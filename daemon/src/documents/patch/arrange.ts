@@ -80,6 +80,7 @@ class Arranging {
   readonly #lines = new Map<number, RowAt & { to: number }>();
   readonly #data: { from: number; to: number };
   readonly #inside: Span<SpanKind>[] = [];
+  readonly #gone: ReadonlySet<number>;
 
   constructor(parts: Parts, plan: ArrangePlan) {
     [this.#parts, this.#plan] = [parts, plan];
@@ -100,6 +101,7 @@ class Arranging {
     [this.#main, this.#index, this.#ours] = [main, index, ours];
     this.#rows = { sheet: index, top: plan.first, bottom: plan.last, left: 1, right: LIMITS.columns };
     this.#after = new After(plan, index, main.known);
+    this.#gone = new Set(plan.gone);
     const close = `</${ours.prefix}row>`.length;
     for (const [row, r] of ours.rows)
       if (row >= plan.first && row <= plan.last) this.#lines.set(row, { ...r, to: r.end + close });
@@ -193,7 +195,7 @@ class Arranging {
         const tag = sheet?.text.slice(f.at.from, f.at.body) ?? '';
         const own = filled(f.text, f.sheet, this.#main.known, f.down, f.along);
         // One that goes with its row reads nothing any more.
-        const isGone = isInside && gone.includes(f.row);
+        const isGone = isInside && this.#gone.has(f.row);
         const isWide = !isGone && this.#readsAll(f, isInside, what);
         const next = isGone ? own : this.#after.cell(own, f.sheet, isInside ? f.row : null, what);
         const isMoved = isInside || (isOurs && f.row > last && gone.length > 0);
@@ -203,7 +205,8 @@ class Arranging {
         if (f.isShared) {
           const id = attribute(tag, 'si') ?? '';
           const group = groups.get(id) ?? [];
-          groups.set(id, [...group, { f, tag, next, isOwn: isMoved || next !== own }]);
+          if (group.length === 0) groups.set(id, group);
+          group.push({ f, tag, next, isOwn: isMoved || next !== own });
         } else if (next !== own && sheet !== undefined)
           this.#put(sheet.part, {
             ...{ from: f.at.body, to: f.at.end, kind: 'formula' },
@@ -251,9 +254,8 @@ class Arranging {
 
   /** Takes away each stored result that may be another one now, and has the app work it out. */
   #empty(stale: readonly Formula[]): Pick<Patched, 'derived' | 'sends' | 'notUpdated'> {
-    const { gone } = this.#plan;
     const main = this.#main;
-    const isGone = (f: Formula): boolean => f.sheet === this.#index && gone.includes(f.row);
+    const isGone = (f: Formula): boolean => f.sheet === this.#index && this.#gone.has(f.row);
     const all = this.#sheets.flatMap((s) => s?.formulas ?? []).filter((f) => !isGone(f));
     const found =
       stale.length === 0
@@ -495,7 +497,7 @@ class Arranging {
       own = named ?? own;
       const value = own === id ? valueIn(tag, 'r') : null;
       const at = value === null ? null : areaOf(this.#index, value.text);
-      if (at !== null && this.#plan.gone.includes(at.top)) {
+      if (at !== null && this.#gone.has(at.top)) {
         this.#put(part, { from: tag.from, to: tag.head, text: '', kind: 'place' });
         continue;
       }
@@ -516,10 +518,17 @@ class Arranging {
   #move(): void {
     const { text, cells, part } = this.#ours;
     const changes = [...this.#inside].sort((a, b) => a.from - b.from);
+    const inLine = new Map<number, Span<SpanKind>[]>();
+    let next = 0;
+    for (const [row, line] of [...this.#lines].sort((a, b) => a[0] - b[0])) {
+      const start = next;
+      while ((changes[next]?.to ?? Infinity) <= line.to) next++;
+      inLine.set(row, changes.slice(start, next));
+    }
     const span = reordered(text, this.#lines, this.#plan, (old, row, to) => {
       const line = this.#lines.get(row);
       if (line === undefined) return old;
-      const own = changes.filter((c) => c.from >= line.from && c.to <= line.to);
+      const own = inLine.get(row) ?? [];
       if (row !== to)
         for (const tag of [line, ...line.cells.flatMap((c) => cells.get(cellKey(row, c.column)) ?? [])]) {
           const value = valueIn(tag, 'r');

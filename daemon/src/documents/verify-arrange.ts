@@ -1,176 +1,305 @@
+import { short } from './answer.ts';
 import { type ArrangePlan, areaAfter, linesOf, movedIn, planArranged, staleAfter } from './arrange.ts';
 import type { ArrangeRows, DiffLine } from './edits.ts';
 import type { Grid } from './grid.ts';
 import { failed } from './limits.ts';
 import type { Package } from './package.ts';
-import { type Range, overlap, parseRange, rangeText, refOf } from './refs.ts';
+import { type Range, parseRange, parseRef, rangeText, refOf } from './refs.ts';
 import {
   MOST_LINES,
   type Side,
   type StatedSpan,
   type Verified,
   cellsOf,
-  checkCells,
   checkOutside,
   checkPlaces,
   checkSums,
   valueOf,
 } from './verify.ts';
-import { FORMULAS, type Mark, PIECES, compareMarks, mapList, marksOf } from './verify-marks.ts';
+import { Expected, type Written, placesIn } from './verify-follow.ts';
+import { FORMULAS, LISTS, type Mark, checkChain, compareMarks, mapList, marksOf } from './verify-marks.ts';
 import type { Book } from './xlsx/workbook.ts';
 
-const NONE: ReadonlySet<string> = new Set();
-/** The new number of every row of the old sheet, and nothing for one that is gone. */
-function numbersAfter({ first, last, order, gone }: ArrangePlan): (row: number) => number | undefined {
-  const own = new Map(order.map((row, i) => [row, first + i]));
-  return (row) => (row < first ? row : row > last ? row - gone.length : own.get(row));
-}
+type Line = { sheet: string; ref: string; before: string; after: string };
 
-/** Each row of the old sheet stands at its new place with all that it holds, and no other cell is there. */
-function checkGrid(old: Grid, next: Grid, plan: ArrangePlan): void {
-  const after = numbersAfter(plan);
-  let count = 0;
+/** Each cell of the old sheet stands at its new place with all that it holds, and no other cell is there. */
+function checkGrid(
+  o: { old: Grid; next: Grid; plan: ArrangePlan; expected: Expected; emptied: ReadonlySet<string> },
+  changed: Line[],
+): void {
+  const { old, next, plan, expected, emptied } = o;
+  const isOurs = expected.isOurs(old.name);
+  const { first, last, gone } = plan;
+  let [count, open] = [0, 0];
   for (const { row, column, cell } of cellsOf(old)) {
-    const now = after(row);
+    const now = expected.row(old.name, row);
     if (now === undefined) continue;
-    count++;
+    const ref = refOf(now, column);
+    const place = `${old.name}!${ref}`;
     const there = next.find(now, column);
-    const isSame =
-      there >= 0 &&
-      valueOf(old, cell) === valueOf(next, there) &&
-      old.formulas.get(cell) === next.formulas.get(there);
-    if (!isSame)
-      throw failed(`${old.name}!${refOf(now, column)} does not hold what stood at ${refOf(row, column)}`);
+    const formula = old.formulas.get(cell);
+    const isEmptied = emptied.has(ref);
+    if (isEmptied) open++;
+    // A cell that an array formula fills has no formula of its own, so nothing of it is left.
+    if (there < 0 && isEmptied && formula === undefined) continue;
+    count++;
+    const isLost = there < 0 || (isEmptied && formula === undefined);
+    if (isLost || (!isEmptied && valueOf(old, cell) !== valueOf(next, there)))
+      throw failed(`${place} does not hold what stood at ${refOf(row, column)}`);
+    const after = next.formulas.get(there);
+    if (formula === undefined) {
+      if (after !== undefined) throw failed(`${place} has a formula, and had none`);
+      continue;
+    }
+    const own = isOurs && row >= first && row <= last ? row : null;
+    const wanted = expected.text(formula, old.name, { is: 'cell', row: own }, place);
+    if (after?.toUpperCase() !== wanted.toUpperCase())
+      throw failed(`the formula of ${place} would not read the cells that it should`);
+    const isMoved = own !== null || now !== row || wanted !== formula;
+    const isOld = expected.isOpen(formula, old.name, own, isMoved);
+    if (isEmptied ? next.value(there).status !== 'no_value' : isOld)
+      throw failed(`${place} would show a result of the rows as they were`);
+    if (isOld && gone.length > 0 && wanted !== formula)
+      changed.push({ sheet: old.name, ref, before: `=${formula}`, after: `=${after}` });
   }
   if ([...cellsOf(next)].length !== count) throw failed(`"${old.name}" has more cells than before`);
+  if (open !== emptied.size) throw failed(`a result was taken from a cell of "${old.name}" that had none`);
 }
 
-const ROW = /<((?:[\w.-]+:)?)row(?=[\s/>])[^>]*?(?:\/>|>[^]*?<\/\1row>)/g;
-/** A row without its number, which it and each of its cells have. */
-const withoutNumber = (row: string): string =>
+/** A result that stands reads no cell whose own result was taken away. */
+async function checkOpen(next: Book, derived: readonly { sheet: string; ref: string }[]): Promise<void> {
+  /** By sheet and column, the rows in their order. */
+  const open = new Map<string, number[]>();
+  for (const { sheet, ref } of derived) {
+    const at = parseRef(ref);
+    if (at === null) continue;
+    const key = `${at.column} ${sheet.toLowerCase()}`;
+    const rows = open.get(key) ?? [];
+    if (rows.length === 0) open.set(key, rows);
+    rows.push(at.row);
+  }
+  for (const rows of open.values()) rows.sort((a, b) => a - b);
+  const columns = [...open.keys()].map((key) => ({
+    ...{ key, column: Number.parseInt(key, 10), sheet: key.slice(key.indexOf(' ') + 1) },
+  }));
+  const holds = (sheet: string, r: Range): boolean =>
+    columns.some((c) => {
+      if (c.sheet !== sheet || c.column < r.left || c.column > r.right) return false;
+      const rows = open.get(c.key) ?? [];
+      let [low, high] = [0, rows.length];
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if ((rows[middle] ?? 0) < r.top) low = middle + 1;
+        else high = middle;
+      }
+      return (rows[low] ?? Infinity) <= r.bottom;
+    });
+  if (columns.length === 0) return;
+  for (const { name, part } of next.entries) {
+    const grid = part === null ? undefined : (await next.sheet(name))?.grid;
+    for (const [cell, text] of grid?.formulas ?? [])
+      if (grid?.value(cell).status !== 'no_value')
+        for (const p of placesIn(text, name))
+          if (holds(p.sheet, p.range))
+            throw failed(
+              `${name}!${grid?.refOf(cell) ?? ''} would show a result of cells that have none now`,
+            );
+  }
+}
+
+const P = String.raw`(?:[\w.-]+:)?`;
+const ROW = new RegExp(`<(${P})row(?=[\\s/>])[^>]*?(?:/>|>[^]*?</\\1row>)`, 'g');
+const CELL = new RegExp(`<(${P})c(?=[\\s>])[^>]*(?<!/)>[^]*?</\\1c>`, 'g');
+const FORMULA = new RegExp(`<${P}f(?=[\\s/>])([^>]*?)(?:/>|>[^<]*</${P}f>)`);
+const VALUE = new RegExp(`<${P}v(?=[\\s/>])[^>]*?(?:/>|>[^<]*</${P}v>)`);
+const without = (names: string, text: string): string =>
+  text.replaceAll(new RegExp(String.raw`\s+(?:${names})\s*=\s*(?:"[^"]*"|'[^']*')`, 'g'), '').trimEnd();
+/**
+ * A row without its number, which it and each of its cells have. A cell with a formula stands without that and without its
+ * result, which are compared with the grids.
+ */
+const bareRow = (row: string): string =>
   row
+    .replaceAll(CELL, (cell) => {
+      const f = FORMULA.exec(cell);
+      if (f === null) return cell;
+      const rest = cell.replace(FORMULA, `<f${without('t|ref|si', f[1] ?? '')}>`).replace(VALUE, '');
+      const head = rest.indexOf('>');
+      return without('t', rest.slice(0, head)) + rest.slice(head);
+    })
     .replace(/^(<[^>]*?\sr\s*=\s*["'])\d+/, '$1')
     .replaceAll(/(<(?:[\w.-]+:)?c(?=\s)[^>]*?\sr\s*=\s*["'][A-Z]+)\d+/g, '$1');
-/** The rows are the same ones to the last letter, but for their numbers: with their heights, formats and marks. */
+/** The rows are the same ones to the last letter, but for their numbers and their formulas: with heights and formats. */
 function areRows(plan: ArrangePlan, was: string, now: string): boolean {
-  const [old, next] = [was, now].map((x) => [...x.matchAll(ROW)].map(([row]) => withoutNumber(row)));
+  const [old, next] = [was, now].map((x) => [...x.matchAll(ROW)].map(([row]) => bareRow(row)));
   const { first, last, order } = plan;
   if (old?.length !== last - first + 1 || next?.length !== order.length) return false;
   return order.every((row, i) => old[row - first] === next[i]);
 }
-
-/** Every place of a text at which it names cells of our sheet. */
-function* namedIn(text: string, sheet: string, plan: ArrangePlan): Generator<Range> {
-  for (const m of text.matchAll(PIECES)) {
-    const { sheet: named, cells } = m.groups ?? {};
-    if (cells === undefined) continue;
-    const on = named?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet;
-    // Several sheets at once hold ours, or may.
-    if (on.toLowerCase() !== plan.sheet.toLowerCase() && !on.includes(':')) continue;
-    const range = parseRange(cells.replaceAll('$', ''));
-    if (range !== null) yield range;
-  }
-}
-/** No formula may read rows that have changed places: its result would be old, and maybe its cells as well. */
-async function checkFormulas(old: Book, plan: ArrangePlan): Promise<void> {
-  const { first, last } = plan;
-  const rows: Range = { top: first, bottom: last, left: 1, right: Infinity };
-  const tables = old.tables
-    .filter((t) => t.sheet === plan.sheet && overlap(t.range, rows) !== null)
-    .map((t) => t.name.toLowerCase());
-  for (const { name, part } of old.entries) {
-    const grid = part === null ? undefined : (await old.sheet(name))?.grid;
-    for (const [cell, text] of grid?.formulas ?? []) {
-      const ref = grid?.refOf(cell) ?? '';
-      const row = Number(/\d+$/.exec(ref)?.[0]);
-      const isInside = name === plan.sheet && row >= first && row <= last;
-      const isReading =
-        [...namedIn(text, name, plan)].some((r) => overlap(r, rows) !== null) ||
-        tables.some((t) => text.toLowerCase().includes(`${t}[`));
-      if (isInside || isReading) throw failed(`${name}!${ref} reads rows that have changed places`);
+/** Whether a place outside the rows holds what may be written there. */
+function isOwnPlace(
+  plan: ArrangePlan,
+  { span, was, now }: { span: StatedSpan; was: string; now: string },
+): boolean {
+  switch (span.kind) {
+    case 'row':
+      return areRows(plan, was, now);
+    case 'place': {
+      if (/calcChain[^/]*$/i.test(span.part))
+        if (now === '' ? /^<(?:[\w.-]+:)?c\s[^<>]*>$/.test(was) : was === '' && /^ i="\d+"$/.test(now))
+          return true;
+      const [a, b] = [was, now].map((x) => /^([A-Z]*)(\d+)$/.exec(x));
+      return a != null && b != null && a[1] === b[1];
     }
+    case 'range':
+      return was !== '' && !/[<>"]/.test(now);
+    case 'formula':
+      return was !== '' && /^(?:[^<>]*|<(?:[\w.-]+:)?f(?:\s[^<>]*)?>[^<>]*<\/(?:[\w.-]+:)?f>)$/.test(now);
+    default:
+      return false;
   }
 }
 
-const NAMING: Record<string, 'ref' | 'sqref' | undefined> = {
+const REFS: Record<string, 'ref' | 'sqref' | undefined> = {
   ...{ dimension: 'ref', mergeCell: 'ref', hyperlink: 'ref', autoFilter: 'ref', table: 'ref' },
   ...{ sortState: 'ref', sortCondition: 'ref', protectedRange: 'sqref', ignoredError: 'sqref' },
   ...{ conditionalFormatting: 'sqref', dataValidation: 'sqref' },
 };
+/** The marks of a sheet or of a table on it as they have to be. */
+function marksAfter(
+  marks: readonly Mark[],
+  o: { sheet: string; where: string; plan: ArrangePlan; expected: Expected },
+): Mark[] {
+  const { sheet, where, plan, expected } = o;
+  const isOurs = expected.isOurs(sheet);
+  const rows = (r: Range): readonly [number, number] => {
+    const found = areaAfter(plan, r);
+    if (found === null) throw failed(`${rangeText(r)} in ${where} names some of the rows, and not all`);
+    return found;
+  };
+  const listOf = (i: number): number => {
+    for (let at = i; at >= 0; at = marks[at]?.parent ?? -1) if (LISTS.has(marks[at]?.name ?? '')) return at;
+    return -1;
+  };
+  /** The cells of each rule, which can be said behind its formulas. */
+  const areas = new Map<number, Range[]>();
+  marks.forEach((m, i) => {
+    const said = m.name === 'sqref' ? m.text : LISTS.has(m.name) ? m.attributes['sqref'] : undefined;
+    if (said !== undefined)
+      areas.set(
+        listOf(i),
+        said
+          .trim()
+          .split(/\s+/)
+          .flatMap((x) => parseRange(x) ?? []),
+      );
+  });
+  const table = marks[0]?.name === 'table' ? marks[0] : undefined;
+  const at = parseRange(table?.attributes['ref'] ?? '');
+  const first = (at?.top ?? 0) + Number(table?.attributes['headerRowCount'] ?? 1);
+  return marks.map((m, i): Mark => {
+    const next = { ...m, attributes: { ...m.attributes } };
+    const key = isOurs ? REFS[m.name] : undefined;
+    const said = key === undefined ? undefined : m.attributes[key];
+    // The used range is a hint, and apps leave old ones behind.
+    const hint = m.name === 'dimension' ? parseRange(said ?? '') : null;
+    const isLeft = hint !== null && areaAfter(plan, hint) === null;
+    if (key !== undefined && said !== undefined && !isLeft) next.attributes[key] = mapList(said, rows);
+    if (isOurs && m.name === 'sqref') next.text = mapList(m.text, rows);
+    const text = (old: string, written: Written): string => expected.text(old, sheet, written, where);
+    const list = listOf(i);
+    if (list >= 0) {
+      const written: Written =
+        marks[list]?.name === 'sparkline'
+          ? { is: 'cell', row: null }
+          : { is: 'rule', areas: areas.get(list) ?? [] };
+      if (FORMULAS.has(m.name)) next.text = text(m.text, written);
+      const val = m.attributes['val'];
+      if (m.name === 'cfvo' && val !== undefined && /[A-Za-z]/.test(val))
+        next.attributes['val'] = text(val, written);
+    }
+    const location = m.attributes['location'];
+    if (m.name === 'hyperlink' && location?.includes('!') === true)
+      next.attributes['location'] = text(location, { is: 'cell', row: null });
+    if (m.name === 'calculatedColumnFormula') next.text = text(m.text, { is: 'column', row: first });
+    if (m.name === 'totalsRowFormula') next.text = text(m.text, { is: 'cell', row: null });
+    return next;
+  });
+}
+/** Pictures and charts below the rows go up with the cells on which they stand. Others stay. */
+function drawingAfter(marks: readonly Mark[], { last, gone }: ArrangePlan): Mark[] {
+  let goesUp = false;
+  return marks.map((m): Mark => {
+    const around = marks[m.parent]?.name;
+    if (m.name !== 'row' || (around !== 'from' && around !== 'to')) return m;
+    // They count from 0.
+    if (around === 'from') goesUp = Number(m.text) >= last;
+    return goesUp ? { ...m, text: String(Number(m.text) - gone.length) } : m;
+  });
+}
+interface Name {
+  name: string;
+  scope: string;
+  text: string;
+}
+async function namesIn(p: Package, main: string): Promise<Name[]> {
+  const said = await marksOf(p, main);
+  const sheets = said.filter((m) => m.name === 'sheet').map((m) => m.attributes['name'] ?? '');
+  return said.flatMap((m) =>
+    m.name === 'definedName'
+      ? [
+          {
+            ...{ name: m.attributes['name'] ?? '', text: m.text },
+            scope: sheets[Number(m.attributes['localSheetId'] ?? 0)] ?? '',
+          },
+        ]
+      : [],
+  );
+}
+
+/** Whether a text that nobody has changed would mean other cells than before. */
+const isLeftBehind = (text: string, sheet: string, expected: Expected): boolean =>
+  expected.reads(text, sheet) ||
+  expected.text(text, sheet, { is: 'cell', row: null }, 'a chart').toUpperCase() !== text.toUpperCase();
+
 /** All that names cells beside the cells themselves speaks of the same rows, or of all of them. */
 async function checkAround(
   o: { old: Package; next: Package },
   main: string,
   plan: ArrangePlan,
-  book: Book,
+  expected: Expected,
+  books: { old: Book; next: Book },
 ): Promise<void> {
-  const isOfRows = (r: Range): boolean => r.bottom >= plan.first && r.top <= plan.last;
-  const rowsAfter = (r: Range, where: string): [number, number] => {
-    const rows = areaAfter(plan, r);
-    if (rows === null) throw failed(`${rangeText(r)} in ${where} names some of the rows, and not all`);
-    return rows;
+  const check = async (part: string, after: (marks: Mark[]) => Mark[]): Promise<void> => {
+    const wanted = after(await marksOf(o.old, part));
+    compareMarks(part, wanted, wanted, await marksOf(o.next, part));
   };
-  const check = async (part: string, after: (m: Mark) => Mark): Promise<void> => {
-    const old = await marksOf(o.old, part);
-    compareMarks(part, old.map(after), old, await marksOf(o.next, part));
-  };
-  const said = await marksOf(o.old, main);
-  const names = said.filter((m) => m.name === 'sheet').map((m) => m.attributes['name'] ?? '');
-  await check(main, (m) => {
+  const names = await namesIn(o.old, main);
+  const isKept = (m: Mark): boolean => m.name !== 'calcPr';
+  let at = 0;
+  const wanted = (await marksOf(o.old, main)).filter(isKept).map((m): Mark => {
     if (m.name !== 'definedName') return m;
-    const scope = names[Number(m.attributes['localSheetId'] ?? 0)] ?? '';
-    const text = m.text.replaceAll(PIECES, (...found) => {
-      const all = found[0];
-      const [range] = namedIn(all, scope, plan);
-      if (range === undefined) return all;
-      const [top, bottom] = rowsAfter(range, main);
-      const next = [
-        range.top === top ? [] : [[range.top, top]],
-        range.bottom === bottom ? [] : [[range.bottom, bottom]],
-      ].flat();
-      // The sheet can have a number in its name.
-      const at = all.lastIndexOf('!') + 1;
-      return (
-        all.slice(0, at) +
-        all
-          .slice(at)
-          .replaceAll(/\d+/g, (row) => String(next.find(([was]) => was === Number(row))?.[1] ?? row))
-      );
-    });
-    return { ...m, text };
+    const { scope } = names[at++] ?? { scope: '' };
+    return { ...m, text: expected.text(m.text, scope, { is: 'name' }, main) };
   });
-  for (const { name, part } of book.entries) {
+  compareMarks(main, wanted, wanted, (await marksOf(o.next, main)).filter(isKept));
+  for (const { name, part } of books.old.entries) {
     if (part === null) continue;
-    const isOurs = name === plan.sheet;
-    const follow =
-      (where: string) =>
-      (m: Mark): Mark => {
-        const key = isOurs ? NAMING[m.name] : undefined;
-        const value = key === undefined ? undefined : m.attributes[key];
-        if (key !== undefined && value !== undefined) {
-          const isHint =
-            m.name === 'dimension' &&
-            [parseRange(value)].some((r) => r !== null && areaAfter(plan, r) === null);
-          if (!isHint)
-            return {
-              ...m,
-              attributes: { ...m.attributes, [key]: mapList(value, (r) => rowsAfter(r, where)) },
-            };
-        }
-        if (isOurs && m.name === 'sqref') return { ...m, text: mapList(m.text, (r) => rowsAfter(r, where)) };
-        const leadsTo = m.name === 'hyperlink' ? m.attributes['location'] : undefined;
-        if (leadsTo !== undefined && [...namedIn(leadsTo, name, plan)].some(isOfRows))
-          throw failed(`a link in ${where} leads to rows that have changed places`);
-        // A rule of another sheet that looks at ours.
-        if (!isOurs && FORMULAS.has(m.name))
-          for (const r of namedIn(m.text, name, plan))
-            if (isOfRows(r)) throw failed(`<${m.name}> in ${where} reads rows that have changed places`);
-        return m;
-      };
-    await check(part, follow(part));
-    for (const { type, part: to } of o.old.relations(part))
-      if (type === 'table' && to !== null) await check(to, follow(to));
+    await check(part, (marks) => marksAfter(marks, { sheet: name, where: part, plan, expected }));
+    for (const { type, part: to } of o.old.relations(part)) {
+      if (to === null) continue;
+      if (type === 'table')
+        await check(to, (marks) => marksAfter(marks, { sheet: name, where: to, plan, expected }));
+      if (type !== 'drawing') continue;
+      if (expected.isOurs(name)) await check(to, (marks) => drawingAfter(marks, plan));
+      for (const chart of o.old.relations(to))
+        if (chart.type === 'chart' && chart.part !== null)
+          for (const m of await marksOf(o.old, chart.part))
+            if (m.name === 'f' && isLeftBehind(m.text, name, expected))
+              throw failed(`a chart on "${name}" would show other rows`);
+    }
   }
+  await checkChain({ ...o, main, sheet: plan.sheet, books });
 }
 
 /**
@@ -190,34 +319,57 @@ export async function verifyArranged(o: {
   /** Parts that went with a signature. */
   gone?: ReadonlySet<string>;
 }): Promise<Verified> {
-  const { old, next, change, manifest, packages } = o;
+  const { old, next, change, manifest, derived, packages } = o;
   const plan = await planArranged(old, change);
   const places = await checkOutside(o.sides.old, o.sides.next, manifest, o.gone);
-  const isMoved = places.filter((p) => p.span.kind === 'row').length === 1;
-  if (!isMoved || o.derived.length > 0) throw failed('the rows were not moved in one piece');
+  if (places.filter((p) => p.span.kind === 'row').length !== 1)
+    throw failed('the rows were not moved in one piece');
   if (packages === undefined) {
     if (places.length !== 1) throw failed('more than one place of the text was changed');
-  } else
-    checkPlaces(places, o.main, ({ span, was, now }) =>
-      span.kind === 'row'
-        ? areRows(plan, was, now)
-        : span.kind === 'range' && was !== '' && !/[<>"]/.test(now),
-    );
-  await checkFormulas(old, plan);
+  } else checkPlaces(places, o.main, (p) => isOwnPlace(plan, p));
+  const expected = new Expected(plan, old, packages === undefined ? [] : await namesIn(packages.old, o.main));
+  const changed: Line[] = [];
   for (const { name, part } of old.entries) {
     if (part === null && packages !== undefined) continue;
     const [a, b] = [await old.sheet(name), await next.sheet(name)];
     if (a === null || b === null) throw failed(`the sheet "${name}" is gone`);
-    if (name === plan.sheet) checkGrid(a.grid, b.grid, plan);
-    else checkCells(a.grid, b.grid, NONE, NONE);
+    const emptied = new Set(derived.filter((d) => d.sheet === name).map((d) => d.ref));
+    checkGrid({ old: a.grid, next: b.grid, plan, expected, emptied }, changed);
   }
-  if (packages !== undefined) await checkAround(packages, o.main, plan, old);
-  await checkSums(old, next);
+  await checkOpen(next, derived);
+  if (packages !== undefined) await checkAround(packages, o.main, plan, expected, { old, next });
+  await checkSums(old, next, (sheet, ref) => {
+    const at = parseRef(ref);
+    const row = at === null ? undefined : expected.row(sheet, at.row);
+    return at === null || row === undefined ? '' : refOf(row, at.column);
+  });
+
   const diff: DiffLine[] = [];
-  for (const line of linesOf(plan)) {
+  const add = (line: DiffLine): void => {
+    if (diff.length < MOST_LINES) diff.push(line);
+  };
+  for (const line of linesOf(plan)) add(line);
+  for (const x of changed) add({ ...x, before: short(x.before, 200), after: short(x.after, 200) });
+  const said = new Set(changed.map((x) => `${x.sheet}!${x.ref}`));
+  const before = new Map(plan.order.map((row, i) => [plan.first + i, row]));
+  for (const d of derived) {
     if (diff.length >= MOST_LINES) break;
-    diff.push(line);
+    if (said.has(`${d.sheet}!${d.ref}`)) continue;
+    const [grid, at] = [(await old.sheet(d.sheet))?.grid, parseRef(d.ref)];
+    if (grid === undefined || at === null) continue;
+    const isBelow = at.row > plan.last - plan.gone.length;
+    const row = !expected.isOurs(d.sheet)
+      ? at.row
+      : isBelow
+        ? at.row + plan.gone.length
+        : (before.get(at.row) ?? at.row);
+    add({
+      ...d,
+      before: short(grid.shown(grid.find(row, at.column)), 200),
+      after: '',
+      derived: 'value_removed',
+    });
   }
-  const counts = { removed: plan.gone.length, moved: movedIn(plan).length };
+  const counts = { removed: plan.gone.length, moved: movedIn(plan).length, derived: derived.length };
   return { diff, counts, stale: staleAfter(plan) };
 }

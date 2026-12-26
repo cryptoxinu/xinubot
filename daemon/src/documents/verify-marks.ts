@@ -1,6 +1,7 @@
 import { failed } from './limits.ts';
 import type { Package } from './package.ts';
-import { type Range, parseRange, rangeText } from './refs.ts';
+import { type Range, parseRange, parseRef, rangeText } from './refs.ts';
+import type { Book } from './xlsx/workbook.ts';
 import { type Attributes, readXml } from './xml.ts';
 
 /** A text, a reference with the sheet before it, or something in brackets. */
@@ -79,4 +80,33 @@ export function compareMarks(
     if (list?.name === 'dataValidation' && sayOf(old[i]) === sayOf(m)) continue;
     throw failed(`<${(wanted[i] ?? now[i])?.name ?? ''}> in ${part} is not what the change makes of it`);
   }
+}
+
+/** The list of the formulas names no cell of this sheet without one: the app takes such a file for damaged. */
+export async function checkChain(o: {
+  old: Package;
+  next: Package;
+  main: string;
+  sheet: string;
+  books: { old: Book; next: Book };
+}): Promise<void> {
+  const chain = o.old.related(o.main, 'calcChain');
+  if (chain === null || !o.old.has(chain)) return;
+  const lost = async (p: Package, book: Book): Promise<number> => {
+    const grid = (await book.sheet(o.sheet))?.grid;
+    const sheet = (await marksOf(p, o.main)).find(
+      (m) => m.name === 'sheet' && m.attributes['name']?.toLowerCase() === o.sheet.toLowerCase(),
+    );
+    let own: string | undefined;
+    let count = 0;
+    for (const m of await marksOf(p, chain)) {
+      if (m.name !== 'c') continue;
+      own = m.attributes['i'] ?? own;
+      const at = own === sheet?.attributes['sheetId'] ? parseRef(m.attributes['r'] ?? '') : null;
+      if (at !== null && grid?.formulas.has(grid.find(at.row, at.column)) !== true) count++;
+    }
+    return count;
+  };
+  if ((await lost(o.next, o.books.next)) > (await lost(o.old, o.books.old)))
+    throw failed('the order of its formulas names a cell without one');
 }
