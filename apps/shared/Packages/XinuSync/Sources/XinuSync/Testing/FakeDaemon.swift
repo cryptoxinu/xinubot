@@ -886,8 +886,10 @@
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
       case ("devices", "revoke"):
-        if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
+        let request = try read(RevokeRequest.self, body)
+        if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
+        if request.stop == true { settings.work[words[1]] = nil }
       case ("mandates", "pending"):
         return try json(redraw(read(MandatePendingRequest.self, body).draft))
       case ("mandates", "confirm"):
@@ -902,10 +904,6 @@
           mandate.terms.removeAll { request.remove?.contains($0.grant.grantId) == true }
           if mandate.terms.isEmpty { (mandate.state, mandate.why) = (.suspended, "no_terms") }
         }
-      case ("devices", "stop"):
-        guard devices[words[1]] == nil else { throw refusal(.conflict) }
-        let work = settings.work.removeValue(forKey: words[1]) ?? []
-        return try json(DeviceStopAnswer(stopped: work.count))
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }

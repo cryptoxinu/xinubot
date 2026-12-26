@@ -80641,7 +80641,7 @@ return errors === 0;
 }
 
 const checkRevokeRequest = validate2043;
-const schema665 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"about":{"type":"array","items":{"$ref":"#/$defs/WhoseDevice"},"maxItems":64}}};
+const schema665 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"about":{"type":"array","items":{"$ref":"#/$defs/WhoseDevice"},"maxItems":64},"stop":{"type":"boolean"}}};
 const schema666 = {"type":"object","additionalProperties":false,"required":["deviceId","is"],"properties":{"deviceId":{"$ref":"#/$defs/DeviceId"},"is":{"type":"string","enum":["mine","not_me","later"]}}};
 
 function validate2045(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -80719,7 +80719,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "clientOpId") || (key0 === "about"))){
+if(!(((key0 === "clientOpId") || (key0 === "about")) || (key0 === "stop"))){
 validate2043.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -80772,6 +80772,19 @@ var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.stop !== undefined){
+const _errs6 = errors;
+if(typeof data.stop !== "boolean"){
+validate2043.errors = [{instancePath:instancePath+"/stop",schemaPath:"#/properties/stop/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

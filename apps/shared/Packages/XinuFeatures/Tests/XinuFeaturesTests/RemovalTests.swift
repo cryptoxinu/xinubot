@@ -54,8 +54,8 @@ import XinuSync
     #expect(model.canRemove && !model.stopsWork)
     model.say(.lost)
     await model.remove()
-    #expect(model.step == .isOver && model.problem == nil)
-    #expect(await asked(demo) == ["revoke", "stop"], "the trust goes first")
+    #expect(model.isOver && model.problem == nil)
+    #expect(await asked(demo) == ["revoke"], "one request takes both")
     #expect(try await !isThere(demo))
     #expect(await demo.daemon.settings.work[Self.old] == nil)
   }
@@ -64,20 +64,25 @@ import XinuSync
     let (demo, model) = try await removal()
     model.say(.unused)
     await model.remove()
-    #expect(model.step == .isOver)
+    #expect(model.isOver)
     #expect(await asked(demo) == ["revoke"])
     #expect(await demo.daemon.settings.work[Self.old] == Self.work)
   }
 
-  /// Whoever holds it may have begun something since the page was opened.
+  /// Whoever holds it may have begun something since the page was opened, so the choice is there without a list too.
   @Test func aLostDeviceIsStoppedAlsoWhenNothingWasSeenOfIt() async throws {
     let (demo, model) = try await removal([])
+    #expect(model.work == [] && !model.asksOfWork, "first why it goes")
     model.say(.lost)
+    #expect(model.asksOfWork && model.stopsWork)
+    await demo.daemon.set { $0.work[Self.old] = Self.work }
     await model.remove()
-    #expect(await asked(demo) == ["revoke", "stop"])
+    #expect(model.isOver)
+    #expect(await demo.daemon.settings.work[Self.old] == nil)
   }
 
-  @Test func workThatCouldNotBeStoppedIsSaidAndCanBeStoppedAgain() async throws {
+  /// The app may end, or the connection, as soon as the trust is gone.
+  @Test func theWorkStopsAlsoWhenNothingElseComesThrough() async throws {
     let (demo, model) = try await removal()
     await demo.daemon.turn {
       $0.refusals["/devices/\(Self.old)/stop"] = ErrorBody(
@@ -85,13 +90,25 @@ import XinuSync
     }
     model.say(.lost)
     await model.remove()
-    #expect(model.step == .leftWork && model.problem == StillAtWork.words)
-    #expect(try await !isThere(demo), "it is out all the same")
+    #expect(try await !isThere(demo))
+    #expect(await demo.daemon.settings.work[Self.old] == nil)
+    #expect(model.isOver && model.problem == nil)
+  }
 
-    await demo.daemon.turn { $0.refusals = [:] }
-    await model.remove()
-    #expect(model.step == .isOver && model.problem == nil)
-    #expect(await asked(demo) == ["revoke", "stop", "stop"])
+  @Test func whatWasTappedStaysAsItIsUntilTheMacHasAnswered() async throws {
+    let (demo, model) = try await removal()
+    model.say(.lost)
+    await demo.daemon.turn { $0.holds = "/devices/\(Self.old)/revoke" }
+    async let removed: Void = model.remove()
+    try await eventually("on its way") { await asked(demo) == ["revoke"] }
+    #expect(model.isBusy)
+    model.toggleWork()
+    model.say(.unused)
+    #expect(model.why == .lost && model.stopsWork, "the page shows what is being done")
+    await demo.daemon.letGo()
+    await removed
+    #expect(model.isOver)
+    #expect(await demo.daemon.settings.work[Self.old] == nil)
   }
 
   @Test func aDeviceThatCouldNotBeRemovedIsStillThere() async throws {
@@ -102,15 +119,37 @@ import XinuSync
     }
     model.say(.lost)
     await model.remove()
-    #expect(model.step == .asks && model.problem != nil)
+    #expect(!model.isOver && model.problem != nil)
     #expect(try await isThere(demo))
-    #expect(await asked(demo) == ["revoke"], "nothing is stopped of one that is still there")
+    #expect(await demo.daemon.settings.work[Self.old] == Self.work, "nothing of it is stopped")
+  }
+
+  // MARK: The list
+
+  @Test func devicesThatCouldNotBeReadAreNotNone() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let answer = Reading<DevicesAnswer>()
+    #expect(OtherDevices.trouble(answer, link: .live) == nil, "it is being read")
+    #expect(OtherDevices.trouble(answer, link: .connecting) == nil)
+    #expect(OtherDevices.trouble(answer, link: .unreachable) != nil)
+
+    await demo.daemon.turn {
+      $0.refusals["/devices"] = ErrorBody(code: .toolFailed, message: "", retryable: false)
+    }
+    await answer.read("/devices", of: workspace)
+    #expect(answer.value == nil)
+    #expect(OtherDevices.trouble(answer, link: .live)?.contains("could not be read") == true)
+
+    await demo.daemon.turn { $0.refusals = [:] }
+    await answer.read("/devices", of: workspace)
+    #expect(answer.value != nil && OtherDevices.trouble(answer, link: .live) == nil)
+    #expect(OtherDevices.trouble(answer, link: .unreachable) == nil, "what was read stays")
   }
 
   // MARK: Pictures
 
-  @Test func thePageThatRemovesADevice() async throws {
-    let (_, model) = try await removal()
+  @Test(arguments: [false, true]) func thePageThatRemovesADevice(isIdle: Bool) async throws {
+    let (_, model) = try await removal(isIdle ? [] : Self.work)
     model.say(.lost)
     let faces = [
       "poppy": BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato),
@@ -120,7 +159,8 @@ import XinuSync
       RemoveDeviceContent(model: model) { faces[$0] }
     }
     .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
-    let problems = LookPicture.check(page.padding(Space.l), "remove-device")
+    let problems = LookPicture.check(
+      page.padding(Space.l), isIdle ? "remove-device-idle" : "remove-device")
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }
