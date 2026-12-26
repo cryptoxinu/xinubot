@@ -225,7 +225,10 @@ private let bare = changed {
   }
 
   /// With a word in the system's store that nobody else reads. Only on GitHub's Macs: writing there needs root.
-  @Test(.enabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"))
+  @Test(
+    .enabled(
+      if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
+      "writes into the system's store; runs on GitHub's Mac"))
   func theStoreSaysWhatChangedBeforeSomebodyLooked() throws {
     let name = "State:/Network/Interface/xinutest0/Link"
     func store(_ words: String) throws {
