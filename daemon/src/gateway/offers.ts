@@ -1,4 +1,4 @@
-import type { OwnerBody, PairingOffer } from '@xinu/proto';
+import type { OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { offerProofText, verifySignature } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
@@ -29,6 +29,9 @@ const onCurve = (x: bigint, y: bigint): boolean =>
 
 export const refusedAtHost = (): XinuError => new XinuError('policy_blocked', 'Xinu Host refused the device');
 
+const beingLetIn = (): XinuError =>
+  new XinuError('conflict', 'this device is being let in right now. Try again in a moment');
+
 export interface CheckedOffer {
   offer: PairingOffer;
   deviceId: string;
@@ -44,6 +47,8 @@ export class Offers {
   readonly #h: () => Host;
   readonly #devices: Devices;
   readonly #newId: () => string;
+  /** The offers that Xinu Host is storing, by signing key. One at a time: two of one device would undo each other. */
+  readonly #atHost = new Map<string, CheckedOffer>();
 
   constructor(o: { host: () => Host; devices: Devices; newDeviceId: () => string }) {
     this.#h = o.host;
@@ -82,6 +87,7 @@ export class Offers {
       throw new XinuError('invalid_argument', 'no phone runs Xinu Host');
     }
     const signKeyId = keyIdOf(o.signPub);
+    if (this.#atHost.has(signKeyId)) throw beingLetIn();
     const there = this.#devices.bySignKey(r, signKeyId);
     this.#refuseRevoked(there, signKeyId);
     if (there !== null && !there.revoked && there.kind !== o.kind) {
@@ -147,18 +153,34 @@ export class Offers {
 
   /**
    * Asks the helper, which checks the owner's signature itself. False or a failure enrols nobody. Noted first, so that
-   * what the helper may have stored is undone after a crash as well.
+   * what the helper may have stored is undone after a crash as well. `left`: when the answer has to be there sooner.
    */
-  async atHost(c: CheckedOffer, owner: { body: string; keyId: string; signature: string }): Promise<void> {
+  async atHost(c: CheckedOffer, owner: OwnerSigned, left: number | null): Promise<void> {
     const { port, clock } = { port: this.#h().optional('pairingHost'), clock: this.#h().clock };
     if (port === null) throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
-    const { deviceId, approveKeyId: keyId, offer, existed } = c;
+    const { deviceId, signKeyId, approveKeyId: keyId, offer, existed } = c;
+    if (this.#atHost.has(signKeyId)) throw beingLetIn();
+    this.#atHost.set(signKeyId, c);
     this.#h().store.tx((t) => this.note(t, { deviceId, keyId: keyId ?? null, existed }));
     const asked = port.enrol({ deviceId, ...(keyId === undefined ? {} : { keyId }), owner, offer });
     const late = (): Error => new XinuError('timeout', 'Xinu Host did not answer');
-    if (!(await withDeadline(clock, HOST_MS, asked, late))) {
+    if (!(await withDeadline(clock, Math.min(HOST_MS, left ?? HOST_MS), asked, late))) {
       throw refusedAtHost();
     }
+  }
+
+  /** In the transaction that enrols the device. */
+  done(t: Tx, { deviceId, signKeyId }: CheckedOffer): void {
+    this.#atHost.delete(signKeyId);
+    this.clearNote(t, deviceId);
+  }
+
+  /** After an enrolment that came to nothing. What another offer of the same device has at Xinu Host stays. */
+  undo(c: CheckedOffer): void {
+    const now = this.#atHost.get(c.signKeyId);
+    if (now !== undefined && now !== c) return;
+    this.#atHost.delete(c.signKeyId);
+    this.settle(c.deviceId);
   }
 
   /** Undoes at the helper what has no row here: after a write that failed, and at the start after a crash. */

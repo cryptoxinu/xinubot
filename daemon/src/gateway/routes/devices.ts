@@ -22,9 +22,9 @@ export function mountDevices(p: Parts): void {
   const h = p.host;
   const { devices, offered, offers, ownerSigned } = p;
 
-  const settle = (deviceId: string): void => {
-    offered.end(deviceId);
-    offers.settle(deviceId);
+  const undo = (c: CheckedOffer): void => {
+    offered.undo(c);
+    offers.undo(c);
     devices.sendHostCalls();
   };
 
@@ -44,18 +44,19 @@ export function mountDevices(p: Parts): void {
       try {
         // First: Xinu Host remembers what it stored and had to undo as revoked, and the same Mac shows a new code.
         if (!checked.knowsTheWay) await offered.reach(checked, body.owner);
-        await offers.atHost(checked, body.owner);
+        await offers.atHost(checked, body.owner, offered.leftFor(checked));
       } catch (e) {
-        settle(checked.deviceId);
+        undo(checked);
         throw e;
       }
       return checked;
     },
     undo(prepared) {
-      settle((prepared as CheckedOffer).deviceId);
+      undo(prepared as CheckedOffer);
     },
     handle(t, { body }, c, prepared) {
-      const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = prepared as CheckedOffer;
+      const checked = prepared as CheckedOffer;
+      const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = checked;
       const there = devices.bySignKey(t, signKeyId);
       // The helper took its time: the device can have been revoked, or enrolled by another offer.
       if (existed ? there?.id !== deviceId || there.revoked : there !== null && !there.revoked) {
@@ -74,7 +75,8 @@ export function mountDevices(p: Parts): void {
         devices.addApprovalKey(t, { ...key, ...signed }, now);
       }
       devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
-      offers.clearNote(t, deviceId);
+      offers.done(t, checked);
+      offered.letIn(checked);
       return { status: 201, response: { deviceId } };
     },
     after: () => devices.watchLate(),

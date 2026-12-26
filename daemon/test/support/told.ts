@@ -16,13 +16,15 @@ type List = Parameters<LinkHost['admit']>[0];
 export class Told implements LinkHost {
   readonly lists: List[] = [];
   fails = 0;
-  admit(list: List): Promise<void> {
+  /** It takes a list only when this is over. */
+  holds: Promise<void> | null = null;
+  async admit(list: List): Promise<void> {
     if (this.fails > 0) {
       this.fails -= 1;
-      return Promise.reject(new Error('Xinu Host did not answer'));
+      throw new Error('Xinu Host did not answer');
     }
+    if (this.holds !== null) await this.holds;
     this.lists.push(list);
-    return Promise.resolve();
   }
   /** The offers that were to be dialled, by id. */
   readonly dialled: string[] = [];

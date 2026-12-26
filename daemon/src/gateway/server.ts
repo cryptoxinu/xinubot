@@ -410,6 +410,9 @@ export class GatewayServer {
     this.#checkSignature(req, claims, known.pub);
     this.#connections.verified(req.socket);
     try {
+      // What stands here still is what an offer from before has left. The Mac waits for the answer to its new one.
+      if (known.device !== null && this.#p.offered.isWaiting(known.device.id))
+        throw new XinuError('pairing_pending', 'waiting for both answers');
       const status = this.#p.pairing.status(known.device);
       const link = this.#p.offered.answered(status.deviceId);
       this.#send(res, 200, asJson({ ...status, ...(link === undefined ? {} : { link }) }), claims.nonce);

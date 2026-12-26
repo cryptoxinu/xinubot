@@ -10,6 +10,8 @@ import type { EnrolAsked } from './ports.ts';
 const REACH_MS = 15_000;
 /** The Mac reads the answer that lets it in, checks it, and may have to ask once more. */
 const LAST_WORDS_MS = 5_000;
+/** Less than this and Xinu Host is not asked: what it stores and has to take back counts as revoked there for good. */
+const STORE_MS = 5_000;
 /** As many as the list of Xinu Host holds. */
 const MAX_OPEN = 8;
 export const UNREACHABLE =
@@ -18,11 +20,20 @@ export const UNREACHABLE =
 /** Xinu Host has looked at the offer itself and takes it from nobody. Another network would not help. */
 const REFUSALS: readonly string[] = ['bad_signature', 'approval_mismatch', 'device_revoked', 'stale_epoch'];
 
+const almostOver = (): XinuError =>
+  new XinuError('approval_expired', 'the offer has almost run out. Show a new one');
+const replaced = (): XinuError =>
+  new XinuError('conflict', 'this offer no longer counts. Take the code that the new device shows now');
+
 interface Open {
+  offerId: string;
+  signKeyId: string;
   key: string;
   /** Where the new device finds this Mac, once it was reached. */
   place: LinkPlace | null;
   expiresAt: number;
+  /** The device stands here with this offer. Until then its answer is the one to an offer from before. */
+  isIn: boolean;
   isAnswered: boolean;
   timer: { cancel(): void };
 }
@@ -37,7 +48,6 @@ export class Offered {
   readonly #feed: () => AdmissionFeed;
   readonly #list: (keys: string[]) => Promise<void>;
   readonly #fault: () => string | null;
-  readonly #keyOf: (deviceId: string) => string | null;
   /** By device. */
   readonly #open = new Map<string, Open>();
 
@@ -47,13 +57,11 @@ export class Offered {
     feed: () => AdmissionFeed;
     list: (keys: string[]) => Promise<void>;
     linkFault: () => string | null;
-    keyOf: (deviceId: string) => string | null;
   }) {
     this.#h = o.host;
     this.#feed = o.feed;
     this.#list = o.list;
     this.#fault = o.linkFault;
-    this.#keyOf = o.keyOf;
   }
 
   /** A device that ends takes its way with it. */
@@ -69,49 +77,88 @@ export class Offered {
 
   /**
    * The caller has checked the owner's signature over the offer, and Xinu Host does so before it dials. Nothing is enrolled
-   * yet. Throws when nobody answers there.
+   * yet. Throws when nobody answers there. The newest code of a device counts, and ends what an older one still waits for.
    */
-  async reach({ deviceId, approveKeyId: keyId, offer }: CheckedOffer, owner: OwnerSigned): Promise<void> {
+  async reach(c: CheckedOffer, owner: OwnerSigned): Promise<void> {
+    const { deviceId, signKeyId, approveKeyId: keyId, offer } = c;
     const key = offer.link?.id;
     if (key === undefined) return;
     const fault = this.#fault();
     if (fault !== null) throw new XinuError('conflict', fault, { reason: 'link_off' });
-    for (const [id, o] of [...this.#open]) if (o.key === key || id === deviceId) this.#drop(id);
+    const { clock, log } = this.#h();
+    if (offer.expiresAt - clock.now() < STORE_MS + LAST_WORDS_MS) throw almostOver();
+    for (const [id, o] of [...this.#open])
+      if (o.key === key || o.signKeyId === signKeyId || id === deviceId) this.#drop(id);
     if (this.#open.size >= MAX_OPEN)
       throw new XinuError('conflict', 'too many new devices are being added at once');
-    const { clock, log } = this.#h();
     const entry: Open = {
-      ...{ key, place: null, expiresAt: offer.expiresAt, isAnswered: false },
+      ...{ offerId: offer.offerId, signKeyId, key, place: null, expiresAt: offer.expiresAt },
+      ...{ isIn: false, isAnswered: false },
       timer: clock.setTimer(Math.max(offer.expiresAt - clock.now(), 0), () => this.end(deviceId)),
     };
     this.#open.set(deviceId, entry);
     const late = (): Error => new XinuError('timeout', 'Xinu Host did not answer');
     const asked = { deviceId, ...(keyId === undefined ? {} : { keyId }), owner, offer };
-    let refused = false;
+    let failure = new XinuError('unreachable', UNREACHABLE);
     try {
-      entry.place = await withDeadline(clock, REACH_MS, this.#dial(asked), late);
+      entry.place = await withDeadline(clock, REACH_MS, this.#dial(asked, entry), late);
     } catch (e) {
       log.error('link.dial', e, { deviceId });
-      refused = e instanceof XinuError && REFUSALS.includes(e.code);
+      if (e instanceof XinuError && REFUSALS.includes(e.code)) failure = refusedAtHost();
+      // It was reached, and yet Xinu Host has no way that it could be told.
+      else if (e instanceof XinuError && e.code === 'conflict')
+        failure = new XinuError('conflict', e.message, { reason: 'link_off' });
     }
-    if (entry.place !== null && this.#open.get(deviceId) === entry) return;
-    if (this.#open.get(deviceId) === entry) this.end(deviceId);
-    throw refused ? refusedAtHost() : new XinuError('unreachable', UNREACHABLE);
+    const isOpen = this.#open.get(deviceId) === entry;
+    if (entry.place !== null && isOpen) return;
+    if (isOpen) this.end(deviceId);
+    else if (offer.expiresAt > clock.now()) throw replaced();
+    throw failure;
   }
 
-  async #dial(asked: EnrolAsked): Promise<LinkPlace | null> {
+  async #dial(asked: EnrolAsked, entry: Open): Promise<LinkPlace | null> {
     const host = this.#h().optional('linkHost');
     if (host === null) return null;
     await this.#tell();
     // Xinu Host dials nobody who is not on the list that it has.
     await this.#feed().settled();
+    // That can have taken longer than whoever asked for the dial has waited.
+    if (this.#open.get(asked.deviceId) !== entry) return null;
     return (await host.dial(asked)).link ?? null;
+  }
+
+  /**
+   * Asked right before Xinu Host stores the device: how long that may take, so that the answer still finds its way. Null:
+   * as long as ever. Throws when the way is gone meanwhile, or nearly so.
+   */
+  leftFor({ deviceId, offer, knowsTheWay }: CheckedOffer): number | null {
+    if (offer.link === undefined || knowsTheWay) return null;
+    if (this.#open.get(deviceId)?.offerId !== offer.offerId) throw replaced();
+    const left = offer.expiresAt - this.#h().clock.now() - LAST_WORDS_MS;
+    if (left < STORE_MS) throw almostOver();
+    return left;
+  }
+
+  /** In the transaction that enrols the device. One that fails ends the way with `undo`. */
+  letIn({ deviceId, offer }: CheckedOffer): void {
+    const o = this.#open.get(deviceId);
+    if (o?.offerId === offer.offerId) o.isIn = true;
+  }
+
+  /** What was asked for with this offer came to nothing. The way of a newer one stays. */
+  undo({ deviceId, offer }: CheckedOffer): void {
+    if (this.#open.get(deviceId)?.offerId === offer.offerId) this.end(deviceId);
+  }
+
+  /** Whether an offer of a device that is known already has not come to its end. */
+  isWaiting(deviceId: string): boolean {
+    return this.#open.get(deviceId)?.isIn === false;
   }
 
   /** What the answer that lets the device in says of the way here. Its own way for that answer ends soon after. */
   answered(deviceId: string): LinkPlace | undefined {
-    const o = this.#letIn(deviceId);
-    if (o === undefined || o.place === null) return undefined;
+    const o = this.#open.get(deviceId);
+    if (o?.isIn !== true || o.place === null) return undefined;
     if (!o.isAnswered) {
       o.isAnswered = true;
       o.timer.cancel();
@@ -122,18 +169,12 @@ export class Offered {
     return o.place;
   }
 
-  /** Called for each request of a known device. By the key that was dialled it has found its own way here. */
-  called(deviceId: string): void {
-    if (this.#letIn(deviceId) !== undefined) this.end(deviceId);
-  }
-
   /**
-   * Its open offer, once the device stands here with the key of it. One that is let in once more, with a new link key, is
-   * known all the while, and calls by its old one until then.
+   * Called for each request of a known device. Once it is in it has found its own way here. One that is let in once more is
+   * known all the while, and calls by its old way until then.
    */
-  #letIn(deviceId: string): Open | undefined {
-    const o = this.#open.get(deviceId);
-    return o !== undefined && this.#keyOf(deviceId) === o.key ? o : undefined;
+  called(deviceId: string): void {
+    if (this.#open.get(deviceId)?.isIn === true) this.end(deviceId);
   }
 
   /** It calls by itself now, it was refused, or its time is over. */
