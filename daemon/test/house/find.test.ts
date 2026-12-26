@@ -317,10 +317,11 @@ test('house.find.where: the place and the name of a thing count only when one an
     value: { priority: 0, weight: 0, port: 80, target: ['lamp', 'local'].join('.') },
   };
   const text = TxtRecord(whole, ['mac=aabbccddeeff'], Seconds(120));
-  const says = (address: string, answers: object[]): void =>
+  type Answers = NonNullable<Parameters<typeof DnsCodec.encode>[0]['answers']>;
+  const says = (address: string, answers: Answers): void =>
     hear({
       ...{ address, port: 5353 },
-      data: DnsCodec.encode({ messageType: DnsMessageType.Response, answers } as never) as Uint8Array,
+      data: DnsCodec.encode({ messageType: DnsMessageType.Response, answers }) as Uint8Array,
     });
   // The lamp itself was heard before.
   says('192.0.2.20', [name, place, text]);
