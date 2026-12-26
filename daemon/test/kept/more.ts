@@ -28,6 +28,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
+  'POST /views/{id}/simpler': 'only for a view that holds more than its card shows, and here there is none',
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
@@ -124,6 +125,10 @@ async function doesMore(w: World): Promise<void> {
     async view() {
       await phone.change('POST', `/cards/${only('SELECT card_id AS id FROM views')}/seen`);
       await w.ask(only('SELECT thread_id AS id FROM views'), RENAMES);
+      const view = `/views/${only('SELECT id FROM views')}`;
+      await phone.change('POST', `${view}/bring-back`, { rev: 1 });
+      await phone.change('DELETE', view);
+      await phone.change('POST', `${view}/restore`);
     },
     // The vault has it already, so it stays there for the place that said it first.
     async again() {
