@@ -1,0 +1,124 @@
+import type { Connections } from '../../../connections/service.ts';
+import type { Account, Credentials } from '../../../connections/types.ts';
+import { EffectNotApplied } from '../../../engine/types.ts';
+import { XinuError } from '../../../errors.ts';
+import { type MailConnector, type Under, configOf, reasonIn } from '../index.ts';
+import type { Imap } from '../imap/index.ts';
+import { maySend } from '../send.ts';
+import type { MailBackend, MailRef, Standing } from '../types.ts';
+import { type Changer, type LabelChange, holds, isSame } from './types.ts';
+
+export type { LabelChange } from './types.ts';
+
+export interface ChangeParts {
+  mail: MailConnector;
+  connections: () => Pick<Connections, 'reportFailure'>;
+  changers: Readonly<Record<MailBackend['id'], Changer>>;
+}
+/** `null`: it was not in the inbox, so nothing was moved. `messageId`: its id where it lies now, if the provider says it. */
+export type Archived = { messageId: string | null } | null;
+
+/** It has mailboxes and no labels. A mail that is moved gets another id there. */
+export const imapChanger = (imap: Pick<Imap, 'moveTo'>): Changer => ({
+  ...{ label: null, isTaken: () => false },
+  move: (c, id, to) => imap.moveTo(c, id, to),
+});
+
+/**
+ * Labels and the archive (rule 31): one mail at a time, named by its whole ref, and nothing else of a mailbox. Nothing here
+ * deletes a mail, and what a mail says has no part in it.
+ */
+export class MailChanges {
+  readonly #p: ChangeParts;
+
+  constructor(p: ChangeParts) {
+    this.#p = p;
+  }
+  #changer(a: Account): Changer {
+    return this.#p.changers[configOf(a).backend];
+  }
+
+  hasLabels(a: Account): boolean {
+    return this.#changer(a).label !== null;
+  }
+  /** Whether the owner has allowed it. When not, their connection asks them, and what only reads goes on (rule 21). */
+  isAllowed(a: Account): boolean {
+    if (maySend(a)) return true;
+    this.#p.connections().reportFailure(a.id, 'more_access_needed');
+    return false;
+  }
+  /** Throws for what is no change of labels. */
+  check(a: Account, { add, remove }: LabelChange): void {
+    const refuse = (message: string): never => {
+      throw new XinuError('invalid_argument', message);
+    };
+    if (add.length + remove.length === 0) refuse('name a label to add or to remove');
+    for (const name of [...add, ...remove]) {
+      if (name.trim() !== name || name === '') refuse('a label begins and ends with no space');
+      if (this.#changer(a).isTaken(name))
+        refuse(`${name} is no label of the owner but one of the service itself`);
+    }
+    if (add.some((name) => holds(remove, name))) refuse('one label cannot be both added and removed');
+  }
+
+  /** How it stands. An id that this account does not hold in this thread is not there. */
+  async standing(a: Account, ref: Pick<MailRef, 'threadId' | 'messageId'>, o?: Under): Promise<Standing> {
+    const s = await this.#p.mail.at(a, (b, c) => b.standing(c, ref.messageId), o);
+    if (s.threadId !== ref.threadId || s.draft)
+      throw new XinuError('not_found', 'there is no such mail in this account');
+    return s;
+  }
+
+  /** What it has really changed. A label that is there is not set again. */
+  async label(a: Account, id: string, was: Standing, wanted: LabelChange, o?: Under): Promise<LabelChange> {
+    const once = (all: readonly string[]): string[] =>
+      all.filter((x, i) => all.findIndex((y) => isSame(x, y)) === i);
+    const change = {
+      add: once(wanted.add.filter((name) => !holds(was.labels, name))),
+      remove: once(wanted.remove.filter((name) => holds(was.labels, name))),
+    };
+    const { label } = this.#changer(a);
+    if (label === null) throw new EffectNotApplied('this mailbox has no labels');
+    if (change.add.length + change.remove.length > 0)
+      await this.#change(a, (c) => label(c, id, was, change), o);
+    return change;
+  }
+  /** Only out of the inbox: what the owner has put into another folder, or thrown away, stays where it is. */
+  async archive(a: Account, id: string, was: Standing, o?: Under): Promise<Archived> {
+    if (was.place !== 'inbox') return null;
+    return { messageId: await this.#change(a, (c) => this.#changer(a).move(c, id, 'archive'), o) };
+  }
+  /** Back into the inbox, unless the owner has done something else with it since. */
+  async putBack(a: Account, id: string, o?: Under): Promise<'back' | 'left'> {
+    let place: Standing['place'];
+    try {
+      ({ place } = await this.#p.mail.at(a, (b, c) => b.standing(c, id), o));
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return 'left';
+      throw e;
+    }
+    if (place === 'archive') await this.#change(a, (c) => this.#changer(a).move(c, id, 'inbox'), o);
+    return place === 'elsewhere' ? 'left' : 'back';
+  }
+
+  /** What was done is done, also when the account was paused with the last byte of the answer. */
+  async #change<T>(a: Account, work: (c: Credentials) => Promise<T>, o?: Under): Promise<T> {
+    const done: { is?: { got: T } } = {};
+    try {
+      return await this.#p.mail.at(
+        a,
+        async (_, c) => {
+          const got = await work(c);
+          done.is = { got };
+          return got;
+        },
+        o,
+      );
+    } catch (e) {
+      if (done.is !== undefined) return done.is.got;
+      const reason = e instanceof EffectNotApplied ? reasonIn(e.cause) : null;
+      if (reason !== null) this.#p.connections().reportFailure(a.id, reason);
+      throw e;
+    }
+  }
+}

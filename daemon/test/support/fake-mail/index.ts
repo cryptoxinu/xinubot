@@ -1,3 +1,4 @@
+import type { JsonObject } from '@xinu/proto';
 import type { Clock } from '../../../src/ports.ts';
 import type { FakeAuth, Person } from '../fake-auth/server.ts';
 import type { Answer, Asked, FixtureWeb } from '../fixture-web.ts';
@@ -43,6 +44,11 @@ const SENDS = {
   google: '/upload/gmail/v1/users/me/messages/send',
   microsoft: '/v1.0/me/sendMail',
 } as const;
+/** What sets a label or moves one mail. */
+const CHANGES = {
+  google: /^POST \/(?:labels|messages\/[^/]+\/modify)$/,
+  microsoft: /^(?:PATCH \/messages\/[^/]+|POST \/messages\/[^/]+\/move)$/,
+} as const;
 /** A mail that was handed in, and that is with its readers now. */
 export interface Taken extends Arrived {
   provider: MailProvider;
@@ -69,7 +75,7 @@ export class FakeMail {
   /** Said in the place of an answer, each once, to the questions whose path it names. */
   readonly refusals: { answer: Answer; when?: RegExp }[] = [];
   readonly taken: Taken[] = [];
-  /** Said after a mail was taken, in the place of the good answer, each once: it is on its way all the same. */
+  /** Said after a mail was taken or changed, in the place of the good answer, each once: it is done all the same. */
   readonly thenSays: Answer[] = [];
   /** Google writes a `Message-ID` of its own over that of the sender. */
   keepsIds = false;
@@ -149,11 +155,20 @@ export class FakeMail {
         : no(401, 'InvalidAuthenticationToken');
     const has = (of: RegExp): boolean => scopes.some((s) => of.test(s));
     const isSend = r.method === 'POST' && one.path === '/send';
+    const isChange = CHANGES[provider].test(`${r.method} ${one.path}`);
     const isAllowed = isGoogle
-      ? has(isSend ? /\/auth\/gmail\.modify$/ : /\/auth\/gmail\.(?:readonly|modify)$/)
-      : has(one.path === '' ? /user\.read$/i : isSend ? /mail\.send$/i : /mail\.read(?:write)?$/i);
-    // Whatever else writes is refused as well.
-    if (!isAllowed || !(isSend || r.method === 'GET'))
+      ? has(isSend || isChange ? /\/auth\/gmail\.modify$/ : /\/auth\/gmail\.(?:readonly|modify)$/)
+      : has(
+          one.path === ''
+            ? /user\.read$/i
+            : isSend
+              ? /mail\.send$/i
+              : isChange
+                ? /mail\.readwrite$/i
+                : /mail\.read(?:write)?$/i,
+        );
+    // Whatever else writes, such as to delete, is refused as well.
+    if (!isAllowed || !(isSend || isChange || r.method === 'GET'))
       return isGoogle
         ? json(
             {
@@ -169,9 +184,18 @@ export class FakeMail {
     if (open > AT_ONCE[provider]) return isGoogle ? tooMany() : no(429, 'ApplicationThrottled');
     const box = this.box(person);
     if (isSend) return this.#take(provider, box, r);
-    if (isGoogle) return this.gmail.answer(box, one.path, one.query);
     const prefer = String(r.headers['prefer'] ?? '');
-    return this.graph.answer(box, one.path, one.query, prefer.includes('IdType="ImmutableId"'));
+    const immutable = prefer.includes('IdType="ImmutableId"');
+    if (isChange) {
+      const body = JSON.parse(r.body) as JsonObject;
+      const tag = r.headers['if-match'];
+      const done = isGoogle
+        ? this.gmail.change(box, one.path, body)
+        : this.graph.change(box, one.path, body, { immutable, ...(tag === undefined ? {} : { tag }) });
+      return (done.status ?? 200) < 300 ? (this.thenSays.shift() ?? done) : done;
+    }
+    if (isGoogle) return this.gmail.answer(box, one.path, one.query);
+    return this.graph.answer(box, one.path, one.query, immutable);
   }
   /** The mail is with its readers, and stands among what was sent. */
   #take(provider: MailProvider, box: MailBox, r: Asked): Answer {

@@ -24,6 +24,7 @@ import { CallLimits, NeverBegun, Stopped } from './limits.ts';
 import {
   type Outcome,
   brokenOff,
+  CannotDo,
   called,
   cannot,
   fieldsOf,
@@ -334,6 +335,7 @@ export class Executor implements ToolExecutor {
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
     } catch (e) {
+      if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
     }
     let decision: Decision;

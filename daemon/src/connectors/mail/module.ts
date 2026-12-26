@@ -2,7 +2,14 @@ import { registerAccountTool } from '../../web/accounts.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
-import { registerFacts, registerRepliedTo, registerSubjectRule } from '../../policy/index.ts';
+import { onActionState } from '../../engine/registry.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
+import {
+  registerFacts,
+  registerRepliedTo,
+  registerStoreAccess,
+  registerSubjectRule,
+} from '../../policy/index.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -19,12 +26,15 @@ import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
+import { MailChanges, imapChanger } from './change/index.ts';
+import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
+import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
 import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
-import { MailConnector } from './index.ts';
+import { MailConnector, mailRow } from './index.ts';
 import { linksIn } from './links.ts';
 import { mailGaps } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
@@ -63,6 +73,7 @@ export function mailModule(o: {
   ca?: string;
 }): DaemonModule {
   let sender: MailSender | null = null;
+  let notices: ArchiveNotices | null = null;
   return {
     name: 'mail',
     core: false,
@@ -97,8 +108,26 @@ export function mailModule(o: {
       for (const d of mailDescriptors({ clock, store, mail: connector, backends, mask }))
         registerConnection(d);
 
+      const changes = new MailChanges({
+        ...{ mail: connector, connections: () => h.port('connections') },
+        changers: {
+          gmail: new GmailChanger(http, backends.gmail),
+          graph: new GraphChanger(http),
+          imap: imapChanger(imap),
+        },
+      });
+      notices = new ArchiveNotices({ clock, store, changes, log: () => h.log });
+      onActionState(MAIL_TOOL, 'archive', notices.noted);
+      onNoticeAction(MAIL_ARCHIVED, notices.act, { alsoSettled: true });
+      // The mailbox that the owner has signed in to is theirs. That a firm shares one behind it, no service says.
+      registerStoreAccess(MAIL_TOOL, (target) => {
+        const id = typeof target['account'] === 'string' ? target['account'] : '';
+        const { label, binding } = store().readTx((r) => mailRow(r, id));
+        return Promise.resolve({ ref: label, access: 'only_owner', version: String(binding) });
+      });
+
       const tool = mailTool({
-        ...{ store, mail: connector },
+        ...{ store, mail: connector, changes, mask },
         refused: () => h.port('refusedSearches'),
         room: () => h.port('quotas').assertRoom('files'),
       });
@@ -149,6 +178,11 @@ export function mailModule(o: {
         },
       });
     },
-    stop: async () => sender?.stop(),
+    work: () => {
+      // An Undo that a stop has cut off. Nobody waits for it.
+      void notices?.resume();
+      return Promise.resolve();
+    },
+    stop: async () => void (await Promise.all([sender?.stop(), notices?.stop()])),
   };
 }

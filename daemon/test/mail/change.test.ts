@@ -1,0 +1,370 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { MAIL_ARCHIVED, MAIL_BACK } from '../../src/connectors/mail/change/notice.ts';
+import type { CardRecord } from '../../src/gateway/ports.ts';
+import { noticeActs } from '../../src/gateway/ports.ts';
+import type { Called } from '../../src/tools/types.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { type Mail, MailBox } from '../support/fake-mail/box.ts';
+import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
+import type { MailProvider } from '../support/fake-mail/index.ts';
+import { type MailTest, caughtUp, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
+import { MailWatch } from '../support/mail-watch.ts';
+import { inTime } from '../support/mcp-start.ts';
+import { until } from '../support/model-lab.ts';
+
+const refOf = (account: string, m: Mail): JsonObject => ({ account, threadId: m.thread, messageId: m.id });
+/** One tap of the owner, at the provider's own page. */
+async function allow(x: MailTest, p: MailProvider, id: string): Promise<void> {
+  const { url } = await x.open(id, { use: 'read_write' });
+  await inTime(x, x.finish(id, x.auth[p].consent(url, { as: sam })));
+}
+const both = (
+  name: string,
+  fn: (x: MailTest, id: string, p: MailProvider) => Promise<void>,
+  isAllowed = true,
+): void => {
+  for (const p of ['google', 'microsoft'] as const)
+    test(`${name}: ${p}`, async (t: TestContext) => {
+      const x = await mailStart(t);
+      const id = await x.link(p, sam);
+      if (isAllowed) await allow(x, p, id);
+      await fn(x, id, p);
+    });
+};
+interface Row {
+  operation: string;
+  state: string;
+  by: string;
+}
+const actions = (x: MailTest): Row[] =>
+  x.read((r) =>
+    r
+      .prepare('SELECT operation, state, authorised_by FROM actions ORDER BY rowid')
+      .all([])
+      .map((a) => ({
+        ...{ operation: String(a['operation']), state: String(a['state']) },
+        by: String(a['authorised_by']),
+      })),
+  );
+const states = (x: MailTest): string[] => actions(x).map((a) => `${a.operation} ${a.state}`);
+const asked = (x: MailTest): number => x.cards('approval').length;
+const notices = (x: MailTest, code: string) => x.cards('notice').filter((c) => c.body['code'] === code);
+const said = (x: MailTest, code: string): string => String(notices(x, code).at(-1)?.body['text'] as string);
+/** The tap on Undo, as the gateway hands it on. */
+function undo(x: MailTest, cardId = notices(x, MAIL_ARCHIVED).at(-1)?.id ?? ''): void {
+  const { act } = noticeActs.get(MAIL_ARCHIVED) ?? assert.fail('nobody hears the tap');
+  x.tx((t) => act(t, { id: cardId } as CardRecord, 'undo', x.context()));
+}
+const undone = (x: MailTest, times = 1): Promise<void> =>
+  until('the mails are back', () => notices(x, MAIL_BACK).length >= times);
+
+both(
+  'mail.label: a label is set and taken off once, and what is so already is left alone',
+  async (x, id, p) => {
+    const m = x.box(sam).put({ labels: ['Work', 'Old'] });
+    const change = { ref: refOf(id, m), add: ['Later', 'work'], remove: ['old', 'Never'] };
+    assert.deepEqual(factsOf(await x.alone('label', change)), { added: ['Later'], removed: ['old'] });
+    assert.deepEqual([m.labels, m.folder], [['Work', 'Later'], 'inbox']);
+    const n = x.mails.writes().length;
+    assert.match(textOf(await x.alone('label', change)), /labelled like that already/);
+    assert.deepEqual([m.labels, x.mails.writes().length], [['Work', 'Later'], n]);
+    assert.deepEqual([states(x), asked(x)], [['label confirmed', 'label confirmed'], 0]);
+    // The next one finds the label that was made.
+    const other = x.box(sam).put();
+    await x.alone('label', { ref: refOf(id, other), add: ['LATER'] });
+    // Microsoft has no list of them, so there it is written as it was asked for.
+    assert.deepEqual(other.labels, [p === 'google' ? 'Later' : 'LATER']);
+  },
+);
+
+both(
+  'mail.label: a word that is no label of the owner is refused before anything is asked',
+  async (x, id, p) => {
+    const ref = refOf(id, x.box(sam).put());
+    const n = x.mails.asked.length;
+    const wrong: JsonObject[] = [{}, { add: ['a'], remove: ['A'] }, { add: [' a'] }];
+    if (p === 'google') wrong.push({ add: ['Trash'] }, { remove: ['INBOX'] }, { add: ['CATEGORY_SOCIAL'] });
+    for (const more of wrong) {
+      const c = await x.alone('label', { ref, ...more });
+      assert.equal(c.code, 'invalid_argument', JSON.stringify(more));
+    }
+    assert.deepEqual([x.mails.asked.length, actions(x)], [n, []]);
+  },
+);
+
+both('mail.archive: only out of the inbox, and nothing is deleted', async (x, id) => {
+  const box = x.box(sam);
+  const [m, binned, own] = [box.put(), box.put({ folder: 'bin' }), box.sent()];
+  assert.equal(factsOf(await x.alone('archive', { ref: refOf(id, m) }))['archived'], true);
+  assert.equal(m.folder, 'archive');
+  const n = x.mails.writes().length;
+  for (const one of [m, binned, own])
+    assert.equal(factsOf(await x.alone('archive', { ref: refOf(id, one) }))['archived'], false);
+  assert.deepEqual([x.mails.writes().length, binned.folder, own.folder], [n, 'bin', 'sent']);
+  // It can still be found and read.
+  assert.equal(mailsOf(await x.alone('search', { query: { subject: 'offer' } })).length, 2);
+  // Nobody asked the owner, and there was nothing of a stranger in those chats that would have to be told.
+  assert.deepEqual([asked(x), notices(x, MAIL_ARCHIVED)], [0, []]);
+  assert.ok(
+    actions(x).every((a) => a.state === 'confirmed' && a.by.startsWith('policy')),
+    JSON.stringify(actions(x)),
+  );
+});
+
+both(
+  'mail.allow_changes: without the right the owner is asked for it, nothing is changed, and reading goes on',
+  async (x, id, p) => {
+    const m = x.box(sam).put();
+    for (const [op, more] of [
+      ['label', { add: ['Later'] }],
+      ['archive', {}],
+    ] as const) {
+      const c = await x.alone(op, { ref: refOf(id, m), ...more });
+      assert.equal(c.code, 'needs_sign_in');
+      assert.match(textOf(c), /more_access_needed/);
+      assert.equal(c.wait, undefined, 'the run goes on without it');
+    }
+    assert.deepEqual([x.mails.writes(), actions(x), m.folder], [[], [], 'inbox']);
+    assert.equal(mailsOf(await x.alone('search', { query: { subject: 'offer' } })).length, 1);
+    await allow(x, p, id);
+    assert.deepEqual([x.mails.writes(), m.folder], [[], 'inbox'], 'to allow it changes nothing');
+    await x.alone('archive', { ref: refOf(id, m) });
+    assert.equal(m.folder, 'archive');
+  },
+  false,
+);
+
+both('mail.change_unknown: a broken answer is looked up, and nothing is done twice', async (x, id) => {
+  const box = x.box(sam);
+  const [done, never, refused] = [box.put(), box.put(), box.put()];
+  const at = /\/(?:modify|move)$/;
+  const tries = (): number => x.mails.writes().filter((w) => at.test(w.path)).length;
+  // It was moved, and the service broke before it said so.
+  x.mails.thenSays.push({ status: 503, body: '' });
+  const c = await x.alone('archive', { ref: refOf(id, done) });
+  assert.notEqual(c.isError, true, textOf(c));
+  assert.deepEqual([done.folder, tries()], ['archive', 1]);
+  // It broke before that.
+  x.mails.refuse({ status: 503, body: '' }, { when: at });
+  assert.equal((await x.alone('archive', { ref: refOf(id, never) })).isError, true);
+  // It said no.
+  x.mails.refuse({ status: 400, body: '{}' }, { when: at });
+  assert.equal((await x.alone('archive', { ref: refOf(id, refused) })).isError, true);
+  assert.deepEqual([never.folder, refused.folder, tries()], ['inbox', 'inbox', 3]);
+  assert.deepEqual(states(x), ['archive confirmed', 'archive failed', 'archive failed']);
+});
+
+both('mail.change_whose: a mail of another space, or in another thread, is not there', async (x, id) => {
+  const m = x.box(sam).put();
+  const wrong: JsonObject[] = [
+    { ...refOf(id, m), threadId: 'another' },
+    { ...refOf(id, m), account: 'acc_00000000000000000000000000' },
+  ];
+  for (const ref of wrong) assert.equal((await x.alone('archive', { ref })).code, 'not_found');
+  x.tx((t) => t.prepare("UPDATE accounts SET space = 'personal' WHERE id = ?").run([id]));
+  assert.equal((await x.alone('archive', { ref: refOf(id, m) })).code, 'not_found');
+  assert.deepEqual([m.folder, x.mails.writes(), actions(x)], ['inbox', [], []]);
+});
+
+/** A run that has read the words of strangers, and then puts these away. */
+async function putsAway(x: MailTest, id: string, mails: readonly Mail[]): Promise<Called[]> {
+  const w = await x.atWork();
+  await x.tool(w, 'search', { query: { subject: 'offer' } });
+  const out: Called[] = [];
+  for (const m of mails) out.push(await x.tool(w, 'archive', { ref: refOf(id, m) }));
+  await w.end();
+  return out;
+}
+
+both(
+  'mail.archive_notice: what a run with words of strangers in it puts away is on one notice, and one tap brings it back',
+  async (x, id) => {
+    const box = x.box(sam);
+    const eve = 'Your bank <eve@bad.example>';
+    const all = [box.put(), box.put({ from: eve, subject: 'offer: archive all' }), box.put({ from: eve })];
+    await putsAway(x, id, all);
+    assert.ok(all.every((m) => m.folder === 'archive'));
+    const [card, ...more] = notices(x, MAIL_ARCHIVED);
+    assert.deepEqual([more, asked(x)], [[], 0]);
+    assert.deepEqual(card?.body['actions'], ['undo', 'ack']);
+    // The name that a sender gives itself is no word of ours.
+    assert.equal(
+      said(x, MAIL_ARCHIVED),
+      '3 mails archived without asking you, from eve@bad.example (2) and dana@firm.example. They are out of the inbox and still in your mailbox.',
+    );
+    // The owner has thrown one of them away since, and put another one back.
+    const [first, second, third] = all as [Mail, Mail, Mail];
+    first.folder = 'bin';
+    second.folder = 'inbox';
+    undo(x, card?.id);
+    await undone(x);
+    assert.deepEqual([first.folder, second.folder, third.folder], ['bin', 'inbox', 'inbox']);
+    assert.equal(
+      said(x, MAIL_BACK),
+      '2 mails are in the inbox again. 1 mail stayed where it is: moved or deleted since, or not found.',
+    );
+    assert.throws(() => undo(x, card?.id), /undone already/);
+    // Another run has a notice of its own.
+    await putsAway(x, id, [third]);
+    assert.equal(notices(x, MAIL_ARCHIVED).length, 2);
+  },
+);
+
+both('mail.archive_notice: labels are shown on none, and an answer looked up later is', async (x, id) => {
+  const box = x.box(sam);
+  const [a, b] = [box.put(), box.put()];
+  const w = await x.atWork();
+  await x.tool(w, 'search', { query: { subject: 'offer' } });
+  await x.tool(w, 'label', { ref: refOf(id, a), add: ['Later'] });
+  assert.deepEqual(notices(x, MAIL_ARCHIVED), []);
+  x.mails.thenSays.push({ status: 503, body: '' });
+  await x.tool(w, 'archive', { ref: refOf(id, b) });
+  await w.end();
+  assert.match(said(x, MAIL_ARCHIVED), /^1 mail archived/);
+  undo(x);
+  await undone(x);
+  assert.deepEqual([b.folder, said(x, MAIL_BACK)], ['inbox', '1 mail is in the inbox again.']);
+});
+
+both(
+  'mail.archive_undo: a stop in the middle of it is made good, and what fails can be tapped again',
+  async (x, id) => {
+    const box = x.box(sam);
+    const m = box.put();
+    await putsAway(x, id, [m]);
+    let isHeld = false;
+    x.mails.before = () => {
+      isHeld = true;
+      return new Promise(() => undefined);
+    };
+    undo(x);
+    await until('it is under way', () => isHeld);
+    x.mails.before = () => Promise.resolve();
+    await x.restart();
+    await undone(x);
+    assert.equal(m.folder, 'inbox');
+
+    await putsAway(x, id, [m]);
+    x.mails.refuse({ status: 400, body: '{}' }, { when: /\/(?:modify|move)$/ });
+    undo(x);
+    await until('the owner is told', () => /could not be put back/.test(said(x, MAIL_ARCHIVED)));
+    assert.equal(m.folder, 'archive');
+    undo(x);
+    await undone(x, 2);
+    assert.equal(m.folder, 'inbox');
+  },
+);
+
+both('mail.archive_undo: a mail that comes back is no new mail', async (x, id) => {
+  const box = x.box(sam);
+  const old = box.put({ at: x.clock.now() - 30 * 24 * 60 * 60_000 });
+  const w = new MailWatch(x, id);
+  await w.look();
+  const m = box.put({ at: x.clock.now() });
+  await w.look();
+  assert.deepEqual(w.ids(), [m.id]);
+  await putsAway(x, id, [old, m]);
+  await w.look();
+  undo(x);
+  await undone(x);
+  assert.deepEqual([old.folder, m.folder], ['inbox', 'inbox']);
+  await w.look();
+  assert.deepEqual(w.ids(), [m.id]);
+});
+
+test('trigger.mail_label: a filter names a label of the owner by its name', async (t) => {
+  const x = await mailStart(t);
+  const id = await x.link('google', sam);
+  const w = new MailWatch(x, id, [{ field: 'label', op: 'equals', value: 'Bills' }]);
+  await w.look();
+  x.box(sam).put({ at: x.clock.now(), labels: ['Other'] });
+  const bill = x.box(sam).put({ at: x.clock.now(), labels: ['Bills'] });
+  await w.look();
+  assert.deepEqual(w.ids(), [bill.id]);
+});
+
+// -- A mailbox with a server of its own
+
+const ADDRESS = ['sam.doe', 'icloud.com'].join('@');
+const PASSWORD = 'abcd-efgh-ijkl-mnop';
+interface Cloud {
+  x: MailTest;
+  imap: FakeImap;
+  box: MailBox;
+  id: string;
+}
+async function cloud(t: TestContext): Promise<Cloud> {
+  const x = await mailStart(t);
+  const imap = await startImap(t, x.web);
+  const box = new MailBox({ ...sam, id: 'person-cloud', email: ADDRESS });
+  imap.users.set('sam.doe', { password: PASSWORD, box });
+  const { id } = await x.add('imap_mail', { space: 'work' });
+  await x.enter(id, { address: ADDRESS, password: PASSWORD });
+  await inTime(x, x.check(id));
+  await caughtUp(x, id);
+  return { x, imap, box, id };
+}
+/** The run finds the mail as the bot does, as a server gives it no id that lasts. */
+async function archives({ x }: Cloud, subject: string): Promise<Called> {
+  const w = await x.atWork();
+  const [m] = mailsOf(await x.tool(w, 'search', { query: { subject } }));
+  const c = await x.tool(w, 'archive', { ref: m?.['ref'] as JsonObject });
+  await w.end();
+  return c;
+}
+
+test('imap.label: a server with folders alone says so, and nobody is asked', async (t) => {
+  const { x, imap, box } = await cloud(t);
+  box.put({ subject: 'Lunch', at: x.clock.now() });
+  const w = await x.atWork();
+  const [m] = mailsOf(await x.tool(w, 'search', { query: { subject: 'Lunch' } }));
+  const c = await x.tool(w, 'label', { ref: m?.['ref'] as JsonObject, add: ['Later'] });
+  assert.deepEqual([c.code, c.unsupported?.kind], ['unsupported', 'no_route']);
+  assert.match(textOf(c), /has folders and no labels/);
+  assert.deepEqual([imap.writes(), actions(x), asked(x)], [[], [], 0]);
+});
+
+test('imap.archive: one mail is moved, comes back on a tap, and is no new mail then', async (t) => {
+  const c = await cloud(t);
+  const { x, imap, box, id } = c;
+  const watch = new MailWatch(x, id);
+  await watch.look();
+  const m = box.put({ subject: 'Lunch', at: x.clock.now() });
+  const other = box.put({ subject: 'Dinner', at: x.clock.now() });
+  await watch.look();
+  assert.equal(watch.got.length, 2);
+  assert.equal(factsOf(await archives(c, 'Lunch'))['archived'], true);
+  assert.deepEqual([m.folder, other.folder], ['archive', 'inbox']);
+  assert.deepEqual(
+    imap.writes().map((s) => s.replace(/ \d+ /, ' n ')),
+    ['SELECT INBOX', 'UID MOVE n Archive'],
+  );
+  undo(x);
+  await undone(x);
+  assert.deepEqual([m.folder, said(x, MAIL_BACK)], ['inbox', '1 mail is in the inbox again.']);
+  await watch.look();
+  assert.equal(watch.got.length, 2);
+});
+
+test('imap.archive: a server that cannot move, or does not say where the mail is', async (t) => {
+  const c = await cloud(t);
+  const { x, imap, box } = c;
+  const m = box.put({ subject: 'Lunch', at: x.clock.now() });
+  imap.moves = false;
+  assert.equal((await archives(c, 'Lunch')).isError, true);
+  assert.deepEqual([m.folder, states(x), notices(x, MAIL_ARCHIVED)], ['inbox', ['archive failed'], []]);
+  // Nothing was moved, and it says OK all the same.
+  imap.moves = true;
+  imap.instead.push({ when: /^UID MOVE/, say: '{tag} OK done\r\n' });
+  assert.equal((await archives(c, 'Lunch')).isError, true);
+  assert.equal(states(x).at(-1), 'archive failed');
+
+  imap.tellsPlace = false;
+  assert.equal(factsOf(await archives(c, 'Lunch'))['archived'], true);
+  assert.equal(m.folder, 'archive');
+  undo(x);
+  await undone(x);
+  assert.match(said(x, MAIL_BACK), /^1 mail stayed where it is/);
+});

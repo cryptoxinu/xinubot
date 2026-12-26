@@ -46,6 +46,8 @@ export class MailBox {
   /** Every change has the next number, as the history of Google does. */
   now = 1000;
   readonly came: { n: number; id: string }[] = [];
+  /** The labels that this person has made, by their names. Each has its place in the list for an id. */
+  readonly labels: string[] = [];
   readonly gone: { n: number; id: string }[] = [];
   /** Positions before this one are forgotten there. */
   knownFrom = 0;
@@ -71,6 +73,7 @@ export class MailBox {
       mail.text = 'Words of a mail.';
     this.mails.push(mail);
     this.came.push({ n, id });
+    for (const l of mail.labels) this.#knows(l);
     return mail;
   }
   /** One that this person has sent. */
@@ -79,6 +82,14 @@ export class MailBox {
       ...{ from: `Sam <${this.person.email}>`, to: ['Dana Reed <dana@firm.example>'], folder: 'sent' },
       ...m,
     });
+  }
+  #knows(label: string): void {
+    if (!this.labels.includes(label)) this.labels.push(label);
+  }
+  /** Moved by the owner in another program, or by this one. A mail server gives it a new number there. */
+  move(m: Mail, folder: Folder): void {
+    m.folder = folder;
+    this.came.push({ n: (this.now += 1), id: m.id });
   }
   /** Deleted for good, by the owner in another program. */
   remove(id: string): void {

@@ -1,0 +1,104 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Credentials } from '../../../connections/types.ts';
+import type { Http } from '../../../web/http.ts';
+import { idIn, textIn } from '../client.ts';
+import type { Gmail } from '../gmail.ts';
+import { GRAPH } from '../graph.ts';
+import { askOnce } from '../post/once.ts';
+import { beforeIt } from '../post/types.ts';
+import type { Standing } from '../types.ts';
+import { type Changer, type LabelChange, holds, isSame } from './types.ts';
+
+const JSON_TYPE = 'application/json';
+/** The credentials end by themselves with the work that they are for. */
+const NEVER = AbortSignal.any([]);
+
+const GMAIL_ME = 'https://gmail.googleapis.com/gmail/v1/users/me';
+/** The names that Google keeps for itself. As a label each of them moves, deletes or marks a mail. */
+const GOOGLES =
+  /^(?:inbox|spam|trash|unread|starred|important|sent|drafts?|chats?|scheduled|snoozed|all mail|category_.*)$/i;
+
+/** At Google the inbox is a label like any other, so a mail is archived by taking that one off. */
+export class GmailChanger implements Changer {
+  readonly #http: Pick<Http, 'ask'>;
+  readonly #gmail: Pick<Gmail, 'labels'>;
+
+  constructor(http: Pick<Http, 'ask'>, gmail: Pick<Gmail, 'labels'>) {
+    [this.#http, this.#gmail] = [http, gmail];
+  }
+  isTaken(name: string): boolean {
+    return GOOGLES.test(name.trim());
+  }
+  readonly label = async (
+    ...[c, id, , { add, remove }]: [Credentials, string, Standing, LabelChange]
+  ): Promise<void> => {
+    const known = await beforeIt(() => this.#gmail.labels(c));
+    const idOf = (name: string): string | undefined => [...known].find(([, n]) => isSame(n, name))?.[0];
+    const addLabelIds: string[] = [];
+    // One that the owner does not have yet is made. When the change itself then fails, an empty label is all that stays.
+    for (const name of add) addLabelIds.push(idOf(name) ?? (await this.#make(c, name)));
+    const removeLabelIds = remove.flatMap((name) => idOf(name) ?? []);
+    await this.#modify(c, id, { addLabelIds, removeLabelIds });
+  };
+  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string> {
+    await this.#modify(c, id, { [to === 'inbox' ? 'addLabelIds' : 'removeLabelIds']: ['INBOX'] });
+    return id;
+  }
+  async #make(c: Credentials, name: string): Promise<string> {
+    const made = await this.#post(c, '/labels', { name });
+    const id = textIn(made, 'id');
+    // It is not known whether it was made, and nothing has happened to the mail yet.
+    return beforeIt(() => {
+      if (id === '') throw new Error('the new label has no id');
+      return id;
+    });
+  }
+  async #modify(c: Credentials, id: string, change: JsonObject): Promise<void> {
+    const at = await beforeIt(() => idIn(id));
+    await this.#post(c, `/messages/${at}/modify`, change);
+  }
+  #post(c: Credentials, path: string, body: JsonObject): Promise<JsonObject> {
+    const url = `${GMAIL_ME}${path}`;
+    return askOnce(this.#http, c, { url, type: JSON_TYPE, body: JSON.stringify(body) }, NEVER);
+  }
+}
+
+const GRAPH_MAILS = 'https://graph.microsoft.com/v1.0/me/messages';
+/** At Microsoft a label is a category, and the archive is a folder. */
+export class GraphChanger implements Changer {
+  readonly #http: Pick<Http, 'ask'>;
+
+  constructor(http: Pick<Http, 'ask'>) {
+    this.#http = http;
+  }
+  isTaken(): boolean {
+    return false;
+  }
+  readonly label = async (
+    ...[c, id, was, { add, remove }]: [Credentials, string, Standing, LabelChange]
+  ): Promise<void> => {
+    const at = await beforeIt(() => idIn(id));
+    // Microsoft takes the whole list and no single change, so it is told of which state this is the next.
+    const categories = [
+      ...was.labels.filter((l) => !holds(remove, l)),
+      ...add.filter((l) => !holds(was.labels, l)),
+    ];
+    await askOnce(
+      this.#http,
+      c,
+      {
+        ...{ url: `${GRAPH_MAILS}/${at}`, method: 'PATCH', type: JSON_TYPE },
+        body: JSON.stringify({ categories }),
+        headers: { ...GRAPH.headers, ...(was.tag === undefined ? {} : { 'if-match': was.tag }) },
+      },
+      NEVER,
+    );
+  };
+  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string> {
+    const at = await beforeIt(() => idIn(id));
+    const q = { url: `${GRAPH_MAILS}/${at}/move`, type: JSON_TYPE, headers: GRAPH.headers };
+    const moved = await askOnce(this.#http, c, { ...q, body: JSON.stringify({ destinationId: to }) }, NEVER);
+    // With the ids that last it keeps the one that it had.
+    return textIn(moved, 'id') || id;
+  }
+}

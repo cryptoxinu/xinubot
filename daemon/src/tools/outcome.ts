@@ -27,6 +27,14 @@ export function cannot({ name, notYet = {} }: Pick<Tool, 'name' | 'notYet'>, row
   const text = `unsupported (${unsupported.kind}): ${unsupported.what}`;
   return { ...said(text, 'unsupported'), unsupported, applied: false };
 }
+/** Thrown by `Tool.facts` when this very call can never be done: the row of `notYet` that says why. Nobody is asked first. */
+export class CannotDo extends Error {
+  readonly row: string;
+  constructor(row: string) {
+    super(`this cannot be done: ${row}`);
+    this.row = row;
+  }
+}
 export const stopped = (): Outcome => said('stopped by the owner');
 
 /** What the model may read about any failure. The message of a stranger's error can hold anything. */

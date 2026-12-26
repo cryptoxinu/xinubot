@@ -126,6 +126,25 @@ export class FakeGraph {
     return f.link === true ? no(405, 'ErrorInvalidRequest') : { type: f.type, body: f.data };
   }
 
+  /** What changes a mail: its categories, for whoever knows its newest state, and the folder that it lies in. */
+  change(box: MailBox, path: string, body: JsonObject, o: { immutable: boolean; tag?: string }): Answer {
+    const [, id = '', isMove] = /^\/messages\/([^/]+)(\/move)?$/.exec(path) ?? [];
+    const idOf = (m: Mail): string => (o.immutable ? m.id : `${m.id}-in-${m.folder}`);
+    const m = box.mails.find((x) => idOf(x) === decodeURIComponent(id));
+    if (m === undefined) return notFound();
+    if (isMove !== undefined) {
+      const to = (FOLDERS as Record<string, Mail['folder'] | undefined>)[
+        String(body['destinationId'] as string)
+      ];
+      if (to === undefined) return no(404, 'ErrorFolderNotFound');
+      box.move(m, to);
+    } else {
+      if (o.tag !== undefined && o.tag !== tagOf(m)) return no(412, 'ErrorIrresolvableConflict');
+      m.labels = body['categories'] as string[];
+    }
+    return json({ id: idOf(m), parentFolderId: folderId(m.folder), categories: m.labels });
+  }
+
   #list(box: MailBox, from: Mail[], path: string, q: Query, idOf: (m: Mail) => string): Answer {
     const [search, filter, order] = [q.get('$search'), q.get('$filter'), q.get('$orderby')];
     const top = Number(q.get('$top') ?? 10);
@@ -208,9 +227,12 @@ export class FakeGraph {
     // The lines above a mail are given only to whoever names them.
     const names = wanted ?? Object.keys(all).filter((k) => !k.startsWith('internetMessage'));
     for (const k of names) if (!(k in all)) throw new Error(`Graph has no ${k} of a mail`);
-    return { '@odata.etag': 'W/"1"', ...Object.fromEntries(names.map((k) => [k, all[k] ?? null])) };
+    return { '@odata.etag': tagOf(m), ...Object.fromEntries(names.map((k) => [k, all[k] ?? null])) };
   }
 }
+/** Another one after each change of the mail. */
+const tagOf = (m: Mail): string =>
+  `W/"${Buffer.from(`${m.folder} ${m.labels.join(' ')}`).toString('base64')}"`;
 /** It makes a page of every text, and reads every encoding itself. */
 function pageOf(m: Mail): string {
   if (m.html !== undefined) return m.html;

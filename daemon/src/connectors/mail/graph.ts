@@ -35,6 +35,7 @@ import type {
   MailQuery,
   Named,
   Profile,
+  Standing,
   Whole,
 } from './types.ts';
 
@@ -73,6 +74,7 @@ const WHOLE = [...HEAD, 'body', 'internetMessageHeaders'].join(',');
 /** Folders that Microsoft has in every mailbox, whatever they are called there. */
 const FOLDERS = ['sentitems', 'deleteditems', 'junkemail', 'drafts'] as const;
 type Folders = Readonly<Record<(typeof FOLDERS)[number], string>>;
+const NO_FOLDERS: Folders = { sentitems: '', deleteditems: '', junkemail: '', drafts: '' };
 
 export const GRAPH: Provider = {
   origin: 'https://graph.microsoft.com',
@@ -123,17 +125,17 @@ export class Graph implements MailBackend {
 
   /** The ids of the folders are asked for with each piece of work: nothing of an account is kept between two. */
   async #folders(c: Credentials): Promise<Folders> {
-    const ids = await Promise.all(
-      FOLDERS.map(async (f) => {
-        try {
-          return textIn(await this.#client.json(c, `${ME}/mailFolders/${f}`, { $select: 'id' }), 'id');
-        } catch (e) {
-          if (e instanceof XinuError && e.code === 'not_found') return '';
-          throw e;
-        }
-      }),
-    );
+    const ids = await Promise.all(FOLDERS.map((f) => this.#folder(c, f)));
     return Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
+  }
+  /** Empty when this mailbox has none of this name. */
+  async #folder(c: Credentials, name: string): Promise<string> {
+    try {
+      return textIn(await this.#client.json(c, `${ME}/mailFolders/${name}`, { $select: 'id' }), 'id');
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return '';
+      throw e;
+    }
   }
 
   async search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
@@ -173,6 +175,25 @@ export class Graph implements MailBackend {
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: WHOLE });
     const folders = await this.#folders(c);
     return this.#whole(c, m, folders);
+  }
+  async standing(c: Credentials, id: string): Promise<Standing> {
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
+    const [inbox, archive] = await Promise.all(['inbox', 'archive'].map((f) => this.#folder(c, f)));
+    const { from, subject, threadId, draft, labels } = headOf(m, NO_FOLDERS);
+    const folder = textIn(m, 'parentFolderId');
+    const tag = textIn(m, '@odata.etag');
+    return {
+      ...{ from, subject, threadId, draft, labels },
+      place:
+        folder === ''
+          ? 'elsewhere'
+          : folder === inbox
+            ? 'inbox'
+            : folder === archive
+              ? 'archive'
+              : 'elsewhere',
+      ...(tag === '' ? {} : { tag }),
+    };
   }
   async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
     // It goes into a filter, so nothing but an id gets that far.

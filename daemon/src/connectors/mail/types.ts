@@ -115,12 +115,21 @@ export interface Linked {
   /** Those before it in its thread, the first one first. */
   references: string[];
 }
+/** Where one mail lies now, for whoever is to move it or to set its labels. */
+export interface Standing extends Pick<Head, 'from' | 'subject' | 'threadId' | 'draft'> {
+  /** `archive`: out of the inbox and kept. `elsewhere`: in another folder, in the bin or among spam. */
+  place: 'inbox' | 'archive' | 'elsewhere';
+  /** The owner's own, by their names. */
+  labels: string[];
+  /** Of the state that was read, for a provider that takes a change only while it still holds. */
+  tag?: string;
+}
 /** What came since a position. `lost`: the provider does not know the position any more. */
 export type Changes = { lost: true } | { lost: false; ids: string[]; position: string };
 
 /**
  * One provider, read only. Each call gets the credentials of one piece of work and keeps nothing of them. There is no
- * method here that changes anything at a provider: what sends stands in `post/`.
+ * method here that changes anything at a provider: what sends stands in `post/`, and what moves a mail in `change/`.
  */
 export interface MailBackend {
   id: 'gmail' | 'graph' | 'imap';
@@ -138,6 +147,8 @@ export interface MailBackend {
   sentTo(c: Credentials, address: string, since: number, limit: number): Promise<Head[]>;
   /** How many mails were sent since then, counted to `most` and no further. No header is read. */
   sentCount(c: Credentials, since: number, most: number): Promise<number>;
+  /** `not_found` for an id that this mailbox does not hold. */
+  standing(c: Credentials, id: string): Promise<Standing>;
   /** The lines of a mail that an answer to it needs. */
   linked(c: Credentials, id: string): Promise<Linked>;
   /** The one among what was sent since then that has this mark of ours, or null. A mail that is only like it is none. */

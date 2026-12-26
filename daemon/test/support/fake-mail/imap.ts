@@ -16,6 +16,12 @@ const NAMES: Readonly<Record<Mail['folder'], [name: string, mark: string]>> = {
   spam: ['Junk', '\\Junk'],
   archive: ['Archive', '\\Archive'],
 };
+/** What one connection has opened. */
+interface Line {
+  box: MailBox | null;
+  folder: Mail['folder'] | null;
+  isWritable: boolean;
+}
 type Word = string | { text: string } | Word[];
 const textOf = (w: Word | undefined): string =>
   typeof w === 'string' ? w : w === undefined || Array.isArray(w) ? '' : w.text;
@@ -33,6 +39,9 @@ export class FakeImap {
   readonly instead: { when: RegExp; say: string | null }[] = [];
   /** Whether it marks its mailboxes, as only newer servers do. */
   marks = false;
+  /** Whether it can move a mail (RFC 6851), and says which number the mail has then. */
+  moves = true;
+  tellsPlace = true;
   validity = 1_700_000_000;
   now: () => number = Date.now;
   /** So many connections are open, and were at the most. */
@@ -48,7 +57,7 @@ export class FakeImap {
     );
   }
 
-  answer(line: Word[], me: { box: MailBox | null; folder: Mail['folder'] | null }): (string | Buffer)[] {
+  answer(line: Word[], me: Line): (string | Buffer)[] {
     const [tag = '', ...rest] = line;
     const isUid = /^uid$/i.test(textOf(rest[0]));
     const [verb = '', ...args] = isUid ? rest.slice(1) : rest;
@@ -94,10 +103,11 @@ export class FakeImap {
       const found = Object.entries(NAMES).find(([, [n]]) => n === textOf(args[0]));
       if (found === undefined) return [`${t} NO [NONEXISTENT] no such mailbox\r\n`];
       me.folder = found[0] as Mail['folder'];
+      me.isWritable = name === 'SELECT';
       const all = this.#in(box, me.folder);
       return [
         `* ${all.length} EXISTS\r\n* OK [UIDVALIDITY ${this.validity}] UIDs valid\r\n`,
-        `* OK [UIDNEXT ${this.#next(box)}] Predicted (next UID\r\n${t} OK [READ-ONLY] done\r\n`,
+        `* OK [UIDNEXT ${this.#next(box)}] Predicted (next UID\r\n${t} OK [READ-${me.isWritable ? 'WRITE' : 'ONLY'}] done\r\n`,
       ];
     }
     if (me.folder === null) return [`${t} BAD no mailbox\r\n`];
@@ -117,6 +127,19 @@ export class FakeImap {
         `${t} OK done\r\n`,
       ];
     }
+    if (name === 'UID MOVE') {
+      const to = Object.entries(NAMES).find(([, [n]]) => n === textOf(args[1]))?.[0];
+      if (!this.moves) return [`${t} BAD unknown command\r\n`];
+      if (!me.isWritable) return [`${t} NO [READ-ONLY] opened to be read\r\n`];
+      if (to === undefined) return [`${t} NO [TRYCREATE] no such mailbox\r\n`];
+      const before = Number(textOf(args[0]));
+      const m = all.find((x) => this.uidOf(box, x) === before);
+      // A number that is not there is no mistake (RFC 9051, 6.4.9).
+      if (m === undefined) return [`${t} OK done\r\n`];
+      box.move(m, to as Mail['folder']);
+      const place = `* OK [COPYUID ${this.validity} ${before} ${this.uidOf(box, m)}] moved\r\n`;
+      return [...(this.tellsPlace ? [place] : []), `* 1 EXPUNGE\r\n${t} OK done\r\n`];
+    }
     return [`${t} OK done\r\n`];
   }
   #in(box: MailBox, folder: Mail['folder']): Mail[] {
@@ -125,7 +148,7 @@ export class FakeImap {
       .sort((a, b) => this.uidOf(box, a) - this.uidOf(box, b));
   }
   uidOf(box: MailBox, m: Mail | undefined): number {
-    return box.came.findIndex((x) => x.id === m?.id) + 1;
+    return box.came.findLastIndex((x) => x.id === m?.id) + 1;
   }
   #next(box: MailBox): number {
     return box.came.length + 1;
@@ -149,7 +172,7 @@ export async function startImap(
       fake.open -= 1;
       sockets.delete(s);
     });
-    const me = { box: null, folder: null };
+    const me: Line = { box: null, folder: null, isWritable: false };
     let have = '';
     let line: Word[] = [];
     /** It has said that the bytes of a text may come. */

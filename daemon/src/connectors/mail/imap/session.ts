@@ -15,10 +15,11 @@ const MOST_ANSWERS = 200_000;
 
 /**
  * All that is ever said to a server. `EXAMINE` opens a mailbox for reading alone, and what is fetched is only peeked at, so
- * that not even the mark of a read mail is set. The one word that adds something is `APPEND`, for the copy of what the owner has
- * sent. There is no way here to say another word (L20 rules 6 and 28, E5 rule 6).
+ * that not even the mark of a read mail is set. `APPEND` adds the copy of what the owner has sent, and `SELECT` with `UID MOVE`
+ * takes one mail from one mailbox to another. There is no way here to say another word (L20 rules 6, 28 and 31, E5 rule 6).
  */
-type Verb = 'LOGIN' | 'LIST' | 'EXAMINE' | 'UID SEARCH' | 'UID FETCH' | 'APPEND' | 'LOGOUT';
+type Verb =
+  'LOGIN' | 'LIST' | 'EXAMINE' | 'UID SEARCH' | 'UID FETCH' | 'APPEND' | 'SELECT' | 'UID MOVE' | 'LOGOUT';
 
 export interface Box {
   /** As the server writes it, for every further question. */
@@ -32,6 +33,11 @@ export interface Opened {
   /** The number that the next mail gets; null when the server does not say it. */
   next: number | null;
   count: number;
+}
+/** Where a mail lies that was moved. */
+export interface MovedTo {
+  validity: string;
+  uid: number;
 }
 /** One mail of an answer: `uid`, `flags`, `body[…]` by their names in small letters. */
 export type Fetched = Map<string, Value>;
@@ -180,6 +186,32 @@ export class Session {
   async addSent(raw: string, mail: Buffer): Promise<void> {
     await this.#say('APPEND', [{ text: raw }, '(\\Seen)', { bytes: mail }]);
   }
+  /**
+   * Moves one mail out of the mailbox `from`, whose numbers have to be those of `validity`, and gives the number that it has
+   * in the other one, when the server says it. The server does it as a whole or not at all (RFC 6851).
+   */
+  async move(from: string, validity: string, uid: number, to: string): Promise<MovedTo | null> {
+    let now = '';
+    await this.#say('SELECT', [{ text: from }], undefined, (line) => {
+      now = /\[UIDVALIDITY (\d{1,20})\]/i.exec(line)?.[1] ?? now;
+    });
+    if (now !== validity) throw new ImapNo('uidvalidity');
+    const at: { is: MovedTo | null; isGone: boolean } = { is: null, isGone: false };
+    await this.#say(
+      'UID MOVE',
+      [String(uid), { text: to }],
+      ([first, second]) => {
+        if (second === 'EXPUNGE' || first === 'VANISHED') at.isGone = true;
+      },
+      (line) => {
+        const [, there = '', n = ''] = /\[COPYUID (\d{1,20}) \d+ (\d{1,10})\]/i.exec(line) ?? [];
+        if (n !== '') at.is = { validity: there, uid: Number(n) };
+      },
+    );
+    // For a number that is not there any more a server says OK as well, and nothing has left the mailbox.
+    if (at.is === null && !at.isGone) throw new ImapNo('gone');
+    return at.is;
+  }
   /** Says goodbye and does not wait for the answer. */
   end(): void {
     if (this.#tls.writable) this.#tls.end(`x${this.#n + 1} LOGOUT\r\n`);
@@ -213,7 +245,7 @@ export class Session {
         else if (line.startsWith('* ')) each(valuesIn(a));
         else if (line.startsWith(`${tag} `)) {
           const [, how = '', why = ''] = /^\S+ (OK|NO|BAD)\b(?: \[([\w-]+)[^\]]*\])?/i.exec(line) ?? [];
-          if (/^ok$/i.test(how)) return;
+          if (/^ok$/i.test(how)) return status(line);
           throw new ImapNo(/^bad$/i.test(how) ? 'bad' : why.toLowerCase());
         }
       }

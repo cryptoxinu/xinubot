@@ -38,6 +38,7 @@ import type {
   MailBackend,
   MailQuery,
   Profile,
+  Standing,
   Whole,
 } from './types.ts';
 
@@ -141,7 +142,35 @@ export class Gmail implements MailBackend {
   }
 
   async message(c: Credentials, id: string): Promise<Whole> {
+    const w = await this.#read(c, id);
+    // Google writes the owner's own labels as ids, and whoever asks for one knows its name.
+    if (!w.labels.some((l) => OWN_LABEL.test(l))) return w;
+    const names = await this.labels(c);
+    return { ...w, labels: w.labels.map((l) => names.get(l) ?? l) };
+  }
+  async #read(c: Credentials, id: string): Promise<Whole> {
     return this.#whole(c, await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { format: 'full' }));
+  }
+  async standing(c: Credentials, id: string): Promise<Standing> {
+    const [m, names] = await Promise.all([
+      this.#client.json(c, `${ME}/messages/${idIn(id)}`, {
+        ...{ format: 'metadata', metadataHeaders: HEAD_LINES },
+      }),
+      this.labels(c),
+    ]);
+    const { from, subject, threadId, draft, away, labels } = headOf(m);
+    return {
+      ...{ from, subject, threadId, draft },
+      place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
+      labels: labels.flatMap((l) => names.get(l) ?? []),
+    };
+  }
+  /** The labels that the owner has made, by their ids. Those of Google itself, such as that of the bin, are not among them. */
+  async labels(c: Credentials): Promise<Map<string, string>> {
+    const all = listIn(await this.#client.json(c, `${ME}/labels`), 'labels');
+    return new Map(
+      all.filter((l) => textIn(l, 'type') === 'user').map((l) => [textIn(l, 'id'), textIn(l, 'name')]),
+    );
   }
   async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
     // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
@@ -153,7 +182,7 @@ export class Gmail implements MailBackend {
       .map((m) => ({ id: textIn(m, 'id'), at: Number(textIn(m, 'internalDate')) }))
       .sort((a, b) => a.at - b.at)
       .slice(-limit);
-    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.message(c, m.id)));
+    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.#read(c, m.id)));
     return read.filter((m) => m !== null);
   }
   async #whole(c: Credentials, m: JsonObject): Promise<Whole> {
@@ -346,6 +375,7 @@ export const wordsOf = (text: string): string[] =>
     .map((m) => m[1] ?? m[2] ?? '')
     .filter((w) => /[\p{L}\p{N}]/u.test(w));
 
+const OWN_LABEL = /^Label_/;
 const labelsIn = (m: JsonObject): string[] => {
   const all = m['labelIds'];
   return Array.isArray(all) ? all.filter((l) => typeof l === 'string') : [];
