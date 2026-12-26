@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCompat
 import XinuProtocol
 
 /// One thing of the house: its symbol in a disc, its name and one line that says how it is. A tap sets it, a hold opens
@@ -32,6 +33,35 @@ public struct RoomsTile: View {
     .sensoryFeedback(.impact(weight: .light), trigger: taps)
     .houseSpeech(look, tap: tap, open: open)
     .accessibilityIdentifier("tile.\(look.name)")
+  }
+}
+
+/// The tile of a thing that a card names. A touch on what was said moves nothing: a tap and a hold both open the thing.
+public struct NamedTile: View {
+  private let model: RoomsModel?
+  private let part: HouseCardPart
+  private let card: String
+
+  public init(_ part: HouseCardPart, on card: String, model: RoomsModel?) {
+    self.part = part
+    self.card = card
+    self.model = model
+  }
+
+  public var body: some View {
+    RoomsTile(model?.look(of: part) ?? TileLook(part), ground: .card) {
+      model?.open(part.id, on: card)
+    } open: {
+      model?.open(part.id, on: card)
+    }
+    .standsUnder(model, part.id, on: card)
+    // On the Mac the opened thing goes with its tile. The sheet of the phone stays.
+    .onDisappear {
+      guard !Compat.isPhone, let model, model.opened == part.id, model.openedOn == card else {
+        return
+      }
+      model.opened = nil
+    }
   }
 }
 

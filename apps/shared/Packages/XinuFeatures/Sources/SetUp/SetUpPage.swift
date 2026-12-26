@@ -30,7 +30,7 @@ struct SetUpPage: View {
         if Compat.isPhone, workspace.noticePermission == .notAsked {
           NoticesCard(workspace: workspace, stage: stage)
         }
-        if let link = LinkWords(workspace.link) {
+        if let link = LinkWords(workspace) {
           Text(link.title).font(Letters.second).foregroundStyle(Tint.text2)
         }
       }

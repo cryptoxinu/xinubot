@@ -524,11 +524,13 @@ public final class Workspace {
       blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
   }
 
-  public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
-    let answer = try await now(
-      Mutation(
-        kind: .other, route: "POST /threads",
-        body: ["bot": .string(bot), "space": .string(space)]))
+  /// `from`: it goes on from this message of another thread, with the same bot in the same space.
+  public func newThread(
+    bot: Slug, space: Slug, from message: MessageId? = nil
+  ) async throws -> ThreadRecord {
+    var body: JSONObject = ["bot": .string(bot), "space": .string(space)]
+    if let message { body["from"] = .string(message) }
+    let answer = try await now(Mutation(kind: .other, route: "POST /threads", body: body))
     guard let thread = (Lenient.decode(answer) as ThreadAnswer?)?.thread else {
       throw DaemonError.unreadable
     }
@@ -630,6 +632,11 @@ public final class Workspace {
   public func tasks(of bot: Slug) async throws -> TaskList { try await read("/tasks/\(bot)") }
   public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
     try await read("/tasks/\(bot)/\(name)")
+  }
+
+  /// What was changed in a row of a tracker.
+  public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+    try await read("/records/\(record)/history" + (after.map { "?after=\($0)" } ?? ""))
   }
 
   func read<T: Decodable>(_ path: String) async throws -> T {

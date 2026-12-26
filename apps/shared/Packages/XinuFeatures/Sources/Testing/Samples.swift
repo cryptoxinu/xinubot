@@ -51,11 +51,11 @@
     /// What the house did, with what it left alone.
     public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
       let parts = [
-        ("Big lamp", HouseKind.light, "Living room"), ("Shelf strip", .light, "Living room"),
-        ("Counter lights", .light, "Kitchen"),
-      ].enumerated().map { index, thing in
+        (3, "Big lamp", "Living room"), (4, "Shelf strip", "Living room"),
+        (7, "Counter lights", "Kitchen"),
+      ].map { number, name, room in
         HouseCardPart(
-          id: housePart(index + 1), name: thing.0, kind: thing.1, icon: "light", room: thing.2,
+          id: housePart(number), name: name, kind: .light, icon: "light", room: room,
           state: HouseSetting(ability: .power, value: .string("off")))
       }
       return .house(
@@ -71,11 +71,12 @@
               }) : nil, ask: ask))
     }
     public static let askWhich = HouseAsk(
-      kind: .which, parts: [housePart(1), housePart(2)],
+      kind: .which, parts: [housePart(3), housePart(4)],
       set: [HouseSetting(ability: .power, value: .string("off"))])
     public static let askDo = HouseAsk(
-      kind: .do, parts: [housePart(1), housePart(2), housePart(3)],
+      kind: .do, parts: [housePart(3), housePart(4), housePart(7)],
       set: [HouseSetting(ability: .power, value: .string("off"))])
+    /// The thing with this number in `SampleHouse.design`.
     public static func housePart(_ number: Int) -> PartId {
       "prt_01JZ000000000000000000000\(number)"
     }
@@ -534,6 +535,63 @@
           }))
     }
 
+    // MARK: Rows of trackers
+
+    public static let records: [RecordId] = [
+      "rec_01JZ0000000000000000000001", "rec_01JZ0000000000000000000002",
+    ]
+    public static let pipeline = CardRecord.Body.table(
+      TableCard(
+        title: "Deals", columns: ["Firm", "Stage", "Amount"],
+        rows: [["Alder Partners", "Meeting", "€250,000"], ["Lantern Fund", "Lead", "€100,000"]],
+        tracker: "pipeline", records: records))
+
+    /// Values that a list from outside would change, each to tick.
+    public static func offered(_ texts: [String] = offers) -> CardRecord.Body {
+      .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000002",
+          diff: texts.map { "+ \($0)" }.joined(separator: "\n"),
+          oneLine: "\(texts.count) values of pipeline that you decide",
+          items: texts.enumerated().map { ProposalItem(id: "rec_\($0):stage", text: $1) }))
+    }
+    public static let offers = [
+      "Alder Partners, stage: Meeting → Passed", "Lantern Fund, stage: Lead → Meeting",
+      "Old Mill, stage: Lead → Contacted",
+    ]
+
+    /// Added by the bot from a mail, then changed in a talk with the owner.
+    public static func history(
+      _ record: RecordId, said thread: ThreadId, at: Millis
+    ) -> RecordHistoryAnswer {
+      func change(_ field: String, _ was: String, _ now: String) -> RecordChange {
+        RecordChange(
+          field: field, before: was.isEmpty ? .null : .string(was), after: .string(now), was: was,
+          now: now)
+      }
+      return RecordHistoryAnswer(
+        id: record, space: "personal", tracker: "pipeline", title: "Alder Partners", rev: 2,
+        removed: false, canUndo: 2,
+        revisions: [
+          RecordRevision(
+            rev: 2, at: at, by: "poppy", origin: .owner, change: .changed,
+            changes: [change("stage", "Contacted", "Meeting"), change("next_step", "", "Send it")],
+            evidence: [
+              RecordEvidence(
+                kind: "owner", ref: "msg_1", says: "Your message", observedAt: at,
+                threadId: thread, messageId: "msg_1")
+            ], undone: false),
+          RecordRevision(
+            rev: 1, at: at - 86_400_000, by: "poppy", origin: .untrusted, change: .added,
+            changes: [change("firm", "", "Alder Partners"), change("stage", "", "Contacted")],
+            evidence: [
+              RecordEvidence(
+                kind: "mail", ref: "mail_1", says: "A mail from alder.example",
+                observedAt: at - 86_400_000)
+            ], undone: false),
+        ])
+    }
+
     public func renewal(_ count: Int = 2) -> CardRecord.Body {
       let subjects: [Subject] = [
         .account(AccountSubject(account: "me@example.com")),
@@ -836,6 +894,7 @@
           .table(
             TableCard(
               title: trick, columns: ["Approve", "Deny"], rows: [[trick], [], ["a", "b", "c"]])),
+          Self.pipeline,
         ]
       case .trip:
         return [
@@ -866,6 +925,8 @@
         return [
           Self.proposal(), Self.proposal(long), Self.proposal(""),
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
+          Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
+          Self.offered([trick, ""]),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates

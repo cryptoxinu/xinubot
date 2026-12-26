@@ -584,13 +584,13 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,790: tools 3,200 (pins included), harness rules
-840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+**R-072. Prefix budget.** The cap is 8,100 tokens and the parts sum to 7,890: tools 3,200 (pins included), harness rules
+840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500 (400 until CHANGES 1036, with the caps 1,100 lower), connector
 index 150, space index 100. The 210 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
-any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 11,500 tokens.
+any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 12,600 tokens.
 
 **R-073. Cache and host measures.** Cache share is cached-read tokens over all input tokens on a fixed ten-turn warm
 trace, and must reach 70 percent from turn three where the provider reports it; where it does not, the result is
@@ -4018,6 +4018,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
    silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
+   So the small question fills two packets each way, and a request that was given up leads to the other relay, when the daemon
+   answers there.
 3. **Back to the free relay** under "Automatic" is tried when the app opens and every 5 minutes, on the side, and taken only
    after a signed answer. A direct way is taken whenever the library finds one, under each setting.
 4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
@@ -4027,7 +4029,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds, so candidates are dialled side by side with a limit of ours.
 
 **R-356. The relay of our own** is the folder `relay/`: the maker's `iroh-relay`, pinned by version and digest, behind a door
-of ours in one small container. The owner puts it on Railway, where they have a plan; any host for containers will do.
+of ours in one small container. The owner puts it on Railway, where they have a plan. Another platform needs a front that
+sets `x-real-ip` itself, by which the door tells callers apart.
 
 1. **Who may use it.** The hosts are named by public key in the setting `HOST_KEYS`. Each host sends a signed list of its
    devices' link keys over plain HTTPS to `POST /keys`: at each change, when its place in the relay comes back, and every
@@ -4035,7 +4038,7 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    daemon to be reachable first.
 2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
    phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
-   for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
+   for each key (`http`) a new phone works within a second and a lost one is cut off at the next list (R-585).
 3. **It holds nothing.** No secret, no volume, no account, no name. The lists and the month's figure live in memory and come
    again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
@@ -4044,7 +4047,8 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
    has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
    one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
-   ended without a byte. **The month's limit is R-363.**
+   ended without a byte. An address from which a listed key or a list came in the last day keeps the pace and the 8 places of
+   one address, and a crowd of strangers takes nothing from it. **The month's limit is R-363.**
 5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
    is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
 6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
@@ -7675,6 +7679,64 @@ Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBa
 Tests: `grants.*`, `facts.correct`, `forget by a message`, `starters.list`, `own_bot.*`; in Swift `PermissionsTests`,
 `StrangeAddressTests`, `MemoryTests`, `NewBotTests`, and `ServerTests` against the real daemon.
 
+**R-571. What a bot writes into a tracker says where it stood, and what stood nowhere stays empty.** L24 rule 11 asks for a
+source at every protected field and leaves open what counts as one.
+
+1. A run in which the owner takes part and nothing from outside has been read has one source without naming it: the owner's
+   message. Its rows are those of the bot, with the evidence `owner`.
+2. A run that names a `source` can name only what a result of this run gave it. A number, an amount or an address that does
+   not stand in that source is left empty and counted.
+3. Once something from outside was read, a protected value without a source counts only when it stands in the owner's own
+   words of this talk. It is then a proposal and not a change.
+4. A run without the owner has the run itself as its source, and a protected field stays empty.
+
+Tests: `evidence.fields`, `origin.taint`, `protected.proposal`.
+
+**R-572. What the owner attaches to an order is theirs, and what they decided is not replaced or removed by a list.** L24
+rules 12 and 42 leave open whose word a list is, and what happens to a row that the owner wrote in.
+
+1. The rows of a file or of pasted lines in the message that asks have the origin `imported`: they fill every field of a new
+   row, and they are not what the owner typed. A later value by hand wins over them.
+2. A value that the owner wrote is replaced only through a proposal, one for the whole list, each value to tick. The same
+   value from the same place is not offered again after a no.
+3. A run that has read something from outside removes no row in which a value of the owner stands. It is refused with
+   `policy_blocked` and the reason `owner_values`, and the bot says so.
+
+Tests: `fill.checks`, `fill.owner_values`, `origin.owner_wins`.
+
+**R-573. A private talk writes into no tracker.** A row outlives the talk and is read by other bots, which is what a private
+talk promises not to do. The tool answers `notYet: private_chat`, as memory does, and the bot offers to write it down in an
+ordinary talk. Reading is allowed.
+
+Tests: `private.tracker`.
+
+**R-574. A skill is found by its meaning too, and its words are enough when the model sleeps.** Fills the port `similar`
+that entry 380 left open. The rule for words stays as it is and is what counts whenever the other cannot answer.
+
+1. **The model is the one of memory.** There is no second one and no request to anybody. The question's vector is made once
+   and serves recall and the skills. It stays on the Mac, like all vectors.
+2. **Nothing of a skill is made at a question.** What the skills say is made when one is saved or switched on, and when the
+   model wakes. A message waits at most 50 ms. The model that is missing, asleep, late or failing leaves the words alone, and
+   says so only where memory already does. The vectors are held in memory: no table, no migration.
+3. **What is hard is to tell whether any skill is meant,** and less which one: in our own sets the right one is mostly the
+   nearest. All is seen from the middle of everyday talk (`skills/everyday.ts`), so that what all sentences have in common
+   counts for nothing. Four signals are weighed together: how near the skill is, half as a whole and half by its nearest
+   sentence; how far it leads the second; how near the message is to everyday talk; and whether it asks how something is.
+   The words count when the skills are put in order. The weights are fitted to the model that ships, and so that a hint is
+   rather missing than wrong (entry 938). Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
+4. **What a skill is not for** wins when it is clearly nearer than what it is for, or when the words say so.
+5. **A skill from outside gains nothing by being near.** Its name, description and sentences are the words of a stranger and
+   are never compared. Only the line that the owner signed for it is. Without one it is found by its words as before.
+   Being found gives no right: it is a hint for the model, and loading, vouching and approvals are as they were.
+
+6. **The hint is a pointer, and the index is what the model finds a skill by** (entry 1036). Every skill that is on has its
+   line in the index as long as about 60 fit, and lines are shortened before one is left out. Of those that have none, the
+   three nearest to a message stand beside it with theirs. The index itself never depends on a message: it would leave the
+   cache, and a conversation keeps the one that it began with.
+
+Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
+`evals/test/skills/meaning.test.ts`.
+
 **R-575. Only the owner's own words bring an offer to connect.** Adds to R-521 and to L36 rule 60. A page, a mail, a file
 or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
 
@@ -7773,6 +7835,21 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+**R-585. A removed device hears of it over the relay that is chosen, and can do nothing else there.** Under "Our relay only"
+nothing goes over the free relay, not even this word.
+
+1. **Our relay goes on admitting the key** of a removed device, for one purpose: to hear that it was removed. The host says it,
+   signed and encrypted, and closes. The key goes a day after the word was said, since it may have been lost on its way, and 30
+   days after the removal at the latest.
+2. **It is bounded at the relay,** not only at the host: 64,000 bytes a day in both directions together, 10 seconds for each
+   connection, and the places and the pace of a stranger. Beyond that it is refused until the next day by UTC.
+3. **From the moment of the removal.** With the list that says so, a connection that is open gets these bounds, and one whose key
+   is on no list any more is ended.
+4. **A relay that is no longer used** gets a last list that lets nobody in, tried once a minute, ten times.
+5. When the word was said is held in the memory of `xinu-link`. After a restart it counts as not said, and the 30 days hold.
+
+Tests: `relay/test/door/`, `relay.removed`, `relay.left`, `link.revoked`.
 
 **R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
 daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no

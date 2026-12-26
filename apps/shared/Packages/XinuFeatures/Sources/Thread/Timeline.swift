@@ -11,6 +11,8 @@ import XinuVerify
 enum TimelineRow: Equatable, Identifiable {
   /// A pause in the talk: the day, or the hour.
   case moment(Millis)
+  /// The thread goes on from another one: what stands above was said there.
+  case goesOn
   case message(MessageRecord)
   /// What an event says about the message above it.
   case line(MessageId, Int, MessageLine)
@@ -25,6 +27,7 @@ enum TimelineRow: Equatable, Identifiable {
   var id: String {
     switch self {
     case .moment(let at): "at \(at)"
+    case .goesOn: "goes on from"
     // The same id before and after the daemon took it, so the bubble stays where it is.
     case .message(let message): message.clientOpId ?? message.id
     case .line(let message, let n, _): "line \(n) \(message)"
@@ -82,7 +85,7 @@ enum Timeline {
 
   static func side(_ row: TimelineRow) -> Side {
     switch row {
-    case .moment, .ended, .line, .answered: .app
+    case .moment, .goesOn, .ended, .line, .answered: .app
     case .card: .bot
     case .waiting: .owner
     case .message(let message):
@@ -106,7 +109,9 @@ enum Timeline {
     let answered = AnsweredLine.shown(in: content.messages, during: going)
     var rows: [TimelineRow] = []
     var last: Millis?
-    for message in content.messages {
+    let hasMark = goesOn(content)
+    for (index, message) in content.all.enumerated() {
+      if hasMark, index == content.earlier.count { rows.append(.goesOn) }
       while let card = loose.first, order(card.id) < order(message.id) {
         rows.append(.card(card))
         loose.removeFirst()
@@ -122,12 +127,18 @@ enum Timeline {
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
       last = message.createdAt
     }
+    if hasMark, content.messages.isEmpty { rows.append(.goesOn) }
     rows += loose.map(TimelineRow.card)
     if let run = content.run, saysEnd(run) { rows.append(.ended(run)) }
     let known = Set(content.messages.compactMap(\.clientOpId))
     rows += content.outbox.filter { $0.mutation.kind == .message && !known.contains($0.id) }
       .map(TimelineRow.waiting)
     return rows
+  }
+
+  /// Whether the place where a thread goes on from another one is among what is shown, and not further up.
+  static func goesOn(_ content: ThreadContent) -> Bool {
+    content.thread?.forkedFrom != nil && !(content.more && content.earlier.isEmpty)
   }
 
   private static func saysEnd(_ run: RunStatus) -> Bool {

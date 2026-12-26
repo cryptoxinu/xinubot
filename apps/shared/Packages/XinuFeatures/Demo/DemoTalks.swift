@@ -228,6 +228,21 @@
         ReceiptBlock(change: .keptOwn, version: "rule-1", messageId: rule, lines: []))
     }
 
+    /// The table is shown in one talk, and the owner said the last change in another.
+    func tracker() async {
+      await prepare()
+      let said = await talk("atlas", "The call with Alder", hoursAgo: 2)
+      await said.say(0, .owner, "Alder wants to meet. Send them the deck.")
+      let shown = await talk("poppy", "Deals", hoursAgo: 0.5)
+      await shown.say(0, .owner, "Show me the deals.")
+      let samples = Samples(now: now)
+      await shown.show(1, samples, Samples.pipeline)
+      await shown.show(2, samples, Samples.offered())
+      for record in Samples.records {
+        await daemon.keep(Samples.history(record, said: said.id, at: said.start.millis))
+      }
+    }
+
     func show(_ kind: CardKind, all: Bool) async {
       await prepare()
       var samples = Samples(now: now)

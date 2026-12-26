@@ -27,6 +27,8 @@
       case tasks
       /// Under an answer: a newer password, one in other people's words, and a rule that one bot has of its own.
       case receipts
+      /// Rows of a tracker behind a table, with what was changed in them, and values to tick.
+      case tracker
       /// A screen of the design with its own talk.
       case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
@@ -43,6 +45,7 @@
         case "new": self = .new
         case "tasks": self = .tasks
         case "receipts": self = .receipts
+        case "tracker": self = .tracker
         case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
@@ -94,6 +97,8 @@
       public static let earlierDown = Trouble(rawValue: 131072)
       /// The app stands on the Mac that Xinu Host runs on.
       public static let hostHere = Trouble(rawValue: 262144)
+      /// The owner chose that nothing goes over the free relay.
+      public static let ownOnly = Trouble(rawValue: 524288)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -104,6 +109,7 @@
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
+        "own-only": .ownOnly,
       ]
 
       public init(_ text: String) {
@@ -164,6 +170,10 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if trouble.contains(.ownOnly) {
+          identity.link = Self.relays
+          identity.link?.choice = .own
+        }
         if scenario == .scene("back") || !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
           identity.auditN = Samples.auditBefore
         }
@@ -202,6 +212,7 @@
       case .fresh, .new: await DemoTalks(daemon).begin()
       case .tasks: await DemoTalks(daemon).teach()
       case .receipts: await DemoTalks(daemon).receipts()
+      case .tracker: await DemoTalks(daemon).tracker()
       case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)

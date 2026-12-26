@@ -25,7 +25,6 @@ public final class ThreadModel {
   private(set) var modelNews: CardId?
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
-  private var hasOlder = true
   private var limit = ThreadModel.page {
     didSet { if limit != oldValue { limitChanged?.finish() } }
   }
@@ -109,9 +108,9 @@ public final class ThreadModel {
   }
 
   private func take(_ new: ThreadContent) {
-    let grewAbove = isLoaded && new.messages.first?.id != content.messages.first?.id
+    let grewAbove = isLoaded && new.all.first?.id != content.all.first?.id
     content = new
-    stored = Set(new.messages.map(\.id))
+    stored = Set(new.all.map(\.id))
     let news = Self.modelNews(in: new.cards)
     // Whoever looks at it looks again only when there is another one.
     if news != modelNews { modelNews = news }
@@ -227,29 +226,84 @@ public final class ThreadModel {
 
   /// Another page of what was said before: from this device, then from the daemon.
   func loadOlder() async {
-    guard isLoaded, hasOlder, !isLoadingOlder, limit == shownLimit else { return }
+    guard isLoaded, content.more || content.older != nil, limit == shownLimit else { return }
+    guard !isLoadingOlder else { return }
     isLoadingOlder = true
     defer { isLoadingOlder = false }
     if !content.more {
-      guard workspace.link.isLive else { return }
       // A failed try says nothing about what there is. The next pull asks again.
-      do { try await fetchOlder() } catch { return }
+      guard await fetchOlder() else { return }
     }
     limit += Self.page
   }
 
-  /// A page of history can hold no message at all, as after a long run. Then the next one is asked for.
-  private func fetchOlder() async throws {
-    let shown = content.messages.count
-    while hasOlder {
-      let first = try await workspace.store.firstSeq(of: id)
-      hasOlder = try await workspace.older(id, before: first)
-      let stored = try await workspace.store.thread(id, limit: shown + 1)
-      if stored.messages.count > shown { return }
-      // More is said to come, and nothing did.
-      let now = try await workspace.store.firstSeq(of: id)
-      if (now ?? .max) >= (first ?? .max) { hasOlder = false }
+  private func fetchOlder() async -> Bool {
+    guard workspace.link.isLive else { return false }
+    do {
+      try await readOlder()
+      lastPullFailed = false
+      return true
+    } catch {
+      lastPullFailed = !Task.isCancelled
+      return false
     }
+  }
+
+  /// A page of history can hold no message at all, as after a long run. Then the next one is asked for, and where a
+  /// thread began, that of the one that it goes on from.
+  private func readOlder() async throws {
+    let shown = content.all.count
+    var older = content.older
+    while let thread = older {
+      let first = try await workspace.store.firstSeq(of: thread)
+      _ = try await workspace.older(thread, before: first)
+      let stored = try await workspace.store.thread(id, limit: shown + 1)
+      if stored.all.count > shown { return }
+      // More is said to come, and nothing did.
+      let now = try await workspace.store.firstSeq(of: thread)
+      if stored.older == thread, (now ?? .max) >= (first ?? .max) { return }
+      older = stored.older
+    }
+  }
+
+  // MARK: Going on from another thread
+
+  /// What a thread that goes on from another one can show of that one.
+  enum Earlier: Equatable { case shown, coming, offline, failed, gone }
+  private var lastPullFailed = false
+
+  /// Nil for a thread that began by itself, and while its beginning is further up.
+  var earlier: Earlier? {
+    guard Timeline.goesOn(content) else { return nil }
+    if !content.earlier.isEmpty { return .shown }
+    guard content.older != nil else { return .gone }
+    guard workspace.link.isLive else { return .offline }
+    return lastPullFailed ? .failed : .coming
+  }
+
+  /// Whether it is worth asking the Mac for what was said before.
+  var lacksEarlier: Bool { earlier == .coming || earlier == .failed }
+
+  /// Nobody has to pull for it: without it the thread seems to begin with nothing.
+  func bringEarlier() async {
+    guard lacksEarlier, !isLoadingOlder else { return }
+    isLoadingOlder = true
+    lastPullFailed = false
+    defer { isLoadingOlder = false }
+    _ = await fetchOlder()
+  }
+
+  /// A new thread that begins with what was said up to this message. Nil when there is none.
+  func goOn(from message: MessageId) async -> ThreadId? {
+    guard !isAsking, let thread = content.thread else { return nil }
+    isAsking = true
+    defer { isAsking = false }
+    do {
+      return try await workspace.newThread(bot: thread.bot, space: thread.space, from: message).id
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      problem = "Your bot has not read this message yet. Try again in a moment."
+    } catch { problem = Words.problem(error) }
+    return nil
   }
 
   // MARK: Typing
@@ -442,7 +496,6 @@ public final class ThreadModel {
     // Whoever is back at the end needs no longer all that was read further up.
     if limit > Self.page * 4 {
       limit = Self.page
-      hasOlder = true
     }
     guard let seq = content.lastSeq else {
       // It came with a snapshot, which gives no numbers. When there is one, the screen asks this again.

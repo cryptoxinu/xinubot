@@ -448,7 +448,11 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
-        "title": { "type": "string", "maxLength": 200 }
+        "title": { "type": "string", "maxLength": 200 },
+        "from": {
+          "description": "The new talk goes on from what was said up to and with this message, with the same bot in the same space.",
+          "$ref": "common.json#/$defs/MessageId"
+        }
       }
     },
     "ThreadAnswer": {
@@ -1430,6 +1434,164 @@
       "properties": {
         "view": { "type": "string", "maxLength": 64 },
         "after": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "TrackersQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "space": { "$ref": "common.json#/$defs/Slug" } }
+    },
+    "TrackerListed": {
+      "description": "A tracker with a row. private: only its writers and the first bot know of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "slug", "rows", "private", "updatedAt"],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "rows": { "type": "integer", "minimum": 0 },
+        "private": { "type": "boolean" },
+        "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TrackersAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trackers"],
+      "properties": { "trackers": { "type": "array", "items": { "$ref": "#/$defs/TrackerListed" } } }
+    },
+    "TrackerField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["text", "number", "date", "datetime", "select", "money", "person", "url"]
+        },
+        "options": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "TrackerRow": {
+      "description": "shown: each value in words, by its field. origin says whose word the row is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rev", "data", "shown", "origin", "updatedAt"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "data": { "$ref": "common.json#/$defs/JsonObject" },
+        "shown": { "$ref": "common.json#/$defs/JsonObject" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TrackerPage": {
+      "description": "columns: those of the view that was asked for, else every field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "space",
+        "slug",
+        "fields",
+        "key",
+        "protected",
+        "ownerOnly",
+        "writers",
+        "private",
+        "views",
+        "columns",
+        "rows",
+        "total"
+      ],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/TrackerField" } },
+        "key": { "type": "array", "items": { "type": "string" } },
+        "protected": { "type": "array", "items": { "type": "string" } },
+        "ownerOnly": { "type": "array", "items": { "type": "string" } },
+        "writers": { "type": "array", "items": { "type": "string" } },
+        "private": { "type": "boolean" },
+        "views": { "type": "array", "items": { "type": "string" } },
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TrackerRow" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "next": { "type": "string" }
+      }
+    },
+    "RecordWritten": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rev", "change"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "change": { "type": "string", "enum": ["added", "changed", "unchanged", "removed"] }
+      }
+    },
+    "RecordChange": {
+      "description": "was and now: the two values in words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "before", "after", "was", "now"],
+      "properties": {
+        "field": { "type": "string" },
+        "before": { "x-json": true },
+        "after": { "x-json": true },
+        "was": { "type": "string" },
+        "now": { "type": "string" }
+      }
+    },
+    "RecordEvidence": {
+      "description": "Where a value stood. says is that in words, and threadId and messageId lead to a message of the owner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "says", "observedAt"],
+      "properties": {
+        "kind": { "type": "string" },
+        "ref": { "type": "string" },
+        "says": { "type": "string" },
+        "field": { "type": "string" },
+        "observedAt": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" }
+      }
+    },
+    "RecordRevision": {
+      "description": "by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "at", "by", "origin", "change", "changes", "evidence", "undone"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "by": { "type": "string" },
+        "origin": { "$ref": "common.json#/$defs/Origin" },
+        "change": { "type": "string", "enum": ["added", "changed", "removed", "undone"] },
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/RecordChange" } },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/RecordEvidence" } },
+        "undone": { "type": "boolean" },
+        "undoes": { "type": "integer", "minimum": 0 },
+        "gone": { "type": "boolean" }
+      }
+    },
+    "RecordHistoryAnswer": {
+      "description": "The newest first. canUndo: the revision that Undo would take back now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "tracker", "title", "rev", "removed", "revisions"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RecordId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "boolean" },
+        "canUndo": { "type": "integer", "minimum": 0 },
+        "revisions": { "type": "array", "items": { "$ref": "#/$defs/RecordRevision" } },
+        "next": { "type": "integer", "minimum": 0 }
       }
     },
     "RecordUpsert": {
@@ -3596,17 +3758,23 @@
       "request": { "$ref": "#/$defs/EntityVoiceRequest" },
       "response": { "x-json": true }
     },
+    "GET /trackers": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/TrackersQuery" },
+      "response": { "$ref": "#/$defs/TrackersAnswer" }
+    },
     "GET /trackers/{space}/{slug}": {
       "auth": "device",
       "mutation": false,
       "query": { "$ref": "#/$defs/TrackerQuery" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/TrackerPage" }
     },
     "POST /trackers/{space}/{slug}/records": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/TrackerEditRequest" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/RecordWritten" }
     },
     "GET /wiki/{space}": {
       "auth": "device",
@@ -3638,13 +3806,13 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/RecordUndoRequest" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/RecordWritten" }
     },
     "GET /records/{id}/history": {
       "auth": "device",
       "mutation": false,
       "query": { "$ref": "#/$defs/RecordHistoryQuery" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/RecordHistoryAnswer" }
     },
     "GET /automations": {
       "auth": "device",

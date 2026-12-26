@@ -30,6 +30,8 @@ struct MacShell: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
         .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
+        // On the page of the rooms and beside a card in a talk.
+        .opensUnderTile(rooms)
       if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
         surface(panel).frame(width: plan.panel).besideTheTalk()
           .transition(.move(edge: .trailing))
@@ -63,6 +65,11 @@ struct MacShell: View {
     .onChange(of: stage.signing?.id) { _, id in
       desk.isSigning = id != nil
       if id == nil, desk.isInTalk { desk.write() }
+    }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      desk.go(to: .thread(talk))
     }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
@@ -112,7 +119,9 @@ struct MacShell: View {
   /// Escape: one thing at a time, the topmost first.
   private func leave() {
     guard !desk.isSigning else { return }
-    if desk.sidebarFloats {
+    if rooms.opened != nil {
+      rooms.opened = nil
+    } else if desk.sidebarFloats {
       desk.sidebarFloats = false
     } else if desk.isSearching {
       desk.isSearching = false
