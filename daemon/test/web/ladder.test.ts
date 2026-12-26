@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { registerAccountTool } from '../../src/web/accounts.ts';
 import type { Searches } from '../../src/web/history.ts';
+import { wordsOf } from '../../src/web/query-check.ts';
 import type { Rung } from '../../src/web/types.ts';
 import { refusedWith } from '../support/core-tools.ts';
 import { hit, post } from '../support/fake-search.ts';
@@ -129,6 +130,7 @@ test('ladder.tries: two a rung and five for the providers, also over repeated ca
   const hits = () => (['anthropic', 'tavily', 'exa'] as const).map((s) => x.search.hits(s));
   assert.deepEqual(hits(), [2, 2, 1]);
   assert.equal(why(third, 'exa'), 'no tries left');
+  const first = w.run.id;
 
   await x.p.crash();
   x.limits();
@@ -141,6 +143,16 @@ test('ladder.tries: two a rung and five for the providers, also over repeated ca
   const { asked } = browser(x);
   await x.ask(w, 'other words here');
   assert.equal(asked.length, 1);
+  // The first question of the first run has none left after the restart either, but the one for a browser.
+  const before = hits();
+  const { id: stepId } = w.ctx.beginStep({ kind: 'tool', tool: 'web_search' });
+  const query = 'best tents 2026';
+  await x.p.port('ladder').ask({
+    ...{ runId: first, space: SPACE, kind: 'web', query, words: wordsOf(query) },
+    opts: { runId: first, stepId, signal: AbortSignal.timeout(60_000), maxResults: 5 },
+  });
+  assert.deepEqual(hits(), before);
+  assert.deepEqual(asked, ['other words here', query]);
 });
 
 test('ladder.tries: the sixth goes to a browser, and there is no seventh', async (t) => {

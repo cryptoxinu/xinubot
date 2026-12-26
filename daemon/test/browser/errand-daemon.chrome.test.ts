@@ -60,6 +60,7 @@ test(
       d.press('Non-stop only', 'checkbox'),
       d.select('Sort by', 'Cheapest'),
       d.press('Show more results'),
+      d.look(),
       goes(d, `${CARS}/`),
       d.type('Pick-up city', 'Rome'),
       d.type('Company code', 'XN42'),
@@ -72,6 +73,12 @@ test(
       'Search flights from Zurich to Rome on 14 March 2027 for 2 adults on www.example.com, and compare rental cars in Rome on www.example.org with my company code XN42.';
     assert.equal(await daemon.ask(await daemon.thread(), text), 'succeeded', sent(daemon).slice(-3000));
     daemon.script.check();
+    // Both prices of the answer were read on the pages, the first one only after "Show more results".
+    for (const price of ['Example Wings, non-stop, 131 CHF', '31 EUR a day with your code'])
+      assert.ok(
+        daemon.script.seen.some((s) => textOf(s).includes(price)),
+        price,
+      );
     assert.deepEqual(daemon.rows('SELECT kind, state FROM cards'), []);
     const [flights] = web.asked.filter((a) => a.path === '/flights/results');
     assert.deepEqual(Object.fromEntries(new URLSearchParams(flights?.body)), {
