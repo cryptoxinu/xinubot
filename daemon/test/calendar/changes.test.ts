@@ -293,11 +293,13 @@ both(
     const shared = await make('For all', team.name);
     assert.ok(asks(shared));
     assert.ok(x.actionOf(shared).decision.rules.some((r) => r.ruleId === 'store.shared'));
+    await x.answer(w, shared, 'deny');
     assert.equal(factsOf(await make('For me'))['done'], 'create');
     // Nobody can say who sees it.
     x.calendars.refuse({ status: 403 }, { times: 1, when: /acl$|calendarPermissions$/ });
     const unknown = await make('For whom');
     assert.ok(x.actionOf(unknown).decision.rules.some((r) => r.ruleId === 'store.unknown'));
+    await x.answer(w, unknown, 'deny');
     // It is the owner's own when it is judged, and shared before it is written.
     let looks = 0;
     x.calendars.after = (one) => {

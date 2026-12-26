@@ -177,7 +177,7 @@ for (const [name, act] of Object.entries({
     taps(x, 'Yes');
   },
   'a device that was never the owner’s': (x: CalendarTest) => {
-    x.tx((t) => t.prepare('UPDATE devices SET is_owners = 0 WHERE id = ?').run([x.phone.deviceId]));
+    x.tx((t) => t.prepare('UPDATE devices SET disowned_at = 1 WHERE id = ?').run([x.phone.deviceId]));
     taps(x, 'Yes');
   },
   'words that are not on the card': (x: CalendarTest) => taps(x, 'yes, join them all'),

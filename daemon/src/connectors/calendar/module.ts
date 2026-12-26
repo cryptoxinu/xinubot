@@ -63,11 +63,11 @@ export function calendarModule(o: {
         graph: new GraphCalendar(new CalendarClient({ http, clock, provider: GRAPH_CALENDAR })),
       };
       // iCloud, and any other server that speaks CalDAV.
-      const dav = new DavCalendar(new DavClient({ http, clock }, 'caldav'), {
+      const dav: DavCalendar = new DavCalendar(new DavClient({ http, clock }, 'caldav'), {
         clock,
-        zone: () => calendar.zone(),
+        zone: (): string => calendar.zone(),
       });
-      const calendar = new CalendarConnector({
+      const calendar: CalendarConnector = new CalendarConnector({
         ...{ clock, store, backends: { ...backends, dav }, mask },
         connections: () => h.port('connections'),
       });

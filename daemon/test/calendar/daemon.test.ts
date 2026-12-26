@@ -32,11 +32,15 @@ async function played(t: TestContext, o: { spaces?: string[] } = {}) {
   const heard = (): string => textOf(x.d.script.seen.at(-1));
   /** The first event of what the bot has just read, by its names. */
   const read = (): JsonObject => {
-    const text = heard();
-    const part = (k: string): string =>
-      new RegExp(`\\\\*"${k}\\\\*":\\\\*"([^"\\\\]+)`).exec(text.slice(text.lastIndexOf('events')))?.[1] ??
-      '';
-    return { account: part('account'), eventId: part('id'), version: part('version') };
+    // The text of the result is JSON in JSON, and a version can have quotes of its own.
+    const [line = ''] = heard()
+      .split('\n')
+      .filter((l) => l.includes('"tool_result"') && l.includes('\\"events\\"'))
+      .slice(-1);
+    const { content } = JSON.parse(line) as { content: string };
+    const { events } = JSON.parse(content.slice(0, content.lastIndexOf('}') + 1)) as { events: JsonObject[] };
+    const [e = {}] = events;
+    return { account: e['account'] ?? '', eventId: e['id'] ?? '', version: e['version'] ?? '' };
   };
   return { ...x, next, heard, read };
 }
@@ -252,7 +256,7 @@ test('daemon.calendar_suite: beside a mail that works a calendar is added, and a
   x.calendars.book(sam).put({ title: 'Theatre', start: at('19:00') });
   next.push(
     () => use('calendar', 'list', { from: DAY, to: DAY }),
-    () => use('mail', 'search', { query: 'tickets' }),
+    () => use('mail', 'search', { query: { text: 'tickets' } }),
     () => says('The theatre is at seven, and the tickets are in the drawer.'),
   );
   assert.equal(await d.ask(await d.thread(), 'When is the theatre, and where are the tickets?'), 'succeeded');

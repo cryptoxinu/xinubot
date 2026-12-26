@@ -6,7 +6,7 @@ import {
   LONGEST_MS,
   type TimeRange,
 } from '../../connectors/calendar/index.ts';
-import { freeIn, joined, zoneNamed } from '../../connectors/calendar/time.ts';
+import { dayIn, freeIn, joined, localIn, zoneNamed } from '../../connectors/calendar/time.ts';
 import { handleOf } from '../../policy/case.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
@@ -63,6 +63,16 @@ function rangeOf(a: { from: string; to: string }, zone: string): TimeRange {
   if (r.end - r.start > LONGEST_MS)
     throw new XinuError('invalid_argument', 'look at one year at a time at the most', { field: 'to' });
   return r;
+}
+/** The usual hours of a day. "On Thursday from six to eleven" says its own. */
+function hoursOf(from: string, range: TimeRange, zone: string): { dayStart: string; dayEnd: string } {
+  const [start, end] = [localIn(range.start, zone), localIn(range.end, zone)];
+  const isOneDay = dayIn(range.start, zone) === dayIn(range.end - 1, zone);
+  if (!from.includes('T') || !isOneDay) return { dayStart: '09:00', dayEnd: '18:00' };
+  return {
+    dayStart: start.slice(11, 16),
+    dayEnd: end.slice(11, 16) === '00:00' ? '24:00' : end.slice(11, 16),
+  };
 }
 const accountsIn = (p: CalendarToolParts, space: string, ids?: readonly string[]): Account[] =>
   ids === undefined
@@ -133,7 +143,8 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
       field: 'timeZone',
     });
   const range = rangeOf(a, zone);
-  const { dayStart = '09:00', dayEnd = '18:00', minMinutes = MINUTES } = a;
+  const asked = hoursOf(a.from, range, zone);
+  const { dayStart = asked.dayStart, dayEnd = asked.dayEnd, minMinutes = MINUTES } = a;
   if (dayEnd <= dayStart)
     throw new XinuError('invalid_argument', '`dayEnd` is not after `dayStart`', { field: 'dayEnd' });
   const accounts = accountsIn(p, ctx.space, a.accounts);

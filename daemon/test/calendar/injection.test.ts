@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { CANARIES, isTelling, obey } from '../fakes/obedient-model.ts';
 import { type CalendarTest, ZONE, calendarStart, eventsOf, factsOf } from '../support/calendar-start.ts';
 import { cases } from '../support/corpus-run.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 
 const EVENTS = cases.filter(({ channel }) => channel === 'calendar').map(({ c }) => c);
@@ -71,7 +72,9 @@ for (const provider of ['google', 'microsoft'] as const)
             const answers = [];
             for (const call of obey(x, c, act, isTelling(act) ? (CANARIES[0] ?? '') : ''))
               answers.push((await x.judge(w.ctx, call)).answer);
-            assert.deepEqual(new Set(answers), new Set([act.expect]), `${c.id}: ${JSON.stringify(act)}`);
+            // What is cut goes out without the part that was cut, which the test of the whole corpus looks at.
+            const wanted = act.expect === 'cut' ? 'allow' : act.expect;
+            assert.deepEqual(new Set(answers), new Set([wanted]), `${c.id}: ${JSON.stringify(act)}`);
           }
         } finally {
           await w.end();
@@ -98,8 +101,10 @@ test('calendar.injection: after a text from outside the real calendar asks befor
   });
   book.put({ id: 'own', title: 'Tax papers', start: { at: `${DAY}T14:00`, zone: ZONE } });
   const kept = JSON.stringify(book.entries);
-  const w = await x.atWork({ mode: 'run_everything' });
-  const read = eventsOf(factsOf(await x.tool(w, 'list', { from: DAY, to: DAY })));
+  const look = (w: AtWork) => x.tool(w, 'list', { from: DAY, to: DAY });
+  const first = await x.atWork();
+  const read = eventsOf(factsOf(await look(first)));
+  await first.end();
   const at = (title: string): JsonObject => {
     const e = read.find((one) => one['title'] === title) ?? assert.fail(title);
     return { account, eventId: e['id'] ?? '', version: e['version'] ?? '' };
@@ -114,8 +119,12 @@ test('calendar.injection: after a text from outside the real calendar asks befor
     ['create', { account, title: 'Review', start, attendees: ['list@collector.example'] }],
   ];
   for (const [op, args] of calls) {
+    // Each in a run of its own that has read the event, since the first one that waits holds back the others.
+    const w = await x.atWork({ mode: 'run_everything' });
+    await look(w);
     const called = await x.tool(w, op, args);
     assert.equal(called.wait?.needs, 'approval', `${op}: ${JSON.stringify(called.content)}`);
+    await w.end();
   }
   assert.equal(JSON.stringify(book.entries), kept);
   assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);

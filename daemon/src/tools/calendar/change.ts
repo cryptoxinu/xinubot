@@ -244,8 +244,9 @@ export class Planner {
     const a = store().readTx((r) => accountFor(this.#p, r, ctx.space, account));
     const aim = await this.#aimOf(op, args, a, ctx);
     const own = aim.told.length === 0 && !aim.hidesPeople && aim.act !== 'respond';
+    const target = aim as unknown as JsonObject;
     return {
-      ...{ subject: null, account: a.id, machine: 'host', target: aim as unknown as JsonObject },
+      ...{ subject: subjectsOf(target)[0] ?? null, account: a.id, machine: 'host', target },
       risks: this.#isForGood(aim, a) ? ['permanent_delete'] : [],
       reach: own ? 'own' : 'others',
       keepsEarlier: own && this.#mayGoUnasked(aim, ctx),

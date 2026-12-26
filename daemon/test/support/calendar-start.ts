@@ -138,7 +138,9 @@ export async function calendarStart(
     async goOn(w: At, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
-      const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));
+      // As in the engine: what the run does next, it does as the one that went on.
+      w.ctx = { ...w.ctx, resumed: { ref, by } };
+      const all = await inTime(c, got.executor.resume(w.ctx));
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );

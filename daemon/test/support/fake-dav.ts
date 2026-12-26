@@ -64,7 +64,8 @@ export class FakeDav {
   constructor(web: FixtureWeb, o: { front?: { caldav: string; carddav: string }; back?: string } = {}) {
     this.#front = o.front ?? { caldav: 'caldav.icloud.com', carddav: 'contacts.icloud.com' };
     this.#back = o.back ?? 'p07-dav.icloud.com';
-    const [address] = web.net.names.get('www.example.com') ?? [];
+    const there = web.net.names.get('www.example.com');
+    const [address] = Array.isArray(there) ? there : [];
     for (const host of new Set([...Object.values(this.#front), this.#back])) {
       if (address !== undefined) web.net.names.set(host, [address]);
       web.set(`${host}/*`, (_, r) => this.#answer(r));

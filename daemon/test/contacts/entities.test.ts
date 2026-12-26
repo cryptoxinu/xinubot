@@ -36,7 +36,7 @@ test('entities.list: the people of one space by name, and beside them the firms 
     tx
       .prepare(
         `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
-         VALUES ('ent_firm', 'work', 'org', 'Lind and Sons', '[]', 0, 'owner', '{}', 1)`,
+         VALUES ('ent_0000000000000000000000F1RM', 'work', 'org', 'Lind and Sons', '[]', 0, 'owner', '{}', 1)`,
       )
       .run([]),
   );
@@ -46,7 +46,9 @@ test('entities.list: the people of one space by name, and beside them the firms 
     { kind: 'email', value: 'nora@post.example' },
     { kind: 'phone', value: '+447700900123' },
   ]);
-  assert.deepEqual(others, [{ entityId: 'ent_firm', kind: 'org', name: 'Lind and Sons' }]);
+  assert.deepEqual(others, [
+    { entityId: 'ent_0000000000000000000000F1RM', kind: 'org', name: 'Lind and Sons' },
+  ]);
   assert.deepEqual(await names('otto'), []);
 });
 

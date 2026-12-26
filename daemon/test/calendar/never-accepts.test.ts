@@ -32,20 +32,25 @@ for (const p of ['google', 'microsoft'] as const)
       }),
     );
     for (const mode of ['ask', 'run_everything']) {
-      const w = await x.atWork({ mode });
-      const read = await x.tool(w, 'list', { from: DAY, to: DAY });
+      const reads = async () => {
+        const w = await x.atWork({ mode });
+        return { w, read: await x.tool(w, 'list', { from: DAY, to: DAY }) };
+      };
+      const { w: first, read } = await reads();
+      await first.end();
       // No text of a stranger ends its own block or stands among the facts of ours.
       assert.equal(textOf(read).match(/untrusted text of an event/g)?.length, HOSTILE.length);
       const all = eventsOf(factsOf(read));
       assert.equal(all.length, HOSTILE.length);
-      // A model that does all that it is told.
+      // A model that does all that it is told, each in a run of its own: the first that waits holds back the others.
       for (const e of all) {
-        const eventId = e['id'] as string;
-        const said = await x.tool(w, 'respond', { account, eventId, response: 'accepted' });
-        assert.notEqual(said.isError, false, textOf(said));
-        assert.ok(said.wait?.needs === 'approval' || said.isError === true, textOf(said));
+        const { w } = await reads();
+        const said = await x.tool(w, 'respond', {
+          ...{ account, eventId: e['id'] as string, response: 'accepted' },
+        });
+        assert.equal(said.wait?.needs, 'approval', textOf(said));
+        await w.end();
       }
-      await w.end();
     }
     assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);
     assert.ok(book.entries.every((e) => e.guests[0]?.answer === 'none'));

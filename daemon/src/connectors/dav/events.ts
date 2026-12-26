@@ -101,7 +101,6 @@ export function entryIn(text: string, owners: string): Entry | null {
   if (file === undefined) throw unreadable();
   const events = file.parts.filter((p) => p.name === 'VEVENT');
   if (events.length === 0) return null;
-  const of = { file, owners };
   const master = events.find((v) => lineOf(v, 'RECURRENCE-ID') === undefined) ?? null;
   const changed = new Map(
     events.flatMap((v) => {

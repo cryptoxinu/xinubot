@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { type Handle, type Person, StoredPeople, handleFrom, narrowed } from '../../src/memory/people.ts';
+import type { Handle } from '../../src/connectors/shared/handles.ts';
+import { type Person, StoredPeople, handleFrom, narrowed } from '../../src/memory/people.ts';
 import { policyStart } from '../support/policy-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -23,11 +24,11 @@ async function peopleStart(t: TestContext) {
       return more.reduce((_, h) => people.give(x, made.entityId, h), made);
     });
   const says = (id: string, audience: string, pin: string | null = null): void =>
-    p.tx((x) =>
-      x
-        .prepare('UPDATE entities SET audience = ?, audience_confirmed = 1, voice_pin = ? WHERE id = ?')
-        .run([audience, pin, id]),
-    );
+    p.tx((x) => {
+      x.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1, voice_pin = ? WHERE id = ?').run([
+        ...[audience, pin, id],
+      ]);
+    });
   const get = (id: string, space = 'work'): Person | null => p.read((r) => people.get(r, { space }, id));
   const values = (x: Person | null): string[] => (x?.handles ?? []).map((h) => h.value).sort();
   return { p, people, divided, joined, make, says, get, values };

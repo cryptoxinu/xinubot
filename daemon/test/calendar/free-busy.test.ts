@@ -78,3 +78,19 @@ test('calendar.free_busy, two accounts, and one that does not answer is named an
   assert.equal(part['freeIsCertain'], false);
   assert.equal((part['incomplete'] as string[]).length, 1);
 });
+
+test('calendar.free_busy, an evening that is asked about by its hours is looked at whole', async (t) => {
+  const x = await calendarStart(t);
+  await x.link('google', sam);
+  x.book(sam).put({ start: at('2027-01-21', '18:00'), end: at('2027-01-21', '19:00') });
+  const free = async (from: string, to: string): Promise<string[]> =>
+    whens(factsOf(await x.alone('free_busy', { from, to }))['free']);
+  assert.deepEqual(await free('2027-01-21T18:00', '2027-01-21T23:00'), ['Thu 2027-01-21 19:00–23:00']);
+  assert.deepEqual(await free('2027-01-21T20:00', '2027-01-21'), [
+    'Thu 2027-01-21 20:00–Fri 2027-01-22 00:00',
+  ]);
+  // Over more than a day nobody means the night between.
+  assert.deepEqual(await free('2027-01-21T17:00', '2027-01-22T10:00'), [
+    ...['Thu 2027-01-21 17:00–18:00', 'Fri 2027-01-22 09:00–10:00'],
+  ]);
+});

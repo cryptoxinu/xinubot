@@ -15,7 +15,7 @@ export interface DavTest {
   /** The owner's usual calendar, which nobody else sees. */
   home: Collection;
   /** Connects it on the page, as the owner does. */
-  connect(service?: 'dav' | 'dav_contacts', entries?: Record<string, string>): Promise<string>;
+  connect: (service?: 'dav' | 'dav_contacts', entries?: Record<string, string>) => Promise<string>;
 }
 /** Somebody whose calendars and address book lie with Apple. */
 export async function davStart(t: TestContext): Promise<DavTest> {
