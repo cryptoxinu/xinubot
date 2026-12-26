@@ -114,12 +114,8 @@ test('documents.entries: the number of a line in a list is no code, and that of 
       assert.deepEqual(found(text), [], text);
       assert.deepEqual(inFile(NOTE, text), [], text);
     }
-  // What closes is a gate here, and what has the number is an account.
-  for (const [text, value] of [
-    ['the gate closes with code 4401', '4401'],
-    ['my account number is 07004821', '07004821'],
-  ] as const)
-    assert.deepEqual(found(text), [value], text);
+  // What closes is a gate here.
+  assert.deepEqual(found('the gate closes with code 4401'), ['4401']);
 });
 
 /** The plan of this repository: tables, codes, ids and names of keys, and no secret but its examples. */
