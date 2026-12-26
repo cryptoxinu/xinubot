@@ -26,6 +26,15 @@ const LEAST_ROWS = 3;
 export function staleBeside(placed: readonly Placed[]): string[] {
   const out = new Set<string>();
   const changed = new Set(placed.map((p) => `${p.cell.sheet}!${p.cell.ref}`));
+  // What belongs together does not hang on the row, so it is worked out once for each column that is changed.
+  const known = new Map<Table, Map<number, Made[]>>();
+  const madeOf = (table: Table, own: number): Made[] => {
+    const of = known.get(table) ?? new Map<number, Made[]>();
+    known.set(table, of);
+    const made = of.get(own) ?? workedOut(table, own);
+    of.set(own, made);
+    return made;
+  };
   for (const p of placed) {
     const { table, holds, grid } = p;
     if (table === undefined || holds === undefined) continue;
@@ -43,7 +52,7 @@ export function staleBeside(placed: readonly Placed[]): string[] {
       if (cell >= 0 && holds.value(cell).kind === 'number')
         say(row, p.column, `is a typed total of "${holds.info.name}" and still counts the old value`);
     }
-    for (const { column, name, how } of workedOut(table, p.column - table.range.left))
+    for (const { column, name, how } of madeOf(table, p.column - table.range.left))
       say(at, table.range.left + column, `is typed and was ${how}; "${name}" was not worked out again`);
   }
   return [...out];
@@ -64,11 +73,18 @@ const WAYS: [how: string, make: (a: Decimal, b: Decimal) => Decimal][] = [
   ['taken from', (a, b) => add(b, negate(a))],
 ];
 
+/** A typed column, and of what it is made. */
+interface Made {
+  column: number;
+  name: string;
+  how: string;
+}
 /** The typed columns that are made of this one and another in every row that has all three. */
-function workedOut(t: Table, own: number): { column: number; name: string; how: string }[] {
+function workedOut(t: Table, own: number): Made[] {
   const count = Math.min(MOST_COLUMNS, t.names.length);
   const numbers = new Map<number, (Decimal | null)[]>();
-  for (let i = 0; i < count || i === own; i++) {
+  // The column that is changed counts, however far to the right it stands.
+  for (const i of [...Array(count).keys(), ...(own < count ? [] : [own])]) {
     const { type } = t.column(i).info;
     if (type !== 'number' && type !== 'percent') continue;
     const column = t.column(i);
@@ -82,7 +98,7 @@ function workedOut(t: Table, own: number): { column: number; name: string; how: 
   }
   const mine = numbers.get(own);
   if (mine === undefined) return [];
-  const out: { column: number; name: string; how: string }[] = [];
+  const out: Made[] = [];
   for (const [y, made] of numbers) {
     if (y === own) continue;
     search: for (const [z, other] of numbers) {

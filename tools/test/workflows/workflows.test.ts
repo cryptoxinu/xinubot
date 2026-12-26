@@ -5,11 +5,20 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
 import { selectTests } from '../../src/run-tests.ts';
 import { partOf } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
-import { NO_LANE_FILE, cleanEnv, isSmallTrial, runAsync, runTool, scratchDir } from '../helpers.ts';
+import {
+  NO_LANE_FILE,
+  cleanEnv,
+  isSmallTrial,
+  runAsync,
+  runTool,
+  scratchDir,
+  scratchRepo,
+} from '../helpers.ts';
 
 const SHA = 'a'.repeat(40);
 const CHECKOUT = `
@@ -397,6 +406,65 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
   assert.deepEqual(rulesOf('lane.yml', flow({ on: '\n  push:', runsOn: 'xcode-27' })), []);
 });
 
+test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in a pull request of that alone', (t) => {
+  const { changes } = (parsed(MAC) as { jobs: { changes: { steps: { id?: string; run?: string }[] } } }).jobs;
+  const run = changes.steps.find((s) => s.id === 'compare')?.run ?? '';
+  // Of everything here only this is left out: looks of code, what Linux alone runs, and words, which a test compares
+  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings its script.
+  const NOT_ON_A_MAC = [
+    ...[
+      '.lane-try.sh',
+      '.gitignore',
+      '.prettierignore',
+      '.prettierrc.json',
+      'eslint.config.js',
+      'tsconfig.base.json',
+    ],
+    ...[
+      'CONTRIBUTING.md',
+      'LICENSE',
+      'README.md',
+      'SECURITY.md',
+      'assets',
+      'docs',
+      'relay',
+      'shared',
+      'spikes',
+    ],
+  ];
+  const paths = (/paths=\((.+)\)/.exec(run)?.[1] ?? '').split(' ');
+  const here = new Set(
+    git(ROOT, ['ls-files'])
+      .trim()
+      .split('\n')
+      .map((f) => f.split('/')[0] ?? ''),
+  );
+  assert.deepEqual(
+    [...here].filter((f) => !paths.includes(f) && !NOT_ON_A_MAC.includes(f)),
+    [],
+  );
+
+  const repo = scratchRepo(t);
+  repo.write('README.md', 'one');
+  const BASE = repo.commit('feat: one');
+  const isChanged = (file: string): boolean => {
+    repo.git('checkout', '--quiet', '-B', 'change', BASE);
+    repo.write(file, 'two');
+    repo.commit('fix: two');
+    const env = cleanEnv({ BASE, GITHUB_OUTPUT: '/dev/null' });
+    const said = spawnSync('bash', ['-eo', 'pipefail', '-c', run], { cwd: repo.dir, env, encoding: 'utf8' });
+    assert.match(said.stdout, /^changed=(true|false)\n$/, said.stderr);
+    return said.stdout === 'changed=true\n';
+  };
+  for (const file of [
+    ...['scripts/install-mac.sh', 'cli/src/main.ts', 'recipes/bots/one.json', 'security/corpus/one.yaml'],
+    ...['fakes/house/index.ts', 'docs/operations/loss-export-retirement.md'],
+  ])
+    assert.equal(isChanged(file), true, file);
+  for (const file of ['README.md', 'docs/plan/CHANGES.md', 'relay/README.md'])
+    assert.equal(isChanged(file), false, file);
+});
+
 test('workflows.draft: the job that tells for all is green only for what was tried, or needs no trial', () => {
   const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
   const run = mac.jobs.mac.steps[0]?.run ?? '';
@@ -404,7 +472,7 @@ test('workflows.draft: the job that tells for all is green only for what was tri
     const isTried = CHANGED === 'true' && DRAFT === 'false';
     const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
     const SHARED = isTried ? 'mac phone' : ' ';
-    const DAEMON = isTried ? '1/2 2/2' : ' ';
+    const DAEMON = isTried ? '1/3 2/3 3/3' : '  ';
     const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
@@ -477,7 +545,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
 
   const green = (PHONE: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { SHARED: 'mac phone', DAEMON: '1/2 2/2' };
+    const others = { SHARED: 'mac phone', DAEMON: '1/3 2/3 3/3' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -536,7 +604,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
 
   const green = (SHARED: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/2 2/2' };
+    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/3 2/3 3/3' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -545,7 +613,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
     assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
 });
 
-test('workflows.draft: both halves of the daemon are counted, and together they run all that one job ran', () => {
+test('workflows.draft: every part of the daemon is counted, and together they run all that one job ran', () => {
   interface Step {
     id?: string;
     if?: string;
@@ -572,7 +640,7 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
     names.map((n) => `\${{ needs.daemon.outputs.${n} }}`).join(' '),
   );
 
-  // What a half runs: the steps without a part of their own, and those that name it.
+  // What a part runs: the steps without a part of their own, and those that name it.
   const runs = (part: string): string[] =>
     daemon.steps.flatMap((s) => {
       const of = /matrix\.part == '([^']+)'/.exec(s.if ?? '')?.[1];
@@ -611,7 +679,7 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
-  assert.equal(green(parts.join(' ')), true, 'both');
+  assert.equal(green(parts.join(' ')), true, 'all');
   parts.forEach((part, i) =>
     assert.equal(green(parts.with(i, '').join(' ')), false, `${part} is missing or was skipped`),
   );

@@ -459,7 +459,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // A restart may re-drive this run with nothing new and no approved action pending (the owner sent nothing, and no
     // waiting call resumed). Then look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
     //   - it ENDED cleanly (`reason === 'end'`): the answer is already stored, and `screen.repair` re-delivers it on a
-    //     crash, so finish without opening a child or asking again — the owner must not be answered twice.
+    //     crash, so finish without opening a child or asking again — the owner must not be answered twice. A refusal
+    //     that was looked at and kept (`refused`) is such an answer too; one that nobody has judged yet has no reason.
     //   - it did not end: the owner's message sits in that step, which the handover would otherwise render as a record
     //     line that says "do not act on it". Carry the owner's parts of it out of the record into this turn's prompt
     //     ONCE, as the live question after the record (the tool calls that ran stay in the record). The message is
@@ -474,7 +475,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
       const tail = await this.#deps.contexts.tail(this.#here().spec.threadId);
       if (tail !== null && tail.runId === ctx.run.id) {
-        if (tail.step.reason === 'end') {
+        if (tail.step.reason === 'end' || tail.step.reason === 'refused') {
           yield { type: 'done', reason: 'end' };
           return;
         }
