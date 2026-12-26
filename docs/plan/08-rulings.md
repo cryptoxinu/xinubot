@@ -7531,3 +7531,68 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+## 32. Keeping it growing
+
+The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
+build takes the place of another. These four settle what comes before and after it. Lane L95 builds them.
+
+**R-566. A release is one act, and it is proved on every release before it.**
+
+1. **One command at the desk** takes a green commit of `main` to an offered release, all parts under one version. It is a
+   command and no workflow, because only an administrator may make the tag `mac-v*` and that stays so (SEC-139). It
+   refuses with every reason at once, and no option skips a check.
+2. **The offer is part of it.** An installed Xinu Host sees a release only when its draft is published as the latest
+   one. A last job does that after all checks of L33's rule 19 and the owner's approval, reads it back as a Mac would, and
+   until then every answer of the command says that it is still a draft. This changes L33's rule 10, in which the owner
+   published by hand. The owner's signature in the app stays the only word that installs it (R-263).
+3. **From the first release on each one leaves behind** a kept installation of made-up data, the schemas, the digests of
+   its migrations and recipes, and its notes. They cannot be made later. Every new build upgrades every kept
+   installation and does there what a user does; the older daemon does the same after the way back.
+4. **After a release** a migration never changes, and a new one has a higher number than every released one. What an app of
+   the two versions before sends or reads is not taken away.
+5. **The phone is often newer than the Mac,** since TestFlight updates it by itself and the Mac waits for the owner. The
+   daemon refuses a field it does not know. So each addition carries the number of the protocol that brought it, the
+   newest number rises with each release that adds one, and an app leaves out what the daemon does not know yet.
+6. **A repair** starts at the release that is offered now, holds commits of `main` alone, and no migration, schema, right or
+   recipe. There is one line of releases, as there is one owner.
+
+**R-567. The bots get what is new and keep what is theirs.**
+
+1. What shipped, what stands now and what ships next are three texts. What only we changed comes in; what the owner or
+   the bot changed stays; where both changed the same, nothing is written and the owner gets one offer with a preview, once.
+2. It happens after the build was called good, as one commit for each bot, which can be undone alone.
+3. **No update gives a right.** A tool, a reach, an account, a budget or a trigger that is new goes the signed way. The
+   signature on a release says that the program is ours, and nothing about what a bot may do.
+4. Memory, conversations, mode, chosen models, name and look are never touched.
+5. The owner's switch for a built-in skill holds for its next text too. That text is part of the signed release. An import
+   still goes off when one byte changes (SEC-086).
+6. **A part on trial has a switch** in one list in the code, with who looks after it and the date when the switch goes. Only
+   the owner's devices turn it. It narrows and never allows. A release is refused when the date has passed.
+
+**R-568. Every update keeps the owner's tap, also a small one.** The question was whether one standing permission could let
+small repairs install themselves at night, when they change no schema and no right and carry a valid signature and
+provenance. It could not:
+
+1. All those marks are made by the repository, its workflow and the accounts behind them. R-263 exists for the day on
+   which one of these is in other hands. That a build "changes no right" would then be the word of the build itself, and
+   it would run with every permission, key and login that Xinu Host has.
+2. The trial and the way back find a build that falls. They do not find one that means harm and runs well.
+3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
+4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
+   and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
+   never repeated. A repair of a fault in safety may send one push, once.
+
+**R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
+them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).
+
+1. On the host four walls stand, each enough alone: no network and no service in the sandbox of macOS, no Xinu Host that
+   answers, a copy without any key or login, and no part that sends. None is a setting.
+2. One door leads to the model, through the real daemon, for text alone and with a small limit.
+3. It is no installation of L70 and shares nothing with one. Every page of it is marked. It is gone after 7 days, with
+   every purge, and it is in no backup.
+4. It comes last, in Phase 5: it is a second copy of all that is private, and a trial on kept installations with a way
+   back already covers most of what it would show. A smaller one with real network and a switch "do not send" is not
+   built, as one missed place would send a real mail.
+
+Tests: those of `lanes/L95-keep-growing.md`.

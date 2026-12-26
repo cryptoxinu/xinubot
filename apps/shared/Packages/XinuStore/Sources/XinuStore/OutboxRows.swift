@@ -207,6 +207,14 @@ extension Store {
     return try OutboxItem(row)
   }
 
+  /// What an older daemon does not know is left out before the item goes for the first time, and stays out.
+  public func shorten(_ id: String, to body: JSONObject) async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: "UPDATE outbox SET body = ? WHERE client_op_id = ?", arguments: [encoded(body), id])
+    }
+  }
+
   public func settle(
     _ id: String, _ state: OutboxState, error: ErrorCode? = nil, maxBytes: Int? = nil
   ) async throws {
