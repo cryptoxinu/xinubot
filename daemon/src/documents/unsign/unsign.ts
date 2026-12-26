@@ -28,6 +28,13 @@ const NOTHING: SignedOffice = {
     stuck: null,
   },
 };
+/** What a change says of the signatures. */
+export interface Copied {
+  notes: string[];
+  takenOut: string[];
+  /** Nobody can tell whether something in it is a signature, so the file itself has to stay as it is (R-548). */
+  isUnsure: boolean;
+}
 /** What goes from an Office file together with a change of it. Nothing, where nobody has signed it. */
 export class Unsigned {
   readonly #office: SignedOffice;
@@ -72,7 +79,7 @@ export class Unsigned {
     return [...asked, ...cells];
   }
   /** The copy holds none any more, and no change has put one there. `mayName`: whether it has written any words. */
-  done(next: Buffer, mayName = true): { notes: string[]; takenOut: string[] } {
+  done(next: Buffer, mayName = true): Copied {
     const { standing } = this.#office;
     const unclear = unclearOf(this.#office.doubts);
     if (standing.length > 0 || mayName) {
@@ -85,11 +92,12 @@ export class Unsigned {
           `${outOf(wrong).slice(0, 3).join('; ')} would stand in the copy as a signature, ${SIGNS}`,
         );
     }
-    if (standing.length === 0) return { notes: [...leftAs(this.#stays), ...unclear], takenOut: [] };
+    const isUnsure = unclear.length > 0;
+    if (standing.length === 0) return { notes: [...leftAs(this.#stays), ...unclear], takenOut: [], isUnsure };
     const { left: days } = this.#office;
     return {
       notes: [toSignAgain(standing), ...(days.length === 0 ? [] : [dayStays(days)]), ...unclear],
-      takenOut: outOf(standing),
+      ...{ takenOut: outOf(standing), isUnsure },
     };
   }
 }

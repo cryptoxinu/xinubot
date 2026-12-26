@@ -131,6 +131,8 @@ const cellText = (v: NewCell): string => {
 
 type Content = ToolResult['content'];
 const PNG = 'image/png';
+const notShown = (n: number): string =>
+  `The file is written. ${n === 1 ? 'A picture' : `${n} pictures`} of what is unclear in it could not be kept, so tell the owner the place in words.`;
 export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Promise<ToolResult> =>
   provably(ctx, async () => {
     const { answer, path, tag, labels, origin, isSeen, pictures } = await editor.run(ask, ctx);
@@ -142,11 +144,18 @@ export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext
       })();
       // What a page shows is out of the file, whatever the change was made of.
       const kept = { maxBytes: png.length, mediaType: PNG, origin: 'untrusted', labels } as const;
-      const { sha256: blob } = await ctx.blobs.put(stream, kept);
-      shown.push({ type: 'image', blob, mediaType: PNG });
+      try {
+        const { sha256: blob } = await ctx.blobs.put(stream, kept);
+        shown.push({ type: 'image', blob, mediaType: PNG });
+      } catch {
+        // The file is there already, so nothing here may say that it is not. The answer says what is missing.
+      }
     }
+    const missing = pictures.length - shown.length;
+    const notes = Array.isArray(answer['notes']) ? answer['notes'] : [];
+    const whole = missing === 0 ? answer : { ...answer, notes: [...notes, notShown(missing)] };
     return {
-      ...{ origin, labels, content: [...facts(answer), ...shown] },
+      ...{ origin, labels, content: [...facts(whole), ...shown] },
       receipt: {
         ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
         ref: { path, sha256: tag },
