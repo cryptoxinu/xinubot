@@ -1247,6 +1247,7 @@ public struct PrepareRequest: Codable, Sendable, Equatable {
 public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var actionId: ActionId
   public var content: ActionContent
+  public var text: String
   public var digest: String
   public var expiresAt: Millis
   public var epoch: Int
@@ -1257,12 +1258,15 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var covers: [GrantSwitch]
   public var earlier: [EarlierCopy]
   public var flags: [DraftFlag]
+  public var notes: [DraftNote]?
+  public var mayHaveGone: String?
   public var warnings: [String]?
   public var grant: GrantBody?
 
-  public init(actionId: ActionId, content: ActionContent, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], warnings: [String]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, grant: GrantBody? = nil) {
     self.actionId = actionId
     self.content = content
+    self.text = text
     self.digest = digest
     self.expiresAt = expiresAt
     self.epoch = epoch
@@ -1273,6 +1277,8 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.covers = covers
     self.earlier = earlier
     self.flags = flags
+    self.notes = notes
+    self.mayHaveGone = mayHaveGone
     self.warnings = warnings
     self.grant = grant
   }
@@ -3380,13 +3386,14 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var unread: Int
   public var why: String?
   public var waitsFor: String?
+  public var waits: String?
   public var threadId: ThreadId?
   public var last: AutomationLast?
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -3406,6 +3413,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.unread = unread
     self.why = why
     self.waitsFor = waitsFor
+    self.waits = waits
     self.threadId = threadId
     self.last = last
     self.waiting = waiting
@@ -6455,7 +6463,7 @@ public struct StageRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.
+/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone.
 public struct StageAnswer: Codable, Sendable, Equatable {
   public var stageId: String
   public var attempt: String
@@ -6496,7 +6504,7 @@ public struct StageFieldAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.
+/// What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner.
 public struct FillAnswer: Codable, Sendable, Equatable {
   public var ok: Bool
   public var why: String?
@@ -7395,7 +7403,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),

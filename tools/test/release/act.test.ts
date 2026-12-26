@@ -219,6 +219,38 @@ test('release.refuses: every reason is named, and all of them at once', async (t
   assert.ok(!says.some((s) => s.includes('has no note')), says.join('\n'));
 });
 
+test('release.refuses: a request answers for its own work alone, and one from elsewhere for all of it', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
+  const { there } = l;
+  const joins = (number: number, from: string, branch: string): void => {
+    there.git('switch', '--quiet', 'main');
+    there.git('merge', '--quiet', '--no-ff', '-m', `Merge pull request #${number} from ${from}`, branch);
+  };
+  // It has taken over what `main` got in the meantime, which has a name and a note of its own.
+  there.git('switch', '--quiet', '-c', 't3/late');
+  there.write('docs/late.md', '1');
+  there.commit('docs: late');
+  there.git('switch', '--quiet', 'main');
+  l.lands({ 'apps/ios/Two.swift': '1' }, 'feat: two (#12)');
+  there.git('switch', '--quiet', 't3/late');
+  there.git('merge', '--quiet', '-m', "Merge branch 'main' into t3/late", 'main');
+  joins(13, 'x/t3/late', 't3/late');
+  l.lands({ 'releases/next/two.md': 'for: none\nbranch: #12\n\nIt only moves a file.\n' });
+  // Anybody can call a branch of theirs so.
+  there.git('switch', '--quiet', '-c', 'theirs');
+  there.write('apps/ios/Four.swift', '1');
+  there.commit('feat: four');
+  joins(14, 'stranger/release/mine', 'theirs');
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  const { says, isRefused } = await go(l.desk);
+  assert.equal(isRefused, true);
+  const silent = says.filter((s) => s.includes('has no note'));
+  assert.equal(silent.length, 1, says.join('\n'));
+  assert.match(silent[0] ?? '', /^- release\/mine changed an app or a bot/);
+});
+
 test('release.refuses: a red proof, a main that has moved, and a build that fails', async (t) => {
   const l = releaseLab(t);
   l.lands({ 'releases/next/table.md': NOTE });
@@ -434,7 +466,13 @@ test('release.draft: going back offers the version before, and deletes nothing',
   l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   assert.equal(goBack(l.desk, '0.1.0').isRefused, true);
-  hears(goBack(l.desk, '0.2.0'), /0\.1\.0 is offered again/);
+  const back = goBack(l.desk, '0.2.0');
+  hears(back, /0\.1\.0 is offered again/);
+  // The number of a repair is lower than the one that such a Mac has, and a Mac takes only a higher one.
+  hears(
+    back,
+    /goes back by its own page "Update", or waits for the next usual release\. A repair of 0\.1\.0/,
+  );
   assert.equal(last(l), 'offer mac-v0.1.0');
   assert.equal(l.remote.shown.length, 2);
   // The one that was taken back is not under way, and its number is not used again.
@@ -561,6 +599,27 @@ test('release.refuses: a tag that somebody made by hand, and a merge whose commi
   l.there.git('tag', '--force', 'mac-v0.1.0', other);
   assert.equal((await go(l.desk)).isRefused, true);
   assert.equal(last(l), 'tag mac-v0.1.0');
+});
+
+test('release.refuses: a tag that somebody made by hand on a repair that is proved and not yet tried', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
+  goRepair(l.desk, [l.lands({ 'daemon/src/one.ts': '1 repaired' })]);
+  const branch = 'repair/0.1.1';
+  proves(l, branch);
+  await go(l.desk);
+  proves(l, branch);
+  l.there.git('tag', 'mac-v0.1.1', headOf(l, branch));
+  const before = l.remote.did.length;
+  const said = await go(l.desk);
+  assert.equal(said.isRefused, true);
+  hears(said, /^mac-v0\.1\.1 names [0-9a-f]{12}, and that is not the commit that was proved/);
+  assert.equal(l.remote.did.length, before);
+  // Once everything is green it is the tag that the act itself would make.
+  greens(l, branch);
+  await go(l.desk);
+  assert.equal(last(l), `ask ${branch}`);
 });
 
 test('release.goes_on: one that ended right after it had started a build starts no second one', async (t) => {

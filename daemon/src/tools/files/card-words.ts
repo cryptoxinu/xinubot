@@ -31,10 +31,29 @@ export function addressesIn(texts: readonly string[]): string[] {
   return all.length === 0 ? [] : ['', 'Addresses in it:', ...all.slice(0, 50).map((x) => `- ${shownAs(x)}`)];
 }
 
+/** A card holds 64 KB. */
 const MOST_WORDS = 48_000;
-/** A card holds 64 KB. What is cut off is said. */
-export function onCard(words: readonly string[]): string {
+const MOST_WARNINGS = 24_000;
+const sizeOf = (lines: readonly string[]): number =>
+  lines.reduce((n, line) => n + Buffer.byteLength(line) + 1, 0);
+/** What fits, and that something is cut off where it is. */
+function within(lines: readonly string[], most: number): string[] {
   let size = 0;
-  const fits = words.filter((line) => (size += Buffer.byteLength(line) + 1) <= MOST_WORDS);
-  return [...fits, ...(fits.length < words.length ? ['… and more, which does not fit here'] : [])].join('\n');
+  const fits = lines.filter((line) => (size += Buffer.byteLength(line) + 1) <= most);
+  return fits.length < lines.length ? [...fits, '… and more, which does not fit here'] : fits;
+}
+/**
+ * The words of a card. `what` is cut first, for the warnings and the end, which says what Undo can do, matter most on a
+ * long one.
+ */
+export function onCard(o: {
+  head: readonly string[];
+  what: readonly string[];
+  warnings: readonly string[];
+  end?: readonly string[];
+}): string {
+  const { head, end = [] } = o;
+  const warnings = within(o.warnings, MOST_WARNINGS);
+  const what = within(o.what, MOST_WORDS - sizeOf([...head, ...warnings, ...end]));
+  return [...head, ...what, ...warnings, ...end].join('\n');
 }

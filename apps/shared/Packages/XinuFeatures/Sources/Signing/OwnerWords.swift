@@ -60,8 +60,9 @@ enum OwnerWords {
     }
   }
 
+  /// As the address itself has it: letters of another alphabet would pass for the site that they imitate.
   private static func site(_ fill: OwnerSiteFill) -> String {
-    URL(string: fill.address)?.host(percentEncoded: false) ?? fill.address
+    URLComponents(string: fill.address)?.encodedHost ?? fill.address
   }
 
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {

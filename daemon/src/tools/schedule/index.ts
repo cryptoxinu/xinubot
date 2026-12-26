@@ -790,5 +790,6 @@ const brief = (v: AutomationView): JsonObject => ({
     v.holds.length > 0 ? 'held' : v.enabled ? 'on' : v.waiting === undefined ? 'off' : 'waits for the owner',
   ...(v.holdWords === undefined ? {} : { why: v.holdWords.join(' ') }),
   ...(v.waitsFor === undefined ? {} : { waitsFor: v.waitsFor }),
+  ...(v.waits === undefined ? {} : { waits: v.waits }),
   ...(v.last === undefined ? {} : { last: { ...v.last } }),
 });

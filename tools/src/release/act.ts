@@ -140,7 +140,7 @@ export function goBack({ repo, remote }: Desk, version: string): Said {
   return {
     says: [
       `No further Mac is offered ${version}. ${before.version} is offered again.`,
-      'A Mac that has it goes back by its own page "Update" or takes the repair.',
+      `A Mac that has it goes back by its own page "Update", or waits for the next usual release. A repair of ${before.version} has a lower number than ${version}, so it is never offered there.`,
     ],
     isRefused: false,
   };

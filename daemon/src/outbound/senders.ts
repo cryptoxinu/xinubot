@@ -1,4 +1,5 @@
 import type { CanSend, ErrorCode, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
@@ -19,6 +20,8 @@ export interface Sender {
    * that merely says the same is null (R-131).
    */
   readBack?(a: Action): Promise<Receipt | null>;
+  /** Throws when the owner has switched off since that it leaves. Read in the transaction that lets it go. */
+  mayLeave?(r: Reader, a: Action): void;
   /** Without it a message can always be sent there. */
   canSend?(target: SendTarget): Promise<CanSend>;
   /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */

@@ -1658,7 +1658,7 @@ export interface RecipientName {
   name?: string;
 }
 
-/** An action or a hand-off that may have gone or was sent. */
+/** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
 export interface EarlierCopy {
   id: string;
   state: string;
@@ -1673,7 +1673,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "unknown";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone" | "unknown";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy" | "unknown";
@@ -1724,6 +1724,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   notSent?: string;
+  mayHaveGone?: string;
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
@@ -2659,6 +2660,7 @@ export interface PrepareRequest {
 export interface PrepareAnswer {
   actionId: ActionId;
   content: ActionContent;
+  text: string;
   digest: string;
   expiresAt: Millis;
   epoch: number;
@@ -2669,6 +2671,8 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  notes?: DraftNote[];
+  mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;
 }
@@ -3405,6 +3409,7 @@ export interface AutomationView {
   unread: number;
   why?: string;
   waitsFor?: string;
+  waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
   waiting?: AutomationSheet;
@@ -4245,7 +4250,7 @@ export interface StageRequest {
   from: "sheet" | "view" | "code" | "unknown";
 }
 
-/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone. */
 export interface StageAnswer {
   stageId: string;
   attempt: string;
@@ -4267,7 +4272,7 @@ export interface StageFieldAnswer {
   result?: FillAnswer;
 }
 
-/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+/** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
   why?: string;
@@ -4569,6 +4574,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  volume?: "open" | "locked" | "missing" | "wrong" | "unknown";
   memory?: HostMemory;
 }
 
