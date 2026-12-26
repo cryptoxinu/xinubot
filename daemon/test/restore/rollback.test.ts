@@ -10,7 +10,7 @@ import { openOf } from '../../src/store/index.ts';
 import type { NewMac } from '../support/new-mac.ts';
 import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
 import { until } from '../support/scripted-client.ts';
-import { postTool, resume, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
+import { onlyOurRelay, postTool, resume, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 /** What L33 leaves before it changes the program. */
@@ -31,7 +31,8 @@ const slot = (n: number): object => ({ connection: { inForce: n } });
 async function takenBack(t: TestContext, readable: boolean) {
   let notes: AccountNote[] = [];
   const used = await usedDaemon(t, {
-    before(d) {
+    async before(d) {
+      await onlyOurRelay(d);
       insert(d.store, 'accounts', [
         accountRow(ACCOUNT.suite, 'suite', slot(1)),
         accountRow(ACCOUNT.mail, 'mail', part),
@@ -120,6 +121,8 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
     daemonPub: used.d.phone.daemonPub,
   });
   await phone.snapshot();
+  // The link key is the same, so our relay knows this Mac as before.
+  assert.equal((await phone.call('GET', '/link'))['choice'], 'own');
   assert.deepEqual(await resume(phone), { paused: false });
   assert.equal(d.rows('SELECT state FROM devices WHERE id = ?', used.stolen.id)[0]?.['state'], 'revoked');
   // The way back itself is over, and the first set of what it brought comes apart from it.

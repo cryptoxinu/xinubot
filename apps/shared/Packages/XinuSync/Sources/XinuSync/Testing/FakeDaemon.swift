@@ -89,6 +89,8 @@
       current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
       ways: .ready)
     public var waitsForUpdate = false
+    /// How many times a pause took effect.
+    public private(set) var pauses = 0
     /// The bodies that were signed for an update or for the way back.
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
@@ -123,8 +125,9 @@
     private var former: [DeviceId: (signPub: String, secret: String?)] = [:]
     /// Who took the place of one of those and has not called yet.
     private var successors: [DeviceId: DeviceId] = [:]
-    /// The proof is asked for and answered with other bytes.
-    public var forgesProofs = false
+    /// Why the proof that it gives is none: a true one, of another question, or bytes that nobody made from the secret.
+    public enum FalseProof: Sendable { case replayed, forged }
+    public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
     /// The changes of the choice "Full access" that wait for a signature.
@@ -162,9 +165,16 @@
     private var messageIds: Set<MessageId> = []
     public private(set) var cards: [CardRecord] = []
     public var bots: [BotRecord] = []
+    /// The relays and the owner's choice. Nil: it knows no such route.
+    public private(set) var link: LinkView?
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var views: [ViewId: ViewAnswer] = [:]
+    /// The bot is still at an earlier tap, so the next ones start nothing.
+    public var holdsTaps: ViewHeld?
+    /// The taps on views that were taken.
+    public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
@@ -358,6 +368,23 @@
     /// Other bytes than their name says.
     public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
 
+    /// A view that a card in the talk names. A second one with the same id is its next revision.
+    public func show(
+      _ view: KitView, card: CardId, in thread: ThreadId, changed: String? = nil,
+      blocks: [BlockId] = []
+    ) {
+      let isNew = views[view.id] == nil
+      views[view.id] = ViewAnswer(
+        view: view, cardId: card,
+        changed: changed.map { ViewLastChange(at: now().millis, line: $0) })
+      if !isNew {
+        append(
+          .viewChanged(
+            ViewChanged(viewId: view.id, rev: view.rev, blocks: blocks)),
+          in: thread)
+      }
+    }
+
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
       change(&cards[index])
@@ -383,6 +410,14 @@
       return InboxChanged(
         counts: ["cards": .integer(Int64(open.count))], badge: open.count)
     }
+
+    public func set(link: LinkView) {
+      self.link = link
+      append(.linkChanged(LinkChanged(link: link)), in: nil)
+    }
+
+    /// No device hears of it.
+    public func quietly(link: LinkView) { self.link = link }
 
     public func run(_ id: RunId, _ state: RunState, needs: Needs? = nil, in thread: ThreadId) {
       runs[id] = thread
@@ -420,12 +455,13 @@
       }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
+      // Who took a request answers it, also when another has the port by then.
+      let isGenuine = !impostor
       if path == "/pair/successor" {
         seen.append(
           Seen(
             method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
             device: device))
-        let isGenuine = !impostor
         do {
           return try signed(200, prove(request.body.whole()), nonce, isGenuine)
         } catch let error as Refusal {
@@ -436,8 +472,6 @@
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
           device: device))
-      // Who took a request answers it, also when another has the port by then.
-      let isGenuine = !impostor
       if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
@@ -460,11 +494,14 @@
     private func prove(_ body: Data) throws -> Data {
       if let refused = refusals["/pair/successor"] { throw Refusal(body: refused) }
       let question = try read(SuccessorRequest.self, body)
-      let nonce = forgesProofs ? Wire.nonce() : question.nonce
+      let nonce = falseProof == .replayed ? Wire.nonce() : question.nonce
+      let secrets = former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:))
       return try json(
         SuccessorAnswer(
-          proofs: former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:)).compactMap {
-            try? successorProof($0, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
+          proofs: secrets.compactMap {
+            let secret = falseProof == .forged ? LinkKeys.newSecret() : $0
+            return try? successorProof(
+              secret, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
           }))
     }
 
@@ -591,6 +628,9 @@
           StatePage(
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
+      case ("GET", "link", 1):
+        guard let link else { throw refusal(.notFound) }
+        return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "tasks", 2):
@@ -611,6 +651,9 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "views", 2):
+        guard let answer = views[words[1]] else { throw refusal(.notFound) }
+        return try json(answer)
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
@@ -652,6 +695,9 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("pause", _):
+        pauses += 1
+        return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret
         guard secrets[device] ?? secret == secret else { throw refusal(.conflict) }
@@ -697,6 +743,15 @@
           throw refusal(.notFound)
         }
         return try accept(request, in: words[1], device, op)
+      case ("views", "act"):
+        guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }
+        let request = try read(ViewActRequest.self, body)
+        guard request.rev == shown.rev else {
+          throw refusal(.conflict, ["rev": .integer(Int64(shown.rev))])
+        }
+        if let holdsTaps { return try json(ViewActAnswer(held: holdsTaps)) }
+        taps.append(request)
+        return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
       case ("runs", "cancel"):
         guard let thread = runs[words[1]] else { throw refusal(.notFound) }
         if case .integer(let seen)? = fields["knownSeq"],
@@ -775,11 +830,53 @@
       case ("devices", "revoke"):
         if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
         try drop(words[1])
+      case ("devices", "stop"):
+        guard devices[words[1]] == nil else { throw refusal(.conflict) }
+        let work = settings.work.removeValue(forKey: words[1]) ?? []
+        return try json(DeviceStopAnswer(stopped: work.count))
+      case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
       }
       return Data("{}".utf8)
+    }
+
+    /// As `daemon/src/link/choice.ts`.
+    private func changeLink(
+      _ what: String, _ fields: JSONObject, _ body: Data, _ device: String
+    ) throws -> LinkView {
+      guard var link else { throw refusal(.notFound) }
+      switch what {
+      case "choice":
+        let request = try read(LinkChoiceRequest.self, body)
+        let isThere =
+          switch request.choice {
+          case .own: link.ownOn == true
+          case .free: link.freeOn
+          default: true
+          }
+        guard request.rev == link.rev, isThere else { throw refusal(.conflict) }
+        link.choice = request.choice
+      case "more":
+        let request = try read(LinkMoreRequest.self, body)
+        guard request.rev == link.rev, var spend = link.spend, spend.month == request.month,
+          spend.limit < spend.most
+        else { throw refusal(.conflict) }
+        spend.limit = min(spend.limit + 10_000_000_000, spend.most)
+        (link.spend, link.spent) = (spend, spend.bytes >= spend.limit)
+      default:
+        guard case .linkRelay(let signed) = try owner(fields, [.linkRelay], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        link.relays.removeAll { $0.kind == .own }
+        if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
+        (link.ownOn, link.billDay) = (signed.url.map { _ in false }, signed.billDay)
+        (link.spend, link.spent, link.choice) = (nil, false, .auto)
+      }
+      link.rev += 1
+      set(link: link)
+      return link
     }
 
     /// The last one that could answer says first whose the others are (R-541).
@@ -836,6 +933,10 @@
     private func renew(_ signed: SignedAuthority, _ device: DeviceId) throws {
       guard case .grant(let body)? = try? parseSignedBody(signed.body, expected: [.grant]) else {
         throw refusal(.approvalMismatch)
+      }
+      if let (offered, covers) = minted(body.grantId) {
+        try policy.take(signed, as: offered, covers: covers, by: device, at: now().millis)
+        return put(body)
       }
       for card in cards where card.state == .open {
         guard case .grantRenewal(var renewal) = card.body,
@@ -1033,9 +1134,9 @@
     private func snapshot() -> Snapshot {
       Snapshot(
         epoch: epoch, seq: log.last?.seq ?? 0, stateSeq: stateSeq, ledgerN: missed.last?.n ?? 0,
-        missed: missed, nextExpectedAt: .null, threads: threads, messages: messages, bots: bots,
-        inbox: inbox, cards: cards.filter { $0.state == .open }, runs: activeRuns,
-        state: Array(state.values), next: .null)
+        missed: missed, nextExpectedAt: .null, paused: settings.isPaused, threads: threads,
+        messages: messages, bots: bots, inbox: inbox, cards: cards.filter { $0.state == .open },
+        runs: activeRuns, state: Array(state.values), next: .null)
     }
 
     private var activeRuns: [SnapshotRun] {

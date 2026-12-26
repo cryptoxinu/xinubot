@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { ActionState } from '@xinu/proto';
+import type { ActionState, MessageBlock } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { earlierCopies } from '../../src/policy/duplicates.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
@@ -71,6 +71,12 @@ async function purge(x: MemoryTest, refs: string[]): Promise<string> {
   await p.idle();
   return id;
 }
+const messageOf = (x: MemoryTest, words: string): string =>
+  String(
+    x.store.readTx((r) => r.prepare('SELECT id FROM messages WHERE instr(blocks, ?) > 0').get([words]))?.[
+      'id'
+    ],
+  );
 const everywhere = async (x: MemoryTest, ref: string): Promise<string[]> => [
   ref,
   ...(await x.port('purger').card([ref], '')).places.map((p) => p.ref),
@@ -342,6 +348,77 @@ test('purge.kept: an earlier version of a file goes with the talk, its row or it
       x.count('SELECT coalesce(sum(refs), 0) FROM blobs WHERE sha256 = ?', sha);
     assert.deepEqual([...mine.shas, theirs.shas[1]].map(refs), [1, 0, 1], way);
   }
+});
+
+test('purge.documents: a file and an edit go with the talk that they belong to, and nothing of another space or talk goes', async (t) => {
+  const x = await memoryStart(t);
+  const [first, second] = [x.chat(), x.chat()];
+  const [alone, home] = [x.chat({ privateTo: 'ent_ben' }), x.chat({ space: 'personal' })];
+  const labels = { spaces: ['work'], private: false, untrusted: false, privateSources: [] };
+  const id = (kind: string, n: number): string => `${kind}_${String(n).padStart(26, '0')}`;
+  const said = (thread: string): string[] =>
+    x.store
+      .readTx((r) => r.prepare('SELECT id FROM messages WHERE thread_id = ? ORDER BY n').all([thread]))
+      .map((r) => String(r['id']));
+  const about = { mediaType: 'application/pdf', origin: 'owner' as const, labels };
+  const blob = x.tx((tx) => x.port('blobs').putIn(tx, Buffer.from('%PDF-1.7'), about).sha256);
+  const file: MessageBlock = {
+    ...{ type: 'attachment', blob, name: 'plan.pdf', mediaType: 'application/pdf', size: 8 },
+    inputKind: 'attached',
+  };
+  // Every one of them gets the same file.
+  for (const chat of [first, second, alone, home])
+    await x.tell(chat, [{ type: 'text', text: 'Look at this', inputKind: 'typed' }, file], says('Done.'));
+  x.tx((tx) => {
+    const add = tx.prepare(
+      `INSERT INTO doc_files (id, space, thread_id, kind, place, name, tag, labels, created_at)
+       VALUES (?, ?, ?, 'pdf', 'blob:' || ?, 'plan.pdf', 'x', ?, 1)`,
+    );
+    for (const [n, space, thread] of [
+      ...[[1, 'work', null] as const, [2, 'work', alone] as const, [3, 'personal', null] as const],
+    ])
+      add.run([id('dfl', n), space, thread, blob, JSON.stringify(labels)]);
+    const edit = tx.prepare(
+      `INSERT INTO doc_edits (id, thread_id, run_id, kind, path, after_tag, diff, labels, own_flag, is_altered,
+         state, not_after, created_at)
+       VALUES (?, ?, ?, 'copy', '/plan.pdf', 'x', '[]', ?, 0, 0, 'settled', 1, 1)`,
+    );
+    const run = (thread: string): string =>
+      String(tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']);
+    for (const [n, thread, of] of [
+      ...[[1, first, run(first)] as const, [2, second, run(second)] as const],
+      // Of runs that said nothing: one in a talk, and one in none.
+      ...[[3, first, id('run', 3)] as const, [4, id('thr', 4), id('run', 4)] as const],
+    ])
+      edit.run([id('dce', n), thread, of, JSON.stringify(labels)]);
+  });
+  const left = (table: 'doc_files' | 'doc_edits'): number[] =>
+    x.store
+      .readTx((r) => r.prepare(`SELECT id FROM ${table} ORDER BY id`).all())
+      .map((r) => Number(String(r['id']).slice(4)));
+
+  await purge(x, said(home));
+  assert.deepEqual(
+    [left('doc_files'), left('doc_edits')],
+    [
+      [1, 2],
+      [1, 2, 3, 4],
+    ],
+    'the other space',
+  );
+  const [question = '', ...answers] = said(first);
+  await purge(x, [question]);
+  assert.deepEqual(left('doc_files'), [1, 2], 'a second message of the space still has it');
+  await purge(x, answers);
+  assert.deepEqual(left('doc_edits'), [2, 4], 'the talk is empty, so the edit of a silent run went too');
+  await purge(x, said(alone));
+  assert.deepEqual(left('doc_files'), [1], 'the private talk had one of its own');
+  await purge(x, said(second));
+  assert.deepEqual(
+    [left('doc_files'), left('doc_edits')],
+    [[], []],
+    'nothing is left that anything belongs to',
+  );
 });
 
 test('purge.wording: nothing here says that all is gone', async (t) => {
@@ -666,4 +743,60 @@ test('purge.links: a link in a workspace or in logs/ leads a purge to no file of
     files.map((path) => readFileSync(path, 'utf8')),
     [SAID, SAID],
   );
+});
+
+test('purge.own_message: of two facts with the same value, the purge of a message takes the one that was said in it', async (t) => {
+  for (const gone of ['painters', 'plumber']) {
+    const ledger = new FakeLedger();
+    const x = await memoryStart(t, { extend: ledger.extend });
+    const thread = x.chat();
+    await x.tell(thread, 'The painters come tomorrow');
+    await x.tell(thread, 'The plumber comes tomorrow');
+    // The chat has been still, and both are read together.
+    x.writer = (said) =>
+      ['The painters come tomorrow', 'The plumber comes tomorrow']
+        .filter((span) => said.includes(span))
+        .map((span) =>
+          item({
+            ...{ subject: span.split(' ')[1] ?? '', predicate: 'come', value: 'tomorrow', span },
+          }),
+        );
+    await x.wait(16 * 60_000);
+    assert.deepEqual(
+      x.rows().map((r) => r.subject),
+      ['painters', 'plumber'],
+    );
+    await purge(x, [messageOf(x, gone)]);
+    const left = ['painters', 'plumber'].filter((w) => w !== gone);
+    assert.deepEqual(
+      x.rows().map((r) => r.subject),
+      left,
+      gone,
+    );
+    const found = ['painters', 'plumber'].filter(
+      (w) => x.count('SELECT count(*) FROM recall_fts WHERE recall_fts MATCH ?', w) > 0,
+    );
+    assert.deepEqual(found, left, gone);
+  }
+});
+
+test('purge.while_read: what is purged while a model reads it leaves no row, no word in the index and no news', async (t) => {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, { extend: ledger.extend });
+  await x.tell(x.chat(), 'The skiff is called Pipit');
+  const news = (): number => x.count("SELECT count(*) FROM events WHERE type = 'memory.kept'");
+  const before = news();
+  let isGone = false;
+  x.writer = async () => {
+    await purge(x, [messageOf(x, 'Pipit')]);
+    isGone = true;
+    return [item({ subject: 'skiff', predicate: 'called', value: 'Pipit' })];
+  };
+  await x.wait(16 * 60_000);
+  for (let i = 0; i < 200 && !isGone; i++) await x.wait(1);
+  await x.wait(1);
+  assert.ok(isGone);
+  assert.deepEqual(x.rows(), []);
+  assert.equal(x.count('SELECT count(*) FROM recall_fts WHERE recall_fts MATCH ?', 'Pipit'), 0);
+  assert.equal(news(), before);
 });

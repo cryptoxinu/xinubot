@@ -196,7 +196,7 @@ import XinuVerify
     model.end(of: model.reading, isVisible: true)
     let id = try #require(model.item.card?.id)
     let other = Samples().floorApproval("act_01JZ0000000000000000000001")
-    guard case .open(let workspace) = demo.client.phase else { return }
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
     demo.vault.state.withLock {
       $0.whileAsked = {
         await demo.daemon.update(id) {

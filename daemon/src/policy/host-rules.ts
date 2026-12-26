@@ -5,6 +5,7 @@ import type {
   PolicyRule,
   PolicyVerdict,
   RefusedForGood,
+  ToldRule,
 } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
@@ -15,7 +16,7 @@ import { ENDED_BEFORE } from '../gateway/devices.ts';
 import type { DeviceService } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import type { Row, Store, Tx } from '../store/index.ts';
+import { type Row, type Store, type Tx, openOf } from '../store/index.ts';
 import type { PolicyChanges } from './changes.ts';
 import { isTold, proposalIn } from './earlier.ts';
 import { heardFrom, hostRule, isSilent, missingRules } from './host-view.ts';
@@ -37,6 +38,8 @@ export interface PolicyHost {
   seen(rule: PolicyRule): Promise<Verdict>;
   /** What was taken away without a signature. */
   closed(what: PolicyClosed): Promise<Verdict>;
+  /** Many of either in one message, in their order. It keeps all of them in one step or nothing. */
+  told(all: readonly ToldRule[]): Promise<Verdict[]>;
 }
 
 export interface HostRulesParts {
@@ -49,6 +52,8 @@ export interface HostRulesParts {
   grants: () => Pick<Grants, 'revoke'>;
   /** Ends in the database what Xinu Host knows to have ended. */
   devices: () => Pick<DeviceService, 'revoke' | 'dropApproval'> | null;
+  /** Whoever has a folder that Xinu Host knows to be closed loses it. */
+  foldersChanged: () => void;
   /** The limits count again, so what waited for one goes on. */
   answered: () => void;
 }
@@ -144,15 +149,15 @@ export class HostRules {
     // Before the first word: from then on it remembers something, and a kill would leave nobody who says it.
     if (hasForgotten && waiting.length > 0) this.#hasForgotten();
     const answers = new Map<string, Verdict>();
-    for (const one of waiting) {
-      const verdict = await verdictOf(host, one).catch((e: unknown) => {
-        if (isLost(e)) throw e;
-        this.#o.log.error('policy.rule_refused', e);
-        return 'refused' as const;
+    for (const some of messagesOf(waiting)) {
+      const said = await this.#verdicts(host, some);
+      store.tx((t) => {
+        for (const { one, verdict } of said) settle(t, one, verdict);
       });
-      answers.set(one.id, verdict);
-      store.tx((t) => settle(t, one, verdict));
-      if (verdict === 'refused') this.#o.log.info('policy.rule_refused', { row: one.id });
+      for (const { one, verdict } of said) {
+        answers.set(one.id, verdict);
+        if (verdict === 'refused') this.#o.log.info('policy.rule_refused', { row: one.id });
+      }
     }
     const known = await host.known();
     if (this.#stopped) return;
@@ -162,6 +167,7 @@ export class HostRules {
       if (untold(t).some(({ id }) => !answers.has(id))) return false;
       this.#take(t, known);
       this.#endFolders(t, known);
+      openOf(t).afterCommit.push(() => this.#o.foldersChanged());
       this.#putDenials(t, known);
       this.#endGrants(t, known);
       this.#tell(t);
@@ -170,6 +176,28 @@ export class HostRules {
     if (!isTaken || !this.#hasFailed) return;
     this.#hasFailed = false;
     this.#o.answered();
+  }
+
+  async #verdicts(host: PolicyHost, some: readonly Untold[]): Promise<{ one: Untold; verdict: Verdict }[]> {
+    const [first] = some;
+    if (first === undefined) return [];
+    try {
+      const said =
+        some.length === 1 ? [await verdictOf(host, first)] : await host.told(some.map((o) => o.say));
+      if (said.length !== some.length)
+        throw new XinuError('invalid_argument', 'not one answer for each rule');
+      return some.map((one, i) => ({ one, verdict: said[i] ?? 'refused' }));
+    } catch (e) {
+      if (isLost(e)) throw e;
+      if (some.length === 1) {
+        this.#o.log.error('policy.rule_refused', e);
+        return [{ one: first, verdict: 'refused' }];
+      }
+      // One that cannot be told holds up none of the others.
+      const each = [];
+      for (const one of some) each.push(...(await this.#verdicts(host, [one])));
+      return each;
+    }
   }
 
   #take(t: Tx, { rules, closed }: PolicyKnown): void {
@@ -182,8 +210,10 @@ export class HostRules {
       put.run([kind, key, epoch, revision, digest, removed ? 1 : 0, closed]);
     t.prepare('DELETE FROM host_closed').run();
     const close = t.prepare('INSERT INTO host_closed (kind, key, taken, value) VALUES (?, ?, ?, ?)');
-    for (const { kind, key, value } of closed)
-      close.run([kind, key, 1, value === undefined ? null : canonicalJson({ ...value })]);
+    for (const { kind, key, value, path } of closed) {
+      const said = value ?? (path === undefined ? null : { path });
+      close.run([kind, key, 1, said === null ? null : canonicalJson({ ...said })]);
+    }
     // What it would not keep, and what nobody can read, is not said again before something else has changed.
     const others = (kind: string, rows: string): string =>
       `INSERT INTO host_closed (kind, key, taken) SELECT '${kind}', id, 0 FROM ${rows}
@@ -335,6 +365,22 @@ function isRefusal(row: Row, value: RefusedForGood): boolean {
 
 const verdictOf = async (host: PolicyHost, { say }: Untold): Promise<Verdict> =>
   'seen' in say ? host.seen(say.seen) : host.closed(say.closed);
+
+/** At most so many rules in a message, and so many characters: with the largest text of a rule it still fits the channel. */
+const [MOST_TOLD, MOST_TEXT] = [200, 1_000_000];
+function* messagesOf(waiting: readonly Untold[]): Generator<Untold[]> {
+  let [some, size]: [Untold[], number] = [[], 0];
+  for (const one of waiting) {
+    const its = JSON.stringify(one.say).length;
+    if (some.length > 0 && (some.length === MOST_TOLD || size + its > MOST_TEXT)) {
+      yield some;
+      [some, size] = [[], 0];
+    }
+    some.push(one);
+    size += its;
+  }
+  if (some.length > 0) yield some;
+}
 
 const idsOf = (r: Reader, sql: string): Set<string> =>
   new Set(

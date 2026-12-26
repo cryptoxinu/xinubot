@@ -54,13 +54,23 @@ extension Workspace {
   }
 
   /// Adds a device and waits until it is told how that ended. The code is in the body of this request and nowhere else.
-  public func pair(candidate: String?, code: String?) async throws -> HousePairAnswer {
+  /// With the `op` of an earlier call it asks how that one stands.
+  public func pair(
+    candidate: String?, code: String?, as op: UUID = UUID()
+  ) async throws -> HousePairAnswer {
     var body: JSONObject = ["proof": .object(code.map { ["code": .string($0)] } ?? [:])]
     if let candidate { body["candidate"] = .string(candidate) }
-    let op = UUID()
+    var isUnderWay = false
     while true {
-      let answer: HousePairAnswer = try await ask("POST /house/pair", body, as: op)
+      let answer: HousePairAnswer
+      do {
+        answer = try await ask("POST /house/pair", body, as: op)
+      } catch HouseError.notSent where isUnderWay {
+        // This question did not leave. The adding did.
+        throw HouseError.noWord
+      }
       guard answer.state == .pairing else { return answer }
+      isUnderWay = true
       // The same request again tells how it stands and adds nothing twice.
       try await clock.sleep(for: .seconds(2))
     }

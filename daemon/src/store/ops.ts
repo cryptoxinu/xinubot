@@ -30,7 +30,9 @@ export function findOp(db: SqlDriver, op: ClientOp): OpAnswer | null {
   const row = db.prepare(FIND).get([op.deviceId, op.clientOpId]);
   if (row === undefined) return null;
   const digest = row['body_digest'];
-  if (row['route'] !== op.route || (digest !== op.bodyDigest && digest !== op.blindDigest)) {
+  // No digest at all: a value was found in that request later (`forgetBody`), so it is known by its id alone.
+  const isSame = digest === null || digest === op.bodyDigest || digest === op.blindDigest;
+  if (row['route'] !== op.route || !isSame) {
     fail('conflict', 'this operation id was used for another request');
   }
   return { status: Number(text(row, 'status')), response: json(row, 'response') };

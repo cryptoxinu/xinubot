@@ -299,7 +299,9 @@ export class RunWorkspaces implements Workspace {
     const root = this.#root(runId);
     if (!existsSync(root)) return;
     unlock(root);
-    const copies = this.#copies(runId, root);
+    // What is rescued is opened by its real path, and the data folder may stand behind a link (see `open`). A link in the
+    // place of the workspace itself is not followed.
+    const copies = this.#copies(runId, join(realpathSync.native(this.#folder), runId));
     if (copies.length > 0) await this.#rescue(runId, copies);
     rmSync(root, { recursive: true, force: true });
   }

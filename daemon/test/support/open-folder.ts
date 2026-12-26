@@ -9,19 +9,21 @@ import type { ToTrash } from '../../src/tools/files/trash.ts';
 import { oneDisk } from './mac-disk.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
-/** What the owner does in the app: names a folder and signs that bots may write in it. */
+/** What the owner does in the app: names a folder, reads what was found and signs that bots may write in it. */
 export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject = {}): Promise<void> {
   const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
   const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
-  const [row] = d.rows(
-    "SELECT json_extract(source, '$.item.folderId') AS id FROM proposals WHERE id = ?",
-    said['pendingId'] as string,
+  const { pending } = await d.phone.call('GET', '/policy');
+  const waiting = (pending as unknown as { pendingId: string; folder?: JsonObject }[]).find(
+    (one) => one.pendingId === said['pendingId'],
   );
+  const { folderId, copiedBy } = waiting?.folder ?? assert.fail('no folder waits');
   const key = d.phone.approve ?? assert.fail('this phone cannot approve');
   const body = canonicalJson({
-    ...{ v: 1, kind: 'folder', folderId: String(row?.['id']), path, access: 'write', space: 'personal' },
+    ...{ v: 1, kind: 'folder', folderId: folderId ?? null, path, access: 'write', space: 'personal' },
     ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
     epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
+    ...(copiedBy === undefined ? {} : { copiedBy }),
     ...signs,
   });
   await d.phone.change('POST', '/policy/confirm', {

@@ -476,7 +476,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
   });
 
   const green = (PHONE: string): boolean => {
-    const RESULTS = Array(6).fill('success').join(' ');
+    const RESULTS = Array(7).fill('success').join(' ');
     const others = { SHARED: 'mac phone', DAEMON: '1/2 2/2' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
@@ -535,7 +535,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
   }
 
   const green = (SHARED: string): boolean => {
-    const RESULTS = Array(6).fill('success').join(' ');
+    const RESULTS = Array(7).fill('success').join(' ');
     const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/2 2/2' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
@@ -606,7 +606,7 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
   });
 
   const green = (DAEMON: string): boolean => {
-    const RESULTS = Array(6).fill('success').join(' ');
+    const RESULTS = Array(7).fill('success').join(' ');
     const others = { PHONE: '1/3 2/3 3/3', SHARED: 'mac phone' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
@@ -652,7 +652,7 @@ test(
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
-      ...['mac.yml/host', 'mac.yml/shared', 'mac.yml/daemon'],
+      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures', 'mac.yml/daemon'],
     ]);
   },
 );

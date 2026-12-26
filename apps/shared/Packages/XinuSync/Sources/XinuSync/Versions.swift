@@ -1,13 +1,16 @@
 import XinuProtocol
 
 extension ProtocolRange {
-  /// The versions of the protocol that this app speaks (R-334).
-  public static let own = ProtocolRange(min: 1, max: 1)
-
   /// Which side has to be updated, or nil when both have a version in common.
   public func tooOld(against daemon: ProtocolRange) -> LinkState.TooOld? {
     if max < daemon.min { .app } else if daemon.max < min { .daemon } else { nil }
   }
+}
+
+extension StreamPresence {
+  /// Goes up when `KitView` draws a kind of block that it could not draw before. The greeting itself keeps its form for
+  /// good, so the number goes with the first word after it.
+  static let ownKit = 1
 }
 
 extension HelloAnswer {

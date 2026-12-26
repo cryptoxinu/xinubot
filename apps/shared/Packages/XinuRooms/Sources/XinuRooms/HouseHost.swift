@@ -1,3 +1,4 @@
+import Foundation
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -15,7 +16,8 @@ public protocol HouseHost: AnyObject, Sendable {
   func check(_ part: PartId) async throws -> HouseReadAnswer
   func change(_ part: PartId, _ change: JSONObject) async throws -> String?
   func findDevices() async throws -> Millis
-  func pair(candidate: String?, code: String?) async throws -> HousePairAnswer
+  /// The same `op` is the same adding, however often it is asked for.
+  func pair(candidate: String?, code: String?, as op: UUID) async throws -> HousePairAnswer
   func putAway(candidate key: String) async throws
   func removeDevice(_ id: String) async throws -> HouseRemoveAnswer
 }

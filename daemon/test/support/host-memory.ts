@@ -8,6 +8,7 @@ import type {
   PolicyVerdict,
   RefusedForGood,
   SignedEarlier,
+  ToldRule,
 } from '@xinu/proto';
 import {
   actionDigest,
@@ -61,15 +62,46 @@ export class HostMemory {
   readonly devices = new Set<string>();
   /** Those that came in through another device, until the owner has said that they are theirs. */
   readonly #asked = new Set<string>();
+  /** The keys that sign requests: of each device that came through another one, and of those that were removed. */
+  readonly #signers = new Map<string, string>();
+  readonly #struckOff = new Set<string>();
   /** What such a device gave, by its id. */
   readonly aside = new Map<string, Map<string, string>>();
   readonly grants = new Set<string>();
   readonly rules = new Map<string, Newest>();
   /** The folders that were closed and the refusals for good, by kind and id. */
-  readonly closedOnes = new Map<string, { at: number; value?: RefusedForGood }>();
+  readonly closedOnes = new Map<string, { at: number; value?: RefusedForGood; path?: string }>();
   /** False: an older version of Xinu Host has dropped what was kept of the rules. */
   remembers = true;
   now: () => number = Date.now;
+
+  /** All of it as one value, for a Mac that is kept in a file. `from` reads it. */
+  kept(): JsonObject {
+    return {
+      ...{ epoch: this.epoch, remembers: this.remembers, asked: [...this.#asked] },
+      ...{ devices: [...this.devices], grants: [...this.grants] },
+      keys: [...this.keys] as unknown as Json,
+      aside: [...this.aside].map(([id, given]) => [id, [...given]]),
+      rules: [...this.rules].map(([name, x]) => [name, { ...x, begun: [...x.begun] }]),
+      closedOnes: [...this.closedOnes] as unknown as Json,
+    };
+  }
+  static from(kept: JsonObject): HostMemory {
+    const list = <T>(name: string): T[] => kept[name] as unknown as T[];
+    const m = new HostMemory();
+    m.epoch = kept['epoch'] as number | null;
+    m.remembers = kept['remembers'] === true;
+    for (const id of list<string>('asked')) m.#asked.add(id);
+    for (const id of list<string>('devices')) m.devices.add(id);
+    for (const id of list<string>('grants')) m.grants.add(id);
+    for (const [id, key] of list<[string, Key]>('keys')) m.keys.set(id, key);
+    for (const [id, given] of list<[string, [string, string][]]>('aside')) m.aside.set(id, new Map(given));
+    for (const [name, x] of list<[string, Omit<Newest, 'begun'> & { begun: [string, number][] }]>('rules'))
+      m.rules.set(name, { ...x, begun: new Map(x.begun) });
+    for (const [name, x] of list<[string, { at: number; value?: RefusedForGood }]>('closedOnes'))
+      m.closedOnes.set(name, x);
+    return m;
+  }
 
   /** The owner has confirmed this key at the Mac. */
   trust(k: { keyId: string; pub: string; deviceId: string }, epoch = 1): void {
@@ -111,10 +143,11 @@ export class HostMemory {
     const closed = [...this.closedOnes].sort(([a], [b]) => (a < b ? -1 : 1));
     return {
       remembers: this.remembers || this.keys.size === 0,
-      closed: closed.map(([name, { value }]) => ({
+      closed: closed.map(([name, { value, path }]) => ({
         kind: name.startsWith('folder ') ? 'folder' : 'denial',
         key: name.slice(name.indexOf(' ') + 1),
         ...(value === undefined ? {} : { value }),
+        ...(path === undefined ? {} : { path }),
       })),
       rules: rules.sort((a, b) => (`${a.kind} ${a.key}` < `${b.kind} ${b.key}` ? -1 : 1)),
       ...{ grants: [...this.grants].sort(), devices: [...this.devices].sort() },
@@ -122,14 +155,19 @@ export class HostMemory {
     };
   }
 
-  closed({ kind, key, value, earlier }: PolicyClosed): Verdict {
+  closed({ kind, key, value, path, earlier }: PolicyClosed): Verdict {
     const name = `${kind} ${key}`;
     if (kind === 'folder' || kind === 'denial') {
-      if (this.closedOnes.has(name)) return 'current';
+      const one = this.closedOnes.get(name);
+      if (one !== undefined) {
+        if (kind === 'folder' && path !== undefined) one.path ??= path;
+        return 'current';
+      }
       if (this.closedOnes.size >= MOST_CLOSED || (kind === 'denial' && value === undefined)) return 'refused';
       this.closedOnes.set(name, {
         at: this.now(),
         ...(kind === 'denial' && value !== undefined ? { value } : {}),
+        ...(kind === 'folder' && path !== undefined ? { path } : {}),
       });
       this.remembers = true;
       return 'current';
@@ -215,6 +253,14 @@ export class HostMemory {
         this.rules.delete(name);
       else if (x.closed === undefined) this.rules.set(name, { ...x, begun });
     }
+  }
+
+  /** Many at once, in their order. */
+  told(all: readonly ToldRule[]): Verdict[] {
+    return all.map(({ seen, closed }) => {
+      if ((seen === undefined) === (closed === undefined)) return 'refused';
+      return seen === undefined ? this.closed(closed as PolicyClosed) : this.seen(seen);
+    });
   }
 
   seen(rule: PolicyRule, now = this.now()): Verdict {
@@ -330,6 +376,11 @@ export class HostMemory {
     }
   }
 
+  /** Whether a device with this key was enrolled through another one and then removed. It never comes back with it. */
+  isStruckOff(signPub: string): boolean {
+    return this.#struckOff.has(signPub);
+  }
+
   /** What the calls `system.*` tell of trust, by their names. */
   hear(method: string, p: JsonObject): void {
     const list = (v: Json | undefined): string[] => (Array.isArray(v) ? v.map(String) : []);
@@ -339,9 +390,12 @@ export class HostMemory {
     };
     if (method === 'system.grant_revoked') this.grants.add(text('grantId'));
     else if (method === 'system.key_retired') this.endKey(text('keyId'));
-    else if (method === 'system.device_revoked') this.endDevice(text('deviceId'), list(p['keyIds']));
-    else if (method === 'system.device_enrol') {
-      const { approvePub } = p['offer'] as { approvePub?: string };
+    else if (method === 'system.device_revoked') {
+      this.endDevice(text('deviceId'), list(p['keyIds']));
+      this.#struckOff.add(this.#signers.get(text('deviceId')) ?? '');
+    } else if (method === 'system.device_enrol') {
+      const { approvePub, signPub } = p['offer'] as { approvePub?: string; signPub: string };
+      this.#signers.set(text('deviceId'), signPub);
       // Said again it is no new enrolment.
       if (!this.keys.has(text('keyId'))) this.#asked.add(text('deviceId'));
       if (approvePub !== undefined)

@@ -4,11 +4,21 @@ import { Client } from './client.ts';
 import { backupRun, backupStatus, backupVerify } from './commands/backup.ts';
 import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
+import { closeFolder, folders } from './commands/folders.ts';
 import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
 import { inspect, restoreStatus, restoreTest } from './commands/restore.ts';
 import { runtime } from './commands/runtime.ts';
-import { cancel, devices, diagnose, pause, revoke, stop, usage as costs } from './commands/system.ts';
+import {
+  cancel,
+  devices,
+  diagnose,
+  pause,
+  revoke,
+  stop,
+  stopWork,
+  usage as costs,
+} from './commands/system.ts';
 import { inbox, newThread, read, send, threads } from './commands/talk.ts';
 import { Failure, failed, usage } from './failure.ts';
 import { Output } from './io.ts';
@@ -58,6 +68,19 @@ const COMMANDS: Record<string, Command> = {
   revoke: {
     ...{ args: ['device'], does: 'end the trust in a device', changes: true },
     run: (c, out, [id = ''], op) => revoke(c, out, id, op),
+  },
+  'devices stop': {
+    ...{ args: ['device'], does: 'stop what a removed device began', changes: true },
+    run: (c, out, [id = ''], op) => stopWork(c, out, id, op),
+  },
+  folders: {
+    args: [],
+    does: 'list the folders of this Mac that bots may use',
+    run: (c, out) => folders(c, out),
+  },
+  'folders close': {
+    ...{ args: ['folder'], does: 'take a folder back, also from what is at work in it', changes: true },
+    run: (c, out, [id = ''], op) => closeFolder(c, out, id, op),
   },
   model: {
     ...{ args: [], optional: 'thread', does: 'which model answers, why, and what is left' },

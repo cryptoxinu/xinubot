@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
+import { documentsModule } from '../../src/documents/module.ts';
 import { FREE_OPERATIONS } from '../../src/policy/free-list.ts';
 import { listFacts, storeAccessRule } from '../../src/policy/registries.ts';
 import {
@@ -41,6 +42,7 @@ async function stores(t: TestContext, o: { reader?: false } = {}): Promise<Store
   let account = '';
   const s = new OwnStores(() => account);
   const x = await coreTools(t, {
+    more: (folder) => [documentsModule({ folder })],
     wire(h) {
       s.wire(h, o);
       setUnattendedGate(() => silent.mayAct);
@@ -408,6 +410,7 @@ test('free.approved_then_shared', async (t) => {
     const { x, w, c } = await signed(t);
     x.p.item('thing_setting', '*/*/notes.create', null);
     x.p.tx((t) => t.prepare("UPDATE runs SET mode = 'run_everything'").run([]));
+    x.p.item('bot_permission', 'primary.mode', 'run_everything');
     x.s.shared.add('my list');
     await x.answer(w, c);
     assert.deepEqual([x.s.writes, x.actionOf(c).state], [[], 'proposed']);

@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FilePlace } from '@xinu/proto';
+import type { FilePlace, Json, Operation } from '@xinu/proto';
 import { onArchive, registerSystemJob } from '../engine/module.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
@@ -20,6 +20,7 @@ import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import type { StoreAccess } from '../policy/facts.ts';
+import { type RouteInput, mount } from '../routes.ts';
 import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.ts';
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
@@ -59,6 +60,8 @@ export function coreToolsModule(o: {
   helper?: Pick<Helper, 'call'>;
 }): DaemonModule {
   let kept: KeptFiles | null = null;
+  let given: Folders | null = null;
+  let unhook: (() => void) | null = null;
   return {
     name: 'core-tools',
     core: false,
@@ -99,8 +102,10 @@ export function coreToolsModule(o: {
         },
       });
       kept = keeper;
+      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
+      const placeOf = placeFinder({ diskOf, ask });
       const parts: FileParts = {
-        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, store: () => h.store },
+        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, placeOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         addresses: (threadId) =>
           h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
@@ -112,8 +117,18 @@ export function coreToolsModule(o: {
       h.provide('workspace', workspaces);
       h.provide('pathGuard', guard);
       h.provide('folders', folders);
+      given = folders;
       h.provide('fileParts', parts);
       h.extend('devices', (d) => d.onDisowned((t, { devices }) => folders.close(t, devices)));
+      mount<RouteInput<Operation>, Json>('POST /folders/{id}/close', {
+        handle(t, { params }, { deviceId }) {
+          const folderId = params['id'] ?? '';
+          if (folders.takeBack(t, folderId))
+            h.port('audit').append(t, { kind: 'policy', body: { folderId, closed: true, deviceId } });
+          return { status: 200, response: { folderId } };
+        },
+        after: () => h.optional('hostRules')?.heard() ?? Promise.resolve(),
+      });
 
       const tools = [
         askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
@@ -131,8 +146,6 @@ export function coreToolsModule(o: {
       for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
-      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
-      const placeOf = placeFinder({ diskOf, ask });
       registerStoreAccess('files_write', async (target) => {
         const found: StoreAccess[] = [];
         const all = folders.list().sort((a, b) => b.path.length - a.path.length);
@@ -176,12 +189,19 @@ export function coreToolsModule(o: {
         }),
       );
     },
-    work() {
+    work(h) {
+      // The end of a device or of its key takes its signature from the folders that it opened.
+      unhook ??= h.store.onCommit((events) => {
+        if (events.some((e) => e.type === 'device.changed')) given?.changed();
+      });
       // Not waited for: many files to put back must not keep the tools from their start.
       void kept?.resume();
       return Promise.resolve();
     },
-    stop: () => kept?.stop() ?? Promise.resolve(),
+    stop() {
+      unhook?.();
+      return kept?.stop() ?? Promise.resolve();
+    },
   };
 }
 

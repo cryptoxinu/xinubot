@@ -117,19 +117,24 @@ struct TransportTests {
       host.gateway.seen.requests.count == LinkTransport.uploads
     }
     let waiting = send("/sum")
-    try await Task.sleep(for: .milliseconds(30))
+    try await eventually("it stands in the line") { way.inLine == 1 }
     let start = ContinuousClock.now
     waiting.cancel()
     await #expect(throws: CancellationError.self) { try await waiting.value }
     #expect(start.duration(to: .now) < .seconds(1))
+    #expect(way.inLine == 0)
     // Its place in the line has gone with it, so the next one gets the first place that is free.
     let next = send("/sum")
+    try await eventually("the next one stands there") { way.inLine == 1 }
     busy[0].cancel()
     #expect(try await next.value.status == 200)
 
     let last = send("/never")
+    try await eventually("it has the last place") {
+      host.gateway.seen.requests.count { $0 == "POST /never" } == LinkTransport.uploads + 1
+    }
     let late = (0..<4).map { _ in send("/sum") }
-    try await Task.sleep(for: .milliseconds(30))
+    try await eventually("all of them wait") { way.inLine == late.count }
     way.close()
     for one in busy + [last] + late {
       await #expect(throws: (any Error).self) { try await one.value }
@@ -166,7 +171,9 @@ struct TransportTests {
     async let down = way.send(request("GET", "/bytes/\(small)"))
     #expect(try await String(decoding: up.body, as: UTF8.self) == sha256Hex(file))
     #expect(try await down.body == file.prefix(small))
-    #expect(net.dials.count == 1)
+    // So slow a line is asked whether it lives, and another may be dialled beside it (R-355). Nothing is sent twice.
+    let sent = host.gateway.seen.requests.filter { !$0.hasSuffix("/v1/hello") }
+    #expect(sent.sorted() == ["GET /bytes/\(small)", "POST /sum"])
   }
 
   @Test("over a socket of this Mac no first request is cut by the end of the handshake")

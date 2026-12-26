@@ -27,6 +27,7 @@ import { transients } from '../../src/gateway/ports.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
+import { Tools } from '../../src/tools/registry.ts';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -146,6 +147,8 @@ export async function connectionsStart(
     guard?: ConnectGuard;
     isTest?: boolean;
     more?: (h: Host, ask: AskService) => void;
+    /** Made-up services that this build does not have. */
+    without?: readonly string[];
     /** Modules that work beside it. With them `more` provides the labels and the tools. */
     beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
     /** `ships`: the module that reads mail is one of those beside it. */
@@ -191,7 +194,11 @@ export async function connectionsStart(
         dialer.connect = (...a) => (mine.alive ? connect(...a) : new Promise(() => undefined));
         h.provide('guardedDialer', dialer);
         const ask: AskService = (q) => h.port('connections').ask(q);
-        registerFakes(ask, { told, waits, mail: o.mail ?? 'made_up' });
+        registerFakes(ask, {
+          ...{ told, waits, mail: o.mail ?? 'made_up' },
+          ...(o.without === undefined ? {} : { without: o.without }),
+        });
+        if (beside === undefined) h.provide('toolRegistry', new Tools());
         if (o.isTest !== false) registerConnectGuard('test', (...a) => o.guard?.(...a) ?? guard.reason);
         o.more?.(h, ask);
       },

@@ -315,6 +315,19 @@ private struct PolicyCase {
     #expect(c.rules.known.rules.map(\.closed) == [.bot, nil, nil])
   }
 
+  @Test func aClosedFolderKeepsItsPlace() throws {
+    let c = try PolicyCase()
+    func folder(_ path: String?) -> PolicyClosed { .init(kind: .folder, key: "fld_1", path: path) }
+    // An earlier version told it without, and the first path that is told stays.
+    for path in [nil, "/Work/Papers", "/Work/Other", nil] {
+      #expect(try c.rules.closed(folder(path), now: c.now) == .current)
+    }
+    let value = RefusedForGood(tool: "mail", operation: "send", subjectSha256: sha256Hex("x"))
+    let never = PolicyClosed(kind: .denial, key: "act_1", value: value, path: "/Work")
+    #expect(try c.rules.closed(never, now: c.now) == .current)
+    #expect(c.rules.known.closed.map(\.path) == [nil, "/Work/Papers"])
+  }
+
   @Test func aRefusalForGoodStandsUntilTheOwnerTakesItBack() throws {
     let c = try PolicyCase()
     func value(_ id: String) -> RefusedForGood {
@@ -346,6 +359,35 @@ private struct PolicyCase {
     #expect(try c.rules.seen(again, now: late) == .refused)
     // Only a digest is kept, so a purge of the daemon leaves nobody's name behind.
     #expect(!String(describing: c.host.state.now).contains("b.example"))
+  }
+
+  /// Each is judged after those before it, as if it had come alone, and all of them are one write.
+  @Test func manyAreToldInOneStep() throws {
+    let (c, alone) = (try PolicyCase(), try PolicyCase())
+    let key = "local_only.work"
+    func all(_ c: PolicyCase) throws -> [ToldRule] {
+      [
+        ToldRule(seen: try c.rule(.bool(false), version: 3, key: key)),
+        ToldRule(closed: PolicyClosed(kind: .thingSetting, key: key)),
+        ToldRule(seen: try c.rule(.bool(false), version: 3, key: key)),
+        ToldRule(seen: try c.rule(.bool(true), version: 4, key: key)), ToldRule(),
+        ToldRule(closed: PolicyClosed(kind: .folder, key: "fld_1")),
+      ]
+    }
+    let expected: [PolicyVerdict.Verdict] = [
+      .current, .current, .old, .current, .refused, .current,
+    ]
+    let writes = c.host.storage.writes.withLock { $0 }
+    #expect(try c.rules.told(all(c), now: c.now) == expected)
+    #expect(c.host.storage.writes.withLock { $0 } == writes + 1)
+    for (one, verdict) in zip(try all(alone), expected) where verdict != .refused {
+      if let rule = one.seen { #expect(try alone.seen(rule) == verdict) }
+      if let what = one.closed {
+        #expect(try alone.rules.closed(what, now: alone.now) == verdict)
+      }
+    }
+    #expect(c.rules.known.rules.map(\.revision) == alone.rules.known.rules.map(\.revision))
+    #expect(c.rules.known.closed == alone.rules.known.closed)
   }
 
   @Test func whatNeedsNoSignatureIsBounded() throws {
