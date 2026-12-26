@@ -146,25 +146,26 @@ test('errand.purge: a form that is forgotten leaves none of its words, and the s
   );
 });
 
-test('errand.offer: nothing is there to sign once an answer is taken out, or the form is forgotten', async (t) => {
-  const d = await formDay(t, ONE);
-  const thread = await d.thread();
-  await d.ask(thread, asksFor(ONE));
-  const id = await fillsForm(d, thread);
-  assert.equal((await offers(d.phone)).length, 1);
-  const sheet = formCard(d, thread);
-  const { rev, lines } = sheet.body.record ?? assert.fail('there is no sheet');
-  const name = lines.find((l) => l.label === 'Full name') ?? assert.fail('the name has no line');
-  const takesOut = { kind: 'edit', rev, values: [{ field: name.field, blank: true }] };
-  await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer: takesOut });
-  assert.equal(formCard(d, thread).body.offer, undefined);
-  assert.deepEqual(await offers(d.phone), []);
+test('errand.offer: nothing is there to sign once "Send again" is taken back, or the form is forgotten', async (t) => {
+  const d = await formDay(t, ONE, ONE);
+  const [first, second] = [await d.thread(), await d.thread()];
+  await d.ask(first, asksFor(ONE));
+  const sent = await fillsForm(d, first);
+  await signsForm(d, first);
+  await until('it is sent', () => formState(d, sent) === 'accepted');
 
-  const again = formCard(d, thread).body.record?.rev ?? 0;
-  const puts = { kind: 'edit', rev: again, values: [{ field: name.field, text: 'Robin Lark' }] };
-  await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer: puts });
-  assert.equal((await offers(d.phone)).length, 1);
-  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND thread_id = ?", thread);
+  await d.ask(second, asksFor(ONE));
+  const id = await fillsForm(d, second);
+  /** The owner says on the sheet whether the same request goes out once more. */
+  const goesAgain = async (again: boolean): Promise<number> => {
+    const sheet = formCard(d, second);
+    const answer = { kind: 'edit', rev: sheet.body.record?.rev ?? 0, values: [], submit: true, again };
+    await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer });
+    return (await offers(d.phone)).length;
+  };
+  assert.deepEqual([await goesAgain(true), await goesAgain(false), await goesAgain(true)], [1, 0, 1]);
+
+  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND thread_id = ?", second);
   await purges(d.phone, String(message?.['id']));
   await d.host.port('purger').idle();
   assert.equal(formState(d, id), 'closed');
