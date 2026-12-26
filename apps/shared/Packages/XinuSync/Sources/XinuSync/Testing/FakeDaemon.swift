@@ -4,6 +4,7 @@
   import Synchronization
   import XinuProtocol
   import XinuSigning
+  import XinuStore
   import XinuVerify
 
   /// A daemon in the same process, for tests, previews and the demo. It holds a real key, checks every signature and
@@ -196,6 +197,10 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    /// Of large files, until they are joined.
+    public private(set) var parts: [Sha256: Data] = [:]
+    /// Each upload that was taken, also when the same bytes came before.
+    public private(set) var taken: [Sha256] = []
     private var memoryPages: [String: Data] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
@@ -354,6 +359,39 @@
     /// Streams that were ended here.
     public private(set) var cuts = 0
 
+    public var line = FakeLine()
+    private var heldFiles: [CheckedContinuation<Void, Never>] = []
+
+    public func letFilesGo() {
+      line.isHeld = false
+      for waiter in heldFiles { waiter.resume() }
+      heldFiles = []
+    }
+
+    fileprivate func carry(
+      _ request: WireRequest, _ share: @Sendable (Double) -> Void
+    ) async throws {
+      if let unreachable { throw unreachable }
+      line.signedAt.append(request.headers["X-Xinu-Time"].flatMap { Millis($0) } ?? 0)
+      line.now += 1
+      line.begun += 1
+      line.most = max(line.most, line.now)
+      share(0.5)
+      if line.isHeld { await withCheckedContinuation { heldFiles.append($0) } }
+      do {
+        try Task.checkCancellation()
+        if !line.cuts.isEmpty {
+          share(line.cuts.removeFirst())
+          throw TransportError.hostSilent
+        }
+      } catch {
+        line.now -= 1
+        throw error
+      }
+    }
+
+    fileprivate func carried() { line.now -= 1 }
+
     public func letGo() {
       (holds, holdsAnswer) = (nil, nil)
       for waiting in held { waiting.resume() }
@@ -429,8 +467,6 @@
     /// How many files were uploaded or kept here.
     public var uploads: Int { blobs.count }
     public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
-    /// Uploads that no message names go after a day.
-    public func forgetFiles() { blobs = [:] }
 
     public func add(message: MessageRecord) {
       if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
@@ -463,6 +499,8 @@
       tasks.keep(task, what, at: (at ?? now()).millis)
     }
 
+    /// As after a purge there.
+    public func lose(_ sha: Sha256) { blobs[sha] = nil }
     /// A row of a tracker, by what was changed in it.
     public func keep(_ history: RecordHistoryAnswer) { records.keep(history) }
 
@@ -773,6 +811,26 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("POST", "blobs", 2) where words[1] == "parts":
+        let sha = sha256Hex(body)
+        self.parts[sha] = body
+        taken.append(sha)
+        return try json(BlobAnswer(sha256: sha, size: body.count))
+      case ("POST", "blobs", 2):
+        let request = try read(JoinBlobs.self, body)
+        if let whole = blobs[request.sha256] {
+          return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
+        }
+        let whole = try request.parts.reduce(into: Data()) { whole, part in
+          guard let data = self.parts[part] ?? blobs[part] else { throw refusal(.notFound) }
+          whole.append(data)
+        }
+        guard sha256Hex(whole) == request.sha256, whole.count == request.size else {
+          throw refusal(.invalidArgument)
+        }
+        for part in request.parts { self.parts[part] = nil }
+        blobs[request.sha256] = whole
+        return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
       case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
       case ("GET", "proposals", _):
         return try json(ProposalsPage(proposals: [newBots.waiting].compactMap(\.self)))
@@ -785,6 +843,7 @@
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
+        taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       case ("GET", _, _):
         guard
@@ -1633,11 +1692,19 @@
   public final class FakeWay: NetworkReport {
     public init() {}
     private let state = Mutex(
-      (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
+      (
+        path: PathState.open, isCostly: false, carriesOn: false,
+        watchers: [AsyncStream<PathState>.Continuation]()
+      ))
     /// As over mobile data.
     public var isCostly: Bool {
       get { state.withLock { $0.isCostly } }
       set { state.withLock { $0.isCostly = newValue } }
+    }
+    /// As to a host with a name, where the system goes on with uploads. Asked when a workspace opens.
+    public var carriesOn: Bool {
+      get { state.withLock { $0.carriesOn } }
+      set { state.withLock { $0.carriesOn = newValue } }
     }
     public var path: PathState { state.withLock { $0.path } }
     public var changes: AsyncStream<PathState> {
@@ -1654,11 +1721,26 @@
     }
   }
 
+  /// How uploads go on the line between the app and the daemon.
+  public struct FakeLine: Sendable {
+    /// The next uploads break off after this part of their bytes. The daemon keeps nothing of them.
+    public var cuts: [Double] = []
+    /// Uploads stop here until `letFilesGo`.
+    public var isHeld = false
+    /// How many were on their way at once, at most, and how many began.
+    public internal(set) var most = 0
+    public internal(set) var begun = 0
+    /// When each of them was signed, in the order in which they began.
+    public internal(set) var signedAt: [Millis] = []
+    var now = 0
+  }
+
   private struct FakeTransport: Transport {
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
     var pathChanges: AsyncStream<PathState> { daemon.way.changes }
     var isCostly: Bool { daemon.way.isCostly }
+    var carriesOn: Bool { daemon.way.carriesOn }
     func send(_ request: WireRequest) async throws -> WireAnswer {
       let answer = try await daemon.take(request)
       if let limit = request.largestAnswer, answer.body.count > limit {
@@ -1667,6 +1749,25 @@
       return answer
     }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
+
+    func upload(
+      _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+      share: @escaping @Sendable (Double) -> Void
+    ) async throws -> (answer: WireAnswer, nonce: String) {
+      let request = WireRequest(
+        method: request.method, path: request.path, headers: request.headers,
+        body: try WireBody(file))
+      try await daemon.carry(request, share)
+      do {
+        let answer = try await daemon.take(request)
+        await daemon.carried()
+        return (answer, nonce)
+      } catch {
+        await daemon.carried()
+        throw error
+      }
+    }
+    func endUpload(_ name: String) {}
   }
 
   private final class FakeSocket: Socket {

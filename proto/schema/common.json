@@ -176,6 +176,12 @@
       "maxLength": 30,
       "examples": ["dfl_01JZ0000000000000000000000"]
     },
+    "PictureId": {
+      "type": "string",
+      "pattern": "^pic_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["pic_01JZ0000000000000000000000"]
+    },
     "DocEditId": {
       "type": "string",
       "pattern": "^dce_[0-9A-HJKMNP-TV-Z]{26}$",

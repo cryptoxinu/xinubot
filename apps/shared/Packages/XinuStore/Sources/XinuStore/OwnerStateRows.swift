@@ -13,6 +13,8 @@ public struct ComposerText: Sendable, Equatable {
   /// until this device's own text is gone: then it takes the empty field.
   public var other: UnsentText?
   public var otherRev: Int?
+  /// So many files were picked and are not here yet. Whoever finds some that nobody reads any more has lost them.
+  public var awaited = 0
 
   public static let empty = ComposerText(
     text: UnsentText(text: "", ranges: [], attachments: []), baseRev: 0, dirty: false, other: nil)
@@ -20,6 +22,18 @@ public struct ComposerText: Sendable, Equatable {
 
 extension UnsentText {
   public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
+  /// As other devices see it.
+  public var withoutFiles: UnsentText { UnsentText(text: text, ranges: ranges, attachments: []) }
+
+  /// With earlier words before it.
+  public func after(_ earlier: UnsentText) -> UnsentText { earlier.followed(by: self) }
+
+  /// The words of another device over what is here. The files that were picked here stay.
+  func taking(_ words: UnsentText) -> UnsentText {
+    UnsentText(
+      text: words.text, ranges: words.ranges,
+      attachments: words.attachments.isEmpty ? attachments : words.attachments)
+  }
 }
 
 extension Store {
@@ -63,18 +77,18 @@ extension Store {
     let isOwn = try entry.deviceId == String.fetchOne(db, sql: "SELECT device FROM link")
     if try isOwn && knows(thread, db) {
       // What this device put comes back. The field is newer, also when it was emptied by Send, and goes on top.
-      (mine.baseRev, mine.dirty) = (entry.rev, theirs != mine.text)
+      (mine.baseRev, mine.dirty) = (entry.rev, theirs != mine.text.withoutFiles)
       (mine.other, mine.otherRev) = (nil, nil)
-    } else if theirs.isEmpty || theirs == mine.text {
+    } else if theirs.isEmpty || theirs == mine.text.withoutFiles {
       // Nothing of another device is left that this text could write over.
       mine.baseRev = entry.rev
       (mine.other, mine.otherRev) = (nil, nil)
-      if !mine.dirty { mine.text = theirs }
-      if theirs == mine.text { mine.dirty = false }
+      if !mine.dirty { mine.text = mine.text.taking(theirs) }
+      if theirs == mine.text.withoutFiles { mine.dirty = false }
     } else if mine.dirty || mine.other != nil {
       (mine.other, mine.otherRev) = (theirs, entry.rev)
     } else {
-      (mine.text, mine.baseRev) = (theirs, entry.rev)
+      (mine.text, mine.baseRev) = (mine.text.taking(theirs), entry.rev)
     }
     try putComposer(mine, thread, db)
   }
@@ -104,6 +118,21 @@ extension Store {
     }
   }
 
+  /// So many files are being read for this text. The app can be locked or ended before they are here.
+  public func expect(_ count: Int, in thread: ThreadId) async throws {
+    try await change(thread) { $0.awaited = count }
+  }
+
+  /// A file that was read goes to what stands here now, whoever wrote it. It takes no word away. In the same step one
+  /// less is awaited.
+  public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
+    try await change(thread) {
+      $0.text.attachments.append(file)
+      $0.awaited = max(0, $0.awaited - 1)
+      $0.dirty = true
+    }
+  }
+
   /// The daemon answered to `text` with revision `rev`. Text typed since stays dirty, and so does one that the daemon
   /// did not keep, as when there is a password in it: the words of another device then stand beside it.
   public func typed(
@@ -119,7 +148,7 @@ extension Store {
   public func choose(useOther: Bool, in thread: ThreadId) async throws {
     try await change(thread) {
       guard let other = $0.other, let rev = $0.otherRev else { return }
-      if useOther { $0.text = other }
+      if useOther { $0.text = $0.text.taking(other) }
       $0.dirty = !useOther
       $0.baseRev = rev
       ($0.other, $0.otherRev) = (nil, nil)
@@ -180,12 +209,12 @@ extension Store {
     }
     try db.execute(
       sql: """
-        INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev)
-        VALUES (?, ?, ?, sealed(?), sealed(?), ?)
+        INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev, awaited)
+        VALUES (?, ?, ?, sealed(?), sealed(?), ?, ?)
         """,
       arguments: [
         thread, value.baseRev, value.dirty, try encoded(value.text), try value.other.map(encoded),
-        value.otherRev,
+        value.otherRev, value.awaited,
       ])
   }
 }
@@ -195,15 +224,15 @@ func composer(_ thread: ThreadId, _ db: Database) throws -> ComposerText {
     let row = try Row.fetchOne(
       db,
       sql: """
-        SELECT base_rev, dirty, opened(json) AS json, opened(other) AS other, other_rev FROM composer
-        WHERE thread_id = ?
+        SELECT base_rev, dirty, opened(json) AS json, opened(other) AS other, other_rev, awaited
+        FROM composer WHERE thread_id = ?
         """, arguments: [thread])
   else { return .empty }
   return ComposerText(
     text: try decoded(UnsentText.self, row["json"]), baseRev: row["base_rev"],
     dirty: row["dirty"],
     other: try (row["other"] as String?).map { try decoded(UnsentText.self, $0) },
-    otherRev: row["other_rev"])
+    otherRev: row["other_rev"], awaited: row["awaited"])
 }
 
 func state(_ db: Database, _ key: String) throws -> OwnerStateEntry? {

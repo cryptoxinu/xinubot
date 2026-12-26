@@ -125,7 +125,7 @@ type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
-  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities'>;
   key?: string;
   /** The signed day/month spending ceiling in micros. Default $100 when the whole `real` option is absent. */
   dayMicro?: number;
@@ -161,6 +161,8 @@ export async function wholeDaemon(
      * the script is asked by the chat alone.
      */
     background?: boolean;
+    /** The model `main` can see pictures. */
+    sees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
     tools?: Tool[];
@@ -247,7 +249,9 @@ export async function wholeDaemon(
     })),
   );
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
-    ...{ ...main, provider: 'fake', model, capabilities: ['cache' as const] },
+    ...{ ...main, provider: 'fake', model },
+    capabilities:
+      o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
   }));
   const script = new ScriptedProvider(
     {
@@ -297,6 +301,7 @@ export async function wholeDaemon(
         role: 'primary',
         ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
       },
+      ...(o.sees === true ? { capabilities: ['cache', 'images'] } : {}),
     }));
     for (const s of [...first, ...more]) {
       const isFirst = first.includes(s);

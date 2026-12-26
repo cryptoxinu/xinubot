@@ -30,6 +30,7 @@ import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
+import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
@@ -56,6 +57,16 @@ import { viewsModule } from './views/module.ts';
 import { voicesModule } from './voices/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+
+/** Pictures are found by the search of the memory, and a purge finds what is kept of them, as with files. */
+const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
+  search: (h) => h.optional('indexer'),
+  places: (h, place) => {
+    h.extend('purger', (p) => {
+      p.place(place);
+    });
+  },
+};
 
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
@@ -112,6 +123,8 @@ export const modules = (o: {
     { module: skillsModule({ folder: o.dir.root }) },
     // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
+    ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
     // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
