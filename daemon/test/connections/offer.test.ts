@@ -125,6 +125,10 @@ test('offer.existing: what is connected, waits for a sign-in or is paused is sai
   assert.deepEqual([waits['status'], waits['reason']], ['needs_sign_in', 'expired']);
   assert.match(waits['note'] as string, /^A card asks the owner to sign in again/);
   assert.equal(x.cards('sign_in').filter((c) => c.state === 'open').length, 1);
+  x.tx((tx) => changeRow(tx, x.clock, id, { connection: { reason: 'server_unreachable' } }));
+  const silent = await says();
+  assert.equal(silent['status'], 'does_not_answer');
+  assert.doesNotMatch(silent['note'] as string, /signs? in again/);
 
   await x.signIn(id, x.auth.google, samAtWork);
   await x.route('POST /accounts/{id}/pause', { params: { id } });

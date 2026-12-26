@@ -160,6 +160,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'house'));
       return answer(other({ operation: 'start', target: { path: '/house' } }));
     },
+    // Nor the one behind a connector for a thing at home.
+    async near({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'near'));
+      return answer(other({ operation: 'start', target: { path: '/near' } }));
+    },
     // Nor the logins of the sheet: only the owner's signature for that one page gives one out.
     async cred({ answer }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'cred'));

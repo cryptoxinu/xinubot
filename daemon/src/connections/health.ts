@@ -6,7 +6,7 @@ import { settleCards } from './cards.ts';
 import { plain } from './identity.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { descriptorOf, suiteOf } from './registry.ts';
+import { descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import {
   allRows,
@@ -127,6 +127,7 @@ export class Health {
     const own: ConnectionReason[] = ['more_access_needed', 'admin_must_approve', 'access_unknown'];
     // What the sign-in as a whole has lost, every part has lost.
     const row = own.includes(reason) ? a : rootOf(t, a);
+    if (mayPass(reason) && descriptorNow(row)?.isOftenOff === true) return;
     if (stateOf(row).reason === reason && (row.state !== 'ok' || reason === 'more_access_needed')) return;
     if (reason === 'more_access_needed') {
       // The rest goes on: what is missing was asked for by one action.

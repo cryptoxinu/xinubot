@@ -69,10 +69,10 @@ type Prepared = { noted: Noted; signature?: string } & (
 type Kept = { draftId: string; actionId: string } | { draftId: string; refused: Refusal };
 const MOVED: Refusal = { code: 'conflict', message: 'the draft has changed since' };
 
-/** Whether the owner lets something leave there now. False where nobody can say. */
-function mayLeaveNow(r: Reader, { id, kind }: Account): boolean {
+/** Whether the owner lets something leave there now. Null where they have no switch for it. */
+function mayLeaveNow(r: Reader, { id, kind }: Account): boolean | null {
   const ways = waysOf(kind);
-  if (ways?.mayLeave === undefined) return false;
+  if (ways?.mayLeave === undefined) return null;
   try {
     ways.mayLeave(r, { account: id });
     return true;
@@ -107,9 +107,13 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
   }
   const hasMoved = (a: Noted, b: Noted): boolean =>
     a.d.rev !== b.d.rev || a.d.actionId !== b.d.actionId || a.d.state !== b.d.state;
-  /** The owner has tapped "Send" for whose the account was then. */
+  /**
+   * The owner has tapped "Send" for whose the account was then, and every question outside was answered to that very sign-in.
+   * The same person who signs in again can have another right and another address, so it is asked anew.
+   */
   function mustBeSameAccount(then: Pick<Noted, 'account' | 'epoch'>, now: Noted): void {
-    if (now.account.binding !== then.account.binding || now.epoch !== then.epoch)
+    const isSame = now.account.binding === then.account.binding && now.account.signIn === then.account.signIn;
+    if (!isSame || now.epoch !== then.epoch)
       throw new XinuError('superseded', 'the account or the data changed while this was prepared');
   }
 
@@ -213,11 +217,12 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     };
     const d = o.voices().edit(t, there, mine, 'send');
     const refuse = (refused: Refusal): Kept => ({ draftId, refused });
+    const cannot = (canSend: CanSend): void =>
+      void o.drafts().save(t, { ...d, context: { ...d.context, canSend } });
     if ('refused' in p) {
       // The owner can have switched it on while the service was asked, and then nothing else would take the word back.
-      if (p.canSend === 'switched_off' && mayLeaveNow(t, p.noted.account)) return refuse(MOVED);
-      if (p.canSend !== undefined)
-        o.drafts().save(t, { ...d, context: { ...d.context, canSend: p.canSend } });
+      if (p.canSend === 'switched_off' && mayLeaveNow(t, p.noted.account) === true) return refuse(MOVED);
+      if (p.canSend !== undefined) cannot(p.canSend);
       return refuse(p.refused);
     }
     if ('live' in p) {
@@ -235,6 +240,12 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     // What the card cannot show whole, nobody can say yes to.
     if (!o.drafts().shows(t, d, text.trim()))
       return refuse({ code: 'policy_blocked', message: 'there is a password or a key in this message' });
+    // They can have switched it off meanwhile, and nobody is asked for a yes to what would not go.
+    const off = mayLeaveNow(t, p.noted.account) === false ? refusalOf('switched_off') : null;
+    if (off !== null) {
+      cannot('switched_off');
+      return refuse(refusal(off));
+    }
     const { action } = p.frozen;
     if (!sameJson(d.target, action.target)) return refuse(MOVED);
     const { id: actionId } = o.effects().insert(t, p.frozen);

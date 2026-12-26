@@ -16,6 +16,8 @@
       public let nonce: String
       public let body: Data
       public let device: String
+      /// How many greetings came before it. A later one belongs to the next connection.
+      public let greeting: Int
     }
 
     /// Answers an owner's message, as the engine would.
@@ -320,6 +322,7 @@
     ) -> PairStatus {
       let device = known ?? id("dev")
       enrol(device, signPub: code.offer.signPub, approvePub: code.offer.approvePub)
+      if known == nil, epoch > 1 { needsLedger.insert(device) }
       let tag = falseProof == nil ? code.tag(for: publicKey) : base64url(LinkKeys.newSecret())
       offered[device] = (tag, place)
       isStillAsked = false
@@ -670,7 +673,7 @@
         seen.append(
           Seen(
             method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
-            device: device))
+            device: device, greeting: greetings))
         do {
           return try signed(200, prove(request.body.whole()), nonce, isGenuine)
         } catch let error as Refusal {
@@ -680,7 +683,7 @@
       seen.append(
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
-          device: device))
+          device: device, greeting: greetings))
       if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {

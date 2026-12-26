@@ -238,7 +238,9 @@ export interface SamePerson {
 export interface Was {
   /** The keys of its target, the one of today first. */
   places: string[];
+  /** The digest of all that would have gone, and that of the text without the signature block. */
   text: string;
+  bare: string;
   /** When it was written. */
   at: number;
   /** To whom, for the card. */

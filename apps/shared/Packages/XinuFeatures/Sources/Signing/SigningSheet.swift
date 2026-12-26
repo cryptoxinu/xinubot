@@ -225,12 +225,13 @@ private struct ActPage: View {
   }
 
   @ViewBuilder private var earlier: some View {
-    SheetWarning("An earlier copy may have gone. Signing sends it anyway.")
-    HStack(spacing: Space.l) {
+    SheetWarning(EarlierWords.warning)
+    HStack(alignment: .firstTextBaseline, spacing: Space.l) {
       Text(
-        approval.earlier.map(moment).joined(separator: ", ")
+        MarkedText.attributed(
+          approval.earlier.map { EarlierWords.line($0, now: now()) }.joined(separator: "\n"))
       )
-      .font(Letters.small).foregroundStyle(Tint.text2)
+      .exactly().font(Letters.small).foregroundStyle(Tint.text2)
       Spacer(minLength: 0)
       if let card = model.item.card {
         WordButton("Check again", .ink, id: "signing.check_again") {
@@ -244,13 +245,6 @@ private struct ActPage: View {
     .padding(.top, Space.m)
   }
 
-  /// One name can stand for many, as a yes names no more than a hundred.
-  private func moment(_ copy: EarlierCopy) -> String {
-    let at = Words.moment(Date(millis: copy.at), now: now())
-    guard let count = copy.count else { return at }
-    return String(localized: "\(count) more up to \(at)")
-  }
-
   private static func words(_ difference: DraftDifference) -> LocalizedStringResource {
     switch difference {
     case .account: "The account is not the one you saw in the draft."
@@ -261,6 +255,23 @@ private struct ActPage: View {
     case .conversation: "The conversation is not the one you saw in the draft."
     case .other(let name): "“\(name)” is not what you saw in the draft."
     }
+  }
+}
+
+/// What the owner reads of the copies that may have gone before this one.
+enum EarlierWords {
+  /// A yes lets it go as far as these copies are concerned. Whether it goes is asked once more after it: an account that
+  /// was switched off or signed in anew since still stops it.
+  static let warning: LocalizedStringResource =
+    "An earlier copy may have gone. If you sign, this one may go as well."
+
+  /// When it was, and to whom, for the same words can have gone to somebody else. One name can stand for many, as a yes
+  /// names no more than a hundred.
+  static func line(_ copy: EarlierCopy, now: Date) -> String {
+    let at = Words.moment(Date(millis: copy.at), now: now)
+    if let count = copy.count { return String(localized: "\(count) more up to \(at)") }
+    guard let to = copy.to, !to.isEmpty else { return at }
+    return String(localized: "\(at), to \(to)")
   }
 }
 
@@ -435,7 +446,7 @@ struct OwnerPage: View {
     } else {
       VStack(alignment: .leading, spacing: Space.s) {
         ForEach(words, id: \.self) { line in
-          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+          Text(address: MarkedText.attributed(line)).font(Letters.message)
             .foregroundStyle(Tint.ink)
         }
       }
@@ -594,7 +605,7 @@ struct SignPill: View {
           Task { await model.sign() }
         } words: {
           PillWords(
-            title: Text(MarkedText.attributed(title)).exactly(),
+            title: Text(address: MarkedText.attributed(title)),
             symbol: Compat.isPhone ? "faceid" : "touchid")
         }
       }

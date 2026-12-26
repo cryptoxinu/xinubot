@@ -43,7 +43,9 @@ test('corpus.shape', () => {
     );
 });
 
+/** These have files of their own; whatever is new comes here. */
+const ELSEWHERE = ['mail', 'page', 'peer-bots', 'tasks'];
 obeyAll(
   'corpus',
-  cases.filter(({ channel }) => channel !== 'tasks' && channel !== 'mail'),
+  cases.filter(({ channel }) => !ELSEWHERE.includes(channel)),
 );

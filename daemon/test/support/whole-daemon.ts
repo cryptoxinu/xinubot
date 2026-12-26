@@ -229,7 +229,7 @@ export async function wholeDaemon(
   const lines: string[] = [];
   let passed = 0;
   let off = o.clockOff ?? 0;
-  const timers = new Set<{ at: number; fire: () => void }>();
+  const timers = new Set<{ at: number; fire: () => void; ends: number; by: Error }>();
   const clock: Clock = {
     now: () => systemClock.now() + passed + off,
     elapsed: () => systemClock.elapsed() + passed,
@@ -242,7 +242,7 @@ export async function wholeDaemon(
         cancel();
         fn();
       };
-      const timer = { at: clock.elapsed() + ms, fire };
+      const timer = { at: clock.elapsed() + ms, fire, ends: systemClock.elapsed() + ms, by: new Error() };
       const real = systemClock.setTimer(ms, fire);
       timers.add(timer);
       return { cancel };
@@ -417,7 +417,21 @@ export async function wholeDaemon(
   });
   let stopped: Promise<void> | null = null;
   let process: DaemonProcess | null = null;
-  const stop = (): Promise<void> => (stopped ??= running.stop());
+  /** Whose timers of the daemon still run. One that is left keeps the process open, and acts on what is closed. */
+  const left = (): string[] =>
+    [...timers].flatMap(({ ends, by }) => {
+      const own = (by.stack ?? '').split('\n').find((l) => /daemon\/src\/(?!clock\.ts)/.test(l));
+      const ms = ends - systemClock.elapsed();
+      return own === undefined || ms < 1_000 ? [] : [`${own.trim()}, for ${Math.round(ms / 1000)} s more`];
+    });
+  const stop = (): Promise<void> =>
+    (stopped ??= running.stop().then(async () => {
+      // What was cut off has a moment to clear up after itself.
+      const end = systemClock.elapsed() + 2_000;
+      while (left().length > 0 && systemClock.elapsed() < end)
+        await new Promise<void>((resolve) => systemClock.setTimer(50, resolve));
+      assert.deepEqual(left(), [], 'the daemon has stopped, and these timers go on');
+    }));
   onEnd(t, stop);
   if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);

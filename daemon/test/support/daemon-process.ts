@@ -49,7 +49,10 @@ export async function startDaemon(
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: {
       ...{ HOME: '/var/empty', TMPDIR: process.env['TMPDIR'] },
-      ...(o.release === true ? { LANG: 'en_US.UTF-8', PATH: '/usr/bin:/bin:/usr/sbin:/sbin' } : {}),
+      // Without what Node has compiled already, each daemon compiles all of its code again. A release takes nothing of ours.
+      ...(o.release === true
+        ? { LANG: 'en_US.UTF-8', PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }
+        : { NODE_COMPILE_CACHE: process.env['NODE_COMPILE_CACHE'] }),
       ...o.env,
     },
   });

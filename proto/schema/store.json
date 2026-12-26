@@ -869,9 +869,19 @@
           "mark": "metadata"
         },
         "labels": { "type": "json", "mark": "metadata" },
+        "card_names": { "type": "json", "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "invited_starts": {
+      "columns": {
+        "start": { "type": "text", "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "sender": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["start"]
     },
     "contacts_sent": {
       "columns": {

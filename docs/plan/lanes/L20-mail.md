@@ -169,11 +169,15 @@ and `mail:<account id>:starts_work`. While the first is off `canSend` answers `s
 here; while the second is off no automation with a trigger on that mail is saved, none of those there fires, and their rows say that
 they wait. The first is read again in the dispatch transaction (`Sender.mayLeave`) and right before the first byte of the mail
 (`Submission.mayGo`). The place of a watch and the keys of its firings hold which switching on they are of, so off and on again
-begins anew, and mail with a time from before that starts nothing, also when it is moved. After a sign-in the address is read
-again before anything starts. Reading, drafts, the morning card and `readBack` ask for neither. Neither goes on before the address was read under the present sign-in. Both end when the account may be another person's or
+begins anew, and mail with a time from before that starts nothing, also when it is moved. A watch notes when it was armed
+(`TriggerSource.begin`) and looks at once (`nextAt`), and its first look takes the time of that or of the owner's signature,
+whichever is later. What its time cannot decide starts nothing and is told (`noteInDoubt`). `recheck` answers `unknown` and
+`confirm` waits while the address was not read under the sign-in in force, and `confirm` names the event anew (`as`) for a
+mail that was moved. After a sign-in the address is read again before anything starts. Reading, drafts, the morning card and `readBack` ask for neither. Neither goes on before the address was read under the present sign-in. Both end when the account may be another person's or
 has another address (point 8), and a `notice` says so, whoever finds it out: `connectors/mail/whose.ts` alone notes an address.
 
-**Size** (R-627, point 10). `canSend` answers `too_large` before the yes (`bytesOut`, `Poster.takes`).
+**Size** (R-627, point 10). `canSend` answers `too_large` before the yes (`bytesOut`, `Poster.takes`). The size of a file is that of
+its blob. **One sign-in:** `Under.signIn` goes with every call of a send up to `Submission.mayGo`, and `mustBeSignIn` compares it.
 
 **Modules** (R-101), neither core. `mail` (L20a) provides the port `mail` (the `MailConnector`, `sendFacts`,
 `grantLimit`, `checkDigest`) and requires the ports of L11, L12, L13a, L34 and L36a; in `wire` it registers descriptors,

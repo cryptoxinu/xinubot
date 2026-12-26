@@ -2,6 +2,7 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
+import { tellUnheard } from './found.ts';
 import { endLegs } from './go-on.ts';
 import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
@@ -87,7 +88,8 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     }
   };
   const inDoubt = isInDoubt(t, run) || end?.state === 'outcome_unknown';
-  const news = storedInputs(t, run.id).filter((i) => isNewsOf(t, i));
+  const inputs = storedInputs(t, run.id);
+  const news = inputs.filter((i) => isNewsOf(t, i));
   tried(() => {
     endWork(e, t, run, 'ends');
   });
@@ -123,6 +125,10 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
   for (const i of leftOver(ended, news))
     tried(() => {
       tellThread(e, t, ended, i);
+    });
+  if (ended.stateReason !== RESTORE)
+    tried(() => {
+      tellUnheard(t, ended, inputs);
     });
   if (!wasMeant)
     tried(() => {
@@ -172,7 +178,8 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   e.budget.settleLeft(t, run.id);
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
-  const news = storedInputs(t, run.id).filter((i) => isNewsOf(t, i));
+  const inputs = storedInputs(t, run.id);
+  const news = inputs.filter((i) => isNewsOf(t, i));
   lastWords(e, t, run, { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
   const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
@@ -187,6 +194,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   tellAbove(e, t, ended);
   linkHooks()?.ended(t, ended);
   for (const i of leftOver(ended, news)) tellThread(e, t, ended, i);
+  if (ended.stateReason !== RESTORE) tellUnheard(t, ended, inputs);
   return ended;
 }
 

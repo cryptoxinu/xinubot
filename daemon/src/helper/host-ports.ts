@@ -23,6 +23,7 @@ import { alarmDevices } from './alarm-devices.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
 import { houseHost } from './house-host.ts';
+import { nearHost } from './near-host.ts';
 import { identityFrom } from './identity.ts';
 import type { HelperTransport } from './transport.ts';
 
@@ -263,7 +264,10 @@ export function helperModule(o: {
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
       h.provide('linkHost', linkHost(client));
-      if (o.run !== undefined) h.provide('houseHost', houseHost({ client, run: o.run, log: () => h.log }));
+      if (o.run !== undefined) {
+        h.provide('houseHost', houseHost({ client, run: o.run, log: () => h.log }));
+        h.provide('nearHost', nearHost({ client, run: o.run }));
+      }
       h.provide(
         'hostTrust',
         hostTrust(client, () => h.log),

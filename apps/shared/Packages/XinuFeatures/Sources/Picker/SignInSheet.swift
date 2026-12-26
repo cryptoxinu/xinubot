@@ -49,7 +49,7 @@ struct SignInParts {
         OnceField(text: $flow.key, "Paste the key here") { await flow.handOver() }
       case .allow: allowing(signIn)
       case .removal:
-        VaultFace(service: signIn.vendorName)
+        VaultFace(of: signIn)
         HeroWords(
           title: Text(verbatim: "Take \(signIn.label) away?").exactly(),
           line: Text(verbatim: PickerWords.removal(signIn)).exactly())
@@ -108,7 +108,7 @@ struct SignInParts {
   }
 
   @ViewBuilder private func head(_ signIn: ModelSignIn) -> some View {
-    VaultFace(service: signIn.vendorName)
+    VaultFace(of: signIn)
     HeroWords(
       title: Text(verbatim: signIn.label).exactly(), line: Text(verbatim: signIn.text).exactly())
   }
@@ -116,7 +116,7 @@ struct SignInParts {
   // MARK: A new one
 
   @ViewBuilder private func opening(_ door: ModelDoor) -> some View {
-    VaultFace(service: door.name)
+    VaultFace(of: door)
     HeroWords(title: door.title.exactly(), line: nil)
     if door.asks.contains(.plan) {
       Say(
@@ -160,7 +160,7 @@ struct SignInParts {
     if !facts.isEmpty {
       Facts {
         ForEach(facts, id: \.name) { fact in
-          FactRow(Text(verbatim: fact.name)) { Text(verbatim: fact.value).exactly() }
+          FactRow(Text(verbatim: fact.name)) { Text(address: fact.value) }
         }
       }
     }
@@ -236,12 +236,12 @@ struct SignInParts {
   // MARK: What may use it
 
   @ViewBuilder private func allowing(_ signIn: ModelSignIn) -> some View {
-    VaultFace(service: signIn.vendorName)
+    VaultFace(of: signIn)
     HeroWords(
       title: Text("Who may use it?"),
       line: signIn.models.map { Text(verbatim: PickerWords.opens($0)) })
     if let address = address(signIn) {
-      Facts { FactRow(Text(verbatim: address.name)) { Text(verbatim: address.value).exactly() } }
+      Facts { FactRow(Text(verbatim: address.name)) { Text(address: address.value) } }
     }
     Sentence(alignment: .center) {
       ForEach(flow.allSpaces, id: \.self) { space in
@@ -260,7 +260,7 @@ struct SignInParts {
   @ViewBuilder private func questions(_ signIn: ModelSignIn) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       AnswerRow(
-        Text(verbatim: Self.trainingAsk(signIn)).exactly(),
+        Text(address: Self.trainingAsk(signIn)),
         line: Text(verbatim: underTraining(signIn)).exactly(),
         isPicked: flow.doesNotTrain, id: "sign_in.trains"
       ) { flow.doesNotTrain.toggle() }

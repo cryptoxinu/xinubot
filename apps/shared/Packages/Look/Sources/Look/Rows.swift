@@ -25,20 +25,38 @@ public struct Abreast<Content: View>: View {
   }
 }
 
+/// The words that can be tapped under a row, side by side from the left, and below each other where they do not fit. A word
+/// takes only the place that is drawn, so the room between two of them is kept here.
+public struct ActRow<Words: View>: View {
+  private let words: Words
+
+  public init(@ViewBuilder words: () -> Words) { self.words = words() }
+
+  public var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: Space.l) { words }.fixedSize()
+      VStack(alignment: .leading, spacing: Space.l) { words }
+    }
+  }
+}
+
 /// A row of a page: a picture, a name, a line, and what stands at its end.
 public struct ListRow<Picture: View, End: View>: View {
   private let title: Text
   private let line: Text?
+  private let isWhole: Bool
   private let picture: Picture
   private let end: End
   @Environment(\.dynamicTypeSize) private var textSize
 
+  /// `isWhole`: an address stands in the title, so it takes as many lines as it needs.
   public init(
-    _ title: Text, line: Text? = nil, @ViewBuilder picture: () -> Picture,
+    _ title: Text, line: Text? = nil, isWhole: Bool = false, @ViewBuilder picture: () -> Picture,
     @ViewBuilder end: () -> End = { EmptyView() }
   ) {
     self.title = title
     self.line = line
+    self.isWhole = isWhole
     self.picture = picture()
     self.end = end()
   }
@@ -49,7 +67,7 @@ public struct ListRow<Picture: View, End: View>: View {
       Abreast(alignment: .center, spacing: Space.card) {
         VStack(alignment: .leading, spacing: 0) {
           title.font(Letters.message.medium).foregroundStyle(Tint.ink)
-            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+            .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : 1)
           if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -141,7 +159,7 @@ public struct AddressRow: View {
       Abreast(alignment: .firstTextBaseline, spacing: Space.s) {
         Text(label).foregroundStyle(Tint.text2)
         // An address is never cut, however large its letters are.
-        Text(value).foregroundStyle(Tint.ink).exactly().fixedSize(horizontal: false, vertical: true)
+        Text(address: value).foregroundStyle(Tint.ink).fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .font(Letters.second).padding(.vertical, Space.ten)

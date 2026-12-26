@@ -20,12 +20,16 @@ export interface Announced {
   name: string;
   host: string;
   port?: number;
+  /** Another one of the loopback network. Two things can say the same name from two of them. */
+  address?: string;
   text?: Record<string, string>;
 }
 export interface Announcer {
   add(a: Announced): void;
   /** It says goodbye. */
   remove(a: Announced): void;
+  /** It is gone without a word, as after another address was given to it. */
+  vanish(a: Announced): void;
   /** Answers the search for root devices, and gives its description over HTTP. */
   root(o: { uuid: string; xml: string }): Promise<{ readonly asked: string[] }>;
   close(): Promise<void>;
@@ -45,6 +49,8 @@ const records = (a: Announced, seconds: number) => {
   ];
 };
 
+const keyOf = (a: Announced): string => `${a.type}|${a.name}|${a.address ?? ''}`;
+
 /** Speaks for everything in the house that only announces itself: bridges, speakers, televisions, a router. */
 export function announcer(hub: Hub): Announcer {
   const all = new Map<string, Announced>();
@@ -58,6 +64,7 @@ export function announcer(hub: Hub): Announcer {
           messageType: DnsMessageType.Response,
           answers: records(a, seconds),
         }) as Uint8Array,
+        a.address,
       );
   };
   const mdns = hub.join('mdns', (data) => {
@@ -83,13 +90,14 @@ export function announcer(hub: Hub): Announcer {
   });
   return {
     add(a) {
-      all.set(`${a.type}|${a.name}`, a);
+      all.set(keyOf(a), a);
       say([a]);
     },
     remove(a) {
-      all.delete(`${a.type}|${a.name}`);
+      all.delete(keyOf(a));
       say([a], 0);
     },
+    vanish: (a) => void all.delete(keyOf(a)),
     async root({ uuid, xml }) {
       const asked: string[] = [];
       const server = createServer((q, r) => {
