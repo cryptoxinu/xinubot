@@ -25,7 +25,8 @@ import { XinuError } from '../../src/errors.ts';
 import { bare } from '../../src/gateway/errors.ts';
 import { transients } from '../../src/gateway/ports.ts';
 import type { Helper } from '../../src/helper/client.ts';
-import type { Host } from '../../src/host.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -139,9 +140,16 @@ export interface SignInOptions {
 
 export async function connectionsStart(
   t: TestContext,
-  o: { guard?: ConnectGuard; isTest?: boolean; more?: (h: Host, ask: AskService) => void } = {},
+  o: {
+    guard?: ConnectGuard;
+    isTest?: boolean;
+    more?: (h: Host, ask: AskService) => void;
+    /** Modules that work beside it. With them `more` provides the labels and the tools. */
+    beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
+  } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
+  const { beside } = o;
   const devices = new FakeDevices();
   const keychain = new Keychain();
   const told: Told[] = [];
@@ -184,6 +192,7 @@ export async function connectionsStart(
         o.more?.(h, ask);
       },
       more: [{ module, whenPaused: true }],
+      ...(beside === undefined ? {} : { tools: (dir: DataDir) => beside(dir, web) }),
     }),
   );
   t.after(() => watchFaults(null));

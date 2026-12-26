@@ -39,6 +39,8 @@ public final class Workspace {
   public let outbox: any Outbox
   public let live: LiveTexts
   public let connection: Connection
+  /// What the stream says of the house.
+  public let house: HouseFeed
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -54,7 +56,9 @@ public final class Workspace {
   @ObservationIgnored private let links: any LinkOpener
   /// Nil when the daemon has it.
   @ObservationIgnored private let secret: Secret?
-  @ObservationIgnored private let clock: any Clock<Duration>
+  @ObservationIgnored let clock: any Clock<Duration>
+  /// When the last thing at home was asked for.
+  @ObservationIgnored var lastTap = ContinuousClock.now
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
 
@@ -77,12 +81,13 @@ public final class Workspace {
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
+    house = HouseFeed()
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
+      notifier: platform.notifier, live: live, house: house, clock: clock, onEpoch: onEpoch,
       onRevoked: onRevoked)
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
@@ -275,6 +280,20 @@ public final class Workspace {
     let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
+  }
+
+  // MARK: What a bot can do
+
+  public func tasks(of bot: Slug) async throws -> TaskList { try await read("/tasks/\(bot)") }
+  public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
+    try await read("/tasks/\(bot)/\(name)")
+  }
+
+  private func read<T: Decodable>(_ path: String) async throws -> T {
+    let data = try await engine.read(path)
+    guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
+    else { throw DaemonError.unreadable }
+    return answer
   }
 
   // MARK: Signing

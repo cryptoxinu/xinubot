@@ -1,3 +1,4 @@
+import Backup
 import DaemonHost
 import Foundation
 import HelperCore
@@ -29,13 +30,16 @@ final class HostModel {
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
+  /// The backups, and a restore.
+  @ObservationIgnored let backup: BackupModel
   /// The namespaces that this build can do something with.
   @ObservationIgnored let available: Set<String>
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, available: Set<String> = []) {
+  init(core: HostCore, backup: BackupModel, available: Set<String> = []) {
     self.core = core
+    self.backup = backup
     self.available = available
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
@@ -64,7 +68,14 @@ final class HostModel {
         SMAppService.agent(plistName: HostConfig.agentFile).status
       }.value
       await show(view, login)
+      await followBackup()
     }
+  }
+
+  /// A restore has changed things that the owner reads before Xinu Bot goes on, or before a signature counts again.
+  private func followBackup() async {
+    guard state == .serving else { return }
+    await backup.follow(isPaused: isPaused)
   }
 
   private func show(_ view: HostView, _ login: SMAppService.Status) {
@@ -98,12 +109,14 @@ final class HostModel {
     case .stopped: "Stopped"
     case .stopIncomplete: "Stop incomplete"
     case .starting: "Starting"
+    case .restoring: "Coming back from a backup"
     case .serving: isPaused ? "Paused" : "Running"
     case .silent: "Not answering"
     case .retrying: "Ended, starts again soon"
     case .busy(.port): "Waiting for its port"
     case .busy: "Waiting"
     case .down: "Not running"
+    case .waitsForOwner: "The restore has stopped"
     case .notOurs: "Not started: a part does not match its signature"
     }
   }
@@ -111,7 +124,7 @@ final class HostModel {
   var reason: String? {
     switch state {
     case .busy(let what): what.short
-    case .down(let why): why
+    case .down(let why), .waitsForOwner(let why): why
     case .stopped: "What may have taken effect is listed after a start."
     case .stopIncomplete: "Something may still run. Health says what to do."
     case .silent: "Stop it if it must not go on."
@@ -122,7 +135,7 @@ final class HostModel {
   var symbol: String {
     if rows.contains(where: { $0.weight == .critical }) { return "exclamationmark.triangle.fill" }
     return switch state {
-    case .notOurs, .stopIncomplete, .silent: "exclamationmark.triangle.fill"
+    case .notOurs, .stopIncomplete, .silent, .waitsForOwner: "exclamationmark.triangle.fill"
     case .stopped: "stop.circle"
     case .serving: isPaused ? "pause.circle" : "server.rack"
     default: "circle.dotted"
@@ -153,6 +166,14 @@ final class HostModel {
     await refresh()
     if state == .stopIncomplete {
       fault = "Stop is incomplete. Something of Xinu Bot may still run. Health says what to do."
+    }
+  }
+
+  /// Off, and for the backups the daemon looks at once, so that each device says it (R-546).
+  func turnOff(_ name: String) async {
+    await attempt {
+      guard try await self.core.service.switches.turnOff(name), name == "backup" else { return }
+      let _: Done? = try? await self.core.daemon().call(.daemonBackupLook, Nothing())
     }
   }
 

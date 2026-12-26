@@ -234,6 +234,19 @@
         "undone": { "type": "boolean" }
       }
     },
+    "TaskSaved": {
+      "description": "A task of a bot was learnt, changed, picked up, taken back or removed: ids only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "task", "version", "change"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "task": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "string", "maxLength": 64 },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "change": { "type": "string", "enum": ["learnt", "changed", "picked_up", "undone", "removed"] }
+      }
+    },
     "LeaseChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -318,14 +331,14 @@
       }
     },
     "VaultSaved": {
-      "description": "An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.",
+      "description": "An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood.",
       "type": "object",
       "additionalProperties": false,
       "required": ["chip", "version", "how"],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
         "version": { "type": "integer", "minimum": 1 },
-        "how": { "type": "string", "enum": ["new", "version", "same", "pending"] },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending", "offered"] },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "blockIndex": { "type": "integer", "minimum": 0 },
@@ -448,6 +461,7 @@
     "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "memory.kept": { "payload": { "$ref": "#/$defs/MemoryKept" } },
+    "task.saved": { "payload": { "$ref": "#/$defs/TaskSaved" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },

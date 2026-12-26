@@ -89,12 +89,13 @@ struct Device {
   let client: Client
   private let daemon: FakeDaemon
   private let clock: any Clock<Duration>
+  private let now: @Sendable () -> Date
   private let way: (any Transport)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
-    way: (any Transport)? = nil
+    way: (any Transport)? = nil, now: @escaping @Sendable () -> Date = { Date() }
   ) async throws {
     vault = SoftwareVault()
     keys = KeyRef(with: daemon.publicKey)
@@ -108,14 +109,17 @@ struct Device {
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
-    client = Self.app(way ?? daemon.transport, vault, mirror, notifier, session, identities, clock)
+    self.now = now
+    client = Self.app(
+      way ?? daemon.transport, vault, mirror, notifier, session, identities, clock, now)
   }
 
   private init(_ before: Device, _ way: (any Transport)?) {
     self.way = way
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
-    (daemon, mirror, clock) = (before.daemon, before.mirror, before.clock)
-    client = Self.app(way ?? daemon.transport, vault, mirror, notifier, session, identities, clock)
+    (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
+    client = Self.app(
+      way ?? daemon.transport, vault, mirror, notifier, session, identities, clock, now)
   }
 
   /// The app was ended and starts again.
@@ -124,12 +128,12 @@ struct Device {
   private static func app(
     _ way: any Transport, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
-    _ clock: any Clock<Duration>
+    _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _, _ in way }, clock: clock)
+      identities: identities, transport: { _, _ in way }, clock: clock, now: now)
   }
 
   /// Starts the app and waits until its link is live.

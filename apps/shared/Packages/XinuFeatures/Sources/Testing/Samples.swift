@@ -4,6 +4,7 @@
   import Foundation
   import XinuProtocol
   import XinuSigning
+  import XinuSync
   import XinuVerify
 
   /// Invented cards of every kind, for the harness, the demo and the UI tests. No name or address in here is real.
@@ -45,6 +46,38 @@
 
     public static func text(_ markdown: String) -> CardRecord.Body {
       .text(TextCard(markdown: markdown))
+    }
+
+    /// What the house did, with what it left alone.
+    public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
+      let parts = [
+        ("Big lamp", HouseKind.light, "Living room"), ("Shelf strip", .light, "Living room"),
+        ("Counter lights", .light, "Kitchen"),
+      ].enumerated().map { index, thing in
+        HouseCardPart(
+          id: housePart(index + 1), name: thing.0, kind: thing.1, icon: "light", room: thing.2,
+          state: HouseSetting(ability: .power, value: .string("off")))
+      }
+      return .house(
+        HouseCard(
+          line: ask == nil
+            ? "Turned off 3 things. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
+            : ask?.kind == .which ? "Which one?" : "Turn off 3 things?", parts: parts,
+          undo: ask == nil
+            ? HouseUndo(
+              until: until,
+              before: parts.map {
+                HouseBefore(part: $0.id, ability: .power, value: .string("on"))
+              }) : nil, ask: ask))
+    }
+    public static let askWhich = HouseAsk(
+      kind: .which, parts: [housePart(1), housePart(2)],
+      set: [HouseSetting(ability: .power, value: .string("off"))])
+    public static let askDo = HouseAsk(
+      kind: .do, parts: [housePart(1), housePart(2), housePart(3)],
+      set: [HouseSetting(ability: .power, value: .string("off"))])
+    public static func housePart(_ number: Int) -> PartId {
+      "prt_01JZ000000000000000000000\(number)"
     }
 
     public static let question = CardRecord.Body.question(
@@ -226,8 +259,11 @@
     /// A change of the rules that waits for the owner's signature.
     public static let rules = OwnerBody.policy(
       OwnerPolicy(
-        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(diff), policyVersion: 3))
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: change.pendingId,
+        diffDigest: change.diffDigest, policyVersion: 3))
+    /// The same change as the daemon lists it.
+    public static let change = PolicyNow.Change(
+      pendingId: "prp_1", diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
 
     public static let diff = """
       - Prefers a window seat
@@ -370,6 +406,17 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .house:
+        let strange = HouseCardPart(
+          id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,
+          room: long)
+        return [
+          Self.house(until: at(minutes: 10)), Self.house(until: 0, ask: Self.askWhich),
+          Self.house(until: 0, ask: Self.askDo),
+          .house(HouseCard(line: "", parts: [])),
+          .house(HouseCard(line: long, parts: [strange], more: 40)),
+          .house(HouseCard(line: Self.lookAlike + trick, parts: [strange])),
+        ]
       case .notice:
         return [
           Self.notice(), Self.notice(long, NoticeAction.known), Self.notice("", code: "", []),

@@ -240,6 +240,7 @@
         "issuedAt": { "type": "integer", "minimum": 0 },
         "notAfter": { "type": "integer", "minimum": 0 },
         "epoch": { "type": "integer", "minimum": 0 },
+        "toolDigest": { "type": "string", "maxLength": 64 },
         "codeSource": { "type": "string", "maxLength": 128 },
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 }

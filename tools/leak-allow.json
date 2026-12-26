@@ -207,6 +207,16 @@
   },
   {
     "rule": "private-ip",
+    "path": "daemon/test/mcp/remote.test.ts",
+    "reason": "Addresses that every private network has, which no connector may reach"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/connectors/more.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "private-ip",
     "path": "daemon/src/house/local/address.ts",
     "reason": "An invented range in a comment, to show the notation, reworded since",
     "commits": ["e3ca332b54ecbd901bf5d664bbdf8f5b3ba2f10c"]
@@ -226,5 +236,35 @@
     "path": "daemon/test/house/find.test.ts",
     "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, put together from parts since",
     "commits": ["3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"]
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/file.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/mail.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/message.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/page.yaml",
+    "reason": "The same, before the file was named basic.yaml"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/title.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
   }
 ]

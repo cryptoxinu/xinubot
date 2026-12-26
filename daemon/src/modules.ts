@@ -12,6 +12,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
@@ -26,6 +27,7 @@ import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import { vaultModule } from './vault/module.ts';
@@ -58,13 +60,16 @@ export const modules = (o: {
   { module: modelControlModule() },
   { module: agentLoopModule() },
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-  { module: claudePlanModule() },
+  // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
+  { module: claudePlanModule({ dataDir: o.dir.root }) },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   // A switch on the wall and its tile stay in step while the bots are paused.
   { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
+  // What the owner teaches a bot by talking (L89a), above skills and memory.
+  { module: tasksModule() },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well.
   {
@@ -74,6 +79,8 @@ export const modules = (o: {
     }),
     whenPaused: true,
   },
+  // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
+  { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   // A send that is under way has two seconds, and then its receipt is written.

@@ -7,7 +7,7 @@ import XinuProtocol
 import XinuWords
 
 enum HostWindow: String {
-  case setup, pairing, health, permissions, secrets
+  case setup, pairing, health, backup, permissions, secrets
 }
 
 struct HostMenu: View {
@@ -31,6 +31,7 @@ struct HostMenu: View {
     }
     Button("Pair a Device…") { open(.pairing) }.disabled(model.state != .serving)
     Button("Health…") { open(.health) }
+    Button("Backup…") { open(.backup) }
     Button("Permissions…") { open(.permissions) }
     Button("Keys and Passwords…") { open(.secrets) }
     Divider()
@@ -78,12 +79,24 @@ struct HostMenu: View {
       Button("Start…") { Task { await model.startAgain() } }
     } else if case .down = model.state {
       Button("Try Again") { Task { await model.tryAgain() } }
+    } else if case .waitsForOwner = model.state {
+      Button("Go On with the Restore…") { open(.backup) }
     } else if model.isPaused {
-      Button("Resume…") { Task { await model.resume() } }
+      if model.backup.isAsking {
+        readReport
+      } else {
+        Button("Resume…") { Task { await model.resume() } }
+      }
     } else {
+      // Resumed from a phone, and not read yet.
+      if model.backup.isAsking { readReport }
       if model.pauseFailed { Text("Xinu Bot did not answer. Stop it if it must not go on.") }
       Button("Pause") { Task { await model.pause() } }.disabled(model.state != .serving)
     }
+  }
+
+  private var readReport: some View {
+    Button("Read What the Restore Changed…") { open(.backup) }
   }
 
   private func open(_ window: HostWindow) {
