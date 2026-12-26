@@ -81,7 +81,11 @@ export async function world(t: TestContext, o: Options): Promise<World> {
       m.name === 'documents'
         ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
         : m.name === 'core-tools'
-          ? coreToolsModule({ folder, volumes: oneDisk(), toTrash: trashIn(folder) })
+          ? coreToolsModule({
+              ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
+              // Only a Mac can tell what was downloaded, and without an answer every file would count as brought from outside.
+              quarantined: () => Promise.resolve(false),
+            })
           : m,
   });
   made.port = d.host.port('connections');
