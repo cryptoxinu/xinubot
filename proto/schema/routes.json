@@ -379,8 +379,16 @@
           "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one."
         },
         "destination": { "type": "string" },
-        "reason": { "type": "string", "maxLength": 400, "description": "Why the last backup did not work and what to do, for the owner." },
-        "testReason": { "type": "string", "maxLength": 400, "description": "Why the last test of a backup did not pass, for the owner." },
+        "reason": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Why the last backup did not work and what to do, for the owner."
+        },
+        "testReason": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Why the last test of a backup did not pass, for the owner."
+        },
         "ledger": { "type": "string" }
       }
     },
@@ -873,6 +881,58 @@
       "required": ["bots"],
       "properties": { "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } } }
     },
+    "StarterBot": {
+      "description": "A bot that ships with the daemon. spaces: those that its voices are for; none means either.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "name", "role", "look", "spaces"],
+      "properties": {
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "look": { "$ref": "entities.json#/$defs/BotLook" },
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" } }
+      }
+    },
+    "StartersAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["starters"],
+      "properties": { "starters": { "type": "array", "items": { "$ref": "#/$defs/StarterBot" } } }
+    },
+    "NewBotLook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "colour"],
+      "properties": {
+        "shape": { "type": "string", "maxLength": 32 },
+        "colour": { "type": "string", "maxLength": 32 }
+      }
+    },
+    "NewBotRequest": {
+      "description": "job: what it is for, in the owner's words. It can be left out with a starter only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "name", "look", "spaces"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 200 },
+        "job": { "type": "string", "maxLength": 900 },
+        "starter": { "$ref": "common.json#/$defs/Slug" },
+        "look": { "$ref": "#/$defs/NewBotLook" },
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 2 }
+      }
+    },
+    "NewBotAnswer": {
+      "description": "The bot is there when the owner has signed this proposal.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "proposal"],
+      "properties": {
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }
+      }
+    },
     "FileEditRequest": {
       "description": "A text of null removes the file.",
       "type": "object",
@@ -1149,7 +1209,7 @@
       "properties": { "auditId": { "type": "string" } }
     },
     "AddFactRequest": {
-      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.",
+      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. With instead, text is the right value in the place of that fact, taken as it stands.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "space", "bot", "text"],
@@ -1158,7 +1218,8 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "text": { "type": "string", "maxLength": 500 },
-        "to": { "type": "string", "enum": ["bot", "all"] }
+        "to": { "type": "string", "enum": ["bot", "all"] },
+        "instead": { "$ref": "common.json#/$defs/FactId" }
       }
     },
     "AddFactAnswer": {
@@ -1223,7 +1284,18 @@
     "TaskNote": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bot", "name", "title", "when", "version", "lines", "earlier", "madeBy", "learntAt", "used"],
+      "required": [
+        "bot",
+        "name",
+        "title",
+        "when",
+        "version",
+        "lines",
+        "earlier",
+        "madeBy",
+        "learntAt",
+        "used"
+      ],
       "properties": {
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "name": { "$ref": "common.json#/$defs/Slug" },
@@ -2632,6 +2704,17 @@
     },
     "GET /bots": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/BotsAnswer" } },
     "GET /bots/{slug}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /starters": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/StartersAnswer" }
+    },
+    "POST /bots": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/NewBotRequest" },
+      "response": { "$ref": "#/$defs/NewBotAnswer" }
+    },
     "POST /bots/{slug}/files": {
       "auth": "device",
       "mutation": true,

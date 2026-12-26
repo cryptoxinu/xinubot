@@ -362,6 +362,33 @@
       "lane": "L16"
     },
     {
+      "rowId": "mail.search",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L20a"
+    },
+    {
+      "rowId": "mail.read",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L20a"
+    },
+    {
+      "rowId": "mail.thread",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "thread",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L20a"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",

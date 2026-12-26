@@ -73,29 +73,38 @@ export function markWanted(
   ).run([`mad_${randomUUID()}`, best.id, o.runId, o.now]);
 }
 
-/** One line with "keep" and "drop" under the answer, and the same one once in a session. */
-export function showWanted(t: Tx, runId: string): void {
+/**
+ * One line with "keep" and "drop" under the answer, and the same one once in a session. `upToDate`: gives the id of the
+ * proposal that names what is in force now.
+ */
+export function showWanted(t: Tx, runId: string, upToDate: (t: Tx, id: string) => string): void {
   const row = t
     .prepare(
-      `SELECT p.*, r.thread_id FROM memory_audit a JOIN proposals p ON p.id = a.target AND p.state = 'open'
+      `SELECT p.id, r.thread_id FROM memory_audit a JOIN proposals p ON p.id = a.target AND p.state = 'open'
          JOIN runs r ON r.id = a.run_id WHERE a.op = 'wanted' AND a.run_id = ? ORDER BY a.rowid DESC LIMIT 1`,
     )
     .get([runId]);
   if (row === undefined) return;
   const threadId = String(row['thread_id']);
+  const id = upToDate(t, String(row['id']));
   const before = t
     .prepare(
       `SELECT 1 AS n FROM cards WHERE kind = 'proposal' AND thread_id = ?1 AND json_extract(body, '$.proposalId') = ?2
          AND created_at >= (SELECT coalesce(max(started_at), 0) FROM sessions WHERE thread_id = ?1) LIMIT 1`,
     )
-    .get([threadId, String(row['id'])]);
-  if (before !== undefined) return;
+    .get([threadId, id]);
+  if (before === undefined) putProposal(t, id, { threadId, runId });
+}
+/** The card of a proposal, in one line. */
+export function putProposal(t: Tx, id: string, at: { threadId: string; runId?: string }): void {
+  const row = t.prepare('SELECT * FROM proposals WHERE id = ?').get([id]);
+  if (row === undefined) return;
   const contradicts = row['contradicts'];
   const { labels } = JSON.parse(String(row['source'])) as { labels?: Labels };
   t.putCard({
-    ...{ kind: 'proposal', threadId, runId, createdBy: 'engine', labels: labels ?? UNKNOWN },
+    ...{ kind: 'proposal', ...at, createdBy: 'engine', labels: labels ?? UNKNOWN },
     body: {
-      ...{ proposalId: String(row['id']), diff: String(row['diff']), oneLine: lineOf(t, row) },
+      ...{ proposalId: id, diff: String(row['diff']), oneLine: lineOf(t, row) },
       ...(typeof contradicts === 'string' ? { contradicts } : {}),
     },
   });

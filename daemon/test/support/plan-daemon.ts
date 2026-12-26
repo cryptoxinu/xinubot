@@ -34,7 +34,7 @@ import type {
 import type { Tool } from '../../src/tools/types.ts';
 import type { SignIn } from './sign-in.ts';
 import { defaultInit } from './fake-subscription-transport.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 /** A result frame that ends the model's turn cleanly, at zero vendor cost unless a test says otherwise. */
@@ -52,8 +52,14 @@ export const say = (text: string): SdkMessage => ({
   event: { type: 'content_block_delta', delta: { type: 'text_delta', text } },
 });
 
-/** What one pushed user message makes the vendor emit. It may drive a Xinu tool through the real executor first. */
-export type Step = (opts: TransportOptions, user: SdkUserMessage) => Promise<SdkMessage[] | 'eof'>;
+/**
+ * What one pushed user message makes the vendor emit: all at once, or one after the other. It may drive a Xinu tool
+ * through the real executor first, or in between.
+ */
+export type Step = (
+  opts: TransportOptions,
+  user: SdkUserMessage,
+) => Promise<SdkMessage[] | AsyncIterable<SdkMessage> | 'eof'>;
 
 /** The model says some words and ends the turn. */
 export const answers =
@@ -102,7 +108,7 @@ export class ProbeSession implements SubscriptionSession {
       // frames: race the scripted step against close so an owner stop unblocks the reader at once (audit N8).
       const out = await Promise.race([this.#probe.take()(this.opts, user), this.#onClose()]);
       if (out === 'eof' || out === 'closed') return;
-      for (const m of out) yield m;
+      for await (const m of out) yield m;
     }
   }
 
@@ -195,6 +201,19 @@ function forceLane(m: DaemonModule): DaemonModule {
   };
 }
 
+/** Makes the first account the owner's plan at the program `claude`, so that the planner itself chooses the lane. */
+export function planSignIn(d: WholeDaemon): string {
+  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
+  const provider = {
+    ...{ slug: 'fake', kind: 'plan_login', runtime: 'claude' },
+    models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
+  };
+  d.store.tx((tx) =>
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), account]),
+  );
+  return account;
+}
+
 export interface PlanDaemon extends WholeDaemon {
   probe: PlanProbe;
   /** The temp root holding the login and work folders; pass it to a second {@link planDaemon} with `again` so a
@@ -212,7 +231,12 @@ export async function planDaemon(
   o: {
     tools?: Tool[];
     force?: boolean;
-    native?: Turn[];
+    /** What the models behind the plan answer: one after the other, or to each request by what stands in it. */
+    native?: Turn[] | ((seen: Seen) => Turn | undefined);
+    /** They answer also what is asked about an answer that may turn the order down. */
+    judge?: true;
+    /** The folder of a daemon that ran before. */
+    root?: string;
     /**
      * The live billing reader the lane serves, the one admission and the lane-choose gate both read (LN-4). Default: a
      * set-up plan login (plan on, overage off). A test of the gate routing an unproven login to native passes a reader
@@ -237,6 +261,8 @@ export async function planDaemon(
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
+    ...(o.judge === undefined ? {} : { judge: o.judge }),
+    ...(o.root === undefined ? {} : { root: o.root }),
     ...(o.dayMicro === undefined ? {} : { real: { dayMicro: o.dayMicro } }),
     ...(o.again === undefined ? {} : { again: { root: o.again.root, secrets: o.again.secrets } }),
     swap: (m) => {

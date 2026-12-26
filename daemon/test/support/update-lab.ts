@@ -619,23 +619,25 @@ export class UpdateMac {
   }
 }
 
-/** A build whose database has one more table than the one of this tree. It is bundled once for a file of tests. */
+/** A build whose database has one more table than the one of this tree, or `tables` more. It is bundled once for a file of tests. */
 export async function newerSchema(
   t: TestContext,
   version: string,
-  o: { sick?: boolean; release?: boolean; updates?: boolean } = {},
+  o: { sick?: boolean; release?: boolean; updates?: boolean; tables?: number } = {},
 ): Promise<Build> {
-  const { sick = false, release = ALL_AS_RELEASE, updates = false } = o;
+  const { sick = false, release = ALL_AS_RELEASE, updates = false, tables = 1 } = o;
   const outDir = join(dirname(tempRoot(t)), 'newer');
   mkdirSync(outDir);
   const programs = updates ? CHILD_PROGRAMS : PROGRAMS;
   await buildBundles({ kind: release ? 'release' : 'development', outDir, programs });
   const migrations = join(outDir, 'migrations');
-  const next = String(newestSchema() + 1).padStart(4, '0');
-  writeFileSync(
-    join(migrations, `${next}_planted.sql`),
-    'CREATE TABLE planted (id TEXT PRIMARY KEY) STRICT;\n',
-  );
+  for (let n = 1; n <= tables; n += 1) {
+    const [next, name] = [String(newestSchema() + n).padStart(4, '0'), n === 1 ? 'planted' : `planted_${n}`];
+    writeFileSync(
+      join(migrations, `${next}_${name}.sql`),
+      `CREATE TABLE ${name} (id TEXT PRIMARY KEY) STRICT;\n`,
+    );
+  }
   if (updates) return { version, main: join(outDir, 'xinud.mjs'), updates };
   if (!sick) {
     // The program as it is shipped, with a trial that a test can wait for.
