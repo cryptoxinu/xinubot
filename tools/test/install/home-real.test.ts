@@ -239,7 +239,7 @@ test(
   only,
   (t) => {
     const word = () => randomBytes(12).toString('hex');
-    const [own, chosen] = [word(), word()];
+    const [mine, chosen] = [word(), word()];
     let isGone = false;
     // Whatever failed, the next test finds a clean Mac, and nothing keeps this one from ending. It comes before the folder of
     // the lab goes.
@@ -262,7 +262,7 @@ test(
       '-password',
       '-',
     ];
-    assert.equal(l.type([own], add).status, 0);
+    assert.equal(l.type([mine], add).status, 0);
     // Closed to every user by its mode, and open to the group "everyone" that the account gets.
     root('install', '-d', '-o', 'root', '-g', 'everyone', '-m', '750', `/Users/${OTHER}`);
 
@@ -292,7 +292,7 @@ test(
     ];
     const told = (text: string) => [...text.matchAll(/^ {2}\d+\. (.*)$/gm)].length;
     // Somebody only pressed Return.
-    let by = l.typed([own, '']);
+    let by = l.typed([mine, '']);
     t.diagnostic(by.text);
     assert.deepEqual([by.status, by.asked, told(by.text)], [1, [first, second], 4], by.text);
     const line = /the new password of Xinu Bot is empty.*: sudo (passwd xinutrial)/.exec(by.text)?.[1];
@@ -300,21 +300,21 @@ test(
     assert.equal(l.type([chosen, chosen], line.split(' ')).status, 0);
     assert.notEqual(spawnSync('dscl', ['.', '-authonly', 'xinutrial', '']).status, 0);
     // Each of the two typed wrongly, as somebody does who takes one for the other.
-    by = l.typed([own, chosen]);
+    by = l.typed([mine, chosen]);
     assert.deepEqual([by.status, by.asked, told(by.text)], [1, [first, third], 3], by.text);
-    by = l.typed([own, own, own]);
+    by = l.typed([mine, mine, mine]);
     assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
     assert.match(by.text, /Incorrect password for user[^]*one of the two passwords was not the right one/);
     assert.equal(volumes().filter((v) => v.Name.startsWith('XinuBot-xinutrial')).length, 0);
     // Both are right, and macOS says so. Then it finds the one folder of others that only the account itself can try.
-    by = l.typed([own, own, chosen]);
+    by = l.typed([mine, mine, chosen]);
     t.diagnostic(by.text);
     assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
     const close = /^ {2}sudo (chmod \+a .*xinuother)$/m.exec(by.text)?.[1];
     assert.ok(close !== undefined, by.text);
     root('/bin/sh', '-c', close);
     // What is left asks for the own password alone, and its own user is one who may.
-    by = l.typed([own]);
+    by = l.typed([mine]);
     t.diagnostic(by.text);
     assert.deepEqual([by.status, by.asked, told(by.text)], [0, [first], 1], by.text);
     r = l.run([], { tight: true });
