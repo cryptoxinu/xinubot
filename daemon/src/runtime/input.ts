@@ -302,7 +302,8 @@ export function ownMessage(
     ? null
     : { id, seq: Number(first['seq']), words, hasFile: written.length < blocks.length };
 }
-const FULL_VOICE = new Set(['phone', 'mac']);
+/** Devices at which nobody but the owner writes. */
+export const FULL_VOICE: ReadonlySet<string> = new Set(['phone', 'mac']);
 /** What a message says when all of it is the owner's own word: `kind` is that of the device that it came from. */
 export const ownWordsIn = (message: { blocks: unknown; kind: unknown }): string | null =>
   ownWords(JSON.parse(String(message.blocks)) as MessageBlock[], message.kind);

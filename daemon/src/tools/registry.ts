@@ -2,11 +2,11 @@ import type { EffectSpec } from '../engine/types.ts';
 import { registerEffect } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
+import { wordsFault } from './not-yet.ts';
 import type { DeferredSource, Tool, ToolContext, ToolRegistry } from './types.ts';
 
 export const TOOL_MS = 60_000;
 const MAX_SUMMARY = 100;
-const MAX_WHAT = 300;
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
 
 const tools = new Registry<string, Tool>('tool');
@@ -70,9 +70,10 @@ function faultOf(t: Tool): string | null {
   if ((t.localSummary ?? '').length > MAX_SUMMARY) return `its summary is over ${MAX_SUMMARY} characters`;
   const ops = Object.entries(t.operations);
   if (ops.length === 0) return 'it has no operation';
-  for (const [row, { what }] of Object.entries(t.notYet ?? {}))
-    if (what.trim() === '' || what.length > MAX_WHAT)
-      return `the row ${row} of notYet has no words or too many`;
+  for (const [row, words] of Object.entries(t.notYet ?? {})) {
+    const wrong = wordsFault(words);
+    if (wrong !== null) return `the row ${row} of notYet ${wrong}`;
+  }
   for (const [name, o] of ops) {
     if (!NAME.test(name)) return `the name of the operation ${name}`;
     if (o.schema['type'] !== 'object') return `the arguments of ${name} are not an object`;
