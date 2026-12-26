@@ -1,4 +1,4 @@
-import type { ExtractAnswer, ExtractJob } from './extract-job.ts';
+import { type ExtractAnswer, type ExtractJob, MOST_TEXT } from './extract-job.ts';
 import { decoded } from './decode.ts';
 import { readHtml } from './readable.ts';
 
@@ -7,8 +7,6 @@ import { readHtml } from './readable.ts';
  * On stdin comes a line with the job and then the bytes of the page; on stdout goes one line for each. It ends with its
  * stdin. On a Mac it runs in the sandbox, without network, files and further programs (`page-process.ts`).
  */
-/** Text of a page that is longer than this is of no use to anybody here, and would fill the cache. */
-const MOST_TEXT = 2_000_000;
 const LINE_END = 10;
 
 async function answer({ kind, charset, url }: ExtractJob, bytes: Uint8Array): Promise<ExtractAnswer> {
@@ -44,5 +42,5 @@ for await (const chunk of process.stdin) {
   const { id } = job;
   const a = await answer(job, Uint8Array.from(Buffer.concat(waiting)));
   [waiting, size, job] = [[], 0, null];
-  say('read' in a ? { id, read: { ...a.read, text: a.read.text.slice(0, MOST_TEXT) } } : { ...a, id });
+  say('read' in a ? { id, read: { ...a.read, text: a.read.text.slice(0, MOST_TEXT + 1) } } : { ...a, id });
 }
