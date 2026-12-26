@@ -27,6 +27,7 @@ async function lab(t: TestContext) {
   /** A tab of the run, with a page that says when it is closed. */
   const lease = async (wait: boolean): Promise<OpenTab> => {
     const about = { runId: w.run.id, space: SPACE, as: 'public', chrome: SPACE } as const;
+    await browser.begin();
     const o = await tabs.lease(about, { wait, signal });
     const page = {
       isClosed: () => closed.includes(o.id),
@@ -98,6 +99,17 @@ test('lifecycle.awake: a check that waits for the owner keeps no computer awake,
   assert.equal(awake(), 0);
   await x.browser.isStillUnsolved(o);
   assert.equal(awake(), 1);
+  await x.w.end();
+});
+
+test('lifecycle.idle: a tab that is taken before the module had its turn keeps its lease, and closes with it', async (t) => {
+  const x = await lab(t);
+  const o = await x.browser.take({ runId: x.w.run.id, space: SPACE, as: 'public' });
+  await x.pass(MINUTE);
+  assert.deepEqual([x.tabs.get(o.id), x.rows()], [o, 1]);
+  await x.pass(MINUTE);
+  assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
+  assert.equal(x.rows(), 0);
   await x.w.end();
 });
 

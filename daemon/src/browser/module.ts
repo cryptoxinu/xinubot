@@ -153,7 +153,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
     work(h) {
       const made = browser;
       if (made === null) return Promise.resolve();
-      begun ??= made.begin().catch((e: unknown) => h.log.error('browser.begin', e));
+      begun = made.begin().catch((e: unknown) => h.log.error('browser.begin', e));
       unhook ??= h.store.onCommit((events) => {
         made.saw(events);
       });
