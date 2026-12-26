@@ -72,6 +72,11 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
+/**
+ * What "Undo" needs. The copy from before an update keeps these rows: it stays on this Mac, and so does what they stand for,
+ * so after a way back every notice that offers "Undo" still can.
+ */
+export const FOR_UNDO: readonly string[] = ['kept_files', 'doc_edits'];
 
 export type PathUse =
   /** A part of the set. */
