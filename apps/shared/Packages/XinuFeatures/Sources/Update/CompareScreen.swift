@@ -15,7 +15,7 @@ enum OfferSurface: Surface {
 
   static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
     let offers = parameters["offers"]?.split(separator: ",").map(String.init) ?? []
-    OfferScreen(
+    CompareScreen(
       title: parameters["title"] ?? "", model: OfferModel(offers: offers, stage: context.stage))
   }
 }
@@ -69,7 +69,7 @@ final class OfferModel {
   var isSigning: Bool { stage.signing != nil }
 }
 
-struct OfferScreen: View {
+struct CompareScreen: View {
   let title: String
   @State var model: OfferModel
   @Environment(\.dismiss) private var dismiss
