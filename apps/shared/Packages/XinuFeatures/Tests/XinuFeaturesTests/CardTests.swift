@@ -222,6 +222,13 @@ import XinuSync
     #expect(ids(.notice(bare)) == ["ack"], "without its words it is no button")
   }
 
+  @Test func aSheetIsFollowedAndLetGoByItsButtons() {
+    let filled = Samples.notice("7 rows.", code: "tracker_filled", [.undo, .follow, .ack])
+    #expect(ids(filled) == ["undo", "follow", "ack"])
+    let held = Samples.notice("Not for now.", code: "sheet_held", [.useNow, .unfollow])
+    #expect(ids(held) == ["use_now", "unfollow"])
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

@@ -331,6 +331,9 @@ public enum NoticeModule: CardModule {
         case .answerNow: "Answer now"
         case .runNow: "Run it now"
         case .other: model.other.map { "\($0.label)" }
+        case .follow: "Keep in step"
+        case .unfollow: "Stop following"
+        case .useNow: "Use the sheet as it is now"
         case .notMe, .unknown: nil
         }
       return title.map {

@@ -516,7 +516,10 @@
         "answer_now",
         "not_me",
         "run_now",
-        "other"
+        "other",
+        "follow",
+        "unfollow",
+        "use_now"
       ]
     },
     "NoticeCard": {

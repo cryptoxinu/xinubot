@@ -1202,6 +1202,7 @@ export interface HousePart {
   link?: HouseLinkId;
   runs?: string;
   asked?: HouseSetting;
+  untried?: boolean;
 }
 
 export interface HouseRoom {
@@ -1854,7 +1855,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "other" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "unknown";
 
 export interface NoticeCard {
   code: string;
@@ -2997,7 +2998,7 @@ export interface RecordEvidence {
   messageId?: MessageId;
 }
 
-/** by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted. */
+/** by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted. */
 export interface RecordRevision {
   rev: number;
   at: Millis;
@@ -3008,6 +3009,7 @@ export interface RecordRevision {
   evidence: RecordEvidence[];
   undone: boolean;
   undoes?: number;
+  together?: number;
   gone?: boolean;
 }
 
@@ -3108,9 +3110,11 @@ export interface WikiLineAnswer {
   rev: number;
 }
 
+/** all: with every other row of the same change. */
 export interface RecordUndoRequest {
   clientOpId: ClientOpId;
   rev: number;
+  all?: boolean;
 }
 
 export interface RecordHistoryQuery {

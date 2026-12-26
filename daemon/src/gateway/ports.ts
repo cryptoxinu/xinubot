@@ -18,6 +18,7 @@ import type {
   LinkView,
   MandateSelection,
   MissedEntry,
+  NoticeAction,
   OwnerBody,
   OwnerSigned,
   PairingOffer,
@@ -391,7 +392,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'run_now' | 'other',
+  action: Exclude<NoticeAction, 'ack' | 'keep' | 'open'>,
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /** What follows from the answer to a question that code asked, by its kind. `kept`: what was put beside the card. */
