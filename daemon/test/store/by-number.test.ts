@@ -31,6 +31,11 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/bots/space-index.ts': {
     'ORDER BY created_at DESC': 'the day of the last work, as a date to read',
   },
+  'daemon/src/engine/after-break.ts': {
+    'max(m.created_at)': 'how long a break was',
+    'created_at >':
+      'against the card that asks, by its time; the resume of a plan (R-584) has its own order to settle',
+  },
   'daemon/src/engine/archive.ts': {
     'ended_at <=': 'how old a run is',
     'ORDER BY ended_at': 'the oldest goes first',
