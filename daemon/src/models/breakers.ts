@@ -3,6 +3,8 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Profile } from './profiles.ts';
 
 const FIRST_MS = 60_000;
+/** The first rest after no connection came about: a hiccup of the network is over by then. */
+const UNREACHED_MS = 5_000;
 const LONGEST_MS = 15 * 60_000;
 export const QUOTA_MS = 15 * 60_000;
 
@@ -98,19 +100,20 @@ export class Breakers {
 
   /**
    * Opens it until the time the provider named, however far that is, or for a minute, doubled at each failure in a row up to 15. What is
-   * heard later never shortens it: that can be the answer to an older request.
+   * heard later never shortens it: that can be the answer to an older request. `unreached`: the first rest is short, and
+   * those that found nobody at the same moment are one failure and not several in a row.
    */
-  trip(p: Profile, cause: Cause, reason: string, stated?: number): void {
+  trip(p: Profile, cause: Cause, reason: string, stated?: number, unreached = false): void {
     const key = keyOf(p, cause);
     this.#heard.set(key, (this.#heard.get(key) ?? 0) + 1);
     const now = this.#clock.now();
     const before = this.#row(key);
-    let wait = cause === 'quota' ? QUOTA_MS : FIRST_MS;
+    let wait = cause === 'quota' ? QUOTA_MS : unreached ? UNREACHED_MS : FIRST_MS;
     if (cause !== 'quota' && before !== null)
       wait = Math.min(LONGEST_MS, Math.max(FIRST_MS, 2 * (before.until - before.opened)));
     let until = stated === undefined ? now + wait : stated;
     if (cause === 'sign_in') until = now;
-    else if (before !== null && before.until > now && before.until >= until) return;
+    else if (before !== null && before.until > now && (unreached || before.until >= until)) return;
     this.#store().tx((t) =>
       t
         .prepare(

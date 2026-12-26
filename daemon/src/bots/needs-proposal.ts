@@ -1,4 +1,4 @@
-import type { Json, Origin, ProposalKind } from '@xinu/proto';
+import type { Json, JsonObject, Origin, ProposalKind } from '@xinu/proto';
 import type { HomeKind } from './home-paths.ts';
 import { kindOf } from './home-paths.ts';
 
@@ -47,6 +47,8 @@ const READ_ONLY = /\.(?:md|txt|json|ya?ml|csv)$/i;
 export function needsKey(kind: ProposalKind, change: Json): boolean {
   if (SIGNED.includes(kind)) return true;
   if (kind !== 'skill' && kind !== 'home_edit') return false;
+  // Code has found a script in it, or a tool that it asks for anew.
+  if (isObject(change) && change['asks'] !== undefined) return true;
   return filesIn(change).some(({ path, isGone }) => {
     const of = kindOf(path);
     if (of === null || of === 'automation' || (of === 'skill' && isScript(path))) return true;
@@ -55,9 +57,9 @@ export function needsKey(kind: ProposalKind, change: Json): boolean {
 }
 /** Whether a file of a skill is one that could be run. */
 export const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
+const isObject = (v: Json): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 function filesIn(change: Json): { path: string; isGone: boolean }[] {
-  const files =
-    typeof change === 'object' && change !== null && !Array.isArray(change) ? change['files'] : null;
+  const files = isObject(change) ? change['files'] : null;
   // A change that names no file is one of which we know nothing.
   if (!Array.isArray(files)) return [{ path: '', isGone: false }];
   return files.map((f) =>

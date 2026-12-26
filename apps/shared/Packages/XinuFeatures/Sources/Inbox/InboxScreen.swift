@@ -364,7 +364,11 @@ struct NeedText: View {
       }
       // Nobody says yes to a change that they did not see.
       if case .proposal(let proposal) = card.body {
-        ProposalText(proposal.diff).padding(.top, Space.m)
+        if let task = proposal.task {
+          ProposedTaskNote(task: task, diff: proposal.diff).padding(.top, Space.m)
+        } else {
+          ProposalText(proposal.diff).padding(.top, Space.m)
+        }
       }
     }
     .multilineTextAlignment(.leading)

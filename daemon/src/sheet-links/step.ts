@@ -9,6 +9,7 @@ import { type Collection, type Evidence, type RowOf, type Values, isEmpty } from
 import { same } from '../trackers/values.ts';
 import { type Entry, baseOf, putBase } from './base.ts';
 import type { Counts, Link } from './link.ts';
+import { stillThere } from './still.ts';
 import { type Line, type Odd, linesOf, nameOfKey } from './shape.ts';
 
 /**
@@ -50,10 +51,17 @@ export function step(t: Tx, writer: SheetWriter, w: StepOf): Stepped | Odd {
   const isFresh = link.next === 'fresh';
   const read = linesOf(t, c, w.table, { columns: link.columns, base, isFresh });
   if ('shape' in read) return read;
-  const run = new Step(t, writer, { ...w, base });
   // The version that was read as the list: its values are noted, and what was changed here since then stays. A list leaves
   // a protected field empty when the owner did not send the file along. Now they have said that the sheet decides.
   const isNoted = link.next === 'first' && w.tag === link.tag;
+  // A link that begins, also once more, knows none of the lines.
+  const still = base.size > 0 || isNoted || isFresh ? null : stillThere(t, c, read.lines);
+  if (still !== null)
+    return {
+      shape: 'still_there',
+      detail: `line ${still.line} of the sheet may still have what you deleted or put into your vault, under ${still.field.replaceAll('_', ' ')}`,
+    };
+  const run = new Step(t, writer, { ...w, base });
   for (const line of read.lines) {
     if (isNoted) run.note(line);
     else run.line(line, isFresh);

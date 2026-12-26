@@ -11,6 +11,7 @@ import { draftAnswers } from './answers.ts';
 import { voiceAppliers } from './appliers.ts';
 import { VoiceBook } from './book.ts';
 import { StoredDrafts } from './drafts.ts';
+import { draftEditor } from './editing.ts';
 import { learn, offerMeasured } from './learning.ts';
 import { CHECKS } from './load.ts';
 import { peopleImporter } from './people.ts';
@@ -72,6 +73,7 @@ function build(h: Host) {
     contextOf: (runId) => h.port('spaceContext').of(runId),
     labels: (threadId) => h.port('labels').read(threadId).labels,
     choice: () => h.optional('modelChoice'),
+    answersSeen: async (threadId) => (await h.optional('addressRecord')?.answers(threadId)) ?? new Set(),
   });
 
   // -- What follows an answer: nobody waits for it, and a stop cuts it off
@@ -115,14 +117,17 @@ function build(h: Host) {
     });
   }
 
+  const edit = draftEditor({ clock, drafts, styles, placing, book, metricClaims });
   h.provide('drafts', drafts);
   h.provide('styleEvents', styles);
   h.provide('voices', {
     importSamples: (batch) => store().tx((t) => importSamples(t, samples, batch)),
+    edit,
+    look: (id) => pipeline.look(id),
   });
   onCardAnswer(
     'draft',
-    draftAnswers({ clock, newId, drafts, styles, placing, book, metricClaims, people, later: catchUp }),
+    draftAnswers({ clock, newId, drafts, styles, placing, book, edit, people, later: catchUp }),
   );
   h.extend('toolRegistry', (r) => r.register(draftTool({ store, pipeline: () => pipeline })));
   registerFacts('draft_message', '*', []);

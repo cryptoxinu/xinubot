@@ -79,11 +79,18 @@ export const tasksWhere = (r: Reader, where: string, p: readonly (string | numbe
     .map(taskOfRow);
 export const findTask = (r: Reader, id: string): Task | null => tasksWhere(r, 'id = ?', [id])[0] ?? null;
 
-/** Writes a task as it is now, new or not, and tells the clients. */
-export function writeTask(t: Tx, k: Task): void {
+/**
+ * Writes a task as it is now, new or not, and tells the clients. `thread`: the talk that its new words come from, which is
+ * not the one of its own that it is worked on in when another bot has given it.
+ */
+export function writeTask(t: Tx, k: Task, thread: string | null): void {
   const row: Record<string, string | number | null> = {
-    ...{ id: k.id, space: k.space, title: t.clean(k.title) },
-    ...{ body: t.clean(JSON.stringify(k.body)), state: k.state, origin: k.origin },
+    ...{ id: k.id, space: k.space, title: t.clean(k.title, thread) },
+    ...{
+      body: JSON.stringify(t.cleanJson(k.body as unknown as JsonObject, thread)),
+      state: k.state,
+      origin: k.origin,
+    },
     ...{ labels: JSON.stringify(k.labels), spaces: JSON.stringify(spacesOf(k)), mode: k.mode },
     ...{ root_run_id: k.rootRunId ?? null, from_bot: k.fromBot ?? null, to_bot: k.toBot ?? null },
     ...{ claimed_by: k.claimedBy ?? null, lease_until: k.leaseUntil ?? null },

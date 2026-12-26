@@ -28,6 +28,8 @@ export interface Row {
   cardId: string | null;
   state: State;
   askedAt: number | null;
+  /** The last change that there was when Undo was pressed. */
+  askedAfter: number | null;
   backCard: string | null;
   why: Why | null;
   createdAt: number;

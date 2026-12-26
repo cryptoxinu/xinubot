@@ -3,7 +3,7 @@ import { XinuError } from '../../errors.ts';
 import { putNotice } from '../../engine/health.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import type { Clock } from '../../ports.ts';
-import { registerFacts, registerSubjectRule } from '../../policy/index.ts';
+import { registerFacts, registerStoreAccess, registerSubjectRule } from '../../policy/index.ts';
 import type { Tx } from '../../store/index.ts';
 import type {} from '../core-tools.ts';
 import type { FileParts } from '../files/parts.ts';
@@ -133,6 +133,7 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
           shellTool({
             ...{ ...parts, sandbox: mac, developer },
             ...{ parser: () => parse, redactor: () => h.port('redactor'), data: o.folder },
+            packages: () => h.optional('packageFetcher') ?? null,
             atWork,
             onAlive(runId, folder) {
               mac.takeOver(folder);
@@ -143,6 +144,10 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
         );
       });
       registerFacts('shell', '*', []);
+      // What an install brings stays in the workspace, which is nobody's but the bot's.
+      registerStoreAccess('shell', () =>
+        Promise.resolve({ ref: 'workspace', access: 'only_owner', version: '1' }),
+      );
       registerSubjectRule('shell', 'run', null, commandSubjects);
     },
     async work(h, t) {

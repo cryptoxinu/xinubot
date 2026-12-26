@@ -53,6 +53,7 @@ const ENV = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: 'UTC' };
 export interface Source {
   name: string;
   copy: (to: string) => Promise<{ tag: string; size: number }>;
+  form?: Given['form'];
 }
 /** The words of scanned pages that are known of the bytes with this digest (L48b). */
 export type ScansOfFile = (tag: string) => Record<number, string>;
@@ -242,7 +243,10 @@ export class ParserProcess {
         const copy = await source.copy(join(folder, INPUTS[name]));
         files[name] = copy;
         const isOurs = this.#p.isOurFlag?.(copy.tag) === true;
-        given[name] = { name: source.name, tag: copy.tag, ...(isOurs ? { hasOwnFlag: true } : {}) };
+        given[name] = {
+          ...{ name: source.name, tag: copy.tag, ...(isOurs ? { hasOwnFlag: true } : {}) },
+          ...(source.form === undefined ? {} : { form: source.form }),
+        };
       }
       if (signal.aborted) throw stopped();
       const today = new Date(this.#p.clock.now()).toISOString().slice(0, 10);

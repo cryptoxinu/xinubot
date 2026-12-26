@@ -7,12 +7,13 @@ import type { Roster } from '../bots/roster.ts';
 import { XinuError } from '../errors.ts';
 import { modeOf } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
+import { MOST_PATTERNS } from './capture-form.ts';
 import { type TrackerFiles, pathOf } from './files.ts';
 import { findCollection, maySee } from './rows.ts';
 import { madeSchema, refuse, writeSchema } from './schema.ts';
 import { requireRight } from './store.ts';
 import { fits } from './templates.ts';
-import type { Collection, FieldDef, Schema, ViewDef } from './types.ts';
+import type { Collection, FieldDef, Pattern, Schema, ViewDef } from './types.ts';
 
 export interface DefineParts {
   files: TrackerFiles;
@@ -23,10 +24,12 @@ export interface DefineParts {
 export interface Wanted {
   collection: string;
   fields: Json;
-  key: Json;
+  /** Of a log, code makes it. */
+  key?: Json;
   protected?: Json;
   views?: Json;
   private?: boolean;
+  ends?: Json;
 }
 export interface Asker {
   bot: string;
@@ -36,6 +39,10 @@ export interface Asker {
   labels: Labels;
   /** What the owner has said in the message that this run answers. Null when nobody did. */
   sentence: string | null;
+  /** The change of rows that needs it, whose Undo takes it away again. */
+  madeBy?: string;
+  /** The sentences that are read with no model from now on: only code says which (rule 54 of L91c). */
+  proves?: (s: Schema) => Pattern[];
 }
 export interface Defined {
   state: 'in_force' | 'pending';
@@ -81,12 +88,15 @@ export function define(t: Tx, p: DefineParts, a: Wanted, by: Asker): Defined {
       ...(meant.about === undefined ? {} : { about: meant.about }),
     };
   }
-  const schema = madeSchema({
+  const made = madeSchema({
     ...asked(a),
     ...{ writers: [by.bot], private: a.private ?? false },
   });
+  const capture = by.proves?.(made) ?? [];
+  const schema: Schema = capture.length === 0 ? made : { ...made, capture };
   p.files.put(t, {
     ...{ space: by.space, slug, schema, origin: originOf(by) },
+    ...(by.madeBy === undefined ? {} : { madeBy: by.madeBy }),
     actor: { kind: 'bot', bot: by.bot, runId: by.runId },
   });
   return { state: 'in_force' };
@@ -96,7 +106,8 @@ const named = (fields: readonly FieldDef[]): string[] =>
   fields.map((f) => `${f.name}: ${f.type}${f.options === undefined ? '' : ` (${f.options.join(', ')})`}`);
 const originOf = (by: Asker): Origin => (by.labels.untrusted ? 'untrusted' : 'agent');
 const asked = (a: Wanted): JsonObject => ({
-  ...{ fields: a.fields, key: a.key },
+  ...{ fields: a.fields, key: a.key ?? [] },
+  ...(a.ends === undefined ? {} : { ends: a.ends }),
   ...(a.protected === undefined ? {} : { protected: a.protected }),
   ...(a.views === undefined ? {} : { views: a.views }),
 });
@@ -113,8 +124,13 @@ function change(t: Tx, p: DefineParts, now: Collection, a: Wanted, by: Asker): D
     ...{ views: viewsWith(old.views, isAmong(a.fields)) as unknown as Json, ...asked(a) },
     ...{ writers, owner_only, booking_domains, private: a.private ?? old.private },
   });
+  const kept = (old.capture ?? []).filter((x) => x.slots.every((s) => isAmong(a.fields)(s.field)));
+  const capture = [...(by.proves?.(wanted) ?? []), ...kept].slice(0, MOST_PATTERNS);
+  const ends = wanted.ends ?? old.ends;
   const schema: Schema = {
     ...wanted,
+    ...(capture.length === 0 ? {} : { capture }),
+    ...(ends === undefined ? {} : { ends }),
     // Other names of a column are kept, as no bot would think of naming them again.
     fields: wanted.fields.map((f) => {
       const was = old.fields.find((x) => x.name === f.name);

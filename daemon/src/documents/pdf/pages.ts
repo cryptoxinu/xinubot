@@ -102,7 +102,7 @@ function onlyLinks(
       if (!(d instanceof l.PDFDict)) continue;
       for (const name of ['AA', 'PA']) cut(d, name);
       d.delete(key('P'));
-      if (String(d.lookup(key('Subtype'))) !== '/Popup') alone(l, d);
+      if (String(d.lookup(key('Subtype'))) !== '/Popup') alone(l, pdf, ref, d);
       const action = d.lookup(key('A'));
       const dest =
         d.lookup(key('Dest')) ??
@@ -129,20 +129,27 @@ function onlyLinks(
 }
 /** What a place of a field has from the field above it, which may stand on other pages too. */
 const FROM_FIELD = ['FT', 'Ff', 'V', 'DA', 'Q', 'MaxLen', 'Opt', 'TU'];
-function alone(l: Library, d: PDFDict): void {
+/**
+ * Ties a place to no other one. What it had from the fields above it comes into one field for it alone: a place that is a
+ * field itself is drawn anew by the Mac, in letters of another size, and one below a field is drawn as it was (E10).
+ */
+function alone(l: Library, pdf: PDFDocument, ref: PDFObject, d: PDFDict): void {
   const [PARENT, T] = [l.PDFName.of('Parent'), l.PDFName.of('T')];
-  let field = d.lookup(PARENT);
+  let above = d.lookup(PARENT);
   // Without its name a box would no longer say which one it is, and two places on a page would be told for one.
-  const whole = field instanceof l.PDFDict ? nameOf(l, d) : '';
-  if (whole !== '') d.set(T, l.PDFHexString.fromText(whole));
-  for (let n = 0; field instanceof l.PDFDict && n < 32; n++) {
-    for (const name of FROM_FIELD.map((x) => l.PDFName.of(x))) {
-      const value = field.get(name);
-      if (value !== undefined && !d.has(name)) d.set(name, value);
-    }
-    field = field.lookup(PARENT);
-  }
+  const whole = nameOf(l, d);
   d.delete(PARENT);
+  if (!(above instanceof l.PDFDict) || String(d.lookup(l.PDFName.of('Subtype'))) !== '/Widget') return;
+  const field = pdf.context.obj({});
+  for (let n = 0; above instanceof l.PDFDict && n < 32; n++, above = above.lookup(PARENT))
+    for (const name of FROM_FIELD.map((x) => l.PDFName.of(x))) {
+      const value = above.get(name);
+      if (value !== undefined && !d.has(name) && !field.has(name)) field.set(name, value);
+    }
+  d.delete(T);
+  if (whole !== '') field.set(T, l.PDFHexString.fromText(whole));
+  if (ref instanceof l.PDFRef) field.set(l.PDFName.of('Kids'), pdf.context.obj([ref]));
+  d.set(PARENT, pdf.context.register(field));
 }
 const kindOf = (l: Library, action: PDFDict): string => String(action.lookup(l.PDFName.of('S')));
 function plainAction(l: Library, action: PDFDict): Record<string, PDFObject> | null {
@@ -192,15 +199,32 @@ function destination(l: Library, pdf: PDFDocument, dest: PDFObject): PDFArray | 
 
 const many = (n: number, one: string, more: string): string => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 
-/**
- * A new file of pages of one PDF, and of another one behind them if asked. Nothing of the pages that were not asked for
- * is in it, also not where a link or a field has led to them.
- */
-export async function pagesOf(
+/** Some pages of one file, for a new one. `turn`: clockwise, on top of the turn that they have. */
+export interface PagesPart {
+  bytes: Buffer;
+  pages: string | undefined;
+  turn?: number;
+  /** Before each note about this file. */
+  says: string;
+}
+export const pagesOf = (
   bytes: Buffer,
   o: { keep?: string; add?: string } & PagesAsk,
   other?: Buffer,
-): Promise<ChangedPdf> {
+): Promise<ChangedPdf> =>
+  pagesFrom(
+    [
+      { bytes, pages: o.keep, says: '' },
+      ...(other === undefined ? [] : [{ bytes: other, pages: o.add, says: 'Of the second file: ' }]),
+    ],
+    o,
+  );
+
+/**
+ * A new file of pages of one PDF or several, part behind part. Nothing of the pages that were not asked for is in it, also
+ * not where a link or a field has led to them.
+ */
+export async function pagesFrom(parts: readonly PagesPart[], o: PagesAsk): Promise<ChangedPdf> {
   const l = await library();
   const next = await l.PDFDocument.create({ updateMetadata: false });
   const notes: string[] = [];
@@ -208,10 +232,7 @@ export async function pagesOf(
   const doubts: (Doubt & { isOfOther: boolean })[] = [];
   const layers = new Layers(l, next);
   let [out, lost, files] = [0, 0, 0];
-  for (const [file, wanted] of [
-    [bytes, o.keep],
-    ...(other === undefined ? [] : ([[other, o.add]] as const)),
-  ] as const) {
+  for (const [part, { bytes: file, pages: wanted, turn = 0, says }] of parts.entries()) {
     const from = await loaded(l, file, false);
     const signatures = signaturesIn(l, from, file);
     const count = from.getPageCount();
@@ -220,8 +241,8 @@ export async function pagesOf(
     const hasFields = (from.catalog.getAcroForm()?.getAllFields().length ?? 0) > 0;
     const off = await signaturesOff(l, from, file, numbers, o);
     takenOut.push(...off.takenOut);
-    doubts.push(...off.doubts.map((d) => ({ ...d, isOfOther: file !== bytes })));
-    notes.push(...(file === bytes ? off.notes : off.notes.map((n) => `Of the second file: ${n}`)));
+    doubts.push(...off.doubts.map((d) => ({ ...d, isOfOther: part > 0 })));
+    notes.push(...off.notes.map((n) => `${says}${n}`));
     if (isSigned(signatures)) {
       dropSignatures(l, from);
       if (signatures.others === 0 && !off.notes.some((n) => n.startsWith(OF_DIGITAL)))
@@ -238,6 +259,7 @@ export async function pagesOf(
     layers.unpack(copies.map((p) => p.node));
     for (const [i, page] of copies.entries()) {
       const n = numbers[i] as number;
+      if (turn > 0) page.setRotation(l.degrees((page.getRotation().angle + turn) % 360));
       next.addPage(page);
       if (!at.has(n)) at.set(n, page);
     }

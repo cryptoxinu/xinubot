@@ -72,7 +72,7 @@ export class DocFiles {
     if (reading.gone.has(keyOf(f.space, f.reference))) return null;
     return store().tx((t) => {
       if (!isThere(t, f.space, f.reference) || !isSaid(t, f.space, f.reference, reading.message)) return null;
-      const [labels, name] = [JSON.stringify(f.labels), t.clean(f.name)];
+      const [labels, name] = [JSON.stringify(f.labels), t.clean(f.name, thread)];
       const there = t
         .prepare(
           `SELECT id, indexed_tag, labels FROM doc_files WHERE space = ? AND ifnull(thread_id, '') = ? AND place = ?`,

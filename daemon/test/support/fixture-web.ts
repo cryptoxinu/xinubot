@@ -25,6 +25,8 @@ export interface Asked {
   method: string;
   headers: IncomingHttpHeaders;
   body: string;
+  /** The same as it came, for whoever sends a file. */
+  bytes: Buffer;
 }
 export interface FixtureWeb {
   /** Its names and addresses. Hosts of the examples are on it; `net.names` takes more. */
@@ -57,13 +59,15 @@ const SERVICES = [
 ];
 /** Where releases lie, and where a download is sent on to. */
 export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com'];
+/** Where packages come from, and only for the daemon itself (`package-web.ts`). */
+const PACKAGE_HOSTS = ['registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org'];
 /** Where the sign-ins of the big providers are (`fake-auth`). */
 const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
   // Their files (`fake-cloud.ts`), and where they keep the mail (`fake-mail`).
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
-  ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com'],
+  ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com', 'sheets.googleapis.com'],
 ];
 /** The makers of things whose accounts the house can use. */
 const MAKERS = ['api.lifx.com'];
@@ -76,7 +80,10 @@ export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
-    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS, ...MAKERS, ...OPEN_SERVICES]
+    const names = [
+      ...[...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...PACKAGE_HOSTS, ...SIGN_INS, ...MAKERS],
+      ...OPEN_SERVICES,
+    ]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
       .concat(',IP:127.0.0.1');
@@ -111,6 +118,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ]),
     ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
     ...RELEASE_HOSTS,
+    ...PACKAGE_HOSTS,
     ...SIGN_INS,
     ...MAKERS,
     ...OPEN_SERVICES,
@@ -127,9 +135,10 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     req.on('end', () => {
       const host = (req.headers.host ?? '').replace(/:\d+$/, '');
       const path = req.url ?? '/';
+      const bytes = Buffer.concat(parts);
       const one: Asked = {
         ...{ host, path, method: req.method ?? '', headers: req.headers },
-        body: Buffer.concat(parts).toString('utf8'),
+        ...{ body: bytes.toString('utf8'), bytes },
       };
       asked.push(one);
       const plain = path.replace(/[?#].*$/, '');

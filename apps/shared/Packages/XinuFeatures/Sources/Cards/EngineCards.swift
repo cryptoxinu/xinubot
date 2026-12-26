@@ -176,6 +176,14 @@ public enum ProposalModule: CardModule {
         CardAction(id: "drop", title: "Not now", effect: decide("reject")),
       ]
     }
+    if let task = model.task {
+      return [
+        CardAction(
+          id: "keep", title: task.becomes == .off ? "Stop using it" : "Keep", style: .main,
+          effect: decide("accept")),
+        CardAction(id: "drop", title: "No", effect: decide("reject")),
+      ]
+    }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"
@@ -205,8 +213,14 @@ public enum ProposalModule: CardModule {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty {
         Text(MarkedText.attributed(line))
-      } else {
+      } else if model.task == nil {
         content(model)
+      }
+      if let task = model.task {
+        ProposedTaskNote(task: task, diff: model.diff, isWhole: false)
+        if ProposedTaskWords.hasMore(task) {
+          QuietAction(to: Text("Show all"), id: "proposal.all", action: context.open)
+        }
       }
       if let items = model.items {
         ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
@@ -231,8 +245,14 @@ public enum ProposalModule: CardModule {
     }
   }
 
-  @MainActor
-  private static func content(_ model: ProposalCard) -> some View { ProposalText(model.diff) }
+  @MainActor @ViewBuilder
+  private static func content(_ model: ProposalCard) -> some View {
+    if let task = model.task {
+      ProposedTaskNote(task: task, diff: model.diff)
+    } else {
+      ProposalText(model.diff)
+    }
+  }
 
   private static let ticksInThread = 5
 
@@ -346,6 +366,7 @@ public enum NoticeModule: CardModule {
         case .goOn: "Go on"
         case .stopHere: "Stop here"
         case .runNow: "Run it now"
+        case .other: model.other.map { "\($0.label)" }
         case .follow: "Keep in step"
         case .unfollow: "Stop following"
         case .useNow: "Use the sheet as it is now"

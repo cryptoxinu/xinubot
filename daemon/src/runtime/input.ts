@@ -135,24 +135,27 @@ const ownersParts = (row: Record<string, unknown>): Part[] =>
   messageParts(blocksOf(row), 'owner', madeOutside(row['origin']));
 
 /**
- * Whether what this run would go on from holds what a device wrote that the owner has since said was never theirs, or what
- * was answered to it: `startedAt` is the time of its session. For a run that had begun before, one new session is enough,
- * and it stays under question all the same. The first that begins after it takes nothing over from such a run, whose
- * compaction may have made a session since.
+ * Whether what this run would go on from (`session`) holds what a device wrote that the owner has since said was never
+ * theirs, or what was answered to it. For a run that had begun before, one new session is enough, and it stays under
+ * question all the same. The first that begins after it takes nothing over from such a run, whose compaction may have
+ * made a session since. What came first is asked by the numbers.
  */
-export function heardStranger(r: Reader, run: Run, startedAt: number): boolean {
+export function heardStranger(r: Reader, run: Pick<Run, 'id' | 'threadId'>, session: string): boolean {
   const out = new Strangers(r).lastOut(run.threadId);
   if (out === null) return false;
-  if (startedAt <= out) return true;
-  if (run.createdAt <= out) return false;
-  const last = r
+  const row = r
     .prepare(
-      `SELECT created_at AS at FROM runs WHERE thread_id = ? AND EXISTS (
-         SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
-       ORDER BY rowid DESC LIMIT 1`,
+      `SELECT (SELECT rowid FROM sessions WHERE id = ?1) AS session, (SELECT rowid FROM runs WHERE id = ?2) AS run,
+         (SELECT rowid FROM runs WHERE thread_id = ?3 AND EXISTS (
+           SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
+         ORDER BY rowid DESC LIMIT 1) AS last`,
     )
-    .get([run.threadId])?.['at'];
-  return typeof last === 'number' && last <= out;
+    .get([session, run.id, run.threadId]);
+  const isBefore = (what: 'session' | 'run' | 'last', end: number): boolean => {
+    const n = row?.[what];
+    return typeof n === 'number' && n <= end;
+  };
+  return isBefore('session', out.session) || (!isBefore('run', out.run) && isBefore('last', out.run));
 }
 
 /** The last event that a run has read. */
@@ -271,7 +274,7 @@ export const answeredWords = (e: Entry): string[] =>
 export function ownMessage(
   r: Reader,
   run: Pick<Run, 'id' | 'threadId' | 'link'>,
-): { id: string; seq: number; words: string } | null {
+): { id: string; seq: number; words: string; pictures: string[] } | null {
   if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
@@ -293,8 +296,11 @@ export function ownMessage(
   const row = r
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
-  const words = row === undefined ? null : ownWordsIn({ blocks: row['blocks'], kind: row['kind'] });
-  return words === null ? null : { id, seq: Number(first['seq']), words };
+  if (row === undefined) return null;
+  const message = { blocks: row['blocks'], kind: row['kind'] };
+  const words = ownWordsIn(message);
+  const said = words === null ? picturesIn(message) : { words, pictures: [] };
+  return said === null ? null : { id, seq: Number(first['seq']), ...said };
 }
 /** Devices at which nobody but the owner writes. */
 export const FULL_VOICE: ReadonlySet<string> = new Set(['phone', 'mac']);
@@ -306,6 +312,24 @@ export function ownWordsIn(message: { blocks: unknown; kind: unknown }): string 
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;
   return said.map(({ text }) => text).join('\n');
+}
+
+/** The pictures of a message, and its words, when nothing in it but the pictures is from another hand. */
+export function picturesIn(message: {
+  blocks: unknown;
+  kind: unknown;
+}): { words: string; pictures: string[] } | null {
+  const blocks = JSON.parse(String(message.blocks)) as MessageBlock[];
+  const pictures = blocks.flatMap((b) =>
+    b.type === 'attachment' && isPictureFile(b.name, b.mediaType) && b.lost !== true ? [b.blob] : [],
+  );
+  const others = blocks.filter(
+    (b) => (b.type !== 'attachment' || !pictures.includes(b.blob)) && (b.type !== 'text' || b.text !== ''),
+  );
+  if (pictures.length === 0 || !FULL_VOICE.has(String(message.kind))) return null;
+  if (others.length === 0) return { words: '', pictures };
+  const words = ownWordsIn({ blocks: JSON.stringify(others), kind: message.kind });
+  return words === null ? null : { words, pictures };
 }
 
 /** What waits for the next answer in a thread, or has gone to this run already. */

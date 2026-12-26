@@ -9,8 +9,8 @@ import { type Tag, type Value, a1, bodiesIn, placesOf, rulesIn, tagsIn, valueIn 
 import { filled } from './follow.ts';
 import { type Area, type Formula, areaOf, dependants, meets, placed, written } from './references.ts';
 import { renumber } from './rows.ts';
+import { type Drawn, drawAnew } from './drawn.ts';
 import { type RowAt, type Scanned, cellKey, readsOf, scan } from './scan.ts';
-import { chartsIn, notUpdatedOf, pivotsIn, sourceOf } from './shown-elsewhere.ts';
 import { type Main, type Patched, type SpanKind, clear, flag, isProtected, readMain } from './workbook.ts';
 import {
   type ChangedSpan,
@@ -79,6 +79,8 @@ class Arranging {
   readonly #data: { from: number; to: number };
   readonly #inside: Span<SpanKind>[] = [];
   readonly #gone: ReadonlySet<number>;
+  /** What became of the charts and the pivot tables. */
+  #drawn: readonly string[] = [];
 
   constructor(parts: Parts, plan: ArrangePlan) {
     [this.#parts, this.#plan] = [parts, plan];
@@ -270,11 +272,8 @@ class Arranging {
       const areas = [...found].filter((f) => f.sheet === sheet?.index).map((f) => f.out);
       if (sheet !== undefined && areas.length > 0) clear(sheet, areas, this.#put, derived);
     }
-    const notUpdated = notUpdatedOf(
-      this.#parts,
-      main,
-      [...found].map((f) => f.out),
-    );
+    const { notUpdated, notes } = this.#draw([...found].map((f) => f.out));
+    this.#drawn = notes;
     const calc = new RegExp(`<${main.prefix}calcPr(?=[\\s/>])([^>]*?)(/?)>`).exec(main.text);
     if (found.size > 0 && attribute(calc?.[1] ?? '', 'calcMode') === 'manual')
       throw needsApp(
@@ -295,18 +294,28 @@ class Arranging {
         }),
     };
   }
-  /** Whether a formula that stands in no cell reads these rows or something that goes up, or nobody can say it. */
-  #isReading(formula: string, sheet: number): boolean {
-    const reads = readsOf(formula, sheet, this.#main.known);
-    return reads === null || reads.some((r) => this.#isTorn(r));
-  }
-  #isTorn(area: Area): boolean {
-    return area.sheet === this.#index && this.#isTouched(area);
+  /** Charts and the sources of pivot tables, wherever they stand. `open`: formulas whose result went. */
+  #draw(open: readonly Area[]): Drawn {
+    const isAmong = (a: Area): boolean => meets(a, this.#rows);
+    return drawAnew(
+      { parts: this.#parts, main: this.#main, sheets: this.#sheets, put: this.#put },
+      {
+        text: (f, sheet, what) => this.#after.cell(f, sheet, null, what),
+        rows: (area, what) =>
+          area.sheet === this.#index ? this.#rowsOf(area, what) : [area.top, area.bottom],
+        isTorn: (a) => a === null || (a.sheet === this.#index && this.#isTouched(a)),
+        isShuffled: isAmong,
+        isRecounted: (a) => this.#plan.gone.length > 0 && isAmong(a),
+        isShort: () => false,
+        isOpen: (a) => open.some((x) => meets(a, x)),
+        torn: (what) => `${what} would be torn from the rows that ${MOVES}`,
+      },
+    );
   }
 
-  /** Comments, pictures, charts and pivot tables. */
+  /** Comments, pictures and pivot tables that stand on the sheet. */
   #beside(): void {
-    const [parts, main, index] = [this.#parts, this.#main, this.#index];
+    const [parts, index] = [this.#parts, this.#index];
     for (const { type, part } of parts.links(this.#ours.part)) {
       if (/^(?:comments|threadedComment)$/.test(type)) {
         for (const c of tagsIn(parts.text(part), 'comment|threadedComment')) {
@@ -340,15 +349,6 @@ class Arranging {
             throw needsApp(`a picture stands over the rows that ${MOVES}`);
         }
       }
-    }
-    for (const { reads, says, sheet } of chartsIn(parts, main))
-      if (reads.some((f) => this.#isReading(f, sheet)))
-        throw needsApp(`${says} shows the rows that ${MOVES}`);
-    for (const { source, says } of pivotsIn(parts, main)) {
-      if (source === undefined) continue;
-      const areas = sourceOf(source, main);
-      if (areas === null || areas.some((a) => this.#isTorn(a)))
-        throw needsApp(`${says} is worked out from the rows that ${MOVES}`);
     }
   }
 
@@ -563,7 +563,7 @@ class Arranging {
             )
             .join(),
         );
-    const out: string[] = [];
+    const out = [...this.#drawn];
     if (looks.size > 1 && order.some((row, i) => row !== first + i))
       out.push(
         'the rows do not all look alike, and each kept its look, so coloured stripes may be out of turn',

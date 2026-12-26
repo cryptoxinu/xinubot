@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { parse } from 'csv-parse/sync';
 import { Grid, HOLDS, Room, checkPlace } from '../grid.ts';
 import { LIMITS, broken, tooLarge } from '../limits.ts';
+import { numberText } from '../numbers.ts';
 import { plural } from '../telling.ts';
 import type { Book } from '../xlsx/workbook.ts';
 
@@ -88,24 +89,39 @@ export interface Shape {
   /** Another mark that would do it as well. */
   other: string | null;
   lines: number;
+  /** A table of three fields or more stands below other lines, as those that a bank writes about the account. */
+  isBelow: boolean;
+}
+/** Three lines one below the other with as many marks each, and with two or more. */
+const hasTable = (marks: readonly number[]): boolean =>
+  marks.some((n, i) => n > 1 && marks[i + 1] === n && marks[i + 2] === n);
+/** At least half of the fields with a comma, as the mark parts them, are amounts such as `1.250,00`. */
+function hasAmounts(lines: readonly string[], mark: string): boolean {
+  const fields = lines.flatMap((l) => l.split(mark)).filter((field) => field.includes(','));
+  return fields.length > 0 && fields.filter((f) => numberText(f)?.comma != null).length * 2 >= fields.length;
 }
 export function shapeOf(bytes: Buffer): Shape {
   const lines = firstLines(headOf(bytes));
-  const scored = MARKS.map((mark) => {
+  const all = MARKS.map((mark) => {
     const often = new Map<number, number>();
-    for (const l of lines) {
-      const n = l.split(mark).length - 1;
-      if (n > 0) often.set(n, (often.get(n) ?? 0) + 1);
-    }
+    const marks = lines.map((l) => l.split(mark).length - 1);
+    for (const n of marks) if (n > 0) often.set(n, (often.get(n) ?? 0) + 1);
     const [fields = 0, same = 0] = [...often].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0] ?? [];
-    return { mark, fields, same };
+    return { mark, fields, same, marks };
   }).filter((s) => s.fields > 0);
+  // A comma stands in each line of a table of amounts, and in more lines than its real mark when others are about it.
+  const comma = all.find((s) => s.mark === ',');
+  const isInAmounts =
+    comma !== undefined &&
+    all.some((s) => s !== comma && s.fields > Math.max(1, comma.fields) && hasAmounts(lines, s.mark));
+  const scored = isInAmounts ? all.filter((s) => s !== comma) : all;
   // Equal ones stay in their order, so a comma that may stand in the numbers comes last.
   const [first, second] = scored.sort((a, b) => b.same - a.same);
-  if (first === undefined) return { mark: null, share: 0, other: null, lines: lines.length };
+  if (first === undefined) return { mark: null, share: 0, other: null, lines: lines.length, isBelow: false };
   return {
     ...{ mark: first.mark, share: first.same / lines.length, lines: lines.length },
     other: second?.same === first.same ? second.mark : null,
+    isBelow: hasTable(first.marks),
   };
 }
 const nameOf = (mark: string): string => (mark === '\t' ? 'a tab' : `"${mark}"`);
@@ -166,7 +182,8 @@ export function readCsv(file: PlainText, isTabs: boolean, today: string, stated?
       `its quotes do not match, near line ${typeof e.lines === 'number' ? e.lines : counts.length + 1}`,
     );
   }
-  const [width] = [...often].sort((a, b) => b[1] - a[1])[0] ?? [];
+  // By the fields that rows of each width hold, so that some lines above a short table do not decide it.
+  const [width] = [...often].sort((a, b) => b[0] * b[1] - a[0] * a[1])[0] ?? [];
   counts.forEach((n, i) => n !== 0 && n !== width && grid.uneven.add(i + 1));
   return {
     ...{ kind: isTabs ? 'tsv' : 'csv', dates: '1900', calc: 'auto', signed: false, today },

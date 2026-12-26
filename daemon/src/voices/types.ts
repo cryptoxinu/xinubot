@@ -1,4 +1,4 @@
-import type { ByHand, Json, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { ByHand, CanSend, Json, Labels, NoGrant, Origin } from '@xinu/proto';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -223,7 +223,8 @@ export type Flag =
   | 'thread_moved'
   | 'other_draft'
   | 'rough'
-  | 'answers_elsewhere';
+  | 'answers_elsewhere'
+  | 'from_outside';
 export interface SamePerson {
   handle: string;
   entity: string;
@@ -247,6 +248,8 @@ export interface DraftContext {
   wrote?: string[];
   /** Where the message that it answers wants its answers, when that is not who wrote it. */
   answersTo?: string[];
+  /** Addresses that only a text from outside gave: the owner has not named them, and nobody they know has them. */
+  outside?: string[];
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
   /** Exemplars of the owner that the voice had when it was written. */
@@ -265,6 +268,10 @@ export interface DraftContext {
   ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
   /** The owner has said who this is, and the text is still in the voice before. */
   stale?: true;
+  /** Why the channel could not send it at the last try. Absent: it could, or nobody has tried. */
+  canSend?: CanSend;
+  /** Why the owner's last Send did not go, for the card. An edit takes it away, and so does the next Send. */
+  notSent?: string;
   /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
   step?: string;
 }

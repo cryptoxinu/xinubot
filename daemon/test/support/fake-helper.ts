@@ -236,7 +236,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      !['system', 'system.update', 'media', 'vault', 'vm'].includes(namespace) &&
+      !['system', 'system.update', 'docs', 'media', 'vault', 'vm'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
