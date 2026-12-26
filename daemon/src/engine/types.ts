@@ -494,7 +494,46 @@ export interface ResourceLeases {
 }
 
 export interface HostProbe {
-  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }>;
+  sample(): Promise<HostSample>;
+}
+/**
+ * `freeDiskBytes`: where the data lies, within the limit of its volume. `freeOutsideBytes`: what the whole start disk has
+ * free, when the data shares it from a volume of its own.
+ */
+export interface HostSample {
+  loadPerCore: number;
+  freeDiskBytes: number;
+  freeOutsideBytes?: number;
+  memory?: HostMemory;
+}
+/** `freeBytes`: free pages with the file cache. `pressure`: the system's own sign; 1 is normal. `swappedOutBytes`: since its start. */
+export interface HostMemory {
+  freeBytes: number;
+  pressure: number;
+  swappedOutBytes: number;
+}
+/** `tight`: the first to go goes, and nothing large starts. `short`: every large part goes. */
+export type MemoryLevel = 'calm' | 'tight' | 'short';
+/** `machine`: a bot's own Mac. `reader`: a local model that reads. */
+export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
+/** `volumeFreeBytes`: what is free where the files of the part lie, when they have a volume of their own (R-561). */
+export interface Need {
+  memoryBytes: number;
+  diskBytes?: number;
+  volumeFreeBytes?: number;
+}
+export interface BigPieces {
+  readonly level: MemoryLevel;
+  /**
+   * Before a large part starts, with the most it may hold and what its files may still grow by. Throws `host_busy` or
+   * `disk_low`, and then nothing may be started. What it returns is called once, when the part has ended.
+   */
+  take(piece: Piece, need: Need): Promise<() => void>;
+  /**
+   * In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. A machine
+   * also hears `tight` when others need the disk.
+   */
+  onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

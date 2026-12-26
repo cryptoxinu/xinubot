@@ -222,11 +222,15 @@ export async function writtenBy(
   const hits = new Map<string, HomeHit>();
   const texts = new Set(units.flatMap((u) => u.gone));
   const put = (ref: string, path: string, blobId: string, words: string, found: string[] = []): void => {
-    const hit = hits.get(ref) ?? { ref, path, preview: preview(words), versions: [], lines: [] };
+    const hit = hits.get(ref) ?? {
+      ...{ ref, path, preview: preview(words), versions: [], lines: [], blocks: [], all: [] },
+      ...{ needsTick: true, along: [] },
+    };
+    const lines = [...new Set([...hit.lines, ...found])];
     hits.set(ref, {
       ...hit,
       versions: [...hit.versions, blobId],
-      lines: [...new Set([...hit.lines, ...found])],
+      ...{ lines, all: lines },
     });
   };
   for await (const { path, blobId, text } of home.versions()) {

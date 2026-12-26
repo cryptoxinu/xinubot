@@ -179,3 +179,47 @@ test('open.limits: a document that is locked, too large, damaged or of another k
   await refuses(open(Buffer.from('{\\rtf1 x}'), 'a.rtf', { today: TODAY }), /RTF/, 'unsupported');
   await refuses(open(Buffer.from([1, 0, 2, 255, 0]), 'a.bin', { today: TODAY }), /no text/, 'invalid_file');
 });
+
+test('doc.read: a comment is read to its end, over as many answers as it needs', async () => {
+  const long = (words: number): string =>
+    `${Array.from({ length: words }, (_, i) => `word${i}`).join(' ')} payment due`;
+  const withComments = (...all: string[]): Buffer =>
+    makeWord({
+      body: all
+        .map((_, i) => `<w:p>${run(`Part ${i}`)}<w:r><w:commentReference w:id="${i}"/></w:r></w:p>`)
+        .join(''),
+      comments: all
+        .map((text, i) => `<w:comment w:id="${i}" w:author="Ben">${para(text)}</w:comment>`)
+        .join(''),
+    });
+  /** Every answer put together, each comment by its place. */
+  const whole = async (bytes: Buffer, query?: string) => {
+    const said = new Map<string, string>();
+    let [offset, calls] = [undefined as number | undefined, 0];
+    do {
+      const r = await readFile(bytes, {
+        part: 'comments',
+        ...(offset === undefined ? {} : { offset }),
+        ...(query === undefined ? {} : { query }),
+      });
+      for (const [, at = '', text = ''] of (r.text ?? '').matchAll(/^\[(\w+)\] Ben: (.*)$/gm))
+        said.set(at, (said.get(at) ?? '') + text);
+      assert.notEqual(r.nextOffset, offset ?? 0, 'it goes on');
+      offset = r.nextOffset;
+    } while (offset !== undefined && ++calls < 20);
+    assert.equal(offset, undefined, 'it comes to an end');
+    return { said: [...said], calls };
+  };
+  const [five, fifty] = [long(700), long(7000)];
+  assert.ok(five.length > 5000);
+  assert.deepEqual((await whole(withComments(five), 'payment due')).said, [['p1', five]]);
+  const all = await whole(withComments('Short', fifty, five, 'The last'));
+  assert.deepEqual(all.said, [
+    ['p1', 'Short'],
+    ['p2', fifty],
+    ['p3', five],
+    ['p4', 'The last'],
+  ]);
+  assert.ok(all.calls > 3);
+  await refuses(readFile(withComments('Short'), { part: 'comments', offset: 50_000_000 }), /nextOffset/);
+});

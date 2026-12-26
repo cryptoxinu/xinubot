@@ -69,9 +69,11 @@ import Testing
     #expect(far.inside == far.outside)
     // A connection to it gets no answer either. What counts is that nobody forbids it.
     let plan = LinkSandbox.plan(program: "/usr/bin/nc", sockets: [], data: scratch.url)
-    let said = await SystemCommands().run(
-      plan.program, plan.arguments + ["-v", "-z", "-w", "1", "192.0.2.1", "9"])
-    #expect(try #require(said).output.contains("not permitted") == false)
+    for nobody in ["192.0.2.1", "2001:db8::1"] {
+      let said = await SystemCommands().run(
+        plan.program, plan.arguments + ["-v", "-z", "-w", "1", nobody, "9"])
+      #expect(try #require(said).output.contains("not permitted") == false, "\(nobody)")
+    }
   }
 
   /// The program that is asked about is outside the sandbox and in the same process group, which the system treats as

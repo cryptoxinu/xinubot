@@ -1,0 +1,179 @@
+import { registerSystemJob } from '../engine/registry.ts';
+import { putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
+import { onCardAnswer } from '../gateway/mount.ts';
+import type { DaemonModule, Host, Try } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { registerFacts } from '../policy/index.ts';
+import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
+import type { EventRow, Store } from '../store/index.ts';
+import { draftAnswers } from './answers.ts';
+import { voiceAppliers } from './appliers.ts';
+import { VoiceBook } from './book.ts';
+import { StoredDrafts } from './drafts.ts';
+import { learn, offerMeasured } from './learning.ts';
+import { CHECKS } from './load.ts';
+import { peopleImporter } from './people.ts';
+import { Pipeline } from './pipeline.ts';
+import { Placing } from './placing.ts';
+import { contextPlace } from './purge-place.ts';
+import { audiencesIn } from './resolve.ts';
+import { importSamples, samplesImporter } from './samples.ts';
+import { StoredStyleEvents } from './style-events.ts';
+import { draftTool } from './tool.ts';
+
+/** Writes to other people as the owner would (L13a). What it makes are drafts: no way leads from here to a send. */
+export function voicesModule(): DaemonModule {
+  let parts: ReturnType<typeof build> | null = null;
+  return {
+    name: 'voices',
+    core: false,
+    requires: [
+      ...(['homeRepo', 'roster', 'spaceContext', 'proposals', 'importers', 'modelClient', 'budget'] as const),
+      ...(['allowedChain', 'promptSources', 'toolRegistry', 'labels', 'purger'] as const),
+    ],
+    wire(h) {
+      parts = build(h);
+    },
+    work: async (h, attempt) => parts?.work(h.store, attempt),
+    stop: async () => parts?.stop(),
+  };
+}
+
+function build(h: Host) {
+  const { clock } = h;
+  const store = (): Store => h.store;
+  const newId = idMaker(clock);
+  const blobs = () => h.port('blobs');
+  const home = () => h.port('homeRepo');
+  const roster = () => h.port('roster');
+  const proposals = () => h.port('proposals');
+  const metricClaims = () => h.optional('metricClaims');
+  const people = () => h.optional('people');
+
+  const book = new VoiceBook(home);
+  const styles = new StoredStyleEvents({ clock, newId, store, blobs });
+  const placing = new Placing({ book, roster });
+  const drafts = new StoredDrafts({
+    ...{ clock, newId, store, blobs, styles },
+    nameOf: (r, bot) => roster().find(r, bot)?.file?.name ?? bot,
+    choices: (space) => store().readTx((r) => audiencesIn(book.voices(r), space)),
+  });
+  const chain = modelResolver(
+    modelPicker({
+      ...{ store, sources: () => h.port('promptSources') },
+      ...{ control: () => h.optional('modelControl'), choice: () => h.optional('modelChoice') },
+    }),
+  );
+  const pipeline = new Pipeline({
+    ...{ clock, store, home, book, styles, chain, metricClaims, drafts, placing, roster },
+    ...{ redactor: () => h.port('redactor'), client: () => h.port('modelClient'), log: () => h.log },
+    ...{ allowed: () => h.port('allowedChain'), budget: () => h.port('budget') },
+    contextOf: (runId) => h.port('spaceContext').of(runId),
+    labels: (threadId) => h.port('labels').read(threadId).labels,
+    choice: () => h.optional('modelChoice'),
+  });
+
+  // -- What follows an answer: nobody waits for it, and a stop cuts it off
+
+  const stopping = new AbortController();
+  const under = new Set<Promise<void>>();
+  const later = (what: string, work: () => Promise<void>): void =>
+    void clock.setTimer(0, () => {
+      if (stopping.signal.aborted) return;
+      const job = work()
+        .catch((e: unknown) => {
+          if (!stopping.signal.aborted) h.log.error(`voices.${what}`, e);
+        })
+        .finally(() => under.delete(job));
+      under.add(job);
+    });
+  const catchUp = (id: string): void =>
+    later('again', async () => {
+      await pipeline.look(id, true);
+      await pipeline.again(id, stopping.signal);
+    });
+  const follow = (events: readonly EventRow[]): void => {
+    for (const e of events) {
+      const { card } = e.payload as { card?: { id: string; kind: string; state: string } };
+      if (e.type !== 'card.seen' || card?.kind !== 'draft' || card.state !== 'open') continue;
+      const id = store().readTx((r) => draftOn(r, card.id));
+      if (id !== null) later('look', () => pipeline.look(id));
+    }
+    if (events.some((e) => e.type === 'home.changed')) sayWhatIsWrong();
+  };
+  /** A file that cannot be used is told once for each reason. */
+  function sayWhatIsWrong(): void {
+    store().tx((t) => {
+      for (const { path, why } of book.wrong(t)) {
+        const text = `${path} cannot be used: ${why}. What was there before stays in use.`;
+        const told = t
+          .prepare("SELECT 1 FROM cards WHERE kind = 'notice' AND body ->> 'text' = ?")
+          .get([text]);
+        if (told === undefined) putNotice(t, { code: 'voice_file', text });
+      }
+    });
+  }
+
+  h.provide('drafts', drafts);
+  h.provide('styleEvents', styles);
+  h.provide('voices', {
+    importSamples: (batch) => store().tx((t) => importSamples(t, samples, batch)),
+  });
+  onCardAnswer(
+    'draft',
+    draftAnswers({ clock, newId, drafts, styles, placing, book, metricClaims, people, later: catchUp }),
+  );
+  h.extend('toolRegistry', (r) => r.register(draftTool({ store, pipeline: () => pipeline })));
+  registerFacts('draft_message', '*', []);
+  h.extend('homeRepo', (repo) => {
+    for (const [path, check] of CHECKS) repo.addCheck(path, check);
+  });
+  h.extend('purger', (p) => p.place(contextPlace({ store, drafts })));
+
+  const samples = { clock, store, blobs, book, proposals };
+  const learning = { clock, store, book, styles, proposals };
+  h.extend('proposals', (q) => {
+    const grown = (t: Parameters<typeof offerMeasured>[0], voice: string) =>
+      void offerMeasured(t, learning, voice);
+    for (const a of voiceAppliers({ clock, newId, people, home, book, grown })) q.addApplier(a);
+  });
+  h.extend('importers', (i) => {
+    i.register(samplesImporter(samples));
+    i.register(peopleImporter({ clock, store, book, proposals }));
+  });
+  registerSystemJob('drafts-expire', 'every@15m', () =>
+    Promise.try(() => void store().tx((t) => drafts.expire(t))),
+  );
+  registerSystemJob('voices-learn', 'weekly@mon@07:30', async () => void (await learn(learning)));
+
+  let unfollow: (() => void) | null = null;
+  return {
+    work(s: Store, attempt: Try): Promise<void> {
+      unfollow ??= s.onCommit((events) => {
+        try {
+          follow(events);
+        } catch (e) {
+          h.log.error('voices.follow', e);
+        }
+      });
+      sayWhatIsWrong();
+      // What the owner said of somebody just before a stop is still written.
+      const due = s.readTx((r) =>
+        r.prepare("SELECT id FROM drafts WHERE state = 'open' AND context ->> 'stale' = 1").all(),
+      );
+      if (attempt.live()) for (const { id } of due) catchUp(String(id));
+      return Promise.resolve();
+    },
+    async stop(): Promise<void> {
+      stopping.abort();
+      unfollow?.();
+      unfollow = null;
+      await Promise.all(under);
+    },
+  };
+}
+const draftOn = (r: Reader, cardId: string): string | null => {
+  const row = r.prepare('SELECT id FROM drafts WHERE card_id = ?').get([cardId]);
+  return row === undefined ? null : String(row['id']);
+};

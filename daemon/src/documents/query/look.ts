@@ -2,7 +2,8 @@ import { short, tokensOf } from '../answer.ts';
 import { compare, parse } from '../decimal.ts';
 import { type Grid, type Value, plain } from '../grid.ts';
 import { ANSWER_TOKENS, wrong } from '../limits.ts';
-import { dateText } from '../dates.ts';
+import type { Column } from '../columns.ts';
+import { dateText, fullMoment } from '../dates.ts';
 import { numberText } from '../numbers.ts';
 import { type Table, indexOf, rowsText, spanOf, tableBy, tablesOf, unknown, unsureText } from '../tables.ts';
 import { Telling, plural } from '../telling.ts';
@@ -10,7 +11,7 @@ import type { Cell, FindHit, TableRef } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { folded } from './conditions.ts';
-import { sayColumns } from './say.ts';
+import { guessedText, sayColumns } from './say.ts';
 
 const MAX_SHOWN = 200;
 /** What rows that are only shown have to show. Nothing of them is put together or compared. */
@@ -135,7 +136,8 @@ function valueTest(value: string | number | boolean): (v: Value) => Found {
     own !== null
       ? [own]
       : [...new Set([written?.point, written?.comma])].flatMap((d) => (d == null ? [] : (parse(d) ?? [])));
-  const days = typeof value === 'string' ? [...new Set(Object.values(dateText(text)?.days ?? {}))] : [];
+  const moment = typeof value === 'string' ? dateText(text) : null;
+  const [days, time] = [[...new Set(Object.values(moment?.days ?? {}))], moment?.time ?? ''];
   const meets = <T>(all: readonly T[], is: (one: T) => boolean): Found =>
     all.some(is) && (all.length === 1 || 'ambiguous');
   return (v) => {
@@ -143,8 +145,13 @@ function valueTest(value: string | number | boolean): (v: Value) => Found {
       const n = parse(v.text);
       return n !== null && meets(numbers, (x) => compare(n, x) === 0);
     }
-    if (v.kind === 'date' || v.kind === 'datetime')
-      return v.text === text || meets(days, (d) => v.text.slice(0, 10) === d);
+    if (v.kind === 'date' || v.kind === 'datetime') {
+      const isDay = v.text === text || meets(days, (d) => v.text.slice(0, 10) === d);
+      if (time === '' || isDay === false) return isDay;
+      // A cell with the day alone does not say whether it is that time of it.
+      if (v.kind === 'date') return 'ambiguous';
+      return fullMoment(v.text) === fullMoment(`${v.text.slice(0, 10)}T${time}`) && isDay;
+    }
     if (v.kind !== 'text') return v.kind !== 'empty' && folded(v.text) === folded(text);
     if (folded(v.text) === folded(text)) return true;
     const n = numbers.length === 0 ? null : numberText(v.text);
@@ -154,9 +161,14 @@ function valueTest(value: string | number | boolean): (v: Value) => Found {
     });
     if (isIt) return 'ambiguous';
     const said = days.length === 0 ? null : dateText(v.text);
-    return said !== null && Object.values(said.days).some((d) => days.includes(d)) && 'ambiguous';
+    if (said === null || (time !== '' && said.time !== '' && said.time !== time)) return false;
+    const isIn = (d: string): boolean =>
+      days.includes(d) || (said.isShort === true && days.some((x) => isButForCentury(x, d)));
+    return Object.values(said.days).some(isIn) && 'ambiguous';
   };
 }
+/** One day, whatever its century: `1945-03-12` and `2045-03-12`. */
+const isButForCentury = (a: string, b: string): boolean => a.slice(2, 10) === b.slice(2, 10);
 
 export interface FindArgs {
   text?: string;
@@ -176,11 +188,17 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
   telling.settle('file', book.doubts);
   telling.note(...book.notes);
   let [unsure, open] = [0, 0];
+  const soughtDays = typeof o.value === 'string' ? Object.values(dateText(o.value.trim())?.days ?? {}) : [];
+  /** Columns in which a day that is sought may stand under another century. */
+  const guessed = new Set<Column>();
   const answer: Omit<Hits, 'exact' | 'notes'> = { hits: [], total: 0 };
   let left = ANSWER_TOKENS - 400;
   const look = (grid: Grid, row: number, column: number, cell: number, t: Table | null): void => {
     const i = t === null ? -1 : column - t.range.left;
-    const v = t === null ? grid.value(cell) : t.column(i).value(cell);
+    const own = t?.column(i) ?? null;
+    const v = own === null ? grid.value(cell) : own.value(cell);
+    if (own?.guessed != null && v.text > book.today && soughtDays.some((d) => isButForCentury(d, v.text)))
+      guessed.add(own);
     const isHit =
       isValue !== null
         ? isValue(v)
@@ -231,14 +249,14 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
         `${plural(unsure, 'cell')} of those searched ${unsure === 1 ? 'has' : 'have'} no sure value: an error, none at all, or one from before the last change. Only what is stored was compared.`,
     ),
   );
-  telling.settle(
-    'compared',
-    doubt(
+  telling.settle('compared', [
+    ...doubt(
       open,
       () =>
         `${plural(open, 'cell')} may hold it in another form and ${open === 1 ? 'is' : 'are'} not among the hits. Seek the text as the file writes it.`,
     ),
-  );
+    ...[...guessed].flatMap((c) => (c.guessed === null ? [] : [guessedText(c, c.guessed)])),
+  ]);
   const said = { ...answer, exact: telling.isExact, notes: telling.lines().map((n) => short(n, 300)) };
   return answer.total === answer.hits.length
     ? said

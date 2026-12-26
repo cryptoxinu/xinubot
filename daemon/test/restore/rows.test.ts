@@ -7,7 +7,18 @@ import { openBytes } from '../../src/backup/seal.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
-import { onNewMac, pairAgain, postTool, rested, resume, says, usedDaemon } from '../support/used-daemon.ts';
+import {
+  onNewMac,
+  onlyOurRelay,
+  pairAgain,
+  postTool,
+  readRestore,
+  rested,
+  resume,
+  says,
+  spoilFiles,
+  usedDaemon,
+} from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const status = async (d: WholeDaemon) =>
@@ -32,7 +43,9 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   });
   const { disk, key, set } = used;
   const post = postTool();
-  const d = await onNewMac(t, newMac(t, { disk, key, set }), [says('Hello again.')], [post]);
+  const without = await spoilFiles(t, used);
+  assert.ok(without.length > 0);
+  const d = await onNewMac(t, newMac(t, { disk, key, set, without }), [says('Hello again.')], [post]);
   const { report } = await status(d);
   const check = (): void => {
     assert.deepEqual(rows(d, 'SELECT state, count(*) FROM actions GROUP BY state ORDER BY state'), [
@@ -77,6 +90,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   check();
   assert.equal(report.expired, 2);
   assert.equal(report.unconfirmed.length, 1);
+  assert.deepEqual(new Set(report.lost), new Set(without));
   assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 2, 1]);
   // A suite once, without its parts, and the key of the model.
   assert.equal(report.accountsToSignIn.length, 4);
@@ -87,6 +101,21 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.deepEqual(late, [], 'no job of the days between is made up for');
 
   const phone = await pairAgain(d, used.d.phone);
+  // The page on the phone lists what waits for the owner, from the rows.
+  const waits = await readRestore(phone);
+  // Only there can the owner let everything go on, so it names what may have gone out and what is missing.
+  assert.deepEqual([waits.unconfirmed, waits.lost], [1, without.length]);
+  assert.deepEqual(new Set(waits.signIn.map((a) => a.id)), new Set(report.accountsToSignIn));
+  assert.ok(waits.signIn.every((a) => a.name !== '' && a.line !== ''));
+  assert.deepEqual(
+    waits.grants.map((g) => [g.grantId, g.scope]),
+    [[report.grantsSuspended[0], 'standing']],
+  );
+  assert.deepEqual(waits.automations, [
+    { bot: 'primary', slug: 'held', alsoStopped: true },
+    { bot: 'primary', slug: 'morning', alsoStopped: false },
+  ]);
+  assert.deepEqual(new Set(waits.settings.map((s) => s.id)), new Set(report.settingsToSign));
   await resume(phone);
   await rested(Object.assign(d, { phone }));
   check();
@@ -139,6 +168,18 @@ test('restore.epoch_fresh: one set restored twice gives two epochs and two insta
   assert.ok(back.snapshots.length === 1);
 });
 
+test('restore.link: a new Mac is found over the free relay too, for ours does not know its new key', async (t) => {
+  const { d: old, disk, key, set } = await usedDaemon(t, { before: onlyOurRelay });
+  const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  const phone = await pairAgain(d, old.phone);
+  const link = await phone.call('GET', '/link');
+  assert.deepEqual([link['choice'], link['rev']], ['auto', 3]);
+  assert.deepEqual(link['relays'], [
+    { kind: 'free', url: 'https://free.example/' },
+    { kind: 'own', url: 'https://relay.example/' },
+  ]);
+});
+
 test('restore.no_ledger_local: without the ledger nothing goes on until every device has said what it knows or is given up', async (t) => {
   const used = await usedDaemon(t);
   const { disk, key, set } = used;
@@ -165,6 +206,31 @@ test('restore.no_ledger_local: without the ledger nothing goes on until every de
   for (const { id } of others) await phone.change('POST', `/devices/${String(id)}/revoke`);
   assert.deepEqual(await resume(phone), { paused: false });
   assert.equal(d.script.seen.length, 0);
+});
+
+test('restore.no_ledger_local: a device that was heard after one restore is asked again after each later one', async (t) => {
+  const used = await usedDaemon(t);
+  let d = await onNewMac(t, newMac(t, used), []);
+  let phone = await pairAgain(d, used.d.phone);
+  // The second time it has been heard twice with the same key, and neither of the two counts for the third.
+  for (const round of ['one', 'two']) {
+    await rested(Object.assign(d, { phone }));
+    await phone.change('POST', '/backup/run', {});
+    await rested(d);
+    await d.host.port('backupService').idle();
+    await d.stop();
+
+    // What it removed from here on, only that phone knows.
+    rmSync(join(used.disk, 'ledger.age'));
+    const set = setsIn(used.disk).at(-1) ?? '';
+    d = await onNewMac(t, newMac(t, { ...used, set }), []);
+    const { report } = await status(d);
+    assert.deepEqual([report.ledgerCopy, report.devicesRevoked], ['missing', 1], round);
+    await d.mac.call('daemon.restore_seen', { epoch: report.epoch });
+    await assert.rejects(d.mac.call('daemon.resume', {}), /Pair one device again/, round);
+    phone = await pairAgain(d, phone);
+    await d.mac.call('daemon.resume', {});
+  }
 });
 
 test('restore.no_ledger_local: another restore from the same place asks the devices too, until all have been heard', async (t) => {

@@ -30,6 +30,8 @@ final class ViewReader {
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var loading: Task<Void, Never>?
 
+  /// A tap that waits longer is not sent any more, and the card says so (R-416).
+  private static let tapTime: Millis = 24 * 60 * 60 * 1000
   /// How long the offer to undo a change stands (rule 20).
   @ObservationIgnored var undoTime: Duration = .seconds(30)
 
@@ -43,8 +45,13 @@ final class ViewReader {
     wanted = body.rev
     card = context.card
     stage = context.stage
-    model = KitModel(KitView(id: body.viewId, rev: 0, title: "", blocks: []))
+    model = Self.empty(body.viewId)
+  }
+
+  private static func empty(_ id: ViewId) -> KitModel {
+    let model = KitModel(KitView(id: id, rev: 0, title: "", blocks: []))
     model.freshness = .waiting(nil)
+    return model
   }
 
   /// Shows the copy of this device, then every newer revision, as long as somebody looks.
@@ -57,7 +64,15 @@ final class ViewReader {
     }
     await load()
     for await latest in stage.host.revisions(of: id) {
-      guard let latest, latest > shown else { continue }
+      guard let latest else {
+        // Words went out of it that may stand here, or the Mac came back from a backup with another one under this
+        // revision. So nothing of it stays on the screen until it is read again.
+        guard shown > 0 else { continue }
+        (model, shown, wanted) = (Self.empty(id), 0, 0)
+        await load(again: true)
+        continue
+      }
+      guard latest > shown else { continue }
       wanted = max(wanted, latest)
       await load()
     }
@@ -154,8 +169,8 @@ final class ViewReader {
     // Many rows may have one act. The bot is told which of them was tapped.
     body["row"] = act.row.map { .string($0) }
     let tap = Mutation(
-      kind: .other, route: "POST /views/\(id)/act", body: body, threadId: card.threadId,
-      cardId: card.id)
+      kind: .other, route: "POST /views/\(id)/act", body: body,
+      expiresAt: Date.now.millis + Self.tapTime, threadId: card.threadId, cardId: card.id)
     do {
       guard stage.host.link.isLive else {
         try await stage.host.queue(tap)
@@ -165,7 +180,7 @@ final class ViewReader {
       }
       let answer = try await stage.host.now(tap)
       let taken = try JSONDecoder().decode(ViewActAnswer.self, from: JSONEncoder().encode(answer))
-      model.said = taken.held.map(Self.words)
+      model.said = taken.held.map { Words.held($0.why) }
     } catch DaemonError.refused(let body) where body.code == .conflict {
       // The view changed under the finger. The new one is shown, and nothing was asked. Where it is still the same one
       // it was refused for another reason, and what did not happen is not said.
@@ -175,13 +190,6 @@ final class ViewReader {
       await load(again: true)
       stage.problem = Words.refusal(max(shown, wanted) > act.rev ? .conflict : .unknown(""))
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
-  }
-
-  private static func words(_ held: ViewHeld) -> String {
-    switch held.why {
-    case .tooMany: String(localized: "That was a lot of taps. Try again in an hour.")
-    case .atWork, .unknown: String(localized: "Still at your last tap. Nothing was sent.")
-    }
   }
 
   /// The place of every control is kept on this device, a moment after the last move.

@@ -1,4 +1,5 @@
 import type { Act, RuleCheck, TaskSource } from '../schema/types.ts';
+import { COMMA } from './words.ts';
 
 const ACTS: readonly [RegExp, Act][] = [
   [/(?<!\p{L})(?:book|reserve|buche|buchen|reservar?)(?:ing|s)?(?!\p{L})/iu, 'book'],
@@ -55,6 +56,12 @@ export const amountsIn = (words: string): Amount[] =>
     return [{ value, start: m.index, end, ...(currency === undefined ? {} : { currency }) }];
   });
 
+/** Small numbers as people say them. */
+export const COUNT = new Map(
+  'one two three four five six seven eight nine ten eleven twelve'
+    .split(' ')
+    .map((w, i): [string, number] => [w, i + 1]),
+);
 /** "2 passengers", and not "900 in total": what comes after the number says what it counts. */
 export const COUNTS =
   /^[ -](?!(?:max(?:imum|imal)?|tops|budget|limit|most|or|in|total|altogether|overall|all|each|per|a|an|and|at|for|from|to|on|is|would|with|please|the|if|but|as|und|oder|für|pro|insgesamt)(?!\p{L}))\p{L}/iu;
@@ -93,7 +100,9 @@ function measured(words: string, a: Amount, unit: string | undefined): string | 
   const named = FIELD.filter(([form]) => form.test(words)).map(([, field]) => field);
   if (a.currency !== undefined) return named.includes('total') ? 'total' : 'price';
   const rest = words.slice(a.end);
-  if (unit !== undefined || COUNTS.test(rest) || /^\s?[%:/–-]/u.test(rest)) return unit;
+  // "Two and a half" is not 2.
+  if (unit !== undefined || COUNTS.test(rest) || /^(?:\s?[%:/–-]| and (?:a|one)(?!\p{L}))/iu.test(rest))
+    return unit;
   const [field, ...more] = named.includes('total') ? named.filter((f) => f !== 'price') : named;
   return more.length === 0 && ['price', 'total', 'rating'].includes(field ?? '') ? field : undefined;
 }
@@ -118,27 +127,33 @@ const SAID_OF =
 /** A clause that begins like this stands by itself, whatever the one before it refuses. */
 const ALONE =
   /^\s*(?:$|(?:stay|keep|stick|go|only|just|always|must|show|look|find|pick|choose|take|nur|immer)(?!\p{L}))/iu;
-const CLAUSE = /[,;:!?\n]|\.(?!\d)|(?<!\p{L})(?:and|but|unless|und|aber)(?!\p{L})/iu;
+const CLAUSE = new RegExp(
+  String.raw`[;:!?\n]|\.(?!\d)|${COMMA}|(?<!\p{L})(?:and|but|unless|und|aber)(?!\p{L})`,
+  'iu',
+);
 const SENTENCE = /[;!?\n]|\.(?!\d)/u;
 
-/** Which way a bound goes, by what stands before it and after its number. Null where it can be read two ways. */
-function opOf(side: Side, before: string, tail: string): 'min' | 'max' | null {
+/** Which way a bound goes. `either`: it can be read both ways. `none`: it is clear, and no limit can say it. */
+type Way = 'min' | 'max' | 'either' | 'none';
+/** By what stands before the bound and after its number. */
+function wayOf(side: Side, before: string, tail: string): Way {
   const isUp = side === 'above' || side === 'least';
   const clause = before.split(CLAUSE).at(-1) ?? '';
-  if (HEDGED.test(clause)) return null;
+  if (HEDGED.test(clause)) return 'either';
   const refused = REFUSED.exec(clause);
   if (refused !== null) {
     // A limit holds its own number in, so "nothing from 4 up" cannot be said by one.
     const isStrict = side === 'above' || side === 'below';
-    if (!isStrict || !PLAIN.test(clause.slice(refused.index + refused[0].length))) return null;
+    if (!isStrict) return 'none';
+    if (!PLAIN.test(clause.slice(refused.index + refused[0].length))) return 'either';
     return isUp ? 'max' : 'min';
   }
   // "Skip motels and hotels under 4 stars": the "skip" may be meant for both.
-  if (!ALONE.test(clause) && REFUSED.test(before.split(SENTENCE).at(-1) ?? '')) return null;
-  if (SAID_OF.test(tail)) return null;
+  if (!ALONE.test(clause) && REFUSED.test(before.split(SENTENCE).at(-1) ?? '')) return 'either';
+  if (SAID_OF.test(tail)) return 'either';
   if (side === 'above' && !/^ (?:only|nur)(?!\p{L})/iu.test(tail)) {
     const kept = KEPT.exec(clause);
-    if (kept === null || !PLAIN.test(clause.slice(kept.index + kept[0].length))) return null;
+    if (kept === null || !PLAIN.test(clause.slice(kept.index + kept[0].length))) return 'either';
   }
   return isUp ? 'min' : 'max';
 }
@@ -146,10 +161,28 @@ function opOf(side: Side, before: string, tail: string): 'min' | 'max' | null {
 interface Bound {
   /** What is bounded. Without it no limit can be made. */
   field?: string;
-  limit: { op: 'min' | 'max'; value: string } | null;
+  way: Way;
+  /** Of a limit: with its currency, and by one more or less where whole numbers are counted. */
+  value: string;
   isRefused: boolean;
+  /** The number with what it counts, as it was said: "4 stars". And the same as a limit holds it. */
+  said: string;
+  number: string;
+  /** The rule says nothing else. */
+  isAll: boolean;
 }
-function boundsIn(words: string): Bound[] {
+const CURRENCY_WORD = /^ (?:euros?|dollars?|pounds?|francs?)(?!\p{L})/iu;
+const SPELT = new RegExp(`(?<![\\p{L}\\p{N}-])(?:${[...COUNT.keys()].join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+/** "At most one stop" with its number in digits. "The best one" counts nothing and stays. */
+const inDigits = (words: string): string =>
+  words.replace(SPELT, (w: string, at: number) => {
+    const rest = words.slice(at + w.length);
+    const isNumber =
+      BEFORE.test(words.slice(0, at)) || CURRENCY_WORD.test(rest) || UNIT.some(([form]) => form.test(rest));
+    return isNumber ? String(COUNT.get(w.toLowerCase())) : w;
+  });
+function boundsIn(spoken: string): Bound[] {
+  const words = inDigits(spoken);
   return amountsIn(words).flatMap((a): Bound[] => {
     const before = words.slice(0, a.start);
     const rest = words.slice(a.end);
@@ -168,22 +201,69 @@ function boundsIn(words: string): Bound[] {
     if (side === undefined && !isRange) return [];
     const lead = before.slice(0, (ahead ?? from)?.index);
     const field = measured(words, a, unit?.[1]);
-    const ops = new Set(CONDITION.test(words) ? [null] : sides.map((s) => opOf(s, lead, tail)));
-    const [op = null] = ops.size === 1 && !isRange ? ops : [];
-    const step = side === 'above' && op === 'min' ? 1 : side === 'below' && op === 'max' ? -1 : 0;
+    const ways = new Set(sides.map((s) => wayOf(s, lead, tail)));
+    const [only = 'none', ...others] = ways;
+    const way =
+      isRange || CONDITION.test(words) || ways.has('none') ? 'none' : others.length > 0 ? 'either' : only;
+    const step = side === 'above' && way === 'min' ? 1 : side === 'below' && way === 'max' ? -1 : 0;
     const value = WHOLE.includes(field ?? '') ? Math.max(0, Number(a.value) + step) : a.value;
     return [
       {
         ...(field === undefined ? {} : { field }),
-        limit:
-          op === null ? null : { op, value: `${value}${a.currency === undefined ? '' : ` ${a.currency}`}` },
+        ...{ way, value: withCurrency(String(value), a), number: withCurrency(a.value, a) },
         isRefused: REFUSED.test(lead.split(CLAUSE).at(-1) ?? ''),
+        said: `${words.slice(a.start, a.end)}${unit?.[0].exec(rest)?.[0] ?? ''}`,
+        isAll: PLAIN.test(lead) && /^[\s.!]*$/u.test(tail),
       },
     ];
   });
 }
-/** Whether a number is bounded in these words. Which way it goes is then for code alone to say. */
-export const isBounding = (words: string): boolean => boundsIn(words).length > 0;
+const withCurrency = (value: string, a: Amount): string =>
+  a.currency === undefined ? value : `${value} ${a.currency}`;
+/** Whether a number is bounded in these words, and whether what is bounded is refused. */
+export function boundIn(words: string): { isBounded: boolean; isRefused: boolean } {
+  const bounds = boundsIn(words);
+  return { isBounded: bounds.length > 0, isRefused: bounds.some((b) => b.isRefused) };
+}
+/** "Drop Rondo, and nothing above 900 euros on Kestrel": the words without the clauses that refuse what a bound says. */
+export const apartFromBounds = (words: string): string =>
+  boundIn(words).isRefused
+    ? words
+        .split(CLAUSE)
+        .filter((c) => !boundIn(c).isRefused)
+        .join(', ')
+    : words;
+
+const spaced = (s: string): string => ` ${(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `;
+/** Whether some words name one of the places: by its whole label, or by the name at its end. */
+const isOfPlace = (words: string, sources: readonly TaskSource[]): boolean =>
+  sources.some((s) => {
+    const name = s.label.match(/\p{Lu}[\p{L}\p{N}&]*(?: \p{Lu}[\p{L}\p{N}&]*)*/gu)?.at(-1);
+    return [s.label, name ?? s.label].some((n) => spaced(words).includes(spaced(n)));
+  });
+
+/** A bound that can be read two ways, with the words that say each. `isAll`: the rule says nothing else. */
+export interface Unclear {
+  readings: { say: string; check: RuleCheck }[];
+  isAll: boolean;
+}
+export function unclearIn(words: string, sources: readonly TaskSource[]): Unclear | null {
+  const [bound, ...others] = boundsIn(words).filter((b) => b.field !== undefined);
+  if (bound?.field === undefined || bound.way !== 'either' || others.length > 0) return null;
+  // What holds at one place alone, no limit can say.
+  if (isOfPlace(words, sources)) return null;
+  const { field, said, number, isAll } = bound;
+  const isBare = /^[\d.,]+$/u.test(said);
+  const all = (least: string): string =>
+    isBare ? `${field} ${least} ${said}` : `${least} ${said}${field === 'total' ? ' in total' : ''}`;
+  return {
+    readings: [
+      { say: all('at least'), check: { kind: 'limit', field, op: 'min', value: number } },
+      { say: all('at most'), check: { kind: 'limit', field, op: 'max', value: number } },
+    ],
+    isAll,
+  };
+}
 
 /** The check that the words of a rule stand for, where code is sure of it. Without one the rule holds by its words. */
 export function checkFor(words: string, sources: readonly TaskSource[]): RuleCheck | undefined {
@@ -192,15 +272,19 @@ export function checkFor(words: string, sources: readonly TaskSource[]): RuleChe
   const site = sources.find(
     (s) => s.origin !== undefined && words.toLowerCase().includes(s.label.toLowerCase()),
   );
-  if (site?.origin !== undefined && NEVER.test(words)) return { kind: 'never_site', origin: site.origin };
   const bounds = boundsIn(words);
+  const isRefused = bounds.some((b) => b.isRefused);
+  // "Never above 900 euros on Kestrel" does not forbid Kestrel.
+  if (site?.origin !== undefined && NEVER.test(words) && !isRefused)
+    return { kind: 'never_site', origin: site.origin };
   const [bound, ...others] = bounds.filter((b) => b.field !== undefined);
-  // One check holds one limit: of two, neither stands for the rule.
-  if (bound?.field !== undefined && bound.limit !== null && others.length === 0)
-    return { kind: 'limit', field: bound.field, ...bound.limit };
+  // One check holds one limit, and for every place: of two, neither stands for the rule.
+  if (bound?.field !== undefined && others.length === 0 && !isOfPlace(words, sources)) {
+    const { field, way, value } = bound;
+    if (way === 'min' || way === 'max') return { kind: 'limit', field, op: way, value };
+  }
   // "Never book flights over 10 hours" does not forbid every booking.
-  if (act !== undefined && NEVER.test(words) && !bounds.some((b) => b.isRefused))
-    return { kind: 'never_act', act };
+  if (act !== undefined && NEVER.test(words) && !isRefused) return { kind: 'never_act', act };
   if (bound !== undefined) return undefined;
   const field = fieldIn(words);
   if (

@@ -212,6 +212,7 @@
       "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" } }
     },
     "PurgeApplied": {
+      "description": "refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them.",
       "type": "object",
       "additionalProperties": false,
       "required": ["n", "tombstoneId", "refs", "seqs"],
@@ -220,6 +221,7 @@
         "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
         "refs": { "type": "array", "items": { "type": "string" } },
         "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "reworded": { "type": "array", "items": { "type": "string" } },
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },

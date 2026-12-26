@@ -14,6 +14,8 @@ const BATCH = 64;
 /** After a sign that a question may come, the rows without a vector wait this long. */
 const GIVE_WAY_MS = 2_000;
 const BUSY_MS = 30_000;
+/** So long it waits for a quiet processor. After that it goes on, or a Mac that others use would never be done (R-168). */
+const PATIENCE_MS = 10 * 60_000;
 /** Of the host, for each core: over it nothing of this kind starts. */
 export const LOAD_MARK = 0.8;
 
@@ -40,6 +42,8 @@ export class VectorKeeper {
   #fresh: string[] = [];
   #awake = 0;
   #from = 0;
+  /** When rows without a vector were first found. The embedder sleeps sooner than its patience ends, so this outlasts a sleep. */
+  #since: number | null = null;
   #current: AbortController | null = null;
   #line: Promise<unknown> = Promise.resolve();
 
@@ -113,12 +117,15 @@ export class VectorKeeper {
       for (let before = Number.MAX_SAFE_INTEGER; mine === this.#awake;) {
         const rows = store().readTx((r) => missingFrom(r, from, before, model));
         if (rows.length === 0) break;
-        const busy = ((await host()?.sample())?.loadPerCore ?? 0) >= LOAD_MARK;
+        this.#since ??= clock.elapsed();
+        const patient = clock.elapsed() - this.#since < PATIENCE_MS;
+        const busy = patient && ((await host()?.sample())?.loadPerCore ?? 0) >= LOAD_MARK;
         const rest = busy ? BUSY_MS : Math.max(0, this.#from - clock.elapsed());
         if (rest > 0) await this.#wait(rest);
         else if (await this.#make(rows)) before = rows.at(-1)?.n ?? 0;
       }
     if (mine !== this.#awake) return;
+    this.#since = null;
     // Every row has one of the model in force now, so those of another are of no use to anybody.
     store().tx((t) => t.prepare('DELETE FROM vectors WHERE model <> ?').run([model]));
   }
