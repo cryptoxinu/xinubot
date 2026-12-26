@@ -62,6 +62,8 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   const { x, people, knows, reads, all } = await begun(t);
   const dana = knows('Dana Reed', 'dana');
   reads(ACCOUNT, card('c1', 'Dana Reed', 'dana', 'quokkatown'));
+  // The owner knew both of these, so neither goes. The note of their join holds an address of the card all the same.
+  x.tx((tx) => people.merge(tx, dana, knows('Dana R.', 'dana.r'), 'owner'));
   // The names and addresses of both stand in the note of each join.
   const [one, two] = [
     reads(ACCOUNT, card('c2', 'Dana Quokkatown', 'd.quokkatown')),
@@ -85,7 +87,7 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
       .map((p) => [p.name, p.handles.map((h) => h.value)]),
     [
       ['Ben Holt', ['ben@post.example']],
-      ['Dana Reed', ['dana@post.example']],
+      ['Dana Reed', ['dana@post.example', 'dana.r@post.example']],
     ],
   );
   assert.equal(x.store.readTx((r) => people.find(r, WORK, 'Dana'))[0]?.entityId, dana);
