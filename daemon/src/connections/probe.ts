@@ -1,5 +1,5 @@
 import { XinuError } from '../errors.ts';
-import { MODERN } from '../mcp/client.ts';
+import { MODERN, OPENINGS, type Request, isOfBefore } from '../mcp/client.ts';
 import type { RemoteServer } from '../mcp/config.ts';
 import { type SignInFacts, published } from '../mcp/discovery.ts';
 import { Challenge } from '../mcp/remote.ts';
@@ -45,7 +45,8 @@ const fault = (what: Fault['what'], why: string): Fault => ({ what, why });
 
 /**
  * One look at a service without any secret (rule 32). It asks for what is published, and sends the server one question
- * that has to be refused, for nobody has signed in. It follows no redirect, reads no answer and tries no other address.
+ * that has to be refused, for nobody has signed in. A server of before may refuse the question itself and not whoever
+ * asks, so it gets the one that it knows. Nobody follows a redirect, reads an answer or tries another address.
  */
 export async function probe(e: Expected, p: ProbeParts): Promise<Probed> {
   if (e.kind === 'closed') return { faults: await sourceFaults(e.source ?? '', p), signIn: null };
@@ -104,20 +105,26 @@ function faultOf(e: unknown, p: ProbeParts): Fault {
   return fault('no_answer', e.message);
 }
 
+type Got = Awaited<ReturnType<Http['ask']>>;
+/** One question as nobody. What was answered is not read. */
+const askAt = (url: URL, { method, params }: Request, p: ProbeParts): Promise<Got> =>
+  p.http.ask({
+    ...{ url, method: 'POST', signal: p.signal, totalMs: TOTAL_MS, maxBytes: MAX_BYTES },
+    headers: {
+      ...{ 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      ...(method === OPENINGS.now.method ? { 'mcp-protocol-version': MODERN, 'mcp-method': method } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    ...{ asker: { credentialId: `mcp:${p.server}` }, wants: () => false },
+  });
+
 /** Null of `named`: the server refused as it should and did not say where its metadata is. */
 async function knock(url: string, p: ProbeParts): Promise<Fault | { named: string | null }> {
   const at = new URL(url);
-  let got: Awaited<ReturnType<Http['ask']>>;
+  let got: Got;
   try {
-    got = await p.http.ask({
-      ...{ url: at, method: 'POST', signal: p.signal, totalMs: TOTAL_MS, maxBytes: MAX_BYTES },
-      headers: {
-        ...{ 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        ...{ 'mcp-protocol-version': MODERN, 'mcp-method': 'server/discover' },
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: {} }),
-      ...{ asker: { credentialId: `mcp:${p.server}` }, wants: () => false },
-    });
+    got = await askAt(at, OPENINGS.now, p);
+    if (isOfBefore(got.status)) got = await askAt(at, OPENINGS.before, p);
   } catch (e) {
     return faultOf(e, p);
   }

@@ -4,7 +4,13 @@ import type { JsonObject } from '@xinu/proto';
 import { readEntry } from '../../src/connections/directory.ts';
 import { expectedOf, isDead, probe } from '../../src/connections/probe.ts';
 import { closedEntry, httpOn, keyEntry, rawEntry } from '../support/directory.ts';
-import { type Answer, type FixtureWeb, redirect, startFixtureWeb } from '../support/fixture-web.ts';
+import {
+  type Answer,
+  type Asked,
+  type FixtureWeb,
+  redirect,
+  startFixtureWeb,
+} from '../support/fixture-web.ts';
 
 const NOW = 1_800_000_000_000;
 const json = (body: JsonObject): Answer => ({ type: 'application/json', body: JSON.stringify(body) });
@@ -119,6 +125,48 @@ for (const [why, change, whats, dead] of changes)
     // Wherever it leads, nobody goes there.
     if (whats[0] === 'elsewhere') assert.equal(got.web.hits('b.example.com/mcp'), 0);
   });
+
+/** A server that turns away the question of the present revision with this status, whoever asks it. */
+const ofBefore =
+  (status: number, toItsOwn: Answer) =>
+  (_: number, a: Asked): Answer =>
+    (JSON.parse(a.body) as JsonObject)['method'] === 'initialize' ? toItsOwn : { status };
+const questions = (web: FixtureWeb) =>
+  web.asked
+    .filter((a) => a.method === 'POST')
+    .map((a) => [(JSON.parse(a.body) as JsonObject)['method'], a.headers.authorization]);
+const BOTH = [
+  ['server/discover', undefined],
+  ['initialize', undefined],
+];
+
+for (const status of [400, 404, 405, 413, 415, 422])
+  test(`directory.probe: a server that refuses the new question with ${String(status)} is asked the way it knows`, async (t) => {
+    for (const entry of [rawEntry(NOW), keyEntry(NOW)]) {
+      const put = (its: Answer) => look(t, entry, (w) => w.set('a.example.com/mcp', ofBefore(status, its)));
+      const asks = await put({ status: 401 });
+      assert.deepEqual([asks.whats, asks.dead, questions(asks.web)], [[], false, BOTH]);
+      const open = await put(json({}));
+      assert.deepEqual([open.whats, open.dead], [['open'], true]);
+      const gone = await put({ status });
+      assert.deepEqual([gone.whats, gone.dead], [['no_answer'], true]);
+    }
+  });
+
+test('directory.probe: what says something about this moment or about who asks is no reason for a second question', async (t) => {
+  for (const [status, whats] of [
+    [401, []],
+    [403, []],
+    [408, ['no_answer']],
+    [429, ['no_answer']],
+    [503, ['no_answer']],
+  ] as const) {
+    const got = await look(t, rawEntry(NOW), (w) =>
+      w.set('a.example.com/mcp', ofBefore(status, { status: 401 })),
+    );
+    assert.deepEqual([got.whats, questions(got.web)], [whats, [BOTH[0]]], String(status));
+  }
+});
 
 test('directory.probe: a service with a key refuses without one, and no sign-in is looked for', async (t) => {
   const { web, whats } = await look(t, keyEntry(NOW));
