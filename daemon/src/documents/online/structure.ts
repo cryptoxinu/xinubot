@@ -9,6 +9,7 @@ import type { Book } from '../xlsx/workbook.ts';
 import { changedMeanwhile, checkName } from './cells.ts';
 import { inWords, lostWith } from './lost.ts';
 import { sendsOf } from './outward.ts';
+import { markOf } from './paired.ts';
 import { type Page, type Pages, lonelySpot, nameOf, pagesOf } from './spots.ts';
 import {
   type KeptCell,
@@ -54,6 +55,12 @@ export const printsOf = (
   of?: { left: number; right: number },
 ): string[] =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => page.print(from + i, undefined, of));
+/** Of rows without a print: in which columns they have formulas. */
+export const formsOf = (page: Page, from: number, to: number): string[] =>
+  printsOf(page, from, to).map((print, i) => (print === '' ? markOf(page, from + i) : ''));
+/** Whether a stretch of rows from `top` on ends with the last one of the sheet. */
+export const lastOf = (page: Page, top: number, rows: readonly string[]): { isLast?: true } =>
+  top + rows.length > page.bottom ? { isLast: true } : {};
 /** The same of rows that go or move, with their formulas. */
 export const wholesOf = (page: Page, from: number, to: number): string[] =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => page.whole(from + i));
@@ -121,9 +128,12 @@ export function taken(
         : [];
     }),
   );
+  const forms = formsOf(page, top, top + before.length - 1);
+  const stay = (all: readonly string[]): string[] => all.filter((_, i) => !gone.has(top + i));
   const watched: Block = {
     ...{ is: 'block', name: `${page.name}!${namesOf(runs)}`, sheetId: page.online.id, top, before },
-    ...{ after: before.filter((_, i) => !gone.has(top + i)), back: { put: 'in', runs } },
+    ...{ after: stay(before), back: { put: 'in', runs } },
+    ...{ ...lastOf(page, top, before), forms: { before: forms, after: stay(forms) } },
     ...(canUndo ? { gone: cells, shorter } : {}),
   };
   return { watched, cells, broken, ends, lost, spills };
@@ -178,7 +188,11 @@ function putIn(o: Both, { from, count }: { from: number; count: number }): Onlin
   checkRows(page, row, row);
   const [top, to] = [Math.max(1, row - 1), Math.min(page.bottom, row + AROUND)];
   const before = printsOf(page, top, to);
-  const after = [...before.slice(0, row - top), ...Array<string>(count).fill(''), ...before.slice(row - top)];
+  const forms = formsOf(page, top, to);
+  const withNew = (all: readonly string[]): string[] => [
+    ...[...all.slice(0, row - top), ...Array<string>(count).fill('')],
+    ...all.slice(row - top),
+  ];
   const rows = inRows(row, count);
   return {
     steps: [
@@ -191,7 +205,8 @@ function putIn(o: Both, { from, count }: { from: number; count: number }): Onlin
     watched: [
       {
         ...{ is: 'block', name: `${page.name}!${rows}`, sheetId: page.online.id, top },
-        ...{ before, after, back: { put: 'out', runs: [{ row, count }] } },
+        ...{ before, after: withNew(before), back: { put: 'out', runs: [{ row, count }] } },
+        ...{ ...lastOf(page, top, before), forms: { before: forms, after: withNew(forms) } },
       },
     ],
     diff: [

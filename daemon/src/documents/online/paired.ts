@@ -4,6 +4,8 @@ import type { Page } from './spots.ts';
 export interface Paired {
   nowOf: ReadonlyMap<number, number>;
   oldOf: ReadonlyMap<number, number>;
+  /** By what each row was known, and is now. There is no row 0. */
+  marks: { old: readonly string[]; now: readonly string[] };
 }
 
 /** By what a row is known: what it holds, or in which columns it has formulas where it holds nothing else. */
@@ -37,10 +39,8 @@ export function paired(was: Page, is: Page, written: Written, most: { old: numbe
   const marks = (page: Page, last: number): string[] =>
     Array.from({ length: last + 1 }, (_, row) => (row === 0 ? '' : markOf(page, row)));
   // Whatever stands there was put there by the edit, also where another row held just that before.
-  const [old, now] = [
-    marks(was, most.old),
-    marks(is, most.now).map((mark, at) => (written.has(at) ? `written/${at}` : mark)),
-  ];
+  const [old, all] = [marks(was, most.old), marks(is, most.now)];
+  const now = all.map((mark, at) => (written.has(at) ? `written/${at}` : mark));
   const [nowOf, oldOf] = [new Map<number, number>(), new Map<number, number>()];
   const pair = (row: number, at: number): void => {
     nowOf.set(row, at);
@@ -117,7 +117,7 @@ export function paired(was: Page, is: Page, written: Written, most: { old: numbe
     if (row <= most.old) pair(row, at);
     last = [row, at];
   }
-  return { nowOf, oldOf };
+  return { nowOf, oldOf, marks: { old, now: all } };
 }
 const between = (from: number, to: number): number[] =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);

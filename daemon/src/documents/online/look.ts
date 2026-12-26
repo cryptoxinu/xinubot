@@ -6,11 +6,12 @@ import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { countRows, plainHolds } from './append.ts';
 import { cellsBack } from './cells.ts';
-import { backSoFar, downBy, shorterNow } from './half.ts';
+import { isExcel } from './excel.ts';
+import { type Tried, backSoFar, downBy, shorterNow } from './half.ts';
 import { hasMarks } from './lost.ts';
 import { isInOrder } from './order.ts';
 import { sendsOf } from './outward.ts';
-import { type Holds, type Page, type Pages, fromRow, pagesOf, rowOf } from './spots.ts';
+import { type Holds, type Page, type Pages, fromRow, nameOf, pagesOf, rowOf } from './spots.ts';
 import {
   type KeptCell,
   type Looked,
@@ -21,7 +22,7 @@ import {
   type Watched,
   checkOpen,
 } from './steps.ts';
-import { cellsOf, checkRows, deletesOf, inRows, printsOf, taken } from './structure.ts';
+import { cellsOf, checkRows, deletesOf, formsOf, inRows, lastOf, printsOf, taken } from './structure.ts';
 
 type Rows = Extract<Watched, { is: 'rows' }>;
 type Block = Extract<Watched, { is: 'block' }>;
@@ -35,7 +36,45 @@ const inRange = (page: Page, { top, bottom, left, right }: Sorted['step']): stri
 const rowsIn = ({ top, bottom }: Sorted['step']): number[] =>
   Array.from({ length: bottom - top + 1 }, (_, i) => top + i);
 
-function stateOf(pages: Pages, w: Watched): State {
+/**
+ * What is known of an edit before anybody looks. `isDone`: the service has said that it carried it out. `isSure`: what is
+ * read now shows it, too.
+ */
+export interface Known {
+  isDone: boolean;
+  isSure: boolean;
+}
+const CARRIED_OUT: Known = { isDone: true, isSure: true };
+const NOT_HEARD: Known = { isDone: false, isSure: false };
+
+/**
+ * Where the last rows of a sheet go, those that are to stay are there before it as well, so what was below them counts
+ * too. Rows that look the same before and after prove nothing: only the word of the service says what became of them.
+ */
+function blockState(page: Page, w: Block, { isDone, isSure }: Known): State {
+  const { before, after, forms, within, top } = w;
+  const isAt = (all: readonly string[], now: typeof formsOf): boolean => {
+    const count = w.isLast === true ? Math.max(before.length, after.length) : all.length;
+    const to = top + count - 1;
+    return isSame(now(page, top, to), [...all, ...Array<string>(count - all.length).fill('')]);
+  };
+  const prints = (all: readonly string[]): boolean => isAt(all, (p, a, b) => printsOf(p, a, b, within));
+  const [isOld, isNew] = [prints(before), prints(after)];
+  if (isOld && isNew) {
+    const [old, own] =
+      forms === undefined ? [true, true] : [isAt(forms.before, formsOf), isAt(forms.after, formsOf)];
+    if (old !== own) return own ? 'after' : 'before';
+    return isDone ? 'after' : 'other';
+  }
+  if (isNew) return 'after';
+  // An empty row that came in among empty ones and rows with nothing but formulas has moved those.
+  if (isOld) return forms === undefined || isAt(forms.before, formsOf) ? 'before' : 'other';
+  // Somebody may have written below the last row right after it.
+  const isThere = isSure && isSame(printsOf(page, top, top + after.length - 1, within), after);
+  return isThere ? 'after' : 'other';
+}
+
+function stateOf(pages: Pages, w: Watched, known: Known): State {
   const page = pages.get(w.is === 'cell' ? w.spot.sheetId : w.is === 'sorted' ? w.step.sheetId : w.sheetId);
   if (page === undefined) return 'gone';
   switch (w.is) {
@@ -43,7 +82,10 @@ function stateOf(pages: Pages, w: Watched): State {
       const row = rowOf(page, w.spot);
       if (row === null) return 'gone';
       const is = page.at(row, w.spot.column);
-      return is === w.after ? 'after' : is === w.before ? 'before' : 'other';
+      if (is === w.after) return 'after';
+      // Its row has moved, and what was written may have come to where that stood before.
+      const isBeside = row !== w.spot.row && page.at(w.spot.row, w.spot.column) === w.after;
+      return is === w.before && !isBeside ? 'before' : 'other';
     }
     case 'rows': {
       const more = w.rows.map((row, i) => countRows(page, row) - (w.had[i] ?? 0));
@@ -55,12 +97,8 @@ function stateOf(pages: Pages, w: Watched): State {
       if (less.every((n, i) => n >= (w.wanted[i] ?? 1))) return 'after';
       return less.every((n) => n <= 0) ? 'before' : 'other';
     }
-    case 'block': {
-      const now = (all: readonly string[]): string[] =>
-        printsOf(page, w.top, w.top + all.length - 1, w.within);
-      if (isSame(now(w.after), w.after)) return 'after';
-      return isSame(now(w.before), w.before) ? 'before' : 'other';
-    }
+    case 'block':
+      return blockState(page, w, known);
     case 'sorted': {
       const now = inRange(page, w.step);
       if (w.order !== undefined && isSame(now, w.order)) return 'after';
@@ -75,13 +113,17 @@ function stateOf(pages: Pages, w: Watched): State {
 }
 
 /** Whether what an edit was to do is there. It is asked right after a batch, and when its answer was lost. */
-export async function lookAt(now: Book, all: readonly Watched[]): Promise<Looked[]> {
+export async function lookAt(
+  now: Book,
+  all: readonly Watched[],
+  known: Known = NOT_HEARD,
+): Promise<Looked[]> {
   const pages = await pagesOf(now);
-  return all.map((w) => ({ name: w.name, state: stateOf(pages, w) }));
+  return all.map((w) => ({ name: w.name, state: stateOf(pages, w, known) }));
 }
 
 /** What an edit wrote goes back to what stood there before, wherever nobody has changed it since (rule 32). */
-export async function planBack(now: Book, all: readonly Watched[]): Promise<OnlinePlan> {
+export async function planBack(now: Book, all: readonly Watched[], tried?: Tried): Promise<OnlinePlan> {
   const pages = await pagesOf(now);
   const cells = all.flatMap((w) => (w.is === 'cell' && w.follows !== true ? [w] : []));
   const { left, ...out } = await cellsBack(now, pages, cells);
@@ -99,15 +141,21 @@ export async function planBack(now: Book, all: readonly Watched[]): Promise<Onli
         : w.is === 'rows'
           ? rowsOut(now, pages, page, w)
           : w.is === 'block'
-            ? blockBack(now, pages, page, w, left)
+            ? blockBack({ now, pages, page, left, tried }, w)
             : sortedBack(page, w);
+    if (one === 'unclear') {
+      left.push(
+        `${w.name}: an undo before this one got no clear answer, and nobody can say here how much of these rows is back already`,
+      );
+      continue;
+    }
     if (one === null) {
       left.push(`${w.name}: somebody has changed these rows since, or moved them`);
       continue;
     }
     if (one.steps.length === 0) continue;
     steps.push(...one.steps);
-    watched.push(one.watched);
+    watched.push(one.watched, ...(one.beside ?? []));
     diff.push(...one.diff);
     guard.push(one.guard);
   }
@@ -131,6 +179,8 @@ const hasBack = (w: Watched): boolean =>
 interface Back {
   steps: Step[];
   watched: Watched;
+  /** What is written elsewhere because of these rows. */
+  beside?: Watched[];
   diff: OnlinePlan['diff'];
   guard: Json;
 }
@@ -210,11 +260,15 @@ const firstRows = (page: Page, { rows: [row] }: Rows): readonly number[] => {
   return first === undefined ? [] : page.rowsWith(first.column, first.holds);
 };
 
-function blockBack(now: Book, pages: Pages, page: Page, w: Block, left: string[]): Back | null {
+function blockBack(
+  o: { now: Book; pages: Pages; page: Page; left: string[]; tried: Tried | undefined },
+  w: Block,
+): Back | 'unclear' | null {
+  const { now, pages, page, left } = o;
   const { back, sheetId } = w;
   const { runs } = back;
   if (back.put === 'out') {
-    if (stateOf(new Map([[sheetId, page]]), w) !== 'after') return null;
+    if (blockState(page, w, CARRIED_OUT) !== 'after') return null;
     // Somebody may have written into the rows that were empty: their print would say so, and a formula has none.
     return cellsOf(page, runs).length > 0 || runs.some((r) => anyMarks(page, r))
       ? null
@@ -223,8 +277,8 @@ function blockBack(now: Book, pages: Pages, page: Page, w: Block, left: string[]
   if (w.gone === undefined)
     throw needsApp('what these rows held was not kept. The history of versions at the service has it');
   // An undo before this one may have come only so far.
-  const soFar = backSoFar(page, w);
-  if (soFar === null) return null;
+  const soFar = backSoFar(page, w, o.tried && { is: o.tried, inParts: isExcel(now) });
+  if (soFar === null || soFar === 'unclear') return soFar;
   const { isIn, missing } = soFar;
   const rest = runs.slice(isIn.length);
   const first = runs[0]?.row ?? 1;
@@ -236,6 +290,7 @@ function blockBack(now: Book, pages: Pages, page: Page, w: Block, left: string[]
   });
   const sheets = now.entries.map((e) => e.name.toLowerCase());
   const longer: Step[] = [];
+  const beside: Watched[] = [];
   const diff: OnlinePlan['diff'] = missing.map((c) => ({
     ...{ sheet: page.name, ref: `${letterOf(c.column)}${first + c.row}` },
     ...{ before: '', after: short(c.holds.slice(2), 200) },
@@ -250,20 +305,31 @@ function blockBack(now: Book, pages: Pages, page: Page, w: Block, left: string[]
       left.push(`${name}: its formula has changed since, so look whether it reads the rows again`);
       continue;
     }
+    // A service that takes it in parts would put the rows in and say no to this, and the sum would be a wrong one.
+    checkOpen(on, at, spot.column);
     const row = on === page ? downBy(rest, at) : at;
+    beside.push({
+      ...{ is: 'cell', name: nameOf(on, row, spot.column), spot: { ...spot, row } },
+      ...{ before: holds, after: before, follows: true },
+    });
     longer.push({ step: 'put', sheetId: spot.sheetId, row, column: spot.column, holds: before });
     diff.push({
       ...{ sheet: on.name, ref: `${letterOf(spot.column)}${row}` },
       ...{ before: short(holds.slice(2), 200), after: short(before.slice(2), 200) },
     });
   }
+  const to = w.top + w.before.length - more - 1;
+  const before = printsOf(page, w.top, to);
   return {
     steps: [...inserts, ...putsOf(missing, sheetId, first), ...longer],
     watched: {
-      ...{ is: 'block', name: w.name, sheetId, top: w.top, after: w.before },
-      before: printsOf(page, w.top, w.top + w.before.length - more - 1),
-      back: { put: 'out', runs },
+      ...{ is: 'block', name: w.name, sheetId, top: w.top, before, after: w.before },
+      ...{ back: { put: 'out', runs }, ...lastOf(page, w.top, before) },
+      ...(w.forms === undefined
+        ? {}
+        : { forms: { before: formsOf(page, w.top, to), after: w.forms.before } }),
     },
+    beside,
     diff,
     guard: ['in', sheetId, missing.map((c) => [c.row, c.column, c.holds])],
   };
@@ -277,7 +343,7 @@ function sortedBack(page: Page, w: Sorted): Back | null {
   const { step, cells } = w;
   if (cells === undefined)
     throw needsApp('the old order was not kept. The history of versions at the service has it');
-  if (stateOf(new Map([[step.sheetId, page]]), w) !== 'after') return null;
+  if (stateOf(new Map([[step.sheetId, page]]), w, CARRIED_OUT) !== 'after') return null;
   const { top, bottom, left, right, sheetId } = step;
   // The old values go into cells, and a formula or a note that somebody has put there since belongs to its row.
   if (anyMarks(page, { row: top, count: bottom - top + 1 })) return null;

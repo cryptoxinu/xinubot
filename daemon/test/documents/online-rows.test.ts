@@ -146,6 +146,21 @@ test('online.structure: rows that go are those that were read, and undo brings b
   assert.deepEqual([x.s.at('C3'), x.s.at('D3'), x.s.at('E3')], [10, 0.1, '=C3*D3']);
 });
 
+test("online.undo: rows that an undo has put back go again only after a yes, for they are the owner's own", async (t) => {
+  const x = await lab(t);
+  const gone = await allowed(x, await x.edit(x.w, x.source, structure('delete_rows', '3')));
+  const back = done(await x.undo(x.w, gone));
+  assert.deepEqual(orders(x), ['Order', 'A-1', 'A-2', 'A-3']);
+  const again = await x.undo(x.w, back);
+  assert.match(asked(x, again), /A-2.*\(gone\)/);
+  assert.deepEqual([x.sent(), orders(x)[2]], [2, 'A-2']);
+  done(await x.answer(x.w, again));
+  assert.deepEqual(orders(x), ['Order', 'A-1', 'A-3']);
+  // What the edit itself has added goes without a question.
+  const more = done(await x.edit(x.w, x.source, append([order(1)])));
+  assert.equal(done(await x.undo(x.w, more))['state'], 'done');
+});
+
 test('online.arrange: a table is sorted after a yes, and its old order comes back', async (t) => {
   const plain = ORDERS.map((r) => r.slice(0, 4));
   const x = await lab(t, { rows: plain });
@@ -167,7 +182,11 @@ test('online.arrange: a table is sorted after a yes, and its old order comes bac
   refusedWith(await x.undo(x.w, answer), 'conflict', /changed these rows since/);
   assert.deepEqual([x.sent(), x.s.at('C3')], [1, 5]);
   x.s.type('C3', 4);
-  done(await x.undo(x.w, answer));
+  // The undo moves rows as the edit did, so it asks as that did.
+  const back = await x.undo(x.w, answer);
+  assert.match(asked(x, back), /in the order that it had before/);
+  assert.deepEqual([x.sent(), orders(x)], [1, ['Order', 'A-2', 'A-3', 'A-1']]);
+  done(await x.answer(x.w, back));
   assert.deepEqual(orders(x), ['Order', 'A-1', 'A-2', 'A-3']);
   // A row that somebody adds meanwhile would be torn from its table.
   const baseTag = await x.tag(x.w, x.source);

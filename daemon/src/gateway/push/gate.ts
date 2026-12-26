@@ -21,6 +21,8 @@ const SAFETY = new Set([
 ]);
 /** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
 const WORTH_KNOWING = new Set([
+  // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it.
+  'outcome_not_done',
   ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
   'long_work_waits',

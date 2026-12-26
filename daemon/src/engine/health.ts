@@ -129,6 +129,28 @@ export function noteUnknown(t: Tx, a: Action, code: UnknownCode): void {
 }
 const UNKNOWN_ACTIONS: NoticeAction[] = ['open', 'ack'];
 
+const FOUND = {
+  whole: 'This was done after all. Xinu Bot was not sure at first and has looked it up.',
+  part: 'Only a part of this was done. Xinu Bot was not sure at first and has looked it up. It does not do the rest by itself, so look at it before you go on.',
+  none: 'This was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
+} as const;
+/** How a look-up ended for a run that is over: the last word of its bot was that nobody knows it yet (rule 15). */
+export function noteFound(t: Tx, a: Action): void {
+  if (isBlanked(a)) return;
+  const { online, name } = a.target;
+  const isPart = (a.receipt?.ref as { part?: unknown } | undefined)?.part === true;
+  const how = a.state !== 'confirmed' ? 'none' : isPart ? 'part' : 'whole';
+  const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
+  // The name of a file is text of whoever gave it.
+  const isNamed = online === true && typeof name === 'string' && name !== '';
+  putNotice(t, {
+    ...{ code: how === 'whole' ? 'outcome_done' : 'outcome_not_done', actionId: a.id, runId: a.runId },
+    ...{ text: `${isNamed ? `"${name.slice(0, 120)}": ` : ''}${FOUND[how]}`, actions: UNKNOWN_ACTIONS },
+    ...(isNamed ? { labels: a.labels } : {}),
+    ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),
+  });
+}
+
 /** While paused nothing is looked up, so the owner is told of each such action at once (SEC-128). */
 export function noteUnchecked(t: Tx): void {
   for (const a of unknownActions(t)) noteUnknown(t, a, 'outcome_unchecked');

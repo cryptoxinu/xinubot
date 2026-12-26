@@ -5,6 +5,7 @@ import type { Called } from '../../src/tools/types.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import type { Typed } from '../support/fake-sheets.ts';
 import { type Lab, ORDERS, PIECES, allowed, done, lab, set } from './support/orders.ts';
+import { STOCK, excelLab } from './support/workbooks-online.ts';
 
 const table = { sheet: 'Data', range: 'A1:E4', headerRows: 1 };
 const append: JsonObject = {
@@ -14,7 +15,7 @@ const append: JsonObject = {
 const structure = (kind: string, at: string): JsonObject => ({ op: 'structure', kind, sheet: 'Data', at });
 const orders = (x: Lab): unknown[] => x.s.column('A');
 
-/** The answer to an edit, in whose very second somebody does something, before the service carries it out or after it. */
+/** The answer to an edit, while which goes out somebody does something, before the service carries it out or after it. */
 async function met(
   t: TestContext,
   change: JsonObject,
@@ -87,6 +88,42 @@ test('online.beside: what a new row or a longer sum wrote over is named', async 
   const over = await met(t, append, { rows, before: rowIn });
   assert.match(JSON.stringify(over.answer['hit']), /A5 .*A-3.* held .*A-3/, over.told);
   await noUndo(over);
+});
+
+test('online.beside: a row that went because somebody else had just taken out the one that was to go is named', async (t) => {
+  const twice = await met(t, structure('delete_rows', '3'), { before: (x) => x.s.remove(3, 1) });
+  assert.deepEqual(orders(twice.x), ['Order', 'A-1']);
+  assert.equal(twice.answer['state'], 'partial', twice.told);
+  assert.match(JSON.stringify(twice.answer['notKnown']), /4:4 .*A-3.* was to stay and is gone/);
+  assert.doesNotMatch(JSON.stringify(twice.answer['notKnown']), /A-2/);
+  await noUndo(twice);
+  // The row below holds nothing but a formula.
+  const sum = await met(t, structure('delete_rows', '4'), {
+    ...{ rows: [...ORDERS, [null, null, '=SUM(C2:C4)'], ['End']], before: (x: Lab) => x.s.remove(4, 1) },
+  });
+  assert.deepEqual(orders(sum.x), ['Order', 'A-1', 'A-2', 'End']);
+  assert.equal(sum.answer['state'], 'partial', sum.told);
+  assert.match(JSON.stringify(sum.answer['notKnown']), /5:5 was to stay and is gone/);
+  await noUndo(sum);
+});
+
+test('online.beside: in a workbook a row that went while others were sorted is named', async (t) => {
+  const [data] = STOCK;
+  const rows = [...(data?.rows ?? []), ['A-4', null, 6, 2, { f: 'C5*D5', v: 12 }]];
+  const x = await excelLab(t, {
+    sheets: [{ name: 'Data', rows, tables: [{ name: 'Orders', ref: 'A1:E5' }] }],
+  });
+  const c = await x.edit(x.w, x.source, {
+    ...{ op: 'arrange', table: 'Orders', sort: [{ field: 'Pieces', dir: 'desc' }] },
+    remove: [{ field: 'Order', op: 'eq', value: 'A-2' }],
+  });
+  x.excel.before = (w) => w.remove(3, 1);
+  const answer = await allowed(x, c);
+  x.excel.before = () => undefined;
+  const told = JSON.stringify(answer);
+  assert.deepEqual([x.book.at('A2'), x.book.at('A3'), x.book.at('A4')], ['A-4', 'A-1', null], told);
+  assert.equal(answer['state'], 'partial', told);
+  assert.match(JSON.stringify(answer['notKnown']), /4:4 .*A-3.* was to stay and is gone/, told);
 });
 
 test('online.beside: an order that left a row out names it', async (t) => {

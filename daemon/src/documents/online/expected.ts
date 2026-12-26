@@ -18,6 +18,8 @@ export interface Strayed {
   hit: string[];
   misplaced: string[];
   notKnown: string[];
+  /** Among what is not known are rows that have gone. */
+  isRowLost?: boolean;
 }
 type Put = Extract<Step, { step: 'put' }>;
 type Sort = Extract<Step, { step: 'sort' }>;
@@ -80,7 +82,11 @@ export async function strayed(
     all.push(sort === undefined ? moved(c) : sorted(c, sort));
   }
   const join = (key: keyof Strayed): string[] => all.flatMap((s) => s[key]).slice(0, MOST);
-  return { hit: join('hit'), misplaced: join('misplaced'), notKnown: join('notKnown') };
+  const isRowLost = all.some((s) => s.isRowLost === true);
+  return {
+    ...{ hit: join('hit'), misplaced: join('misplaced'), notKnown: join('notKnown') },
+    ...(isRowLost ? { isRowLost } : {}),
+  };
 }
 
 function moved(c: Case): Strayed {
@@ -97,6 +103,7 @@ function moved(c: Case): Strayed {
     hit: [...a.hit, ...b.hit],
     misplaced: ofNew(c, puts, pairs),
     notKnown: [...a.notKnown, ...b.notKnown],
+    ...(b.isRowLost === true ? { isRowLost: true } : {}),
   };
 }
 
@@ -171,41 +178,72 @@ function ofPuts(
 const columnsAt = (puts: readonly Landed[], to: number): Set<number> =>
   new Set(puts.flatMap((p) => (p.to === to ? [p.put.column] : [])));
 
+const GONE = 'is gone, though it was to stay';
+/** Somebody has taken rows out at the same moment, and the sheet does not say whose doing which one is. */
+const GONE_TOO =
+  'was to stay and is gone, or was changed at the same moment. Nobody can say whether this edit did it or somebody else';
+
 /**
- * Rows that went in the place of those that were to go. The steps are taken back on the sheet as it is now: where a row
- * has gone, a gap comes back, and the old rows that are missing between its two neighbours are the ones that went.
+ * Rows that went in the place of those that were to go, or beside them. The steps are taken back on the sheet as it is
+ * now: where a row has gone, a gap comes back, and the old rows that are missing between its two neighbours are those
+ * that went. Rows that look alike are counted, for nobody can say which of them is left.
  */
-function ofRows({ was, is, steps, isSure }: Case, { nowOf, oldOf }: Paired): Omit<Strayed, 'misplaced'> {
+function ofRows(
+  { was, is, steps, isSure }: Case,
+  { nowOf, oldOf, marks }: Paired,
+): Omit<Strayed, 'misplaced'> {
   const goes = new Set(goneIn(steps));
-  const isFull = (row: number): boolean => markOf(was, row) !== '';
-  const left = [...goes].filter((row) => isFull(row) && nowOf.has(row));
-  // As long as none of them is still there, nothing else can have gone in its place.
-  if (goes.size === 0 || (left.length === 0 && [...goes].some(isFull))) return { hit: [], notKnown: [] };
-  const rows: (number | 'gap' | null)[] = upTo(is.bottom).map((at) => oldOf.get(at) ?? null);
+  if (goes.size === 0) return { hit: [], notKnown: [] };
+  const mark = (row: number): string => marks.old[row] ?? '';
+  const isFull = (row: number): boolean => mark(row) !== '';
+  /** So many more rows of a kind are there than were to be, or fewer. */
+  const off = new Map<string, number>();
+  const count = (kind: string, n: 1 | -1): void => void off.set(kind, (off.get(kind) ?? 0) + n);
+  marks.old.forEach((kind, row) => {
+    if (!goes.has(row)) count(kind, -1);
+  });
+  for (const kind of marks.now) count(kind, 1);
+  const isLess = (row: number): boolean => (off.get(mark(row)) ?? 0) < 0;
+  const left = [...goes].filter((row) => {
+    const at = nowOf.get(row);
+    return isFull(row) && at !== undefined && ((off.get(mark(row)) ?? 0) > 0 || marks.now[at] !== mark(row));
+  });
+  // Where one of them is there still, or none held anything, what is missing there went in its place.
+  const isClear = left.length > 0 || ![...goes].some(isFull);
+  const rows: (number | 'gap' | 'new' | null)[] = upTo(is.bottom).map(
+    (at) => oldOf.get(at) ?? ((marks.now[at] ?? '') === '' ? null : 'new'),
+  );
   for (const s of steps.toReversed())
     if (s.step === 'insert') rows.splice(s.row - 1, s.count);
     else if (s.step === 'delete') {
       while (rows.length < s.row - 1) rows.push(null);
       rows.splice(s.row - 1, 0, ...Array.from({ length: s.count }, () => 'gap' as const));
     }
-  const hit: number[] = [];
-  let [above, gaps] = [0, 0];
+  const [hit, unclear]: [number[], number[]] = [[], []];
+  let [above, gaps, others] = [0, 0, 0];
   for (const row of [...rows, was.bottom + 1]) {
     if (row === 'gap') gaps += 1;
+    if (row === 'new') others += 1;
     if (typeof row !== 'number') continue;
     const missing = upTo(row - above - 1)
       .map((n) => above + n)
       .filter((r) => isFull(r) && !nowOf.has(r));
-    // More rows are missing than the edit took: somebody else has taken some, and nobody knows which.
-    if (missing.length <= gaps) hit.push(...missing.filter((r) => !goes.has(r)));
-    [above, gaps] = [row, 0];
+    const stays = missing.filter((r) => !goes.has(r));
+    const lost = stays.filter(isLess);
+    // Rows of which nobody knows which ones they were may be some of these.
+    if (gaps > 0 && isClear && missing.length <= gaps) hit.push(...lost);
+    else if (gaps > 0 && stays.length > others) unclear.push(...lost);
+    [above, gaps, others] = [row, 0, 0];
   }
   return {
-    hit: hit.map((row) => `${rowName(was, row)} is gone, though it was to stay`),
-    notKnown:
-      isSure && hit.length === 0
+    hit: hit.map((row) => `${rowName(was, row)} ${GONE}`),
+    notKnown: [
+      ...unclear.map((row) => `${rowName(was, row)} ${GONE_TOO}`),
+      ...(isSure && hit.length === 0
         ? left.map((row) => `${rowName(was, row)} was to go and is there still`)
-        : [],
+        : []),
+    ],
+    ...(unclear.length === 0 ? {} : { isRowLost: true }),
   };
 }
 
@@ -296,18 +334,6 @@ function sorted({ was, is, steps, isSure }: Case, sort: Sort): Strayed {
     })
     .sort((a, b) => a.at - b.at);
   const [hit, notKnown]: [string[], string[]] = [[], []];
-  // The service took rows out by their numbers first.
-  const isThere = (row: number): boolean => both.some((b) => b.row === row);
-  const left = [...goes].filter(isThere);
-  const missing = [...old].flatMap(([print, row]) =>
-    row === null || goes.has(row) || now.has(print) ? [] : [row],
-  );
-  if (isSure && left.length > 0) {
-    if (missing.length === left.length)
-      hit.push(...missing.map((row) => `${rowName(was, row)} is gone, though it was to stay`));
-    else notKnown.push(...left.map((row) => `${rowName(was, row)} was to go and is there still`));
-  }
-
   const ours = both.filter((b) => own.has(b.row));
   const [first, last] = [ours[0]?.at ?? 0, ours.at(-1)?.at ?? 0];
   const [lowest, highest] = [Math.min(...own), Math.max(...own)];
@@ -322,16 +348,39 @@ function sorted({ was, is, steps, isSure }: Case, sort: Sort): Strayed {
     sort.by,
     isOld,
   );
+
+  // The service took rows out by their numbers first. Where the new order stands, it has done that, too.
+  const isThere = (row: number): boolean => both.some((b) => b.row === row);
+  const left = [...goes].filter(isThere);
+  const missing = [...old].flatMap(([print, row]) =>
+    row === null || goes.has(row) || now.has(print) ? [] : [row],
+  );
+  let isRowLost = false;
+  if (goes.size > 0 && (isSure || (isDone && !isOld))) {
+    if (left.length > 0 && missing.length === left.length)
+      hit.push(...missing.map((row) => `${rowName(was, row)} ${GONE}`));
+    else {
+      // Only a row that stood near them can have come to their place.
+      const reach = missing.length + goes.size;
+      const near = missing.filter((row) => [...goes].some((g) => Math.abs(row - g) <= reach));
+      isRowLost = near.length > 0;
+      notKnown.push(
+        ...near.map((row) => `${rowName(was, row)} ${GONE_TOO}`),
+        ...left.map((row) => `${rowName(was, row)} was to go and is there still`),
+      );
+    }
+  }
+  const lost = isRowLost ? { isRowLost } : {};
   hit.push(
     ...among.map(({ row }) => `${rowName(was, row)} was sorted among the rows, though it is none of them`),
   );
-  if (isDone || (isOld && !isSure)) return { hit, misplaced: [], notKnown };
+  if (isDone || (isOld && !isSure)) return { hit, misplaced: [], notKnown, ...lost };
   const out = ours.filter(({ at }) => at < sort.top || at > sort.bottom);
   if (out.length > 0)
     hit.push(...out.map(({ row }) => `${rowName(was, row)} was left out when the rows were sorted`));
   else if (isSure && among.length === 0)
     notKnown.push(`${placeText(is.name, rangeText(sort))} is not in the order that was asked for`);
-  return { hit, misplaced: [], notKnown };
+  return { hit, misplaced: [], notKnown, ...lost };
 }
 /** The row of everything that these columns hold, or null where several rows hold the same. */
 function placesOf(page: Page, of: { left: number; right: number }): Map<Holds, number | null> {

@@ -24,6 +24,7 @@ interface Page {
   /** By the number of the row and of the column, from 1. */
   rows: Cell[][];
   tables: NamedArea[];
+  isProtected: boolean;
 }
 interface Area {
   top: number;
@@ -80,7 +81,7 @@ export class FakeWorkbook {
     const { book } = opened;
     for (const { name } of book.entries) {
       const sheet = await book.sheet(name);
-      const page: Page = { name, rows: [], tables: [] };
+      const page: Page = { name, rows: [], tables: [], isProtected: sheet?.facts.protected === true };
       const { grid } = sheet ?? {};
       if (grid?.used != null)
         grid.each(grid.used, (cell, row, column) => {
@@ -140,6 +141,10 @@ export class FakeWorkbook {
     this.#insert(this.#page(), row, count);
     this.#saved();
   }
+  remove(row: number, count: number): void {
+    this.#delete(this.#page(), row, count);
+    this.#saved();
+  }
 
   #insert(p: Page, at: number, count: number): void {
     while (p.rows.length < at) p.rows.push([]);
@@ -163,29 +168,33 @@ export class FakeWorkbook {
     );
     for (const t of p.tables) t.bottom = isGone(t.bottom) ? at - 1 : up(t.bottom);
   }
+  /** Formulas that read this sheet follow, on the others those that name it. */
   #follow(page: Page, row: (n: number, isRange: boolean) => number | null, end: (n: number) => number): void {
-    for (const cells of page.rows)
-      for (const c of cells)
-        if (c.f !== undefined)
-          c.f = c.f.replace(REF, (...m: (string | undefined)[]) => {
-            const [, a = '', from = '', b = '', top = '', x, to, y, bottom] = m;
-            const first = row(Number(top), bottom !== undefined);
-            if (bottom === undefined) return first === null ? '#REF!' : `${a}${from}${b}${first}`;
-            const last = end(Number(bottom));
-            if (first === null || first > last) return '#REF!';
-            return `${a}${from}${b}${first}:${x ?? ''}${to ?? ''}${y ?? ''}${last}`;
-          });
+    const named = new RegExp(`(?<=\\b${page.name}!)${REF.source}`, 'g');
+    for (const p of this.pages)
+      for (const cells of p.rows)
+        for (const c of cells)
+          if (c.f !== undefined)
+            c.f = c.f.replace(p === page ? REF : named, (...m: (string | undefined)[]) => {
+              const [, a = '', from = '', b = '', top = '', x, to, y, bottom] = m;
+              const first = row(Number(top), bottom !== undefined);
+              if (bottom === undefined) return first === null ? '#REF!' : `${a}${from}${b}${first}`;
+              const last = end(Number(bottom));
+              if (first === null || first > last) return '#REF!';
+              return `${a}${from}${b}${first}:${x ?? ''}${to ?? ''}${y ?? ''}${last}`;
+            });
   }
 
   #value(p: Page, row: number, column: number, deep = 0): Cell['v'] {
     const { v, f } = this.#cell(p, row, column);
     if (f === undefined) return v;
     if (deep > 50) return '#NUM!';
+    const on = /^SUM\((\w+)!/.exec(f)?.[1];
     const of = (r: string | undefined, c: string | undefined): number => {
-      const x = this.#value(p, Number(r), numberOf(c ?? ''), deep + 1);
+      const x = this.#value(on === undefined ? p : this.#page(on), Number(r), numberOf(c ?? ''), deep + 1);
       return typeof x === 'number' ? x : 0;
     };
-    const sum = /^SUM\(\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)\)$/.exec(f);
+    const sum = /^SUM\((?:\w+!)?\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)\)$/.exec(f);
     if (sum !== null) {
       let all = 0;
       for (let r = Number(sum[2]); r <= Number(sum[4]); r++)
@@ -207,7 +216,7 @@ export class FakeWorkbook {
     this.file.body = makeBook({
       ...(this.names === undefined ? {} : { names: this.names }),
       sheets: this.pages.map((p) => ({
-        name: p.name,
+        ...{ name: p.name, isProtected: p.isProtected },
         rows: p.rows.slice(1).map((cells, i) =>
           cells.slice(1).map((c, k): CellMade | null => {
             const v = this.#value(p, i + 1, k + 1);
@@ -243,6 +252,7 @@ export class FakeWorkbook {
     if (address === undefined) return no(400, 'InvalidArgument');
     const a = areaOf(address);
     if (method === 'GET' && what === '') return this.#told(page, a);
+    if (page.isProtected) return no(403, 'AccessDenied');
     const says = `${method} ${what === '' ? 'range' : what}`;
     if (method === 'PATCH' && what === '') {
       const [formulas, looks] = [gridOf(body['formulas']), gridOf(body['numberFormat'])];

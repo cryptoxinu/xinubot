@@ -165,7 +165,7 @@ const beingLookedUp = ({ target }: Action): Outcome => {
   const back = noUndo(target);
   return {
     ...said(
-      `this has gone out, or was about to, and what came of it is being looked up. If that cannot be found out, a card tells the owner. Do not make this call again${back === '' ? '' : `. If it is there: ${back}`}`,
+      `this has gone out, or was about to, and what came of it is being looked up. As soon as that is known you are told, as long as you are at work, and after that a card tells the owner. If it cannot be found out, a card says so. Do not make this call again${back === '' ? '' : `. If it is there: ${back}`}`,
     ),
     isError: false,
   };
