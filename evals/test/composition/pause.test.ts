@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { request } from 'node:http';
 import { test } from 'node:test';
 import { calls, says } from '../../src/world/story.ts';
 import { type World, newWorld } from '../../src/world/world.ts';
@@ -9,8 +11,13 @@ const SEND_MS = 2000;
 /** `Supervisor.orderly` of Xinu Host. */
 const HOST_WAITS_MS = 10_000;
 
-/** What is left of the undo time shortly before the signal. A request that stays open keeps the gateway for longer. */
-const LEFT_MS = 700;
+/**
+ * What is left of the undo time shortly before the signal. A request that stays open keeps the gateway for longer: for
+ * an even part of what a stop has beside the time of a send, half a second now and less with each module that stops.
+ */
+const LEFT_MS = 300;
+/** The same when the request is opened. The daemon waits ten seconds for a body, so it still does when the time ends. */
+const OPENED_MS = 4000;
 
 /** Whether the daemon takes no request any more, which is the first thing that a stop does. */
 const isRefused = (w: World): Promise<boolean> =>
@@ -18,11 +25,14 @@ const isRefused = (w: World): Promise<boolean> =>
     () => false,
     () => true,
   );
-/** A request whose body never comes. The daemon has it when it answers another one that came later. */
+/** A request whose body never comes. The daemon says "continue" when it has the head and begins to wait for the body. */
 async function openRequest(w: World): Promise<void> {
-  const body = w.phone.raw('POST', '/hello', null, { unsigned: true, endless: true });
-  body.catch(() => undefined);
-  await w.phone.call('GET', '/health');
+  const to = { host: '127.0.0.1', port: w.port, method: 'POST', path: '/v1/hello' };
+  const open = request({ ...to, agent: false, headers: { expect: '100-continue' } });
+  open.flushHeaders();
+  await once(open, 'continue');
+  // It is cut in the end, with the daemon.
+  open.on('error', () => undefined);
 }
 
 test('composition.pause_mid_dispatch: what is under way ends, and what waits goes out only after the owner resumed', async (t) => {
@@ -152,14 +162,20 @@ test('composition.stop_undo_ends: a mail whose undo time ends after the signal d
   const mail = await w.actionOf(run);
   await w.approve(w.phone, mail);
   const until = Number((await w.action(mail))['undo_until']);
-  await w.later(until - w.clock.now() - LEFT_MS);
-  // After the clock has moved, or its time would be over at once.
+  const leave = (ms: number): Promise<void> => w.later(Math.max(0, until - w.clock.now() - ms));
+  await leave(OPENED_MS);
   await openRequest(w);
+  await leave(LEFT_MS);
   const stopped = w.stop();
   await w.sees('the stop has begun', () => isRefused(w));
   assert.ok(w.clock.now() < until, 'the signal came before the end of the undo time');
   await stopped;
-  assert.ok(w.clock.now() > until, 'the daemon still lived when the time ended');
+  const said = w.daemon.lines.filter((l) => l.includes('"event":"stop.'));
+  assert.ok(
+    said.some((l) => l.includes('"module":"serve"')),
+    `the request kept the gateway for all of its turn: ${said.join('\n')}`,
+  );
+  assert.ok(w.clock.now() > until, `the daemon still lived when the time ended: ${said.join('\n')}`);
   assert.equal(w.outside.done.length, 0);
   assert.equal((await w.action(mail))['state'], 'approved');
 

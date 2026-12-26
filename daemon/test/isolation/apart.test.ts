@@ -48,6 +48,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
   await t.test(
     'places: no file, log, stream, notice, request or answer of the one holds the other',
     async () => {
+      await Promise.all([a.allBegun(), b.allBegun()]);
       const found = await places(pair);
       reads.push(...found.reads);
       assert.deepEqual(found.findings, []);

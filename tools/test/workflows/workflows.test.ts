@@ -404,7 +404,7 @@ test('workflows.draft: the job that tells for all is green only for what was tri
     const isTried = CHANGED === 'true' && DRAFT === 'false';
     const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
     const SHARED = isTried ? 'mac phone' : ' ';
-    const DAEMON = isTried ? '1/2 2/2' : ' ';
+    const DAEMON = isTried ? '1/3 2/3 3/3' : '  ';
     const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
@@ -477,7 +477,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
 
   const green = (PHONE: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { SHARED: 'mac phone', DAEMON: '1/2 2/2' };
+    const others = { SHARED: 'mac phone', DAEMON: '1/3 2/3 3/3' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -536,7 +536,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
 
   const green = (SHARED: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/2 2/2' };
+    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/3 2/3 3/3' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -545,7 +545,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
     assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
 });
 
-test('workflows.draft: both halves of the daemon are counted, and together they run all that one job ran', () => {
+test('workflows.draft: every part of the daemon is counted, and together they run all that one job ran', () => {
   interface Step {
     id?: string;
     if?: string;
@@ -572,7 +572,7 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
     names.map((n) => `\${{ needs.daemon.outputs.${n} }}`).join(' '),
   );
 
-  // What a half runs: the steps without a part of their own, and those that name it.
+  // What a part runs: the steps without a part of their own, and those that name it.
   const runs = (part: string): string[] =>
     daemon.steps.flatMap((s) => {
       const of = /matrix\.part == '([^']+)'/.exec(s.if ?? '')?.[1];
@@ -611,7 +611,7 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
-  assert.equal(green(parts.join(' ')), true, 'both');
+  assert.equal(green(parts.join(' ')), true, 'all');
   parts.forEach((part, i) =>
     assert.equal(green(parts.with(i, '').join(' ')), false, `${part} is missing or was skipped`),
   );

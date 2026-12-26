@@ -10,8 +10,8 @@ This page says what there is today. Two things are missing that real data needs:
 
 - **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
   `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
-- **No locked volume.** The data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of
-  that folder.
+- **No locked volume by itself.** Xinu Host makes none. Only `scripts/home-setup.sh` does (see "The steps"). Without it the
+  data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of that folder.
 
 So put nothing into Xinu Bot yet that you could not do without, and nothing that must not be read by an administrator of
 this Mac.
@@ -19,23 +19,39 @@ this Mac.
 ## Why these steps
 
 Xinu Bot gets a user account of its own on the Mac. Other users and their programs then cannot read its files, its keys
-or its browser, and Xinu Bot cannot read theirs. You set this up once. After that it asks you nothing about it.
+or its browser, and it cannot read what they keep closed to it. You set this up once. After that it asks you nothing about
+it.
 
 ## The steps
+
+**First, download and look who made it.** In your administrator account download the four files of the newest release into one
+new folder: `Xinu-Host.dmg`, `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.dmg`. Open Terminal, go to that
+folder and type this one line:
+
+```
+spctl --assess --type open --context context:primary-signature -vv Xinu-Install.dmg && mkdir kit && hdiutil attach -quiet -readonly -nobrowse -mountpoint kit Xinu-Install.dmg
+```
+
+macOS now says who made the installer. Go on only when it says `source=Notarized Developer ID`, and `origin=` ends with your
+own Team ID. Compare it with the one at developer.apple.com/account, under "Membership details", and with nothing that is
+written in a release: whoever could change the installer could change that too. If it says anything else, start nothing and
+delete the files. What you start next gets your administrator password.
+
+**Then one command** does steps 2 and 3 and makes the locked volume: `bash kit/scripts/home-setup.sh Xinu-Host.dmg`. It makes
+the user itself, so do not make one first. With `--dry-run` before the name of the image it shows each step and changes
+nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 
 1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
    firewall is on.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
 3. **Install as administrator.** Sign in to your administrator account and put Google Chrome from its maker into the
-   folder Applications. Then download the four files of the newest release into one new folder: `Xinu-Host.dmg`,
-   `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.tar.gz`. Open Terminal, go to that folder and type this,
-   with the name of the user from step 2 in the place of `botuser`:
+   folder Applications. Then type this in the folder with the four files, with the name of the user from step 2 in the place
+   of `botuser`:
 
    ```
-   tar -xf Xinu-Install.tar*
-   "Xinu Install/scripts/install-mac.sh" --dry-run --account botuser Xinu-Host.dmg
-   "Xinu Install/scripts/install-mac.sh" --account botuser Xinu-Host.dmg
+   bash kit/scripts/install-mac.sh --dry-run --account botuser Xinu-Host.dmg
+   bash kit/scripts/install-mac.sh --account botuser Xinu-Host.dmg
    ```
 
    The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for
@@ -67,9 +83,13 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 
 ## After a restart
 
-Nothing runs until you have signed in twice: once to unlock the disk, once as Xinu Bot's user. Then lock the screen
-again. Your phone tells you when the Mac has been quiet and is waiting for this. You can do both sign-ins from another
-Mac through screen sharing.
+**Somebody has to sign in at that Mac.** Until then nothing of Xinu Bot runs, and no app can start it from afar. The disk
+is locked until a password is typed at the first screen, and Xinu Bot runs only while its own user is signed in. So sign
+in there as Xinu Bot's user, then lock the screen again. Your phone tells you when the Mac has been quiet and is waiting
+for this.
+
+If you pick Xinu Bot's user at the first screen already, one sign-in should be enough for both. Nobody has tried that on
+a real Mac yet, so plan for two.
 
 ## What this does not do
 
@@ -80,6 +100,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, repeat step 3 once |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, download it anew and repeat step 3 once |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
 | You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

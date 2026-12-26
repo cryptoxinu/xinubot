@@ -376,7 +376,7 @@ private struct TimelineRowView: View {
   }
 }
 
-/// A card in a thread. It counts as seen after a second on the screen.
+/// A card in a thread. It counts as seen after a second on the screen, or when the Mac can be told of it again.
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
@@ -392,10 +392,14 @@ private struct ThreadCard: View {
         stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
     }
     .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-    .task(id: isVisible && scenePhase == .active) {
-      guard isVisible, scenePhase == .active else { return }
+    .task(id: isInFront) {
+      guard isInFront else { return }
       try? await Task.sleep(for: .seconds(1))
       if !Task.isCancelled { await model.saw(card) }
     }
+  }
+
+  private var isInFront: Bool {
+    isVisible && scenePhase == .active && model.workspace.link.isLive
   }
 }

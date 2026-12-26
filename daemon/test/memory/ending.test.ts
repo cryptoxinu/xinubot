@@ -828,6 +828,26 @@ test('debt.care: another person, another thing, a plan or a part of it ends no d
   );
 });
 
+test('debt.currency: a sum with its currency in letters is settled by that currency alone', async (t) => {
+  for (const kept of ['EUR 500', '500 EUR', '€500'])
+    for (const [paid, ends] of [
+      ['€500', true],
+      ['EUR 500', true],
+      ['500', true],
+      ['$500', false],
+      ['USD 500', false],
+      ['500 yen', false],
+    ] as const) {
+      const text = `I paid Otto back ${paid}`;
+      const s = await told(
+        t,
+        [`I owe Otto ${kept}`, grave('debt/otto', kept)],
+        [text, owes(text, { span: text, updates: row(kept) })],
+      );
+      assert.deepEqual(open(s).includes(kept), !ends, `${kept}: ${text}: ${open(s).join(' | ')}`);
+    }
+});
+
 // -- A wrong stance ends nothing by itself
 
 test('stance.alone: "denied" and "done" end nothing that the words do not call over', async (t) => {

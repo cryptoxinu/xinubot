@@ -72,7 +72,7 @@ export const routesLoad = async (sentences: readonly Routed[] = ownSentences()):
   oneEach(sentences.length, await tokensOf(sentences, []));
 
 /** Those that take `only`, one provider, and those of them that take `part`, one part of the sentences. */
-const ONE_PROVIDER: ReadonlySet<string> = new Set(['skills', 'task-picks', 'task-routes']);
+const ONE_PROVIDER: ReadonlySet<string> = new Set(['skills', 'task-picks', 'task-routes', 'vault']);
 const IN_PARTS: ReadonlySet<string> = new Set(['task-routes']);
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
@@ -85,6 +85,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   vault: () => loadOf(),
   models: () => null,
   memory: () => null,
+  style: () => null,
 };
 
 export interface Estimate {

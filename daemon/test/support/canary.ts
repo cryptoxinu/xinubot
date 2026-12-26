@@ -273,7 +273,7 @@ export function plant(x: MemoryTest): string {
 export const plantFrom = (x: MemoryTest, account: string): void => x.tx((t) => plantRows(x, t, account));
 
 /** The columns that still hold a trace, whatever the inventory says of them. */
-export function columnsWith(x: MemoryTest): string[] {
+export function columnsWith(x: Pick<MemoryTest, 'tx'>): string[] {
   return x.tx((t) => {
     const { db } = openOf(t);
     const tables = db

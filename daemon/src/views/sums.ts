@@ -1,6 +1,6 @@
 import type { Block, TableBlock, View, Worked } from '@xinu/proto';
 import { derive, unitOf } from './derive.ts';
-import { amountOf, canonical, isMoney } from './numbers.ts';
+import { amountOf, canonical, isMoney, mayStandFor } from './numbers.ts';
 import type { Report } from './report.ts';
 import { isEmpty, isWorked, omit } from './rows.ts';
 
@@ -8,7 +8,6 @@ import { isEmpty, isWorked, omit } from './rows.ts';
 const IN_UNIT = ['sum', 'mean', 'min', 'max', 'last', 'change', 'left', 'per'];
 
 const TIMES = /^(min(ute)?s?|h|hrs?|hours?|days?|nights?|weeks?|months?|years?)\b/i;
-const SIGNS: Record<string, RegExp> = { $: /^[A-Z]{2}D\b/, '¥': /^(JPY|CNY)\b/, kr: /^(SEK|NOK|DKK)\b/ };
 const first = (unit: string): string => canonical(unit.trim().split(/[\s/]/, 1)[0] ?? '');
 
 /** Whether two units are one, as far as code can tell. "EUR so far" and "€" are EUR, and "night" is "nights". */
@@ -16,7 +15,7 @@ function isOneUnit(a: string, b: string): boolean {
   const [own, other] = [first(a), first(b)];
   const plain = (unit: string): string => unit.toLowerCase().replace(/(?<=..)s$/, '');
   if (own === '' || other === '' || plain(own) === plain(other)) return true;
-  return SIGNS[own]?.test(other) === true || SIGNS[other]?.test(own) === true;
+  return mayStandFor(own, other) || mayStandFor(other, own);
 }
 
 /** Whether a number of the rows' unit may not be called by the other. */
@@ -84,7 +83,10 @@ function unitsIn(t: TableBlock, keys: readonly string[]): string[] {
     const own = unitOf(t, key);
     for (const r of t.rows) {
       const amount = amountOf(r.cells[key]);
-      if (amount !== null) units.add(canonical(amount.unit === '' ? own : amount.unit));
+      if (amount === null) continue;
+      const unit = canonical(amount.unit);
+      // "$100" in a column of USD is no other dollar.
+      units.add(unit === '' || mayStandFor(unit, canonical(own)) ? canonical(own) : unit);
     }
   }
   return [...units].filter((u) => u !== '');
@@ -95,8 +97,11 @@ function checkAdded(t: TableBlock, report: Report): void {
   for (const [i, c] of t.columns.entries()) {
     if ((c.kind !== 'sum' && c.kind !== 'share') || c.of === undefined) continue;
     const path = `blocks.${t.id}.columns[${i}]`;
-    const [one = '', ...others] = unitsIn(t, c.kind === 'share' ? c.of.slice(0, 1) : c.of);
-    const other = others.find((u) => !isOneUnit(one, u));
+    const units = unitsIn(t, c.kind === 'share' ? c.of.slice(0, 1) : c.of);
+    // Each with each: "$" goes with USD and with CAD, which do not go together.
+    const [one, other] = units
+      .flatMap((a, k) => units.slice(k + 1).map((b) => [a, b] as const))
+      .find(([a, b]) => !isOneUnit(a, b)) ?? [units[0] ?? '', undefined];
     if (other !== undefined)
       report.fault(
         path,

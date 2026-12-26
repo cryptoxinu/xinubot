@@ -1,7 +1,9 @@
+import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ranked } from '../../src/tools/search.ts';
 import type { FoundTool } from '../../src/tools/types.ts';
+import { draftTool } from '../../src/voices/tool.ts';
 
 const tool = (name: string, description = '', operation = 'call'): FoundTool => ({
   ...{ name, operation, description, parameters: {}, vendorText: false },
@@ -57,4 +59,24 @@ test('tool_search.words: one and many are the same word, and small words find no
   assert.deepEqual(names('a', [tool('mcp:a:list_a_thing', 'A list of the things')]), []);
   assert.deepEqual(names('new', [tool('mcp:a:news')]), ['mcp:a:news'], 'it is not told apart');
   assert.deepEqual(names('nothing of this', HOUSE), []);
+});
+
+test('tool_search.writing: what the owner says when somebody is to hear something finds the tool that writes', () => {
+  const { name, description } = draftTool({} as never);
+  const all = [
+    ...HOUSE,
+    tool('mcp:wiki:write_page', 'Wiki. Changes a page'),
+    tool(name, description, 'draft'),
+  ];
+  for (const said of [
+    'write Anna that I come later',
+    'tell Tom that the plan comes on Friday',
+    'answer Ines',
+    'text Nora that I am late',
+    'message to a colleague on Slack',
+    'draft a mail to an investor',
+  ])
+    assert.ok(names(said, all, 2).includes(name), `${said}: ${names(said, all).join()}`);
+  assert.equal(names('write Anna that I come later', [...HOUSE, tool(name, description, 'draft')])[0], name);
+  assert.ok(!names('close my account at the bank', all).includes(name));
 });

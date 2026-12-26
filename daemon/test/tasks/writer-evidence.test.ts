@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readTask } from '../../src/tasks/schema/check.ts';
-import { madeOf } from '../../src/tasks/teach/proposal.ts';
+import { madeOf, titleFrom } from '../../src/tasks/teach/proposal.ts';
 import { learntLine } from '../../src/tasks/teach/receipt.ts';
 import { saidIn } from '../../src/tasks/teach/said.ts';
 import { proposalIn } from '../../src/tasks/teach/writer.ts';
@@ -147,4 +147,36 @@ test('writer-evidence: what the owner has refused is a rule, also when the write
     const look = { sources: [], rules: [], steps: [{ words: 'compare them' }, { words: 'look at Kestrel' }] };
     assert.ok(ban(look, words)[1]?.includes('look at Kestrel'), last);
   }
+});
+
+test('writer-evidence: a number with a comma is kept whole, whether the writer leaves it out or is away', () => {
+  const words =
+    'Whenever I ask for a hotel, look at Innfinder, never go below $1,200, then tell me what 1,500 euros would get me.';
+  const said = [typed(words)];
+  const whole = [{ messageId: 'msg_1', start: 0, end: words.length }];
+  const o = { id: TASK_ID, places: NO_PLACES, at: 0, taken: new Set<string>(), madeBy: 'owner' as const };
+  const forgets = {
+    ...{ ...TRAVEL_WRITTEN, title: 'Hotel', when: 'Whenever I ask for a hotel', inputs: [] },
+    ...{ sources: [{ label: 'Innfinder' }], steps: [], rules: [] },
+  };
+  for (const [who, task] of [
+    ['left out', madeOf(forgets, said, { ...o, whole }).task],
+    ['away', made(said).task],
+  ] as const) {
+    assert.deepEqual(
+      task.rules.map((r) => [r.words, r.check]),
+      [['never go below $1,200', { kind: 'limit', field: 'price', op: 'min', value: '1200 USD' }]],
+      who,
+    );
+    assert.ok(
+      task.steps.some((s) => s.text === 'tell me what 1,500 euros would get me'),
+      `${who}: ${JSON.stringify(task.steps)}`,
+    );
+  }
+  assert.equal(titleFrom('Whenever I ask for a car under $1,200, look at Rondo.'), 'Car under $1,200');
+  // A comma beside one digit alone parts as before.
+  const two = made([
+    typed('Whenever I ask for a hotel, look at Innfinder, at most 3,never above 900 euros.'),
+  ]);
+  assert.deepEqual(two.task.rules.at(-1)?.words, 'never above 900 euros');
 });

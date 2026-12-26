@@ -271,7 +271,10 @@ function storeAt(
     if (o.restore !== undefined)
       noteRestored(
         tx,
-        { kind: o.restore.kind ?? 'rollback', set: 'a-set', startedAt: o.restore.at, at: o.restore.at },
+        {
+          ...{ kind: o.restore.kind ?? 'rollback', set: 'a-set', startedAt: o.restore.at, at: o.restore.at },
+          ...{ epoch: 2, setAt: 0, auditN: 0, lost: [], lostBefore: [] },
+        },
         NO_DID,
       );
   });
