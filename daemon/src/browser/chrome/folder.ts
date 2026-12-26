@@ -74,12 +74,8 @@ export class ProfileFolder {
       signal.throwIfAborted();
       this.#mayAct();
       if (startedAt === null) continue;
-      const first = there.find((p) => p.pid === pid);
-      const isIt =
-        first === undefined
-          ? there.some((p) => p.pgid === pid && p.startedAt >= startedAt)
-          : first.startedAt === startedAt;
-      if (isIt) this.#leads(pid, startedAt);
+      // Somebody who has that number by now, and began at another time, is not made ours by this.
+      this.#leads(pid, startedAt);
     }
     if (this.#isClear || (await this.clear()) === 'other')
       throw new XinuError('conflict', 'another program uses the profile of the browser', {
@@ -145,6 +141,8 @@ export class ProfileFolder {
         this.#mayAct();
         // A Mac that is full of other work can be too slow to say it: it is asked again, or they would stay.
         if (++silent >= MOST_SILENT) throw e;
+        // Its silence is not the time that a Chrome has to end.
+        continue;
       }
       const most = this.#launch?.how === 'pending' && !this.#launch.isSeen ? START_MS + GONE_MS : GONE_MS;
       // Nobody is given up on who was not told to end.

@@ -398,16 +398,17 @@ test('chrome.stuck_start: one of which nobody sees the end keeps the browser off
 });
 
 test('chrome.unseen_end: a start that has failed keeps its place until its end was seen', async (t) => {
-  const { x, first } = await hangs(t, oursAt);
+  const { x, late, first } = await hangs(t, oursAt);
   x.s.isSilent = true;
-  await x.clock.advance(4000 + STUCK_MS + MINUTE);
+  late.reject(new Error('it was not started'));
+  await x.clock.advance(2000);
+  assert.equal(await first, 'tool_failed');
   assert.equal(x.running.why, STUCK);
   const starts = x.log.length;
   await assert.rejects(x.running.need('personal'), codeIs('tool_failed'));
   assert.deepEqual([x.log.length, x.s.ended], [starts, []], 'no other one begins');
   x.s.isSilent = false;
   await x.clock.advance(STUCK_MS);
-  assert.equal(await first, 'tool_failed');
   assert.deepEqual([x.s.ended, x.running.why, x.told.at(-1)], [[71, 72], null, 'ok']);
   await x.running.need('personal');
 });

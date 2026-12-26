@@ -139,7 +139,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   // With somebody there who can be what it left, that is not known.
   const u = folder();
   u.begins(Promise.resolve());
-  s.ps = [proc(72, 1)];
+  s.ps = [proc(72, 1, 72, Math.floor(clock.now() / 1000))];
   const unsure = assert.rejects(u.clear(), codeIs('conflict'));
   await clock.advance(20_000);
   await unsure;

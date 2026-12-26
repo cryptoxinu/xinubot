@@ -9,7 +9,6 @@ import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
 import { macBrowserSystem, processesIn } from '../../src/browser/chrome/system.ts';
 import { MOST_WAIT_MS, Running, STUCK, STUCK_MS } from '../../src/browser/running.ts';
 import { systemClock, withDeadline } from '../../src/clock.ts';
-import { XinuError } from '../../src/errors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { CHROME_APP, type ChromeLab, chromeLab, noChrome } from '../support/chrome-lab.ts';
 import { until } from '../support/engine-start.ts';
@@ -375,7 +374,7 @@ test('chrome.second_look: a Mac that says nothing of the sockets is asked once m
     elapsed: () => systemClock.elapsed(),
     setTimer: (ms, fn) => {
       // Only the looks at the sockets wait so long, and the test is their time.
-      if (ms < 5000 || ms > 60_000 || !isStarted) return systemClock.setTimer(ms, fn);
+      if (![5000, 60_000].includes(ms) || !isStarted) return systemClock.setTimer(ms, fn);
       timers.push({ ms, fn });
       return { cancel: () => undefined };
     },

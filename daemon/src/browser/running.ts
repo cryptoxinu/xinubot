@@ -251,6 +251,7 @@ export class Running {
       this.#switchOff({ say: LEAVING, until: this.#p.clock.now() + CALM_MS }, 'degraded');
       throw e;
     });
+    if (this.#off?.say === LEAVING) this.#off = null;
     signal.throwIfAborted();
     const app = await this.#checked(it);
     const chrome = await this.#start(app, join(this.#p.profiles, key), it, signal).catch((e: unknown) => {

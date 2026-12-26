@@ -343,17 +343,21 @@ describe('the browser service', { skip: noChrome }, () => {
   });
 
   test('lifecycle.two_tabs: a pause ends also when two tabs of nobody were just closed and the library forgets that', async () => {
-    const both = [await own('work'), await own('work')];
-    for (const o of both) await x.browser.visit(o, `${SHOP}/`);
-    const never = (): Promise<never> => new Promise(() => undefined);
-    const page = both[0]?.page?.page ?? assert.fail('no page');
-    page.context().close = never;
-    // One forgets the page, the other the whole context.
-    page.close = never;
-    const drops = both.map((o) => x.browser.drop(o));
-    await withDeadline(systemClock, 20_000, x.browser.pause(), () => new Error('the pause does not end'));
-    await withDeadline(systemClock, 1000, Promise.all(drops), () => new Error('a tab does not close'));
-    assert.deepEqual([x.browser.tabs.all.length, leases(), await running()], [0, 0, []]);
+    for (const what of ['page', 'context'] as const) {
+      const both = [await own('work'), await own('work')];
+      for (const o of both) await x.browser.visit(o, `${SHOP}/`);
+      const page = both[0]?.page?.page ?? assert.fail('no page');
+      const asked = Promise.withResolvers<void>();
+      (what === 'page' ? page : page.context()).close = () => {
+        asked.resolve();
+        return new Promise<never>(() => undefined);
+      };
+      const drops = both.map((o) => x.browser.drop(o));
+      await asked.promise;
+      await withDeadline(systemClock, 20_000, x.browser.pause(), () => new Error('the pause does not end'));
+      await withDeadline(systemClock, 1000, Promise.all(drops), () => new Error('a tab does not close'));
+      assert.deepEqual([x.browser.tabs.all.length, leases(), await running()], [0, 0, []], what);
+    }
   });
 
   test('lifecycle.pause_fails: a browser that does not end while the tabs are still closing fails the pause, and nothing else', async () => {
@@ -367,7 +371,8 @@ describe('the browser service', { skip: noChrome }, () => {
     try {
       await assert.rejects(x.browser.pause(), codeIs('conflict'));
     } finally {
-      [r.close, tabs.endAll] = [close, endAll];
+      r.close = close;
+      tabs.endAll = endAll;
     }
     await x.browser.pause();
   });
