@@ -17,7 +17,8 @@ import { REPOSITORY, Shelf } from '../support/update-lab.ts';
 import { provesWith } from '../support/update-proof.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { OFF_MS, type Opened, openFolder, readBeside, secretsOf } from './beside.ts';
-import { type Fault, triesParts } from './tries.ts';
+import { limitsBeforeSigned } from './parts/limits.ts';
+import { type Fault, doesBetween, triesParts } from './tries.ts';
 import { ready, signsAgain } from './world.ts';
 
 /**
@@ -192,7 +193,10 @@ export async function uses(t: TestContext, folder: string): Promise<Fault[]> {
   const { d } = w;
   await isIn(d, 'good');
   await ready(d);
-  const faults = await triesParts({ w, found }, { version, only: USES });
+  const faults = [
+    ...(await triesParts({ w, found }, { version, only: USES })),
+    ...(await doesBetween({ w, found }, version)),
+  ];
   const { previous } = await statusOf(d);
   if (previous?.dataFrom === undefined) throw new Error(`no way back: ${JSON.stringify(previous)}`);
   const { dataFrom } = previous;
@@ -235,6 +239,7 @@ export async function returns(t: TestContext, folder: string): Promise<Opened & 
     authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
   });
   await ready(d);
+  await limitsBeforeSigned(w, found);
   await signsAgain(d);
   return { ...{ w, found, differs } };
 }

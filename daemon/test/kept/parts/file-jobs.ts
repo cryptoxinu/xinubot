@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { JsonObject } from '@xinu/proto';
 import { openPdf } from '../../../src/documents/pdf/read.ts';
 import { pathIn, sends } from '../../documents/support/talk.ts';
 import { Desk } from '../../file-jobs/support/desk.ts';
@@ -38,6 +39,17 @@ const cardsIn = ({ d }: World, thread: string): number =>
   d.rows("SELECT 1 FROM cards WHERE thread_id = ? AND kind = 'file'", thread).length;
 const startsOf = (id: string): number =>
   desk.of('docs.start').filter((c) => (c.params as { jobId: string }).jobId === id).length;
+/** The owner asks for the second page, and gets it. */
+async function takesPage(w: World): Promise<Record<'thread' | 'job' | 'blob', string>> {
+  const { d } = w;
+  const thread = await w.thread();
+  const run = await sends(d.phone, thread, TAKES, 'plan.pdf', PLAN);
+  assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+  const { id: job, state, outputs, checks } = jobIn(w, thread);
+  assert.equal(state, 'done', String(checks));
+  const { files } = JSON.parse(String(outputs)) as { files: { blob: string }[] };
+  return { thread, job: String(job), blob: files[0]?.blob ?? '' };
+}
 async function isPage({ d }: World, blob: string): Promise<void> {
   const { bytes } = await d.phone.raw('GET', `/blobs/${blob}`);
   const pdf = await openPdf(Buffer.from(bytes));
@@ -54,12 +66,8 @@ export const fileJobs: Part = {
   },
   async put(w) {
     const { d } = w;
-    const [done, cut] = [await w.thread(), await w.thread()];
-    const run = await sends(d.phone, done, TAKES, 'plan.pdf', PLAN);
-    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
-    const { id: job, state, outputs, checks } = jobIn(w, done);
-    assert.equal(state, 'done', String(checks));
-    const { files } = JSON.parse(String(outputs)) as { files: { blob: string }[] };
+    const { thread: done, job, blob } = await takesPage(w);
+    const cut = await w.thread();
 
     desk.isStuck = true;
     try {
@@ -72,7 +80,7 @@ export const fileJobs: Part = {
     } finally {
       desk.isStuck = false;
     }
-    return { done, job: String(job), blob: files[0]?.blob ?? '', cut };
+    return { done, job, blob, cut };
   },
   async tries(w, found) {
     const { done, job, blob, cut } = found as Record<'done' | 'job' | 'blob' | 'cut', string>;
@@ -97,6 +105,7 @@ export const fileJobs: Part = {
     assert.equal(cardsIn(w, done), 1);
     await isPage(w, blob);
   },
+  between: takesPage,
   /** No copy has the rows of the jobs, and what came of one lies with its card. */
   async returns(w, found, way) {
     // The backup was made before them.
@@ -106,6 +115,12 @@ export const fileJobs: Part = {
     await isPage(w, blob);
     assert.equal(cardsIn(w, cut), 0);
     assert.deepEqual(w.d.rows('SELECT id FROM file_jobs'), [], 'a job was begun again');
+    // One of the later build is gone with its talk, and is not done a second time.
+    const { thread, job } = (found['between'] ?? {}) as JsonObject;
+    if (thread !== undefined) {
+      assert.deepEqual(w.d.rows('SELECT id FROM threads WHERE id = ?', thread as string), []);
+      assert.ok(startsOf(job as string) <= 1, 'its work was done again');
+    }
     const folder = join(w.d.root, 'work', 'file-jobs');
     await until(
       'what lay there for the jobs is gone',
