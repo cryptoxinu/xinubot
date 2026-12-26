@@ -63,7 +63,7 @@ const SIGN_INS = [
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
   // Their files (`fake-cloud.ts`), and where they keep the mail (`fake-mail`).
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
-  'gmail.googleapis.com',
+  ...['gmail.googleapis.com', 'mail.me.com'],
 ];
 /** The public services that ask for no account (`lookup-answers`). */
 const OPEN_SERVICES = ['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'];

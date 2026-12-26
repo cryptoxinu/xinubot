@@ -173,7 +173,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | Device key | P-256 signing, Secure Enclave, this device only | After login |
 | Approval key | P-256 signing, Secure Enclave, `privateKeyUsage` and `biometryCurrentSet`; no password, watch or other fallback | Touch ID for the enrolled fingers of this account |
 | Store key; pinned daemon key, device id, epoch, audit head | Keychain, data protection, this device only, the app's access group | After login |
-| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `link` | While the app is unlocked |
+| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `half_written` (begun on a card and not sent), `link` | While the app is unlocked |
 
 ## Behaviour
 ### L35a: pairing and keys
@@ -195,7 +195,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | 10 | On an unencrypted volume `persistent` is false: the mirror lives in memory and Health says so. |
 | 11 | On screen lock, sleep, a switch to another account, or 5 minutes without input (they do not run while a visible window shows a bot that answers, a live picture or a talk by voice), the app covers every window, closes the quick panel and the menu-bar panel, closes the store and drops the key from memory. While locked the menu-bar item shows its mark and count only; opening it, the shortcut, the Services entry or a drop asks for `authenticateOwner` first and keeps what was handed over in memory until then. It asks for `authenticateOwner` once after its start. Coming back on an unlocked Mac asks for nothing more: the first touch opens it at the same place, with the text that was half written. What was sent or typed and has not reached the daemon is kept in the sealed store, and on an unencrypted volume in memory. The signing sheet, the pairing window and the secure form are always left out of screen capture. |
 | 12 | Unpair, or a `device_revoked` answer signed by the pinned key, runs `MirrorVault.destroy` and `KeyVault.destroy`, removes delivered notices, badge, caches and saved state. An unsigned one only stops the link. |
-| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger` and `composer` stay. |
+| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger`, `composer` and `half_written` stay. |
 | 14 | A Mac that wakes after days syncs before it draws anything as current. Outbox items past their age are shown and not sent, a decision past its expiry is never sent, a stale read mark changes nothing, and its unsent text is offered beside the newer one. Delivered notices are checked against open cards before a new one is shown. |
 
 ### L35a: window, sidebar and composer
@@ -395,6 +395,15 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
    Without a key the sheet offers no way to sign, only the notice to those that can; the half minute between two is kept
    in the app and again by the daemon. A signed decision that has not left goes with its card; one that is on its way is
    refused by the daemon with the name of the first.
+9. The right to approve (rules 5 to 7). A renewal is believed from two sides: the offer is signed with the device key that
+   the daemon knows, and the app takes the new approval key only when the pinned daemon names its id in `GET /devices`.
+   Try to get another key in between, to let a code live on after the app closed, and to bring a Mac to a daemon that
+   only knows the way to it: without the proof of the earlier secret nothing is sent there. The app says `hostInstalled`
+   of itself, so it is no defence against a changed app, only against an owner who does not know what the two together
+   mean.
+10. A device in question (R-541). `sayFirst` and `notByYou` in `GET /devices` only help the owner: the daemon checks each
+   signature and each OK by itself, so an app that leaves them out gains nothing. Try to learn from them of a question
+   that was put to others, and to have an app keep "first say that it is yours" after the owner has answered.
 
 ## Defaults for open points
 | Point | Default |

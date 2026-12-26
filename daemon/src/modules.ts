@@ -140,7 +140,8 @@ export const modules = (o: {
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
-          // The owner's mail at Google and Microsoft 365 (L20a). It reads and has no way to send.
+          // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
+          // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
