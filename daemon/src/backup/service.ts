@@ -1162,6 +1162,7 @@ export class BackupRunner {
       for (const [plain, b] of index.blobs) if (!needed.has(blobName(b.stored))) index.blobs.delete(plain);
       index.save();
     }
+    if (gone.length > 0) this.#noteBest(gone);
     for (const set of gone) {
       await removeSet(to, set);
       index.dropped(set);
@@ -1219,9 +1220,7 @@ export class BackupRunner {
           purges.map((p) => p.id),
         );
       } else if (one !== undefined && isStale(one, purges)) {
-        const best = this.newestGood()?.name;
         await this.#clear(r, index, [set]);
-        this.#noteBest(best);
       } else {
         await r.place.to.remove(inSet(set, 'kept.age'));
         known.kept = null;
@@ -1231,12 +1230,15 @@ export class BackupRunner {
     });
   }
 
-  /** After a set went on the owner's word: the last good backup is the one that is left, and there may be none. */
-  #noteBest(before: string | undefined): void {
+  /**
+   * Before these sets go: the last good backup is the one that will be left, and there may be none. Were it said after
+   * them, a removal that is cut would leave the time of a set that is gone.
+   */
+  #noteBest(gone: readonly string[]): void {
     const { store, clock } = this.#p;
-    const best = this.newestGood();
-    if (best === null || best.name !== before)
-      store().tx((t) => putMeta(t, 'backup_last_good_at', best?.at ?? null, clock.now()));
+    const left = this.sets().findLast((s) => this.isGood(s.name) && !gone.includes(s.name));
+    if (left === undefined || left.name !== this.newestGood()?.name)
+      store().tx((t) => putMeta(t, 'backup_last_good_at', left?.at ?? null, clock.now()));
   }
 
   #audit(body: JsonObject): void {

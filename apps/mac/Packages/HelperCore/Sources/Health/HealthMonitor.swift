@@ -81,6 +81,9 @@ public final class HealthMonitor: Sendable {
     }
   }
 
+  /// What the daemon and the link hold open for others now. Nil when nobody knows.
+  public func saw(openPorts: [String]?) { last.withLock { $0.openPorts = openPorts ?? [] } }
+
   /// For `system.health`. The app makes the first check before it starts the daemon.
   public func postureRows() -> [PostureCheck] { last.withLock { $0.posture.map(\.row) } }
   public func dateRows() -> [DateRow] { last.withLock { $0.dates.rows } }
@@ -96,6 +99,7 @@ public final class HealthMonitor: Sendable {
     inputs.lastGood = now.lastGood
     inputs.version = version
     inputs.now = clock.now()
+    inputs.memory = mac.memory()
     inputs.permissions = Switches.namespaces.map { name in
       HelperNamespace(
         name: name, switchOn: now.switches.contains(name),

@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import type { Json, Labels } from '@xinu/proto';
+import { sureTime } from '../engine/nights.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -193,7 +194,7 @@ export class EditJournal {
     store().tx((t) => {
       const old = t
         .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
-        .all([clock.now()]);
+        .all([sureTime(t, clock.now())]);
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
         t.prepare("UPDATE doc_edits SET diff = '[]', path = '', labels = '{}' WHERE id = ?").run([id]);

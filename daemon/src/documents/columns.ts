@@ -120,9 +120,8 @@ class Texts {
     if (said.isMonth) this.months++;
     if (number !== null) this.#number(number);
     if (day !== null) this.#day(day);
-    if (number !== null || day !== null) return;
     if (said.isTruth) this.truths++;
-    this.#neither++;
+    else if (number === null && day === null) this.#neither++;
   }
   #number(n: NumberText): void {
     this.numbers++;
@@ -173,8 +172,10 @@ class Texts {
 /** Applies the rule to one text. A text that the rule cannot read stays one. */
 function byRule(v: Value, rule: TextRule): Value {
   if (v.kind !== 'text' || rule === null) return v;
-  if (rule === 'bool')
-    return { ...v, kind: 'bool', text: /^(?:true|wahr)$/i.test(v.text) ? 'true' : 'false' };
+  if (rule === 'bool') {
+    const isTrue = /^(?:true|wahr)$/i.test(v.text);
+    return isTrue || /^(?:false|falsch)$/i.test(v.text) ? { ...v, kind: 'bool', text: String(isTrue) } : v;
+  }
   if ('decimal' in rule) {
     const n = numberText(v.text);
     const digits = rule.decimal === '.' ? n?.point : n?.comma;

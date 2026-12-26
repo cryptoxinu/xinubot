@@ -6,13 +6,16 @@ import Synchronization
 /// and no window ever stands still.
 final class DiskLook: Sendable {
   static let patience: Double = 20
-  private static let queue = DispatchQueue(
+  static let queue = DispatchQueue(
     label: "xinu.backup.look", qos: .userInitiated, attributes: .concurrent)
 
   private let clock: any HostClock
+  private let queue: DispatchQueue
   private let isBusy = Mutex(false)
 
-  init(_ clock: any HostClock) { self.clock = clock }
+  init(_ clock: any HostClock, on queue: DispatchQueue = DiskLook.queue) {
+    (self.clock, self.queue) = (clock, queue)
+  }
 
   /// What the owner has asked for.
   func ask<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -37,7 +40,7 @@ final class DiskLook: Sendable {
   ) async throws -> T {
     let (answers, sink) = AsyncStream.makeStream(
       of: Result<T, any Error>.self, bufferingPolicy: .bufferingOldest(1))
-    Self.queue.async { sink.yield(work()) }
+    queue.async { sink.yield(work()) }
     let ending = Task { [clock] in
       guard (try? await clock.sleep(seconds: Self.patience)) != nil else { return }
       sink.yield(.failure(PlaceFault.silent))

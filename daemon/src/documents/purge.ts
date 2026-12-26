@@ -23,6 +23,14 @@ export const FILES_THAT_GO = `
     WHERE instr(m.blocks, w.blob) > 0 AND b.value ->> 'blob' = w.blob AND t.space = w.space AND ${OWN} = w.own
       AND m.id NOT IN ${REFS} AND t.id NOT IN ${REFS})`;
 
+/**
+ * Whether a message still says these bytes (?1) in this space (?2), and in this conversation (?3) or an open one ('').
+ * `which`: the messages that are looked at.
+ */
+export const stillSaid = (which: string): string => `
+  SELECT 1 AS n FROM messages m JOIN threads t ON t.id = m.thread_id, json_each(m.blocks) b
+  WHERE ${which} AND b.value ->> 'blob' = ?1 AND t.space = ?2 AND ${OWN} = ?3 LIMIT 1`;
+
 /** The messages beside an edit: those of its conversation, or all where that has none. */
 const NEAR = `(m.thread_id = e.thread_id OR NOT EXISTS (SELECT 1 FROM messages o WHERE o.thread_id = e.thread_id))`;
 /**

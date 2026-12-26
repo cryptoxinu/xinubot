@@ -76,9 +76,9 @@ public struct SavedChip<Items: View>: View {
     Menu {
       items
     } label: {
-      mark.target(drawn: Size.saved)
+      mark.room()
     }
-    .buttonStyle(.plain).accessibilityIdentifier(id)
+    .buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
   }
 }
 

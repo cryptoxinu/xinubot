@@ -103,6 +103,11 @@ export class EmbedderChild implements Embedder {
     return out;
   }
 
+  /** Gives its memory back now. The next question starts it again. */
+  rest(): void {
+    this.#runner.rest();
+  }
+
   /** At the end of the daemon. */
   stop(): void {
     this.#isOver = true;

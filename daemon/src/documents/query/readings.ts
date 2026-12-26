@@ -181,6 +181,9 @@ export class Reader {
       throw e;
     }
     const q = this.#q;
+    const isList = q.measures === undefined && q.groupBy === undefined;
+    // An answer names the number of all its rows, also where it shows only some.
+    const isLonger = isList && main.rows.length !== other.rows.length;
     const from = numberIn(q.after, (q.after ?? '').split(':')[0] ?? '', 'r');
     const part = (rows: readonly CellValue[][]): string[] =>
       (q.limit === undefined ? rows : rows.slice(from, from + q.limit)).map((r) => JSON.stringify(r));
@@ -189,7 +192,7 @@ export class Reader {
       a.sort();
       b.sort();
     }
-    if (a.length === b.length && a.every((x, i) => x === b[i])) return null;
+    if (!isLonger && a.length === b.length && a.every((x, i) => x === b[i])) return null;
     return q.measures === undefined
       ? `there are ${plural(other.rows.length, 'row')}`
       : figuresIn(q, main, other);

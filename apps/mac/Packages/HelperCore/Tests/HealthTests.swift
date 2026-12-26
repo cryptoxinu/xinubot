@@ -399,19 +399,52 @@ private func findings(
   }
 
   @Test func theCommandReplacesNobodysRoute() {
+    // Another program has the usual port. Ours is never one that the client can open to the internet.
     let other = site("mac.example.net:443", "/", "http://127.0.0.1:80")
     let address = HostAddress.read(.init(status: 0, output: other), port: 47616)
-    #expect(address.command?.hasSuffix("serve --bg --https=8443 47616") == true)
+    #expect(address.command?.hasSuffix("serve --bg --https=47616 47616") == true)
     // A port taken without a website is taken as well.
-    let plain = #"{"TCP":{"443":{"TCPForward":"127.0.0.1:22"},"8443":{"HTTPS":true}}}"#
-    let third = HostAddress.read(.init(status: 0, output: plain), port: 47616)
-    #expect(third.command?.contains("--https=10000 ") == true)
-    let all = #"{"TCP":{"443":{},"8443":{},"10000":{}}}"#
+    let plain = #"{"TCP":{"47616":{"TCPForward":"127.0.0.1:22"}}}"#
     var inputs = HealthInputs()
-    inputs.address = HostAddress.read(.init(status: 0, output: all), port: 47616)
+    inputs.address = HostAddress.read(.init(status: 0, output: plain), port: 47616)
     #expect(inputs.address.command == nil)
     let row = healthRows(inputs).first { $0.component == "address" }
     #expect(row?.state == "no_port" && row?.sentence.contains("serve") == false)
+  }
+
+  /// `open.internet`: only our own address counts here. Another program's is a finding of the posture.
+  @Test func anAddressOpenToTheInternetIsRed() {
+    let ours = "http://127.0.0.1:47615"
+    let paths = #""Handlers":{"/":{"Proxy":"\#(ours)"}}"#
+    for (open, isPublic) in [
+      (#"{"mac.example.net:47615":true}"#, true), (#"{"mac.example.net:443":true}"#, false),
+      (#"{"mac.example.net:47615":false}"#, false),
+    ] {
+      let output = #"{"Web":{"mac.example.net:47615":{\#(paths)}},"AllowFunnel":\#(open)}"#
+      var inputs = HealthInputs()
+      inputs.address = HostAddress.read(.init(status: 0, output: output), port: 47615)
+      let row = healthRows(inputs).first { $0.component == "address" }
+      #expect(row?.state == (isPublic ? "public" : "ok"))
+      #expect(row?.weight == (isPublic ? .critical : .fine))
+    }
+  }
+
+  @Test func aPortOpenToOthersIsRed() {
+    var inputs = HealthInputs()
+    #expect(!healthRows(inputs).contains { $0.component == "ports" })
+    inputs.openPorts = ["*:47615"]
+    let row = healthRows(inputs).first { $0.component == "ports" }
+    #expect(row?.weight == .critical && row?.sentence.contains("*:47615") == true)
+  }
+
+  @Test func shortMemoryIsARow() {
+    let gigabyte = 1024 * 1024 * 1024
+    for (free, pressure, isThere) in [(7, 1, false), (6, 1, true), (20, 2, true)] {
+      var inputs = HealthInputs()
+      inputs.memory = HostMemory(
+        freeBytes: free * gigabyte, pressure: pressure, swappedOutBytes: 0)
+      #expect(healthRows(inputs).contains { $0.component == "memory" } == isThere)
+    }
   }
 
   @Test func aNameTheOwnerEnteredServesWhereTheClientBelongsToAnotherAccount() {
@@ -435,7 +468,7 @@ private func findings(
     let row = { (inputs: HealthInputs) in healthRows(inputs).first { $0.component == "address" } }
     #expect(row(inputs)?.weight == .notice)
     inputs.address.route = .notPublished
-    #expect(row(inputs)?.sentence.hasSuffix("serve --bg 47615") == true)
+    #expect(row(inputs)?.sentence.hasSuffix("serve --bg --https=47615 47615") == true)
     inputs.startedWith = inputs.address
     inputs.address.route = .published("mac.example.net")
     #expect(row(inputs)?.state == "changed")

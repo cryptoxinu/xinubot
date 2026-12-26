@@ -26,7 +26,7 @@ public protocol SecretVault: Sendable {
 public final class Secrets: Sendable {
   public static let largest = 65_536
   let vault: any SecretVault
-  /// An entry is read, changed and written in one step.
+  /// Whoever reads and then writes does both in one step, and so nobody else writes or deletes in between.
   private let turn = Mutex(())
 
   public init(vault: any SecretVault) { self.vault = vault }
@@ -44,9 +44,12 @@ public final class Secrets: Sendable {
 
   /// From the secure form, or typed on another device. An entry of a connection leaves the rest of its bundle alone.
   public func put(_ name: String, _ value: JSONValue) throws {
-    switch try Self.given(name, value) {
-    case .text(let text): try vault.write(name, Data(text.utf8))
-    case .entry(let entry, let text): try turn.withLock { _ in try enter(name, [entry: text]) }
+    let given = try Self.given(name, value)
+    try turn.withLock { _ in
+      switch given {
+      case .text(let text): try vault.write(name, Data(text.utf8))
+      case .entry(let entry, let text): try enter(name, [entry: text])
+      }
     }
   }
 
@@ -149,7 +152,7 @@ public final class Secrets: Sendable {
     guard let kind = SecretName(name), kind.mayDelete else {
       throw HelperFailure(.policyBlocked, "this name is not deleted here")
     }
-    try vault.delete(name)
+    try turn.withLock { _ in try vault.delete(name) }
   }
 
   public func list() throws -> [StoredSecret] {

@@ -59,14 +59,20 @@ interface Word {
 const faceOf = (p: Piece): Face =>
   p.bold === true ? (p.italic === true ? 'both' : 'bold') : p.italic === true ? 'italic' : 'regular';
 
+/** A blank at which no line ends: between a figure and its unit, and in code, where the blanks count. */
+const HARD = '\u00a0';
+const BLANKS = /([^\S\u00a0]+)/;
+/** On the page it is a common one, so that code that is copied out runs. */
+const asDrawn = (text: string): string => text.replaceAll(HARD, ' ');
+
 /** Null for the end of a line that the text states. */
 function unitsOf(pieces: readonly Piece[]): (Unit | null)[] {
   const units: (Unit | null)[] = [];
   let isOpen = false;
   for (const p of pieces)
-    for (const text of p.text.split(/(\s+)/)) {
+    for (const text of p.text.split(BLANKS)) {
       if (text === '') continue;
-      if (/^\s+$/.test(text)) {
+      if (/^\s+$/.test(text) && !text.includes(HARD)) {
         isOpen = false;
         for (let n = text.split('\n').length - 1; n > 0; n--) units.push(null);
         continue;
@@ -114,7 +120,7 @@ export async function makePdf(markdown: string): Promise<Buffer> {
 
   /** The words of a text in lines of a width. One that is wider than a line is cut, behind a sign of an address if it can. */
   const linesOf = (pieces: readonly Piece[], size: number, width: number): Word[][] => {
-    const wide = (text: string, face: Face): number => fonts[face].widthOfTextAtSize(text, size);
+    const wide = (text: string, face: Face): number => fonts[face].widthOfTextAtSize(asDrawn(text), size);
     const lines: Word[][] = [[]];
     let used = 0;
     const turnLine = (): void => {
@@ -124,7 +130,7 @@ export async function makePdf(markdown: string): Promise<Buffer> {
     const put = (text: string, face: Face, apart: boolean): void => {
       const own = wide(text, face);
       const blank = apart && used > 0 ? wide(' ', face) : 0;
-      lines.at(-1)?.push({ text, face, width: own, apart: blank > 0 });
+      lines.at(-1)?.push({ text: asDrawn(text), face, width: own, apart: blank > 0 });
       used += blank + own;
     };
     /** Puts as much of it into this line as fits, and gives the rest. */
@@ -137,7 +143,7 @@ export async function makePdf(markdown: string): Promise<Buffer> {
         put(text, face, apart);
         return '';
       }
-      const nice = signs.slice(0, n).findLastIndex((c) => '/?&=-_.,#'.includes(c)) + 1;
+      const nice = signs.slice(0, n).findLastIndex((c) => `/?&=-_.,#${HARD}`.includes(c)) + 1;
       if (nice > n / 2) n = nice;
       if (n === 0 && used === 0) n = 1;
       if (n > 0) put(signs.slice(0, n).join(''), face, apart);
@@ -215,6 +221,8 @@ export async function makePdf(markdown: string): Promise<Buffer> {
       [b.header, ...b.rows].map((r) => r.map(textOf)),
       INSIDE,
     );
+    const most = PAGE.height - 2 * PAGE.edge;
+    let ofHeader = 0;
     const row = (cells: readonly (readonly Piece[])[], isHeader: boolean): void => {
       const lines = cells.map((c, i) =>
         linesOf(
@@ -223,14 +231,15 @@ export async function makePdf(markdown: string): Promise<Buffer> {
           (widths[i] ?? 0) - 2 * pad,
         ),
       );
-      const most = Math.max(1, ...lines.map((l) => l.length));
-      const needs = most * height + 2 * pad;
-      if (needs > PAGE.height - 2 * PAGE.edge - 40)
+      const needs = Math.max(1, ...lines.map((l) => l.length)) * height + 2 * pad;
+      if (needs > most - 40)
         throw wrong('one row of a table is longer than a page. Write its text below the table');
       if (y - needs - (isHeader ? 2 * height : 0) < bottom) {
         turn();
-        if (!isHeader) row(b.header, true);
+        // Above a row that needs the page for itself the names are not said again.
+        if (!isHeader && ofHeader + needs <= most) row(b.header, true);
       }
+      if (isHeader) ofHeader = needs;
       y -= needs;
       if (isHeader) page.drawRectangle({ x: PAGE.edge, y, width: INSIDE, height: needs, color: tone(FILL) });
       page.drawLine({
@@ -281,7 +290,7 @@ export async function makePdf(markdown: string): Promise<Buffer> {
         return flow(b.pieces, { left: 14, color: SOFT, bar: true });
       case 'code':
         for (const line of b.lines)
-          flow([{ text: line.replaceAll(' ', '\u00a0') }], { size: 9, left: 8, after: 0, bar: true });
+          flow([{ text: line.replaceAll(' ', HARD) }], { size: 9, left: 8, after: 0, bar: true });
         y -= 8;
         return;
       case 'table':

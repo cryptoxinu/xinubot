@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { swapped } from '../../src/redact/withheld.ts';
 
 const shed = { words: '4471', standIn: '[vault: Shed]', item: 'itm_1' };
 const know = { words: 'summer', standIn: '[vault: Know]', item: 'itm_2' };
@@ -115,4 +116,25 @@ test('withheld.form: a word that is also the name of a kind or a role leaves the
       `the event of ${words}`,
     );
   }
+});
+
+test('withheld.number: a value that is stored as a number goes as well, and a count or a place stays', () => {
+  const [pin, short] = [
+    { words: '4471829', standIn: '[vault: Shed]', item: 'itm_1' },
+    { words: '12', standIn: '[vault: Few]', item: 'itm_3' },
+  ];
+  const redactor = new PatternRedactor();
+  redactor.withhold({ threads: ['thr_a'], swaps: [pin, short] });
+  const said = (of: Json): JsonObject => ({ v: 12, at: 4471829, args: { pin: of, list: [1, of], n: 12 } });
+  assert.deepEqual(redactor.withoutWithheld(said(4471829), here), said('[vault: Shed]'));
+  // Another number of which it is a part is no such value.
+  for (const other of [44718291, 4471, -5])
+    assert.deepEqual(redactor.withoutWithheld(said(other), here), said(other));
+
+  // What a bot composed for the screen has numbers by any name, and what holds it together is none of them.
+  const only = (value: Json): JsonObject => ({ id: 'each', value });
+  assert.deepEqual(swapped(only(4471829), [pin]), only(4471829));
+  assert.deepEqual(swapped(only(4471829), [pin], { numbers: true }), only('[vault: Shed]'));
+  assert.deepEqual(swapped({ at: 4471829 }, [pin], { numbers: true }), { at: 4471829 });
+  assert.deepEqual(swapped(only(12), [short], { numbers: true }), only(12));
 });

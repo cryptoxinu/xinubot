@@ -2,6 +2,9 @@ import type { Engine } from './engine.ts';
 import { automationGateOwner } from './registry.ts';
 import type { Run } from './types.ts';
 
+/** Where others keep the processor busy for hours, work that nobody waits for would never begin (R-168). */
+const PATIENCE_MS = 10 * 60_000;
+
 /** Whether a queued run may start at this moment (rules 2, 25 and 36). */
 export class Admission {
   readonly #e: Engine;
@@ -18,7 +21,11 @@ export class Admission {
     if (host.room === 'none') return false;
     if (host.room === 'low' && !(run.source === 'owner' && run.attended)) return false;
     // What the owner waits for goes on: a bot that another one asked for them is part of their own run.
-    if (run.source !== 'owner' && !(run.link !== undefined && run.attended) && host.tooBusy) return false;
+    const awaited = run.source === 'owner' || (run.link !== undefined && run.attended);
+    if (!awaited) {
+      if (this.#e.pieces.level !== 'calm') return false;
+      if (host.tooBusy && this.#e.clock.now() - run.createdAt < PATIENCE_MS) return false;
+    }
     return run.automation === undefined || this.#modulesSettled(run);
   }
 

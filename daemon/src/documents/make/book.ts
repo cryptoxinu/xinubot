@@ -406,6 +406,11 @@ export function makeCsv(sheets: readonly NewSheet[], o: { isUntrusted: boolean }
   checkSheets(sheets);
   const [sheet, second] = sheets;
   if (sheet === undefined || second !== undefined) throw wrong('a CSV file holds one sheet');
+  const lost = sheet.columns.find((c) => c.unit !== undefined || c.total !== undefined);
+  if (lost !== undefined)
+    throw wrong(
+      `"${lost.name}" has a ${lost.unit !== undefined ? 'unit' : 'total'}, and a CSV file holds names and values alone. Put the unit into the name of the column and the total into a row of its own, or make an .xlsx`,
+    );
   sheet.columns.forEach((c, i) =>
     columnOf(
       c,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sha256 } from '../../src/host-app.ts';
@@ -86,6 +86,26 @@ test('install-kit: it holds the scripts, and checks an image by the proof beside
   const kit = l.at('Xinu Install');
   layKit(kit, { program: l.at('bin/gh'), licence: l.at('the-reader') });
   assert.deepEqual(readdirSync(kit).sort(), ['bin', 'licences', 'scripts', 'set-up-once.md']);
-  for (const program of ['bin/gh', 'scripts/install-mac.sh', 'scripts/verify-release.sh'])
+  const scripts = ['install-mac.sh', 'verify-release.sh', 'home-setup.sh'].map((s) => `scripts/${s}`);
+  for (const program of ['bin/gh', ...scripts])
     assert.equal(lstatSync(join(kit, program)).mode & 0o777, 0o755, program);
+});
+
+test('install-kit: it starts out of a downloaded image, where macOS marks every file', mac, (t) => {
+  const l = lab(t);
+  const [kit, image, place] = [l.at('Xinu Install'), l.at('Xinu-Install.dmg'), l.at('kit')];
+  layKit(kit, { program: l.at('bin/gh'), licence: l.at('the-reader') });
+  execFileSync('/usr/bin/hdiutil', ['makehybrid', '-quiet', '-hfs', '-o', image, kit]);
+  execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', '0081;69000000;Safari;', image]);
+  mkdirSync(place);
+  // The line of the page, from where the image is opened.
+  const words = ['-quiet', '-readonly', '-nobrowse', '-mountpoint', place, image];
+  execFileSync('/usr/bin/hdiutil', ['attach', ...words]);
+  t.after(() => spawnSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', place]));
+  // It comes as far as its first question, which another of its scripts asks: this kit has no names of a builder.
+  const r = spawnSync('/bin/bash', [join(place, 'scripts/install-mac.sh'), '--dry-run', l.image('host')], {
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /verify-release: names: .*is missing\ninstall-mac: nothing was installed/);
 });

@@ -1,13 +1,13 @@
 import Foundation
 import Look
 import Testing
-import XinuCards
 import XinuCardsTesting
 import XinuKit
 import XinuProtocol
 import XinuStore
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// The card `view`: what is on the device first, then the daemon, and the owner's taps on their way.
@@ -69,6 +69,24 @@ import XinuSync
     #expect(reader.model.state == ["most": .integer(80)])
   }
 
+  /// The revision is the same, so without this the old words would stand there until somebody opens the talk anew.
+  @Test func wordsThatWentLeaveAnOpenView() async {
+    var before = Samples.shown()
+    before.title = "Trains to 4471"
+    host.views[id] = before
+    await reader.follow(1)
+    #expect(reader.model.view.title == "Trains to 4471")
+    host.dropped = [id]
+    host.failure = TransportError.hostSilent
+    await reader.follow(1)
+    #expect(reader.isMissing && reader.model.view.title.isEmpty && reader.model.view.blocks.isEmpty)
+    host.failure = nil
+    host.views[id] = Samples.shown()
+    await reader.follow(1)
+    #expect(reader.model.view.title == "Trains to Bergen" && !reader.isMissing)
+    #expect(reader.model.freshness == .fresh)
+  }
+
   @Test func aTapGoesWithItsRevisionAndWhatStandsInTheControls() async throws {
     host.views[id] = Samples.shown()
     await reader.follow(1)
@@ -87,6 +105,25 @@ import XinuSync
     try await settle("queued") { !host.queued.isEmpty }
     #expect(host.queued.first?.cardId == Samples().card(Samples.view).id)
     #expect(host.sentNow.isEmpty)
+  }
+
+  /// Yesterday's wish starts nothing today, and the card says that nothing was done (R-416).
+  @Test func aTapThatWaitedADayIsNotSent() async throws {
+    host.link = .noInternet
+    let now = Date.now.millis
+    reader.take(ask())
+    try await settle("queued") { !host.queued.isEmpty }
+    let hour: Millis = 3_600_000
+    let store = try Store(.memory, of: "one")
+    try await store.enqueue(#require(host.queued.first), id: UUID(), at: now)
+    #expect(try await store.nextToSend(at: now + 23 * hour) != nil)
+    #expect(try await store.nextToSend(at: now + 25 * hour) == nil)
+    let state = try await store.outbox().first?.state
+    #expect(state == .expired)
+    #expect(
+      Words.status(
+        Samples().card(Samples.view), CardStatus(state: .open, outbox: state), thisDevice: nil)
+        == "Your answer was not sent in time. Nothing was done.")
   }
 
   @Test(arguments: [
@@ -287,8 +324,17 @@ import XinuSync
     try await eventually("the change is there") { reader.model.view.rev == 2 }
     #expect(reader.model.changed == "The first one is new")
 
+    // The Mac comes back from a backup of before that change, and has another view under the first revision.
+    let earlier = Samples.shown(rev: 1, first: "6:10, direct")
+    await demo.daemon.turn {
+      $0.show(earlier, card: card.id, in: card.threadId)
+      $0.restore(for: workspace.deviceId)
+    }
+    try await eventually("the earlier one is there") { reader.model.view.rev == 1 }
+    #expect(reader.model.freshness == .fresh)
+
     // The Mac goes to sleep, and the view is still there.
     await demo.daemon.turn { $0.unreachable = .hostSilent }
-    #expect(try await workspace.store.view(id)?.view == next)
+    #expect(try await workspace.store.view(id)?.view == earlier)
   }
 }

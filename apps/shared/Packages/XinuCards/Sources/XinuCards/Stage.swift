@@ -25,7 +25,7 @@ public protocol StageHost: AnyObject {
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
-  /// The newest revision that the daemon told of, now and at every change.
+  /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
@@ -36,6 +36,11 @@ public protocol StageHost: AnyObject {
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
+  /// The newest restore of the Mac, and how much of what this device had seen did not come back with it.
+  func restore() async throws -> RestoreView?
+  func entriesLost(by restore: RestoreView) -> Int?
+  /// What this device says was removed, and that Mac could not check.
+  func openLedger() async throws -> [ClientEntry]
 }
 
 extension Workspace: StageHost {

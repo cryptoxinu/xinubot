@@ -7,12 +7,13 @@ import type { Replayed } from '../ledger/port.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Found, Journal } from './journal.ts';
-import { didIn } from './restored.ts';
+import { didIn, isAwaited, lastRestore, readWith } from './restored.ts';
 
 /** What Xinu Host shows after a restore, and what a test of a set comes to. Ids and numbers alone (SEC-100). */
 export interface RestoreReport {
   kind: 'restore' | 'rollback';
   set: string;
+  /** When the data is of: older than the set when nobody had read of the restore before this one. */
   setAt: number;
   epoch: number;
   installId: string;
@@ -44,13 +45,20 @@ export interface RestoreReport {
 
 export function reportOf(
   r: Reader,
-  o: { journal: Journal; found: Found; replayed: Replayed; purges: readonly { n: number; id: string }[] },
+  o: {
+    journal: Pick<Journal, 'kind' | 'set'>;
+    found: Pick<Found, 'setAt' | 'checks' | 'ledgerCopy' | 'ledgerN' | 'purges' | 'lost' | 'lostBefore'>;
+    replayed: Replayed;
+    purges: readonly { n: number; id: string }[];
+  },
 ): RestoreReport {
   const did = didIn(r);
   if (did === null) throw new XinuError('conflict', 'nothing was restored');
   const { journal, found, replayed, purges } = o;
+  const last = lastRestore(r);
+  const [first] = last === undefined ? [] : readWith(r, last);
   return {
-    ...{ kind: journal.kind, set: journal.set, setAt: found.setAt, epoch: epochOf(r) },
+    ...{ kind: journal.kind, set: journal.set, setAt: first?.setAt ?? found.setAt, epoch: epochOf(r) },
     installId: metaOf(r, 'install_id') ?? '',
     ...{ checks: found.checks, ledgerCopy: found.ledgerCopy, replayed: replayed.applied },
     ...{ remaining: replayed.remaining, unresolved: replayed.unresolved },
@@ -63,6 +71,26 @@ export function reportOf(
       .filter((i) => i.trust === 'lapsed')
       .map((i) => i.id),
   };
+}
+
+/**
+ * What the database alone says of the last restore, when its journal was damaged and dropped before the report was
+ * written: Xinu Host always has one to show, so that nobody waits for a page that never comes (R-564).
+ */
+export function reportFromRows(r: Reader): RestoreReport | null {
+  const last = lastRestore(r);
+  if (last === undefined || last.epoch !== epochOf(r)) return null;
+  const { setAt, lost, lostBefore } = last;
+  const ledgerCopy = isAwaited(r) ? 'missing' : 'ok';
+  return reportOf(r, {
+    journal: last,
+    found: {
+      ...{ setAt, ledgerCopy, ledgerN: 0, purges: null },
+      ...{ checks: [], lost: lost.map((plain) => ({ plain, stored: null })), lostBefore },
+    },
+    replayed: { applied: 0, remaining: [], unresolved: [] },
+    purges: [],
+  });
 }
 
 /** What `restore/report.json` says, once more. */

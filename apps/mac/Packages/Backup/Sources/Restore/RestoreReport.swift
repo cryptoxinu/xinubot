@@ -25,6 +25,16 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
   let settingsToSign: [String]
   let resumedAt: Int?
 
+  /// Of an update. It asks for nothing.
+  var isWayBack: Bool { kind == "rollback" }
+
+  /// The report stays until the owner has read it, also when they went on from another device.
+  /// What was under way before the backup may have gone out all the same: see `lines`.
+  @MainActor var pause: String {
+    let state = resumedAt.map { "It was paused until \(BackupModel.day($0))" } ?? "It is paused"
+    return "\(state). Putting it back sent nothing."
+  }
+
   /// One line for each thing that is not as it was, what matters most first.
   struct Line: Equatable, Identifiable {
     let symbol: String
@@ -59,7 +69,7 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
     add(
       "photo.badge.exclamationmark",
       Self.count(lost?.count ?? 0, "file", "files") {
-        "\($0) did not come back: the backup of it was damaged."
+        "\($0) did not come back: the backup could not open \(lost?.count == 1 ? "it" : "them")."
       })
     add(
       "photo.badge.exclamationmark",

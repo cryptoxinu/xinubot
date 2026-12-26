@@ -1,4 +1,5 @@
 import type { Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
+import { validateView } from '@xinu/proto/validators';
 import { tasksWhere, writeTask } from '../bots/delegation/tasks.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
@@ -28,6 +29,8 @@ export const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) ===
 const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
 /** On the card of an approval that is no more. */
 const WHY = 'Not done: a part of it went into your vault. Ask again if you still want it.';
+/** In the place of a part of a screen that cannot be drawn without the number that went. */
+const NOT_SHOWN = 'Not shown any more: a part of it went into your vault.';
 
 /** The rows of the conversation, after `first` has written what the owner said. */
 export class Rows {
@@ -40,6 +43,7 @@ export class Rows {
   readonly #said = new Map<string, Json>();
   readonly #owners: ReadonlySet<string>;
   readonly #blank: ReadonlyMap<string, boolean>;
+  readonly #reworded = new Set<string>();
 
   constructor(t: Tx, w: Changed, o: RowsOf, reach: Reach) {
     [this.#t, this.#w, this.#o, this.#reach] = [t, w, o, reach];
@@ -57,7 +61,7 @@ export class Rows {
     }
   }
 
-  change(): number[] {
+  change(): { seqs: number[]; reworded: string[] } {
     const seqs = this.#t.rewriteEvents(null, (p, e) => this.#event(p, e), this.#w.threads);
     this.#messages();
     this.#cards();
@@ -66,7 +70,7 @@ export class Rows {
     this.#views();
     this.#tasks();
     this.#taught();
-    return seqs;
+    return { seqs, reworded: [...this.#reworded] };
   }
 
   #rows(sql: string): Row[] {
@@ -127,7 +131,9 @@ export class Rows {
       const next = swapped(blocks, this.#reach.at(String(m['thread_id']), Number(m['created_at'])), {
         chips: true,
       });
-      if (!isSame(next, blocks)) this.#t.rewriteMessage(String(m['id']), next as unknown as MessageBlock[]);
+      if (isSame(next, blocks)) continue;
+      this.#t.rewriteMessage(String(m['id']), next as unknown as MessageBlock[]);
+      this.#reworded.add(String(m['thread_id']));
     }
   }
 
@@ -155,6 +161,7 @@ export class Rows {
         body: next as unknown as CardContent['body'],
         ...(fallback === undefined ? {} : { fallback }),
       });
+      this.#reworded.add(id);
     }
   }
 
@@ -228,17 +235,41 @@ export class Rows {
   #views(): void {
     for (const [table, column, isJson, time, thread, where] of VIEW_TEXTS)
       for (const v of this.#rows(
-        `SELECT rowid AS n, ${column} AS text, ${time} AS at, ${thread} AS thread FROM ${table} WHERE ${where} AND ${column} IS NOT NULL`,
+        `SELECT rowid AS n, ${table === 'views' ? 'id' : 'view_id'} AS view, ${column} AS text, ${time} AS at,
+           ${thread} AS thread FROM ${table} WHERE ${where} AND ${column} IS NOT NULL`,
       )) {
         const text = String(v['text']);
         const swaps = this.#reach.at(String(v['thread']), Number(v['at']));
         const next = isJson
-          ? JSON.stringify(swapped(parsed(text), swaps, column === 'state' ? { whole: 'all' } : {}))
+          ? JSON.stringify(
+              column === 'state'
+                ? swapped(parsed(text), swaps, { whole: 'all' })
+                : screen(parsed(text), swaps),
+            )
           : swapped(text, swaps);
-        if (next !== text && (!isJson || !isSame(parsed(text), parsed(next))))
-          this.#t.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`).run([next, Number(v['n'])]);
+        if (next === text || (isJson && isSame(parsed(text), parsed(next)))) continue;
+        this.#t.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`).run([next, Number(v['n'])]);
+        this.#reworded.add(String(v['view']));
       }
+    // A device can still show a version that is no longer kept here, and nobody knows what that one said.
+    for (const v of this.#rows(
+      `SELECT view_id FROM view_revs WHERE ${OF_VIEW} GROUP BY view_id HAVING min(rev) > 1`,
+    ))
+      this.#reworded.add(String(v['view_id']));
   }
+}
+/** A screen without the words. A part whose form asks for a number where one went is left out as a whole. */
+function screen(before: Json, swaps: readonly Swap[]): Json {
+  const after = swapped(before, swaps, { numbers: true });
+  if (!isObject(after) || !Array.isArray(after['blocks']) || validateView(after) || !validateView(before))
+    return after;
+  const blocks = after['blocks'].map((b): Json => {
+    if (!isObject(b) || validateView({ ...after, blocks: [b] })) return b;
+    const { id = '', type = '', when } = b;
+    const out = { type: 'left_out', id, was: type, why: 'fault', text: NOT_SHOWN };
+    return when === undefined ? out : { ...out, when };
+  });
+  return { ...after, blocks };
 }
 /** The owner's words in a copy stay: what changes in them, `first` has written. */
 const OWN_STAY = { chips: true, owner: null } as const;

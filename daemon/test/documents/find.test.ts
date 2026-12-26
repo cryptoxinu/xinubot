@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { find } from '../../src/documents/query/look.ts';
 import { type SheetMade, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
-import { ask, openBook, tablesIn } from './support/books.ts';
+import { ask, csv, openBook, tablesIn } from './support/books.ts';
 
 const day = (v: number) => ({ v, z: 'dd.mm.yyyy' });
 type Case = SheetMade & { is: string[]; headerRows?: number };
@@ -226,4 +226,28 @@ test('find: a text or a value is found in every cell with its column, hidden one
   assert.deepEqual([one.hits.length, one.total], [1, 3]);
   assert.match(one.more ?? '', /2 more/);
   assert.equal((await look({ text: 'chair' })).total, 0);
+});
+
+/** Where a value is found, and whether that is exact. */
+const sought = async (bytes: Buffer, value: string | boolean): Promise<[string, boolean]> => {
+  const r = await find(await openBook(bytes), { value });
+  return [r.hits.map((h) => h.ref).join(), r.exact];
+};
+
+test('find: a time is found at that time, and a day alone at every time of it', async () => {
+  const twice = csv('Item,At\na,2026-03-31T08:00:00\nb,2026-03-31T17:00:00\nc,2026-04-02T08:00:00\n');
+  for (const eight of ['2026-03-31T08:00', '2026-03-31T08:00:00', '2026-03-31T08:00:00.000'])
+    assert.deepEqual(await sought(twice, eight), ['B2', true], eight);
+  assert.deepEqual(await sought(twice, '2026-03-31'), ['B2,B3', true]);
+  assert.deepEqual(await sought(twice, '2026-03-31T12:00'), ['', true]);
+  // A cell with the day alone may be meant, and is counted.
+  const bare = csv('Item,At\na,2026-03-31\nb,2026-03-31T17:00:00\nc,2026-04-02T08:00:00\n');
+  assert.deepEqual(await sought(bare, '2026-03-31T08:00'), ['', false]);
+  assert.deepEqual(await sought(bare, '2026-03-31T17:00'), ['B3', false]);
+});
+
+test('find: false is found where it is written, and not in the name of its column', async () => {
+  const paid = csv('Name,Paid\nA,true\nB,false\n');
+  assert.deepEqual(await sought(paid, false), ['B3', true]);
+  assert.deepEqual(await sought(paid, true), ['B2', true]);
 });

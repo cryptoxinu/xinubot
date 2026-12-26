@@ -3,10 +3,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
 import { LIMITS, PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
 import { outdated, partOf } from '../../src/test-parts.ts';
-import { scratchDir } from '../helpers.ts';
+import { NO_LANE_FILE, scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
 
@@ -296,11 +297,28 @@ test('runner: a file that never ends is named with what it was at, all its proce
 
 test('runner: a file ends well before the job does, and a test before its file', () => {
   const minute = 60_000;
-  const jobs = { linux: 20 * minute, darwin: 40 * minute };
+  const jobs = { linux: 20 * minute, darwin: 60 * minute };
   for (const system of ['linux', 'darwin'] as const) {
     const { fileMs, limitMs } = LIMITS(system, true);
     // A file can begin when half of the time is over.
     assert.ok(fileMs <= jobs[system] * 0.4, system);
     assert.ok(limitMs <= jobs[system] - 3 * minute && limitMs > fileMs, system);
   }
+});
+
+/** The minutes after which GitHub ends the job in which the daemon's tests run on a Mac. */
+const daemonMinutes = (file: string): number | undefined =>
+  (
+    parse(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+      jobs: { daemon?: { 'timeout-minutes'?: number } };
+    }
+  ).jobs.daemon?.['timeout-minutes'];
+
+test('runner: the tests of the daemon on a Mac end by themselves, with time for what comes after them', () => {
+  assert.equal(daemonMinutes('mac.yml'), 60);
+  assert.ok(LIMITS('darwin', true).limitMs <= (60 - 15) * 60_000);
+});
+
+test('runner: the same holds for the run of a lane', { skip: NO_LANE_FILE }, () => {
+  assert.equal(daemonMinutes('lane.yml'), 60);
 });

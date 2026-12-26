@@ -10,6 +10,8 @@ export interface Whereabouts {
   thread: string | null;
   talk: string | null;
   name: string | null;
+  /** It could not be read just now, and may well be whole. Absent: it is damaged, or gone. */
+  unread?: true;
 }
 
 export function whereaboutsIn(db: Pick<SqlDriver, 'prepare'>, files: readonly string[]): Whereabouts[] {

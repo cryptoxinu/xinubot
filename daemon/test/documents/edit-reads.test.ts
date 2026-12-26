@@ -36,6 +36,18 @@ test('reads.unknown: a known one hangs on what it names and on nothing else', ()
   assert.deepEqual(emptied(set(book(known))), []);
   assert.deepEqual(emptied(set(book(known), 'B1')), ['C1', 'D1', 'E1', 'F1']);
 });
+test('reads.shape: the third range of a shared SUMIF takes the shape that the first one has in that cell', () => {
+  for (const name of ['SUMIF', 'AVERAGEIF']) {
+    const shared = 't="shared" si="0"';
+    const running = oneSheet([
+      ['x', 10, { f: `${name}(A$1:A1,"x",B$1)`, v: 10, fa: `${shared} ref="C1:C3"` }],
+      ['x', 20, { f: '', v: 30, fa: shared }],
+      ['x', 5, { f: '', v: 35, fa: shared }],
+    ]);
+    assert.deepEqual(emptied(set(running, 'B2')), ['C2', 'C3'], name);
+    assert.deepEqual(emptied(set(running, 'B3')), ['C3'], name);
+  }
+});
 test('reads.lambda: a function that the workbook has by name reads what its text names', () => {
   const names =
     '<definedName name="TWICE">_xlfn.LAMBDA(_xlpm.x,_xlpm.x*Data!$A$1)</definedName><definedName name="HALF">_xlfn.LAMBDA(_xlpm.x,_xlpm.x/2)</definedName><definedName name="AGAIN">_xlfn.LAMBDA(_xlpm.x,TWICE(_xlpm.x))</definedName>';

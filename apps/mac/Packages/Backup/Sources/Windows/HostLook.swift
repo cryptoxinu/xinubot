@@ -8,22 +8,43 @@ enum Ink {
   static let ink = Color(light: 0x1C1C1C, dark: 0xF5F5F5)
   static let onInk = Color(light: 0xFFFFFF, dark: 0x1C1C1C)
   static let danger = Color(light: 0xC8242F, dark: 0xFF6B6B)
-  static let text2 = Color(light: 0x1C1C1C, dark: 0xF5F5F5, alpha: (0.66, 0.64))
+  static let text2 = Color(quiet)
+  static let quiet = Tone(light: 0x1C1C1C, dark: 0xF5F5F5, alpha: (0.66, 0.64), strong: 0.78)
   static let fill = Color(light: 0x1C1C1C, dark: 0xF5F5F5, alpha: (0.08, 0.12))
   static let fillSoft = Color(light: 0x1C1C1C, dark: 0xF5F5F5, alpha: (0.045, 0.07))
 }
 
+struct Tone: Sendable {
+  static var appearances: [NSAppearance.Name] {
+    [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
+  }
+  let light: UInt32
+  let dark: UInt32
+  var alpha: (light: CGFloat, dark: CGFloat) = (1, 1)
+  /// In place of `alpha` with Increase Contrast.
+  var strong: CGFloat?
+
+  /// `name`: one of `appearances`.
+  func colour(in name: NSAppearance.Name?) -> NSColor {
+    let isDark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
+    let isStrong =
+      name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
+    let hex = isDark ? dark : light
+    let part = { (shift: UInt32) in CGFloat(hex >> shift & 255) / 255 }
+    let usual = isDark ? alpha.dark : alpha.light
+    return NSColor(
+      srgbRed: part(16), green: part(8), blue: part(0),
+      alpha: isStrong ? strong ?? usual : usual)
+  }
+}
+
 extension Color {
   fileprivate init(light: UInt32, dark: UInt32, alpha: (light: CGFloat, dark: CGFloat) = (1, 1)) {
+    self.init(Tone(light: light, dark: dark, alpha: alpha))
+  }
+  fileprivate init(_ tone: Tone) {
     self.init(
-      nsColor: NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let hex = isDark ? dark : light
-        let part = { (shift: UInt32) in CGFloat(hex >> shift & 255) / 255 }
-        return NSColor(
-          srgbRed: part(16), green: part(8), blue: part(0),
-          alpha: isDark ? alpha.dark : alpha.light)
-      })
+      nsColor: NSColor(name: nil) { tone.colour(in: $0.bestMatch(from: Tone.appearances)) })
   }
 }
 

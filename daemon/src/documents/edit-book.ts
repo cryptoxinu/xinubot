@@ -23,6 +23,8 @@ export interface EditedBook {
   notes: string[];
   /** Signatures that are not in the copy (R-548). */
   takenOut?: string[];
+  /** Something in it may be a signature, and nobody can tell: the file itself stays as it is. */
+  isUnsure?: boolean;
 }
 
 /** Sets cells of a workbook or a text file, once every value fits the column that it goes to (rules 15, 16 and 23). */

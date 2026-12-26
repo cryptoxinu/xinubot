@@ -459,20 +459,20 @@ private let older = "20261223T033000Z-e7-s1100"
   @Test func filesThatCannotBeReadAreNotCalledDamaged() async throws {
     try await ready()
     await flow.begin()
+    // What the daemon writes: its own test compares the two.
     try bench.scratch.write(
       "data/restore/staging/lost.json",
-      #"[{"sha256":"\#(String(repeating: "a", count: 64))","kind":"file","at":1798083000000,"talk":null,"name":"a.pdf","unread":true}]"#
-    )
+      String(decoding: repoFile("daemon/test/helper/lost-files.json"), as: UTF8.self))
     try fails("files_unread")
     await flow.look()
-    #expect(stop?.files.map(\.unread) == [true])
+    #expect(stop?.files.map(\.unread) == [true, nil])
     #expect(stop?.line == "Some files in this backup cannot be read right now.")
     for reason in ["destination_unreadable", "destination_silent", "files_unread"] {
       #expect(!RestoreTrouble.sentence(reason).contains("damaged"))
     }
     // The owner may still go on without them.
     await flow.goOn(without: try #require(stop?.files))
-    #expect(journal?.without?.count == 1 && journal?.error == nil)
+    #expect(journal?.without?.count == 2 && journal?.error == nil)
   }
 
   @Test func onceFilesAreInTheirPlaceNoOtherSetIsTaken() async throws {
@@ -514,9 +514,12 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.accept(report)
     #expect(flow.stage == .report(report))
     #expect(bench.state.now.epoch == nil)
+    #expect(bench.control.params(.daemonRestoreSeen).isEmpty)
+    try bench.control.says(.daemonRestoreSeen, #"{"ok":true}"#)
     bench.owner.agrees.withLock { $0 = true }
     await flow.accept(report)
     #expect(bench.state.now.epoch == 1_798_100_000)
+    #expect(bench.control.params(.daemonRestoreSeen) == [["epoch": .integer(1_798_100_000)]])
     #expect(bench.control.params(.daemonResume).isEmpty, "reading is not resuming")
     await flow.look()
     #expect(flow.stage == .none)
@@ -527,12 +530,77 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(flow.fault != nil)
   }
 
-  static func report(ledger: String = "missing") -> String {
+  /// Its owner has signed it, so there is nothing to read and the menu keeps "Resume" (R-542, point 20).
+  @Test func afterTheWayBackOfAnUpdateNothingIsAsked() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report(kind: "rollback"))
+    // This Mac has the epoch already, and then: it takes it with the next answer of the daemon.
+    try bench.state.change { $0.epoch = 1_798_100_000 }
+    await flow.look()
+    #expect(flow.stage == .none && flow.knowsReport)
+    try bench.state.change {
+      $0.epoch = 7
+      $0.returnsUntil = bench.clock.millis() + 1000
+    }
+    await flow.look()
+    #expect(flow.stage == .none)
+  }
+
+  /// Without that word nothing could be signed at this Mac any more.
+  @Test func aWayBackThatThisMacCouldNotFollowIsAskedAbout() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report(kind: "rollback"))
+    try bench.state.change {
+      $0.epoch = 7
+      $0.acceptedRestore = 6
+      $0.returnsUntil = bench.clock.millis()
+    }
+    await flow.look()
+    guard case .report(let report) = flow.stage else {
+      Issue.record("no report: \(flow.stage)")
+      return
+    }
+    await flow.accept(report)
+    #expect(flow.stage == .none && bench.state.now.epoch == 1_798_100_000)
+    #expect(bench.service.acceptedRestore == 6, "that one was from a backup")
+    #expect(bench.control.params(.daemonRestoreSeen).isEmpty)
+    await flow.look()
+    #expect(flow.stage == .none)
+  }
+
+  /// It counts here all the same, and the next "Resume" at this Mac tells it.
+  @Test func aReportThatIsReadWhileTheDaemonIsAwayCounts() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report())
+    await flow.look()
+    guard case .report(let report) = flow.stage else {
+      Issue.record("no report: \(flow.stage)")
+      return
+    }
+    bench.control.now.withLock { $0.isRunning = false }
+    await flow.accept(report)
+    #expect(flow.stage == .none && flow.fault == nil)
+    #expect(bench.service.acceptedRestore == 1_798_100_000)
+  }
+
+  @Test func aReportThatIsReadLateDoesNotSayThatItIsPaused() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report())
+    await flow.look()
+    guard case .report(let before) = flow.stage else { return #expect(Bool(false)) }
+    #expect(before.pause == "It is paused. Putting it back sent nothing.")
+    try bench.control.says(.daemonRestoreStatus, Self.report(resumedAt: 1_798_100_500_000))
+    await flow.look()
+    guard case .report(let late) = flow.stage else { return #expect(Bool(false)) }
+    #expect(!late.pause.contains("is paused"))
+    #expect(late.pause.hasPrefix("It was paused until \(BackupModel.day(1_798_100_500_000))"))
+  }
+
+  static func report(
+    ledger: String = "missing", kind: String = "restore", resumedAt: Int? = nil
+  ) -> String {
     """
-    {"state":"awaiting_owner","journal":null,"report":{"kind":"restore","set":"\(newest)","setAt":1798083000000,
+    {"state":"awaiting_owner","journal":null,"report":{"kind":"\(kind)","set":"\(newest)","setAt":1798083000000,
     "epoch":1798100000,"installId":"i","checks":[],"ledgerCopy":"\(ledger)","replayed":3,"remaining":[],
     "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"lostBefore":["b","c"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
-    "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],"settingsToSign":["s"]}}
+    "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],
+    "settingsToSign":["s"]\(resumedAt.map { ",\"resumedAt\":\($0)" } ?? "")}}
     """
   }
 }

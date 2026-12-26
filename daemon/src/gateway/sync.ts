@@ -1,9 +1,8 @@
 import type {
   EventFrame,
-  Json,
-  JsonObject,
   MissedEntry,
   OwnerStateEntry,
+  PurgeApplied,
   Snapshot,
   StatePage,
   SyncPage,
@@ -236,7 +235,7 @@ function* rows(t: Tx, select: string, after: number, upTo: number): Generator<[n
   }
 }
 
-/** The events that a purge emptied, from its stored event; left out when a restore lost that one. */
+/** The events that a purge emptied and what it reworded, from its stored event; left out when a restore lost that one. */
 function withSeqs(t: Tx, m: MissedEntry): MissedEntry {
   if (m.kind !== 'purge') return m;
   const row = t
@@ -247,6 +246,6 @@ function withSeqs(t: Tx, m: MissedEntry): MissedEntry {
     delete rest.seqs;
     return rest;
   }
-  const { seqs } = JSON.parse(String(row['payload'])) as JsonObject & { seqs: Json };
-  return { ...m, seqs: seqs as number[] };
+  const { seqs, reworded } = JSON.parse(String(row['payload'])) as PurgeApplied;
+  return { ...m, seqs, ...(reworded === undefined ? {} : { reworded }) };
 }

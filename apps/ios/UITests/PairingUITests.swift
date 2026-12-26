@@ -160,8 +160,14 @@ final class PairingUITests: DemoCase {
     seeText("This Mac came back from a backup")
     picture("mac-restored")
     tap("pairing.match")
+    // What came back opens by itself, before the bots go on (R-564).
+    see("put_back.go_on")
+    seeText("7 entries of the log came after that and are gone.")
+    tap("put_back.close")
+    isGone("put_back")
     see("bot.poppy")
-    isGone("link.banner")
+    // This Mac is reached again, and everything on it waits for the owner.
+    banner("Paused on your Mac")
     wait(for: "keys", 1)
   }
 
@@ -177,6 +183,9 @@ final class PairingUITests: DemoCase {
     seeText("Your earlier Mac is paused")
     XCTAssertEqual(fact("pauses"), 1)
     tap("pairing.match")
+    see("put_back.go_on")
+    tap("put_back.close")
+    isGone("put_back")
     see("bot.poppy")
     wait(for: "keys", 1)
   }
@@ -192,6 +201,10 @@ final class PairingUITests: DemoCase {
     seeText("Xinu Bot did not come up on it")
     picture("earlier-mac-down")
     tap("pairing.match")
+    // What came back opens by itself, before the bots go on (R-564).
+    see("put_back.go_on")
+    tap("put_back.close")
+    isGone("put_back")
     see("bot.poppy")
     tap("earlier.banner")
     tap("earlier.pause")
@@ -211,6 +224,10 @@ final class PairingUITests: DemoCase {
     reads("demo.other_code")
     seeText("Your earlier Mac still answers")
     tap("pairing.match")
+    // What came back opens by itself, before the bots go on (R-564).
+    see("put_back.go_on")
+    tap("put_back.close")
+    isGone("put_back")
     see("bot.poppy")
     see("left.banner")
     see("earlier.banner")

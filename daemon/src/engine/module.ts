@@ -17,6 +17,7 @@ import { destinationOf, keysFor } from './send-keys.ts';
 import type {
   ActionPurge,
   ActionStates,
+  BigPieces,
   Budget,
   DesktopCommit,
   DesktopDestination,
@@ -58,6 +59,7 @@ declare module '../host.ts' {
     linkedRuns: LinkedRunsPort;
     quotas: Quotas;
     actionPurge: ActionPurge;
+    bigPieces: BigPieces;
     /** L06. */
     gate: DispatchGate;
     audit: AuditSink;
@@ -128,6 +130,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('leases', e.leases);
       h.provide('linkedRuns', e.linked);
       h.provide('quotas', e.quotas);
+      h.provide('bigPieces', e.pieces);
       h.provide('actionPurge', e.purge);
       registerArchive(() => e);
       h.extend('devices', (d) => d.onDisowned((t, gone) => takeBackRuns(e, t, gone)));

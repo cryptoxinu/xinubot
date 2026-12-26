@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { sample } from '../../src/documents/query/look.ts';
 import { type Content, bookParts, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
 import { writeZip } from '../fixtures/workbooks/zip.ts';
-import { ask, csv, describe, refuses, tablesIn } from './support/books.ts';
+import { ask, csv, describe, openBook, refuses, tablesIn } from './support/books.ts';
 
 const sum = (table: string, column: string) => ({
   table,
@@ -266,4 +267,40 @@ test('describe: rows that a sheet hides by its default are counted, and a zero h
   const text = csv('K,V\na,-0.00\nb,3.00\n');
   const r = await ask(text, { table: 'Sheet1!A1:B3', measures: [{ fn: 'min', column: 'V', as: 'm' }] });
   assert.doesNotMatch(JSON.stringify(r.rows), /-0/);
+});
+
+test('tables.names: each column has a name of its own, also beside one that is written with a number', async () => {
+  const bytes = csv('Item,Amount,Amount,Amount (2)\nLamp,1,2,90\nDesk,3,4,91\n');
+  const [t] = await tablesIn(bytes);
+  assert.deepEqual(
+    t?.columns.map((c) => c.name),
+    ['Item', 'Amount', 'Amount (3)', 'Amount (2)'],
+  );
+  const lamp = [null, { n: '1' }, { n: '2' }, { n: '90' }].map((v) => v ?? 'Lamp');
+  const listed = await ask(bytes, { table: t?.id ?? '' });
+  assert.deepEqual(listed.rows[0], lamp);
+  const shown = await sample(await openBook(bytes), { table: t?.id ?? '' });
+  assert.deepEqual(
+    shown.rows[0]?.map((c) => c.value),
+    lamp,
+  );
+  assert.deepEqual((await ask(bytes, sum(t?.id ?? '', 'Amount (3)'))).rows, [[{ n: '6' }]]);
+  assert.deepEqual((await ask(bytes, sum(t?.id ?? '', 'Amount (2)'))).rows, [[{ n: '181' }]]);
+});
+
+test('tables.rows: a row with cells on both sides of a chosen range and none in it is no row of it', async () => {
+  const table = { sheet: 'Data', range: 'B1:C4', headerRows: 1 };
+  const rowsOf = async (inside: Content) => {
+    const bytes = oneSheet([
+      [null, 'Item', 'Qty'],
+      [null, 'Lamp', 4],
+      ['x', null, inside, 'y'],
+      [null, 'Desk', 1],
+    ]);
+    const n = await ask(bytes, { table, measures: [{ fn: 'count', as: 'n' }] });
+    const listed = await ask(bytes, { table });
+    return [n.rows[0]?.[0], listed.total, (await sample(await openBook(bytes), { table })).total];
+  };
+  assert.deepEqual(await rowsOf(null), [{ n: '2' }, 2, 2]);
+  assert.deepEqual(await rowsOf(9), [{ n: '3' }, 3, 3]);
 });

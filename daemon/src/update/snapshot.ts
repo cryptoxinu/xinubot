@@ -80,6 +80,18 @@ export function keepSnapshotOf(root: string, version: string | undefined): void 
   }
   dropEarlier(root);
 }
+/**
+ * The same for a build that runs again and waits, and only when that copy is there and can be read here: false, and nothing
+ * is touched, when not.
+ */
+export function bringSnapshotOf(root: string, version: string): boolean {
+  const isThere = [undefined, EARLIER].some(
+    (name) =>
+      snapshotNote(root, name)?.version === version && isReadable(snapshotOf(root, name).database) === true,
+  );
+  if (isThere) keepSnapshotOf(root, version);
+  return isThere;
+}
 
 /**
  * Bytes that the copy takes: the files of `blobs/` share theirs on the volume of the data. The copy of an earlier update

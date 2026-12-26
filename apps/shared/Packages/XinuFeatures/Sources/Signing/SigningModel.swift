@@ -48,16 +48,22 @@ final class SigningModel {
 
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let close: () -> Void
+  /// Nothing goes on before the owner has read what a restore changed. This brings them to it.
+  @ObservationIgnored private let readRestore: () -> Void
   /// The card as it is shown, and as the store has it now.
   @ObservationIgnored private var card: CardRecord?
   @ObservationIgnored private var newest: CardRecord??
   /// What gets signed is read from the Mac, and there was no way to it.
   @ObservationIgnored private var waitsForLink = false
 
-  init(_ item: SigningItem, workspace: Workspace, close: @escaping () -> Void) {
+  init(
+    _ item: SigningItem, workspace: Workspace, close: @escaping () -> Void,
+    readRestore: @escaping () -> Void = {}
+  ) {
     self.item = item
     self.workspace = workspace
     self.close = close
+    self.readRestore = readRestore
     card = item.card
     if case .renewal(let card) = item.request { self.card = card }
   }
@@ -384,6 +390,9 @@ final class SigningModel {
       // A closed Face ID changes nothing.
     } catch WorkspaceError.askedNoLonger {
       // `follow` shows what became of the card.
+    } catch DaemonError.refused(let body) where body.asksToReadRestore {
+      close()
+      readRestore()
     } catch { problem = Words.problem(error) }
   }
 }

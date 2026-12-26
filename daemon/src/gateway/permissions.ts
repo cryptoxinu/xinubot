@@ -126,6 +126,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /health': 'read',
   'POST /pause': 'less',
   'POST /resume': 'key',
+  'GET /restore': 'read',
+  'POST /restore/seen': 'write',
   'GET /update': 'read',
   'POST /update/start': 'key',
   'POST /update/back': 'key',

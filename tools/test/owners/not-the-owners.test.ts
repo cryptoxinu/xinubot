@@ -190,7 +190,10 @@ test('owners.swift: no test of the apps names a folder of the owner', () => {
   const names =
     /trashItem|\.trashDirectory|\.Trash|\.(documents?|desktop|downloads)Directory|homeDirectory|NSHomeDirectory|usr\/bin\/trash/;
   // The names in the home itself, which `xinu-link` must not get (link.sandbox). Nothing in there is opened.
-  const allowed = 'tries("/bin/ls", [NSHomeDirectory()])';
-  const found = files.filter((f) => names.test(readFileSync(join(ROOT, f), 'utf8').replaceAll(allowed, '')));
+  // And what macOS lays on every volume, made by a test on one of its own (home.aside).
+  const allowed = ['tries("/bin/ls", [NSHomeDirectory()])', '".Trashes/501/x"'];
+  const found = files.filter((f) =>
+    names.test(allowed.reduce((text, one) => text.replaceAll(one, ''), readFileSync(join(ROOT, f), 'utf8'))),
+  );
   assert.deepEqual(found, []);
 });

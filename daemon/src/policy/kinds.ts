@@ -95,6 +95,13 @@ const asksStill = (a: Case['a']): { asks?: 'not_kept' } =>
 export const startsByItself = ({ a, external }: Case): boolean =>
   external && changesFiles(a) && a.starts === 'itself';
 
+/**
+ * A change of a file whose tool does not say that it stays with the owner, as with a formula that hands values to a
+ * service. It asks each time, too, and only a yes to that one change answers it.
+ */
+export const leavesOwner = ({ a, external }: Case): boolean =>
+  external && changesFiles(a) && a.reach !== 'own';
+
 /** Whether the owner's choice for these kinds has answered this reason of step 4. That of a group speaks of a group. */
 export function isMet(answer: AccessAnswer | null, ruleId: string): boolean {
   if (answer === null || !('kinds' in answer) || !MET_RULES.has(ruleId)) return false;

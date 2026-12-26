@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { find } from '../../src/documents/query/look.ts';
 import type { CellValue, SheetQuery } from '../../src/documents/types.ts';
 import { type Content, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
-import { ask, csv, describe, tablesIn } from './support/books.ts';
+import { ask, csv, describe, openBook, tablesIn } from './support/books.ts';
 
 /**
  * The cases of the second look of the audit. `exact` beside a wrong figure is the one thing that may never be; a word
@@ -443,4 +444,43 @@ test('doubts.forms: a bracket behind the sign of a currency, and groups of digit
   assert.deepEqual((await figure(lakh, { of: 'Amount' })).slice(0, 2), ['1625500.5', true]);
   const read = [{ column: 'Amount', decimal: '.' as const }];
   assert.deepEqual((await figure(lakh, { of: 'Amount', read })).slice(0, 2), ['1625500.5', true]);
+});
+
+test('doubts.years: a century that is a guess is told by a search for a day and by an order that nobody sees', async () => {
+  const born = (ada: string, ben: string): Buffer => csv(`Name,Born\nAda,${ada}\nBen,${ben}\n`);
+  const [short, long] = [born('12-Mar-45', '3-Apr-11'), born('12-Mar-1945', '3-Apr-2011')];
+  const oldest = (bytes: Buffer): Promise<Said> =>
+    answer(bytes, { columns: ['Name'], sort: [{ field: 'Born', dir: 'asc' }], limit: 1 });
+  const finds = async (bytes: Buffer, value: string) => {
+    const r = await find(await openBook(bytes), { value });
+    return { hits: r.hits.map((h) => h.ref), exact: r.exact, notes: r.notes.join('\n') };
+  };
+  const first = await oldest(short);
+  assert.equal(first.exact, false, first.notes);
+  assert.match(first.notes, /1 day of "Born" has a year of two digits and was read as 2045/);
+  const gone = await finds(short, '1945-03-12');
+  assert.deepEqual([gone.hits, gone.exact], [[], false], gone.notes);
+  assert.match(gone.notes, /1 day of "Born" has a year of two digits and was read as 2045/);
+  assert.equal((await finds(short, '2045-03-12')).exact, false);
+  // The other day is sure, whatever the first one is.
+  assert.deepEqual(await finds(short, '2011-04-03'), { hits: ['B3'], exact: true, notes: '' });
+
+  const sure = await oldest(long);
+  assert.deepEqual([sure.rows, sure.exact], [[['Ada']], true], sure.notes);
+  const there = await finds(long, '1945-03-12');
+  assert.deepEqual([there.hits, there.exact], [['B2'], true], there.notes);
+});
+
+test('doubts.units: a column named Unit that holds currencies says them of the prices beside it', async () => {
+  const sold = (...all: string[]): Buffer =>
+    csv(
+      `Land,Item,Price,Unit\n${all.map((c, i) => `${i < 2 ? 'DE' : 'XX'},i${i},${i + 5},${c}`).join('\n')}\n`,
+    );
+  const bytes = sold('EUR', 'EUR', 'USD');
+  const [, isExact, notes] = await figure(bytes, { of: 'Price' });
+  assert.equal(isExact, false, notes);
+  assert.match(notes, /"Unit" says EUR, USD: 2 currencies are put together/);
+  assert.deepEqual((await figure(bytes, { of: 'Price', ...when('Land', 'DE') })).slice(0, 2), ['11', true]);
+  // Measures beside a price are none of its currency.
+  assert.equal((await figure(sold('kg', 'kg', 'g'), { of: 'Price' }))[1], true);
 });

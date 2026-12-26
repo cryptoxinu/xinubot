@@ -11,7 +11,9 @@ import {
   slackOf,
 } from '../decimal.ts';
 import type { Grid } from '../grid.ts';
+import { DocFault } from '../limits.ts';
 import { type Range, overlap } from '../refs.ts';
+import { plural } from '../telling.ts';
 import { type Area, type PlainFn, plainCall } from './formula.ts';
 import type { Book } from './workbook.ts';
 
@@ -19,6 +21,8 @@ import type { Book } from './workbook.ts';
 const MOST_CELLS = 20_000_000;
 /** Sums of sums of sums. A longer chain than this is no plain total. */
 const MOST_DEEP = 200;
+/** So many ranges are looked through for the sheets that they name. After that each sheet is, once and whole. */
+const MOST_RANGES = 1_000;
 
 interface Place {
   grid: Grid;
@@ -35,9 +39,14 @@ interface Strip {
   max: Decimal | null;
   /** A cell in it has no value that can be used. */
   isBroken: boolean;
+  /** A number in it has more digits than count here. It is one for `COUNT`, and nothing else is known of it. */
+  hasLong: boolean;
 }
 type Totals = Omit<Strip, 'bottom'>;
-const NOTHING: Totals = { sum: ZERO, size: ZERO, count: 0, min: null, max: null, isBroken: false };
+const NOTHING: Totals = {
+  ...{ sum: ZERO, size: ZERO, count: 0, min: null, max: null },
+  ...{ isBroken: false, hasLong: false },
+};
 
 const least = (a: Decimal | null, b: Decimal | null): Decimal | null =>
   a === null ? b : b === null || compare(a, b) <= 0 ? a : b;
@@ -45,7 +54,14 @@ const most = (a: Decimal | null, b: Decimal | null): Decimal | null =>
   a === null ? b : b === null || compare(a, b) >= 0 ? a : b;
 const joined = (a: Totals, b: Totals): Totals => ({
   ...{ sum: add(a.sum, b.sum), size: add(a.size, b.size), count: a.count + b.count },
-  ...{ min: least(a.min, b.min), max: most(a.max, b.max), isBroken: a.isBroken || b.isBroken },
+  ...{ min: least(a.min, b.min), max: most(a.max, b.max) },
+  ...{ isBroken: a.isBroken || b.isBroken, hasLong: a.hasLong || b.hasLong },
+});
+
+/** One of the cells as it stands: nothing was added to it, so the others allow it no difference. */
+const chosen = (value: Decimal): { value: Decimal; slack: number } => ({
+  value,
+  slack: slackOf(magnitude(value), 1),
 });
 
 /**
@@ -58,14 +74,33 @@ export class SumCheck {
   readonly #seen = new Map<Grid, Set<number>>();
   readonly #calls = new Map<string, ReturnType<typeof plainCall>>();
   readonly #grids = new Map<string, Grid>();
+  /** Ranges, and whole sheets, whose formulas were looked through for the sheets that they name. */
+  readonly #done = new Set<string>();
+  readonly #whole = new Set<Grid>();
   #cells = 0;
+  /** Sums over a sheet that is not there or could not be opened. */
+  #unopened = 0;
 
   constructor(book: Book) {
     this.#book = book;
   }
-  /** False when there was more to check than one call may do. */
-  get isWhole(): boolean {
+  get #isWhole(): boolean {
     return this.#cells <= MOST_CELLS;
+  }
+  /** What was to be worked out again and was not. */
+  get doubts(): string[] {
+    return [
+      ...(this.#isWhole
+        ? []
+        : [
+            '1 check was not finished: there are more sums than one call works out again. The rest is as the app stored it.',
+          ]),
+      ...(this.#unopened === 0
+        ? []
+        : [
+            `${plural(this.#unopened, 'sum')} of cells on a sheet that could not be opened ${this.#unopened === 1 ? 'was' : 'were'} not worked out again, so what is stored may be old.`,
+          ]),
+    ];
   }
 
   /** Checks the formulas in this range, and those that they add up. */
@@ -99,23 +134,43 @@ export class SumCheck {
   /** Reads the sheets that these formulas name, and what the formulas there name. */
   async #load(grid: Grid, range: Range): Promise<void> {
     this.#grids.set(grid.name.toLowerCase(), grid);
-    const left: Place[] = [{ grid, range }];
-    const done = new Set<string>();
+    const left: Place[] = [];
+    const walk = (to: Place): void => {
+      if (this.#whole.has(to.grid)) return;
+      const r = this.#done.size < MOST_RANGES ? to.range : to.grid.used;
+      const key = r === null ? '' : `${to.grid.name}!${r.top}:${r.left}:${r.bottom}:${r.right}`;
+      if (r === null || this.#done.has(key)) return;
+      this.#done.add(key);
+      if (r === to.grid.used) this.#whole.add(to.grid);
+      left.push({ grid: to.grid, range: r });
+    };
+    walk({ grid, range });
     for (let place = left.pop(); place !== undefined; place = left.pop()) {
-      const { range: r } = place;
-      const key = `${place.grid.name}!${r.top}:${r.left}:${r.bottom}:${r.right}`;
-      if (done.has(key) || done.size > 10_000) continue;
-      done.add(key);
-      for (const cell of this.#formulasIn(place.grid, r))
-        for (const area of this.#call(place.grid.formulas.get(cell) ?? '')?.areas ?? []) {
-          const name = this.#sheetOf(area, place.grid);
-          if (name === null || name === place.grid.name.toLowerCase()) continue;
-          const other = this.#grids.get(name) ?? (await this.#book.sheet(name))?.grid;
-          if (other === undefined) continue;
+      const { grid: home } = place;
+      for (const cell of this.#formulasIn(home, place.range))
+        for (const area of this.#call(home.formulas.get(cell) ?? '')?.areas ?? []) {
+          const name = this.#sheetOf(area, home);
+          if (name === null) continue;
+          if (name === home.name.toLowerCase()) {
+            // Running totals name each other thousands of times: their sheet is looked through once, and whole.
+            if (home.used !== null) walk({ grid: home, range: home.used });
+            continue;
+          }
+          const other = this.#grids.get(name) ?? (await this.#open(name));
+          if (other === null) continue;
           this.#grids.set(name, other);
-          const to = this.#placeOf(area, place.grid);
-          if (to !== null) left.push(to);
+          const to = this.#placeOf(area, home);
+          if (to !== null) walk(to);
         }
+    }
+  }
+  /** Null for a sheet that is not there, or for which there is no room beside those that the question needs. */
+  async #open(name: string): Promise<Grid | null> {
+    try {
+      return (await this.#book.sheet(name))?.grid ?? null;
+    } catch (e) {
+      if (e instanceof DocFault && e.code === 'too_large') return null;
+      throw e;
     }
   }
   #sheetOf(area: Area, grid: Grid): string | null {
@@ -159,8 +214,15 @@ export class SumCheck {
     seen.add(cell);
     const stored = grid.digits(cell);
     const [was, made] = [stored === null ? null : parse(stored), this.#work(call, grid, deep)];
+    if (was !== null && call.areas.some((a) => this.#isUnopened(a, grid))) this.#unopened++;
     if (was === null || made === null || isClose(was, made.value, made.slack)) return;
     grid.differs.set(cell, format(made.value));
+  }
+
+  /** Another file is none of its sheets: nobody works out what stands there, whatever the formula. */
+  #isUnopened(area: Area, home: Grid): boolean {
+    const name = this.#sheetOf(area, home);
+    return name !== null && !name.includes('[') && !this.#grids.has(name);
   }
 
   #work(
@@ -172,7 +234,7 @@ export class SumCheck {
     for (const area of call.areas) {
       if ('number' in area) {
         const n = parse(area.number) ?? ZERO;
-        all = joined(all, { sum: n, size: magnitude(n), count: 1, min: n, max: n, isBroken: false });
+        all = joined(all, { ...NOTHING, sum: n, size: magnitude(n), count: 1, min: n, max: n });
         continue;
       }
       const place = this.#placeOf(area, home);
@@ -180,9 +242,9 @@ export class SumCheck {
       const range = place.grid.used === null ? null : overlap(place.range, place.grid.used);
       for (let column = range?.left ?? 1; range !== null && column <= range.right; column++)
         all = joined(all, this.#strip(place.grid, column, range.top, range.bottom, deep));
-      if (!this.isWhole) return null;
+      if (!this.#isWhole) return null;
     }
-    if (all.isBroken) return null;
+    if (all.isBroken || (all.hasLong && call.fn !== 'COUNT')) return null;
     const slack = slackOf(all.size, all.count);
     switch (call.fn) {
       case 'SUM':
@@ -192,9 +254,9 @@ export class SumCheck {
       case 'AVERAGE':
         return all.count === 0 ? null : { value: average(all.sum, all.count), slack };
       case 'MIN':
-        return { value: all.min ?? ZERO, slack };
+        return chosen(all.min ?? ZERO);
       case 'MAX':
-        return { value: all.max ?? ZERO, slack };
+        return chosen(all.max ?? ZERO);
     }
   }
 
@@ -203,8 +265,10 @@ export class SumCheck {
     this.#strips.set(grid, strips);
     const key = `${column}:${top}`;
     const known = strips.get(key);
-    const strip: Strip =
-      known !== undefined && known.bottom <= bottom ? known : { ...NOTHING, bottom: top - 1 };
+    // A copy: a sum further down that is worked out on the way may add up the same column from the same row.
+    const strip: Strip = {
+      ...(known !== undefined && known.bottom <= bottom ? known : { ...NOTHING, bottom: top - 1 }),
+    };
     for (let i = grid.placeOf(strip.bottom + 1); i < grid.rows && grid.rowNumber(i) <= bottom; i++) {
       if (++this.#cells > MOST_CELLS) return { ...strip, isBroken: true };
       const cell = grid.findIn(i, column);
@@ -218,6 +282,10 @@ export class SumCheck {
         const { kind } = grid.value(cell);
         if (status === 'error' || status === 'no_value' || kind === 'date' || kind === 'datetime')
           strip.isBroken = true;
+        else if (kind === 'text' && grid.textOf(cell) === null) {
+          strip.hasLong = true;
+          strip.count++;
+        }
         continue;
       }
       strip.sum = add(strip.sum, n);
@@ -227,7 +295,7 @@ export class SumCheck {
       strip.max = most(strip.max, n);
     }
     strip.bottom = bottom;
-    if (known === undefined || known.bottom <= bottom) strips.set(key, strip);
+    if ((strips.get(key)?.bottom ?? 0) <= bottom) strips.set(key, strip);
     return { ...strip };
   }
 }

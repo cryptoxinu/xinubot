@@ -28,13 +28,21 @@ public struct BackupParts: Sendable {
     service: HelperService, memory: any PlaceMemory, control: any DaemonControl,
     clock: any HostClock, data: URL, vault: any VaultOpening = NoVaultOpening()
   ) {
+    self.init(
+      service: service, memory: memory, control: control, clock: clock, data: data, vault: vault,
+      disk: DiskLook(clock))
+  }
+  init(
+    service: HelperService, memory: any PlaceMemory, control: any DaemonControl,
+    clock: any HostClock, data: URL, vault: any VaultOpening, disk: DiskLook
+  ) {
     self.service = service
     self.memory = memory
     self.control = control
     self.clock = clock
     self.data = data
     self.vault = vault
-    disk = DiskLook(clock)
+    self.disk = disk
   }
   var files: RestoreFiles { RestoreFiles(data: data) }
   var aside: Aside { Aside(data: data, service: service, memory: memory) }
@@ -298,7 +306,7 @@ final class RestoreFlow {
       let status: RestoreStatus = try? await daemon.call(.daemonRestoreStatus, Nothing())
     else { return }
     // Also when the bots go on already: until it is accepted this Mac refuses every signature.
-    if let report = status.report, !parts.service.hasAccepted(epoch: report.epoch) {
+    if let report = status.report, needsWord(report) {
       stage = .report(report)
     } else {
       switch stage {
@@ -307,6 +315,11 @@ final class RestoreFlow {
       }
     }
     knowsReport = true
+  }
+  private func needsWord(_ report: RestoreReport) -> Bool {
+    report.isWayBack
+      ? parts.service.needsWord(forWayBackTo: report.epoch)
+      : !parts.service.hasAccepted(epoch: report.epoch)
   }
   /// The daemon has said whether there is something to read.
   @ObservationIgnored private(set) var knowsReport = false
@@ -403,11 +416,20 @@ final class RestoreFlow {
     } catch { fault = sentence(error) }
   }
 
-  /// Read by the owner. The system stays paused all the same.
+  /// Read by the owner. The system stays paused all the same, but may go on now (R-564). A daemon that is away just now
+  /// hears it with the next "Resume" at this Mac.
   func accept(_ report: RestoreReport) async {
     fault = nil
     do {
-      if try await parts.service.acceptRestore(epoch: report.epoch) { stage = .none }
+      guard
+        try await parts.service.acceptRestore(epoch: report.epoch, isWayBack: report.isWayBack)
+      else { return }
+      stage = .none
+      // The daemon asks only about what came from a backup.
+      if report.isWayBack { return }
+      let daemon = try? parts.control.daemon()
+      let _: Done? = try? await daemon?.call(
+        .daemonRestoreSeen, RestoreSeenParams(epoch: report.epoch))
     } catch { fault = sentence(error) }
   }
 }

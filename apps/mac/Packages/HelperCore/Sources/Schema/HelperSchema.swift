@@ -74,6 +74,7 @@ public struct HelperSchema: Sendable {
   }
 
   private func fits(_ value: JSONValue, _ node: JSONObject) -> Bool {
+    if let most = node["maxSize"]?.integer, value.size > most { return false }
     if let ref = node["$ref"]?.text {
       guard let type = types[String(ref.dropFirst("#/$defs/".count))] else { return false }
       return fits(value, type)
@@ -126,6 +127,15 @@ extension JSONValue {
   var items: [JSONValue]? { if case .array(let items) = self { items } else { nil } }
   var text: String? { if case .string(let text) = self { text } else { nil } }
   var integer: Int64? { if case .integer(let number) = self { number } else { nil } }
+  /// `sizeOf` in `proto/src/validator.ts`: one for each value, and the length of every string and field name.
+  var size: Int {
+    switch self {
+    case .string(let text): 1 + text.utf16.count
+    case .array(let items): items.reduce(1) { $0 + $1.size }
+    case .object(let fields): fields.reduce(1) { $0 + $1.key.utf16.count + $1.value.size }
+    default: 1
+    }
+  }
 }
 
 extension JSONObject {

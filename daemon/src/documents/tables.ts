@@ -193,8 +193,7 @@ function headerOf(grid: Grid, block: Range): Header | null {
 
 /** The names of the columns. A merged cell above names each column under it, two rows are joined. */
 function namesOf(grid: Grid, range: Range, headerRows: number): string[] {
-  const seen = new Map<string, number>();
-  return Array.from({ length: range.right - range.left + 1 }, (_, i) => {
+  const written = Array.from({ length: range.right - range.left + 1 }, (_, i) => {
     const column = range.left + i;
     const parts: string[] = [];
     for (let row = range.top; row < range.top + headerRows; row++) {
@@ -205,19 +204,40 @@ function namesOf(grid: Grid, range: Range, headerRows: number): string[] {
       const text = grid.shown(cell).replaceAll(/\s+/g, ' ').trim();
       if (text !== '' && parts.at(-1) !== text) parts.push(text);
     }
-    const name = parts.length === 0 ? `Column ${letterOf(column)}` : parts.join(' ').slice(0, 200);
-    const times = (seen.get(name.toLowerCase()) ?? 0) + 1;
-    seen.set(name.toLowerCase(), times);
-    return times === 1 ? name : `${name} (${times})`;
+    return parts.length === 0 ? `Column ${letterOf(column)}` : parts.join(' ').slice(0, 200).trim();
+  });
+  return withNumbers(written);
+}
+
+/** The second of two equal names gets a number, one that no other column has as its name. */
+function withNumbers(names: readonly string[]): string[] {
+  const taken = new Set(names.map((n) => n.toLowerCase()));
+  const last = new Map<string, number>();
+  return names.map((name) => {
+    const low = name.toLowerCase();
+    let n = (last.get(low) ?? 0) + 1;
+    while (n > 1 && taken.has(`${low} (${n})`)) n++;
+    last.set(low, n);
+    return n === 1 ? name : `${name} (${n})`;
   });
 }
 
+/** Whether a row has a cell between the edges. */
+function isInside(grid: Grid, at: number, { left, right }: Range): boolean {
+  const [from, end] = grid.bounds(at);
+  let [low, high] = [from, end];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (grid.columnOf(middle) < left) low = middle + 1;
+    else high = middle;
+  }
+  return low < end && grid.columnOf(low) <= right;
+}
 const rowsIn = (grid: Grid, top: number, bottom: number, range: Range): number[] => {
   const rows: number[] = [];
   for (let at = grid.placeOf(top); at < grid.rows && grid.rowNumber(at) <= bottom; at++) {
-    const [from, to] = grid.bounds(at);
     // A row that is empty between the edges of the table is none of its rows.
-    if (to > from && grid.columnOf(to - 1) >= range.left && grid.columnOf(from) <= range.right) rows.push(at);
+    if (isInside(grid, at, range)) rows.push(at);
   }
   return rows;
 };

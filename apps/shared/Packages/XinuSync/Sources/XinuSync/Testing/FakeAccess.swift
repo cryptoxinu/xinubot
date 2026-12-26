@@ -11,6 +11,8 @@
     let id: ProposalId
     let diff: String
     let settings: [(key: String, value: JSONValue)]
+    /// The version of the rules that it was put down over.
+    let version: Int
 
     /// Whether a setting belongs to the choice: such ones are changed by themselves.
     static func has(_ key: String) -> Bool {
@@ -26,7 +28,9 @@
       as name: ProposalId? = nil
     ) -> ProposalId {
       let id = name ?? self.id("prp")
-      accessWaiting.append(FakeAccess(id: id, diff: diff, settings: settings))
+      accessWaiting.append(
+        FakeAccess(
+          id: id, diff: diff, settings: settings, version: self.settings.policyVersion))
       return id
     }
 
@@ -69,7 +73,7 @@
         return false
       }
       guard sha256Hex(change.diff) == body.diffDigest else { throw refusal(.approvalMismatch) }
-      guard body.policyVersion == settings.policyVersion else { throw refusal(.conflict) }
+      try check(body, over: change.version)
       dropAccess(change.id)
       put(change.settings)
       for card in cards where proposal(in: card) == change.id { resolve(card.id, by: device) }
@@ -86,7 +90,7 @@
       accessWaiting.map {
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false, "policyVersion": settings.policyVersion,
+          "createdAt": now().millis, "fromDisk": false, "policyVersion": $0.version,
           "words": $0.settings.map { "\($0.key) in short" },
         ]
       }

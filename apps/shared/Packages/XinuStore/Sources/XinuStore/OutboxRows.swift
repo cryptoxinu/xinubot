@@ -258,14 +258,15 @@ extension Store {
   }
 
   /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
-  /// again (R-044).
+  /// again (R-044). What may wait only so long may wait as long once more; only an approval ends when it ends.
   public func resend(_ id: String, at now: Millis) async throws {
     try await db.write { db in
       try db.execute(
         sql: """
-          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
+          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL,
+            expires_at = iif(kind = 'other', expires_at - created_at + ?, expires_at)
           WHERE client_op_id = ? AND kind != 'decision' AND state != 'kept'
-          """, arguments: [now, id])
+          """, arguments: [now, now, id])
     }
   }
 
@@ -322,6 +323,7 @@ extension Store {
         UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
         DELETE FROM ledger;
+        DELETE FROM views;
         """)
   }
 

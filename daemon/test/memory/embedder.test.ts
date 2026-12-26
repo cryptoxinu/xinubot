@@ -134,7 +134,15 @@ test('embedder.lifecycle: nothing runs before a question may come, nor five minu
   await x.clock.advance(31_000);
   await settle();
   assert.deepEqual([x.slept, x.child.pid], [2, undefined]);
-  assert.deepEqual(x.reports, [null, null]);
+
+  x.kb = 1_000;
+  // Others need the memory: it ends at once, and the next question starts another one.
+  await x.awake();
+  x.child.rest();
+  assert.deepEqual([x.slept, x.child.pid], [3, undefined]);
+  await x.awake();
+  assert.equal(x.started, 4);
+  assert.deepEqual(x.reports, [null, null, null, null]);
 });
 
 test('embedder.digest: another file is refused, and three starts that fail are the last ones', async (t) => {
@@ -168,6 +176,28 @@ test('embedder.sandbox: no network, and nothing to read or write but its own', (
   assert.match(p, /\(deny network\*\)/);
   assert.deepEqual(p.match(/file-write\*[^\n]*/g), ['file-write* (literal "/d/run/embed.sock"))']);
   assert.match(profileFor({ program: '/a"b', file: '', socket: '' }), /"\/a\\"b"/);
+});
+
+test('embedder.always_busy: after ten minutes the catch-up goes on beside the other work', async (t) => {
+  const x = ledgerLab(t);
+  const embedder = new FakeEmbedder();
+  const vectors = new ShortVectors({ store: () => x.store, clock: x.clock });
+  x.keep({ subject: 'Orla Quist', value: 'clerk' });
+  const keeper = new VectorKeeper({
+    ...{ clock: x.clock, log: () => x.log, store: () => x.store, embedder: () => embedder, vectors },
+    host: () => ({ sample: () => Promise.resolve({ loadPerCore: 4, freeDiskBytes: 1e12 }) }),
+  });
+  // It sleeps every four minutes, and a question wakes it again. So the ten minutes end within the third time.
+  const seen: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const woken = keeper.woken();
+    await x.clock.advance(1);
+    await woken;
+    await x.clock.advance(4 * 60_000 - 1);
+    seen.push(embedder.asked.length);
+    keeper.slept();
+  }
+  assert.deepEqual(seen, [0, 0, 1]);
 });
 
 test('embedder.threads: two and no more, or on a busy Mac a question waits for its vector in vain (R-300)', () => {

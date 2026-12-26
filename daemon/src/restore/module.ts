@@ -8,7 +8,8 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { Replayed } from '../ledger/port.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type Journal, RestoreFiles, isPast } from './journal.ts';
-import { type RestoreReport, noteReport, reportIn, reportOf } from './report.ts';
+import { mountPutBack } from './put-back.ts';
+import { type RestoreReport, noteReport, reportFromRows, reportIn, reportOf } from './report.ts';
 import { heldSets } from './restored.ts';
 import { type RestoreService, RestoreTests } from './test.ts';
 import { commitRestore } from './transaction.ts';
@@ -47,9 +48,15 @@ export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModu
 
   /**
    * Until the owner has accepted it in Xinu Host, that Mac signs nothing. So when the file is gone or damaged, the
-   * database says the same.
+   * database says the same. A file of an earlier restore is none.
    */
-  const readReport = (): RestoreReport | null => files.report<RestoreReport>() ?? host.store.readTx(reportIn);
+  const readReport = (): RestoreReport | null => {
+    const file = files.report<RestoreReport>();
+    return host.store.readTx((r) => {
+      if (file?.epoch === epochOf(r)) return file;
+      return reportIn(r) ?? (files.journal() === null ? reportFromRows(r) : null);
+    });
+  };
   function writeReport(report: RestoreReport): void {
     host.store.tx((t) => noteReport(t, report, host.clock.now()));
     files.writeReport(report);
@@ -111,13 +118,13 @@ export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModu
     files.done();
   }
 
-  /** Until the owner lets the system go on, there is a report to read. */
+  /** Until the owner lets the system go on, there is a report to read. After the way back of an update there is none. */
   function state(): string {
     const j = files.journal();
     if (j?.error !== undefined) return 'failed';
     if (j !== null) return j.step;
     const report = readReport();
-    if (report === null || report.resumedAt !== undefined) return 'none';
+    if (report?.kind !== 'restore' || report.resumedAt !== undefined) return 'none';
     return host.store.readTx((r) => isPaused(r) && epochOf(r) === report.epoch) ? 'awaiting_owner' : 'none';
   }
   function resumed(): void {
@@ -145,6 +152,7 @@ export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModu
         backups: () => h.port('backupService'),
       });
       h.provide('restoreService', tests);
+      mountPutBack(h);
       h.provide('lightTest', tests.light);
       h.extend('healthParts', (health) => health.also(() => [{ component: 'restore', state: state() }]));
       h.extend('hostAnswers', (x) =>

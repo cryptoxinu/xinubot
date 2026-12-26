@@ -1,6 +1,6 @@
 import { short } from '../answer.ts';
 import { currencyOf } from '../formats.ts';
-import { dateText } from '../dates.ts';
+import { dateText, fullMoment } from '../dates.ts';
 import { type Decimal, compare, parse, scaled } from '../decimal.ts';
 import type { Value } from '../grid.ts';
 import { type DocFault, wrong } from '../limits.ts';
@@ -50,7 +50,11 @@ export interface Compared {
 const isMoment = (v: Value): boolean => v.kind === 'date' || v.kind === 'datetime';
 const DAY = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?)?$/;
 const isDay = (text: string): boolean => DAY.test(text) && dateText(text) !== null;
-const withSeconds = (moment: string): string => (moment.length === 16 ? `${moment}:00` : moment);
+/** A day alone is sought as the whole of it. */
+const momentSought = (text: string): Sought => ({
+  kind: 'moment',
+  text: text.includes('T') ? fullMoment(text) : text,
+});
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const QUARTER = /^\d{4}-Q[1-4]$/;
 
@@ -181,7 +185,7 @@ function soughtIn(value: Plain, c: Compared, times: Times | null): Sought {
   if (type === 'bool' || typeof value === 'boolean') return { kind: 'bool', text: text.toLowerCase() };
   if (type === 'date' || type === 'datetime') {
     if (!isDay(text)) throw refusal(c);
-    return { kind: 'moment', text: withSeconds(text) };
+    return momentSought(text);
   }
   if (type === 'percent') {
     const m = /^(-?[\d.]+)\s*%$/.exec(text);
@@ -194,7 +198,7 @@ function soughtIn(value: Plain, c: Compared, times: Times | null): Sought {
   if (n !== null) return { kind: 'number', n, text, isMark: typeof value === 'string' };
   if (type === 'number') throw refusal(c);
   if (type !== 'mixed') return { kind: 'text', text: folded(text) };
-  if (isDay(text)) return { kind: 'moment', text: withSeconds(text) };
+  if (isDay(text)) return momentSought(text);
   // A day or a number in a form of its own would meet none of the days and numbers.
   if (dateText(text) !== null || numberText(text) !== null) throw refusal(c);
   return { kind: 'text', text: folded(text) };
@@ -213,10 +217,8 @@ function order(v: Value, s: Sought): number | null {
   }
   if (s.kind === 'moment') {
     if (!isMoment(v)) return null;
-    // A day without a time stands for the whole of it.
-    const own = s.text.includes('T')
-      ? v.text.padEnd(s.text.length, 'T00:00:00'.slice(v.text.length - 10))
-      : v.text.slice(0, 10);
+    // Beside a time, a day without one stands for its beginning.
+    const own = s.text.includes('T') ? fullMoment(v.text) : v.text.slice(0, 10);
     return own < s.text ? -1 : own > s.text ? 1 : 0;
   }
   if (s.kind === 'bool')
@@ -332,13 +334,15 @@ export function doubtsOf(op: Op, value: Plain | Plain[] | undefined, c: Compared
   if (c.part !== null || value === undefined || (c.info.type !== 'text' && c.info.type !== 'mixed'))
     return [];
   if (op !== 'eq' && op !== 'in' && op !== 'ne' && op !== 'contains') return isGuessed(c) ?? [];
-  const texts = [...c.texts()].slice(0, MOST_TEXTS);
-  if (texts.length === 0) return [];
+  const all = [...c.texts()];
+  if (all.length === 0) return [];
+  // Whether one is there is asked of all of them, what comes near it of the first ones.
+  const texts = all.slice(0, MOST_TEXTS);
   const times = timesOf(c);
   const cell = ([text, ref]: [string, string]): string => `${ref} is ${JSON.stringify(short(text, 60))}`;
-  const quoted = (all: readonly string[]): string =>
+  const quoted = (some: readonly string[]): string =>
     listed(
-      all.map((t) => JSON.stringify(short(t, 60))),
+      some.map((t) => JSON.stringify(short(t, 60))),
       3,
     );
   const lines: string[] = [];
@@ -348,7 +352,7 @@ export function doubtsOf(op: Op, value: Plain | Plain[] | undefined, c: Compared
     if (op === 'contains') {
       // A piece that nothing holds is no doubt, but for a time that the cells write in another form.
       const isTime = periodOf(said) !== null || dateText(said) !== null;
-      if (isTime && times !== null && !texts.some(([t]) => folded(t).includes(folded(said))))
+      if (isTime && times !== null && !all.some(([t]) => folded(t).includes(folded(said))))
         lines.push(
           `No cell of "${c.label}" contains ${name}; ${texts.slice(0, 2).map(cell).join(', ')}. Use eq or in.`,
         );
@@ -356,9 +360,9 @@ export function doubtsOf(op: Op, value: Plain | Plain[] | undefined, c: Compared
     }
     const s = soughtIn(one, c, times);
     if (s.kind === 'moment' || s.kind === 'bool') continue;
-    const met = texts.filter(([text]) => same({ kind: 'text', text, status: 'ok' }, s, c.info) === true);
-    const own = squeezed(said);
-    const near = texts.filter((t) => own !== '' && squeezed(t[0]) === own && !met.includes(t));
+    const met = all.filter(([text]) => same({ kind: 'text', text, status: 'ok' }, s, c.info) === true);
+    const [own, taken] = [squeezed(said), new Set(met)];
+    const near = texts.filter((t) => own !== '' && squeezed(t[0]) === own && !taken.has(t));
     if (met.length === 0) {
       if (s.kind === 'number' && c.info.type === 'mixed') continue;
       const alike = near.length > 0 ? near : texts.filter(([t]) => isAlike(squeezed(t), own));

@@ -2,7 +2,7 @@ import { withDeadline } from '../clock.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
-import type { HostProbe } from './types.ts';
+import type { HostSample } from './types.ts';
 
 const GB = 1024 ** 3;
 /** What a backup, a download and a run leave free. */
@@ -10,7 +10,11 @@ export const DISK_FLOOR = 5 * GB;
 /** Under this not even the owner's question is answered. */
 const LAST = 500 * 1024 ** 2;
 const SPARE = GB;
+/** What a large part leaves where the data lies, so that its files alone never make the disk low. */
+export const DISK_KEEPS = DISK_FLOOR + SPARE;
 const EVERY_MS = 60_000;
+/** While something large is up, others may need its memory at any moment. */
+const HURRY_MS = 10_000;
 /** The owner's question does not wait longer than this for what the host has free. */
 const ANSWER_MS = 2000;
 const MAX_LOAD = 1.5;
@@ -19,7 +23,6 @@ const MAX_LOAD = 1.5;
 export type Room = 'enough' | 'low' | 'none';
 
 class Late extends Error {}
-type HostSample = Awaited<ReturnType<HostProbe['sample']>>;
 
 /** What the host has free: read before each run and every minute, without a query. */
 export class HostRoom {
@@ -27,6 +30,8 @@ export class HostRoom {
   #room: Room = 'enough';
   #load = 0;
   #late = false;
+  /** The owner has heard that nothing is answered now. Once is enough until there is room again. */
+  #saidNone = false;
 
   constructor(e: Engine) {
     this.#e = e;
@@ -41,41 +46,65 @@ export class HostRoom {
 
   /** Before a run. While the last answer is late, what is known stands and no run waits for another. */
   async read(): Promise<void> {
-    if (!this.#late) await this.#ask();
+    if (!this.#late) await this.look();
   }
 
-  /** Asks now, and again in a minute. A probe that fails changes nothing. */
-  async #ask(): Promise<void> {
+  /** Something large has begun, so the next look comes sooner. */
+  hurry(): void {
+    this.#again(HURRY_MS);
+  }
+
+  #again(ms: number): void {
     const e = this.#e;
-    try {
-      const sample = (async () => e.probe.sample())();
-      this.#take(await withDeadline(e.clock, ANSWER_MS, sample, () => new Late()));
-      this.#late = false;
-    } catch (error) {
-      this.#late = error instanceof Late;
-      e.log.error('engine.host_probe', error);
-    }
-    e.wakes.set('host', e.clock.now() + EVERY_MS, () => {
-      void this.#ask().then(() => e.queue.roomChecked());
+    e.wakes.set('host', e.clock.now() + ms, () => {
+      void this.look().then(() => e.queue.roomChecked());
     });
   }
 
-  #take({ loadPerCore, freeDiskBytes }: HostSample): void {
+  /**
+   * Asks now, and again in a minute. Answers what the host said, or null when it did not; that changes nothing.
+   */
+  async look(): Promise<HostSample | null> {
+    const e = this.#e;
+    let said: HostSample | null = null;
+    try {
+      const asked = (async () => e.probe.sample())();
+      const sample = await withDeadline(e.clock, ANSWER_MS, asked, () => new Late());
+      this.#take(sample);
+      said = sample;
+      this.#late = false;
+    } catch (error) {
+      this.#late = error instanceof Late;
+      e.pieces.saw(undefined);
+      e.log.error('engine.host_probe', error);
+    }
+    this.#again(e.pieces.any ? HURRY_MS : EVERY_MS);
+    return said;
+  }
+
+  #take(sample: HostSample): void {
+    const { loadPerCore, freeDiskBytes, memory } = sample;
     this.#load = loadPerCore;
+    this.#e.pieces.saw(memory);
+    this.#e.pieces.sawDisk(sample);
     const before = this.#room;
-    const floor = before === 'enough' ? DISK_FLOOR : DISK_FLOOR + SPARE;
+    const floor = before === 'enough' ? DISK_FLOOR : DISK_KEEPS;
     this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
     if (this.#room !== before) this.#tell(before);
   }
 
   #tell(before: Room): void {
     const e = this.#e;
+    if (this.#room === 'enough') this.#saidNone = false;
+    // The first notice says that questions are answered, so a disk that fills up further needs one more.
+    const isNews = before === 'enough' || (this.#room === 'none' && !this.#saidNone);
     try {
       e.store.tx((t) => {
         const state = { enough: 'ok', low: 'degraded', none: 'critical' } as const;
         e.health.report(t, 'disk', state[this.#room], WORDS[this.#room]);
-        if (before === 'enough') putNotice(t, { code: 'disk_low', text: WORDS[this.#room] });
+        if (isNews) putNotice(t, { code: 'disk_low', text: WORDS[this.#room] });
       });
+      this.#saidNone ||= this.#room === 'none';
     } catch (error) {
       e.log.error('engine.disk', error);
     }

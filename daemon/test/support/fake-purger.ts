@@ -14,6 +14,8 @@ export class FakePurger implements Pick<Purger, 'reapply'> {
   readonly again: string[] = [];
   /** Throws once at the next `reapply`. */
   failsOnce = false;
+  /** Each `reapply` waits for this first. */
+  held: Promise<void> | null = null;
   remaining: string[] = [];
   unresolved: string[] = [];
 
@@ -47,6 +49,7 @@ export class FakePurger implements Pick<Purger, 'reapply'> {
   async reapply(
     e: MemoryLedgerEntry,
   ): Promise<{ tombstoneId: string; remaining: string[]; unresolved: string[] }> {
+    await this.held;
     if (this.failsOnce) {
       this.failsOnce = false;
       throw new Error('it could not be removed');

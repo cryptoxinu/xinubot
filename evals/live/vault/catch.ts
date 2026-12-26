@@ -190,6 +190,14 @@ export async function playCatch(
   return r;
 }
 
+/** What is reported of a provider that broke off, or could not be asked at all. */
+export const notAsked = (
+  o: Pick<CatchReport, 'provider' | 'model' | 'costMicro'> & { trouble: string },
+): CatchReport => ({
+  ...{ asked: 0, messages: 0, values: 0, clean: 0, ...o },
+  ...{ missed: { before: [], after: [] }, wrong: { before: [], after: [] } },
+});
+
 const share = (list: readonly string[], all: number): string =>
   `${list.length} of ${all} (${((100 * list.length) / Math.max(all, 1)).toFixed(1)} in 100)`;
 export const table = (reports: readonly CatchReport[]): string =>

@@ -62,6 +62,11 @@ test('released.words: an id and the column behind it are two words, and a key be
   const row = (...columns: string[]): Buffer => Buffer.from(`\0${columns.join('')}\0`);
   assert.deepEqual(textsIn(row('run_', id, digest)), [`run_${id}\n${digest}`]);
   assert.ok(textsIn(row(id, fakeKey()))[0]?.includes(fakeKey()));
+  // What a lock of the vault is made for is a public key, and "key" beside anything else stays what it is.
+  const name = randomBytes(32).toString('base64url');
+  const lock = `{"key":"${name}","encapsulated":"x","sealed":"y"}`;
+  assert.deepEqual(textsIn(row(lock)), [lock.replace('"key"', '"for"')]);
+  assert.deepEqual(textsIn(row(`{"key":"${name}"}`)), [`{"key":"${name}"}`]);
 });
 
 test('leaks.kept: a private word is found wherever it lies in a kept installation', (t) => {

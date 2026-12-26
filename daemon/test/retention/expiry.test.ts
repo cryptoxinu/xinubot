@@ -287,7 +287,9 @@ test('retention.files: logs go after seven days, what nobody has touched in tmp/
     return path;
   };
   const log = (name: string): string => join(x.dir.root, 'logs', name);
-  const [old, recent] = [at(log('run-1.md'), 8), at(log('daemon.log'), 6)];
+  const old = at(log('run-1.md'), 8);
+  // Begun long ago and written since: who writes one takes its old lines away.
+  const written = ['daemon.log', 'egress.jsonl', 'up.jsonl'].map((name) => at(log(name), 6));
   const [left, used] = [at(join(x.dir.temp, 'left'), 2), at(join(x.dir.temp, 'used'), 0)];
   const { sha256 } = x.tx((tx) =>
     x.h.port('blobs').putIn(tx, Buffer.from('unused'), {
@@ -296,7 +298,7 @@ test('retention.files: logs go after seven days, what nobody has touched in tmp/
     }),
   );
   await night(x);
-  assert.deepEqual([old, recent].map(existsSync), [false, true]);
+  assert.deepEqual([old, ...written].map(existsSync), [false, true, true, true]);
   assert.ok(readdirSync(x.dir.blobs).includes(sha256), 'an upload is not used yet');
   await x.clock.jump(2 * DAY_MS);
   await night(x);

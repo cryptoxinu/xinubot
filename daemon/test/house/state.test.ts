@@ -323,7 +323,7 @@ test('house.model: what comes and goes behind a bridge comes and goes here, and 
   assert.deepEqual(h.view().groups[0]?.members, [{ part: prt(1) }]);
 });
 
-test('house.state: an act whose row has the number of one that is gone waits for its own word', async (t) => {
+test('house.state: the number of a row that is gone is not given again, and the next act waits for its own word', async (t) => {
   const h = await fakeHouse(t, {
     has: (d) => {
       lamp(d);
@@ -338,7 +338,7 @@ test('house.state: an act whose row has the number of one that is gone waits for
   const next = h.act(2, 'power', 'off');
   const [row] = next.rows;
   assert.ok(row !== undefined);
-  assert.equal(row.id, gone.rows[0]?.id, 'the database gives the number out again');
+  assert.ok(row.id > (gone.rows[0]?.id ?? Infinity), 'a number of its own');
   await h.clock.advance(1_000);
   assert.equal(h.house.acts.outcomeOf(row.id), null, 'it is still under way');
   await h.clock.advance(2_000);

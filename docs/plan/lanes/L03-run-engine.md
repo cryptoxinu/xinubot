@@ -154,7 +154,7 @@ interface ResourceLeases { acquire(l: { kind: LeaseKind; runId?: string; resourc
   touch(id: string): void; pin(id: string, untilMs: number): void; release(id: string): void; onExpire(kind: LeaseKind,
     fn: (l: Lease) => Promise<void>): void }
 function onArchive(fn: (runId: string) => Promise<void>): void;                         // L07 sweeps the workspace
-interface HostProbe { sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }> }    // L08 reports it
+interface HostProbe { sample(): Promise<{ loadPerCore: number; freeDiskBytes: number; memory?: HostMemory }> }    // L08 reports it; memory: R-560
 type RoomKind = 'engine' | 'files' | 'browser' | 'logs';     // engine: step results and prefixes; files: other blobs
 interface Quotas { assertRoom(kind: RoomKind): void; report(kind: RoomKind, bytes: number): void }
 function fault(point: string): void;  function defineFaultPoints(lane: string, names: string[]): void;

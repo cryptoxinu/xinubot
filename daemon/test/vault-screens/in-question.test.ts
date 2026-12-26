@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { NOT_ME, cardOf, isTheirs, letIn } from '../support/newcomers.ts';
-import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { until } from '../support/model-lab.ts';
 import { type StoredItem, type VaultLab, vaultLab } from '../support/vault-lab.ts';
 
 const [OWN, THEIRS, LATER] = ['Trout77!x', 'Salmon88!y', 'Heron99!z'];

@@ -261,18 +261,21 @@ public struct ProposalChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them.
 public struct PurgeApplied: Codable, Sendable, Equatable {
   public var n: Int
   public var tombstoneId: TombstoneId
   public var refs: [String]
   public var seqs: [Int]
+  public var reworded: [String]?
   public var proof: Proof?
 
-  public init(n: Int, tombstoneId: TombstoneId, refs: [String], seqs: [Int], proof: Proof? = nil) {
+  public init(n: Int, tombstoneId: TombstoneId, refs: [String], seqs: [Int], reworded: [String]? = nil, proof: Proof? = nil) {
     self.n = n
     self.tombstoneId = tombstoneId
     self.refs = refs
     self.seqs = seqs
+    self.reworded = reworded
     self.proof = proof
   }
 }

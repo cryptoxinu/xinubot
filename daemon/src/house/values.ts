@@ -97,17 +97,25 @@ export interface LogRow {
   tIn?: number;
   leftOut?: number;
 }
+/**
+ * The highest number that this process has given to a row. A late answer, an end that is kept and a card know their row by
+ * its number alone, and the database would give that of a last row which was purged to the next one.
+ */
+let highest = 0;
 export function writeLog(t: Tx, l: LogRow): number {
   const row = t
     .prepare(
-      `INSERT INTO house_log (at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1) RETURNING id`,
+      `INSERT INTO house_log
+         (id, at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at)
+       VALUES (max(?11, (SELECT COALESCE(max(id), 0) FROM house_log)) + 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1)
+       RETURNING id`,
     )
     .get([
       ...[l.at, l.part, l.ability, l.from === null ? null : JSON.stringify(l.from), JSON.stringify(l.to)],
-      ...[l.cause, l.tTap ?? null, l.tIn ?? null, l.result, l.leftOut ?? null],
+      ...[l.cause, l.tTap ?? null, l.tIn ?? null, l.result, l.leftOut ?? null, highest],
     ]);
-  return Number(row?.['id']);
+  highest = Number(row?.['id']);
+  return highest;
 }
 
 /** For what is stored. A reading is not: who looks at it gets it live. */

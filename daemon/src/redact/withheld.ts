@@ -89,6 +89,8 @@ export interface Ways {
   chips?: boolean;
   /** The value is content as a whole: the words of a call, or the state of a screen. */
   whole?: 'args' | 'all';
+  /** A number in any field of it can be the value, as in what a bot composed for the screen. */
+  numbers?: boolean;
 }
 
 const OWNERS: ReadonlySet<unknown> = new Set(['owner', 'file', 'described']);
@@ -104,7 +106,7 @@ export function swapped<T>(value: T, swaps: readonly Swap[], o: Ways = {}): T {
   const key = (name: string): string => put(name, marked(name), []).text;
   const visitor = (finds: Finds, isTheirs: boolean): Visitor => {
     const own: Visitor = {
-      key,
+      ...{ key, numbers: o.numbers === true },
       text: (s) => put(s, finds(s), []).text,
       enter(v, name) {
         if (isTheirs || !isOwners(v, name)) return own;

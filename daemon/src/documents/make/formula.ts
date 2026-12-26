@@ -1,5 +1,5 @@
 import { wrong } from '../limits.ts';
-import { Unbounded, holds, references } from '../patch/references.ts';
+import { Unbounded, holds, placed, references } from '../patch/references.ts';
 import { checkText } from '../patch/workbook.ts';
 import { refOf } from '../refs.ts';
 
@@ -142,7 +142,8 @@ export function checkFormula(
   }
   const known = { sheets: sheets.map((s) => s.name.toLowerCase()), names: new Map(), tables: new Map() };
   try {
-    if (references(formula, sheet, known).some((r) => holds(r, sheet, row, column)))
+    const areas = references(formula, sheet, known).map((r) => placed({ row, down: 0, along: 0 }, r));
+    if (areas.some((area) => area !== null && holds(area, sheet, row, column)))
       throw wrong(`${at}: the formula reads its own cell`);
   } catch (e) {
     if (!(e instanceof Unbounded)) throw e;

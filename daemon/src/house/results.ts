@@ -38,11 +38,6 @@ export class Results {
     this.#waiting.delete(row);
   }
 
-  /** A row begins. The number of one that has gone can be given out again, and its end is not the end of this one. */
-  begin(row: number): void {
-    this.#ends.delete(row);
-  }
-
   /** Null while it is under way, and when its part has gone and the row with it. */
   of(row: number, r?: Reader): HouseActOutcome | null {
     return (

@@ -30,6 +30,7 @@ final class HostModel {
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
+  @ObservationIgnored private let watch: DaemonWatch
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
   @ObservationIgnored var tell: (String) -> Void = { _ in }
@@ -37,8 +38,9 @@ final class HostModel {
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, backup: BackupModel) {
+  init(core: HostCore, watch: DaemonWatch, backup: BackupModel) {
     self.core = core
+    self.watch = watch
     self.backup = backup
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
@@ -48,6 +50,7 @@ final class HostModel {
   func run() async {
     async let _: Void = core.monitor.run()
     async let _: Void = poll()
+    async let _: Void = watch.run()
     await core.begin()
     for await _ in await core.supervisor.conditions() { await refresh() }
   }

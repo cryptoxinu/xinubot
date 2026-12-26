@@ -77,7 +77,7 @@ export const files: Part = {
     assert.ok(answer.bytes.equals(ORDERS), 'a file of the owner is another one');
     const [file] = d.rows("SELECT id FROM doc_files WHERE kind = 'xlsx'");
     assert.ok(d.host.port('indexer').has(String(file?.['id'])), 'nobody finds what is in it');
-    const [kept] = d.rows('SELECT count(*) AS n FROM kept_files');
+    const [kept] = d.rows("SELECT count(*) AS n FROM kept_files WHERE path LIKE '%/plan.md'");
     assert.equal(kept?.['n'], 1, 'the earlier version of a document is gone');
     const { folders } = await d.phone.call('GET', '/policy');
     assert.match(JSON.stringify(folders), /papers/, 'the folder is not listed');

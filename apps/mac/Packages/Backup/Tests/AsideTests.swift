@@ -91,7 +91,10 @@ private let new = "home/new.md"
     try bench.scratch.write("data/xinu.db", "restored")
     try bench.scratch.write("data/\(new)", "restored")
     try bench.scratch.write("data/restore/staging/db", "restored")
-    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    guard case .underWay(var journal) = bench.parts.files.look() else {
+      Issue.record("there is no journal of a restore")
+      return
+    }
     (journal.step, journal.error) = ("placed", "copy_damaged")
     try bench.parts.files.write(journal)
   }
@@ -202,7 +205,10 @@ private let new = "home/new.md"
   @Test func onceItHasServedThereIsNoWayBack() throws {
     let bench = try used()
     try begin(bench)
-    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    guard case .underWay(var journal) = bench.parts.files.look() else {
+      Issue.record("there is no journal of a restore")
+      return
+    }
     journal.step = "replayed"
     try bench.parts.files.write(journal)
     #expect(throws: HelperFailure.self) { try bench.parts.aside.giveUp(at: bench.clock.now()) }
@@ -261,6 +267,21 @@ private let new = "home/new.md"
     try bench.scratch.write("data/\(left)", "restored")
     try bench.parts.aside.giveUp(at: bench.clock.now())
     try isBack(bench, before, 0)
+  }
+  @Test func whatMacOSKeepsOnAVolumeIsNoDataAndStays() throws {
+    let its = [
+      ".fseventsd/0001", ".Spotlight-V100/store", ".Trashes/501/x", ".metadata_never_index",
+    ]
+    let fresh = try Bench()
+    for name in its { try fresh.scratch.write("data/\(name)", "of macOS") }
+    #expect(DataFolder(url: fresh.data).state() == .empty)
+
+    let bench = try used()
+    for name in its { try bench.scratch.write("data/\(name)", "of macOS") }
+    try begin(bench)
+    let now = try picture(bench)
+    #expect(its.allSatisfy { now.files[$0] == Data("of macOS".utf8) })
+    #expect(!now.files.keys.contains { $0.hasPrefix("restore/aside/") && $0.contains("/.") })
   }
   @Test func emptyFoldersOfAFirstStartAreNoData() throws {
     let bench = try Bench()
@@ -361,7 +382,10 @@ private let new = "home/new.md"
   @Test func afterTheReportADamagedJournalIsNoWayBack() async throws {
     let bench = try used()
     try begin(bench)
-    guard case .underWay(var journal) = bench.parts.files.look() else { return }
+    guard case .underWay(var journal) = bench.parts.files.look() else {
+      Issue.record("there is no journal of a restore")
+      return
+    }
     journal.step = "replayed"
     try bench.parts.files.write(journal)
     try bench.scratch.write("data/xinu.db", "restored")

@@ -13,9 +13,9 @@ import { allLocks } from '../support/vault-owner.ts';
  * key, another key, and a device of which they have still to say that it is theirs.
  */
 
-/** Only a site that stands in the words says that a value is of an item that is there. */
-const HULU = 'my hulu.com one is marigold and lunch was great';
-const HELD = 'my hulu.com one is [vault: Held back]';
+/** Only an address that stands in the words says that a value is of an item that is there. */
+const HULU = 'my hulu one on https://hulu.com is marigold and lunch was great';
+const HELD = 'my hulu one on https://hulu.com is [vault: Held back]';
 
 /** A message that is stored before the reader has answered. */
 async function late(x: VaultLab, reader: FakeReader, thread: string, by?: ScriptedDevice) {
@@ -81,7 +81,7 @@ async function foundLate(t: TestContext, before: (x: VaultLab, thread: string) =
   const reader = new FakeReader();
   const x = await vaultLab(t, { reader });
   const thread = x.g.thread();
-  await x.say(thread, 'my hulu.com password is Trout77!x');
+  await x.say(thread, 'My password for https://hulu.com is Trout77!x.');
   await before(x, thread);
   const mac = await letIn(x, x.phone, 'mac');
   const { messageId, answer } = await late(x, reader, thread, mac);
