@@ -21,7 +21,7 @@ const NEW_BULLET = '- You say what you did not find.';
 function newer(r: BotRecipe): BotRecipe {
   const [first, ...others] = r.automations;
   assert.ok(first !== undefined);
-  const says = { ...first.automation, prompt: `${String(first.automation['prompt'])} Be brief.` };
+  const says = { ...first.automation, prompt: `${first.automation['prompt'] as string} Be brief.` };
   const { soul, role = '' } = r.profile;
   return {
     ...r,
@@ -79,7 +79,7 @@ async function later(t: TestContext): Promise<Later> {
       const { look, voices = [] } = starter(slug).profile;
       const spaces = [voices[0]?.space ?? 'work'];
       const body = { name, starter: slug, spaces, job: OWN, look, clientOpId: `wish-${name}` };
-      const made = await b.route<NewBotAnswer>('POST /bots', { body: body as JsonObject });
+      const made = await b.route<NewBotAnswer>('POST /bots', { body });
       await b.accept(made.proposal.id);
       return made.slug;
     },
@@ -123,9 +123,9 @@ test('shipped.no_rights: all starters go to a new version, with nothing lost and
     assert.match(b.text(`bots/${bot}/BOT.yaml`) ?? '', /role: .*, and more/);
     assert.match(b.text(`bots/${bot}/skills/packing/SKILL.md`) ?? '', /xinu-enabled: ["']?false/);
     const [first] = starter(slug).automations;
-    assert.match(String(job(b, bot, first?.slug ?? '')['prompt']), / Be brief\.$/);
+    assert.match(job(b, bot, first?.slug ?? '')['prompt'] as string, / Be brief\.$/);
     assert.equal(job(b, bot, 'a-new-idea')['slug'], 'a-new-idea');
-    const offers = b.proposals('home_edit').filter((p) => p.source['bot'] === bot);
+    const offers = b.proposals('home_edit').filter((p) => (p.source as JsonObject)['bot'] === bot);
     const wants = offers.map((p) => p.diff).join('');
     assert.equal(wants.includes(`+${NEW_BULLET}`), i % 2 !== 0, 'what both changed is an offer');
     // The first bot may use any tool already.
@@ -157,14 +157,22 @@ test('shipped.no_rights: a tool that is taken waits for a signature of its own',
   const { pendingId } = await b.accept(offer.id, { plain: true });
   const allow = () => b.read((r) => rightsOf(r, bot).allow ?? []);
   assert.ok(!allow().includes('fixture_more'));
-  await b.sign(String(pendingId));
+  await b.sign(pendingId as string);
   assert.ok(allow().includes('fixture_more'));
 });
 
 test('shipped.signed: what the owner has signed goes on as it is, and the new wording is an offer', async (t) => {
   const b = await later(t);
   const bot = await b.bot('travel');
-  b.tx((x) => x.prepare('UPDATE automations SET approved_version = 1 WHERE slug = ?').run(['booking-mail']));
+  b.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO automations (bot, slug, file_sha, version, approved_version, approved_digest, enabled, priority,
+           provenance, unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro, created_at)
+         VALUES (?, 'booking-mail', 'x', 1, 1, 'x', 1, 'normal', 'imported', 0, 0, 0, '[]', 'personal', 0, 0, 0)`,
+      )
+      .run([bot]),
+  );
   const path = `bots/${bot}/automations/booking-mail/automation.json`;
   const was = b.text(path);
   b.build('1.1.0');

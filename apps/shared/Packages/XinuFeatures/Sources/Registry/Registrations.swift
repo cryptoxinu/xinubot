@@ -30,6 +30,7 @@ public let registrations: [Registration] = [
   .wake(HeldReminders.self),
   .surface(UpdateSurface.self),
   .surface(OfferSurface.self),
+  .part(DraftByHand.self),
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),

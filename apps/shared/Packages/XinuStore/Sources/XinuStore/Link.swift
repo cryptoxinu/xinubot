@@ -93,7 +93,7 @@ private func clientEntry(_ row: Row) -> ClientEntry? {
 }
 
 /// The daemon's word takes the place of what was kept before. A live event has no line number, which is 0 here.
-func keep(_ entry: ClientEntry, n: Int, _ db: Database) throws {
+func keepEntry(_ entry: ClientEntry, n: Int, _ db: Database) throws {
   try db.execute(
     sql: """
       INSERT INTO ledger (id, kind, refs, proof, n) VALUES (?, ?, ?, ?, ?)

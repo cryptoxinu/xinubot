@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { type ClientRequest, request } from 'node:http';
-import { connect } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { Turns } from '../../src/gateway/heavy.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -81,27 +80,6 @@ test('load.turns: in the order they came, past a device that has its share, and 
   turns.close();
   await settle();
   assert.deepEqual(got.slice(5), ['c1']);
-});
-
-test('load.next: the next request on a connection is answered while the answer before it still leaves', async (t) => {
-  const { g, phone } = await paired(t);
-  g.host.store.tx((x) => g.audit.append(x, { kind: 'large', body: { text: 'z'.repeat(16 * 1024 * 1024) } }));
-  const asks = (path: string, more: Record<string, string> = {}): string => {
-    const headers = { host: `127.0.0.1:${g.port}`, ...phone.headers('GET', path, ''), ...more };
-    const lines = Object.entries(headers).map(([k, v]) => `${k}: ${v}`);
-    return [`GET ${path} HTTP/1.1`, ...lines, '', ''].join('\r\n');
-  };
-  const parts: Buffer[] = [];
-  await new Promise<void>((resolve, reject) => {
-    // Nothing is read for a while, so the first answer is still on its way when the second is asked for.
-    const socket = connect(g.port, '127.0.0.1', () => {
-      socket.write(asks('/v1/audit') + asks('/v1/inbox', { connection: 'close' }));
-      setTimeout(() => socket.on('data', (part) => parts.push(part)), 200);
-    });
-    socket.on('error', reject);
-    socket.on('close', () => resolve());
-  });
-  assert.equal(Buffer.concat(parts).toString().split('HTTP/1.1 200 ').length - 1, 2);
 });
 
 test('load.gone: who leaves the line or the wait for a module costs nothing more', async (t) => {

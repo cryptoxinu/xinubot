@@ -151,7 +151,7 @@ import XinuSync
   @Test func everyPageLeadsBackToTheOneBeforeIt() async throws {
     let desk = try await desk()
     let talk = desk.spot
-    let way: [Place] = [.you, .mac, .connection, .ownRelay]
+    let way: [XinuFeatures.Place] = [.you, .mac, .connection, .ownRelay]
     for place in way { desk.go(to: place) }
     #expect(desk.isInSettings)
     for place in way.reversed() {

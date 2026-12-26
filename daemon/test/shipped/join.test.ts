@@ -57,7 +57,7 @@ test('shipped.join: an automation goes key by key, whatever the order of its key
   const given = { budget: { perDayMicro: 3, perRunMicro: 1 }, prompt: 'Look.', trigger: { at: '07:00' } };
   const of = (now: object, ships: object) =>
     join('automations/morning/automation.json', { given: text(given), now: text(now), ships: text(ships) });
-  const { trigger, prompt, budget } = given;
+  const { prompt, budget } = given;
   const later = { trigger: { at: '08:30' }, prompt, budget };
   assert.deepEqual(of(later, given), {}, 'nothing of ours is new');
   assert.deepEqual(of(later, { ...given, prompt: 'Look twice.' }), {

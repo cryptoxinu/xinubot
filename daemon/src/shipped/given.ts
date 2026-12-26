@@ -57,7 +57,7 @@ export interface BotUpdate {
 }
 const updateOf = (x: Record<string, unknown>): BotUpdate => ({
   ...{ bot: String(x['bot']), version: String(x['version']), state: x['state'] as UpdateOfBot },
-  ...{ changeId: x['change_id'] === null ? null : String(x['change_id']), at: Number(x['created_at']) },
+  ...{ changeId: x['change_id'] as string | null, at: Number(x['created_at']) },
 });
 /** The newest first. */
 export const updatesOfBots = (r: Reader): BotUpdate[] =>

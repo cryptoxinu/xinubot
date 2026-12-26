@@ -132,12 +132,20 @@ jobs:
       - id: tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
+          set -o pipefail
           only="$(node tools/src/phone-tests.ts "$PART")"
+          # Samples the app when the tests fall silent. What it found goes when all of them passed.
+          said="$RUNNER_TEMP/phone.txt"; : > "$said"
+          node tools/src/stalls.ts "$said" "$RUNNER_TEMP/stalls" & watcher=$!
+          trap 'kill "$watcher" || true' EXIT
           # shellcheck disable=SC2086
           xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
             -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/phone.xcresult" \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee "$said"
+          rm -rf "$RUNNER_TEMP/stalls"
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/phone.xcresult" > "$RUNNER_TEMP/phone.json"
+          node tools/src/phone-tests.ts "$PART" "$RUNNER_TEMP/phone.json"
           echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
       # The screens that these tests take of the whole app.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -145,6 +153,14 @@ jobs:
         with:
           part: phone-${{ matrix.part }}
           results: ${{ runner.temp }}/phone.xcresult
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stalls-phone-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/stalls
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: ignore
 
   shared:
     needs: changes
@@ -309,7 +325,10 @@ jobs:
         run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
 
   mac:
-    name: ${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite' || 'mac' }}
+    # `main` requires the check named `mac`. What proves nothing to it has another name, so that check is missing.
+    name: >-
+      ${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite'
+      || github.event.pull_request.draft == true && 'draft, mac not tried' || 'mac' }}
     if: always()
     needs: [changes, host, phone, shared, pictures, mac_client, daemon]
     runs-on: ubuntu-24.04
@@ -324,10 +343,11 @@ jobs:
           DAEMON: ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }} ${{ needs.daemon.outputs.part_3 }}
         run: |
           echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
-          # GitHub takes a skipped check for one that passed. This one runs always, and a draft that was not tried is red.
-          if [ "$DRAFT" = true ] && [ "$CHANGED" != false ]; then
-            echo '::error::a draft is not tried on a Mac; mark the pull request as ready for review'
-            exit 1
+          # GitHub takes a skipped check for one that passed. This one runs always, for a draft under a name that proves nothing.
+          if [ "$DRAFT" = true ]; then
+            for result in $RESULTS; do [ "$result" = success ] || [ "$result" = skipped ] || exit 1; done
+            echo '::notice::a draft is not tried on a Mac: mark the pull request as ready for review, then `mac` runs'
+            exit 0
           fi
           for result in $RESULTS; do
             [ "$result" = success ] || { [ "$CHANGED" = false ] && [ "$result" = skipped ]; } || exit 1

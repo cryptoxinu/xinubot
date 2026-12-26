@@ -1254,7 +1254,7 @@
         "bot": { "type": "text", "mark": "metadata" },
         "version": { "type": "text", "mark": "metadata" },
         "state": { "type": "text", "mark": "metadata" },
-        "change_id": { "type": "text", "mark": "metadata" },
+        "change_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["bot", "version"]
@@ -1264,7 +1264,7 @@
         "feature": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "is_on": { "type": "integer", "mark": "metadata" },
-        "device_id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["feature", "bot"]
@@ -1650,27 +1650,7 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": {
-          "type": "text",
-          "values": [
-            "suite",
-            "mail",
-            "calendar",
-            "contacts",
-            "files",
-            "slack",
-            "telegram",
-            "site",
-            "mcp",
-            "provider",
-            "apple_messages",
-            "apple_contacts",
-            "apple_calendar",
-            "apple_reminders",
-            "apple_notes"
-          ],
-          "mark": "metadata"
-        },
+        "kind": { "type": "text", "mark": "metadata" },
         "label": { "type": "text", "mark": "content" },
         "origin_url": { "type": "text", "optional": true, "mark": "metadata" },
         "tier": { "type": "integer", "optional": true, "values": [0, 1, 2], "mark": "metadata" },
@@ -2000,7 +1980,8 @@
         },
         "reach_since": { "type": "integer", "mark": "metadata" },
         "added_at": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ref": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -2044,7 +2025,8 @@
         "limits": { "type": "json", "mark": "metadata" },
         "leave_alone": { "type": "flag", "mark": "metadata" },
         "ord": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "tried_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

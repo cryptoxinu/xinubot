@@ -28,7 +28,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
   // What was given to a bot has to stay known (R-567), and of which release it was.
   { letter: 'b', part: 'bots', does: "DELETE FROM shipped_parts WHERE bot = 'travel'" },
-  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '0.0.0'" },
+  // An older number is put right by the next update. With one that is newer than all the bots would never get anything.
+  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '99999.0.0'" },
   {
     letter: 'b',
     part: 'trackers',
