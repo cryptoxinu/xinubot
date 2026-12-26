@@ -290,6 +290,7 @@ o. **Chrome's own files.** Chrome writes the text of a field and the body of a f
    is set. This holds for what our code types. What the site itself does with it is the site's own: one that puts the name into
    the address of its next page, or copies a code into a hidden field, can have Chrome keep that. `daemon.profile_site` says
    what Chrome does then; the password is in no file even there.
+   On 2026-12-26 a real Chrome kept a name that stood in the address: in its history, its session, its cache and the counts of its own. A code that the page copied into a hidden field was in no file.
    **A code goes once.** A form that sends itself at the last character is seen to go. A script that sends it is seen by its
    request: one that changes something at the site, or has the code in it, since the code was typed. Then the button is not
    pressed, and when nothing comes of it the outcome is `unconfirmed`. A code sent twice is worse than a doubtful end.

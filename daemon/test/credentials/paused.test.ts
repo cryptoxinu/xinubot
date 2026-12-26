@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { CARD, DEVICE, codeIs } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -23,9 +25,14 @@ test('attempt.paused: a daemon that begins while everything is paused closes wha
          codes, is_to_keep, phase, ends_at, created_at)
        VALUES ('one', ?, ?, ?, 'run_01JZ0000000000000000000001', 'l', 'd', 1, 3, '[]', 0, 0, 'sent', 9, 1)`,
     ).run([ACCOUNT, CARD, DEVICE]);
-    x.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run();
   });
   await d.stop();
+  const db = new DatabaseSync(join(d.root, 'xinu.db'));
+  try {
+    db.exec("UPDATE meta SET value = '1' WHERE key = 'paused'");
+  } finally {
+    db.close();
+  }
   const next = await wholeDaemon(t, [], {
     again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), mac: d.mac },
   });

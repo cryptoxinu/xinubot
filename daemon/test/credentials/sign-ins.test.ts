@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
@@ -76,7 +77,7 @@ function bench(t: TestContext) {
   const typed: Record<string, string>[] = [];
   const bytes: Uint8Array[] = [];
   const x = {
-    ...{ clock, store, stage, tab, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
+    ...{ clock, dir: s.dir, store, stage, tab, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
     lock: () => (isLocked = true),
     /** What the page makes of the login. */
@@ -886,13 +887,14 @@ void test('end.one_place: account, attempt, link and card say the same, whoever 
   const d = withCard(t);
   d.x.page = () => toConfirm;
   await d.x.whole();
-  d.x.store.tx((r) =>
-    r
-      .prepare(
-        "CREATE TRIGGER no_card BEFORE UPDATE ON cards WHEN NEW.state = 'resolved' BEGIN SELECT RAISE (ABORT, 'no'); END",
-      )
-      .run([]),
-  );
+  const db = new DatabaseSync(d.x.dir.database);
+  try {
+    db.exec(
+      "CREATE TRIGGER no_card BEFORE UPDATE ON cards WHEN NEW.state = 'resolved' BEGIN SELECT RAISE (ABORT, 'no'); END",
+    );
+  } finally {
+    db.close();
+  }
   assert.equal(await d.done(), false);
   assert.deepEqual([d.x.rows(), d.x.stands(), d.state()], [['confirm null'], 'needs_sign_in 3', 'open']);
 });
@@ -932,7 +934,8 @@ void test('end.by_hand: after a login that did not work the owner signs in by ha
 });
 
 void test('end.last_sent: a sheet that was closed later hides no login that went', async (t) => {
-  const { x, heard, giveUp } = withCard(t);
+  const a = withCard(t);
+  const { x } = a;
   x.page = () => no('rejected');
   await x.whole();
   await x.signIns.cancel((await x.begin()).stageId, DEVICE);
@@ -942,8 +945,8 @@ void test('end.last_sent: a sheet that was closed later hides no login that went
     x.store.readTx((r) => outcomeFor(r, { run, account: ACCOUNT })),
     'rejected',
   );
-  giveUp();
-  assert.equal(heard(), 'rejected');
+  a.giveUp();
+  assert.equal(a.heard(), 'rejected');
   // One that worked after it is the last word.
   const y = withCard(t);
   y.x.page = () => no('rejected');

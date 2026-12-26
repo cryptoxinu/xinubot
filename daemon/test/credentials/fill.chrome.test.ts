@@ -425,7 +425,7 @@ describe('typing a login', { skip: noChrome }, () => {
       else x.web.set(`${HOST}/session`, (_n, r) => session(r));
       assert.equal(reasonOf(await run(tab)), works ? 'to_confirm' : 'unconfirmed');
       // A site of scripts: they sign in, or look at something of theirs, and the document is the same.
-      await page.evaluate((html) => void (document.body.innerHTML = html), mine);
+      await page.evaluate(`void (document.body.innerHTML = ${JSON.stringify(mine)})`);
       isIn = true;
       x.web.set(`${HOST}/`, { body: '<title>Club</title><h1>Hello</h1>' });
       assert.equal(await x.browser.challenges.look(tab.id, { asked: 'owner' }), true);

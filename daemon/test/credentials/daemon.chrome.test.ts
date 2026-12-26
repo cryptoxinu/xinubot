@@ -33,11 +33,10 @@ const lies = (d: WholeDaemon, secret: string): string[] => [
 /** The daemon with a Chrome, invented sites, and connections that note who is signed in. */
 async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: WholeDaemon) {
   const connections = new FakeConnections();
-  let d: WholeDaemon | null = null;
   connections.onSignedIn = (id, x) => {
     x.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
   };
-  d = await wholeDaemon(t, turns, {
+  const d = await wholeDaemon(t, turns, {
     ...{ web, browser: testChrome(web) },
     swap: (m) =>
       m.name === 'browser'
