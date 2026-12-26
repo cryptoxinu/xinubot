@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { readSharing } from '../bots/space-files.ts';
+import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
+import { Strangers } from '../engine/in-question.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -35,6 +37,7 @@ import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
 import { Capture } from './pass/capture.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
+import { InTime } from './retrieve/in-time.ts';
 import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
@@ -83,6 +86,27 @@ const ENDED = new Set([
   ...['succeeded', 'nothing_to_do', 'failed', 'cancelled', 'outcome_unknown', 'out_of_budget'],
 ]);
 const REDO_MS = 7 * 86_400_000;
+const ROUNDS_AT_ONCE = 100;
+/** From which time on rounds are still to be made that waited for the owner's word about a device. */
+const ROUNDS_FROM = 'memory_rounds_from';
+const roundsFrom = (r: Reader): number | null => {
+  const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([ROUNDS_FROM]);
+  return row === undefined ? null : Number(row['value']);
+};
+/** With the owner's word that this device is theirs. No round before its first word waited for it. */
+function noteRounds(t: Tx, deviceId: string, now: number): void {
+  const first = t
+    .prepare(
+      `SELECT min(at) AS at FROM (SELECT min(created_at) AS at FROM messages WHERE device_id = ?1
+         UNION ALL SELECT min(resolved_at) FROM cards WHERE resolved_by = ?1)`,
+    )
+    .get([deviceId])?.['at'];
+  if (typeof first !== 'number') return;
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = min(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))`,
+  ).run([ROUNDS_FROM, String(first), now]);
+}
 /** A value that is found when the message comes is taken in the same transaction, and nobody has read it. */
 const AT_ONCE_MS = 1_000;
 
@@ -124,9 +148,18 @@ function build(h: Host, o: MemoryOptions) {
   const redactor = () => h.port('redactor');
   const blobs = () => h.port('blobs');
   const home = () => h.port('homeRepo');
-  const sinks: Listeners = { loops: null, teaching: null, ownerWords: null };
+  const sinks: Listeners = { loops: null, teaching: null, elsewhere: null, ownerWords: null };
   const health = new HealthReports();
+  /** What is not well now, for `GET /health`. The event of a change is seen by nobody who looks later. */
+  const faults = new Map<string, string>();
+  h.extend('healthParts', (parts) =>
+    parts.also(() =>
+      [...faults].map(([component, detail]) => ({ component, title: 'Memory', state: 'degraded', detail })),
+    ),
+  );
   const report = (part: string, why: string | null): void => {
+    if (why === null) faults.delete(`memory.${part}`);
+    else faults.set(`memory.${part}`, why);
     const [name, state] = [`memory.${part}`, why === null ? 'ok' : 'degraded'] as const;
     if (!health.is(name, state)) store().tx((t) => health.report(t, name, state, why ?? undefined));
   };
@@ -167,7 +200,18 @@ function build(h: Host, o: MemoryOptions) {
       }
     },
   });
-  const retriever = new HybridRetriever({ store, clock, embedder, vectors, nameOf });
+  const inTime = new InTime({ clock, report: (why) => report('in_time', why) });
+  const retriever = new HybridRetriever({
+    ...{ store, clock, embedder, vectors, nameOf },
+    timed(cameInTime) {
+      try {
+        inTime.saw(cameInTime);
+      } catch (e) {
+        // The answer goes on without it.
+        log().error('memory.in_time', e);
+      }
+    },
+  });
   const forgetter = new Forgetter({
     ...{ clock, log, store, ledger, newId, home },
     ...{ places: () => h.port('purger').given(), revocations: () => h.optional('revocationLedger') },
@@ -195,7 +239,7 @@ function build(h: Host, o: MemoryOptions) {
           ...{ budget: () => h.port('budget'), chain: (of) => chain('background', of) },
         },
         sinks: {
-          ...{ teaching: sinks.teaching, ownerWords: sinks.ownerWords },
+          ...{ teaching: sinks.teaching, elsewhere: sinks.elsewhere, ownerWords: sinks.ownerWords },
           promises: (t, g, kept) => {
             const loops = kept.map((f): OpenLoop => ({
               ...{ ref: f.id, by: f.origin === 'owner' ? 'owner' : 'bot', text: f.value },
@@ -271,6 +315,9 @@ function build(h: Host, o: MemoryOptions) {
   h.provide('embedder', awake);
   h.provide('textVectors', new CachedVectors({ clock, embedder: () => awake }));
   h.provide('indexer', documents);
+  h.extend('healthParts', (parts) =>
+    parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),
+  );
   h.extend('proposals', (q) =>
     q.addApplier(
       applierOfFacts(
@@ -289,7 +336,10 @@ function build(h: Host, o: MemoryOptions) {
       return takeBackMemory(t, { ledger, forgetter, home }, gone);
     });
     // What waited is read once the transaction of the caller has ended. After a stop the next start does it.
-    d.onVouched(() => void clock.setTimer(0, () => void comeIn().catch(failed('vouched'))));
+    d.onVouched((t, deviceId) => {
+      noteRounds(t, deviceId, clock.now());
+      clock.setTimer(0, () => void comeIn().catch(failed('vouched')));
+    });
   });
   const contextOf = (runId: string) => h.port('spaceContext').of(runId);
   h.extend('toolRegistry', (r) => {
@@ -404,21 +454,47 @@ function build(h: Host, o: MemoryOptions) {
   }
   /** Rounds of runs that ended while nobody listened, counted from the last one and not from today: a stop can be long. */
   function missedRounds(t: Tx): void {
-    const missed = t
+    const last = Number(t.prepare('SELECT max(ended_at) AS at FROM runs').get()?.['at'] ?? 0);
+    keepRounds(t, withoutRound(t, Math.min(clock.now(), last) - REDO_MS));
+  }
+  const withoutRound = (r: Reader, after: number): string[] =>
+    r
       .prepare(
-        `SELECT r.id FROM runs r WHERE r.ended_at > min(?, (SELECT max(ended_at) FROM runs)) - ? AND NOT EXISTS (
-           SELECT 1 FROM chunks c WHERE c.kind = 'round' AND c.file_sha = r.id) ORDER BY r.id`,
+        `SELECT id FROM runs WHERE ended_at > ? AND id NOT IN (
+           SELECT file_sha FROM chunks WHERE kind = 'round') ORDER BY id`,
       )
-      .all([clock.now(), REDO_MS]);
-    for (const { id } of missed) {
-      const round = keepRound(t, { runId: String(id), newId, now: clock.now() });
+      .all([after])
+      .map((r) => String(r['id']));
+  function keepRounds(t: Tx, runs: readonly string[]): void {
+    const strangers = new Strangers(t);
+    for (const runId of runs) {
+      const round = keepRound(t, { runId, newId, now: clock.now(), strangers });
       if (round !== null) keeper.arrived(round);
     }
+  }
+  /**
+   * The rounds that waited for the owner's word about a device: all since the first that it had a part in, as the
+   * question may have been open for long. A few at a time, so that nobody waits. A stop in between begins it again.
+   */
+  async function heldRounds(): Promise<void> {
+    const from = store().readTx(roundsFrom);
+    if (from === null) return;
+    const runs = store().readTx((r) => withoutRound(r, from - 1));
+    for (let n = 0; n < runs.length; n += ROUNDS_AT_ONCE) {
+      if (stopped) return;
+      store().tx((t) => keepRounds(t, runs.slice(n, n + ROUNDS_AT_ONCE)));
+      await othersFirst();
+    }
+    if (stopped) return;
+    // Another device may have been called theirs meanwhile, whose first word is older.
+    store().tx((t) =>
+      t.prepare('DELETE FROM meta WHERE key = ? AND value = ?').run([ROUNDS_FROM, String(from)]),
+    );
   }
   /** What a device said and answered while the owner was still asked about it, which they have now called theirs. */
   async function comeIn(): Promise<void> {
     if (stopped) return;
-    store().tx(missedRounds);
+    await heldRounds();
     await capture().redoAnswers();
     await capture().redo();
   }
@@ -495,8 +571,8 @@ function build(h: Host, o: MemoryOptions) {
         lost.length === 0 ? null : `no bot finds these notes, which name no space: ${lost.join(', ')}`,
       );
       // A model may be asked here, and the start waits for none.
-      void capture()
-        .redo()
+      void heldRounds()
+        .then(() => capture().redo())
         .then(() => {
           for (const id of capture().unfinished()) later(id);
         })

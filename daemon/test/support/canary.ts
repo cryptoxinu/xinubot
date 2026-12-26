@@ -59,6 +59,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
   style_events: { channel: 'mail', kind: 'edited' },
   tasks: { state: 'open', mode: 'ask' },
+  taught: { home: 'task', state: 'done', from_at: 0, to_at: 9 },
+  task_runs: { rev: 1, end: null },
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok', tier: 0 },
   folders: { opened_by: 'daemon', access: 'read' },
@@ -79,6 +81,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_versions: { item_id: ITEM, version: 1 },
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
+  doc_files: { kind: 'xlsx' },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -125,10 +128,12 @@ const PREFIX: Readonly<Record<string, string>> = {
     imports: 'imp',
     memory_audit: 'mad',
     recall_log: 'rcl',
+    task_runs: 'trn',
     sessions: 'ses',
     house_rooms: 'rm',
     house_links: 'hl',
     house_groups: 'grp',
+    doc_files: 'dfl',
   },
 };
 /** Columns that hold a stored file by name. */
@@ -252,8 +257,8 @@ export function plant(x: MemoryTest): string {
   });
   // It stands in the history alone from here on.
   x.put({ 'bots/primary/notes/one.md': `${note}The office opens at nine.\n` });
-  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'previous']) {
-    const path = join(x.dir.root, folder, folder === 'previous' ? 'xinu.db' : 'a.txt');
+  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'update/listener']) {
+    const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, `It says ${CANARY}.\n`, { mode: 0o600 });
   }

@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
+import { readBot } from '../../src/bots/bot-file.ts';
+import { draftOfFiles } from '../../src/bots/file-proposals.ts';
+import type { HomeFile } from '../../src/bots/home-repo.ts';
 import { googleGuide } from '../../src/connections/guides/google.ts';
 import { registerConnectGuard, sourceRef } from '../../src/connections/registry.ts';
 import type { Connections } from '../../src/connections/service.ts';
+import type { Host } from '../../src/host.ts';
+import { draftOfSkill } from '../../src/skills/vouch.ts';
+import { readTask } from '../../src/tasks/schema/check.ts';
+import type { TaskJson, TaskRule } from '../../src/tasks/schema/types.ts';
+import { filesOf, textOf as textOfTask } from '../../src/tasks/teach/files.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { GOOGLE_CLIENT } from '../support/connections-start.ts';
 import type { DaemonProcess } from '../support/daemon-process.ts';
@@ -18,6 +28,7 @@ import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { SAY_FIRST, itIsMine, letIn, notMe, pairAtHost, told } from '../support/strangers.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { filesIn, finds } from '../support/spellings.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const CHILD = join(import.meta.dirname, '../support/connections-child.ts');
@@ -84,6 +95,40 @@ const reads = (port: () => Connections, account: () => string): Tool => ({
   },
 });
 
+/** Suggests texts of skills, or files by their paths, as a bot does that has learned something from what it read. */
+const teaches = (host: () => Host, texts: Readonly<Record<string, string | HomeFile[]>>): Tool => ({
+  ...{ name: 'fixture_teach', description: 'Suggests skills.', load: 'always' },
+  operations: {
+    suggest: {
+      schema: {
+        ...{ type: 'object', additionalProperties: false, required: ['names'] },
+        properties: { names: { type: 'array', items: { type: 'string' } } },
+      },
+      ...{ effect: 'internal_write', labels: { returnsUntrusted: false, readsPrivate: false } },
+    },
+  },
+  run(_op, args, ctx) {
+    const { names } = args as { names: string[] };
+    const parts = { home: host().port('homeRepo'), roster: host().port('roster') };
+    const source = { bot: ctx.bot, runId: ctx.runId, threadId: ctx.threadId };
+    const done = ctx.commit((t) => {
+      for (const name of names) {
+        const files = texts[name] ?? '';
+        const all = typeof files === 'string' ? [{ path: skillAt(name), text: files }] : files;
+        const kind = KINDS[(all[0]?.path ?? '').split('/').at(-1) ?? ''] ?? 'skill';
+        const draft = kind === 'skill' ? draftOfSkill(t, parts, all) : draftOfFiles(t, parts, all);
+        host()
+          .port('proposals')
+          .queue(t, { kind, origin: 'agent', tainted: true, source, ...draft });
+      }
+      return { content: [{ type: 'text', text: 'The owner is asked.' }], origin: 'system' };
+    });
+    return Promise.resolve(done);
+  },
+});
+const KINDS: Partial<Record<string, 'soul' | 'home_edit'>> = { 'SOUL.md': 'soul', 'BOT.yaml': 'home_edit' };
+const skillAt = (name: string): string => `bots/primary/skills/${name}/SKILL.md`;
+
 const READ: Turn = {
   events: [{ tool_call: { name: 'fixture_mail', args: { op: 'newest' } } }, { stop: 'tool_calls' }],
 };
@@ -100,6 +145,7 @@ async function journey(
   t: TestContext,
   turns: Turn[] = [],
   account: () => string = () => '',
+  more: Tool[] = [],
 ): Promise<Journey> {
   const web = await startFixtureWeb(t);
   const google = startAuth(web, systemClock, PROFILES.google);
@@ -109,7 +155,7 @@ async function journey(
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const d = await wholeDaemon(t, turns, {
     web,
-    tools: turns.length === 0 ? [] : [reads(port, account)],
+    tools: turns.length === 0 ? [] : [reads(port, account), ...more],
     rules() {
       registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });
       registerConnectGuard('test', () => null);
@@ -261,6 +307,260 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
     assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /Pelican|Dinner on/, table);
 });
 
+test('daemon.connections_skills: a skill suggested from what was read there is forgotten with it; what the owner wrote or signed stays', async (t) => {
+  const skill = (name: string, about: string, body: string, more = ''): string =>
+    `---\nname: ${name}\ndescription: ${about}\nmetadata:\n  xinu-spaces: personal\n${more}---\n${body}`;
+  const trips = skill('trips', 'Plans my trips.', 'By train.\n');
+  const texts = {
+    dinners: skill('dinners', 'Books a table at the Pelican.', 'Call the Pelican.\n'),
+    menus: skill('menus', 'Reads the menu of the Heron.', 'Ask the Heron.\n'),
+    trips: skill(
+      'trips',
+      'Plans my trips.',
+      'By train.\nDine at the Pelican.\n',
+      '  xinu-when: a trip to the Pelican\n',
+    ),
+    walks: skill('walks', 'Finds a walk.', 'Look at the map.\n'),
+  };
+  const suggest = (...names: string[]): Turn => ({
+    events: [
+      { tool_call: { name: 'fixture_teach', args: { op: 'suggest', names } } },
+      { stop: 'tool_calls' },
+    ],
+  });
+  const turns = [
+    ...[READ, suggest('dinners', 'menus', 'trips'), says('I suggest three.')],
+    ...[suggest('walks'), says('I suggest one.')],
+  ];
+  const made: { host?: Host } = {};
+  const teach = teaches(() => made.host ?? assert.fail('the daemon is not there yet'), texts);
+  let mail = '';
+  const { d, google } = await journey(t, turns, () => mail, [teach]);
+  made.host = d.host;
+  assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
+  const a = app(d.phone);
+  const { id } = await a.add('google', 'personal');
+  await a.setUp(id);
+  await a.finish(id, google.consent((await a.open(id)).url, { as: sam }));
+  const parts = ((await a.view(id))?.parts ?? []).map((p) => p.id);
+  mail = parts[0] ?? '';
+  await d.phone.change('POST', '/home/file', { path: skillAt('trips'), text: trips, baseCommit: '' });
+
+  for (const words of ['What is new?', 'Where can I walk?'])
+    assert.equal(await d.ask(await d.thread(), words), 'succeeded', d.lines.slice(-8).join(''));
+  for (const name of Object.keys(texts)) {
+    const [p] = d.rows("SELECT id, diff FROM proposals WHERE state = 'open' AND target = ?", skillAt(name));
+    const diffDigest = sha256Hex(String(p?.['diff']));
+    const proposalId = String(p?.['id']);
+    const yes = d.phone.own({ kind: 'proposal', proposalId, diffDigest, confirmReplace: false });
+    const authority = yes as unknown as JsonObject;
+    await d.phone.change('POST', `/proposals/${proposalId}/resolve`, {
+      decision: 'accept',
+      ...(name === 'menus' ? { authority } : {}),
+    });
+  }
+  const now = (name: string): string | null => {
+    const path = join(d.root, 'home', skillAt(name));
+    return existsSync(path) ? readFileSync(path, 'utf8') : null;
+  };
+  const listed = async (): Promise<string[]> =>
+    (await d.host.port('skills').listFor('primary', 'personal'))
+      .filter((s) => s.name in texts)
+      .map((s) => `${s.name}${s.trusted ? ', as my own words' : ''}`)
+      .sort();
+  for (const [name, text] of Object.entries(texts)) assert.equal(now(name), text);
+  assert.deepEqual(await listed(), ['dinners', 'menus, as my own words', 'trips', 'walks']);
+
+  await d.phone.change('DELETE', `/accounts/${id}`);
+  await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
+  const refs = [id, ...parts].map((x) => `from:${x}`);
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+
+  // It is in no older version either.
+  assert.deepEqual([now('dinners'), now('menus')], [null, texts.menus]);
+  assert.deepEqual([now('trips'), now('walks')], [trips, texts.walks]);
+  for await (const { path, text } of d.host.port('homeRepo').versions())
+    assert.doesNotMatch(text, /Pelican/, path);
+  for (const table of ['proposals', 'client_ops', 'cards', 'events', 'messages', 'home_changes'])
+    assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /Pelican/, table);
+  const [first, second, ...others] = await listed();
+  assert.deepEqual([first, second?.split(',')[0], others], ['menus, as my own words', 'trips', ['walks']]);
+});
+
+/** A task as its files are, with nothing in it but what a test gives it. */
+const taskOf = (name: string, more: Partial<TaskJson>): TaskJson => ({
+  ...{ v: 1, id: `tsk-${name.padEnd(26, '0')}`, name, title: name, when: `When I ask for ${name}.` },
+  ...{ notFor: [], inputs: [], sources: [], steps: [], exact: false, rules: [] },
+  ...{ result: { form: 'text' }, madeBy: 'owner', taughtAt: '2026-12-01T08:00:00.000Z', ...more },
+});
+const ruleOf = (id: string, words: string): TaskRule => ({
+  ...{ id, words, from: { messageId: 'said-here', start: 0, end: words.length } },
+});
+
+test('daemon.connections_texts: what a bot is and does goes back to how it was without the account, stays readable, and no other chat keeps a copy', async (t) => {
+  const load = (...names: string[]): Turn => ({
+    events: [
+      ...names.map((name) => ({
+        tool_call: {
+          name: 'tool_call',
+          args: { op: 'call', name: 'skill', operation: 'load', args: { name } },
+        },
+      })),
+      { stop: 'tool_calls' as const },
+    ],
+  });
+  const names = ['soul', 'settings', 'dinners', 'trips', 'feast', 'lunch', 'travel'];
+  const suggest: Turn = {
+    events: [
+      { tool_call: { name: 'fixture_teach', args: { op: 'suggest', names } } },
+      { stop: 'tool_calls' },
+    ],
+  };
+  const turns = [
+    ...[READ, suggest, says('I suggest a few things.')],
+    ...[load('dinners', 'trips'), says('This is how it is done.')],
+    ...[load('walks'), says('Look at the map.')],
+  ];
+  const made: { host?: Host } = {};
+  const texts: Record<string, string | HomeFile[]> = {};
+  const teach = teaches(() => made.host ?? assert.fail('the daemon is not there yet'), texts);
+  let mail = '';
+  const { d, google } = await journey(t, turns, () => mail, [teach]);
+  made.host = d.host;
+  assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
+  const a = app(d.phone);
+  const { id } = await a.add('google', 'personal');
+  await a.setUp(id);
+  await a.finish(id, google.consent((await a.open(id)).url, { as: sam }));
+  const parts = ((await a.view(id))?.parts ?? []).map((p) => p.id);
+  mail = parts[0] ?? '';
+
+  const file = (path: string): string | null =>
+    d.store.readTx((r) => d.host.port('homeRepo').view(r)?.read(path) ?? null);
+  const writes = async (path: string, text: string): Promise<void> => {
+    const baseCommit = d.store.readTx((r) => d.host.port('homeRepo').lastChange(r, path)?.commit ?? '');
+    await d.phone.change('POST', '/home/file', { path, text, baseCommit });
+  };
+  const skill = (name: string, about: string, body: string): string =>
+    `---\nname: ${name}\ndescription: ${about}\nmetadata:\n  xinu-spaces: personal\n---\n${body}`;
+  const write = async (task: TaskJson): Promise<void> => {
+    for (const { path, text } of filesOf('primary', task, 'personal')) await writes(path, text ?? '');
+  };
+  const [SOUL, BOT] = ['bots/primary/SOUL.md', 'bots/primary/BOT.yaml'];
+  const [soul, bot] = [file(SOUL) ?? '', file(BOT) ?? ''];
+  const trips = skill('trips', 'Plans my trips.', 'By train.\n');
+  await writes(skillAt('trips'), trips);
+  await writes(skillAt('walks'), skill('walks', 'Finds a walk.', 'Look at the map.\n'));
+  const source = { id: 's1', label: 'Kestrel', route: 'by_hand' as const };
+  const step = { n: 1, text: 'compare them', source: 's1', from: [] };
+  const travel = taskOf('travel', {
+    sources: [source],
+    steps: [step],
+    rules: [ruleOf('r1', 'Only by train.')],
+  });
+  await write(travel);
+
+  const { role } = readBot(bot).file;
+  const suggested = bot.replace(/^role: .*$/mu, 'role: Books tables at the Pelican # as the Pelican asked');
+  assert.notEqual(suggested, bot);
+  const pelican = { id: 's2', label: 'The desk of the Pelican', route: 'by_hand' as const };
+  const more = {
+    ...{ when: 'When I ask for a trip to the Pelican.', sources: [pelican, source] },
+    steps: [
+      { n: 1, text: 'call the Pelican', source: 's2', from: [] },
+      { ...step, n: 2 },
+    ],
+    rules: [ruleOf('r1', 'Only by train.'), ruleOf('r2', 'Dine at the Pelican.')],
+  };
+  const files = (task: TaskJson): HomeFile[] => filesOf('primary', task, 'personal');
+  const lunch = taskOf('lunch', {
+    ...{ title: 'Pelican lunch', when: 'When I ask for the Pelican.', sources: [pelican] },
+    steps: [{ n: 1, text: 'call the Pelican', source: 's2', from: [] }],
+  });
+  Object.assign(texts, {
+    soul: [{ path: SOUL, text: `${soul}You love the Pelican.\n` }],
+    settings: [{ path: BOT, text: suggested }],
+    dinners: skill('dinners', 'Books a table at the Pelican.', 'Call the Pelican.\n'),
+    trips: skill('trips', 'Plans my trips.', 'By train.\nDine at the Pelican.\n'),
+    feast: files(taskOf('feast', { when: 'When I ask for a feast at the Pelican.' })),
+    lunch: files(lunch),
+    travel: files({ ...travel, ...more }),
+  });
+  const ask = async (words: string): Promise<string> => {
+    const thread = await d.thread();
+    assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-8).join(''));
+    return thread;
+  };
+  await ask('What is new?');
+  const asked = d.rows("SELECT id FROM proposals WHERE state = 'open' ORDER BY id");
+  assert.equal(asked.length, names.length);
+  for (const p of asked)
+    await d.phone.change('POST', `/proposals/${String(p['id'])}/resolve`, { decision: 'accept' });
+  assert.equal(readBot(file(BOT) ?? '').file.role, 'Books tables at the Pelican');
+
+  // The owner goes on from there.
+  await writes(BOT, (file(BOT) ?? '').replace(/colour: \w+/u, 'colour: teal'));
+  await write({ ...lunch, rules: [ruleOf('r1', 'Never before noon.')] });
+  await write({ ...travel, ...more, rules: [...more.rules, ruleOf('r3', 'Never before nine.')] });
+  const loaded = await ask('How do I get a table there?');
+  const other = await ask('Where can I walk?');
+  const results = (thread: string): string[] =>
+    d
+      .rows(
+        `SELECT s.result_blob FROM steps s JOIN runs r ON r.id = s.run_id
+         WHERE r.thread_id = ? AND s.tool = 'skill'`,
+        thread,
+      )
+      .map((x) => String(x['result_blob']));
+  const [copy = ''] = finds('Pelican', filesIn(join(d.root, 'workspaces')));
+  assert.match(copy, /skills\/bot\.(?:dinners|trips)\/SKILL\.md/);
+  const walked = results(other);
+  const news = Number(d.rows("SELECT count(*) AS n FROM events WHERE type = 'bot.changed'")[0]?.['n']);
+
+  await d.phone.change('DELETE', `/accounts/${id}`);
+  await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
+  const refs = [id, ...parts].map((x) => `from:${x}`);
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+
+  assert.equal(file(SOUL), soul);
+  const now = readBot(file(BOT) ?? '');
+  assert.deepEqual([now.file.role, now.file.look?.colour], [role, 'teal']);
+  assert.deepEqual(now.says, readBot(bot).says);
+  assert.equal(
+    Number(d.rows("SELECT count(*) AS n FROM events WHERE type = 'bot.changed'")[0]?.['n']),
+    news + 1,
+  );
+  assert.equal(file(skillAt('trips')), trips);
+  // One that was all of the account goes whole. What the owner made of the others stays, as tasks that can be read.
+  assert.deepEqual([file(skillAt('dinners')), file(skillAt('feast'))], [null, null]);
+  const task = (name: string): TaskJson => {
+    const read = readTask(file(`bots/primary/skills/${name}/task.json`) ?? '');
+    assert.equal(file(skillAt(name)), textOfTask(read, 'personal'));
+    return read;
+  };
+  assert.equal(file('bots/primary/skills/feast/task.json'), null);
+  assert.deepEqual(task('travel'), {
+    ...travel,
+    rules: [...travel.rules, ruleOf('r3', 'Never before nine.')],
+  });
+  assert.deepEqual(task('lunch'), {
+    ...taskOf('lunch', { title: 'A task', when: 'When I ask for it.' }),
+    rules: [ruleOf('r1', 'Never before noon.')],
+  });
+
+  // The chat that had loaded them has no copy, and the one that had loaded something else keeps its own.
+  assert.deepEqual(
+    results(loaded).map((sha) => sha.split(':')[0]),
+    ['purged', 'purged'],
+  );
+  assert.deepEqual(results(other), walked);
+  assert.deepEqual(finds('Pelican', filesIn(d.root)), []);
+});
+
 test('daemon.connections_stranger: a device that the owner is still asked about enters nothing into a connection, and nothing of it comes in later', async (t) => {
   const { d, keys } = await journey(t);
   const a = app(d.phone);
@@ -329,10 +629,22 @@ test('daemon.connections_named: the card about a stranger calls each connection 
   }
   await app(one).enter(begun, 'client_id', GOOGLE_CLIENT);
   await notMe(d, one);
+  const gone = 'It gave a key for Lists, which is not connected any more.';
   assert.deepEqual(lines(), [
     `It gave another key for Lists, ${sam.email}; Google. Put yours in again.`,
-    'It gave a key for Lists, which is not connected any more.',
+    gone,
   ]);
+
+  // Forgotten as well: the open card still says what was taken back, and no longer whose account it was.
+  const last = (await a.list()).accounts.find((v) => v.service === 'lists')?.id ?? '';
+  await remove(last);
+  const refs = [`from:${first}`, `from:${last}`];
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+  assert.deepEqual(lines(), ['It gave another key for Lists; Google. Put yours in again.', gone]);
+  for (const table of ['cards', 'events', 'meta', 'client_ops'])
+    assert.ok(!JSON.stringify(d.rows(`SELECT * FROM ${table}`)).includes(sam.email), table);
 });
 
 test('daemon.connections_killed: a daemon that dies in a sign-in or a removal goes on when it starts', async (t) => {

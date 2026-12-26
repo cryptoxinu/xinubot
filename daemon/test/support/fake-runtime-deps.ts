@@ -30,7 +30,7 @@ import type { LabelStore } from '../../src/policy/types.ts';
 import { type Entry, type Part, part, userEntry } from '../../src/runtime/history.ts';
 import type { SessionSpec, TurnInput } from '../../src/runtime/types.ts';
 import type { JsonBlob } from '../../src/tools/stored.ts';
-import type { Called, ToolCall, ToolExecutor } from '../../src/tools/types.ts';
+import type { Called, Resumed, ToolCall, ToolExecutor } from '../../src/tools/types.ts';
 
 export const HOME: Labels = { spaces: ['home'], private: false, untrusted: false, privateSources: [] };
 export const PRIVATE: Labels = { spaces: ['home'], private: true, untrusted: false, privateSources: [] };
@@ -47,9 +47,14 @@ export class FakeExecutor implements ToolExecutor {
   readonly calls: ToolCall[] = [];
   #n = 0;
   readonly #onCall: CallFn;
+  readonly #onResume: (ending: boolean) => Resumed[];
 
-  constructor(onCall: CallFn = (_, stepId) => okCalled(stepId, 'ok')) {
+  constructor(
+    onCall: CallFn = (_, stepId) => okCalled(stepId, 'ok'),
+    onResume: (ending: boolean) => Resumed[] = () => [],
+  ) {
     this.#onCall = onCall;
+    this.#onResume = onResume;
   }
 
   call(c: ToolCall): Promise<Called> {
@@ -57,8 +62,10 @@ export class FakeExecutor implements ToolExecutor {
     const stepId = `tool-${(this.#n += 1)}`;
     return Promise.resolve(this.#onCall(c, stepId));
   }
-  resume(): Promise<[]> {
-    return Promise.resolve([]);
+  // The runtime asks at a turn's start for calls now resolved, and again with `ending` before it ends, when a call
+  // that still waits is returned too; a test programs both through `onResume`.
+  resume(_ctx?: RunContext, o?: { ending: true }): Promise<Resumed[]> {
+    return Promise.resolve(this.#onResume(o?.ending === true));
   }
   describe(c: Pick<ToolCall, 'name' | 'args'>): string {
     return `running ${c.name}`;
@@ -116,7 +123,13 @@ export class FakeStepStore implements StepStore {
 /** A `Tx` that answers every statement with empty results; the runtime's step SQL is a no-op against it. */
 export function fakeTx(): Tx {
   const stmt = { run: () => ({ changes: 0, lastInsertRowid: 0 }), get: () => undefined, all: () => [] };
-  return { prepare: () => stmt, append: () => undefined } as unknown as Tx;
+  return {
+    prepare: () => stmt,
+    append: () => undefined,
+    // The sign-in card (LN-7) writes through these; a unit test has no card store, so they are no-ops here.
+    putCard: () => 'crd_fake',
+    updateCard: () => undefined,
+  } as unknown as Tx;
 }
 
 export interface FakeCtx {

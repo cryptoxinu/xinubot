@@ -173,13 +173,27 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    public private(set) var sentHome: [Mutation] = []
     public private(set) var sentAgain: [String] = []
     public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
 
+    public var tasks: TaskList?
+    public var notes: [Slug: TaskNote] = [:]
+
     public init() {}
+
+    public func tasks(of bot: Slug) async throws -> TaskList {
+      guard let tasks, tasks.bot == bot else { throw TransportError.hostSilent }
+      return tasks
+    }
+
+    public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
+      guard let note = notes[name], note.bot == bot else { throw TransportError.hostSilent }
+      return note
+    }
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
@@ -190,6 +204,11 @@
       if let failure { throw failure }
       sentNow.append(mutation)
       return .object([:])
+    }
+
+    public func atHome(_ mutation: Mutation) async throws {
+      if let failure { throw failure }
+      sentHome.append(mutation)
     }
 
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
@@ -206,6 +225,8 @@
     public func viewerCopy(_ data: Data, named name: String) async throws -> URL {
       throw CocoaError(.fileWriteNoPermission)
     }
+
+    public func updateStatus() async throws -> UpdateStatus { throw TransportError.hostSilent }
 
     public func browse(_ url: URL) async -> Bool {
       browsed.append(url)

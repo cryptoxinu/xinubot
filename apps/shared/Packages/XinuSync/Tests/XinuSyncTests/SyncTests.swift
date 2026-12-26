@@ -401,6 +401,10 @@ import XinuVerify
       try await workspace.older(thread, before: nil)
     }
     #expect(await daemon.seen.count == before)
+    #expect(await daemon.strayed == 0)
+    // The count finds something when somebody asks without a look at the link.
+    _ = try? await workspace.engine.daemon.get("/sync?after=0&epoch=1") as SyncPage
+    #expect(await daemon.strayed == 1)
     await daemon.turn { $0.impostor = false }
     try await eventually("live again") { workspace.link.isLive }
     #expect(try await workspace.blob(sha256Hex(data)) == data)

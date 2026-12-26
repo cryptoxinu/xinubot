@@ -15,6 +15,7 @@ import {
   ControllerBehavior,
   type Endpoint,
   NetworkClient,
+  NodeConnectionState,
   ServerNode,
 } from '@matter/node';
 import { DescriptorClient } from '@matter/node/behaviors/descriptor';
@@ -33,7 +34,7 @@ import {
   StatusResponseError,
   type VendorId,
 } from '@matter/types';
-import type { HouseReach } from '@xinu/proto';
+import { Descriptor } from '@matter/types/clusters/descriptor';
 import type { Candidate, Described, PairProof, Paired, PairedDevice, Reach, State } from '@xinu/proto/house';
 import { withDeadline } from '../../../clock.ts';
 import type { Logger } from '../../../log.ts';
@@ -83,6 +84,9 @@ const TELLS_MS = 1_500;
  */
 const SETTLES: readonly Ability[] = ['power', 'level', 'colour', 'white', 'target', 'mode'];
 const LEAVE_MS = 10_000;
+/** How often a device that is not listened to yet is asked whether it is there, and how long it may take to say so. */
+export const UNHEARD_MS = 30_000;
+const HERE_MS = 5_000;
 /** The library ends its conversations first. What it has not ended by then goes with the program, or is never used again. */
 const CLOSE_MS = 3_000;
 /** Twice the hour that Matter lets a sleeping sensor be silent. */
@@ -100,6 +104,11 @@ export interface MatterOptions {
 interface PartHere {
   thing: Thing;
   device: PairedDevice['id'];
+  /**
+   * Whether its bridge says that it does not reach it. What the bridge stores of it is no word of the thing then, and a
+   * yes of the bridge is none either (R-537, point 8).
+   */
+  isCut: () => boolean;
   /** What it told last, to tell only what is new. */
   told: Map<Ability, string>;
   /** What an act makes of it, from when it is sent until the device says so itself. */
@@ -118,13 +127,15 @@ interface NodeHere {
   parts: Map<string, PartHere>;
   /** The devices of a bridge that the bridge itself does not reach. */
   gone: Set<string>;
-  reach: HouseReach;
+  reach: Reach['state'];
   since: number;
   /** What it is, or what it tells, has changed and is looked at in a moment. */
   isStale?: boolean;
   /** How often it has been another than it was. */
   turns: number;
   isDirty?: boolean;
+  /** It will be asked whether it is there. */
+  isMinded?: boolean;
   timers: Set<{ cancel(): void }>;
   off: () => void;
 }
@@ -363,6 +374,7 @@ export class MatterDriver implements HouseDriver {
     if (isWhole(node)) here.paired = this.#describe(id, node, here.parts, here.gone);
     // What was there before a start is old until the device has spoken again.
     if (!node.lifecycle.isOnline) here.reach = 'no_answer';
+    else this.#mind(here);
     return here;
   }
 
@@ -383,7 +395,8 @@ export class MatterDriver implements HouseDriver {
       const deviceId = things.device(id, name);
       const found = thingsOf(views);
       const room = roomOf([viewOf(about), ...views]);
-      if (viewOf(about).state(cluster)?.['reachable'] === false) gone.add(deviceId);
+      const isCut = (): boolean => viewOf(about).state(cluster)?.['reachable'] === false;
+      if (isCut()) gone.add(deviceId);
       return {
         ...{ id: deviceId, kind: found[0]?.kind ?? 'other' },
         ...(says.maker === undefined ? {} : { maker: says.maker }),
@@ -393,7 +406,7 @@ export class MatterDriver implements HouseDriver {
           const part = things.part(id, `${name}/${thing.endpoints[0]?.number ?? 0}`);
           const { told = new Map<Ability, string>(), asked = new Map<Ability, Asked>() } =
             before.get(part) ?? {};
-          parts.set(part, { thing, device: deviceId, told, asked });
+          parts.set(part, { thing, device: deviceId, isCut, told, asked });
           return describePart(thing, part, says, found.length > 1 ? i + 1 : null);
         }),
       };
@@ -457,6 +470,8 @@ export class MatterDriver implements HouseDriver {
   #redescribe(here: NodeHere): void {
     const [before, gone] = [here.paired, new Set(here.gone)];
     const paired = (here.paired = this.#describe(here.id, here.node, here.parts, here.gone));
+    // What can be reached again says anew how it is, also when that is what it said before.
+    for (const p of here.parts.values()) if (gone.has(p.device) && !here.gone.has(p.device)) p.told.clear();
     if (JSON.stringify(paired) !== JSON.stringify(before)) this.#sinks?.paired(paired);
     for (const d of paired.devices)
       if (before === null || gone.has(d.id) !== here.gone.has(d.id))
@@ -464,7 +479,8 @@ export class MatterDriver implements HouseDriver {
   }
 
   #tellAll(here: NodeHere): void {
-    for (const [part, p] of here.parts)
+    for (const [part, p] of here.parts) {
+      if (p.isCut()) continue;
       for (const [ability, value] of Object.entries(toldBy(p.thing)) as [Ability, Value][]) {
         const text = JSON.stringify(value);
         if (p.told.get(ability) === text) continue;
@@ -474,6 +490,7 @@ export class MatterDriver implements HouseDriver {
         p.told.set(ability, text);
         this.#sinks?.tell(this.#state(part, ability, value, 'told'));
       }
+    }
   }
   #state = (part: string, ability: Ability, value: Value, source: State['source']): State => ({
     part,
@@ -508,11 +525,53 @@ export class MatterDriver implements HouseDriver {
     const state = here.reach === 'ok' && here.gone.has(device) ? 'no_answer' : here.reach;
     return { device, state, since: here.since };
   }
-  #reached(here: NodeHere, state: HouseReach): void {
+  #reached(here: NodeHere, state: Reach['state']): void {
     if (here.reach === state) return;
     here.reach = state;
     here.since = this.#o.clock.now();
     for (const d of here.paired?.devices ?? []) this.#sinks?.reach(this.#reachOf(here, d.id));
+    if (state === 'ok') this.#mind(here);
+  }
+
+  /**
+   * The library tells when a device that it listens to falls silent. Of one that is silent before it listens it tells
+   * nothing, and it tries again after 15 seconds and up to an hour. So until it listens, one that counts as there is
+   * asked whether it is.
+   */
+  #mind(here: NodeHere): void {
+    if (here.isMinded === true) return;
+    here.isMinded = true;
+    const isDone = (): boolean => here.reach !== 'ok' || isHeard(here.node) || !this.#holds(here);
+    this.#later(here, UNHEARD_MS, () => {
+      here.isMinded = false;
+      if (isDone()) return;
+      void this.#isThere(here.node).then((isThere) => {
+        if (isDone()) return;
+        if (isThere) this.#mind(here);
+        else this.#silent(here);
+      });
+    });
+  }
+  #holds = (here: NodeHere): boolean => this.#nodes.get(here.id) === here;
+  async #isThere(node: ClientNode): Promise<boolean> {
+    const stop = new AbortController();
+    const root = Read.Attribute({
+      endpoint: EndpointNumber(0),
+      cluster: Descriptor,
+      attributes: 'partsList',
+    });
+    const request: ClientRead = { ...Read(root), abort: stop.signal };
+    const ask = async (): Promise<void> => {
+      for await (const _ of node.interaction.read(request)) void _;
+    };
+    try {
+      await withDeadline(this.#o.clock, HERE_MS, ask(), late);
+      return true;
+    } catch (e) {
+      return isAnswer(e);
+    } finally {
+      stop.abort();
+    }
   }
 
   /**
@@ -584,6 +643,11 @@ export class MatterDriver implements HouseDriver {
       return ended('no_answer');
     }
     this.#reached(here, 'ok');
+    // The bridge has said yes, and says itself that this thing does not hear it.
+    if (part.isCut()) {
+      release();
+      return ended('no_answer');
+    }
     // `xinud` takes the yes for the state. So what was told before it is no news any more, and the same again is.
     part.told.delete(ability);
     const isThere = (): boolean => {
@@ -606,7 +670,8 @@ export class MatterDriver implements HouseDriver {
 
   /**
    * Asks a device what it is, and tells it also when it is what it told before: an act may have been believed. A newer
-   * act on it makes the answer an old one.
+   * act on it makes the answer an old one. Of what a bridge does not reach it answers from its memory: that is told to
+   * nobody.
    */
   async #look(here: NodeHere, part: PartHere, only?: Ability): Promise<State[]> {
     const id = [...here.parts].find(([, p]) => p === part)?.[0];
@@ -615,7 +680,7 @@ export class MatterDriver implements HouseDriver {
     const request: ClientRead = { ...Read(...all), includeKnownVersions: true };
     for await (const _ of here.node.interaction.read(request)) void _;
     this.#reached(here, 'ok');
-    if (id === undefined) return [];
+    if (id === undefined || part.isCut()) return [];
     const states = (Object.entries(toldBy(part.thing)) as [Ability, Value][]).map(([ability, value]) => {
       part.told.set(ability, JSON.stringify(value));
       return this.#state(id, ability, value, 'read');
@@ -627,19 +692,23 @@ export class MatterDriver implements HouseDriver {
 
   async read(id: string, signal: AbortSignal): Promise<State[]> {
     const { here, part } = this.#part(id);
+    let states: State[];
     try {
-      return await aborted(signal, this.#look(here, part));
+      states = await aborted(signal, this.#look(here, part));
     } catch (e) {
       if (!isAnswer(e)) this.#reached(here, 'no_answer');
       throw new HouseError('no_answer');
     }
+    // The bridge is well, and what is behind it is not.
+    if (part.isCut()) throw new HouseError('no_answer');
+    return states;
   }
 
   /** What every part told last, for `xinud` to set its rows after a start. */
   states(): State[] {
     return [...this.#nodes.values()].flatMap((here) =>
       [...here.parts].flatMap(([id, p]) =>
-        (Object.entries(toldBy(p.thing)) as [Ability, Value][]).map(([a, v]) =>
+        (p.isCut() ? [] : (Object.entries(toldBy(p.thing)) as [Ability, Value][])).map(([a, v]) =>
           this.#state(id, a, v, 'told'),
         ),
       ),
@@ -649,6 +718,9 @@ export class MatterDriver implements HouseDriver {
     [...this.#nodes.values()].flatMap((h) => (h.paired?.devices ?? []).map((d) => this.#reachOf(h, d.id)));
 }
 
+/** The library listens to it, and so notices its silence. */
+const isHeard = (node: ClientNode): boolean =>
+  node.lifecycle.connectionState === NodeConnectionState.Connected;
 const battery = (e: View): boolean => typeof e.state('powerSource')?.['batPercentRemaining'] === 'number';
 
 const viewOf = (e: Endpoint): View => ({

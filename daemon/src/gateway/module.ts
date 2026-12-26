@@ -1,3 +1,4 @@
+import type { RouteId } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
@@ -31,6 +32,8 @@ import { Sync } from './sync.ts';
 export function gatewayModule(o: {
   listener: Listener;
   release: boolean;
+  /** The routes that answer now, and what every other one says. */
+  only?: { routes: ReadonlySet<RouteId>; why: () => Error };
   recognise?: IntakeOptions['recognise'];
 }): DaemonModule {
   let host: Host;
@@ -139,6 +142,14 @@ export function gatewayModule(o: {
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
+        names: (r, thread) => [
+          ...(host
+            .optional('botList')
+            ?.list(r)
+            .map((b) => b.name) ?? []),
+          ...(host.optional('tasks')?.titles(r, thread) ?? []),
+        ],
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
       const files = new FileIntake({ host: h, intake });
@@ -158,6 +169,7 @@ export function gatewayModule(o: {
           files,
         },
         sync: new Sync({ host: h, owners }),
+        only: o.only ?? null,
       };
 
       host.provide('fileWords', files);

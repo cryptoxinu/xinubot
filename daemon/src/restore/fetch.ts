@@ -25,7 +25,8 @@ import { flushFolder } from '../bots/git/objects.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
 import { XinuError, diskError } from '../errors.ts';
 import { readCopy } from '../ledger/copy.ts';
-import { shippedMigrations } from '../store/migrate.ts';
+import { newestSchema, shippedMigrations } from '../store/migrate.ts';
+import { HELD, copyFolder } from '../update/folders.ts';
 import type { Found, LostFile, RestoreFiles } from './journal.ts';
 
 /** The plain parts in `restore/staging/`. */
@@ -38,6 +39,8 @@ export const partsOf = (staging: string) => ({
   ledger: join(staging, 'revocations.jsonl'),
   /** What the owner knows the lost files as, for Xinu Host: `Whereabouts[]`. */
   lost: join(staging, 'lost.json'),
+  /** Of a snapshot: the folders that it holds, by name. */
+  folders: join(staging, 'folders'),
 });
 
 /** What a set names, or a snapshot of this Mac. */
@@ -70,6 +73,7 @@ export async function fetchSet(o: {
   /** Reads only these of the blobs and keeps none; without it all of them come. */
   sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   free?: () => Promise<number>;
+  isTest?: true;
 }): Promise<void> {
   const { place, worker, set, files } = o;
   const parts = partsOf(files.staging);
@@ -79,9 +83,9 @@ export async function fetchSet(o: {
     throw new XinuError('not_found', 'this folder holds no backup', { reason: 'no_backup' });
   const m = await manifestOf(place, set);
   // Before anything large is fetched for nothing.
-  if (m.schemaVersion > (shippedMigrations().at(-1)?.version ?? 0)) isNewer();
+  if (m.schemaVersion > newestSchema()) isNewer();
   const { claim } = await readHolder(place);
-  const copy = await ledgerOf(place, claim?.ledger ?? 0);
+  const copy = await ledgerOf(place, claim?.ledger ?? 0, o.isTest === true);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
   const { sample } = o;
   const blobs = sample === undefined ? m.blobs : sample(m.blobs);
@@ -107,9 +111,10 @@ export async function fetchSet(o: {
     const isHere = (await worker.do('digest', { path: to })) === b.plain;
     if (!isHere) {
       rmSync(to, { force: true });
-      if (!(await opens(place, b, to))) {
+      const how = await opens(place, b, to);
+      if (how !== 'right') {
         rmSync(to, { force: true });
-        lost.push({ plain: b.plain, stored: b.stored });
+        lost.push({ plain: b.plain, stored: b.stored, ...(how === 'unread' ? { unread: true } : {}) });
         continue;
       }
     }
@@ -162,9 +167,15 @@ export async function fetchSnapshot(o: {
   const gone = blobs.filter((name) => !existsSync(join(parts.blobs, name)));
   const { epoch, headSeq, schemaVersion, auditHead, ledgerN } = facts;
   const homeCommit = facts.homeCommit ?? damaged('database');
-  const at = readFileSync(from.about, 'utf8');
+  const { at, folders = [] } = JSON.parse(readFileSync(from.about, 'utf8')) as {
+    at: number;
+    folders?: string[];
+  };
+  if (folders.length > 0) mkdirSync(parts.folders, { mode: 0o700 });
+  for (const name of folders.filter((f) => f in HELD))
+    await copyFolder(join(from.folders, name), join(parts.folders, name));
   const fetched: Fetched = {
-    ...{ setAt: (JSON.parse(at) as { at: number }).at, ledgerN, purges: null, keys: [], ledgerCopy: 'ok' },
+    ...{ setAt: at, ledgerN, purges: null, keys: [], ledgerCopy: 'ok' },
     claimEpoch: await o.claimed(),
     wanted: { epoch, headSeq, schemaVersion, homeCommit, auditHead, blobs, lost: [] },
     ...{ tried: blobs.filter((name) => !gone.includes(name)), kept: true },
@@ -186,7 +197,7 @@ export const snapshotOf = (root: string) => {
   const at = join(root, 'previous', 'snapshot');
   return {
     ...{ database: join(at, 'xinu.db'), pack: join(at, 'home.pack'), blobs: join(at, 'blobs') },
-    about: join(at, 'snapshot.json'),
+    ...{ about: join(at, 'snapshot.json'), folders: join(at, 'folders') },
   };
 };
 
@@ -255,6 +266,7 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
 async function ledgerOf(
   place: SealedPlace,
   claimed: number,
+  isTest: boolean,
 ): Promise<{ keys: string[]; text: string } | null> {
   try {
     const text = await place.getText('ledger.age');
@@ -267,6 +279,9 @@ async function ledgerOf(
     for (const m of sets) if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
     return { keys, text: text.slice(text.indexOf('\n') + 1) };
   } catch (e) {
+    // One that the disk refuses would hold up every restore. Without the ledger more is asked of the devices, and nothing
+    // that was removed comes back.
+    if (!isTest && reasonOf(e) === 'destination_unreadable') return null;
     if (['set_damaged', 'set_forged'].includes(reasonOf(e) ?? '')) return null;
     throw e;
   }

@@ -22,7 +22,10 @@ test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its c
   const thread = await d.thread();
   const { code } = lamp;
   const line = 'Added: Desk lamp. No room yet. I could not check who made it.';
-  assert.deepEqual(await pair(d, code), { state: 'added', words: line });
+  const added = await pair(d, code);
+  assert.equal(added.state, 'added');
+  // A slow one is asked for again, and then only told how it stands. The whole sentence is on the card, see below.
+  assert.ok([line, 'Added.'].includes(added.words), added.words);
   const [part] = (await view(d)).parts;
   assert.ok(part !== undefined);
 
@@ -93,4 +96,46 @@ test('house.daemon: a new room is in home/, and "Remove the house" leaves no key
   assert.throws(() => readFileSync(file), /ENOENT/);
   assert.throws(() => house.keeper.client, /home|running/);
   leaves();
+});
+
+test('house.daemon: neither an act in a chat nor "Check again" makes a lock "locked" that its bridge does not reach, and a valve that does not know is not "off"', async (t) => {
+  const { d, home } = await withHouse(t);
+  const bridge = await home.bridge('Bridge', 1);
+  await home.addLock(bridge, 'Front door');
+  const valve = await home.valve('Water');
+  for (const { code } of [bridge, valve]) assert.equal((await pair(d, code)).state, 'added');
+  const the = (kind: string) => {
+    const part = now(d).parts.find((p) => p.kind === kind);
+    assert.ok(part !== undefined);
+    return part;
+  };
+  await until('all is known', () => the('lock').state[0]?.value === 'locked' && the('valve').reach === 'ok');
+  assert.match(now(d).line, /is locked\./);
+
+  await valve.set('valveConfigurationAndControl', { currentState: null });
+  await until('the valve is not known', () => the('valve').reach === 'unconfirmed');
+  assert.deepEqual(the('valve').state, []);
+  assert.match(now(d).line, /“Water” does not say how it is\./);
+
+  await bridge.set('bridgedDeviceBasicInformation', { reachable: false }, 'doorChild');
+  await until('the lock is silent', () => the('lock').reach === 'no_answer');
+  const isNotLocked = async (when: string) => {
+    const { line, parts } = await view(d);
+    assert.doesNotMatch(line, /is locked/, `${when}: ${line}`);
+    assert.match(line, /[Ff]ront door|The lock did not confirm/, when);
+    assert.notEqual(parts.find((p) => p.kind === 'lock')?.reach, 'ok', when);
+  };
+  const read = d.phone.change('POST', '/house/read', { part: the('lock').id });
+  await assert.rejects(read, (e: { code?: string }) => e.code === 'house_no_answer');
+  await isNotLocked('after "Check again"');
+
+  const thread = await d.thread();
+  const { runId } = await d.phone.send(thread, 'lock the front door');
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  await until(
+    'the act is over',
+    () => d.rows("SELECT 1 FROM house_log WHERE result = 'no_answer'").length === 1,
+  );
+  assert.equal(d.server.calls().length, 0, 'the plain sentence, without a model');
+  await isNotLocked('after "lock the front door"');
 });

@@ -82,6 +82,8 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'models',
     'prefix',
     'skills',
+    'task-picks',
+    'task-routes',
     'tasks',
     'told',
   ]);

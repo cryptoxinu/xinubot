@@ -3,6 +3,7 @@ import { letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import type { Reader } from '../types.ts';
 import { type Finder, preview, textsIn } from './texts.ts';
@@ -96,6 +97,18 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS} AND j.atom GLOB 'msg_*')`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
+  },
+  // What is taught lives in `home/`; here are what a question is about and the inputs of a run.
+  {
+    ...{ name: 'taught.wish', table: 'taught', kind: 'log', ids: 'tgt:', at: 'x.created_at' },
+    key: "x.message_id || ':' || x.from_at",
+    goes: `SELECT 'tgt:' || message_id || ':' || from_at AS ref FROM taught WHERE message_id IN ${REFS}`,
+    remove: "UPDATE taught SET wish = NULL WHERE message_id || ':' || from_at = :key",
+  },
+  {
+    ...{ name: 'task_runs.plan', table: 'task_runs', kind: 'run', ids: 'trn_', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
+    goes: `SELECT id AS ref FROM task_runs WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
   },
   // Conversations.
   {
@@ -310,6 +323,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
       rows.forEach((r) => o.contact(t, String(r['account_id']), String(r['handle']))),
   },
   ...houseRows,
+  ...documentRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
     ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },
@@ -390,6 +404,14 @@ const columnsOf = (p: RowPlace): string[] =>
     .map((c) => c.slice(c.indexOf('.') + 1))
     .filter((c) => p.blobs?.includes(c) !== true);
 
+/**
+ * What is looked for in few rows and nowhere else: a title like "Travel" stands in every second talk, and only a receipt or
+ * a question of that task speaks of it there.
+ */
+export interface Narrow {
+  find: Finder;
+  isOf: (table: string, row: Row) => boolean;
+}
 /** Every row whose words hold what is looked for, a few hundred at a time. */
 export async function searchRows(
   read: <T>(fn: (r: Reader) => T) => T,
@@ -397,6 +419,7 @@ export async function searchRows(
   find: Finder,
   digest: Digest,
   breath: () => Promise<unknown>,
+  narrow?: Narrow,
 ): Promise<PlaceItem[]> {
   const columns = columnsOf(p);
   const found: PlaceItem[] = [];
@@ -407,7 +430,8 @@ export async function searchRows(
         .all([after]),
     );
     for (const row of rows) {
-      const hit = columns.map((c) => find(row[c] ?? null)).find((x) => x !== null);
+      const finders = narrow?.isOf(p.table, row) === true ? [find, narrow.find] : [find];
+      const hit = finders.flatMap((f) => columns.map((c) => f(row[c] ?? null))).find((x) => x !== null);
       if (hit != null) found.push(itemOf(p, row, hit, digest));
     }
     const last = rows.at(-1);

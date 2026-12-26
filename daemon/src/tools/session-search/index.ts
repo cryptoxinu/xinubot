@@ -1,6 +1,6 @@
 import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
 import { runsOfOrder } from '../../engine/again.ts';
-import { inQuestion } from '../../engine/in-question.ts';
+import { Strangers } from '../../engine/in-question.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import { textOf } from '../../memory/pass/turns.ts';
@@ -61,10 +61,8 @@ function threadsOf(r: Reader, c: SpaceContext): Map<string, Labels> {
 const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
 /** A bot said it where such a device had a word before, so it can hold that word. */
-const isTheirs = (r: Reader, m: Row): boolean =>
-  m['role'] === 'bot' &&
-  typeof m['run_id'] === 'string' &&
-  inQuestion(r, m['run_id'], Number(m['created_at']));
+const isTheirs = (s: Strangers, m: Row): boolean =>
+  m['role'] === 'bot' && typeof m['run_id'] === 'string' && s.heardBy(m['run_id'], Number(m['created_at']));
 
 interface Hit {
   id: string;
@@ -109,11 +107,12 @@ export function sessionSearch(o: SessionSearchParts): Tool {
           const score = (there?.score ?? 0) + 1 / (RANK + n + 1);
           best.set(hit.runId, { ...(there ?? hit), score });
         }
+      const strangers = new Strangers(r);
       const hits = [...best.values()]
         .sort((x, y) => y.score - x.score)
         .flatMap((h) => {
           const m = r.prepare('SELECT * FROM messages WHERE id = ?').get([h.id]);
-          return m === undefined || isTheirs(r, m) ? [] : [{ m, snippet: h.snippet }];
+          return m === undefined || isTheirs(strangers, m) ? [] : [{ m, snippet: h.snippet }];
         })
         .slice(0, a.limit ?? 5);
       return result(
@@ -128,9 +127,9 @@ export function sessionSearch(o: SessionSearchParts): Tool {
   function around(a: AroundArgs, ctx: ToolContext): ToolResult {
     const from = o.contextOf(ctx.runId);
     return store().readTx((r) => {
-      const labels = threadsOf(r, from);
+      const [labels, strangers] = [threadsOf(r, from), new Strangers(r)];
       const one = r.prepare(`SELECT m.* FROM messages m WHERE m.id = ? AND ${SEEN}`).get([a.messageId]);
-      if (one === undefined || !labels.has(String(one['thread_id'])) || isTheirs(r, one))
+      if (one === undefined || !labels.has(String(one['thread_id'])) || isTheirs(strangers, one))
         throw new XinuError('not_found', 'no such message', { field: 'messageId' });
       const beside = (sign: '<' | '>', count: number): Row[] =>
         r
@@ -139,7 +138,7 @@ export function sessionSearch(o: SessionSearchParts): Tool {
              ORDER BY m.n ${sign === '<' ? 'DESC' : 'ASC'} LIMIT ?`,
           )
           .all([one['thread_id'] ?? null, one['n'] ?? null, count])
-          .filter((m) => !isTheirs(r, m));
+          .filter((m) => !isTheirs(strangers, m));
       const [earlier, later] = [beside('<', a.before ?? 3), beside('>', a.after ?? 3)];
       // The nearest first, until the room is used.
       const near = [

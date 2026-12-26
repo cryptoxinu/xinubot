@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// Where the owner can go from the list of bots.
@@ -10,9 +11,12 @@ public enum Place: Hashable, Sendable {
   case thread(ThreadId)
   case bot(Slug)
   case inbox
+  /// The owner's devices at home.
+  case rooms
   case you
   case mac
   case device
+  case update
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
 }
@@ -22,18 +26,22 @@ struct PhoneShell: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
   @State private var path: [Place] = []
   @State private var showsYou = false
   #if DEBUG
     @Environment(\.opensAtStart) private var opensAtStart
+    @Environment(\.scenePhase) private var scenePhase
   #endif
 
   var body: some View {
     NavigationStack(path: $path) {
-      RosterScreen(model: roster, stage: stage) { go($0) }
+      RosterScreen(model: roster, rooms: rooms, stage: stage) { go($0) }
         .withoutBars()
         .navigationDestination(for: Place.self) { place in
-          PlaceView(place: place, workspace: workspace, stage: stage, roster: roster) {
+          PlaceView(
+            place: place, workspace: workspace, stage: stage, roster: roster, rooms: rooms
+          ) {
             go($0)
           } replace: {
             // Another thread takes the place of this one, so that "back" always leads to the bots.
@@ -52,7 +60,10 @@ struct PhoneShell: View {
     #if DEBUG
       .task(id: roster.threads.count) {
         if let place = asked { go(place) }
-        await signAtStart()
+      }
+      // Asked for like an owner can: only when the app is in front. The system may lose a sheet that comes earlier.
+      .task(id: SignsAtStart(threads: roster.threads.count, isInFront: scenePhase == .active)) {
+        if scenePhase == .active { await signAtStart() }
       }
     #endif
   }
@@ -74,6 +85,11 @@ struct PhoneShell: View {
       await stage.perform(action.effect, card: card)
     }
 
+    private struct SignsAtStart: Equatable {
+      let threads: Int
+      let isInFront: Bool
+    }
+
     private static func signs(_ name: String) -> Slug? {
       let parts = name.split(separator: ".").map(String.init)
       return parts.count > 1 && parts[0] == "sign" ? parts[1] : nil
@@ -84,9 +100,11 @@ struct PhoneShell: View {
       let name = Self.signs(asked) ?? asked
       switch name {
       case "inbox": return .inbox
+      case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
+      case "update": return .update
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
@@ -97,7 +115,7 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
     /// the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
@@ -110,6 +128,7 @@ struct PlaceView: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let rooms: RoomsModel
   let go: (Place) -> Void
   let replace: (Place) -> Void
 
@@ -125,10 +144,21 @@ struct PlaceView: View {
       }
       .id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
+    case .rooms:
+      let keeper = roster.keeper
+      RoomsPage(model: rooms, bot: keeper?.face.name) {
+        guard let keeper else { return }
+        Task {
+          do { go(.thread(try await roster.talk(with: keeper))) } catch {
+            stage.problem = Words.problem(error)
+          }
+        }
+      }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
-    case .mac: MacPage(workspace: workspace, roster: roster)
+    case .mac: MacPage(workspace: workspace, roster: roster) { go(.update) }
     case .device: DevicePage(workspace: workspace)
+    case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)
     }
   }

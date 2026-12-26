@@ -294,11 +294,121 @@ public struct MemoryKept: Codable, Sendable, Equatable {
   }
 }
 
+/// A task of a bot was learnt, changed, picked up, taken back or removed: ids only.
+public struct TaskSaved: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var task: Slug
+  public var version: String
+  public var messageId: MessageId?
+  public var change: Change
+
+  public init(bot: Slug, task: Slug, version: String, messageId: MessageId? = nil, change: Change) {
+    self.bot = bot
+    self.task = task
+    self.version = version
+    self.messageId = messageId
+    self.change = change
+  }
+
+  public enum Change: OpenEnum {
+    case learnt
+    case changed
+    case pickedUp
+    case undone
+    case removed
+    case unknown(String)
+
+    public static let known: [Self] = [.learnt, .changed, .pickedUp, .undone, .removed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "learnt": self = .learnt
+      case "changed": self = .changed
+      case "picked_up": self = .pickedUp
+      case "undone": self = .undone
+      case "removed": self = .removed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .learnt: "learnt"
+      case .changed: "changed"
+      case .pickedUp: "picked_up"
+      case .undone: "undone"
+      case .removed: "removed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct LeaseChanged: Codable, Sendable, Equatable {
   public var lease: LeaseRecord
 
   public init(lease: LeaseRecord) {
     self.lease = lease
+  }
+}
+
+/// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
+public struct UpdateState: Codable, Sendable, Equatable {
+  public var state: State
+  public var at: Millis
+  public var version: String?
+  public var reason: String?
+
+  public init(state: State, at: Millis, version: String? = nil, reason: String? = nil) {
+    self.state = state
+    self.at = at
+    self.version = version
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case checking
+    case verified
+    case installing
+    case trial
+    case good
+    case wentBack
+    case waitsForOwner
+    case refused
+    case rescue
+    case unknown(String)
+
+    public static let known: [Self] = [.checking, .verified, .installing, .trial, .good, .wentBack, .waitsForOwner, .refused, .rescue]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "checking": self = .checking
+      case "verified": self = .verified
+      case "installing": self = .installing
+      case "trial": self = .trial
+      case "good": self = .good
+      case "went_back": self = .wentBack
+      case "waits_for_owner": self = .waitsForOwner
+      case "refused": self = .refused
+      case "rescue": self = .rescue
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .checking: "checking"
+      case .verified: "verified"
+      case .installing: "installing"
+      case .trial: "trial"
+      case .good: "good"
+      case .wentBack: "went_back"
+      case .waitsForOwner: "waits_for_owner"
+      case .refused: "refused"
+      case .rescue: "rescue"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -414,7 +524,7 @@ public struct RecordChanged: Codable, Sendable, Equatable {
   }
 }
 
-/// An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.
+/// An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood.
 public struct VaultSaved: Codable, Sendable, Equatable {
   public var chip: VaultChip
   public var version: Int
@@ -439,9 +549,10 @@ public struct VaultSaved: Codable, Sendable, Equatable {
     case version
     case same
     case pending
+    case offered
     case unknown(String)
 
-    public static let known: [Self] = [.new, .version, .same, .pending]
+    public static let known: [Self] = [.new, .version, .same, .pending, .offered]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -449,6 +560,7 @@ public struct VaultSaved: Codable, Sendable, Equatable {
       case "version": self = .version
       case "same": self = .same
       case "pending": self = .pending
+      case "offered": self = .offered
       default: self = .unknown(rawValue)
       }
     }
@@ -459,6 +571,7 @@ public struct VaultSaved: Codable, Sendable, Equatable {
       case .version: "version"
       case .same: "same"
       case .pending: "pending"
+      case .offered: "offered"
       case .unknown(let value): value
       }
     }
@@ -622,6 +735,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case proposalCreated(ProposalChanged)
     case proposalResolved(ProposalChanged)
     case memoryKept(MemoryKept)
+    case taskSaved(TaskSaved)
     case purgeApplied(PurgeApplied)
     case leaseChanged(LeaseChanged)
     case healthChanged(HealthChanged)
@@ -633,6 +747,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case updateState(UpdateState)
     case withheld(Withheld)
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
@@ -666,6 +781,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .proposalCreated: "proposal.created"
       case .proposalResolved: "proposal.resolved"
       case .memoryKept: "memory.kept"
+      case .taskSaved: "task.saved"
       case .purgeApplied: "purge.applied"
       case .leaseChanged: "lease.changed"
       case .healthChanged: "health.changed"
@@ -677,6 +793,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .updateState: "update.state"
       case .withheld: "withheld"
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
@@ -731,6 +848,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "proposal.created": self.payload = .proposalCreated(try values.decode(ProposalChanged.self, forKey: .payload))
     case "proposal.resolved": self.payload = .proposalResolved(try values.decode(ProposalChanged.self, forKey: .payload))
     case "memory.kept": self.payload = .memoryKept(try values.decode(MemoryKept.self, forKey: .payload))
+    case "task.saved": self.payload = .taskSaved(try values.decode(TaskSaved.self, forKey: .payload))
     case "purge.applied": self.payload = .purgeApplied(try values.decode(PurgeApplied.self, forKey: .payload))
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
@@ -742,6 +860,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
@@ -783,6 +902,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .proposalCreated(let value): try values.encode(value, forKey: .payload)
     case .proposalResolved(let value): try values.encode(value, forKey: .payload)
     case .memoryKept(let value): try values.encode(value, forKey: .payload)
+    case .taskSaved(let value): try values.encode(value, forKey: .payload)
     case .purgeApplied(let value): try values.encode(value, forKey: .payload)
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
@@ -794,6 +914,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .updateState(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)

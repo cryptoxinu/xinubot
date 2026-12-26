@@ -1,6 +1,6 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { orderRun, runsOfOrder } from '../engine/again.ts';
-import { inQuestion } from '../engine/in-question.ts';
+import { Strangers } from '../engine/in-question.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
 import { ownWords } from './pass/own-words.ts';
@@ -42,7 +42,8 @@ function cut(text: string, most: number): string {
  */
 export function keepRound(
   t: Tx,
-  o: { runId: string; newId: (p: IdPrefix) => string; now: number },
+  /** `strangers`: of this transaction, for whoever makes many. */
+  o: { runId: string; newId: (p: IdPrefix) => string; now: number; strangers?: Strangers },
 ): string | null {
   const run = t
     .prepare(
@@ -54,7 +55,8 @@ export function keepRound(
   const threadId = String(run['thread_id']);
   // Words of a device in question wait: the round is made when the owner has called it theirs (R-541).
   const until = Number(run['ended_at'] ?? o.now);
-  if (labels.untrusted || staysInside(t, threadId) || inQuestion(t, o.runId, until)) return null;
+  const strangers = o.strangers ?? new Strangers(t);
+  if (labels.untrusted || staysInside(t, threadId) || strangers.heardBy(o.runId, until)) return null;
   const messages = t
     .prepare(
       `SELECT id, role, blocks, created_at FROM messages

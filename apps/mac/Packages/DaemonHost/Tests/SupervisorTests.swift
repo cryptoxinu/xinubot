@@ -10,6 +10,8 @@ private final class Box: Sendable {
   let notices = Mutex<[String]>([])
   let ours = Mutex(true)
   let isRecorded = Mutex(true)
+  let staysDown = Mutex<String?>(nil)
+  let mayNotStart = Mutex<String?>(nil)
 }
 
 private final class Bench: Sendable {
@@ -40,7 +42,9 @@ private final class Bench: Sendable {
         },
         askToEnd: { askToEnd(launcher) },
         notify: { code, _ in box.notices.withLock { $0.append(code) } },
-        isRecorded: { box.isRecorded.withLock { $0 } }, run: run, table: launcher.table,
+        isRecorded: { box.isRecorded.withLock { $0 } },
+        staysDown: { box.staysDown.withLock { $0 } },
+        beforeStart: { box.mayNotStart.withLock { $0 } }, run: run, table: launcher.table,
         clock: clock))
   }
 
@@ -50,39 +54,178 @@ private final class Bench: Sendable {
 }
 
 @Suite("supervision") struct SupervisionTests {
-  @Test func theFifthStartIsTheLast() async throws {
+  /// Lets it fall as often as it is started, up to the fifth time. `before`: how often it was started until then.
+  private func fallsFiveTimes(
+    _ b: Bench, before: Int = 0, _ exit: DaemonExit = DaemonExit(code: 1)
+  ) async {
+    let (launcher, clock) = (b.launcher, b.clock)
+    for (n, pause) in [1.0, 2, 4, 8].enumerated() {
+      await until { launcher.count == before + n + 1 }
+      launcher.last.end(exit)
+      await until { clock.waits(pause) }
+      clock.advance(pause - 0.1)
+      #expect(launcher.count == before + n + 1)
+      clock.advance(0.1)
+    }
+    await until { launcher.count == before + 5 }
+    launcher.last.end(exit)
+  }
+
+  @Test func afterTheFifthFallItOnlySaysWhatIsWrongAndThenItIsTriedAgain() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    let failure = DaemonExit.Failure(step: "store", message: "store: the database is damaged")
+    let why = "Xinu Bot stopped at the step store. store: the database is damaged"
+    await b.supervisor.start()
+    var count = 0
+    // It is given up for 10 minutes, then for 20, 40 and 60, and never for good.
+    for lasts in [600.0, 1200, 2400, 3600, 3600] {
+      await fallsFiveTimes(b, before: count, DaemonExit(code: 1, failure: failure))
+      count += 6
+      await until { [count] in launcher.count == count }
+      #expect(launcher.rescues.withLock { $0.filter { $0 }.count } == count / 6)
+      #expect(launcher.rescues.withLock { $0.last } == true)
+      await b.reaches(.down(why))
+      await until { clock.waits(lasts) }
+      clock.advance(lasts - 1)
+      #expect(launcher.count == count)
+      clock.advance(1)
+      await until { [count] in launcher.count == count + 1 }
+      #expect(launcher.rescues.withLock { $0.last } == false)
+    }
+    // The Mac says it once.
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    await b.supervisor.stop()
+    #expect(await b.supervisor.condition == .stopped)
+    #expect(b.run.records().all.isEmpty)
+  }
+
+  @Test func alsoTheOneThatSaysWhatIsWrongIsStartedAgainWhenItFalls() async throws {
     let b = try Bench()
     let (launcher, clock) = (b.launcher, b.clock)
     await b.supervisor.start()
-    for (n, pause) in [1.0, 2, 4, 8].enumerated() {
-      await until { launcher.count == n + 1 }
+    await fallsFiveTimes(b)
+    for n in 6...9 {
+      await until { launcher.count == n }
       launcher.last.end(DaemonExit(code: 1))
-      await until { clock.waits(pause) }
-      clock.advance(pause - 0.1)
-      #expect(launcher.count == n + 1)
-      clock.advance(0.1)
+      await until { clock.waits(15) }
+      clock.advance(15)
     }
-    await until { launcher.count == 5 }
-    let failure = DaemonExit.Failure(step: "store", message: "store: the database is damaged")
-    launcher.last.end(DaemonExit(code: 1, failure: failure))
-    let why = "Xinu Bot stopped at the step store. store: the database is damaged"
-    await b.reaches(.down(why))
-    // The notice goes out just after.
-    await until { !b.box.notices.withLock { $0.isEmpty } }
-    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
-    clock.advance(3600)
-    #expect(launcher.count == 5)
-    #expect(b.run.records().all.isEmpty)
-    // "Try again" counts from the beginning.
-    while launcher.count == 5 {
-      await b.supervisor.start()
-      await Task.yield()
-    }
+    await until { launcher.count == 10 }
+    #expect(launcher.rescues.withLock { $0.suffix(5) } == [true, true, true, true, true])
+    // A Stop in the pause between two of them ends it too.
+    launcher.last.end(DaemonExit(code: 1))
+    await until { clock.waits(15) }
+    await b.supervisor.stop()
+    #expect(await b.supervisor.condition == .stopped)
+    #expect(clock.sleepers == 0)
+    #expect(launcher.count == 10)
+  }
+
+  @Test func tryAgainEndsItAndCountsFromTheBeginning() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    await b.supervisor.start()
+    await fallsFiveTimes(b)
+    await until { launcher.count == 6 }
+    await b.supervisor.start()
+    await until { launcher.count == 7 }
+    #expect(launcher.rescues.withLock { $0.last } == false)
     launcher.last.end(DaemonExit(code: 1))
     await until { clock.waits(1) }
     clock.advance(1)
-    await until { launcher.count == 7 }
+    await until { launcher.count == 8 }
     await b.supervisor.stop()
+  }
+
+  /// A restore that stopped waits for its owner, also where the end looks like one that is tried again.
+  @Test(arguments: [
+    DaemonExit(code: 1),
+    DaemonExit(code: 75, failure: .init(step: "a", message: "b", reason: "port_taken")),
+  ])
+  func anEndThatOnlyTheOwnerCanHelpIsTheLast(end: DaemonExit) async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    #expect(await b.supervisor.isRunning)
+    b.box.staysDown.withLock { $0 = "The backup is damaged." }
+    b.launcher.last.end(end)
+    await b.reaches(.waitsForOwner("The backup is damaged."))
+    await until { !b.box.notices.withLock { $0.isEmpty } }
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    b.clock.advance(3600)
+    #expect(b.launcher.count == 1)
+    #expect(await !b.supervisor.isRunning)
+    // The owner has chosen, so it may start.
+    b.box.staysDown.withLock { $0 = nil }
+    await b.supervisor.start()
+    await until { b.launcher.count == 2 }
+    await b.supervisor.stop()
+  }
+
+  /// What was here before a restore is not back in its place: a daemon would begin a new one over it.
+  @Test func nothingStartsBeforeTheDataFolderIsWhole() async throws {
+    let b = try Bench()
+    b.box.mayNotStart.withLock { $0 = "The disk is full." }
+    await b.supervisor.start()
+    await b.reaches(.waitsForOwner("The disk is full."))
+    #expect(b.launcher.count == 0)
+    b.box.mayNotStart.withLock { $0 = nil }
+    while b.launcher.count == 0 {
+      await b.supervisor.start()
+      await Task.yield()
+    }
+    // Before each start, not only the first.
+    b.box.mayNotStart.withLock { $0 = "The disk is full." }
+    b.launcher.last.end(DaemonExit(code: 1))
+    await until { b.clock.waits(1) }
+    b.clock.advance(1)
+    await b.reaches(.waitsForOwner("The disk is full."))
+    #expect(b.launcher.count == 1)
+  }
+
+  @Test func whatIsDoneWhileItIsStoppedHasNoDaemonBesideIt() async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    let ran = Mutex(false)
+    #expect(try await b.supervisor.whileStopped { ran.withLock { $0 = true } })
+    #expect(ran.withLock { $0 } && b.run.records().all.isEmpty)
+    #expect(await !b.supervisor.isRunning)
+    // One that lives on is never worked beside.
+    let other = try Bench(obeys: [], askToEnd: { _ in })
+    await other.supervisor.start()
+    await other.reaches(.greeted)
+    let supervisor = other.supervisor
+    let did = await finish(other.clock) {
+      try? await supervisor.whileStopped { Issue.record("a daemon is still there") }
+    }
+    #expect(did == false)
+    other.launcher.last.end(DaemonExit(code: nil))
+  }
+
+  /// The builds are changed by another program, and that takes its time.
+  @Test func whileTheBuildsChangeNothingStartsItAndNoRestoreBegins() async throws {
+    let b = try Bench()
+    let supervisor = b.supervisor
+    await supervisor.start()
+    await b.reaches(.greeted)
+    let did = try await supervisor.whileHeld {
+      await supervisor.start()
+      let isRunning = await supervisor.isRunning
+      let restores = try await supervisor.whileStopped { Issue.record("a restore has begun") }
+      let changes = try await supervisor.whileHeld { Issue.record("two changes at once") }
+      #expect(!isRunning && !restores && !changes)
+    }
+    #expect(did && b.launcher.count == 1)
+    await supervisor.start()
+    await until { b.launcher.count == 2 }
+    await #expect(throws: HelperFailure.self) {
+      _ = try await supervisor.whileHeld { throw HelperFailure(.toolFailed, "no") }
+    }
+    await supervisor.start()
+    await until { b.launcher.count == 3 }
+    await supervisor.stop()
   }
 
   @Test func aFallNowAndThenIsForgiven() async throws {

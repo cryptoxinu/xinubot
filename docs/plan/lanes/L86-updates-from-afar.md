@@ -48,14 +48,15 @@ together or say plainly which side to update.
 
 **Routes.** `GET /update` `{ current, available?: { version, commit, digest, notes }, previous?: { version, until } }`.
 `POST /update/start` and `POST /update/back`, each with an `OwnerBody` of kind `release` or `rollback` signed by an
-approval key. Events `update.state` with `checking`, `verified`, `installing`, `good`, `went_back`, `waits_for_owner`,
-`refused` and the reason.
+approval key. `POST /update/again` needs none. Events `update.state` with `checking`, `verified`, `installing`, `trial`, `good`, `went_back`,
+`waits_for_owner`, `refused`, `rescue` and the reason.
 
 **The greeting.** `POST /hello` and the first frame carry `protocol: { min, max }` from both sides. Errors
 `client_too_old` and `daemon_too_old`, each with the version to reach.
 
-**Helper.** `system.update.verify`, `system.update.install`, `system.update.back`: the helper checks the signed body
-itself (SEC-291) and takes nothing else as leave to install.
+**Helper.** `system.update.order`, `system.update.verify`, `system.update.install`, `system.update.back`: the helper checks
+the signed body itself (SEC-291), when the update is ordered, and takes nothing else as leave to install (R-542).
+`system.update.again` brings back the newer build that gave way to the one that waits.
 
 ## Behaviour
 
@@ -63,11 +64,12 @@ itself (SEC-291) and takes nothing else as leave to install.
 |---|---|
 | 1 | **Check.** L33's rule 3: once a week, a request that names nobody, a notice. Nothing is fetched before the owner's signature. |
 | 2 | **Start.** The owner signs `release` for one version, commit and digest in either app. The helper verifies the download as L33's rule 4 says and refuses anything else, with an audit row and a security alert. |
-| 3 | **Install.** L33's rule 5, in order: pause, wait for dispatches, `BackupService.run('pre_update')`, the local snapshot, move the current app to `previous/`, install, start, migrate, compare the grants. Every device was told `host.restarting` with a time (L85b, rule 15). |
-| 4 | **Good** is L33's rule 6: the daemon serves within 3 seconds after migration, the helper answers, the health check passes. The earlier state returns, paused or not. |
-| 5 | **Not good in 2 minutes, schema unchanged:** the helper puts the previous build back by itself, starts it, and the event `went_back` says so with the reason. This is the one change to L33's rule 7, and it holds only when no migration ran. |
-| 6 | **Not good, schema changed:** the helper starts nothing new and keeps a small listener of the previous build's helper that answers `GET /update` and `POST /update/back` only. The app offers "Go back to [version]" with what is lost since the snapshot. The owner's signature of kind `rollback` then runs L33's rule 8 with the approval key in place of local authentication at the Mac; the report is accepted in the app. |
-| 7 | **Power lost midway** leaves a journal; at the next start the helper finishes the step or goes back, as rules 5 and 6 say. |
+| 3 | **Install.** L33's rule 5, in the order of R-542: the order at the helper, the download, `BackupService.run('pre_update')` while the bots go on, pause, wait for dispatches, the local snapshot, move the current app to `previous/`, install, start, migrate, compare the grants. Every device was told `host.restarting` with a time (L85b, rule 15). |
+| 4 | **Good** is L33's rule 6: the daemon serves within 3 seconds after migration, the helper answers, the health check passes. The earlier state returns, paused or not, and the build stays only after the bots have worked on it for ten minutes (R-542, point 1). |
+| 4a | **A restore is no bad build** (entry 688). While a restore is under way or has stopped, `HostCore.mayChangeBuild` is false: no update begins, no build is judged and none is put in place, whatever the daemon does meanwhile. A daemon that waits for a word of the owner is `waitsForOwner` and not `down`. The time of a new build stands still meanwhile. Builds change inside `Supervisor.whileHeld` alone, so that nothing starts a daemon beside it and no restore begins. The way back of an update has the same journal and is no such restore: its owner may be far away, so what fails in it is tried again and its build is judged (R-542). |
+| 5 | **Not good in 2 minutes, or fallen in its ten, schema unchanged:** the helper puts the previous build back by itself, starts it, and the event `went_back` says so with the reason. This is the one change to L33's rule 7, and it holds only when no migration ran. |
+| 6 | **Not good, schema changed:** the helper starts nothing new and keeps a small listener of the previous build's helper that answers `GET /update`, `POST /update/back` and `POST /update/again` only. A build that was good gives way like this only when it has failed once more after 10 minutes (R-542, point 15). The app offers "Go back to [version]" with how much came since the snapshot. That is put aside and not lost (R-542, points 11 to 13). The owner's signature of kind `rollback` then runs L33's rule 8 with the approval key in place of local authentication at the Mac; the report is accepted in the app. |
+| 7 | **Power lost midway** leaves a journal; at the next start the helper finishes the step or goes back, as rules 5 and 6 say. What fails is tried again until one of the two builds runs, and when neither does the daemon only says what is wrong (R-542, points 3 and 4). |
 | 8 | **What a rollback may not undo** is L33's rule 20: the ledger is applied first. A Xinu Host from before the memory of signed rules drops that memory at its first write (CHANGES 576). Keys, devices and grants that have ended stay ended. The page that asks for the signature says that rules taken away before are no longer checked until the owner looks through them; the next newer version says it again with the notice `rules_told_anew`. |
 | 9 | **Ages.** A daemon serves apps whose `max` is at most two releases behind its own. An app speaks to a daemon one release older or newer. The range is a number in `proto/`, raised only by a change that breaks a reader. |
 | 10 | **Too old.** The app keeps its mirror readable, its outbox, Stop and Deny, shows one page "Update [this app, or Xinu Bot on your Mac]", and sends nothing else. An older app is never given a weaker check: a body it cannot sign in the current form is refused. |
@@ -88,9 +90,11 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 |---|---|---|
 | `update.signed_only` | integration | No signature, the device key, a bot, a tool, the CLI, an older version, each bad build of ST-49: refused, with the alert |
 | `update.good`, `update.back_auto` | integration, macOS | A good build returns to the earlier state. One that does not start and one that fails its health check, schema unchanged: the previous build serves within 5 minutes with no input (ST-221) |
-| `update.back_signed` | integration, macOS | Schema changed: nothing switches by itself; the listener answers two routes only; the signed way back keeps keys, devices and accounts and starts paused |
+| `update.back_signed` | integration, macOS | Schema changed: nothing switches by itself; the listener answers three routes only; the signed way back keeps keys, devices and accounts and starts paused |
 | `update.power` | integration | A kill at each step of rule 3: finished or back, never half |
+| `restore.is_no_bad_build` (there already, from L34: `HostCoreTests.aStoppedRestoreIsNoBadBuild`) | Swift | Rule 4a. This lane adds the same with an update that watches a new build |
 | `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
+| `update.again` | integration, macOS | "Stop", a quit and an orderly end are no fall. The newer build is tried again by a tap while the one before waits (R-542, points 15 to 19) |
 | `journey.OJ17` | journey | The hermetic part of section 4.27 |
 
 ## Gate
@@ -107,7 +111,7 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 |---|---|
 | SEC-291, SEC-164, SEC-172 | Rules 2, 8 and 11, as in L33 |
 | SEC-343 | Rules 9 and 10 |
-| SEC-342 | Rule 6: the listener answers two routes and takes only a signed body |
+| SEC-342 | Rule 6: the listener answers three routes, and data goes only by a signed body |
 
 ## Audit notes
 
