@@ -7399,10 +7399,13 @@ Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), 
 it alone allows anything.
 
 1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
-   passed by that choice asks, and the question goes to the owner's other devices.
+   passed by that choice asks, and the question goes to the owner's other devices. The same holds for full access, and for
+   every run below that one, whoever signed the choice.
 2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
    phone, and it is empty otherwise.
 3. "This was not me" always stops what the device began.
+
+Tests: `policy.device_gone`, `device_work.*`, `removal.app`.
 
 **R-579. Setting up a runtime or a plan has a use of its own, `setup`.** The routes that install a runtime, and those that
 begin or end the sign-in of a plan, are for the owner's phone, the Mac app and the command line. A node, a device that is

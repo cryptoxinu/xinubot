@@ -672,8 +672,15 @@ public final class Workspace {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
+    try await sign(body.grants.map(\.body), reason: reason, ifStill: isAsked)
+  }
+
+  /// Permissions as the daemon made them, under one look at the face.
+  public func sign(
+    _ bodies: [GrantBody], reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
     let grants = try await signing(ifStill: isAsked) {
-      try await $0.renew(body.grants.map(\.body), reason: reason)
+      try await $0.renew(bodies, reason: reason)
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))

@@ -818,6 +818,10 @@
       case ("devices", "revoke"):
         if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
         try drop(words[1])
+      case ("devices", "stop"):
+        guard devices[words[1]] == nil else { throw refusal(.conflict) }
+        let work = settings.work.removeValue(forKey: words[1]) ?? []
+        return try json(DeviceStopAnswer(stopped: work.count))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
@@ -879,6 +883,10 @@
     private func renew(_ signed: SignedAuthority, _ device: DeviceId) throws {
       guard case .grant(let body)? = try? parseSignedBody(signed.body, expected: [.grant]) else {
         throw refusal(.approvalMismatch)
+      }
+      if let (offered, covers) = minted(body.grantId) {
+        try policy.take(signed, as: offered, covers: covers, by: device, at: now().millis)
+        return put(body)
       }
       for card in cards where card.state == .open {
         guard case .grantRenewal(var renewal) = card.body,

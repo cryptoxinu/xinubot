@@ -3492,6 +3492,21 @@ export interface RevokeRequest {
   about?: WhoseDevice[];
 }
 
+export interface DeviceWorkAnswer {
+  work: DeviceWork[];
+}
+
+/** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
+export interface DeviceWork {
+  bot: Slug;
+  threadId?: ThreadId;
+  title?: string;
+}
+
+export interface DeviceStopAnswer {
+  stopped: number;
+}
+
 export interface WhoseDevice {
   deviceId: DeviceId;
   is: "mine" | "not_me" | "later";
@@ -3848,12 +3863,29 @@ export interface PolicyVerdict {
   verdict: "current" | "old" | "refused";
 }
 
-/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value. */
 export interface PolicyClosed {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  path?: string;
   earlier?: SignedEarlier;
+}
+
+/** One of the two: a rule with its signature, or what was taken away without one. */
+export interface ToldRule {
+  seen?: PolicyRule;
+  closed?: PolicyClosed;
+}
+
+/** Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing. */
+export interface PolicyTold {
+  told: ToldRule[];
+}
+
+/** One for each that was told, in the same order. */
+export interface PolicyVerdicts {
+  verdicts: PolicyVerdict[];
 }
 
 /** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
@@ -3875,6 +3907,7 @@ export interface ClosedThing {
   kind: "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  path?: string;
 }
 
 /** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */
@@ -4789,6 +4822,7 @@ export const ROUTES = {
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /folders/{id}/close": {"method":"POST","path":"/folders/{id}/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /audit/head": {"method":"GET","path":"/audit/head","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -4888,6 +4922,8 @@ export const ROUTES = {
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /devices/{id}/work": {"method":"GET","path":"/devices/{id}/work","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /devices/{id}/stop": {"method":"POST","path":"/devices/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4932,6 +4968,7 @@ export interface HelperParams {
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
+  "system.policy_told": PolicyTold;
   "vault.seal": VaultSealParams;
   "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
@@ -5034,6 +5071,7 @@ export interface HelperResults {
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
+  "system.policy_told": PolicyVerdicts;
   "vault.seal": VaultSealResult;
   "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;

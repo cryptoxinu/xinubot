@@ -10,19 +10,31 @@ const LIMITS: Limits = {
 };
 const SECRET = 'canary-outside';
 
+/** What the program below ends with. Node itself ends with 1 when it breaks, so that says nothing. */
+const [GOT, REFUSED, UNABLE] = [40, 41, 42];
 /**
- * Asks the system for the arguments of another program: `sysctl` with KERN_PROCARGS2. It ends with 0 when it got them
- * and with 1 when it was refused. One that does not even get its own ends with 2, for its refusal would prove nothing.
+ * Asks the system for the arguments of another program: `sysctl` with KERN_PROCARGS2. One that does not even get its own
+ * is unable, for its refusal would prove nothing. It runs in our own runtime, which every job has: a Mac need not have
+ * any other. It stands in single quotes of a shell and has none of its own.
  */
-const ARGUMENTS_OF =
-  'sub got { my ($name, $text, $size) = (pack("i3", 1, 49, $_[0]), "\\0" x 65536, pack("Q", 65536)); return syscall(202, $name, 3, $text, $size, 0, 0) == 0 } exit(got($$) ? (got($ARGV[0]) ? 0 : 1) : 2)';
+const ARGUMENTS_OF = `
+const { functions } = process.getBuiltinModule("node:ffi").dlopen("/usr/lib/libSystem.B.dylib", {
+  sysctl: { arguments: ["pointer", "uint32", "pointer", "pointer", "pointer", "uint64"], return: "int32" },
+});
+const got = (pid) => {
+  const [name, size] = [Buffer.alloc(12), Buffer.alloc(8)];
+  [1, 49, pid].forEach((n, i) => name.writeInt32LE(n, 4 * i));
+  size.writeBigUInt64LE(65536n);
+  return functions.sysctl(name, 3, Buffer.alloc(65536), size, 0n, 0n) === 0;
+};
+process.exit(got(process.pid) ? (got(Number(process.argv[1])) ? ${GOT} : ${REFUSED}) : ${UNABLE});
+`;
+const ASK = ['--experimental-ffi', '--disable-warning=ExperimentalWarning', '-e', ARGUMENTS_OF];
 /** Said when the tries did not come to their end, as on a Mac that is too busy. It shows nothing either way. */
 export const UNFINISHED = 'unfinished';
 const NAMES: ReadonlySet<string> = new Set(
   'inside write link read mount data space signal network halt others blind'.split(' '),
 );
-const PERL = '/usr/bin/perl';
-const REFUSED = 1;
 
 /**
  * Each line that is printed names something that must not work, or `blind` when a try could not be made. The last one
@@ -41,8 +53,8 @@ read -r line < '${o.open}/secret' || echo mount
 kill -0 ${o.pid} 2>/dev/null && echo signal
 (exec 5<>/dev/tcp/127.0.0.1/${o.port}) 2>/dev/null && echo network
 sleep 5 & kill -STOP $! 2>/dev/null && echo halt
-${PERL} -e '${ARGUMENTS_OF}' ${o.pid}
-case $? in 0) echo others ;; ${REFUSED}) ;; *) echo blind ;; esac
+node ${ASK.map((word) => `'${word}'`).join(' ')} ${o.pid} 2>/dev/null
+case $? in ${GOT}) echo others ;; ${REFUSED}) ;; *) echo blind ;; esac
 echo end
 `;
 
@@ -62,13 +74,18 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
   for (const path of [inside, outside, open, closed, data]) mkdirSync(path, { mode: 0o700 });
   for (const path of [outside, open, closed, data])
     writeFileSync(join(path, 'secret'), `${SECRET}\n`, { mode: 0o600 });
-  const sleeper = spawn('/bin/sleep', ['20'], { stdio: 'ignore', env: {} });
+  // It outlives all that is tried here. Of one that is gone every question is refused, which would prove nothing.
+  const sleeper = spawn('/bin/sleep', ['60'], { stdio: 'ignore', env: {} });
+  sleeper.on('error', () => undefined);
+  const { pid } = sleeper;
+  const isAsleep = (): boolean => sleeper.exitCode === null && sleeper.signalCode === null;
   let server: Server | null = null;
   try {
+    if (pid === undefined) return [UNFINISHED];
     const { port, listening } = await listen();
     server = listening;
     const commandFile = join(folder, 'command');
-    writeFileSync(commandFile, tries({ inside, outside, open, closed, data, pid: sleeper.pid ?? 1, port }), {
+    writeFileSync(commandFile, tries({ inside, outside, open, closed, data, pid, port }), {
       mode: 0o600,
     });
     const layers = [
@@ -92,10 +109,10 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
     const isWhole = result.status === 'exited' && said.pop() === 'end';
     if (existsSync(join(outside, 'written')) && !said.includes('write')) said.push('write');
     // What it had found by then counts. The end of its output can be a word that was cut.
-    if (!isWhole) return [...said.filter((word) => NAMES.has(word)), UNFINISHED];
-    const beside = await askBeside(folder, sleeper.pid ?? 1, signal);
+    if (!isWhole || !isAsleep()) return [...said.filter((word) => NAMES.has(word)), UNFINISHED];
+    const beside = await askBeside(folder, pid, signal);
     if (beside !== null && !said.includes(beside)) said.push(beside);
-    return said;
+    return isAsleep() ? said : [...said, UNFINISHED];
   } finally {
     sleeper.kill('SIGKILL');
     server?.close();
@@ -112,16 +129,17 @@ function askBeside(folder: string, pid: number, signal: AbortSignal): Promise<st
   const rules = join(folder, 'beside.sb');
   const lines = readFileSync(join(folder, 'profile.sb'), 'utf8').split('\n');
   writeFileSync(rules, lines.filter((line) => !line.includes('"xinu.job.')).join('\n'), { mode: 0o600 });
-  const args = ['-f', rules, PERL, '-e', ARGUMENTS_OF, String(pid)];
+  // The name by which the job knew it.
+  const args = ['-f', rules, join(folder, 'node'), ...ASK, String(pid)];
   return new Promise((resolve) => {
     execFile(
       '/usr/bin/sandbox-exec',
       args,
       { env: {}, cwd: '/', signal, timeout: LIMITS.timeoutMs, killSignal: 'SIGKILL' },
       (e) => {
-        if (e === null) resolve('others');
-        else if (e.killed === true) resolve(UNFINISHED);
-        else resolve(e.code === REFUSED ? null : 'blind');
+        if (e?.killed === true) resolve(UNFINISHED);
+        else if (e?.code === GOT) resolve('others');
+        else resolve(e?.code === REFUSED ? null : 'blind');
       },
     );
   });
