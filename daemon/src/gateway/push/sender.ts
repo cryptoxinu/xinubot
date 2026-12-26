@@ -204,7 +204,10 @@ export class Sender implements PushSender, NotifyPort {
     } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
-    else if (type === 'purge.applied') this.#forgotten(t, p['refs'] as string[]);
+    else if (type === 'purge.applied') {
+      this.#forgotten(t, p['refs'] as string[]);
+      this.#reworded(t, p['seqs'] as number[]);
+    }
   }
 
   /** What the owner had forgotten stands on no lock screen: the card, or the answer of the run it was said in. */
@@ -217,6 +220,27 @@ export class Sender implements PushSender, NotifyPort {
       .map((r) => `run:${String(r['run_id'])}`);
     const subjects = [...runs, ...refs.flatMap((id) => [`card:${id}`, `run:${id}`])];
     this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(subjects), 'forgotten');
+  }
+
+  /**
+   * Words went out of a card or an answer that itself stays, as those of a password that is in the vault now (R-545). What
+   * is on a screen has them still, so it goes. What waits is read anew when it goes out, unless it was read just now.
+   */
+  #reworded(t: Tx, seqs: number[]): void {
+    const about = t
+      .prepare(
+        `SELECT DISTINCT iif(card IS NULL, 'run:' || m.run_id, 'card:' || card) AS subject
+         FROM (SELECT json_extract(payload, '$.card.id') AS card,
+             ifnull(json_extract(payload, '$.message.id'), json_extract(payload, '$.messageId')) AS message
+           FROM events WHERE seq IN (SELECT value FROM json_each(?)))
+         LEFT JOIN messages m ON m.id = message AND m.role = 'bot'
+         WHERE card IS NOT NULL OR m.run_id IS NOT NULL`,
+      )
+      .all([JSON.stringify(seqs)])
+      .map((r) => String(r['subject']));
+    const where = `subject IN (SELECT value FROM json_each(?1, '$.about'))
+      AND (state <> 'waiting' OR id IN (SELECT value FROM json_each(?1, '$.going')))`;
+    this.#end(t, where, JSON.stringify({ about, going: [...this.#going] }), 'reworded');
   }
 
   #run(t: Tx, p: RunStateChanged): void {
@@ -319,13 +343,13 @@ export class Sender implements PushSender, NotifyPort {
       t.prepare('UPDATE pushes SET state = ?, reason = ? WHERE id = ?').run([
         ...[isShown ? 'taken_back' : 'ended', reason, id],
       ]);
-      if (isShown) this.#takeBack(String(row['device_id']), String(row['notice_id']));
+      if (isShown) this.#takeBack(String(row['device_id']), String(row['notice_id']), reason);
     }
   }
 
-  #takeBack(deviceId: string, noticeId: string): void {
-    // Its stream tells an open app the same, at once.
-    if (this.#h().port('presence').connected(deviceId)) return;
+  #takeBack(deviceId: string, noticeId: string, reason: string | null): void {
+    // Its stream tells an open app the same, at once. Of words that went it names the events, and not the notice.
+    if (reason !== 'reworded' && this.#h().port('presence').connected(deviceId)) return;
     const ids = this.#back.get(deviceId) ?? new Set<string>();
     this.#back.set(deviceId, ids.add(noticeId));
     this.#backTimer ??= this.#h().clock.setTimer(GATHER_MS, () => {
@@ -464,10 +488,13 @@ export class Sender implements PushSender, NotifyPort {
         )
         .run([state, reason, state === 'sent' ? now : null, id]);
       if (changes > 0 || state !== 'sent') return;
-      const row = t.prepare('SELECT device_id, notice_id FROM pushes WHERE id = ?').get([id]);
+      const row = t.prepare('SELECT device_id, notice_id, reason FROM pushes WHERE id = ?').get([id]);
       if (row === undefined) return;
       t.prepare("UPDATE pushes SET state = 'taken_back', sent_at = ? WHERE id = ?").run([now, id]);
-      this.#takeBack(String(row['device_id']), String(row['notice_id']));
+      this.#takeBack(
+        ...([String(row['device_id']), String(row['notice_id'])] as const),
+        row['reason'] === null ? null : String(row['reason']),
+      );
     });
   }
 
