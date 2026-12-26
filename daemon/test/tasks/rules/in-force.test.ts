@@ -190,12 +190,11 @@ test('in force: with the task its rules go, and rules that cannot be read let no
   assert.equal(await answer(other, other.posts()), 'allow', 'a run without a task reads none');
 });
 
-test('in force: a yes that waits for the owner is still asked for after a kill', async (t) => {
+test('in force: a yes is for the one act that the card shows, and the next one asks anew', async (t) => {
   const d = await day(t, taskWith('Ask me before you send anything.'));
   const { p, w } = d;
   const { action } = await p.propose(w.ctx, d.posts());
   const id = action?.id ?? '';
-  await p.crash();
   assert.deepEqual([p.action(id).state, p.card(id).state], ['proposed', 'open']);
   assert.match(p.card(id).body.rule, /Ask me before you send anything/);
   assert.equal(await answer(d, d.posts('Another')), 'ask');

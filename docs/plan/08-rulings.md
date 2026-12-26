@@ -8184,6 +8184,28 @@ registry: status, install, sign-in, each to its end), `runtime.stranger` (a devi
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
 
+**R-606. The owner's rules for a task stand in the policy engine, and what code cannot tell asks.** R-376, point 4, and
+rules 28 and 29 of L89 want the rules of a task held before every action of its run.
+
+1. **One place.** The rules are asked for when the policy engine judges an action, and again when it is sent. So one
+   place covers what the bot does itself and through a child, an action that waited for its yes, an address that a page
+   leads on to, and an action that a restart takes up again. L89 had `before` as a call of its own in the executor, which
+   sees none of the last three.
+2. **What it can say.** Nothing, "the owner is asked" or "forbidden". A rule never allows what the engine would refuse or
+   ask for. No mode, no standing permission and no yes lifts a rule that forbids. The owner lifts it by changing the task.
+3. **What code cannot tell asks.** One press on a page can be the booking, the payment or neither. Where it may be the act
+   that a rule names, the owner is asked on a card that quotes the rule, also when the rule forbids that act.
+4. **`act` is a list,** so "never book or buy anything" is one rule with one check for both. A task on the disk with a
+   single act is read as a list of one.
+5. **A banned address need be no place of the task.** "Never open example.net" holds there, and on what lies under it.
+6. **After the task.** For a day, or until the chat is reset, what the owner asks for next in the same chat may be about
+   what the task found. There a rule that forbids asks instead, and a rule that keeps to certain places says nothing.
+7. **The rules as they are now.** A rule that was said during the run holds from the next action on, and one that was
+   taken back holds no longer. When the tasks cannot be read, nothing goes on.
+
+*Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
+leads on, and a kill while the card waits), `in-force`, `bans`.
+
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
 environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.

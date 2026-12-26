@@ -11,9 +11,8 @@ export function checksOf(
   sources: readonly TaskSource[],
 ): RuleCheck[] {
   const read = bansIn(words, sources);
-  switch (check?.kind) {
-    case undefined:
-      return read;
+  if (check === undefined) return read;
+  switch (check.kind) {
     case 'never_act':
     case 'ask_before': {
       const known = read.flatMap((c) => ('act' in c ? c.act : []));
@@ -27,7 +26,14 @@ export function checksOf(
         : [...read, { kind: 'ask_site', origin: check.origin }];
     case 'only_sites':
       return isOnlySites(words, sources) ? [...read, check] : read;
-    default:
+    case 'account_at':
+    case 'in_order':
+    case 'sources_all':
+    case 'codes_all':
+    case 'leave_out':
+    case 'limit':
+    case 'order':
+    case 'must_show':
       return [...read, check];
   }
 }

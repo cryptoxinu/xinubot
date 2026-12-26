@@ -100,8 +100,8 @@ const TABLE: readonly [string, string | null][] = [
   ['Between 3 and 4 stars.', null],
   ['From 100 to 200 dollars.', null],
   // An hour of the day, an exact number and a number in words forbid no booking as a whole.
-  ['Never book before 8 am.', '{"kind":"ask_before","act":"book"}'],
-  ['Never book after 22:00.', '{"kind":"ask_before","act":"book"}'],
+  ['Never book before 8 am.', '{"kind":"ask_before","act":["book"]}'],
+  ['Never book after 22:00.', '{"kind":"ask_before","act":["book"]}'],
   ['Never book above thirty dollars.', null],
   ['Exactly 4 stars.', null],
   ['No longer than 10 hours.', null],

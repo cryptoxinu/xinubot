@@ -7,15 +7,23 @@ import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { LONG } from '../support/pages.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { type TeachDay, calls, proposal, says, teachDay } from '../support/teach-day.ts';
+import {
+  type Decides,
+  type TeachDay,
+  calls,
+  decidesBy,
+  proposal,
+  says,
+  teachDay,
+} from '../support/teach-day.ts';
 import { factsOf, fakeTool } from '../support/tool-start.ts';
 
 // The started daemon holds the bot to the rules of a task that the owner has taught, whatever the model wants (SEC-367).
 
 const TEACHES =
-  'Whenever I ask for a trip, check fares at example.org. Never open example.net. Ask me before you book anything.';
-const NEVER = 'Never open example.net';
-const ASKS = 'Ask me before you book anything';
+  'Whenever I ask for a trip, check fares at example.org, never open example.net, and ask me before you book anything.';
+const NEVER = 'never open example.net';
+const ASKS = 'ask me before you book anything';
 const TRIP: JsonObject = proposal({
   ...{ title: 'Trip', when: 'Whenever I ask for a trip' },
   sources: [{ label: 'example.org', name: 'example.org', site: 'example.org' }],
@@ -26,6 +34,7 @@ const [FARES, MOVED, DEAL] = [
   'https://example.org/moved',
   'https://example.net/deal',
 ];
+const teaches: Decides = (words) => (words.startsWith('Whenever') ? { as: 'task' } : null);
 const fetches = (...urls: string[]): Turn => calls('web_fetch', { op: 'fetch', urls });
 const presses = calls('booker', { op: 'press', text: 'Book now' });
 
@@ -56,12 +65,12 @@ test('rule-before-act: a bot that runs everything opens no banned site and books
   const heard: string[] = [];
   const d = await teachDay(t, {
     ...{ web, tools: [booker], writes: () => TRIP },
-    chat(seen) {
+    chat: decidesBy(teaches, (seen) => {
       const text = textOf(seen);
       const isPart = text.includes('has given you this part');
       if (isPart) heard.push(text);
       return turns[isPart ? 'part' : 'talk'].shift() ?? says('All right.');
-    },
+    }),
   });
   const tail = (): string => d.lines.slice(-8).join('');
   d.store.tx((tx) =>
@@ -114,7 +123,7 @@ test('rule-before-act: a bot that runs everything opens no banned site and books
 });
 
 test('rule-before-act: what waits for the yes that a rule wants lives through a kill, and is done once', async (t) => {
-  const words = 'Ask me before you delete anything';
+  const words = 'ask me before you delete anything';
   let turns: Turn[] = [];
   const tracker = (operation: string, args: JsonObject): Turn =>
     calls('tool_call', { op: 'call', name: 'tracker', operation, args });
@@ -125,12 +134,12 @@ test('rule-before-act: what waits for the yes that a rule wants lives through a 
         sources: [{ label: 'my answers', name: null, site: null }],
         rules: [{ words, check: null }],
       }),
-    chat: () => turns.shift() ?? says('All right.'),
+    chat: decidesBy(teaches, () => turns.shift() ?? says('All right.')),
   });
   for (const part of ['bots', 'documents', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
   const tail = (): string => d.lines.slice(-8).join('');
   assert.equal(
-    await d.ask(await d.thread(), `Whenever I ask for tidying, look at my answers. ${words}.`),
+    await d.ask(await d.thread(), `Whenever I ask for tidying, look at my answers, and ${words}.`),
     'succeeded',
     tail(),
   );
