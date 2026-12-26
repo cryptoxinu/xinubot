@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { listedOf, readDirectory, readEntry } from '../../src/connections/directory.ts';
-import { closedEntry, keyEntry, rawEntry } from '../support/directory.ts';
+import { closedEntry, keyEntry, rawEntry, untriedEntry } from '../support/directory.ts';
 
 const NOW = 1_800_000_000_000;
 const good = rawEntry(NOW);
@@ -19,8 +19,14 @@ const guide: JsonObject = {
 const own = (more: JsonObject = {}): JsonObject =>
   rawEntry(NOW, { registration: 'own_app', guide: { ...guide, ...more } });
 
-test('directory.schema: the list that ships is good, and nobody is in it whom the owner has not named', () => {
-  assert.deepEqual(readDirectory(), { entries: [], faults: [] });
+test('directory.schema: the list that ships is good, and each of its services says what it is', () => {
+  const { entries, faults } = readDirectory();
+  assert.deepEqual(faults, []);
+  assert.ok(entries.length > 0);
+  // A bot finds a service by its name, so no two may answer to one.
+  const names = entries.flatMap((e) => [e.name, ...e.aliases]).map((n) => n.toLowerCase());
+  assert.deepEqual(names, [...new Set(names)]);
+  for (const e of entries) assert.match(e.note ?? '', /^[A-Z].{3,80}\.$/, e.id);
 });
 
 test('directory.schema: each kind of entry is read, and becomes what the page offers', () => {
@@ -40,6 +46,10 @@ test('directory.schema: each kind of entry is read, and becomes what the page of
   assert.equal(entries[3]?.guide?.steps.at(-1)?.kind, 'check');
 });
 
+const byKey: JsonObject = {
+  ...{ kind: 'key', issuer: null, issAdvertised: null, registration: null },
+  key: { header: 'Authorization', page: 'https://www.example.com/keys' },
+};
 const without = (field: string): JsonObject => rawEntry(NOW, { [field]: null });
 const withTool = (more: JsonObject): JsonObject => rawEntry(NOW, { tools: [{ ...tool, ...more }] });
 const step = (at: number, more: JsonObject): JsonObject =>
@@ -131,6 +141,14 @@ test('directory.schema: the second of two with one id is dropped, and what is no
   const { entries, faults } = readDirectory([good, { ...good, name: 'Another' }]);
   assert.deepEqual([entries.map((e) => e.name), faults.length], [['Example Tasks'], 1]);
   for (const given of [null, {}, 'x', 1]) assert.equal(readDirectory(given).faults.length, 1);
+});
+
+test('directory.schema: one that nobody has tried says nothing that only somebody who signed in can know', () => {
+  const entry = readEntry(untriedEntry(NOW));
+  assert.deepEqual([entry.recorded, entry.tools], [undefined, []]);
+  assert.equal(readEntry(untriedEntry(NOW, byKey)).key?.header, 'Authorization');
+  for (const more of [{ tools: [tool] }, { can: { reads: ['your tasks'], asks: [] } }, { removeBy: 'There' }])
+    assert.equal(readDirectory([untriedEntry(NOW, more)]).faults.length, 1);
 });
 
 test('directory.schema: an entry whose tools nobody has looked at yet is a draft and nothing else', () => {
