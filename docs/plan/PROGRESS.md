@@ -120,7 +120,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L13b | The outbound path | in_progress | | t3/really-send | | | Tests of the port through the whole daemon, 2026-12-25 | | | The first code that can send anything. Done: "Send" on a draft card, the signature on exactly its text and people, undo, "Send now", the look-up of a send whose outcome is unknown, and the registry in which a connector puts its channel. Tried against a made-up service only. Open: the hand-off to Messages, `send_if_allowed`, a reply from a digest item, the shared Send part of the apps |
-| L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice and is offered, not hidden (R-513) |
+| L27b | Skills: proposals from elsewhere, the designer, the learn loop | in_audit | | t3/learned-skills | | | | | | Entries 1121 to 1126, R-613: proposals with their card, packages by digest, the learn loop, the designer, seven more starter skills, K46 and K47. Open: the pages of the apps tried by hand, and what a real model does with them |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | The Mac's own store is not built; its eight helper methods leave the schema in the first commit (R-520) |

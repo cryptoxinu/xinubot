@@ -284,6 +284,8 @@ export interface EngineSignals {
    * when the pause ends before its undo time does: it waits for "Send now", as after a pause of everything.
    */
   accountPaused(t: Tx, account: string): void;
+  /** In the transaction that asks for something newer in its place: nobody has answered this one, and nobody can now. */
+  replaced(t: Tx, actionId: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
   /**
