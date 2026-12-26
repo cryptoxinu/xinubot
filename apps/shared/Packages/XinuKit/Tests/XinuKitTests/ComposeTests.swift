@@ -8,7 +8,7 @@ import XinuProtocol
 
 /// `view.compose`: every drawn view stands in every place, at every width and text size, and nothing of it is pushed out.
 @MainActor @Suite(.serialized) struct ComposeTests {
-  static let sizes: [DynamicTypeSize] = [.xSmall, .large, .xxxLarge, .accessibility5]
+  nonisolated static let sizes: [DynamicTypeSize] = [.xSmall, .large, .xxxLarge, .accessibility5]
 
   @Test func allThirteenAreHere() {
     #expect(Drawn.all.count == 17)
