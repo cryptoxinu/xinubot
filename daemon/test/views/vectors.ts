@@ -1173,6 +1173,67 @@ const SINCE: typeof DERIVED = [
   { name: 'a visit that has gone to another month', view: MOVED },
 ];
 
+/** What stands on a board, a plan and in a tree after a finger has moved it, with the numbers that count it. */
+const TIERS = viewOf([
+  ...['s', 'a', 'b'].map((lane) => ({
+    ...{ type: 'stat', id: `in_${lane}` },
+    value: { rule: 'count', of: { block: 'tiers' }, where: { field: 'lane', is: lane.toUpperCase() } },
+  })),
+  {
+    ...{ type: 'board', id: 'tiers' },
+    lanes: [
+      {
+        ...{ id: 's', title: 'S' },
+        tokens: [
+          { id: 'forno', title: 'Forno', pick: true },
+          { id: 'lupa', title: 'Lupa' },
+        ],
+      },
+      {
+        ...{ id: 'a', title: 'A' },
+        tokens: [
+          { id: 'dough', title: 'Dough', cells: { visits: 1 } },
+          { id: 'nonna', title: 'Nonna' },
+          { id: 'oven', title: 'Oven' },
+        ],
+      },
+      { title: 'B', tokens: [{ title: 'Slice' }, { title: 'Slice' }, { title: ':)' }] },
+    ],
+  },
+]);
+const BRANCHES = {
+  ...{ type: 'tree', id: 'line' },
+  nodes: [
+    { id: 'a', title: 'Ask', detail: 'By phone', round: 'First', to: 'c' },
+    { id: 'b', title: 'Buy', done: true, to: 'c' },
+    { id: 'c', title: 'Cook', pick: true, round: 'Last' },
+  ],
+};
+const ARRANGED: typeof DERIVED = [
+  ...(
+    [
+      ['a thing in another lane', [':s', 'forno', 'dough', 'lupa', ':a', 'nonna', 'oven', ':2']],
+      ['a lane that was emptied', [':a', 'forno', 'lupa']],
+      ['a lane and a thing that are gone', [':gone', 'oven', 'left', ':s', 'nonna']],
+      ['a board that was shuffled', ['oven', 'Slice', 'forno', 'gone', 'dough']],
+      ['two of one name, and one that is called like a mark', [':s', 'Slice', ':)', ':2', 'Slice', 'Slice']],
+      ['nothing that is there', ['gone', ':gone']],
+      ['no order at all', []],
+    ] as [string, string[]][]
+  ).map(([name, order]) => ({ name, view: TIERS, state: { 'tiers:order': order } })),
+  {
+    name: 'two at a table who changed places, and one who is gone',
+    view: fixture('05').view,
+    state: { 'room:order': ['noor', 'left', 'ilse', 'kim'] },
+  },
+  ...(['chain', 'family', 'cup'] as const).map((kind) => ({
+    name: `the boxes of a ${kind}`,
+    view: viewOf([{ ...BRANCHES, kind }]),
+    state: { 'line:order': ['c', 'b', 'a'] },
+  })),
+  { name: 'an order that is none', view: TIERS, state: { 'tiers:order': 'forno' } },
+];
+
 export function buildVectors(): JsonObject {
   const scale = fixture('08').view.blocks.find((b) => b.id === 'w_price');
   if (scale?.type !== 'slider') throw new Error('no slider');
@@ -1194,7 +1255,7 @@ export function buildVectors(): JsonObject {
       asOf: 1_800_000_000_000,
       is: sayAge(1_800_000_000_000 + ms, 1_800_000_000_000),
     })),
-    derived: [...DERIVED, ...SINCE].map(({ name, view, state = {}, today }) => {
+    derived: [...DERIVED, ...SINCE, ...ARRANGED].map(({ name, view, state = {}, today }) => {
       const out = derive(view, state, today);
       const stats = out.view.blocks.filter((b) => b.type === 'stat');
       const said = stats.map((b) => [b.id, sayValue(b.value, b.unit)]);

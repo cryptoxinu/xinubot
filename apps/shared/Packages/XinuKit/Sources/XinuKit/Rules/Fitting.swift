@@ -7,7 +7,8 @@ import XinuProtocol
 extension Rules {
   private static let longestWords = 4000
   private static let longestName = 60
-  private static let longestOrder = 400
+  /// Every thing of a full board, and the mark of each lane before its own.
+  private static let longestOrder = 500
   private static let mostAnswers = 1000
 
   /// The state without what the view no longer has, and with every value inside what its control can hold now.
@@ -51,7 +52,7 @@ extension Rules {
       case .where: filter(value).map { json($0) == value } ?? false
       case .order:
         if case .array(let ids) = value {
-          ids.count <= longestOrder && ids.allSatisfy { isShort($0, longestName) }
+          ids.count <= longestOrder && ids.allSatisfy { isShort($0, longestName + 1) }
         } else {
           false
         }

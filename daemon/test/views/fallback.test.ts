@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import { checkView } from '../../src/views/check.ts';
 import { fallbackOf } from '../../src/views/fallback.ts';
 import { context } from './support.ts';
@@ -40,4 +40,30 @@ describe('view.fallback on time', () => {
     assert.match(stat({ rule: 'until', a: '2027-03-24' }, '2027-03-24'), /Train: 2027-03-24$/m);
     assert.match(stat('Platform 4', '2027-03-24T15:10:00Z'), /Train: Platform 4, 2027-03-24 15:10$/m);
   });
+});
+
+test('view.blocks: a board, a way, a tree, a plan and a timer that lead say their words', () => {
+  assert.equal(
+    said({
+      ...{ type: 'board', id: 'b', title: 'The move' },
+      lanes: [
+        { title: 'To do', tokens: [{ title: 'Boxes' }] },
+        { title: 'Done', tokens: [{ title: 'Van' }] },
+      ],
+    }),
+    'Ahead\nThe move\nTo do\nBoxes\nDone\nVan',
+  );
+  assert.match(
+    said({ type: 'map', id: 'm', stops: [{ title: 'Mill Lane', at: '09:00' }, { title: 'Harbour' }] }),
+    /Mill Lane\nHarbour$/,
+  );
+  assert.match(
+    said({ type: 'drawing', id: 'd', shapes: [{ id: 'kim', kind: 'seat', x: 50, y: 20, title: 'Kim' }] }),
+    /\nKim$/,
+  );
+  assert.match(
+    said({ type: 'tree', id: 't', kind: 'chain', nodes: [{ id: 'a', title: 'Offer' }] }),
+    /\nOffer$/,
+  );
+  assert.match(said({ type: 'timer', id: 'w', label: 'Dough rests', seconds: 2700 }), /Dough rests: 45 min$/);
 });

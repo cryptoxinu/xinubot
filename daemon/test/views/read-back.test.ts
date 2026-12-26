@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { DRAWN } from '../../src/views/compose.ts';
 import { says, textOf } from '../support/loop-lab.ts';
 import { fakeTool } from '../support/tool-start.ts';
 import { only, sends, textAt, viewLab } from './lab.ts';
@@ -151,6 +152,9 @@ const BOARD: JsonObject = {
 };
 
 test('view.read_back: a part shown as words is read back whole, and its words never take its place (K90-41)', async (t) => {
+  // As if no app could draw a board yet.
+  (DRAWN as Set<string>).delete('board');
+  t.after(() => void (DRAWN as Set<string>).add('board'));
   const view = { title: 'The move', blocks: [BOARD, { type: 'text', id: 'why', text: 'Two weeks left.' }] };
   const lab = await viewLab(t, [sends('view', { view }), says('Here.')]);
   const { x, thread } = lab;

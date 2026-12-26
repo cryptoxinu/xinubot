@@ -53,7 +53,7 @@ extension Rules {
   ) {
     let held = view.standing(state)
     let values = Held(state: held, today: today)
-    var now = view
+    var now = arranged(view, state)
     // A value may stand on another that is worked out: a share of a sum, the best score of a table.
     for _ in 0..<5 {
       let before = now

@@ -9,6 +9,9 @@ import { sends, viewLab } from './lab.ts';
 import { wordsOn } from './planted.ts';
 import { context } from './support.ts';
 
+// As if the apps could not draw these yet, which is so for a kind until its drawing is in.
+for (const kind of ['board', 'map', 'tree', 'drawing', 'timer']) (DRAWN as Set<string>).delete(kind);
+
 /** One right block of each kind that no app draws yet, with what the owner must read of it. */
 const PARTS: [JsonObject, string[]][] = [
   [

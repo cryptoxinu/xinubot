@@ -1,6 +1,7 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
 import type { RedactHit } from '../ports.ts';
 import { placeholder } from '../redact/patterns.ts';
+import { movedIn } from './arrange.ts';
 import { isObject, readAs } from './form.ts';
 import { type Aspect, held } from './local.ts';
 import { holds, momentOf } from './numbers.ts';
@@ -15,7 +16,8 @@ const ASPECTS: Record<Aspect, (v: Json) => boolean> = {
     const report = new Report();
     return readAs({ $ref: '#/$defs/Filter' }, v, '', report) !== undefined && report.count === 0;
   },
-  order: (v) => Array.isArray(v) && v.length <= 400 && v.every((x) => isShort(x, 60)),
+  // Every thing of a full board, and the mark of each lane before its own.
+  order: (v) => Array.isArray(v) && v.length <= 500 && v.every((x) => isShort(x, 61)),
   day: (v) => v === '' || (isShort(v, 10) && momentOf(v)?.day != null),
   new: (v) => typeof v === 'boolean',
 };
@@ -93,10 +95,14 @@ function quiz(v: Json): Json | undefined {
   return v;
 }
 
-/** What the bot is told of the controls: each with what stands in it, touched or not. How rows are sorted is not said. */
+/**
+ * What the bot is told of the controls: each with what stands in it, touched or not, and of a board, a plan or a tree
+ * what the owner has moved in it. How rows are sorted is not said.
+ */
 export function controlsOf(view: View, state: State): JsonObject {
   const all = { ...stateOf(view), ...state };
-  return Object.fromEntries(Object.entries(all).filter(([k]) => !k.includes(':')));
+  const held = Object.entries(all).filter(([k]) => !k.includes(':'));
+  return { ...Object.fromEntries(held), ...movedIn(view, state) };
 }
 
 /** The date to which a card is good, and a group of three or four digits: its code. */

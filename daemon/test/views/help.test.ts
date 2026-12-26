@@ -6,13 +6,23 @@ import { textTokens } from '../../src/prompt/estimate.ts';
 import { checkView } from '../../src/views/check.ts';
 import { DRAWN } from '../../src/views/compose.ts';
 import { KINDS, OFFERED, nodeOf } from '../../src/views/form.ts';
-import { EXAMPLES, guideText, help, nearestTwo, offered, schemaText } from '../../src/views/help.ts';
+import {
+  EXAMPLES,
+  guideText,
+  help,
+  helpWith,
+  nearestTwo,
+  offered,
+  schemaText,
+} from '../../src/views/help.ts';
 import { SNIPPETS } from '../../src/views/snippets.ts';
 import { context, pathOf, viewOf } from './support.ts';
 
 const guide = readFileSync(pathOf('daemon/src/views/guide.md'), 'utf8');
 const all = new Set(OFFERED);
 const today = { drawn: DRAWN };
+/** As if the apps could not draw these yet. */
+const fewer = new Set([...DRAWN].filter((k) => !['board', 'drawing'].includes(k)));
 
 describe('view.help: the guide', () => {
   it('has a whole view as its example, which is drawn as it stands', () => {
@@ -45,10 +55,11 @@ describe('view.help: the guide', () => {
   });
 
   it('names no block that the apps do not draw yet', () => {
-    const now = guideText(guide);
-    for (const kind of OFFERED) assert.equal(new RegExp(`^- ${kind}:`, 'm').test(now), DRAWN.has(kind), kind);
-    assert.equal(help(guide, {}), now);
-    assert.equal(guideText(guide, all), guide.trim());
+    const now = guideText(guide, fewer);
+    for (const kind of OFFERED) assert.equal(new RegExp(`^- ${kind}:`, 'm').test(now), fewer.has(kind), kind);
+    assert.equal(help(guide, {}), guideText(guide));
+    // Today they draw all that there is.
+    assert.equal(guideText(guide), guide.trim());
   });
 });
 
@@ -62,8 +73,9 @@ describe('view.help: the eight examples', () => {
   });
 
   it('show only what the apps draw today, and are right then too', () => {
+    assert.equal(offered(fewer).length, 6);
     const now = offered();
-    assert.equal(now.length, 6);
+    assert.equal(now.length, 8);
     for (const e of now) {
       const found = checkView(e.view, context(today));
       assert.deepEqual([e.wish, found.faults, found.mended, found.leftOut], [e.wish, [], [], []]);
@@ -112,7 +124,8 @@ describe('view.help: the fields of a block', () => {
   });
 
   it('says nothing of a block the apps do not draw, and nothing of what code writes', () => {
-    assert.doesNotMatch(help(guide, { words: 'drawing' }), /DrawingBlock/);
+    assert.doesNotMatch(helpWith(guide, { words: 'drawing' }, { drawn: fewer }).text, /DrawingBlock/);
+    assert.match(help(guide, { words: 'drawing' }), /DrawingBlock/);
     const every = schemaText([...KINDS.values()].filter((k) => k !== 'LeftOutBlock'));
     assert.doesNotMatch(every, /by code|^ {2}(result|marks|more)\??\s/m);
   });

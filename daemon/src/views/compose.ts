@@ -11,7 +11,7 @@ import { cleaned } from './words.ts';
 
 /** What code sets in a view that is right: its lead, its one main act, its notes, and what no app can draw yet. */
 
-/** The kinds that the apps draw today. The others stand as "not yet" until their drawing is in (L90b). */
+/** The kinds that the apps draw today. A new one goes out as its words until its drawing is in. */
 export const DRAWN: ReadonlySet<string> = new Set([
   ...[
     'text',
@@ -26,6 +26,7 @@ export const DRAWN: ReadonlySet<string> = new Set([
     'slider',
     'stepper',
   ],
+  ...['map', 'board', 'tree', 'drawing', 'timer'],
   ...['picker', 'field', 'button', 'section', 'columns', 'tabs', 'strip', 'left_out'],
 ]);
 

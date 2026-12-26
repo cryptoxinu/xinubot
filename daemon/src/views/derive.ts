@@ -30,6 +30,7 @@ import {
   saySpan,
   tidy,
 } from './numbers.ts';
+import { arranged } from './arrange.ts';
 import { aspect } from './local.ts';
 import { cellIn, isOfTwo, ofTwo, standsOn } from './operands.ts';
 import { placesIn } from './order.ts';
@@ -530,7 +531,7 @@ export interface Derived {
  */
 export function derive(view: View, state: State = {}, today?: string): Derived {
   const held = { ...stateOf(view), ...state };
-  let now = view;
+  let now = arranged(view, state);
   // A value may stand on another that is worked out: a share of a sum, the best score of a table.
   for (let pass = 0; pass < 5; pass++) {
     const before = JSON.stringify(now);
