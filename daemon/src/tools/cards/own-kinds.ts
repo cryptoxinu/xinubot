@@ -124,7 +124,7 @@ export function registerOwnKinds(p: FileParts): void {
     if (!isFree(at))
       throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened to you`);
     const { data } = await readWhole(at.real, MAX_FILE_BYTES);
-    const known = knownOf(p, at, sha256(data), ctx.runId);
+    const known = knownOf(p, at, sha256(data), ctx);
     const name = basename(args.name ?? at.real);
     let shown: Buffer = data;
     let removed = 0;

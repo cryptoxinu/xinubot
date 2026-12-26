@@ -28,8 +28,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'credits',
     'breakers',
   ],
-  // The totals of what expired, and which message has which file.
-  ...['usage_months', 'file_refs'],
+  // The totals of what expired, which message has which file, and what is known of the others.
+  ...['usage_months', 'file_refs', 'file_records'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.

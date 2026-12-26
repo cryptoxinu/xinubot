@@ -1,7 +1,7 @@
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
-import { type FileParts, knownOf } from '../files/parts.ts';
+import { type FileParts, type InRun, knownOf } from '../files/parts.ts';
 import { textOf } from '../files/read.ts';
 import type { Folder } from '../paths/folders.ts';
 import type { Resolved } from '../paths/guard.ts';
@@ -58,7 +58,7 @@ export async function planJob(
       const named =
         moves && !isAbsolute(start) ? strange.find((s) => basename(s) === basename(start)) : undefined;
       if (named !== undefined) throw untrustedCode(start);
-      const found = await startedFile(p, resolve(cwd, start), ctx.runId);
+      const found = await startedFile(p, resolve(cwd, start), ctx);
       if (found === null || runs.has(found.at.real)) continue;
       if (found.strange) throw untrustedCode(start);
       runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
@@ -105,11 +105,11 @@ function cwdOf(p: FileParts, input: string | undefined, mounts: readonly Folder[
 async function startedFile(
   p: FileParts,
   path: string,
-  runId: string,
+  run: InRun,
 ): Promise<{ at: Resolved; name: string; sha256: string; strange: boolean; script: string | null } | null> {
   let at: Resolved;
   try {
-    at = p.guard.resolve(path, runId);
+    at = p.guard.resolve(path, run.runId);
   } catch {
     return null;
   }
@@ -121,7 +121,7 @@ async function startedFile(
   const isScript = /\.(?:sh|bash|zsh|command)$/.test(at.real) || /^#!.*\b(?:ba|z|k)?sh\b/.test(text ?? '');
   return {
     ...{ at, name: at.inWorkspace ?? at.real, sha256: digest },
-    strange: knownOf(p, at, digest, runId).origin === 'untrusted',
+    strange: knownOf(p, at, digest, run).origin === 'untrusted',
     script: isScript ? text : null,
   };
 }

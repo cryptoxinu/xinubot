@@ -131,7 +131,7 @@ test('labels: a document brings into the conversation what its file is, also whe
   });
   assert.deepEqual([unknown.private, unknown.untrusted], [true, true]);
   // The owner's own file, by the digest that its message names, taints nothing.
-  const mine = await x.sent(
+  const mine = await x.known(
     oneSheet([
       ['A', 'B'],
       [1, 2],
@@ -139,7 +139,7 @@ test('labels: a document brings into the conversation what its file is, also whe
     ]),
   );
   assert.deepEqual(await reads(() => mine), { ...NO_LABELS, origin: 'owner' });
-  const theirMail = await x.sent(
+  const theirMail = await x.known(
     oneSheet([
       ['A', 'B'],
       [5, 6],
@@ -156,13 +156,17 @@ test('labels: a document brings into the conversation what its file is, also whe
 
 test('labels: a file of another space is not there for a bot', async (t) => {
   const x = await documentTools(t);
-  const far = await x.sent(RENT, { labels: { ...NO_LABELS, spaces: ['elsewhere'] } });
-  refusedWith(
-    await alone(x, 'sheet', { op: 'describe', source: { path: far } }),
-    'not_found',
-    /no such file/,
-  );
+  const far = await x.known(RENT, { space: 'personal' });
+  const describe = (path: string): Promise<Called> => alone(x, 'sheet', { op: 'describe', source: { path } });
+  const refused = await describe(far);
+  refusedWith(refused, 'not_found', /no such file/);
+  assert.equal(words(refused), words(await describe('f'.repeat(64))), 'as one that nobody has');
   assert.deepEqual(x.runner.jobs, [], 'nothing of it was opened');
+  // Once this space has the same bytes too, they are what it knows them as.
+  const labels = { ...NO_LABELS, private: true, privateSources: ['acc_1'] };
+  assert.equal(await x.known(RENT, { origin: 'agent', labels }), far);
+  const here = await describe(far);
+  assert.deepEqual([here.isError, here.origin], [false, 'agent'], words(here));
 });
 
 test('approval: a file in no folder is read after the yes of the owner, once, and nothing of it is kept', async (t) => {

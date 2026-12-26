@@ -143,8 +143,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 
 | # | Rule |
 |---|---|
-| 6 | A result from outside the workspace is `private`, with `privateSources` `folder:<folderId>`, or `host-files` for a path in no folder. It is also `untrusted`, unless its content hash is a blob of origin `owner` or `system`. |
-| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin of the row that refers to the blob (never those on the blob's own row), or of the download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
+| 6 | A result from outside the workspace is `private`, with `privateSources` `folder:<folderId>`, or `host-files` for a path in no folder. It is also `untrusted`, unless its content hash is a file that its own space knows as one of origin `owner` or `system` (entry 825). |
+| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin that the space of the thread knows the blob by (`knownFile`, entry 825; never those on the blob's own row), or of the download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
 | 8 | After a job, every file it created or changed gets the labels of the thread and of each mount, plus `untrusted`. Its origin is `agent`, or `untrusted` when the job could reach a file of origin `untrusted` or a mount. |
 | 9 | Shell output is always `untrusted`, and `private` when a folder was mounted. Output passes L01's redactor before it is stored, `outputPath` included. |
 

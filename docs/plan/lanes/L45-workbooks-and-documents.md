@@ -212,7 +212,7 @@ looked at in answers over 2,000 rows at most.
 
 | # | Rule |
 |---|---|
-| 12 | **Labels and spaces.** A file carries L07's labels: `private` outside the workspace, and `untrusted` unless its bytes are a blob of origin `owner`. An online file another person can edit and a file that came by mail are `untrusted`. Text in a cell, comment, name or property is data. A file belongs to the space of its folder, account or run. |
+| 12 | **Labels and spaces.** A file carries L07's labels: `private` outside the workspace, and `untrusted` unless its space knows its bytes as a file of origin `owner` (L07 rule 6). An online file another person can edit and a file that came by mail are `untrusted`. Text in a cell, comment, name or property is data. A file belongs to the space of its folder, account or run. |
 | 13 | **Entries for search (R-173).** When a bot describes a file or one arrives as an attachment, code gives `Indexer` entries with the labels, space and thread of that reference: first one for the file (name, sheet and table names, headers), then rows of small tables, heading parts, slides and pages, until 500 entries or 200 KB of text for a file. What did not fit is stated as `coverage: partial` on the file's entry. Entries go in batches of 100, and the new set replaces the old one in one step. A folder whose signed row says `index: false` gives none; without the field it may. |
 | 14 | **Never recalled by themselves.** Entries are found by `memory.search` and by L47, through `Retriever`, and only in threads that may read the reference they came from. Nothing crawls and nothing is read while idle. `doc_files`, `doc_edits`, temporary files and entries are purge places, and a job that ends after a purge writes nothing. |
 

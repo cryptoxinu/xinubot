@@ -155,6 +155,8 @@ export interface ToolResult {
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */
   notYet?: string;
+  /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
+  files?: string[];
 }
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */

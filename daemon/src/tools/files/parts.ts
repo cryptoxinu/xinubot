@@ -1,6 +1,7 @@
-import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Workspace } from '../../engine/workspace.ts';
+import { type KnownFile, knownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
@@ -57,7 +58,7 @@ export function nameOf({ real, inWorkspace }: Resolved): string {
   return inWorkspace.startsWith('files/') ? inWorkspace.slice('files/'.length) : `../${inWorkspace}`;
 }
 
-export type Known = { origin: Origin; labels: Labels };
+export type Known = KnownFile;
 
 /** The labels of whatever comes out of a folder of the owner, or from anywhere else on the Mac (rule 6). */
 export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
@@ -68,22 +69,18 @@ export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
 });
 
 /** Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). */
-export function knownOf(p: FileParts, at: Resolved, digest: string, runId: string): Known {
+export function knownOf(p: FileParts, at: Resolved, digest: string, run: InRun): Known {
   if (at.inWorkspace !== undefined) {
-    const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
+    const { sha256, origin, labels } = p.workspaces.labelsOf(run.runId, at.inWorkspace);
     // It was changed between the two looks, so nothing is known of what was read.
     if (sha256 === digest) return { origin, labels };
     return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
   }
-  const row = p
-    .store()
-    .readTx((r) =>
-      r.prepare("SELECT origin FROM blobs WHERE sha256 = ? AND origin IN ('owner', 'system')").get([digest]),
-    );
+  const known = p.store().readTx((r) => knownFile(r, digest, run.threadId));
   const labels = labelsOutside(at);
-  return row === undefined
+  return known === null || !['owner', 'system'].includes(known.origin)
     ? { origin: 'untrusted', labels }
-    : { origin: row['origin'] as Origin, labels: { ...labels, untrusted: false } };
+    : { origin: known.origin, labels: { ...labels, untrusted: false } };
 }
 
 export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);

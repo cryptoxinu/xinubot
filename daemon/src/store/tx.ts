@@ -122,6 +122,7 @@ const OWN_ROWS = new Set([
   'messages',
   'messages_fts',
   'file_refs',
+  'file_records',
   'cards',
   'owner_state',
   'client_ops',
