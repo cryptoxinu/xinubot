@@ -25452,7 +25452,7 @@ return errors === 0;
 }
 
 const checkCanSend = validate519;
-const schema223 = {"type":"string","enum":["ok","host_locked","permission_missing","unsupported","reply_window","out_of_scope","no_right","copy_only"]};
+const schema223 = {"type":"string","enum":["ok","host_locked","permission_missing","unsupported","reply_window","out_of_scope","no_right","copy_only","switched_off"]};
 
 function validate519(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -25461,7 +25461,7 @@ if(typeof data !== "string"){
 validate519.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data === "ok") || (data === "host_locked")) || (data === "permission_missing")) || (data === "unsupported")) || (data === "reply_window")) || (data === "out_of_scope")) || (data === "no_right")) || (data === "copy_only"))){
+if(!(((((((((data === "ok") || (data === "host_locked")) || (data === "permission_missing")) || (data === "unsupported")) || (data === "reply_window")) || (data === "out_of_scope")) || (data === "no_right")) || (data === "copy_only")) || (data === "switched_off"))){
 validate519.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema223.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

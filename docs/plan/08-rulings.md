@@ -8875,8 +8875,14 @@ under another one. Adds to R-105 and R-601.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it.
+7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
+   the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
+   the app shows. Sending is asked for in prepare, right before the dispatch and once more before the mail is handed over, so
+   a yes of earlier does not go either. Work by new mail is asked for when an automation is saved, at each look and right
+   before the work begins; mail that comes while it is off never starts any. A restore ends both. What was dispatched can
+   still be looked up, and reading, drafting and the morning card ask for neither.
 
-*Tests:* `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+*Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`.
 
 ## 37. Signing in without the bot seeing it

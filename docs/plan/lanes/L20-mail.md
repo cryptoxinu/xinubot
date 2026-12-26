@@ -164,13 +164,18 @@ is the frozen text, signature block included. `Receipt.ref` is `{providerMessage
 **App surfaces**, in `apps/shared/Packages/` and registered for iPhone and Mac (R-095): the `digest` card (L20b). No
 table and no signed body is added.
 
+**Two switches of the owner** (R-627, point 7), for each mail account and off until the owner has signed: `mail:<account id>:sends`
+and `mail:<account id>:starts_work`. While the first is off `canSend` answers `switched_off` and a mail that has its yes stays
+here; while the second is off no automation with a trigger on that mail is saved and none of those there fires. Reading, drafts,
+the morning card and `readBack` ask for neither.
+
 **Modules** (R-101), neither core. `mail` (L20a) provides the port `mail` (the `MailConnector`, `sendFacts`,
 `grantLimit`, `checkDigest`) and requires the ports of L11, L12, L13a, L34 and L36a; in `wire` it registers descriptors,
 both suites (R-146) with `bringSuites` (L36 rule 50), tool, `ThreadSource`, `TargetBuilder` and `PeopleSource`,
 and `work` runs the pollers. `mail-send` (L20b) provides `latestCode` and requires `mail` and the ports of L06, L07,
 L13b and L19; in `wire` it registers the `Sender`, L03's `registerDesktopTarget` for mail (account and addresses), the
 rules of rule 23, the trigger source, the gate and the digest gaps. While `mail` is off the tool answers `tool_failed`
-and nothing is polled; while `mail-send` is off a mail draft cannot be sent and no mail fires.
+and nothing is polled. As built both are one module, and the two switches above do what a second one was to do.
 
 ## Behaviour
 | No. | Rule |

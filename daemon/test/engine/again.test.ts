@@ -77,13 +77,15 @@ test('again.gone_on: nothing begins once the talk has gone on, or when there is 
   }
 });
 
-test('again.broke: an order whose connection broke is taken up like one that was turned down', async (t) => {
-  const { x, id } = await declined(t, 'connection_broke');
-  const w = await atWork(x, () => {
-    assert.ok('runId' in up(x, id));
-  });
-  assert.equal(w.run.rootId, id);
-  await w.end();
+test('again.broke: an order that a model has not answered is taken up like one that was turned down', async (t) => {
+  for (const reason of ['connection_broke', 'model_silent']) {
+    const { x, id } = await declined(t, reason);
+    const w = await atWork(x, () => {
+      assert.ok('runId' in up(x, id), reason);
+    });
+    assert.equal(w.run.rootId, id);
+    await w.end();
+  }
 });
 
 test('again.unknown: a step that may have taken effect keeps the order from being taken up', async (t) => {

@@ -236,6 +236,12 @@ both(
         Promise.reject(new Error('it looks at nothing before the work')),
     );
     assert.deepEqual(now.keys, [`mail:${id}:${stays?.id}`]);
+    // The owner switches off that mail starts work, after it was found: nothing begins, and what is done comes out.
+    const still = (when: 'start' | 'delivery') =>
+      x.read((r) => w.source.recheck?.(r, w.watch, now.keys, when).keys);
+    assert.deepEqual(still('start'), now.keys);
+    x.may(id, 'starts_work', false);
+    assert.deepEqual([still('start'), still('delivery')], [[], now.keys]);
   },
 );
 
