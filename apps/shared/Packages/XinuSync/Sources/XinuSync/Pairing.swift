@@ -366,6 +366,8 @@ public final class Pairing {
         let asked = daemon
         let status: PairStatus = try await ask { try await asked.get("/pair/status") }
         guard status.daemonPub == claim.daemon.daemonPub else { throw PairingFailure.wrongKey }
+        // The same key may have been paired in an earlier try, with other keys beside it. This one came to nothing then.
+        guard status.deviceId == claim.deviceId else { throw PairingFailure.declined }
         return status
       } catch DaemonError.refused(let body) where body.code == .pairingPending {
       } catch DaemonError.unsigned(let body) where body.code == .pairingPending {

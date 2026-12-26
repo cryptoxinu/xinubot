@@ -19,7 +19,10 @@ import Testing
     try host.add(phone)
     try host.state.change { $0.pendingRevocations = [phone.id] }
     let old = try host.ownPub
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host"] {
+    let written = [
+      "provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host", "host.sign",
+    ]
+    for name in written {
       try host.vault.write(name, Data("x".utf8))
     }
     #expect(host.service.knowsDevices)
@@ -33,7 +36,8 @@ import Testing
     #expect(now.epoch == 7)
     #expect(
       names.filter { !$0.hasPrefix("before.") }
-        == ["backup.key", "provider.a", "site.a.b", "vault.recovery_pub"])
+        == ["backup.key", "host.sign", "provider.a", "site.a.b", "vault.recovery_pub"])
+    #expect(!names.contains("before.host.sign"), "it never leaves this Mac, so it only stays")
     #expect(try host.ownPub != old)
     // The daemon has no name for what lies aside.
     for name in names where name.hasPrefix("before.") { #expect(SecretName(name) == nil) }
@@ -46,7 +50,7 @@ import Testing
     let earlier = KeyBundle(
       ageIdentity: "a", macKey: "b", fingerprint: "c", vaultPoint: "earlier")
     try host.secrets.keepBackupKey(earlier)
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a"] {
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign"] {
       try host.vault.write(name, Data(name.utf8))
     }
     let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)

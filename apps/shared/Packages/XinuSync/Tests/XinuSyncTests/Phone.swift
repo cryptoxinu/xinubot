@@ -20,19 +20,22 @@ struct Phone {
   let end = End()
   let notifier = TestNotifier()
   let session = TestSession()
+  /// How far the time has gone on by itself.
+  let slept: Slept
   let client: Client
 
   init(_ macs: [FakeDaemon], folder: URL) {
     self.init(
       SoftwareVault(), MemoryIdentityStore(), BreakingVault(folder: folder),
-      .init(Dictionary(uniqueKeysWithValues: macs.map { ($0.host, $0) })))
+      .init(Dictionary(uniqueKeysWithValues: macs.map { ($0.host, $0) })), Slept())
   }
 
   private init(
     _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ mirror: BreakingVault,
-    _ hosts: Hosts
+    _ hosts: Hosts, _ slept: Slept
   ) {
     (self.vault, self.identities, self.mirror, self.hosts) = (vault, identities, mirror, hosts)
+    self.slept = slept
     client = Client(
       platform: Platform(
         keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
@@ -42,11 +45,11 @@ struct Phone {
         guard case .name(let host) = place else { return nil }
         return hosts.withLock { $0[host]?.transport }
       },
-      clock: QuickClock())
+      clock: QuickClock(), now: { slept.date })
   }
 
   /// The app was ended and starts again.
-  func relaunched() -> Phone { Phone(vault, identities, mirror, hosts) }
+  func relaunched() -> Phone { Phone(vault, identities, mirror, hosts, slept) }
 
   var identity: Identity? { try? identities.identity() }
 
@@ -60,6 +63,13 @@ struct Phone {
     try await eventually("live") { workspace.link.isLive }
     return workspace
   }
+}
+
+/// The time of the phone.
+final class Slept: Sendable {
+  private let seconds = Mutex(0.0)
+  var date: Date { Date().addingTimeInterval(seconds.withLock { $0 }) }
+  func set(_ new: Double) { seconds.withLock { $0 = new } }
 }
 
 /// Which Mac answers under which name.
