@@ -115,6 +115,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.deepEqual(waits.automations, [
     { bot: 'primary', slug: 'held', alsoStopped: true },
     { bot: 'primary', slug: 'morning', alsoStopped: false },
+    { bot: 'primary', slug: 'week-ahead', alsoStopped: true },
   ]);
   assert.deepEqual(new Set(waits.settings.map((s) => s.id)), new Set(report.settingsToSign));
   await resume(phone);
