@@ -39,6 +39,11 @@ export class FakeCalendars {
   readonly refusals: { answer: Answer; when?: RegExp }[] = [];
   /** The next change is made, and its answer is lost on the way. */
   losesNext = false;
+  /** The next change is made, and what is said of it is of no use to anybody. */
+  garblesNext = false;
+  /** The next change is taken and its line is cut before anything of it is done. `release` does it, however late. */
+  holdsNext = false;
+  release: () => void = () => undefined;
   /** Waited for before each answer, and after what was asked for has been done. */
   before: (one: CalendarAsked) => Promise<void> = () => Promise.resolve();
   after: (one: CalendarAsked) => Promise<void> = () => Promise.resolve();
@@ -104,9 +109,18 @@ export class FakeCalendars {
       if (isGoogle) return isBook ? answerPeople(book, q) : answerGoogle(book, q);
       return answerContacts(book, q) ?? answerGraph(book, q, String(r.headers['prefer'] ?? ''));
     };
+    if (this.holdsNext && one.method !== 'GET') {
+      this.holdsNext = false;
+      this.release = () => void said();
+      return { status: 200, body: ' '.repeat(100), stall: 'cut' };
+    }
     const answer = said();
     one.status = answer.status ?? 200;
     await this.after(one);
+    if (this.garblesNext && one.method !== 'GET' && one.status < 300) {
+      this.garblesNext = false;
+      return json({ kind: 'calendar#somethingElse' }, one.status);
+    }
     if (this.losesNext && one.method !== 'GET' && one.status < 300) {
       this.losesNext = false;
       return { ...answer, body: `${String(answer.body ?? '')}${' '.repeat(100)}`, status: 200, stall: 'cut' };

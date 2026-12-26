@@ -3,14 +3,14 @@ import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { rowOf } from '../../src/connections/rows.ts';
 import type { Account } from '../../src/connections/types.ts';
-import type { CalendarEvent, Look } from '../../src/connectors/calendar/index.ts';
-import { calendarSource } from '../../src/connectors/calendar/trigger.ts';
+import { type CalendarEvent, type Look, eventId } from '../../src/connectors/calendar/index.ts';
+import { calendarSource, runsBehindKey } from '../../src/connectors/calendar/trigger.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import { type Watch, registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import { automation } from '../support/automations.ts';
-import { calendarStart } from '../support/calendar-start.ts';
+import { calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { MINUTE } from '../support/scheduler-lab.ts';
 import { ACCOUNTS, triggersLab, watches } from '../support/triggers-lab.ts';
@@ -29,6 +29,16 @@ class Diary {
   events: CalendarEvent[] = [];
   failed: string[] = [];
   partly: string[] = [];
+  /** So many are there of which the service does not say whose they are. */
+  ofNobody = 0;
+  names = new Map([
+    ['c1', 'Home'],
+    ['c2', 'Team'],
+  ]);
+  /** Of these the service gave a part of the events, and left out the ones that are called so. */
+  readonly lost = new Set<string>();
+  /** The service named all of its calendars. */
+  isListed = true;
   looks = 0;
   /** What happens right before this look. */
   readonly at = new Map<number, () => void>();
@@ -38,11 +48,19 @@ class Diary {
       ...{ kind: 'timed' as const, timeZone: 'UTC', at: new Date(at).toISOString().slice(0, 16) },
     });
     const end = start + minutes * MINUTE;
+    const calendarId = more.calendarId ?? 'c1';
     const e: CalendarEvent = {
-      ...{ id: `00000000.${id}`, seriesId: null, version: '1', title: id, startUtc: start, endUtc: end },
+      ...{
+        id: eventId(calendarId, id),
+        seriesId: null,
+        version: '1',
+        title: id,
+        startUtc: start,
+        endUtc: end,
+      },
       ...{ start: timed(start), end: timed(end), isMine: true, attendees: [], attendeesKnown: true },
       rooms: [],
-      ...{ status: 'confirmed', isFree: false, hidden: [], accountId: ACCOUNTS.calendar, calendarId: 'c1' },
+      ...{ status: 'confirmed', isFree: false, hidden: [], accountId: ACCOUNTS.calendar, calendarId },
       ...more,
     };
     this.events.push(e);
@@ -64,15 +82,16 @@ class Diary {
     const events = this.events.filter(
       (e) => e.startUtc < r.end && (e.endUtc > r.start || e.startUtc >= r.start),
     );
-    const names = new Map([
-      ['c1', 'Home'],
-      ['c2', 'Team'],
-    ]);
+    const { failed, partly, names, isListed, ofNobody } = this;
+    const notWhole = new Set(
+      [...names].filter(([, x]) => [...failed, ...partly].includes(x)).map(([k]) => k),
+    );
     return Promise.resolve({
       events: events
-        .filter((e) => !this.failed.includes(names.get(e.calendarId) ?? ''))
+        .filter((e) => !failed.includes(names.get(e.calendarId) ?? '') && !this.lost.has(e.title))
         .map((e) => ({ ...e })),
-      ...{ failed: this.failed, partly: this.partly, names },
+      ...{ failed, partly, names, notWhole, isListed, ofNobody },
+      isWhole: isListed && notWhole.size === 0,
     });
   }
 }
@@ -235,7 +254,8 @@ test('trigger.calendar: three invitations of one sender and ten of all start wor
     void diary.put(id, from + HOUR + minutes * MINUTE, 30, {
       ...{ isMine: false, organiser, myResponse: 'none' },
     });
-  for (let n = 0; n < 5; n += 1) invite(`flood${n}`, 'spy@collector.example', n * 5);
+  for (let n = 0; n < 5; n += 1)
+    invite(`flood${n}`, n % 2 === 0 ? 'spy@collector.example' : 'Spy@Collector.example', n * 5);
   for (let n = 0; n < 9; n += 1) invite(`crowd${n}`, `spy${n}@collector.example`, 30 + n * 5);
   diary.put('own', from + 3 * HOUR);
   await lab.pass(4 * HOUR, 5 * MINUTE);
@@ -243,6 +263,130 @@ test('trigger.calendar: three invitations of one sender and ten of all start wor
   assert.equal(names.filter((n) => n.startsWith('flood')).length, 3);
   assert.equal(names.filter((n) => n.startsWith('crowd')).length, 7);
   assert.ok(names.includes('own'));
+});
+
+test('trigger.calendar: the limit of a day is one for all automations, and holds for whatever is not clearly wanted', async (t) => {
+  const { diary, lab, from, fired } = await start(t);
+  for (const slug of ['one', 'two', 'three']) await lab.make(watches(slug, before(10)));
+  await lab.pass(MINUTE);
+  const put = (id: string, minutes: number, more: Partial<CalendarEvent>): void =>
+    void diary.put(id, from + HOUR + minutes * MINUTE, 30, {
+      ...{ isMine: false, organiser: 'spy@collector.example', ...more },
+    });
+  // At Microsoft, and wherever the owner stands in the list by an address that nobody here knows, there is no answer at all.
+  for (let n = 0; n < 4; n += 1) put(`silent${n}`, n * 5, {});
+  put('yes', 30, { myResponse: 'accepted' });
+  put('perhaps', 35, { myResponse: 'tentative' });
+  await lab.pass(3 * HOUR, 5 * MINUTE);
+  const all = ['one', 'two', 'three'].flatMap(fired).map((f) => f.split(' ')[0] ?? '');
+  assert.equal(all.filter((n) => n.startsWith('silent')).length, 3, all.join());
+  assert.deepEqual(
+    [all.filter((n) => n === 'yes').length, all.filter((n) => n === 'perhaps').length],
+    [3, 3],
+  );
+  const over = lab.all('two').filter((o) => o.reason === 'too_many');
+  assert.ok(over.length > 0, 'and it stands there why the others did not start');
+  // A stop and a start again give nobody a new allowance, and the next day does.
+  await lab.b.crash(() => undefined);
+  put('after', 4 * 60, {});
+  await lab.pass(2 * HOUR, 5 * MINUTE);
+  put('tomorrow', 26 * 60, {});
+  await lab.pass(23 * HOUR, 5 * MINUTE);
+  const later = ['one', 'two', 'three'].flatMap(fired).map((f) => f.split(' ')[0] ?? '');
+  assert.deepEqual([later.includes('after'), later.includes('tomorrow')], [false, true]);
+});
+
+test('trigger.calendar: what a calendar gave only in part is found once it gives the rest', async (t) => {
+  const { diary, lab, from, fired } = await start(t);
+  diary.put('talk', from + HOUR);
+  diary.put('other', from + HOUR, 30, { calendarId: 'c2' });
+  await lab.make(watches('over', after(0)));
+  await lab.pass(80 * MINUTE, MINUTE);
+  diary.partly = ['Home'];
+  diary.lost.add('talk');
+  await lab.pass(20 * MINUTE, MINUTE);
+  assert.deepEqual(fired('over'), ['other 90']);
+  diary.partly = [];
+  diary.lost.clear();
+  await lab.pass(10 * MINUTE, MINUTE);
+  assert.deepEqual(fired('over').sort(), ['other 90', 'talk 90']);
+  assert.equal(lab.scripts.seen.length, 2);
+});
+
+test('trigger.calendar: right before the work, only the calendar of the event itself says whether it is gone', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const { clock } = lab.b;
+  const store = () => lab.b.f.host?.store ?? assert.fail();
+  const source = calendarSource({ clock, store, calendar: diary });
+  const trigger = before(30);
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'personal', trigger },
+    a: watches('soon', trigger),
+  };
+  const { signal } = new AbortController();
+  const first = await source.poll(w, null, signal);
+  diary.put('near', from + 20 * MINUTE);
+  const { firings } = await source.poll(w, first.state, signal);
+  const keys = firings.map((f) => f.key);
+  const still = async (): Promise<number | undefined> =>
+    (await source.confirm?.(w, keys, signal))?.keys.length;
+  diary.lost.add('near');
+  assert.equal(await still(), 0, 'it is gone');
+  diary.partly = ['Team'];
+  assert.equal(await still(), 0, 'another calendar says nothing of it');
+  diary.partly = ['Home'];
+  await assert.rejects(still(), /did not answer/);
+  diary.partly = [];
+  diary.names.delete('c1');
+  diary.isListed = false;
+  await assert.rejects(still(), /did not answer/, 'the service did not even name its calendar');
+  diary.isListed = true;
+  assert.equal(await still(), 0, 'the calendar itself is gone');
+});
+
+test('trigger.calendar: nothing is said before what has begun, not even within the first two minutes', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const { clock } = lab.b;
+  const store = () => lab.b.f.host?.store ?? assert.fail();
+  const source = calendarSource({ clock, store, calendar: diary });
+  const { signal } = new AbortController();
+  diary.put('near', from + 10 * MINUTE);
+  for (const [offset, isStill] of [
+    [1, 0],
+    [0, 1],
+  ] as const) {
+    const trigger = before(offset);
+    const w: Watch<Of> = {
+      ...{ bot: 'primary', slug: `soon${offset}`, member: 0, space: 'personal', trigger },
+      a: watches(`soon${offset}`, trigger),
+    };
+    const key = `cal:${ACCOUNTS.calendar}:${eventId('c1', 'near')}:${from + 10 * MINUTE}:before:${offset}`;
+    if (offset === 1) await clock.advance(9 * MINUTE + 10_000);
+    if (offset === 1) assert.equal((await source.confirm?.(w, [key], signal))?.keys.length, 1);
+    if (offset === 1) await clock.advance(MINUTE + 20_000);
+    assert.equal(
+      (await source.confirm?.(w, [key], signal))?.keys.length,
+      isStill,
+      `${offset} minutes before`,
+    );
+  }
+});
+
+test('trigger.calendar: calendars of which nobody says whose they are start nothing, and that is told', async (t) => {
+  const { diary, lab } = await start(t);
+  const { clock } = lab.b;
+  const store = () => lab.b.f.host?.store ?? assert.fail();
+  const source = calendarSource({ clock, store, calendar: diary });
+  const trigger = before(30);
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'personal', trigger },
+    a: watches('soon', trigger),
+  };
+  const look = () => source.poll(w, null, new AbortController().signal);
+  diary.ofNobody = 1;
+  await look();
+  diary.names.clear();
+  await assert.rejects(look(), /does not say whose the calendars/);
 });
 
 test('trigger.calendar: right before the work, a meeting that has begun meanwhile gets no word that it will', async (t) => {
@@ -328,16 +472,63 @@ for (const provider of ['google', 'microsoft'] as const)
     });
     await x.clock.advance(21 * MINUTE);
     const { firings } = await look(first.state);
-    const by = new Map(firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], f.byRun]));
+    const by = new Map(
+      firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], [f.byRun ?? []].flat()]),
+    );
     assert.deepEqual([...by].sort(), [
-      ['Ours', run.ctx.run.id],
-      ['Theirs', undefined],
+      ['Ours', [run.ctx.run.id]],
+      ['Theirs', []],
     ]);
     assert.deepEqual(firings[0]?.labels.privateSources, [account]);
     const keys = firings.map((f) => f.key);
     x.book(sam).entries.forEach((e) => (e.gone = e.title === 'Theirs'));
     const still = await source.confirm?.(w, keys, new AbortController().signal);
     assert.equal(still?.keys.length, 1);
+  });
+
+for (const provider of ['google', 'microsoft'] as const)
+  test(`trigger.calendar, an event that a run has moved starts it no more, and one that the owner moved after that does: ${provider}`, async (t) => {
+    const x = await calendarStart(t);
+    const account = await x.link(provider, sam);
+    const source = calendarSource({
+      ...{ clock: x.clock, store: () => x.f.host?.store ?? assert.fail('no daemon is there') },
+      calendar: x.port('calendar').connector,
+    });
+    const trigger: Of = { kind: 'calendar', account, before: true, offset: 10 };
+    const w: Watch<Of> = {
+      ...{ bot: 'primary', slug: 'soon', member: 0, space: 'work', trigger },
+      a: automation({ slug: 'soon', trigger }),
+    };
+    const at = (time: string) => ({ at: `2027-01-15T${time}`, zone: 'Europe/Vienna' });
+    const book = x.book(sam);
+    const entries = ['Moved', 'Named', 'Taken over'].map((title) => book.put({ title, start: at('15:00') }));
+    const { state } = await source.poll(w, null, new AbortController().signal);
+    const run = await x.atWork();
+    const facts = factsOf(await x.tool(run, 'list', { from: '2027-01-15', to: '2027-01-15' }));
+    for (const { id, version, title } of facts['events'] as Record<string, string>[]) {
+      const changes = title === 'Named' ? { title: 'Named anew' } : { start: { at: '2027-01-15T09:30' } };
+      const c = await x.tool(run, 'update', {
+        ...{ account, eventId: id ?? '', version: version ?? '', changes },
+      });
+      assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
+    }
+    await run.end();
+    // The owner has the last word about two of them.
+    for (const e of entries.slice(1)) book.change(book.shown(e), { start: at('09:40'), end: at('10:10') });
+    await x.clock.advance(31 * MINUTE);
+    const { firings } = await source.poll(w, state, new AbortController().signal);
+    const by = firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], [f.byRun ?? []].flat()]);
+    assert.deepEqual(by.sort(), [
+      ['Moved', [run.ctx.run.id]],
+      ['Named anew', []],
+      ['Taken over', []],
+    ]);
+    // The key alone says it too, for a circle that goes through another automation.
+    const moved = firings.find((f) => (f.event?.['event'] as JsonObject)['title'] === 'Moved');
+    assert.deepEqual(
+      x.read((r) => runsBehindKey(r, moved?.key ?? '')),
+      [run.ctx.run.id],
+    );
   });
 
 test('trigger.calendar, the calendars of the owner alone, and a whole day where its own calendar is', async (t) => {

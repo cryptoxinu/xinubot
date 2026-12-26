@@ -260,6 +260,17 @@ test('time.recurrence: Microsoft gets the last day by the clock of the series, h
   assert.equal(last('20270401T233000'), '2027-04-01');
   assert.equal(last('20270402T013000Z'), '2027-04-01');
   assert.equal(last('20270401'), '2027-04-01');
+  // On the night in which half past two comes twice, the first one is meant, and it is over by one o'clock in UTC.
+  const night = (until: string): unknown =>
+    (
+      graphRule(parseRule(`FREQ=DAILY;UNTIL=${until}`), timed('2027-10-25T02:30', VIENNA))['range'] as {
+        endDate: string;
+      }
+    ).endDate;
+  assert.deepEqual(
+    ['20271031T010000Z', '20271031T003000Z', '20271031T002959Z', '20271030T003000Z'].map(night),
+    ['2027-10-31', '2027-10-31', '2027-10-30', '2027-10-30'],
+  );
   // And what Microsoft says is read only where it makes sense.
   const range = { type: 'noEnd', startDate: '2027-03-01' };
   assert.equal(

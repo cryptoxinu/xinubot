@@ -6,6 +6,7 @@ import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../
 import { type DavTest, VIENNA, davStart } from '../support/dav-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { no } from '../support/fake-calendar/google.ts';
+import { inTime } from '../support/mcp-start.ts';
 
 // What is said of a calendar is true: what the service took is never told as undone, what was not read whole is named, and
 // a way back is offered only where all of it comes back (R-608).
@@ -328,6 +329,63 @@ both('calendar.second_hour, the later of two times that look alike stays that on
   assert.equal((factsOf(c)['event'] as JsonObject)['endUtc'], `${day}T04:45:00.000Z`, textOf(c));
   await x.undo();
   assert.equal(x.book(sam).shown(e).startsAt, Date.parse(`${day}T01:15:00Z`));
+});
+
+both(
+  'calendar.series_moves, another zone is another time for all but the first of a series',
+  async (x, _, p) => {
+    const said =
+      p === 'google'
+        ? ['RRULE:FREQ=WEEKLY;COUNT=40']
+        : {
+            pattern: { type: 'weekly', interval: 1, daysOfWeek: ['tuesday'] },
+            range: { type: 'numbered', numberOfOccurrences: 40, startDate: DAY },
+          };
+    const e = x.book(sam).put({
+      ...{ title: 'Standup', start: at('09:00') },
+      repeats: { every: 'week', interval: 1, days: [2], count: 40, said },
+    });
+    const w = await x.atWork();
+    const series = { ...(await named(x, 'Standup')), scope: 'all' };
+    const changes = { title: 'Daily', start: { at: `${DAY}T08:00`, timeZone: 'UTC' } };
+    const c = await x.tool(w, 'update', { ...series, changes });
+    assert.ok(asks(c), textOf(c));
+    assert.match(await x.shownFor(c), /08:00–09:00 \(UTC\)/);
+    const done = await x.answer(w, c);
+    assert.equal(x.actionOf(c).state, 'confirmed', textOf(done));
+    assert.deepEqual([e.title, e.start.at?.slice(11), e.start.zone], ['Daily', '08:00', 'UTC']);
+    // By another name it is the very same clock.
+    const same = { ...(await named(x, 'Daily')), scope: 'all' };
+    const again = { start: { at: `${DAY}T08:00`, timeZone: 'Etc/UTC' } };
+    assert.match(textOf(await x.tool(w, 'update', { ...same, changes: again })), /is like that already/);
+    await w.end();
+  },
+);
+
+test('calendar.own_midnight, a whole day at Microsoft begins at midnight in its own zone', async (t) => {
+  const x = await calendarStart(t);
+  const account = await x.link('microsoft', sam);
+  const day = { date: '2027-01-16' };
+  const put = (title: string, originalStartTimeZone: string): void =>
+    void x.book(sam).put({ title, start: day, more: { originalStartTimeZone } });
+  put('Regatta', 'New Zealand Standard Time');
+  put('Fair', 'UTC');
+  const { connector } = x.port('calendar');
+  const a = x.account(account);
+  // Midnight in Auckland is noon of the day before in Vienna.
+  const [noon, midnight] = [Date.parse('2027-01-15T11:00Z'), Date.parse('2027-01-15T23:00Z')];
+  const range = { start: noon - 60_000, end: midnight + 60_000 };
+  const { events } = await inTime(x, connector.list(a, range, { isExact: true }));
+  assert.deepEqual(
+    events.map((e) => [e.title, e.startUtc]),
+    [
+      ['Regatta', noon],
+      ['Fair', midnight],
+    ],
+  );
+  // For whoever asks for the day it is that day, wherever they are.
+  assert.equal(eventsOf(await look(x, '2027-01-16')).length, 2);
+  assert.equal(eventsOf(await look(x, '2027-01-15')).length, 0);
 });
 
 both('calendar.two_zones, a flight is told on both of its clocks', async (x, _, p) => {

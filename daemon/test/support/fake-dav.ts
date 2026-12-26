@@ -20,6 +20,8 @@ export interface Collection {
   sharedWith?: string[];
   /** Whose it is, when it is not this person's own. */
   owner?: string;
+  /** The server says nothing of whose it is. */
+  hidesOwner?: true;
   readOnly?: true;
   isPublic?: true;
   /** It says who else sees it under a second name too, and nobody there. */
@@ -60,6 +62,13 @@ export class FakeDav {
   readonly refusals: { method: string; answer: Answer }[] = [];
   /** The next change is made, and its answer is lost on the way. */
   losesNext = false;
+  /** The next change is taken and its line is cut before anything of it is done. `release` does it, however late. */
+  holdsNext = false;
+  release: () => void = () => undefined;
+  /** It names the mark of what was written. Many do not, and must not where they put something of their own into it. */
+  saysMark = false;
+  /** It looks for an entry by its number. */
+  knowsNumbers = true;
   /** Waited for before each answer, and after what was asked for has been done. */
   before: (one: DavAsked) => Promise<void> = () => Promise.resolve();
   after: (one: DavAsked) => Promise<void> = () => Promise.resolve();
@@ -129,6 +138,12 @@ export class FakeDav {
     };
     this.asked.push(one);
     await this.before(one);
+    const isWrite = r.method === 'PUT' || r.method === 'DELETE';
+    if (this.holdsNext && isWrite) {
+      this.holdsNext = false;
+      this.release = () => void this.#said(r, path);
+      return { status: 200, body: ' '.repeat(200), stall: 'cut' };
+    }
     const answer = ((): Answer => {
       if (/^\/\.well-known\//.test(path)) return { status: 301, headers: { location: '/' }, body: '' };
       if (given !== right)
@@ -139,7 +154,6 @@ export class FakeDav {
     })();
     one.status = answer.status ?? 200;
     await this.after(one);
-    const isWrite = r.method === 'PUT' || r.method === 'DELETE';
     if (this.losesNext && isWrite && one.status < 300) {
       this.losesNext = false;
       return { status: 200, body: ' '.repeat(200), stall: 'cut' };
@@ -207,7 +221,9 @@ export class FakeDav {
     return [
       `<resourcetype><collection/>${kinds[c.kind]}${c.owner === undefined ? '' : '<CS:shared/>'}</resourcetype>`,
       `<displayname>${safe(c.name)}</displayname>`,
-      `<owner><href>${c.owner === undefined ? PRINCIPAL : '/88/principal/'}</href></owner>`,
+      c.hidesOwner === true
+        ? ''
+        : `<owner><href>${c.owner === undefined ? PRINCIPAL : '/88/principal/'}</href></owner>`,
       `<current-user-privilege-set>${may.map((p) => `<privilege><${p}/></privilege>`).join('')}</current-user-privilege-set>`,
       ...(c.kind === 'addressbook'
         ? []
@@ -236,6 +252,16 @@ export class FakeDav {
       );
     };
     // A server may give more than was asked for, and which of them lie in the time is for whoever asks.
+    const [, uid] = /<c:prop-filter name="UID"><c:text-match[^>]*>([^<]*)</.exec(body) ?? [];
+    if (uid !== undefined)
+      return this.knowsNumbers
+        ? xml(
+            [...c.files]
+              .filter(([, f]) => f.body.includes(`\r\nUID:${uid}\r\n`))
+              .map(([name, f]) => data(name, f))
+              .join(''),
+          )
+        : { status: 403, body: '' };
     if (/calendar-query/.test(body))
       return /<c:time-range start="\d{8}T\d{6}Z" end="\d{8}T\d{6}Z"\/>/.test(body)
         ? xml([...c.files].map(([name, f]) => data(name, f)).join(''))
@@ -266,6 +292,9 @@ export class FakeDav {
     }
     if (r.method !== 'PUT') return { status: 405, body: '' };
     this.keep(c, name, r.body);
-    return { status: there === undefined ? 201 : 204, body: '' };
+    return {
+      ...{ status: there === undefined ? 201 : 204, body: '' },
+      ...(this.saysMark ? { headers: { etag: `"v${c.version}"` } } : {}),
+    };
   }
 }
