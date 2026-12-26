@@ -78,11 +78,11 @@ export function forgetAccount(t: Tx, profile: string): void {
 /**
  * The owner has signed out, and the account stays. What was signed of its bill was said of the login that is gone, and
  * whoever signs in next can be another one with another bill: so its identity is forgotten, and a plan-only statement has
- * to be signed anew. A pause after paid use cannot be ended this way either.
+ * to be signed anew. A pause that stands already stays, also when there was no login (`had`) to end.
  */
-export function loginEnded(t: Tx, profile: string, now: number): void {
-  forgetAccount(t, profile);
-  lapseBilling(t, profile, now);
+export function loginEnded(t: Tx, profile: string, { had, now }: { had: boolean; now: number }): void {
+  t.prepare('DELETE FROM meta WHERE key = ?').run([accountKey(profile)]);
+  if (had) lapseBilling(t, profile, now);
 }
 
 /** The last signed-in identity this account's lane saw, across runs, or null if none was ever recorded (LN-4). */

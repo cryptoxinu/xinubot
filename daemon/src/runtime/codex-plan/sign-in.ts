@@ -254,7 +254,7 @@ export class SignIns {
     this.#p.holds.forget(account);
     this.#p.store().tx((t) => {
       dropKept(t, account);
-      if (hadLogin && isStaying) loginEnded(t, account, this.#p.clock.now());
+      if (isStaying) loginEnded(t, account, { had: hadLogin, now: this.#p.clock.now() });
       else forgetAccount(t, account);
     });
   }

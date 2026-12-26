@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { planDoors } from '../../../src/models/plan-door.ts';
 import { claudePlanModule } from '../../../src/runtime/claude-plan/module.ts';
 import type { Pins } from '../../../src/runtime/claude-plan/install.ts';
 import { fakeRegistry, member, sha512, tgz } from '../../support/npm-tarball.ts';
@@ -133,6 +134,11 @@ test('runtime.routes: status names the install command, install lays the runtime
   const login = await phone.call('POST', `/runtime/login/${PLAN_ACCT}`);
   assert.equal(login['runtime'], 'claude');
   assert.equal(login['account'], PLAN_ACCT, 'the account is echoed back');
+  assert.equal(
+    planDoors.get('claude')?.signIn(PLAN_ACCT).step,
+    'waiting',
+    'the page of the sign-ins shows it',
+  );
   const program = login['program'] as string;
   assert.equal(typeof program, 'string', 'the installed program path is named');
   assert.ok(program.endsWith('/claude'), `it is the vendor program \`claude\`, not the library: ${program}`);

@@ -20,7 +20,7 @@ import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { configuredModels, planDoors, registerPlanDoor } from '../../models/plan-door.ts';
 import { planSignInOf } from '../../models/profiles.ts';
-import type { AllowedChain } from '../../models/types.ts';
+import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import { Contexts } from '../context.ts';
 import { blobAsBase64, noteReader } from '../pictures.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
@@ -99,7 +99,7 @@ export interface ClaudePlanOptions {
   executable?: string;
   startupMs?: number;
   handoverMaxChars?: number;
-  /** The provider this lane serves. Default `anthropic`. */
+  /** The provider of a sign-in that is no plan's, which this lane then refuses. A plan has a slug of its own. */
   subscriptionProvider?: string;
   /**
    * The space-policy filter and the live billing status admission reads (A4, A7). L04 supplies the real `allowedChain`
@@ -272,7 +272,16 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         billing: o.billing ?? signedBilling(() => h.store),
       };
 
-      const make = (): AgentRuntime => {
+      /**
+       * Every plan is billed under a slug of its own, and a key of the vendor can hold the slug `anthropic`. So the slug
+       * of a sign-in is looked up, or a second plan would be refused as if it were another vendor.
+       */
+      const providerOf = (profile: string): string => {
+        const plan = planSignInOf(h.store, profile);
+        return plan?.runtime === 'claude' ? plan.provider : subscriptionProvider;
+      };
+
+      const make = (first?: ModelRef): AgentRuntime => {
         if (transport === null)
           throw new XinuError('unsupported', 'the Claude Agent SDK is not available on this build');
         const deps: RuntimeDeps = {
@@ -284,7 +293,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           labels: h.port('labels'),
           baseEnv,
           maxTurns,
-          admit,
+          admit:
+            first === undefined
+              ? admit
+              : { ...admit, subscriptionProvider: providerOf(first.profile ?? first.provider) },
           loginDir,
           workDir,
           trains,
@@ -301,7 +313,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           lastAccount: (profile) => h.store.readTx((r) => lastAccount(r, profile)),
           // Until when a reached plan limit of this sign-in holds it back, read before each child start so a continued
           // run does not ask the held plan again but hands the turn to the owner's next model at once (LN-31).
-          planLimited: (profile) => holds.limitedUntil({ provider: subscriptionProvider, profile }),
+          planLimited: (profile) => holds.limitedUntil({ provider: providerOf(profile), profile }),
           // The owner's time zone, so a reached plan limit's reset time is shown to them as a local clock, not UTC (LN-6).
           zone: () => h.store.readTx(ownerZone),
           // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
@@ -319,7 +331,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         return new ClaudePlanRuntime(deps);
       };
 
-      registerRuntime('runtime', make);
+      registerRuntime('runtime', () => make());
 
       const pins = o.pins ?? PINS;
       const installer = new Installer({
@@ -341,12 +353,12 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         installing: () => installer.installing,
         lastError: () => installer.lastError,
         billingSafe: (profile) => admit.billing(profile).planOnly,
-        planLimited: (profile) => holds.limitedUntil({ provider: subscriptionProvider, profile }),
+        planLimited: (profile) => holds.limitedUntil({ provider: providerOf(profile), profile }),
         startInstall: () => installer.start(),
       };
       h.provide('claudePlan', status);
       registerPlanLane('claude', {
-        make: () => make(),
+        make,
         ready: () => status.ready(),
         billingSafe: (profile) => status.billingSafe(profile),
         planLimited: (profile) => status.planLimited(profile),
@@ -354,7 +366,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
 
       registerPlanDoor(
         claudeDoor({
-          ...{ store: () => h.store, provider: subscriptionProvider, holds, installer },
+          ...{ store: () => h.store, provider: providerOf, holds, installer },
           ...{ isReady: () => status.ready(), clock: h.clock },
           loginDir: (profile) => loginDir(loginAccountOf(profile, subscriptionProvider)),
           step: async (profile) => (await signInStep(profile)).step,
@@ -408,12 +420,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           if (signIn === null) throw new XinuError('invalid_argument', `${account} is not a plan sign-in`);
           const door = signIn.runtime === 'claude' ? undefined : planDoors.get(signIn.runtime);
           if (door !== undefined) return startedAt(door, account);
-          return {
-            runtime: 'claude',
-            provider: subscriptionProvider,
-            account,
-            ...(await signInStep(account)),
-          };
+          const step = await signInStep(account);
+          // The page of the sign-ins shows it too, and the first question after it is let through.
+          if (step.program !== null) await planDoors.get('claude')?.start(account);
+          return { runtime: 'claude', provider: signIn.provider, account, ...step };
         },
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });

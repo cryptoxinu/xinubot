@@ -11,7 +11,8 @@ import type { Installer } from './installer.ts';
 
 export interface ClaudeDoorParts {
   store: () => Store;
-  provider: string;
+  /** Under which slug a sign-in is billed. */
+  provider: (profile: string) => string;
   holds: PlanHolds;
   installer: Installer;
   isReady: () => boolean;
@@ -32,7 +33,7 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
     program: () => installer.step(o.isReady()),
     install: () => installer.start(),
     signIn: (profile) => {
-      const since = holds.signInLostSince({ provider: o.provider, profile });
+      const since = holds.signInLostSince({ provider: o.provider(profile), profile });
       const seen = store().readTx((r) => lastAccount(r, profile));
       const command = given.get(profile);
       // The program names its account when a talk begins, and not before.
@@ -47,6 +48,8 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
     start: async (profile) => {
       if (!(await installer.check()).ready) return installer.start();
       given.set(profile, await o.step(profile));
+      // Who is there shows with the first answer alone. A hold of before would keep that first question away for good.
+      holds.signInOk({ provider: o.provider(profile), profile });
     },
     cancel: (profile) => {
       given.delete(profile);
@@ -58,8 +61,8 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
       holds.forget(profile);
       const isStaying = planSignInOf(store(), profile) !== null;
       store().tx((t) => {
-        if (isStaying && lastAccount(t, profile) !== null) loginEnded(t, profile, o.clock.now());
-        else forgetAccount(t, profile);
+        if (!isStaying) return forgetAccount(t, profile);
+        loginEnded(t, profile, { had: lastAccount(t, profile) !== null, now: o.clock.now() });
       });
     },
     models: o.models,

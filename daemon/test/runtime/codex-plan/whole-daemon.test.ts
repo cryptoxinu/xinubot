@@ -38,7 +38,8 @@ async function lab(
     swap: (m, root) => {
       if (m.name === 'claude-plan' && says.claude !== undefined)
         return claudePlanModule({
-          ...{ transport: new PlanProbe(says.claude), subscriptionProvider: 'other' },
+          // It is billed under `other`, which the lane has to look up, as a key can hold the vendor's own name.
+          transport: new PlanProbe(says.claude),
           billing: () => ({ planOnly: true, overageEnabled: false }),
           loginDir: (p) => join(root, 'claude', 'login', p),
           workDir: (thread) => join(root, 'claude', 'work', thread),

@@ -224,6 +224,7 @@ test('codex.sign_out: what was signed of the bill does not hold for whoever sign
   assert.equal(isSafe(), true);
   await x.clock.advance(1_000);
   await x.signs.signOut(ACCOUNT);
+  await x.signs.signOut(ACCOUNT);
   await x.signs.begin(ACCOUNT);
   await decided(x);
   assert.equal(x.signs.state(ACCOUNT).step, 'signed_in');
