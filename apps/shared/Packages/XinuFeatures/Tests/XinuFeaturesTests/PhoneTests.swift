@@ -554,7 +554,7 @@ import XinuVerify
   @Test(arguments: [
     ("host", "Get your Mac ready"), ("pair", "Pair this device"), ("limits", "What it may cost"),
     ("model_key", "Who thinks for your bots"), ("ask", "Your first question"),
-    ("access", "What your bots may do"), ("permissions", "What macOS allows"),
+    ("access", "What bots may do"), ("permissions", "Permissions on your Mac"),
     ("backup", "A backup"), ("accounts", "Your accounts"), ("voices", "How you write"),
     ("new_row", "New row"),
   ])
