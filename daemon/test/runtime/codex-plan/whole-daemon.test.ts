@@ -112,7 +112,7 @@ test('codex.whole: the owner signs in once, and a bot answers from the plan with
   assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'], 'runtime');
   assert.ok(d.codex.heard.includes('What is on the desk?'));
   // One step of the same history that every other engine writes, with the tool under it.
-  const steps = d.rows('SELECT kind, state FROM steps WHERE run_id = ? ORDER BY seq', run);
+  const steps = d.rows('SELECT kind FROM steps WHERE run_id = ? ORDER BY n', run);
   assert.ok(steps.some((s) => s['kind'] === 'tool') && steps.some((s) => s['kind'] === 'model'));
   assert.equal(d.script.seen.length, 0, 'no key was used');
   assert.ok(!d.lines.join('').includes('owner@example.test'));

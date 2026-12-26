@@ -73,7 +73,10 @@ const direct =
     child.stderr.on('data', (b: Buffer) => say(`${account} stderr: ${b.toString().trim()}`));
     child.on('error', exit.reject);
     child.on('exit', (exitCode) =>
-      exit.resolve({ status: 'exited', exitCode: exitCode ?? -1, output: '', durationMs: 0 }),
+      exit.resolve({
+        ...{ status: 'exited', exitCode: exitCode ?? -1, output: '', durationMs: 0 },
+        used: { memoryBytes: 0, cpuMs: 0 },
+      }),
     );
     const kill = async (): Promise<void> => {
       child.kill('SIGKILL');

@@ -121,7 +121,7 @@ export class FakeCodex {
     const kill = (): Promise<void> => {
       mine.isOver = true;
       stdout.end();
-      exit.resolve({ status: 'killed', output: '', durationMs: 0 });
+      exit.resolve({ status: 'killed', output: '', durationMs: 0, used: { memoryBytes: 0, cpuMs: 0 } });
       return Promise.resolve();
     };
     signal.addEventListener('abort', () => void kill(), { once: true });
