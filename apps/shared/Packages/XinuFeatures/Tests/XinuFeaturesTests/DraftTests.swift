@@ -230,6 +230,6 @@ import XinuProtocol
     let sign = "It holds characters that nobody can see (U+200B)."
     #expect(said(Samples.draft(flags: [], notSent: why, warnings: [sign])) == [why, sign])
     #expect(said(Samples.draft()).isEmpty)
-    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(.unknown("from_outside")))
+    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(DraftFlag.unknown("from_outside")))
   }
 }
