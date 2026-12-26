@@ -81,14 +81,12 @@ test('calendar.write_once, the daemon is stopped at every step, and there is one
   for (let stop = 0; stop < steps.length; stop += 1) {
     x.book(sam).entries.length = 0;
     let n = 0;
-    let stopped = false;
     const over = Promise.withResolvers<undefined>();
     // Whoever comes here waits for good: nothing of the old process goes on.
     const meet = (): Promise<void> => {
-      if (stopped || n++ !== stop) return Promise.resolve();
-      stopped = true;
+      if (n++ < stop) return Promise.resolve();
       over.resolve(undefined);
-      return Promise.resolve();
+      return new Promise(() => undefined);
     };
     x.calendars.before = x.calendars.after = meet;
     watchFaults(meet);
@@ -96,15 +94,43 @@ test('calendar.write_once, the daemon is stopped at every step, and there is one
     const call = x.tool(w, 'create', gym).catch(() => undefined);
     await Promise.race([over.promise, call]);
     watchFaults(null);
+    x.calendars.before = x.calendars.after = () => Promise.resolve();
     await x.restart();
-    for (let m = 0; m < 20; m += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      await x.clock.advance(1000);
-    }
-    assert.ok(count(x) <= 1, `${count(x)} events after a stop at ${steps[stop] ?? ''}`);
-    const open = x.read((r) =>
-      r.prepare("SELECT count(*) AS n FROM actions WHERE state IN ('dispatched')").get([]),
-    );
-    assert.equal(Number(open?.['n']), 0, `an action hangs after a stop at ${steps[stop] ?? ''}`);
+    await settled(x, `a stop at ${steps[stop] ?? ''}`);
   }
+});
+
+/** The daemon has looked up what the last one left: one event at the most, and no action that hangs. */
+async function settled(x: CalendarTest, after: string): Promise<void> {
+  for (let m = 0; m < 20; m += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await x.clock.advance(1000);
+  }
+  assert.ok(count(x) <= 1, `${count(x)} events after ${after}`);
+  const hangs = x.read((r) => r.prepare("SELECT id FROM actions WHERE state = 'dispatched'").all());
+  assert.deepEqual(hangs, [], `an action hangs after ${after}`);
+}
+
+test('calendar.write_once, the daemon is stopped at a hundred moments that nobody chose', async (t) => {
+  const x = await calendarStart(t);
+  await x.link('google', sam);
+  // The same moments each time, so that a red test can be looked at again.
+  let seed = 20270115;
+  const upTo = (most: number): number => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % most;
+  };
+  const made: number[] = [];
+  for (let n = 0; n < 100; n += 1) {
+    x.book(sam).entries.length = 0;
+    const turns = upTo(60);
+    const w = await x.atWork();
+    void x.tool(w, 'create', gym).catch(() => undefined);
+    for (let turn = 0; turn < turns; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    await x.restart();
+    await settled(x, `a stop after ${turns} turns (${n})`);
+    made.push(count(x));
+  }
+  // Some were stopped before the service heard of it, and some after.
+  assert.deepEqual([...new Set(made)].sort(), [0, 1], made.join(''));
 });
