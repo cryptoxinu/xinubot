@@ -118,6 +118,16 @@ test('released.proto: what an older app would not understand is refused', () => 
         if (route !== undefined) route.approvalKey = ['grant'];
       },
     ],
+    [
+      /WS \/stream frame 3 is new, and an older daemon ends the stream/,
+      ({ file }) => {
+        file('routes').$defs['StreamWave'] = {
+          ...{ type: 'object', additionalProperties: false, required: ['type'] },
+          properties: { type: { const: 'wave' } },
+        };
+        file('routes').routes['WS /stream']?.clientFrames?.push({ $ref: '#/$defs/StreamWave' });
+      },
+    ],
     [/thread\.created is gone/, ({ file }) => void delete file('events').events['thread.created']],
   ];
   for (const [pattern, change] of cases) says(after(kept(1, 1, change)), pattern);

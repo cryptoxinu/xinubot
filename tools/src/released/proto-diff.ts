@@ -190,6 +190,10 @@ export function compareProtocols(before: RawSchema, now: RawSchema): { breaks: B
       ['read', r.serverFrames, is.serverFrames],
     ] as const)
       for (const [i, n] of (list ?? []).entries()) pair(n, next?.[i], `${id} frame ${i + 1}`, way);
+    // A daemon closes a stream on which it hears a frame that it does not know, and no mark keeps an app from sending one.
+    for (const i of (is.clientFrames ?? []).keys())
+      if (i >= (r.clientFrames ?? []).length)
+        say(`${id} frame ${i + 1}`, 'is new, and an older daemon ends the stream');
   }
   for (const [id, r] of Object.entries(new_.routes)) if (!(id in old.routes)) isNew(id, r['x-since']);
   const said = (a: Record<string, Node>, b: Record<string, Node>): void => {
