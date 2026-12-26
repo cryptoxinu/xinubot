@@ -5,6 +5,7 @@
  *   node evals/live/skills/set.live.ts --set <file> --ask        asks, with the keys and the cap of `live.yml`
  *   … --room 390                                                 with the room that the index had before entry 1036
  *
+ * Before `--ask` comes `node evals/live/skills/fetch-embedder.ts`: this process reaches the providers and nothing else.
  * It prints numbers and none of the sentences, also when it fails.
  */
 import { parseArgs } from 'node:util';

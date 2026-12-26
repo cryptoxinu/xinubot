@@ -165,6 +165,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # Before the keys are there, and since the next process reaches the providers alone.
+      - run: node evals/live/skills/fetch-embedder.ts
       # Only this step has the keys, and the wishes that the builder never saw. It prints counts, and nothing is kept.
       - env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
