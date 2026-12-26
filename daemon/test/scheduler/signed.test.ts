@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { AutomationRef, Json, MandateOffer } from '@xinu/proto';
 import type { Automation, Script } from '../../src/scheduler/automation.ts';
 import { registerJob } from '../../src/scheduler/registries.ts';
+import type { Asked } from '../../src/scheduler/versions.ts';
+import type { EffectOf } from '../../src/tools/types.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { signSheet } from '../support/mandates.ts';
@@ -58,10 +60,10 @@ test('version.approved_keeps_running: an edit waits for its signature, and the v
   assert.deepEqual(lab.states(), ['gated_out', 'gated_out', 'gated_out']);
 });
 
-test('version.tools: a bot has what only works in here, and what acts outside when the owner has put it in its list', async (t) => {
+test('version.tools: a bot has what only works in here, and what can act outside only when the owner has put it in its list', async (t) => {
   const x = await triggersLab(t);
   await x.putBots('ada');
-  const has = (name: string, effects: Record<string, 'read' | 'internal_write' | 'external_effect'>): void =>
+  const has = (name: string, effects: Record<string, EffectOf>): void =>
     x.b.port('toolRegistry').register({
       ...{ name, description: 'A tool of this test.', load: 'deferred' },
       operations: Object.fromEntries(
@@ -75,21 +77,35 @@ test('version.tools: a bot has what only works in here, and what acts outside wh
     });
   has('fixture_rows', { list: 'read', write: 'internal_write' });
   has('fixture_post', { read: 'read', send: 'external_effect' });
-  has('fixture_shout', { shout: 'external_effect' });
-  const makes = (...tools: string[]) => x.propose(asks({ tools }), { bot: 'ada' });
-  for (const tool of ['fixture_rows', 'fixture_rows.write', 'fixture_post', 'fixture_post.read'])
-    assert.equal(makes(tool).free, false, tool);
-  const isRefused = codeIs('invalid_argument');
-  for (const tool of [
-    'fixture_shout',
-    'fixture_post.send',
-    'fixture_none',
-    'mcp:notes',
-    'fixture_rows.other',
-  ])
-    assert.throws(() => makes('fixture_rows', tool), isRefused, tool);
-  await x.b.right('ada.tools.allow', ['fixture_shout']);
-  assert.equal(makes('fixture_shout').free, false);
+  // It has a harmless name, and says itself what it does.
+  has('fixture_reads', { read: 'external_effect' });
+  has('fixture_opens', { open: () => 'read' });
+  const makes = (tools: string[], from: Partial<Asked> = {}) =>
+    x.propose(asks({ tools }), { bot: 'ada', ...from });
+  const isRefused = { code: 'invalid_argument', message: /this bot does not have/ };
+  const inside = ['fixture_rows', 'fixture_rows.write', 'fixture_post.read'];
+  for (const tool of inside) assert.equal(makes([tool]).free, false, tool);
+  const outside = [
+    ...['fixture_post', 'fixture_post.send', 'fixture_reads', 'fixture_reads.read', 'fixture_opens.open'],
+    ...['mcp:notes', 'mcp:notes:list', 'fixture_none', 'fixture_none.read', 'fixture_rows.other'],
+  ];
+  for (const tool of outside) assert.throws(() => makes(['fixture_rows', tool]), isRefused, tool);
+
+  // A helper has what it was given.
+  x.scripts.answer = () => ({ wake: true });
+  await x.makeFor('ada', asks());
+  await x.pass(HOUR);
+  const runId = x.runs()[0]?.id ?? assert.fail('it has not run');
+  assert.equal(makes(['fixture_rows'], { runId }).free, false);
+  x.b.tx((tx) => tx.prepare("UPDATE runs SET parent_id = id, link = 'spawn' WHERE id = ?").run([runId]));
+  for (const tool of inside) assert.throws(() => makes([tool], { runId }), isRefused, tool);
+
+  await x.b.right('ada.tools.allow', ['fixture_post', 'mcp:notes']);
+  for (const tool of ['fixture_post', 'fixture_post.send', 'mcp:notes', 'fixture_rows'])
+    assert.equal(makes([tool]).free, false, tool);
+  // One that may only read gets nothing beside its list.
+  await x.b.right('ada.mode', 'read_only');
+  assert.throws(() => makes(['fixture_rows']), isRefused);
 });
 
 test('enable.one_signature: four with one signature, and none when one of them is not as it was shown', async (t) => {

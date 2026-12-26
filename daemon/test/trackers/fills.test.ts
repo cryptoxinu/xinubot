@@ -10,6 +10,7 @@ import { samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { sameInternet } from '../support/mail-daemon.ts';
+import { putFact } from '../support/put-bot.ts';
 import { type Form, type PipelineDaemon, isAboutItem, pipelineDaemon } from '../support/pipeline-daemon.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -337,7 +338,7 @@ async function purge({ d }: PipelineDaemon, refs: string[]): Promise<void> {
   await d.host.port('purger').idle();
 }
 
-test('contact.purge: with a person goes when they were in touch, at each of their addresses, and nobody else', async (t) => {
+test('contact.purge: when somebody was in touch goes with the person, at each address, and with an address alone', async (t) => {
   const x = await pipelineDaemon(t, { people: PEOPLE });
   const { d } = x;
   const [ID, HOME] = ['ent_00000000000000000000000001', 'dana@home.example'];
@@ -357,6 +358,24 @@ test('contact.purge: with a person goes when they were in touch, at each of thei
   x.mail({ from: FROM_DANA, subject: 'Four' });
   await x.looked();
   assert.deepEqual([d.script.seen.length, items(x)], [before, []]);
+
+  // By an address alone: the owner names something that says it, and the card shows where else it stands.
+  const FACT = 'fct_00000000000000000000000009';
+  d.store.tx((tx) => {
+    putFact(tx, {
+      ...{ id: FACT, scope: 'space:work', space: 'work', subject: 'a shop' },
+      ...{ value: 'bob@other.example', since: d.host.clock.now() },
+    });
+  });
+  const { places } = await d.host.port('purger').card([FACT], '');
+  assert.deepEqual(
+    places.filter((p) => p.ref.startsWith('ctm:')).map((p) => p.ref.length > 4),
+    [true],
+  );
+  await purge(x, [FACT, ...places.map((p) => p.ref)]);
+  assert.deepEqual(known(), [DANA], 'she has written since');
+  const lines = d.lines.join('');
+  for (const address of ['bob@other.example', DANA, HOME]) assert.ok(!lines.includes(address), address);
 });
 
 test('records.purge: what the mail account has brought goes with it, and so does the time of a single mail', async (t) => {

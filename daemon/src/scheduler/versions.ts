@@ -2,7 +2,7 @@ import type { AutomationRef, AutomationSheet, Json, Labels, Origin } from '@xinu
 import type { Accepted, Proposal, Proposals, Taken } from '../bots/proposals.ts';
 import type { CommitInfo, HomeChange } from '../bots/home-repo.ts';
 import { diffOf } from '../bots/git/lines.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
@@ -164,16 +164,23 @@ export class Versions implements Automations, AutomationDigests {
       );
   }
   /**
-   * Whether some of this tool only reads or writes in here. The owner's list of the tools of a bot is about effects outside
-   * and servers alone (L11, rule 20), so any bot has these. What of it acts outside is still refused at the call.
+   * Whether all that this name stands for only reads or writes in here, by what the tool itself says of each operation. The
+   * owner's list of the tools of a bot is about effects outside and servers alone (L11, rule 20), so a bot has these
+   * without it. An effect that is decided at the call counts as one outside, and so does a name that nobody has.
    */
   #isInside(name: string): boolean {
     const [tool, operation] = toolName(name);
-    const its = this.#tools().find((t) => t.name === tool);
-    if (its === undefined || mcpServer(tool) !== null) return false;
-    return Object.entries(its.operations).some(
-      ([op, { effect }]) => (operation === '*' || operation === op) && effect !== 'external_effect',
+    const its = mcpServer(tool) === null ? this.#tools().find((t) => t.name === tool) : undefined;
+    const meant = Object.entries(its?.operations ?? {}).filter(([op]) => ['*', op].includes(operation));
+    return (
+      meant.length > 0 &&
+      meant.every(([, { effect }]) => typeof effect === 'string' && effect !== 'external_effect')
     );
+  }
+  /** A bot that may only read, and one that works for another, have what the list names and nothing beside it. */
+  #hasMore(r: Reader, { bot, runId }: Asked): boolean {
+    const run = runId === undefined ? null : findRun(r, runId);
+    return modeOf(r, bot) !== 'read_only' && run?.parentId === undefined;
   }
   /** Refuses what cannot run here, with the field that is wrong (rules 2, 53 and 60). */
   check(r: Reader, a: Automation, from: Asked): void {
@@ -184,7 +191,10 @@ export class Versions implements Automations, AutomationDigests {
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
     const own = toolsOf(r, bot);
-    const more = a.tools.find((x) => own !== null && !names(own, ...toolName(x)) && !this.#isInside(x));
+    const hasMore = this.#hasMore(r, from);
+    const isTheirs = (x: string): boolean =>
+      own === null || names(own, ...toolName(x)) || (hasMore && this.#isInside(x));
+    const more = a.tools.find((x) => !isTheirs(x));
     if (more !== undefined) refuse(`this bot does not have ${more}`, 'tools');
     if (!isTimed(a.trigger)) triggerOf(a.trigger.kind).check(a.trigger, { bot, slug: a.slug }, { r, a });
     else if (nextFiring(a.trigger, ownerZone(r), this.#p.clock.now()) === null)
