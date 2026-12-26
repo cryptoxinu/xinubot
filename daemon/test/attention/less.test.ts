@@ -140,3 +140,29 @@ test('attention.daemon: said in the talk or by a button, it holds at once, with 
     });
   assert.deepEqual([classAs({}), classAs({ waits: true })], ['result', undefined]);
 });
+
+test('attention.daemon: words about a later answer are not about a result above it, also after the clock was put back', async (t) => {
+  const x = await wholeDaemon(t, [
+    calls({ name: 'send_card', args: { op: 'text', markdown: 'The shop has three lamps left.' } }),
+    ...[says('Done.'), says('They are red.'), says('I will be brief.')],
+  ]);
+  assert.equal(await x.host.need('attention'), 'ready', x.lines.slice(-8).join(''));
+  // No request may be older than the daemon.
+  x.setClock(3 * HOUR);
+  const app = automationApp(x.phone);
+  const { ref } = await app.put(
+    automation({
+      ...{ prompt: 'Look at the shop.', why: WHY },
+      trigger: { kind: 'once', at: x.host.clock.now() + 3000 },
+    }),
+  );
+  await app.enable(ref);
+  await until('it is done', () => x.rows("SELECT id FROM occurrences WHERE state = 'done'").length === 1);
+  const thread = String(x.rows("SELECT thread_id FROM cards WHERE kind = 'text'")[0]?.['thread_id']);
+
+  x.setClock(-HOUR);
+  assert.equal(await x.ask(thread, 'What colour are they?'), 'succeeded');
+  assert.equal(await x.ask(thread, 'Less like this, please'), 'succeeded');
+  assert.deepEqual(x.rows('SELECT word FROM attention_rates'), []);
+  assert.equal(x.script.seen.length, 4, 'the bot hears it');
+});
