@@ -337,6 +337,7 @@ public struct SnapshotRun: Codable, Sendable, Equatable {
   }
 }
 
+/// paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew.
 public struct Snapshot: Codable, Sendable, Equatable {
   public var epoch: Int
   public var seq: Int
@@ -344,6 +345,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var ledgerN: Int
   public var missed: [MissedEntry]
   public var nextExpectedAt: Nullable<Millis>
+  public var paused: Bool?
   public var threads: [ThreadRecord]
   public var messages: [MessageRecord]
   public var bots: [BotRecord]
@@ -353,13 +355,14 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var state: [OwnerStateEntry]
   public var next: Nullable<String>
 
-  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], runs: [SnapshotRun], state: [OwnerStateEntry], next: Nullable<String>) {
+  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, paused: Bool? = nil, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], runs: [SnapshotRun], state: [OwnerStateEntry], next: Nullable<String>) {
     self.epoch = epoch
     self.seq = seq
     self.stateSeq = stateSeq
     self.ledgerN = ledgerN
     self.missed = missed
     self.nextExpectedAt = nextExpectedAt
+    self.paused = paused
     self.threads = threads
     self.messages = messages
     self.bots = bots

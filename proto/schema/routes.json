@@ -203,6 +203,7 @@
       }
     },
     "Snapshot": {
+      "description": "paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -228,6 +229,7 @@
         "ledgerN": { "type": "integer", "minimum": 0 },
         "missed": { "type": "array", "items": { "$ref": "#/$defs/MissedEntry" } },
         "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true },
+        "paused": { "type": "boolean" },
         "threads": { "type": "array", "items": { "$ref": "entities.json#/$defs/ThreadRecord" } },
         "messages": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageRecord" } },
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },

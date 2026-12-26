@@ -516,6 +516,28 @@ import XinuVerify
     try await eventually("paused") { workspace.link == .paused }
   }
 
+  /// Whether everything stands still was said by an event that the snapshot has passed.
+  @Test(arguments: [true, false], [true, false])
+  func aSnapshotTellsOfThePauseItPassed(isPaused: Bool, afterRestore: Bool) async throws {
+    let daemon = FakeDaemon()
+    await daemon.turn { $0.settings.isPaused = !isPaused }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    #expect(workspace.link == (isPaused ? .live : .paused), "as it was when this device came")
+    await workspace.pauseSync()
+    try await eventually("off") { !workspace.link.isLive }
+    await daemon.turn {
+      $0.settings.isPaused = isPaused
+      let by = PausedOrResumed(by: "dev_2")
+      $0.append(isPaused ? .systemPaused(by) : .systemResumed(by), in: nil)
+      if afterRestore { $0.restore(for: "dev_1") }
+      $0.oldest = $0.log.last!.seq + 1
+    }
+    await workspace.resumeSync()
+    try await eventually("on") { workspace.link.isLive }
+    #expect(workspace.link == (isPaused ? .paused : .live))
+    await workspace.close()
+  }
+
   @Test func onlyASignedRevocationWipes() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())

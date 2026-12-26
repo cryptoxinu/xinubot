@@ -1076,9 +1076,9 @@
     private func snapshot() -> Snapshot {
       Snapshot(
         epoch: epoch, seq: log.last?.seq ?? 0, stateSeq: stateSeq, ledgerN: missed.last?.n ?? 0,
-        missed: missed, nextExpectedAt: .null, threads: threads, messages: messages, bots: bots,
-        inbox: inbox, cards: cards.filter { $0.state == .open }, runs: activeRuns,
-        state: Array(state.values), next: .null)
+        missed: missed, nextExpectedAt: .null, paused: settings.isPaused, threads: threads,
+        messages: messages, bots: bots, inbox: inbox, cards: cards.filter { $0.state == .open },
+        runs: activeRuns, state: Array(state.values), next: .null)
     }
 
     private var activeRuns: [SnapshotRun] {

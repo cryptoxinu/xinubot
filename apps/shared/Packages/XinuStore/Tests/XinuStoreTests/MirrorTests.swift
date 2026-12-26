@@ -114,6 +114,15 @@ import XinuProtocol
     #expect(try await store.thread(otherThread).run?.id == "run_2")
   }
 
+  @Test func aSnapshotSaysWhetherAllIsPaused() async throws {
+    try await store.replace(with: snapshot(seq: 5, paused: true))
+    #expect(try await store.link().paused)
+    try await store.replace(with: snapshot(seq: 6))
+    #expect(try await store.link().paused, "a daemon that does not say it changes nothing")
+    try await store.replace(with: snapshot(seq: 7, paused: false))
+    #expect(try await store.link().paused == false)
+  }
+
   @Test func eachPageOfHistoryMovesOn() async throws {
     try await store.replace(with: snapshot(seq: 300))
     #expect(try await store.firstSeq(of: thread) == nil)
