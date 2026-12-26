@@ -2,7 +2,7 @@ import type { CardRecord, HouseAsk, HouseAskStep, HouseCard, Json, PartId } from
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import { modeOf } from '../policy/settings.ts';
+import { worksByMode } from '../policy/access.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -55,7 +55,7 @@ export class HouseTalk {
         command,
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
-        isFree: modeOf(r, m.bot) === 'run_everything',
+        isFree: worksByMode(r, { bot: m.bot }),
       };
     });
     if (found === null) return 'pass';

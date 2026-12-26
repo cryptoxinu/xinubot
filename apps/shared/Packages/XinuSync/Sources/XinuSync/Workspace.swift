@@ -41,6 +41,8 @@ public final class Workspace {
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
+  public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -85,13 +87,15 @@ public final class Workspace {
 
   init(
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
-    transport: any Transport, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
+    transport: any Transport, earlier: EarlierMacWatch?, clock: any Clock<Duration>,
+    now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    self.earlier = earlier
     self.now = now
     vault = platform.keys
     keys = identity.keys
@@ -152,6 +156,12 @@ public final class Workspace {
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
+    }
+    if let earlier {
+      // Apart from the connection, which must not wait for a Mac that is gone.
+      await engine.whenLive { [weak earlier] in
+        Task { [earlier] in await earlier?.look() }
+      }
     }
     let states = await engine.state
     watching = [
@@ -223,22 +233,18 @@ public final class Workspace {
           $0.mutation.kind == .message && [.queued, .sending, .accepted, .held].contains($0.state)
         }
       },
-      answers: { [engine] in
-        let daemon = await engine.daemon
-        do {
-          try await daemon.hello()
-          return true
-        } catch DaemonError.tooOld { return true } catch { return false }
+      unsent: { [store] in
+        let kept = (try? await store.outbox())?.count { $0.state == .kept } ?? 0
+        return kept + ((try? await store.unsentTexts()) ?? 0)
       },
-      pause: { [engine] id in
-        let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
-        let _: JSONObject = try await engine.daemon.call("POST", "/pause", order)
-      })
+      answers: { [engine] in await engine.daemon.isThere() },
+      pause: { [engine] in try await engine.daemon.pauseEverything($0) })
   }
 
   func close() async {
     for task in watching { task.cancel() }
     idling?.cancel()
+    earlier?.close()
     await engine.stop()
     await engine.daemon.transport.close()
     try? store.close()
@@ -435,6 +441,12 @@ public final class Workspace {
       id: UUID(), at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
+  }
+
+  /// Into the field of another talk, in front of what is there. Only a tap on Send sends it.
+  public func move(_ left: LeftOver, into thread: ThreadId) async throws {
+    guard try await store.move(left, into: thread) else { return }
+    Task { await ownerState.putUnsent(thread) }
   }
 
   /// Keeps a copy of the file, which the outbox uploads before the message that names it. Hashing and writing a large

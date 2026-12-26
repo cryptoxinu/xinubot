@@ -327,11 +327,63 @@
       + Takes only hand luggage on short trips
       """
 
-    public static func proposal(oneLine: String? = nil, _ diff: String = diff) -> CardRecord.Body {
+    /// What the daemon says of full access for every bot, with mail to people the owner knows (`accessText` in
+    /// `daemon/src/policy/access.ts`).
+    // swift-format-ignore
+    public static let access = """
+      thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
+      Full access for every bot. It works without asking about your own things, also when you are away.
+      What this turns on:
+      • Ask you things and show you cards, files and progress in your chats
+      • Show you tables, charts and small screens it puts together, and change them
+      • Look up its own tools and skills, and use them
+      • Read, list and search the folders you opened
+      • Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back
+      • Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back
+      • Run commands in a closed workspace of its own. A package it has not used before still asks
+      • Search the web and read pages
+      • Read and export your bots, and suggest changes to them
+      • Remember things for you, and look up what it knows and your earlier chats
+      • See how things are at home, and keep the names, rooms and scenes you say
+      What stays off, or still asks:
+      • Spending real money
+      • Using a login, card or paper in your vault that is set to "Ask me" or "Never"
+      • Installing something new, or connecting an account
+      • Deleting anything for good, or changing a file so that Undo could not bring it back
+      • Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item
+      • Taking something from one space to another
+      • Locks, garage doors, alarms, valves and heating at home
+      • Setting lamps, blinds, scenes and other things at home
+      • What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on
+      • Sending again when an earlier copy may have gone
+      • Sending a draft that failed its check twice
+      • Giving a bot more rights, or raising a limit
+      • Making a new bot. You sign its page once
+      • Reaching outside from a chat that the command line started
+      • Anything you set to "Always ask" or "Never"
+      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.
+      Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.
+      Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.
+      You can take this back at any time with one tap.
+      thing_setting send.known: not set -> "send" (loosens)
+      People you have written to: send without showing you first.
+      """
+
+    /// The same when a new version can do more than was signed for.
+    // swift-format-ignore
+    public static let newAccess = """
+      thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
+      Full access for every bot, with what is new in this version:
+      • Search the web and read pages
+      """
+
+    public static func proposal(
+      oneLine: String? = nil, _ diff: String = diff, fullAccess: Bool? = nil
+    ) -> CardRecord.Body {
       .proposal(
         ProposalCard(
           proposalId: "prp_01JZ0000000000000000000001", diff: diff, contradicts: nil,
-          oneLine: oneLine))
+          oneLine: oneLine, fullAccess: fullAccess))
     }
 
     public func renewal(_ count: Int = 2) -> CardRecord.Body {

@@ -694,9 +694,9 @@ export class Executor implements ToolExecutor {
 /** Before a compaction nobody waits for an answer, so nothing is asked. */
 const withoutQuestions = (cards: BotCards): BotCards => ({
   ...cards,
-  create(kind, body) {
+  create(kind, body, also) {
     if (kind === 'question') throw new XinuError('policy_blocked', 'nothing can be asked now');
-    return cards.create(kind, body);
+    return cards.create(kind, body, also);
   },
 });
 

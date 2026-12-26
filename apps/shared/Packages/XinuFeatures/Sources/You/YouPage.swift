@@ -38,6 +38,9 @@ struct YouPage: View {
             go(.models)
           }
           PageCard(
+            "hand.raised", "What bots may do", line: access, id: "you.access"
+          ) { go(.access(nil)) }
+          PageCard(
             "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
           ) { go(.update) }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
@@ -56,6 +59,14 @@ struct YouPage: View {
       if let now = try? await workspace.restore() { restore = now }
     }
     .accessibilityIdentifier("you")
+    .task(id: workspace.link.isLive) { await roster.access.load() }
+  }
+
+  private var access: String {
+    if roster.access.isOutOfReach { return "Not known right now" }
+    if roster.access.rules == nil { return "One moment" }
+    if roster.access.isFull(nil) { return "Full access" }
+    return roster.access.hasChosen ? "They ask first" : "Not chosen yet"
   }
 
   private var needs: String {
