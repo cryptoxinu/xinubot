@@ -62,6 +62,8 @@ const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
 ];
+/** The makers of things whose accounts the house can use. */
+const MAKERS = ['api.lifx.com'];
 
 let made: { key: string; cert: string } | null = null;
 /** One certificate for all names of a test process, and for this Mac. Its key is gone with the process. */
@@ -69,7 +71,7 @@ export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
-    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS]
+    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS, ...MAKERS]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
       .concat(',IP:127.0.0.1');
@@ -105,6 +107,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
     ...RELEASE_HOSTS,
     ...SIGN_INS,
+    ...MAKERS,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   const behaviours = new Map<string, Behaviour>();

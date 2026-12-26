@@ -320,11 +320,13 @@ export interface Tokens {
 /** One request to a service. It goes through the guarded way out and follows no redirect. */
 export interface ServiceAsk {
   url: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   form?: Record<string, string>;
   json?: Json;
   signal?: AbortSignal;
+  /** Less than what is read of an answer anyway. */
+  maxBytes?: number;
 }
 export interface ServiceSaid {
   status: number;
