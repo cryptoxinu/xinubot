@@ -13,6 +13,17 @@ const SEEDS = Number(process.env['XINU_SEEDS'] ?? 1);
 /** Another one with XINU_SEED, to repeat a run that failed. */
 const FIRST = Number(process.env['XINU_SEED'] ?? 1);
 
+/** The texts that are in the first list more often than in the second. */
+function more(these: readonly string[], than: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const text of than) left.set(text, (left.get(text) ?? 0) + 1);
+  return these.filter((text) => {
+    const there = left.get(text) ?? 0;
+    left.set(text, there - 1);
+    return there < 1;
+  });
+}
+
 async function run(t: TestContext, seed: number): Promise<void> {
   t.diagnostic(`seed ${seed}`);
   const { g, clients, phone, add } = await paired(t, { seed });
@@ -20,7 +31,7 @@ async function run(t: TestContext, seed: number): Promise<void> {
   const { random } = clients;
   const threads = [g.thread(), g.thread(), g.thread()];
   const pick = <T>(list: readonly T[]): T => list[random(list.length)] as T;
-  let sent = 0;
+  const sent: string[] = [];
   let drops = 0;
   const tally = new Tally();
   const dropsOf = new Map<ScriptedDevice, number>();
@@ -34,8 +45,11 @@ async function run(t: TestContext, seed: number): Promise<void> {
   };
   const step = async (d: ScriptedDevice): Promise<void> => {
     const what = random(10);
-    if (what < 3) go(watch(d, 'send', () => d.send(pick(threads), `message ${sent++} of seed ${seed}`)));
-    else if (what < 5)
+    if (what < 3) {
+      const text = `message ${sent.length} of seed ${seed}`;
+      sent.push(text);
+      go(watch(d, 'send', () => d.send(pick(threads), text)));
+    } else if (what < 5)
       for (const id of d.outbox())
         if (random(2) === 0) go(watch(d, 'resend', () => d.resend(id).catch(repeated)));
     if (what === 5) putCard(g, pick(threads), question());
@@ -62,11 +76,14 @@ async function run(t: TestContext, seed: number): Promise<void> {
   const log = g.host.store.readEvents({ after: 0, limit: 1_000_000 });
   await until(() => phone.cursor === log.length && mac.cursor === log.length, `the end of the log`);
   const got = [phone, mac].map((d) => d.applied().map((e) => e.seq));
-  const messages = g.rows('SELECT id FROM messages').length;
+  const stored = g
+    .rows("SELECT json_extract(blocks, '$[0].text') AS text FROM messages")
+    .map((m) => String(m['text']));
+  const [lostTexts, doubledTexts] = [more(sent, stored), more(stored, sent)];
   const lost = got.reduce((n, seqs) => n + log.filter((e) => !seqs.includes(e.seq)).length, 0);
   const doubled = got.reduce((n, seqs) => n + seqs.length - new Set(seqs).size, 0);
-  sayMetric(t, 'reconnect.lost', lost + Math.max(0, sent - messages), drops);
-  sayMetric(t, 'reconnect.doubled', doubled + Math.max(0, messages - sent), drops);
+  sayMetric(t, 'reconnect.lost', lost + lostTexts.length, drops);
+  sayMetric(t, 'reconnect.doubled', doubled + doubledTexts.length, drops);
   // The Mac came later and read all of it as well. Neither is told of its own enrolment, and the Mac not of the question
   // whose it is. That one is not in its counts, which are then those of the moment that it reads them.
   const seenBy = (d: ScriptedDevice, e: EventRow): object => {
@@ -84,13 +101,22 @@ async function run(t: TestContext, seed: number): Promise<void> {
     );
   const counts = mac.applied().findLast((e) => e.type === 'inbox.changed')?.payload;
   assert.deepEqual(counts, { ...g.host.store.inbox(mac.id) });
-  assert.equal(messages, sent, 'each message once');
-  t.diagnostic(`seed ${seed}: ${drops} drops, ${log.length} events, ${sent} messages. ${tally.words()}`);
+  assert.deepEqual([lostTexts, doubledTexts], [[], []], 'each message once');
+  t.diagnostic(`seed ${seed}: ${drops} drops, ${log.length} events, ${sent.length} messages. ${tally.words()}`);
 }
 /** The first answer came after all, so the outbox no longer holds it. */
 const repeated = (e: unknown): void => {
   if ((e as Error).message !== 'nothing to send again') throw e;
 };
+
+test('reconnect.compared: a message stored twice in place of another is one lost and one doubled', () => {
+  const [sent, stored] = [
+    ['a', 'b'],
+    ['a', 'a'],
+  ];
+  assert.deepEqual([more(sent, stored), more(stored, sent)], [['b'], ['a']]);
+  assert.deepEqual(more(sent, ['b', 'a']), []);
+});
 
 test('reconnect.tally: a refusal is never taken for a lost connection, nor a failed connect for a drop', async () => {
   const tally = new Tally();

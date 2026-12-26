@@ -112,7 +112,8 @@ class DemoCase: XCTestCase {
       if let now = fact(name), holds(now, value) { return }
       RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
     }
-    XCTFail("\(name) is \(fact(name) ?? -1), not \(value)", line: line)
+    let all = element("demo.facts").label
+    XCTFail("\(name) is \(fact(name) ?? -1), not \(value): \(all)", line: line)
   }
 
   /// Waits until the fact holds, then makes sure that nothing more comes.
