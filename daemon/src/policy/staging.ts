@@ -8,7 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { findAccount } from './case.ts';
 import { accountOf, bindingOf, longestGrant, toolDigestOf } from './grants.ts';
-import { wordsOfItem } from './item-words.ts';
+import { wordsOfItem } from './signed-words.ts';
 import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';

@@ -16,6 +16,7 @@ import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
 import { noticeThread } from '../engine/health.ts';
+import { itemWords } from './item-words.ts';
 import { settleCards } from './proposal-cards.ts';
 import {
   ASK_FIRST,
@@ -570,7 +571,12 @@ export class PolicyChanges {
       const automations = this.#affected(r, itemsOf(w));
       return {
         ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
-        ...(w.of === 'items' ? { items: w.items, policyVersion: w.policyVersion } : {}),
+        ...(w.of === 'items'
+          ? {
+              ...{ items: w.items, policyVersion: w.policyVersion },
+              words: w.items.map((i) => itemWords(i.kind, i.key, i.value)),
+            }
+          : {}),
         ...(w.of === 'folder' ? { folder: { ...w.item } } : {}),
         ...(w.of === 'grant' ? { grant: w.body, switches: w.switches } : {}),
         ...(w.of === 'file' ? { file: w.file, policyVersion: w.policyVersion, lines: shownLines(r, w) } : {}),

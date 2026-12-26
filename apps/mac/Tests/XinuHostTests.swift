@@ -204,6 +204,21 @@ import Testing
     #expect(vault.items.withLock { $0.keys.sorted() } == ["provider.main"])
   }
 
+  /// A name as Apple gives them.
+  private func tenOf(_ letter: Character) -> String { String(repeating: letter, count: 10) }
+
+  /// The daemon reads one text with the key and its two names.
+  @Test func thePushKeyIsStoredWithItsNames() throws {
+    let form = SecretForm(clock: clock)
+    form.kind = .push
+    (form.keyId, form.teamId) = (tenOf("K"), tenOf("T"))
+    try form.save("the text\nof a file", to: Secrets(vault: vault))
+    let stored = try #require(vault.items.withLock { $0["push.apns"] })
+    #expect(
+      try JSONDecoder().decode([String: String].self, from: stored)
+        == ["keyId": tenOf("K"), "teamId": tenOf("T"), "key": "the text\nof a file"])
+  }
+
   @Test func aRefusedValueLeavesTheWindowToo() {
     let form = SecretForm(clock: clock)
     form.name = "main"
@@ -243,6 +258,10 @@ import Testing
       #expect(!form.isComplete)
     }
     form.kind = .push
+    #expect(!form.isComplete)
+    (form.keyId, form.teamId) = (tenOf("K"), "short")
+    #expect(!form.isComplete)
+    form.teamId = tenOf("T")
     #expect(form.isComplete)
     form.kind = .connector
     form.name = "mail"

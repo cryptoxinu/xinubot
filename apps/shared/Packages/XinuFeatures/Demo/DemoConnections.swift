@@ -32,7 +32,7 @@
       public var steps = 0
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
-      public var rules = PolicyNow(policyVersion: 3, items: [], pending: [Samples.change])
+      public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
       /// What a connector asks to be signed once it is signed itself, by its key.
       public var toolsAfter: [String: [DemoRule]] = [:]
       public fileprivate(set) var pages = 0
@@ -58,7 +58,11 @@
     }
 
     public func install(links: TestLinks) async {
-      await daemon.turn { $0.beside = { try self.answer($0, $1, $2) } }
+      await daemon.turn {
+        $0.beside = { try self.answer($0, $1, $2) }
+        $0.rulesBeside = RulesBeside(
+          now: { self.turn { $0.rules } }, sign: { self.confirm($0) }, drop: { self.drop($0) })
+      }
       links.atThePage.withLock { $0 = { try await self.page($0) } }
     }
 
@@ -142,8 +146,6 @@
       let text: @Sendable (String) -> String? = { name in
         if case .string(let text) = body[name] { text } else { nil }
       }
-      // The signature itself is looked at by the stand-in of the policy.
-      if path == "/policy/confirm" { confirm(body) }
       let op = method == "GET" ? nil : text("clientOpId")
       if let before = op.flatMap({ op in turn { $0.answered[op] } }) { return before }
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
@@ -161,20 +163,13 @@
           return (try Self.start(&state, words[1], body), words[1])
         case ("POST", "accounts", 4) where words[3] == "finish":
           return (try Self.finish(&state, words[1], text), words[1])
-        case ("POST", "secrets", 2):
+        // The key of a model provider is for the daemon itself, and so is a rule that names no connector.
+        case ("POST", "secrets", 2) where words[1].hasPrefix("connector."):
           let id = String(words[1].dropFirst("connector.".count))
           state.entered[id, default: [:]][text("entry") ?? "key"] = text("value")
           return (Empty(), nil)
-        case ("GET", "policy", 1): return (state.rules, nil)
         case ("POST", "policy", 2) where words[1] == "pending":
-          guard let items = body["items"], let rules = Self.rules(items) else {
-            throw Refusal(.invalidArgument)
-          }
-          // The daemon itself keeps the others.
-          let isOwn = rules.allSatisfy { rule in
-            ["mcp:", "connection."].contains { rule.item.key.hasPrefix($0) }
-          }
-          guard isOwn else { return nil }
+          guard let items = body["items"], let rules = Self.rules(items) else { return nil }
           let change = Self.ask(&state, rules)
           return (
             PolicyPendingAnswer(
@@ -320,17 +315,13 @@
     }
 
     /// The owner signed one change: a pause that it names ends, and a rule for a connector is in force.
-    private func confirm(_ body: JSONObject) {
-      guard case .object(let authority)? = body["authority"],
-        case .string(let signed)? = authority["body"],
-        let policy = try? JSONDecoder().decode(OwnerPolicy.self, from: Data(signed.utf8))
-      else { return }
-      let ids = state.withLock { state in
+    private func confirm(_ policy: OwnerPolicy) -> Bool {
+      let ids: [AccountId]? = state.withLock { state in
         guard
           let at = state.rules.pending.firstIndex(where: {
             $0.pendingId == policy.pendingId && $0.says(policy.diffDigest)
           })
-        else { return [AccountId]() }
+        else { return nil }
         let change = state.rules.pending.remove(at: at)
         // What a row asked for before the owner changed it is asked for no more.
         let signed = Set((change.items ?? []).map(\.key))
@@ -341,7 +332,17 @@
         }
         return (change.items ?? []).compactMap { Self.signed(&state, $0) }
       }
+      guard let ids else { return false }
       Task { for id in Set(ids) { await say(id) } }
+      return true
+    }
+
+    private func drop(_ id: ProposalId) -> Bool {
+      turn { state in
+        let before = state.rules.pending.count
+        state.rules.pending.removeAll { $0.pendingId == id }
+        return state.rules.pending.count < before
+      }
     }
 
     private static func signed(_ state: inout State, _ item: PolicyNow.Item) -> AccountId? {

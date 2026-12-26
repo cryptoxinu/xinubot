@@ -18,6 +18,15 @@ public enum Place: Hashable, Sendable {
   case device
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
+  case setUp
+  case key
+  case limits
+  case models
+  /// Changes of the rules that wait for a signature, and a folder to share.
+  case waiting
+  case folder
+  /// What was written for a Mac before this one.
+  case kept
   case update
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
@@ -29,8 +38,11 @@ struct PhoneShell: View {
   let stage: Stage
   let roster: RosterModel
   let rooms: RoomsModel
+  /// Where a link leads. The way back from there is to the bots.
+  @Binding var jump: Place?
   @State private var path: [Place] = []
   @State private var showsYou = false
+  @State private var hasOffered = false
   #if DEBUG
     @Environment(\.opensAtStart) private var opensAtStart
     @Environment(\.scenePhase) private var scenePhase
@@ -59,6 +71,13 @@ struct PhoneShell: View {
       }
       .presentationDetents([.large]).sheetLook()
     }
+    .onChange(of: jump, initial: true) {
+      guard let place = jump else { return }
+      jump = nil
+      showsYou = false
+      path = [place]
+    }
+    .onChange(of: roster.setUp.isUnfinished, initial: true) { openSetUp() }
     #if DEBUG
       .task(id: roster.threads.count) {
         if let place = asked { go(place) }
@@ -68,6 +87,13 @@ struct PhoneShell: View {
         if scenePhase == .active { await signAtStart() }
       }
     #endif
+  }
+
+  /// After the pairing, and at each opening until a bot answered once. It never takes the place of another page.
+  private func openSetUp() {
+    guard roster.setUp.isUnfinished, !hasOffered, path.isEmpty, !showsYou else { return }
+    hasOffered = true
+    path = [.setUp]
   }
 
   private func go(_ place: Place) {
@@ -108,6 +134,13 @@ struct PhoneShell: View {
       case "device": return .device
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
+      case "setup": return .setUp
+      case "key": return .key
+      case "limits": return .limits
+      case "models": return .models
+      case "waiting": return .waiting
+      case "folder": return .folder
+      case "kept": return .kept
       case "update": return .update
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
@@ -120,8 +153,9 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
-    /// "access", "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
-    /// "sign.rules" is that of a change of the rules.
+    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>", the name of a
+    /// surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the
+    /// rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -142,7 +176,7 @@ struct PlaceView: View {
       ThreadScreen(
         id, bot: roster.face(of: id), state: roster.state(of: id),
         threads: roster.siblings(of: id), stage: stage, workspace: workspace,
-        openThread: { replace(.thread($0)) }
+        isBlocked: roster.setUp.isBlocked, openThread: { replace(.thread($0)) }, go: go
       ) {
         if let bot = roster.threads[id]?.thread.bot { go(.bot(bot)) }
       }
@@ -160,8 +194,15 @@ struct PlaceView: View {
       }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
-    case .mac: MacPage(workspace: workspace, roster: roster) { go(.update) }
-    case .device: DevicePage(workspace: workspace)
+    case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .device: DevicePage(workspace: workspace, stage: stage)
+    case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
+    case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
+    case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .waiting: WaitingRulePage(workspace: workspace, stage: stage, go: go)
+    case .folder: FolderPage(workspace: workspace, stage: stage)
+    case .kept: KeptPage(workspace: workspace, stage: stage)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)

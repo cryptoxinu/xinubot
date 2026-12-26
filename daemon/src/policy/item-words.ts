@@ -1,173 +1,195 @@
-import type { Json, JsonObject } from '@xinu/proto';
-import { SEND_KEY, isAccessKey } from './access-items.ts';
-import { accessText } from './access.ts';
-import type { Reader } from '../engine/rows.ts';
-import { XinuError } from '../errors.ts';
-import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
-import { visible } from './odd-characters.ts';
-import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import type { Json } from '@xinu/proto';
+import { modelName, vendorName } from '../models/names.ts';
+import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
+import { isLocalOnlyKey } from './host-view.ts';
 
-/** Accepted risk 20 in words. The sheet shows them before the owner signs. */
-const HOST_RISK =
-  'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
-  'you touch the sensor, so that your touch approves something else.';
+const money = (micro: unknown): string =>
+  typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
+const named = (slug: string): string => slug.replaceAll(/[-_]/g, ' ');
+const list = (v: Json): string =>
+  Array.isArray(v)
+    ? v
+        .filter((x) => typeof x === 'string')
+        .map(named)
+        .join(', ')
+    : '';
 
-const TOOL = /^(\*|[\w-]+)\/(\*|[\w-]+)\/(.+)$/;
-const RIGHT = /^([\w-]+)\.(.+)$/;
-const SKILL = /^skill:(?:bot\/([^:]+)|([^:]+)):(.+)$/;
-const ENTRY = /^([^/]+)\/(.+)$/;
-const PAUSED = /^connection\.(acc_[0-9A-Z]{26})\.paused$/;
+const and = (words: string[]): string =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
+const upper = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
-const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
-/** The names that stand in a value, each marked, on one line. */
-const listed = (v: Json | undefined): string =>
-  Array.isArray(v) && v.length > 0 ? v.map((x) => quote(typeof x === 'string' ? x : '?')).join(', ') : '';
-const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
-const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+/** What a bot may do or not, after "may". "your" takes the space with it: "in your personal calendar". */
+const ACTS: Readonly<Record<string, string>> = {
+  'browser.act': 'act on websites',
+  'browser.download': 'download files',
+  'calendar.*': 'read and change your calendar',
+  'calendar.create': 'create events in your calendar',
+  'calendar.update': 'change events in your calendar',
+  'calendar.delete': 'delete events in your calendar',
+  'calendar.respond': 'answer invitations',
+  'draft_message.send': 'send messages for you',
+  'files_write.*': 'write files',
+  'files_write.write': 'write files',
+  'files_write.edit': 'change files',
+  'files_write.move': 'move files',
+  'files_write.trash': 'put files in the Trash',
+  'mail.archive': 'archive your mail',
+  'mail.label': 'label your mail',
+  'notes.create': 'create notes',
+  'notes.append': 'add to your notes',
+  'reminders.create': 'create reminders',
+  'reminders.update': 'change your reminders',
+  'schedule.create': 'create automations',
+  'schedule.update': 'change automations',
+  'schedule.enable': 'switch on automations',
+  'shell.*': 'run commands on your Mac',
+  'shell.run': 'run commands on your Mac',
+  'sign_in.*': 'sign in to your accounts',
+  'slack.react': 'react in Slack',
+  'web_fetch.*': 'open web addresses',
+  'web_fetch.fetch': 'open web addresses',
+  'web_search.*': 'search the web',
+  'web_search.search': 'search the web',
+};
+const actOf = (name: string): string | undefined => ACTS[name] ?? ACTS[`${name}.*`];
+
+/** Each with what follows it: "Poppy may create events in your personal calendar". */
+const SETTINGS: Readonly<Record<string, (who: string, act: string) => string>> = {
+  allow: (who, act) => `${who} may ${act} without asking`,
+  always_ask: (who, act) => `${who} needs your OK each time to ${act}`,
+  block: (who, act) => `${who} may never ${act}`,
+};
+const LIMITS: Readonly<Record<string, string>> = {
+  day: 'In a day, all together',
+  month: 'In a month, all together',
+  unattended_day: 'In a day, while you are not there',
+};
+const MODES: Readonly<Record<string, string>> = {
+  read_only: 'only looks things up',
+  ask: 'asks before it does something',
+  run_everything: 'does things without asking',
+};
+
+function said(v: Json): string {
+  if (v === true || v === 'allow') return 'yes';
+  if (v === false || v === null || v === 'block') return 'no';
+  return typeof v === 'string' || typeof v === 'number' ? named(String(v)) : 'set';
+}
+
+/** `mcp:<server>` or `mcp:<server>:<tool>`. The names are its maker's, so they stay as they are. */
+function connector(key: string, value: Json): string {
+  const [, server = '', tool] = key.split(':');
+  const rule = (value ?? {}) as { enabled?: unknown; setting?: unknown };
+  if (tool === undefined)
+    return `Your bots may ${value === null || rule.enabled === false ? 'no longer ' : ''}use the connector ${server}`;
+  const act = `use ${tool} of ${server}`;
+  if (value === null || rule.setting === 'block') return `Your bots may never ${act}`;
+  if (rule.setting === 'always_ask') return `Your bots need your OK each time to ${act}`;
+  return `Your bots may ${act}${rule.setting === 'allow' ? ' without asking' : ', as your rules say'}`;
+}
+
+/** The choice "Full access" (R-163), and what belongs to it. */
+const PEOPLE: Readonly<Record<string, string>> = {
+  known: 'people you have written to',
+  wrote_first: 'people who wrote to you first',
+  new: 'new people',
+  group: 'groups and lists',
+  public: 'anything public',
+  site: 'sites and services',
+};
+function access(key: string, value: Json): string {
+  const kind = SEND_KEY.exec(key)?.[1];
+  if (kind !== undefined)
+    return `Messages to ${PEOPLE[kind] ?? named(kind)} ${value === 'send' ? 'go out without being shown to you' : 'are shown to you first'}`;
+  const bot = botOfAccess(key);
+  const who = bot === null ? 'Every bot' : named(bot);
+  if (value === null)
+    return bot === null ? 'Nothing is chosen for every bot' : `${who} does as every bot does`;
+  const said = accessValue(value);
+  return typeof said === 'object' && said !== null ? `${who} has full access` : `${who} asks you first`;
+}
+
+function setting(key: string, value: Json): string {
+  if (isAccessKey(key) || SEND_KEY.test(key)) return access(key, value);
+  if (key === 'undo_seconds') return `What is sent waits ${said(value)} seconds, so that you can undo it`;
+  if (isLocalOnlyKey(key)) {
+    const space = upper(named(key.slice(key.indexOf('.') + 1)));
+    return value === true
+      ? `Nothing from ${space} goes to a search outside this Mac`
+      : `What stands in ${space} may go to a search outside this Mac`;
+  }
+  if (key === 'mac_approval_on_host')
+    return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
+  if (key.startsWith('mcp:')) return connector(key, value);
+  if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
+  if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
+  const [bot = '', space = '', name = ''] = key.split('/');
+  const who = bot === '*' ? 'Every bot' : named(bot);
+  const answer = typeof value === 'string' ? SETTINGS[value] : undefined;
+  if (answer === undefined)
+    return `${who}${space === '*' ? '' : ` in ${named(space)}`}, ${name}: ${said(value)}`;
+  const act = actOf(name) ?? `use ${effectWords(name)}`;
+  if (space === '*' || space === '') return answer(who, act);
+  const mine = /\byour (?=calendar|mail|notes|reminders|accounts)/;
+  return answer(
+    who,
+    mine.test(act) ? act.replace(mine, `your ${named(space)} `) : `${act} in ${upper(named(space))}`,
+  );
+}
+
+function limit(key: string, value: Json): string {
+  const amount = money((value as { ceilingMicro?: unknown } | null)?.ceilingMicro);
+  const [kind = '', of = ''] = key.split(':');
+  const what =
+    LIMITS[key] ??
+    { bot_day: `In a day, ${named(of)}`, automation: `In a day, ${named(of.split('/')[1] ?? of)}` }[kind] ??
+    'For one piece of work';
+  return `${what}: at most ${amount}`;
+}
+
+function permission(key: string, value: Json): string {
+  const at = key.indexOf('.');
+  const [bot, right] = [named(key.slice(0, at)), key.slice(at + 1)];
+  if (right === 'mode')
+    return `${bot} ${(typeof value === 'string' ? MODES[value] : undefined) ?? said(value)}`;
+  if (right === 'spaces') return `${bot} works in ${list(value) || 'no space'}`;
+  if (right === 'tools.allow') return `${bot} may use ${list(value) || 'no tool'}`;
+  if (right === 'primary') return `${bot} is the bot you talk to first`;
+  return `${bot}, ${named(right.replaceAll('.', ' '))}: ${said(value)}`;
+}
+
+function provider(key: string, value: Json): string {
+  const [space = '', slug = ''] = key.split('/');
+  const { trains, models } = (value ?? {}) as { trains?: unknown; models?: unknown };
+  const names = Array.isArray(models)
+    ? (models as { model?: unknown }[]).flatMap((m) => (typeof m.model === 'string' ? [m.model] : []))
+    : [];
+  const which = names.length === 0 ? '' : `, with ${and([...new Set(names)].map(modelName))}`;
+  const vendor = vendorName(slug);
+  const privacy =
+    trains === 'no'
+      ? `You confirm that ${vendor} does not train on what you send.`
+      : `Nothing private goes to ${vendor}.`;
+  return `${vendor} may answer in ${upper(named(space))}${which}. ${privacy}`;
+}
+
+const KINDS: Readonly<Record<string, (key: string, value: Json) => string>> = {
+  ...{ limit, provider_entry: provider, bot_permission: permission, thing_setting: setting },
+};
 
 /**
- * What an item does when the owner signs it, in sentences of code (R-535). The line letter by letter stands beside them and
- * is never the only thing that says it, so an item without a sentence is refused.
+ * A rule in a plain sentence, for a list that somebody reads. What the owner signs is the exact line beside it: this
+ * sentence is never signed, and never the only thing that is shown at a signature.
  */
-export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): string[] {
-  const words =
-    kind === 'thing_setting'
-      ? ofThing(r, key, value)
-      : kind === 'bot_permission'
-        ? ofBot(key, value)
-        : kind === 'provider_entry'
-          ? ofEntry(key, value)
-          : null;
-  if (words === null) throw new XinuError('unsupported', 'nobody has put this item into words');
-  return words;
+export function itemWords(kind: string, key: string, value: Json): string {
+  const words = KINDS[kind]?.(key, value) ?? (typeof value === 'string' ? value : named(key));
+  return upper(words);
 }
 
-function ofThing(r: Reader, key: string, value: Json): string[] | null {
-  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value);
-  if (key === HOST_APPROVAL)
-    return value === 'allow'
-      ? ['Touch ID on the Mac that runs Xinu Host can approve too.', HOST_RISK]
-      : ['Touch ID on the Mac that runs Xinu Host approves nothing any more.'];
-  if (key === 'undo_seconds') {
-    if (value === 0) return ['What is sent goes at once, with no time for Undo.'];
-    return [`What is sent waits ${Number(value ?? DEFAULT_UNDO_SECONDS)} seconds, so that you can undo it.`];
-  }
-  if (isLocalOnlyKey(key)) {
-    const space = capital(key.slice(key.indexOf('.') + 1));
-    return value === true
-      ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
-      : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
-  }
-  // What one is that comes or stays, only its own lane can say.
-  if (mcpServer(key) !== null)
-    return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
-  const account = PAUSED.exec(key)?.[1];
-  if (account !== undefined) return value === false ? ofResumed(r, account) : null;
-  const [, bot, shared, skill] = SKILL.exec(key) ?? [];
-  if (skill !== undefined) return ofSkill({ skill, bot, source: shared ?? '' }, value);
-  const [, who, space, tool] = TOOL.exec(key) ?? [];
-  return who === undefined || space === undefined || tool === undefined
-    ? null
-    : [ofTool(who, space, tool, value)];
-}
-
-/** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
-function ofResumed(r: Reader, id: string): string[] | null {
-  const row = r.prepare('SELECT label, space FROM accounts WHERE id = ?').get([id]);
-  if (row === undefined) return null;
-  const name = `The account ${quote(String(row['label']))} in ${capital(String(row['space']))}`;
-  return [`${name} is no longer paused. Your bots may use it again, and what waited for it goes on.`];
-}
-
-function ofTool(who: string, space: string, tool: string, value: Json): string {
-  const where = space === '*' ? '' : ` in ${capital(space)}`;
-  const name = `${who === '*' ? 'Every bot' : `The bot ${who}`}${where}`;
-  if (value === 'block') return `${name} may never use ${tool}.`;
-  if (value === 'always_ask') return `${name} asks each time before it uses ${tool}.`;
-  if (value === 'allow')
-    return `${name} may use ${tool}. It is not blocked, and asks only when something else says so.`;
-  return `${name} has no setting for ${tool} any more, so a wider one or none counts.`;
-}
-
-function ofSkill(
-  { skill, bot, source }: { skill: string; bot: string | undefined; source: string },
-  value: Json,
-): string[] {
-  const from = bot !== undefined ? ` of the bot ${bot}` : source === 'shared' ? '' : ` from ${source}`;
-  const name = `The skill "${skill}"${from}`;
-  if (value === null) return [`${name} has no setting any more.`];
-  const { enabled, bots, scripts, vouched, localSummary } = fields(value);
-  if (enabled !== true) return [`${name} is off.`];
-  const named = listed(bots);
-  const count = Object.keys(fields(scripts ?? null)).length;
-  return [
-    `${name} is on, for ${named === '' ? 'every bot that has it' : `these bots: ${named}`}, as it is now.`,
-    ...(count === 0 ? [] : [`Bots may copy and run ${count === 1 ? 'its script' : `its ${count} scripts`}.`]),
-    ...(vouched === undefined ? [] : ['Its text counts as your own words.']),
-    ...(typeof localSummary === 'string' ? [`Bots read this about it: ${quote(localSummary)}.`] : []),
-  ];
-}
-
-/** What a right of one bot says. Null for a right that nobody has put into words. */
-export function ofBot(key: string, value: Json): string[] | null {
-  const [, bot = '', right = ''] = RIGHT.exec(key) ?? [];
-  const name = `The bot ${bot}`;
-  const names = listed(value);
-  switch (right) {
-    case 'mode':
-      if (value === 'run_everything')
-        return [
-          `${name} works without asking first while you are there. What always needs your signature still asks.`,
-        ];
-      if (value === 'read_only') return [`${name} only reads. It changes nothing and sends nothing.`];
-      return [`${name} asks first, before anything has an effect outside.`];
-    case 'spaces':
-      if (value === null) return [`${name} goes back to the spaces that it began with.`];
-      return [names === '' ? `${name} works in no space.` : `${name} works in: ${names}.`];
-    case 'primary':
-      return [value === true ? `${name} becomes your main bot.` : `${name} is not your main bot by name.`];
-    case 'tools.allow':
-      if (value === null) return [`${name} goes back to the tools that it began with.`];
-      return [
-        names === ''
-          ? `${name} may use no tool that has an effect outside.`
-          : `Of the tools that have an effect outside, the bot ${bot} may use: ${names}.`,
-      ];
-    case 'tools.pinned':
-      return [names === '' ? `${name} has no tool always at hand.` : `${name} always has at hand: ${names}.`];
-    case 'peers_readable':
-      return [
-        names === ''
-          ? `${name} may read the notes of no other bot.`
-          : `${name} may read the notes of these bots: ${names}.`,
-      ];
-    default:
-      return null;
-  }
-}
-
-function ofEntry(key: string, value: Json): string[] | null {
-  const [, space, name] = ENTRY.exec(key) ?? [];
-  if (space === undefined || name === undefined) return null;
-  const where = `Bots in ${capital(space)}`;
-  if (value === null) return [`${where} may no longer use ${name}.`];
-  const { kind, local, trains, dataClasses, models, profiles } = fields(value);
-  if (kind === 'search') return [`${where} may send what they look for to ${name}.`];
-  if (kind === 'reader') return [`${where} may have pages read by ${name}.`];
-  if (kind !== 'model') return [`${where} may use ${name} as it is written below.`];
-  const may = Array.isArray(models)
-    ? models.map((m) => (typeof m === 'string' ? m : (fields(m)['model'] ?? null)))
-    : [];
-  const signIns = Object.entries(fields(profiles ?? null)).flatMap(([id, on]) => (on === true ? [id] : []));
-  return [
-    local === true
-      ? `${where} may use ${name}, which runs on your own Mac.`
-      : `${where} may send what they work on to ${name}.`,
-    ...(listed(dataClasses) === '' ? [] : [`It may get data of these kinds: ${listed(dataClasses)}.`]),
-    ...(listed(may) === '' ? [] : [`Its models: ${listed(may)}.`]),
-    ...(signIns.length === 0 ? [] : [`With these sign-ins: ${listed(signIns)}.`]),
-    ...(local === true || trains === 'no'
-      ? []
-      : ['Nobody has said that it does not learn from what it gets.']),
-  ];
+/** `shell.run`: "run commands on your Mac". One that nobody gave words is named as it is: `post.send` is "post, send". */
+export function effectWords(name: string): string {
+  const act = ACTS[name];
+  if (act !== undefined) return act;
+  const [tool = '', operation = ''] = name.split('.');
+  return operation === '' || operation === '*' ? named(tool) : `${named(tool)}, ${named(operation)}`;
 }

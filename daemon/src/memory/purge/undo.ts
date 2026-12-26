@@ -1,6 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { type Document, visit } from 'yaml';
-import { readBot, withRights, writeBot } from '../../bots/bot-file.ts';
+import { readBot } from '../../bots/bot-file.ts';
 import type { HomeFile, HomeRepo } from '../../bots/home-repo.ts';
 import { XinuError } from '../../errors.ts';
 import { NotPlain, plainDocument } from '../../plain-yaml.ts';
@@ -9,12 +8,12 @@ import { readTask } from '../../tasks/schema/check.ts';
 import type { TaskJson } from '../../tasks/schema/types.ts';
 import { spaceIn, textOf } from '../../tasks/teach/files.ts';
 import type { Reader } from '../types.ts';
+import { BOT, RIGHTS, documentIn, remarksIn, withRightsOf, withoutRemarks } from './bot-doc.ts';
 import { type Commit, signedSkills } from './skill-words.ts';
 import { type Value, isRecord, rebased, same } from './undo-merge.ts';
 
 /** What somebody has to be able to read afterwards. Whole lines are never cut out of it (CHANGES 802). */
 const TYPED = /^bots\/([^/]+)\/(?:BOT\.yaml|skills\/[^/]+\/.+)$/u;
-const BOT = /^bots\/([^/]+)\/BOT\.yaml$/u;
 const TASK = /^bots\/[^/]+\/skills\/[^/]+\/task\.json$/u;
 /** Who writes to `home/` in the name of a purge. */
 export const PURGE = { kind: 'system', job: 'purge' } as const;
@@ -138,18 +137,6 @@ const lost = (put: ReadonlySet<string>, now: readonly string[]): string[] => {
 
 // -- BOT.yaml
 
-/** Copies of what the owner has signed: the policy says them, and a purge changes none of it. */
-const RIGHTS = new Set(['spaces', 'primary', 'archived', 'mode', 'tools', 'peers_readable']);
-const LONGEST_NAME = 40;
-/** The document of a file; null for one that cannot be read, as an old version may be. */
-function documentIn(text: string | null): Document | null {
-  try {
-    return text === null ? null : plainDocument(text).doc;
-  } catch (e) {
-    if (e instanceof NotPlain) return null;
-    throw e;
-  }
-}
 const fieldsOf = (text: string | null): JsonObject => {
   const all: unknown = documentIn(text)?.toJS();
   return Object.fromEntries(Object.entries(isRecord(all) ? all : {}).filter(([key]) => !RIGHTS.has(key)));
@@ -183,7 +170,7 @@ class BotUnit implements Undone {
     if (is !== null) {
       if (theirs) this.#note(was, is);
       const known = reverts ? this.#said.get(is) : undefined;
-      this.#clean = known ?? (theirs ? this.#withRightsOf(this.#clean, is) : this.#rebased(was, is));
+      this.#clean = known ?? (theirs ? withRightsOf(this.#slug, this.#clean, is) : this.#rebased(was, is));
       this.#said.set(is, this.#clean);
     } else this.#clean = null;
     this.#last = is;
@@ -198,20 +185,9 @@ class BotUnit implements Undone {
   }
 
   #note(was: string | null, is: string): void {
-    const [words, remarks] = [new Set(wordsOfBot(was)), new Set(remarksIn(was))];
+    const [words, remarks] = [new Set(wordsOfBot(was)), new Set(remarksIn(documentIn(was)))];
     for (const text of wordsOfBot(is)) if (!words.has(text)) this.#put.add(text);
-    for (const text of remarksIn(is)) if (!remarks.has(text)) this.#remarks.add(text);
-  }
-  /** The file without what goes, or that of a bot of which nothing is known, with the rights that stand in this one. */
-  #withRightsOf(clean: string | null, is: string): string {
-    const name = [...this.#slug].slice(0, LONGEST_NAME).join('');
-    try {
-      const { says, file } = readBot(is);
-      return withRights(clean ?? writeBot({ name }, says), { rights: says, archived: file.archived });
-    } catch (e) {
-      if (e instanceof XinuError) return clean ?? `name: ${JSON.stringify(name)}\n`;
-      throw e;
-    }
+    for (const text of remarksIn(documentIn(is))) if (!remarks.has(text)) this.#remarks.add(text);
   }
   /** What was changed between the two, on the file without what goes. */
   #rebased(was: string | null, is: string): string {
@@ -226,43 +202,14 @@ class BotUnit implements Undone {
         if (fields[key] === undefined) doc.delete(key);
         else doc.set(key, doc.createNode(fields[key]));
       }
-      withoutRemarks(doc, this.#remarks);
+      if (this.#remarks.size > 0) withoutRemarks(doc, (line) => this.#remarks.has(line));
       const text = doc.toString({ lineWidth: 0 });
       readBot(text);
       return text;
     } catch (e) {
       if (!(e instanceof XinuError) && !(e instanceof NotPlain)) throw e;
-      return this.#withRightsOf(null, is);
+      return withRightsOf(this.#slug, null, is);
     }
-  }
-}
-interface Remarked {
-  comment?: string | null | undefined;
-  commentBefore?: string | null | undefined;
-}
-const linesOf = (text: string | null | undefined): string[] => text?.split('\n') ?? [];
-/** Every place of a file that can hold a comment. */
-function remarked(doc: Document): Remarked[] {
-  const found: Remarked[] = [doc];
-  visit(doc, { Node: (_, node) => void found.push(node) });
-  return found;
-}
-function remarksIn(text: string | null): string[] {
-  const doc = documentIn(text);
-  return (doc === null ? [] : remarked(doc))
-    .flatMap((x) => [...linesOf(x.commentBefore), ...linesOf(x.comment)])
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-}
-function withoutRemarks(doc: Document, gone: ReadonlySet<string>): void {
-  const left = (text: string | null | undefined): string | null => {
-    const lines = linesOf(text).filter((line) => !gone.has(line.trim()));
-    return lines.length === 0 ? null : lines.join('\n');
-  };
-  if (gone.size === 0) return;
-  for (const x of remarked(doc)) {
-    if (x.commentBefore != null) x.commentBefore = left(x.commentBefore);
-    if (x.comment != null) x.comment = left(x.comment);
   }
 }
 

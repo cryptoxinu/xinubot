@@ -3074,7 +3074,7 @@ the vault without a word from them and without a question, in every way it can a
    password is not.
 7. **Files under `home/`** (2026-12-24). The same rules run before every write there. What the owner writes on a route,
    and the changed words of a proposal they accept, go through the intake: the value to the vault, the stand-in into the
-   file, one quiet line in the chat ("I moved a password from SOUL.md to the vault.") with Undo. A file that was changed
+   file, one quiet line in the chat ("I moved a password from Poppy’s notes to the vault.") with Undo. A file that was changed
    by hand is handled at the next look, before anybody is asked about it; where the value stands in a commit made by
    hand, the history is written anew as a purge does it, and when that fails the line says that an older commit still
    holds it. A text that a bot or a package brings is refused when it holds a value. A value from a file is always an item
@@ -5693,7 +5693,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
    `onInk`. Off: the disc is `fillSoft`. A lamp's own colour is a dot of 8 beside its state. Not answering, or out
    of reach: only the icon fades, to 40 percent; the name and the state stay in `text2`, at 4.5 to 1 or more in
    both modes, with `wifi.slash` before the state. A tap sets; a hold opens the part. A tap on a `guarded` part
-   opens it too.
+   opens it too. A press of 0.4 seconds or more by the times of its own touches is a hold and never sets anything,
+   however late a busy app hears of it. One that moves away, or that the page takes for scrolling, does nothing.
 5. A held tile is a sheet as high as its content: the name as a title, one tall bar for the level (the finger moves
    it anywhere on the bar), a row of five whites and six colours for a lamp that has them, a number with minus and
    plus for a temperature. Under it, in words: "On since 18:42, by Evening" and the quiet action "History".
@@ -7223,6 +7224,23 @@ that names no bot may count in its own chat only. In a language without a list m
 Tests: `sensitive.words`, `sensitive.everyday`, `sensitive.languages`, `sensitive.numbers`, `sensitive.week`,
 `sensitive.later`, `sensitive.addresses`, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
 `sensitive.unattended`, `order.*`, `ordered.*`, `kept_back.*`, `told.*`.
+
+**R-544. After a restore the Mac proves itself first, and one that cannot is told nothing.** SEC-282 stands. The code on
+the screen and the six digits show that the owner stands before a Mac, not that it is the one this phone knew.
+
+1. After its pairing the app makes 32 random bytes, keeps them with its keys and gives them to the daemon once
+   (`POST /devices/continuity`). A phone that was paired before does it at its next opening. The backup holds them.
+2. "Pair again" after a restore asks the daemon of the scanned code for its proofs (`POST /pair/successor`) before the
+   phone says a word about itself. Only when its own is among them does it send `rePair`, and keep its device key, its
+   ledger, the head of the log and what waits. The six digits are compared as well.
+3. Without a proof nothing is handed over: no former device id, no old key, no ledger, no waiting message. So it is when
+   the phone was paired after the backup, when the owner had ended it, and when the code is that of another bot. The app
+   says so, and pairs only when the owner asks for it, as a new device with new keys.
+4. What the owner wrote and had not sent, the half-written text and its files included, stays on the phone to be read and
+   copied. Nothing sends it, and it goes when the owner deletes it.
+
+Tests: `successor.*` (`daemon/test/gateway`, and with a real backup `daemon/test/restore/phone-proof.test.ts`),
+`OnePairingTests`, `testAMacWithoutTheProofIsToldNothing`.
 
 **R-546. Where the backups go is the owner's choice, and the devices hear of it.** Whoever holds the folder and the key
 holds everything that is in the backups. An audit found that anybody who sat at an unlocked Mac could choose another folder

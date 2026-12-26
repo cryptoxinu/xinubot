@@ -34,11 +34,11 @@ import XinuSync
     ) {}
     model.end(of: model.reading, isVisible: true)
     await model.load()
-    guard case .owner(_, let text?, _) = model.content else {
+    guard case .owner(_, let text?, let words, _) = model.content else {
       Issue.record("no text")
       return
     }
-    #expect(ChangeWords.isFullAccess(text))
+    #expect(ChangeWords.isFullAccess(text) && words.isEmpty, "the whole text is shown")
     #expect(!model.canSign, "it has not been read")
     model.end(of: model.reading, isVisible: true)
     await model.sign()
@@ -189,7 +189,7 @@ import XinuSync
       model.end(of: model.reading, isVisible: true)
       #expect(!model.canSign)
     }
-    let good = await sheet(change("prp_1", sha256Hex(Samples.diff)), workspace)
+    let good = await sheet(change("prp_1", sha256Hex(Samples.ruleDiff)), workspace)
     good.end(of: good.reading, isVisible: true)
     #expect(good.canSign)
   }
@@ -206,7 +206,7 @@ import XinuSync
       .policy(
         OwnerPolicy(
           expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
-          diffDigest: sha256Hex(Samples.diff), policyVersion: 3)), workspace)
+          diffDigest: sha256Hex(Samples.ruleDiff), policyVersion: 3)), workspace)
     guard case .loading = model.content else {
       Issue.record("it gave up")
       return
@@ -242,7 +242,7 @@ import XinuSync
     model.end(of: model.reading, isVisible: true)
     await model.sign()
     #expect(model.problem == nil && model.isDone)
-    #expect(await demo.daemon.settings["full_access"] == .string("newer"))
+    #expect(await demo.daemon.settings.choices["full_access"] == .string("newer"))
     try await eventually("the card is done") {
       try await workspace.store.card(card.id)?.state != .open
     }
@@ -252,7 +252,7 @@ import XinuSync
   @Test func aSuggestionThatOnlySaysSoIsKeptOrDropped() {
     let card = Samples().card(Samples.proposal(oneLine: "More", Samples.newAccess))
     let actions = Catalog(registrations).actions(card, CardStatus())
-    #expect(actions.map { String(localized: $0.title) } == ["Keep", "Drop"])
+    #expect(actions.map { String(localized: $0.title) } == ["Keep", "Decline"])
   }
 
   @Test func everyLineOfAChangeIsShown() {
@@ -266,6 +266,10 @@ import XinuSync
           .point("Write: all"), .plain("End."),
         ])
     #expect(ChangeWords.isDiff("- Old\n+ New") && !ChangeWords.isDiff(Samples.access))
+    // What the signed text says itself is read there. Only what it does not say has sentences beside it.
+    #expect(ChangeWords.saysItself(Samples.access))
+    #expect(!ChangeWords.saysItself("+ provider_entry work/openai = {}"))
+    #expect(!ChangeWords.saysItself("thing_setting a.b: not set -> \"on\""))
   }
 
   // MARK: Pictures

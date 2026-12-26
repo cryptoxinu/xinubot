@@ -263,6 +263,8 @@ export interface HostApproval {
 }
 export interface Presence {
   active(): { deviceId: string; canApprove: boolean; since: number }[];
+  /** Whether a stream of the device is open: what is committed reaches it without a push. */
+  connected(deviceId: string): boolean;
 }
 export type SetupName = SetupRow['name'];
 /** What a row says at this moment, read from what is stored. */

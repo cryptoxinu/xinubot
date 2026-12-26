@@ -5,7 +5,7 @@ import { digestOf } from '../../src/access/manifest.ts';
 import { RIGHTS } from '../../src/bots/rights.ts';
 import { worksByMode } from '../../src/policy/access.ts';
 import { RECIPIENT_KINDS } from '../../src/policy/types.ts';
-import { wordsOfItem } from '../../src/policy/item-words.ts';
+import { wordsOfItem } from '../../src/policy/signed-words.ts';
 import { type Call, mail, send } from '../fakes/fixture-tools.ts';
 import { botsStart } from '../support/bots-start.ts';
 import {
@@ -189,6 +189,12 @@ test('access.words: every item that the owner can sign is said in a sentence', a
       assert.doesNotMatch(line, /thing_setting|bot_permission|provider_entry|tools\.allow|run_everything/);
     }
   }
+  await t.test('what the owner vouches for a provider is said', () => {
+    const entry = (trains: string): string =>
+      says('provider_entry', 'work/fake', { kind: 'model', trains, models: ['a'] }).join(' ');
+    assert.match(entry('no'), /You confirm that fake does not learn from what it gets\./);
+    assert.match(entry('unknown'), /Nobody has said that it does not learn/);
+  });
   await t.test('one that nobody put into words is not shown to be signed', () => {
     for (const [kind, key] of [
       ['thing_setting', 'something.new'],

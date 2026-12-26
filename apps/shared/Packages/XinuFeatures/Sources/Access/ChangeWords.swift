@@ -41,6 +41,11 @@ enum ChangeWords {
     return line.contains(" -> ") && kind.allSatisfy { $0 == "_" || ("a"..."z").contains($0) }
   }
 
+  /// Its own sentences say what it does. A list of lines that came and went does not.
+  static func saysItself(_ text: String) -> Bool {
+    !isDiff(text) && lines(text).contains { if case .exact = $0 { false } else { true } }
+  }
+
   static func lines(_ text: String) -> [Line] {
     text.split(separator: "\n").map(String.init).map {
       if isSetting($0) { return .exact($0) }

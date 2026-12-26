@@ -4,6 +4,7 @@ import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
+import XinuSigning
 import XinuStore
 import XinuVerify
 
@@ -27,6 +28,7 @@ import XinuVerify
     try await eventually("the talk is here") {
       try await workspace.store.thread(thread, limit: 1).thread != nil
     }
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
     await mac.turn { $0.unreachable = .hostSilent }
     let file = try await workspace.attach(
       Data("canary file".utf8), name: "c.txt", mediaType: "text/plain")
@@ -67,14 +69,96 @@ import XinuVerify
     phone.client.beginPairing(.newKeys)
     let pairing = try #require(phone.client.pairing)
     await pairing.scanned(other.qr, deviceName: "Test phone")
-    #expect(pairing.step == .failed(.alreadyPaired))
-    #expect(await other.seen.isEmpty)
-    #expect(await other.greetings == 0)
+    #expect(pairing.step == .unproven)
+    await isClean(other)
     guard case .open(let workspace) = phone.client.phase else {
       Issue.record("the old pairing is gone")
       return
     }
     #expect(try await workspace.store.outbox().count == 2)
+  }
+
+  /// R-544. Without the proof nothing is said to it, nothing is handed over, and what was not sent is here to be copied.
+  @Test func aMacWithoutTheProofGetsANewDevice() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    let old = try #require(phone.identity)
+    let oldKey = try phone.vault.signers(old.keys).device.keyId
+    // Another one was restored there, and it knows other devices.
+    let stranger = FakeDaemon(host: "c.example.net")
+    await stranger.enrol("dev_9", signPub: "", secret: base64url(LinkKeys.newSecret()))
+    await other.restore(from: stranger.backup)
+    phone.client.beginPairing(.newKeys)
+    let pairing = try #require(phone.client.pairing)
+    await pairing.scanned(other.qr, deviceName: "Test phone")
+    #expect(pairing.step == .unproven)
+    #expect(await other.seen.map(\.path) == ["/pair/successor"])
+    #expect(await other.seen.allSatisfy { $0.device.isEmpty })
+    #expect(phone.identity == old)
+
+    await pairing.goOnAsNewDevice()
+    await pairing.answer(match: true)
+    try #require(pairing.step == .done)
+    guard case .open(let workspace) = phone.client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("live") { workspace.link.isLive }
+    #expect(await other.rePairs.isEmpty)
+    let new = try #require(phone.identity)
+    #expect(try phone.vault.signers(new.keys).device.keyId != oldKey)
+    #expect(new.auditN == nil && new.knownDevices?.contains(old.deviceId) != true)
+    #expect(await other.ledgers.allSatisfy(\.isEmpty))
+    try await eventually("the words are kept") { workspace.kept.count == 3 }
+    let words = workspace.kept.flatMap(\.blocks).compactMap {
+      if case .text(let text) = $0 { text.text } else { nil }
+    }
+    #expect(words == ["canary words", "canary draft"])
+    let file = try #require(workspace.kept.flatMap(\.files).first)
+    #expect(workspace.store.file(file) == Data("canary file".utf8))
+    // Nothing sends them, not even a tap that means another message.
+    for item in workspace.kept { try await workspace.outbox.resend(item.id) }
+    await workspace.pauseSync()
+    await workspace.resumeSync()
+    try await eventually("live again") { workspace.link.isLive }
+    await isClean(other)
+
+    await workspace.close()
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .open(let third) = again.client.phase else {
+      Issue.record("it does not open again")
+      return
+    }
+    try await eventually("still there") { third.kept.count == 3 }
+    try await third.discardKept()
+    try await eventually("gone") { third.kept.isEmpty }
+    #expect(third.store.file(file) == nil)
+    await isClean(other)
+    await third.close()
+  }
+
+  /// A phone that was paired before the secret was there gives it at the next opening, once.
+  @Test func anOlderPairingGivesItsSecretToo() async throws {
+    defer { clean() }
+    let phone = phone()
+    await phone.client.start()
+    let workspace = try await phone.pair(.first, mac)
+    try await eventually("given") { phone.identity?.gaveSecret == true }
+    let first = await mac.secrets
+    var identity = try #require(phone.identity)
+    identity.gaveSecret = nil
+    phone.identities.save(.paired(identity))
+    await workspace.close()
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .open(let second) = again.client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("said") { again.identity?.gaveSecret == true }
+    #expect(await mac.secrets == first)
+    await second.close()
   }
 
   @Test func anotherMacBeginsWithNothing() async throws {
@@ -177,7 +261,7 @@ import XinuVerify
     async let one: Void = pairing.scanned(other.qr, deviceName: "Test phone")
     async let two: Void = pairing.scanned(other.qr, deviceName: "Test phone")
     _ = await (one, two)
-    #expect(pairing.step == .failed(.alreadyPaired))
+    #expect(pairing.step == .unproven)
     // While the app starts again, and while it waits for Face ID.
     let again = phone.relaunched()
     #expect(again.client.beginPairing(.first) == .alreadyPaired)
@@ -189,27 +273,34 @@ import XinuVerify
     phone.mirror.breaks.withLock { $0 = true }
     await phone.client.wipe()
     #expect(phone.client.beginPairing(.first) == .alreadyPaired)
-    #expect(await other.seen.isEmpty)
-    #expect(await other.greetings == 0)
+    // It was asked once for its proof, and heard nothing of who asks.
+    #expect(await other.seen.map(\.path) == ["/pair/successor"])
+    #expect(await other.seen.allSatisfy { $0.device.isEmpty })
+    await isClean(other)
   }
 
-  /// The journal says what comes before it is done.
+  /// The journal says what comes before it is done. The last word is that the Mac has the secret of this device.
   @Test func everyStepIsWrittenDownFirst() async throws {
     defer { clean() }
     let phone = phone()
     await phone.client.start()
     phone.end.forget()
-    try await phone.pair(.first, mac).pauseSync()
+    let first = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await first.pauseSync()
     #expect(
-      phone.end.log == [
+      // Once it is connected, the journal also keeps what the phone knows of the Mac.
+      phone.end.log.prefix(6) == [
         "unpaired", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
     phone.vault.state.withLock { $0.changeFaces() }
     await mac.showCode()
-    try await phone.pair(.newKeys, mac).pauseSync()
+    let second = try await phone.pair(.newKeys, mac)
+    try await eventually("it has the new one") { phone.identity?.gaveSecret == true }
+    await second.pauseSync()
     #expect(
-      phone.end.log == [
+      phone.end.log.prefix(6) == [
         "refreshing", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
@@ -468,172 +559,5 @@ import XinuVerify
     #expect(await other.seen.isEmpty)
     #expect(try await locked.store.outbox().count == 2)
     await locked.close()
-  }
-}
-
-/// One phone whose disk outlives the app.
-@MainActor
-private struct Phone {
-  let vault: SoftwareVault
-  let identities: MemoryIdentityStore
-  let mirror: BreakingVault
-  let hosts: Hosts
-  /// Ends the app before one of its next writes.
-  let end = End()
-  let notifier = TestNotifier()
-  let session = TestSession()
-  let client: Client
-
-  init(_ macs: [FakeDaemon], folder: URL) {
-    self.init(
-      SoftwareVault(), MemoryIdentityStore(), BreakingVault(folder: folder),
-      .init(Dictionary(uniqueKeysWithValues: macs.map { ($0.host, $0) })))
-  }
-
-  private init(
-    _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ mirror: BreakingVault,
-    _ hosts: Hosts
-  ) {
-    (self.vault, self.identities, self.mirror, self.hosts) = (vault, identities, mirror, hosts)
-    client = Client(
-      platform: Platform(
-        keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
-        notifier: notifier, links: TestLinks(), session: session),
-      identities: EndingIdentities(inner: identities, end: end),
-      transport: { place, _ in
-        guard case .name(let host) = place else { return nil }
-        return hosts.withLock { $0[host]?.transport }
-      },
-      clock: QuickClock())
-  }
-
-  /// The app was ended and starts again.
-  func relaunched() -> Phone { Phone(vault, identities, mirror, hosts) }
-
-  var identity: Identity? { try? identities.identity() }
-
-  func pair(_ reason: PairingReason, _ mac: FakeDaemon) async throws -> Workspace {
-    client.beginPairing(reason)
-    let pairing = try #require(client.pairing)
-    await pairing.scanned(mac.qr, deviceName: "Test phone")
-    await pairing.answer(match: true)
-    try #require(pairing.step == .done)
-    guard case .open(let workspace) = client.phase else { throw CancellationError() }
-    try await eventually("live") { workspace.link.isLive }
-    return workspace
-  }
-}
-
-/// Which Mac answers under which name.
-private final class Hosts: Sendable {
-  private let macs: Mutex<[String: FakeDaemon]>
-  init(_ macs: [String: FakeDaemon]) { self.macs = Mutex(macs) }
-  func withLock<T: Sendable>(_ work: (inout [String: FakeDaemon]) -> T) -> T {
-    macs.withLock { work(&$0) }
-  }
-}
-
-/// A folder that cannot always be removed.
-private final class BreakingVault: MirrorVault {
-  let breaks = Mutex(false)
-  private let inner: FolderVault
-  init(folder: URL) { inner = FolderVault(folder: folder) }
-  var persistent: Bool { true }
-  func open(_ pairing: PairingId) -> StoreLocation { inner.open(pairing) }
-  func lock() {}
-  func destroy() throws {
-    if breaks.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
-    try inner.destroy()
-  }
-}
-
-/// After so many writes the process is gone, and nothing it still tries reaches the disk.
-private final class End: Sendable {
-  private struct Gone: Error {}
-  private let left = Mutex<Int?>(nil)
-  private let names = Mutex<[String]>([])
-  /// The writes in their order.
-  var log: [String] { names.withLock { $0 } }
-  func forget() { names.withLock { $0 = [] } }
-  func after(_ steps: Int) { left.withLock { $0 = steps } }
-  var came: Bool { left.withLock { $0.map { $0 < 0 } ?? false } }
-  func step(_ name: String) throws {
-    names.withLock { $0.append(name) }
-    try left.withLock {
-      guard let steps = $0 else { return }
-      $0 = steps - 1
-      if steps <= 0 { throw Gone() }
-    }
-  }
-}
-
-private struct EndingKeys: KeyVault {
-  let inner: SoftwareVault
-  let end: End
-  var biometry: Biometry { inner.biometry }
-  var approvalKeyKind: String { inner.approvalKeyKind }
-  func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner {
-    try end.step("device key")
-    return inner.makeDeviceKey(ref)
-  }
-  func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
-    try end.step("approval key")
-    return try inner.makeApprovalKey(ref)
-  }
-  func makeLinkKey(_ ref: KeyRef) throws -> String {
-    try end.step("link key")
-    return try inner.makeLinkKey(ref)
-  }
-  func linkSecret(_ ref: KeyRef) -> Data? { inner.linkSecret(ref) }
-  func signers(_ ref: KeyRef) throws -> (
-    device: any DeviceSigner, approval: (any ApprovalSigner)?
-  ) { try inner.signers(ref) }
-  func destroy(_ ref: KeyRef) throws {
-    try end.step("these keys go")
-    inner.destroy(ref)
-  }
-  func destroy(allBut ref: KeyRef?) throws {
-    try end.step("other keys go")
-    inner.destroy(allBut: ref)
-  }
-}
-
-private struct EndingIdentities: IdentityStore {
-  let inner: MemoryIdentityStore
-  let end: End
-  func load() -> PairingRecord? { inner.load() }
-  func save(_ record: PairingRecord) throws {
-    try end.step(record.step)
-    inner.save(record)
-  }
-  func clear() throws {
-    try end.step("nothing")
-    inner.clear()
-  }
-}
-
-private struct EndingMirror: MirrorVault {
-  let inner: BreakingVault
-  let end: End
-  var persistent: Bool { true }
-  func open(_ pairing: PairingId) throws -> StoreLocation {
-    try end.step("store")
-    return inner.open(pairing)
-  }
-  func lock() {}
-  func destroy() throws {
-    try end.step("stores go")
-    try inner.destroy()
-  }
-}
-
-extension PairingRecord {
-  fileprivate var step: String {
-    switch self {
-    case .unpaired: "unpaired"
-    case .paired: "paired"
-    case .refreshing: "refreshing"
-    case .wiping: "wiping"
-    }
   }
 }
