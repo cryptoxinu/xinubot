@@ -122,12 +122,12 @@ for (const way of WAY)
     await switchMail(d, account, 'starts_work');
     const made = await rules.put(each);
     if (!made.free) await rules.enable(made.ref);
-    /** When it looked last, and null while it has no place in the mailbox. */
-    const looked = (): number | null => {
+    const watch = (): { at?: number; activation?: string } => {
       const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:mail'");
-      const state = w?.['state'];
-      return typeof state === 'string' ? ((JSON.parse(state) as { at: number } | null)?.at ?? null) : null;
+      return (JSON.parse((w?.['state'] as string | null) ?? '{}') ?? {}) as ReturnType<typeof watch>;
     };
+    /** When it looked last, and null while it has no place in the mailbox. */
+    const looked = (): number | null => watch().at ?? null;
     const begun = (): number => d.rows("SELECT id FROM occurrences WHERE automation = 'each'").length;
     await until('it knows its place', () => looked() !== null);
 
@@ -150,8 +150,8 @@ for (const way of WAY)
     await d.waited(MINUTE + 1000);
     await until('it has forgotten its place', () => looked() === null);
     assert.deepEqual([await row(), cards()], [{ ...runs, waits }, before], 'nobody is told in another way');
+    // The time stands still: once it is on, nobody waits a minute for the first look.
     await switchMail(d, account, 'starts_work');
-    await d.waited(MINUTE + 1000);
     await until('it knows its place again', () => looked() !== null);
     assert.deepEqual(await row(), runs);
     const at = looked() ?? 0;
@@ -166,7 +166,9 @@ for (const way of WAY)
     // Off, a mail, and on again before anybody has looked.
     await switchMail(d, account, 'starts_work', false);
     box.put({ at: d.host.clock.now(), subject: 'Between two looks' });
+    const { activation } = watch();
     await switchMail(d, account, 'starts_work');
+    await until('it began anew', () => looked() !== null && watch().activation !== activation);
     for (let n = 0; n < 2; n += 1) {
       const last = looked() ?? 0;
       await d.waited(MINUTE + 1000);

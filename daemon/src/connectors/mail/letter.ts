@@ -40,7 +40,8 @@ const ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9.-]{1,253}$/i;
 const wrong = (what: string): XinuError => new XinuError('invalid_argument', what);
 
 export function mustBeAddress(address: string): string {
-  if (!ADDRESS.test(address)) throw wrong('this address cannot be written to from here');
+  if (!ADDRESS.test(address))
+    throw new XinuError('invalid_argument', 'this address cannot be written to from here', { address });
   return address;
 }
 /** What was approved goes as it is or not at all: nothing is cut or cleaned here any more, where nobody sees it. */
@@ -138,7 +139,7 @@ function filePart(f: LetterFile): string {
 const ROOM_FOR_LINES = 8 * 1024;
 const ROOM_FOR_FILE = 400;
 /**
- * How many bytes `writtenOut` gives at most for a mail to this target, before a file of it is read, so that the owner hears
+ * How many bytes `writtenOut` gives at most for a mail to this target, by the sizes that stand in it, before a file of it is read, so that the owner hears
  * that it is too large before they say yes. It is a few thousand more than it will be, and never less.
  */
 export function bytesOut(target: MailTarget, text: Uint8Array = new Uint8Array()): number {

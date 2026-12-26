@@ -177,6 +177,11 @@ export interface MailBackend {
   changes(c: Credentials, position: string): Promise<Changes>;
   /** The ids of what came into the inbox since then, for a position that is lost. */
   inboxSince(c: Credentials, since: number, limit: number): Promise<{ ids: string[]; all: boolean }>;
+  /**
+   * For a provider that gives a mail a new id when it is moved: the one of this very time that `isIt`, wherever it can be read
+   * now. Null when it is nowhere but in the bin.
+   */
+  moved?(c: Credentials, date: number, isIt: (h: Head) => boolean): Promise<Whole | null>;
 }
 
 /** `accounts.config` of a mail account, beside `connection`. */

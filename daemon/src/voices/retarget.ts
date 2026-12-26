@@ -27,12 +27,18 @@ export function retarget(now: JsonObject, wanted: Json | undefined, subject: str
   // An app writes the fields in an order of its own.
   if (isDeepStrictEqual(target, now)) return now;
   if (!validateSendTarget(target)) return refuse('that is nowhere to send to');
-  if (peopleIn(now) === null) return refuse('ask for a new draft to write to somebody else');
-  const free = new Set<string>([...PEOPLE, ...(isReply ? [] : ['subject']), 'attachments']);
+  const isNamed = peopleIn(now) !== null;
+  const free = new Set<string>([
+    'attachments',
+    ...(isNamed ? PEOPLE : []),
+    ...(isReply || !isNamed ? [] : ['subject']),
+  ]);
   const keys = new Set([...Object.keys(now), ...Object.keys(target)]);
   for (const key of keys)
     if (!free.has(key) && !isDeepStrictEqual(now[key], (target as unknown as JsonObject)[key]))
-      return refuse(`${key} of a draft stays as it is`);
+      return refuse(
+        isNamed ? `${key} of a draft stays as it is` : 'ask for a new draft to write to somebody else',
+      );
   // Each file of the draft once at the most: the same one twice would be one more.
   const files = [...(now['attachments'] as Json[])];
   for (const a of (target as SendTarget).attachments) {
