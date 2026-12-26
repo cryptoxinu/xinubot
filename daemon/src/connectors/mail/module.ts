@@ -5,7 +5,7 @@ import type { DaemonModule } from '../../host.ts';
 import { onActionState, registerDesktopTarget } from '../../engine/registry.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import { registerSendFacts } from '../../outbound/facts.ts';
-import { bytesOf, registerSender } from '../../outbound/senders.ts';
+import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerRepliedTo,
@@ -158,12 +158,7 @@ export function mailModule(o: {
         ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
       });
       sender = out;
-      registerSender('mail', {
-        // Whose yes it is was judged before, and a mail server asks for none.
-        send: (a, key, _, signal) => out.send(a, key, bytesOf(a), signal),
-        readBack: (a) => out.readBack(a),
-        canSend: (target) => out.canSend(target),
-      });
+      registerSender('mail', out);
       const facts = { mail: connector, store };
       const factsOf = mailFacts(facts);
       registerSendFacts('mail', factsOf);

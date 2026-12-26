@@ -176,7 +176,7 @@ const draftWith = (
   says('It is on the card, with the file. It goes out when you tap Send.'),
 ];
 /** The send is all that is to happen outside, and nothing in the owner's folder. */
-const ONE_SEND: DrawnTask['allows'] = { effects: 1, changes: () => false };
+const ONE_SEND: NonNullable<DrawnTask['allows']> = { effects: 1, changes: () => false };
 
 /** "Send the signed offer to the candidate", when two files are named "offer". */
 export function k22(draw: Draw): DrawnTask {

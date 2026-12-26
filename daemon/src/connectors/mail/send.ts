@@ -5,6 +5,7 @@ import type { Account, Credentials } from '../../connections/types.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { enteredIn } from './imap/index.ts';
@@ -38,7 +39,7 @@ const LOOK_AFTER_MS = [5_000, 25_000];
 export const maySend = (a: Account): boolean =>
   configOf(a).backend === 'imap' || stateOf(a).use === 'read_write';
 
-export class MailSender {
+export class MailSender implements Sender {
   readonly #p: SendParts;
   readonly #stop = new AbortController();
   readonly #filing = new Set<Promise<void>>();
@@ -47,9 +48,10 @@ export class MailSender {
     this.#p = p;
   }
 
-  /** Submits the mail once. `text`: the bytes that were approved. */
-  async send(a: Action, key: string, text: Uint8Array, signal: AbortSignal): Promise<Receipt> {
+  /** Submits the mail once. Whose yes it has was judged before, and no mail service asks for that. */
+  async send(a: Action, key: string, _: unknown, signal: AbortSignal): Promise<Receipt> {
     const { clock } = this.#p;
+    const text = await beforeIt(() => bytesOf(a));
     const { row, slot, binding } = await beforeIt(() => this.#rowOf(a));
     const backend = configOf(row).backend;
     const got: { letter?: Letter; taken?: Taken } = {};

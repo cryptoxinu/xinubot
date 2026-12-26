@@ -238,7 +238,7 @@ test('daemon.mail_morning: what waited in the morning is answered with one mail,
   assert.equal(await d.ask(await d.thread(), 'Answer Dana that the key is at the front desk.'), 'succeeded');
   const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft'");
   const card = JSON.parse(String(row?.['body'])) as DraftCard;
-  assert.deepEqual(mails.taken, []);
+  assert.equal(mails.taken.length, 0);
   await tapSend(d, card);
   await d.waited(10_500);
   await until('it has gone', () => d.rows("SELECT id FROM drafts WHERE state = 'sent'").length === 1);

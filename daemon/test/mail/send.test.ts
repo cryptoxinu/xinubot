@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
+import { holdBytes } from '../../src/outbound/senders.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
@@ -44,8 +45,10 @@ function actionOf(x: MailTest, t: MailTarget, key = KEY): Action {
   };
   return a as unknown as Action;
 }
-const send = (x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) =>
-  inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', bytes(text), signal));
+function send(x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) {
+  holdBytes(a, bytes(text));
+  return inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', null, signal));
+}
 const readBack = (x: MailTest, a: Action) => inTime(x, x.mailPort.sender.readBack(a));
 
 both(

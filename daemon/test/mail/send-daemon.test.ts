@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { desktopDestination, sendKeys } from '../../src/engine/module.ts';
-import { sam } from '../support/fake-auth/profiles.ts';
+import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -50,8 +50,8 @@ async function desk(t: TestContext, p: MailProvider): Promise<Desk> {
   const x = await mailDaemon(t, answers, { spaces: ['personal', 'work'] });
   const { d, mails } = x;
   assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
-  ({ mail: account } = await x.connect(p, sam, 'work'));
-  mails.box(sam).put({
+  ({ mail: account } = await x.connect(p, samAtWork, 'work'));
+  mails.box(samAtWork).put({
     ...{ id: 'm-1', thread: 't-1', at: Date.now() - HOUR, subject: 'The key', text: 'Where is the key?' },
     ...{ cc: [`Kim <${KIM}>`], headers: proofLines(p, 'firm.example') },
   });
@@ -87,7 +87,7 @@ for (const p of ['google', 'microsoft'] as const)
     assert.deepEqual([x.now(first).canSend, x.now(first).state], ['out_of_scope', 'open']);
     assert.deepEqual(mails.writes(), []);
 
-    await allowMail(x, p, sam, x.account);
+    await allowMail(x, p, samAtWork, x.account);
     const changed = `${first.text} It is the small one.`;
     const { actionId } = await x.send(x.now(first), changed);
     // Whom the thread knows stands in what the owner was asked, and nobody was asked to say it.
@@ -102,7 +102,7 @@ for (const p of ['google', 'microsoft'] as const)
       ['To', 'Cc', 'Subject', 'In-Reply-To', 'X-Action-Ref'].map((n) => lineIn(mail?.lines ?? [], n)),
       [DANA, undefined, 'Re: The key', '<m-1@mail.example>', actionId],
     );
-    assert.equal(mails.box(sam).find('sent-1')?.thread, 't-1');
+    assert.equal(mails.box(samAtWork).find('sent-1')?.thread, 't-1');
     assert.equal(x.now(first).cardState, 'resolved');
     assert.equal(d.rows('SELECT 1 FROM contacts_sent WHERE handle = ?', DANA).length, 1);
 
@@ -185,7 +185,7 @@ for (const [point, went] of KILLED)
   test(`mail.send_once: killed at ${point}, the next daemon asks the mailbox and sends nothing again`, async (t) => {
     const x = await desk(t, 'google');
     const { d, mails } = x;
-    await allowMail(x, 'google', sam, x.account);
+    await allowMail(x, 'google', samAtWork, x.account);
     const s = await x.draft();
     const folder = join(dirname(d.root), 'authority');
     mkdirSync(folder);
