@@ -1,0 +1,160 @@
+import type { Json, Labels } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { Row } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import { isApproved, keepsDrafts } from './drafts.ts';
+import { isFromOutside, rowOf } from './rows.ts';
+import {
+  type Collection,
+  type Condition,
+  type FieldDef,
+  type RowOf,
+  type SortBy,
+  type Values,
+  type ViewDef,
+  isEmpty,
+} from './types.ts';
+import { folded, orderOf, same } from './values.ts';
+
+export interface Question {
+  where: readonly Condition[];
+  sort: readonly SortBy[];
+  limit: number;
+  /** The last row of the page before. */
+  after?: string;
+  /** Also what the owner has not approved yet, in a tracker that keeps the two apart. */
+  includeDraft?: boolean;
+}
+export interface Found {
+  rows: RowOf[];
+  total: number;
+  draftsLeftOut: number;
+  /** Set when there are more: the last row of this page. */
+  next?: string;
+  labels: Labels;
+}
+
+type Test = (data: Values) => boolean;
+function testOf(f: FieldDef, { op, value = null }: Condition): Test {
+  const is = (v: Json): Test => {
+    const want = f.type === 'text' ? folded(String(v)) : v;
+    return (d) => {
+      const has = d[f.name];
+      if (isEmpty(has)) return false;
+      return f.type === 'text' ? folded(String(has)) === want : same(has, v);
+    };
+  };
+  const ordered =
+    (fits: (order: number) => boolean): Test =>
+    (d) => {
+      const has = d[f.name];
+      const order = isEmpty(has) ? null : orderOf(f, has, value);
+      return order !== null && fits(order);
+    };
+  switch (op) {
+    case 'eq':
+      return is(value);
+    case 'ne': {
+      const test = is(value);
+      return (d) => !test(d);
+    }
+    case 'in': {
+      const tests = (Array.isArray(value) ? value : []).map(is);
+      return (d) => tests.some((test) => test(d));
+    }
+    case 'contains': {
+      const part = folded(String(value));
+      return (d) => !isEmpty(d[f.name]) && folded(String(d[f.name])).includes(part);
+    }
+    case 'empty':
+      return (d) => isEmpty(d[f.name]);
+    case 'not_empty':
+      return (d) => !isEmpty(d[f.name]);
+    case 'lt':
+      return ordered((o) => o < 0);
+    case 'lte':
+      return ordered((o) => o <= 0);
+    case 'gt':
+      return ordered((o) => o > 0);
+    case 'gte':
+      return ordered((o) => o >= 0);
+  }
+}
+/** What was wanted first decides first, an empty field stands last in both directions, and the older row before the newer. */
+function comparer(c: Collection, sort: readonly SortBy[]): (a: Light, b: Light) => number {
+  const by = sort.flatMap(({ field, dir }) => {
+    const f = c.schema.fields.find((x) => x.name === field);
+    return f === undefined ? [] : [{ f, sign: dir === 'asc' ? 1 : -1 }];
+  });
+  return (a, b) => {
+    for (const { f, sign } of by) {
+      const [x, y] = [a.data[f.name], b.data[f.name]];
+      if (isEmpty(x) && isEmpty(y)) continue;
+      if (isEmpty(x)) return 1;
+      if (isEmpty(y)) return -1;
+      const order =
+        orderOf(f, x, y) ??
+        // Amounts of two currencies have no order, so each currency stands by itself.
+        folded(JSON.stringify(x)).localeCompare(folded(JSON.stringify(y)));
+      if (order !== 0) return order * sign;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+}
+
+/** A row with no more than what is compared, as thousands of them are read for one answer. */
+interface Light {
+  id: string;
+  data: Values;
+  row: Row;
+}
+export function query(r: Reader, c: Collection, q: Question): Found {
+  const tests = q.where.map((w) => {
+    const f = c.schema.fields.find((x) => x.name === w.field);
+    return f === undefined ? () => false : testOf(f, w);
+  });
+  const all = r
+    .prepare('SELECT * FROM records WHERE space = ? AND collection = ? AND deleted_at IS NULL ORDER BY id')
+    .all([c.space, c.slug])
+    .map((row): Light => ({ id: String(row['id']), data: dataOf(row), row }))
+    .filter(({ data }) => tests.every((test) => test(data)));
+  const shows = q.includeDraft === true || !keepsDrafts(c) ? all : all.filter((x) => isApproved(x.data));
+  if (q.sort.length > 0) shows.sort(comparer(c, q.sort));
+  const from = q.after === undefined ? 0 : shows.findIndex((x) => x.id === q.after) + 1;
+  if (q.after !== undefined && from === 0)
+    throw new XinuError('invalid_argument', 'that row is not in this list any more', { field: 'after' });
+  const rows = shows.slice(from, from + q.limit).map((x) => rowOf(x.row));
+  const next = rows.at(-1)?.id;
+  return {
+    ...{ rows, total: shows.length, draftsLeftOut: all.length - shows.length },
+    ...(next !== undefined && from + rows.length < shows.length ? { next } : {}),
+    labels: labelsOfRows(r, c, rows),
+  };
+}
+function dataOf(row: Row): Values {
+  const data = JSON.parse(String(row['data'])) as Json;
+  return typeof data === 'object' && data !== null && !Array.isArray(data) && data['purged'] === undefined
+    ? data
+    : {};
+}
+
+/** Whoever reads a tracker has read something private of its space, and whatever its rows bring with them (rule 9). */
+export const labelsOfRows = (r: Reader, c: Collection, rows: readonly RowOf[]): Labels =>
+  rows
+    .map((x) => x.labels)
+    .reduce(unionLabels, {
+      ...NONE,
+      ...{ private: true, privateSources: [sourceOf(c)], spaces: [c.space] },
+      untrusted: isFromOutside(r, c),
+    });
+export const sourceOf = ({ space, slug }: Pick<Collection, 'space' | 'slug'>): string =>
+  `tracker:${space}/${slug}`;
+
+export const viewIn = (c: Collection, name: string | undefined): ViewDef | null => {
+  if (name === undefined) return null;
+  const view = c.schema.views.find((v) => v.name === name);
+  if (view === undefined) throw new XinuError('not_found', 'the tracker has no such view', { field: 'view' });
+  return view;
+};

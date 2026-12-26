@@ -35,6 +35,7 @@ const FILES = [
   ['daemon/src/views', 'guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
+  ['.', 'recipes/trackers'],
 ] as const;
 
 /** The grammar of the shell and the program that runs it, out of the packages of the daemon. */

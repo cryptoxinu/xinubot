@@ -78,6 +78,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
+  // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
+  'POST /trackers/{space}/{slug}/records': 'refused',
+  'POST /records/{id}/undo': 'refused',
   // Devices, and what they hold.
   'POST /devices/enrol': 'back',
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
@@ -128,11 +131,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
-  'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /wiki/{space}/pages': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
-  'POST /records/{id}/undo': 'refused',
   'PUT /automations/{bot}/{slug}': 'refused',
   'POST /automations/{bot}/{slug}/state': 'refused',
   'POST /automations/enable': 'refused',
