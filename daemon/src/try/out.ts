@@ -93,7 +93,7 @@ export class TryOut {
     this.#fault = null;
     const making = { model };
     this.#making = making;
-    this.#inTurn(async (goesOn) => {
+    void this.#inTurn(async (goesOn) => {
       try {
         const note = this.#folder.note() ?? (await this.#copy(model));
         if (goesOn()) await this.#run(note, goesOn);
@@ -165,12 +165,13 @@ export class TryOut {
 
   async #copy(model: boolean): Promise<TryNote> {
     const { dir, host, version } = this.#p;
-    const { store, clock, port } = bound(host());
+    const h = host();
+    const { store, clock } = h;
     const worker = new WorkerLink();
     try {
       await copyForTry({
         ...{ root: dir.root, blobs: dir.blobs, store, worker, now: clock.now(), version: version(), model },
-        history: (commit) => port('homeRepo').exportAt(commit),
+        history: (commit) => h.port('homeRepo').exportAt(commit),
       });
     } finally {
       await worker.end();
@@ -182,12 +183,13 @@ export class TryOut {
 
   async #run(note: TryNote, goesOn: () => boolean): Promise<void> {
     const { host, version, program } = this.#p;
-    const { clock, log, store, port } = bound(host());
+    const h = host();
+    const { clock, log, store } = h;
     const { data, door: path } = this.#folder;
     const key = newKey();
     speaksAs(dataDir(data).database, key.publicKey);
     const door = new Door({
-      ...{ path, clock, log: () => log, client: () => port('modelClient') },
+      ...{ path, clock, log: () => log, client: () => h.port('modelClient') },
       shut: () => {
         if (!note.model) return 'this try-out runs without a model';
         return store.readTx(isPaused) ? 'Xinu Bot is paused, and asks no model for a try-out either' : null;
@@ -239,12 +241,6 @@ export class TryOut {
     await child?.end();
   }
 }
-
-/** The methods of the host, to be taken apart. */
-const bound = (h: Host) => ({
-  ...{ store: h.store, clock: h.clock, log: h.log },
-  port: h.port.bind(h) as Host['port'],
-});
 
 const FAULTS: readonly TryFault[] = ['no_room', 'purge_running', 'not_up', 'fell', 'failed'];
 const faultOf = (e: unknown): TryFault => {

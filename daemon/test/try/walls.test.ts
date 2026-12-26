@@ -94,7 +94,7 @@ test('try.walls: what stands for Xinu Host gives no key, no permission and no si
     ['system.secret_put', { name: 'daemon.identity', value: 'x' }],
   ] as const)
     await assert.rejects(client.call(method, params), { code: 'permission_missing' });
-  assert.notEqual(identity.publicKey, noHost({ version: '1.0.0', now: 1 }).identity.publicKey);
+  assert.notEqual(identity.publicKey(), noHost({ version: '1.0.0', now: 1 }).identity.publicKey());
 });
 
 test('try.walls: the parts that send or reach out are not in it, and a new part is out until somebody decides', () => {

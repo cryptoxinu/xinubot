@@ -37,6 +37,13 @@ export function strip(db: SqlDriver): void {
   db.exec('PRAGMA secure_delete = ON');
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {
+    // Here an approval key may go too. What forbids it stands there again afterwards, as in every database of ours.
+    const guards = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))",
+      )
+      .all([JSON.stringify(Object.keys(GOES))]);
+    for (const { name } of guards) db.exec(`DROP TRIGGER ${String(name)}`);
     for (const [table, { blob }] of Object.entries(GOES)) {
       if (blob !== undefined)
         db.prepare(
@@ -45,6 +52,7 @@ export function strip(db: SqlDriver): void {
         ).run();
       db.prepare(`DELETE FROM ${table}`).run();
     }
+    for (const { sql } of guards) db.exec(String(sql));
     db.prepare('DELETE FROM blobs WHERE refs = 0').run();
     db.prepare('DELETE FROM meta WHERE key IN (SELECT value FROM json_each(?))').run([JSON.stringify(META)]);
     const nobody = randomBytes(32).toString('hex');

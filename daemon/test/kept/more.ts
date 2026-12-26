@@ -25,7 +25,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
   'POST /try': 'a second daemon on a copy, which goes with every update and so is never in what is kept',
-  'DELETE /try': 'only while there is a try-out',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,

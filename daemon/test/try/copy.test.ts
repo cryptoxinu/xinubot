@@ -74,6 +74,8 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   const all = (sql: string): Record<string, unknown>[] => db.prepare(sql).all();
   assert.equal(all('SELECT id FROM threads').length, d.rows('SELECT id FROM threads').length);
   for (const table of Object.keys(GOES)) assert.deepEqual(all(`SELECT 1 FROM ${table} LIMIT 1`), [], table);
+  const guards = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
+  assert.deepEqual(all(guards), d.rows(guards));
   // The one of a model holds no key. It says which one a bot uses, and the real daemon asks it.
   assert.deepEqual(all("SELECT id FROM accounts WHERE state = 'ok' AND kind <> 'provider'"), []);
   const [real] = d.rows('SELECT sign_pub FROM devices WHERE id = ?', d.phone.id);
