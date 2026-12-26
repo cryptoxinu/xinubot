@@ -27,6 +27,7 @@ import {
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
+import { sumsOf } from '../../trackers/sums.ts';
 import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf } from '../../trackers/schema.ts';
@@ -53,6 +54,8 @@ const PASTED = 'pasted';
 /** For the turn of the file, and for reading and writing it. */
 const FILL_MS = 150_000;
 const MOST_REASON = 300;
+/** Rows that a bot chooses for one sum. */
+const MOST_IDS = 500;
 const ANSWER_MS = 24 * 60 * 60_000;
 
 export interface TrackerToolParts extends DefineParts {
@@ -171,13 +174,16 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ...{ where: conditionsOf(a['where'], fields), sort: sortOf(a['sort'], fields) },
         ...{ limit: Number(a['limit'] ?? 25), includeDraft: a['includeDraft'] === true },
         ...(typeof a['after'] === 'string' ? { after: a['after'] } : {}),
+        ...(Array.isArray(a['ids']) ? { ids: a['ids'] as string[] } : {}),
       });
+      const keeper = o.keepers.ifThere(slug);
+      // A sum tells something of every row in it, and not only of those on this page.
+      const every = keeper === null || keeper.adds(slug).length === 0 ? null : got.every();
       const shows = (data: Values): Values =>
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
       return answer(
         {
           records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
-            const keeper = o.keepers.ifThere(slug);
             const [age, doubt] = [keeper?.age(r, data) ?? null, keeper?.doubt(data) ?? null];
             return {
               ...{ id, collection, data: shows(data), rev, origin, updatedAt },
@@ -188,8 +194,16 @@ export function trackerTool(o: TrackerToolParts): Tool {
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
+          ...(keeper === null || every === null
+            ? {}
+            : sumsOf(
+                r,
+                keeper,
+                slug,
+                every.map((x) => x.data),
+              )),
         },
-        got.labels,
+        every === null ? got.labels : labelsOfRows(r, c, every),
       );
     });
   }
@@ -337,16 +351,30 @@ export function trackerTool(o: TrackerToolParts): Tool {
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
     });
     const shut = unionLabels(labels, ofSpace(ctx, slug));
+    // The trackers of one part get their new fields together, as one file can fill several of them.
+    const part = keeper === null ? undefined : o.files.template(slug)?.keptBy;
+    const kin = part === undefined ? [] : o.files.templates.filter((x) => x.keptBy === part);
+    const lacking = new Map(
+      await Promise.all(kin.map(async (x) => [x.slug, await o.files.lacking(ctx.space, x.slug)] as const)),
+    );
+    const complete = (t: Tx): void => {
+      for (const [name, fields] of lacking) {
+        const there = findCollection(t, ctx.space, name);
+        if (there?.schema.writers.includes(ctx.bot) === true) o.files.complete(t, there, fields);
+      }
+    };
     const work = (t: Tx): ToolResult =>
       t.savepoint(() => {
         const records = o.records();
         const changeId = records.newChange();
-        const c = requireSight(
+        const old = requireSight(
           t,
           records.collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
           ...([slug, ctx.bot] as const),
         );
-        requireRight(t, c, ctx.bot);
+        requireRight(t, old, ctx.bot);
+        complete(t);
+        const c = findCollection(t, ctx.space, slug) ?? old;
         const words = asked.map((m) => m.words).join('\n');
         const kept = keeper?.list(t, {
           ...{ collection: c, table: got.table, columns, every, words },
@@ -439,6 +467,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
           {
             ...{ collection: COLLECTION, where: WHERE, sort: SORT, fields: list(TEXT, 40) },
             includeDraft: { type: 'boolean', description: 'also what the owner has not approved' },
+            ids: {
+              ...(list(TEXT, MOST_IDS) as JsonObject),
+              description: 'only these rows: code adds up the ones that you choose',
+            },
             ...{ limit: { type: 'integer', minimum: 1, maximum: 100 }, after: TEXT },
           },
           ['collection'],
@@ -518,7 +550,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
     notYet: {
       private_chat: {
         kind: 'not_allowed',
-        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it.',
+        nearest: 'Say it in another chat to have it kept.',
       },
     },
     async run(op, given, ctx) {

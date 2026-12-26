@@ -138,15 +138,18 @@ function keptAfterQuiet(history: readonly Entry[], n: number): Entry[] {
  */
 function layout(
   history: readonly Entry[],
-  o: { now: number; maxChars: number; noteOf: NoteHere },
-): { kept: string[]; dropped: boolean; cutByChars: boolean } {
+  /** `goesOn`: a run that is at work already goes on with it, however long it waited. */
+  o: { now: number; maxChars: number; noteOf: NoteHere; goesOn?: boolean },
+): { notes: string | undefined; kept: string[]; dropped: boolean; cutByChars: boolean } {
   const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
-  const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
+  const quiet = o.goesOn !== true && lastAt > 0 && o.now - lastAt > QUIET_MS;
   const chosen = quiet ? keptAfterQuiet(history, QUIET_EXCHANGES) : history;
   const blocks = chosen.map((e) => renderEntry(e, o.noteOf)).filter((s) => s.trim() !== '');
 
+  // The notes with which a session begins say what everything before it came to, so they have their room first.
+  const notes = chosen[0]?.parts.some((p) => p.kind === 'notes') === true ? blocks.shift() : undefined;
   const kept: string[] = [];
-  let used = 0;
+  let used = notes?.length ?? 0;
   let dropped = chosen.length < history.length;
   let cutByChars = false;
   for (let i = blocks.length - 1; i >= 0; i--) {
@@ -159,7 +162,7 @@ function layout(
     kept.unshift(block);
     used += block.length;
   }
-  return { kept, dropped, cutByChars };
+  return { notes, kept, dropped, cutByChars };
 }
 
 /**
@@ -172,16 +175,17 @@ function layout(
  */
 export function buildHandover(
   history: readonly Entry[],
-  o: { now: number; maxChars: number; noteOf?: NoteHere },
+  o: { now: number; maxChars: number; noteOf?: NoteHere; goesOn?: boolean },
 ): string | null {
   if (history.length === 0) return null;
-  const { kept, dropped } = layout(history, {
+  const { notes, kept, dropped } = layout(history, {
     now: o.now,
     maxChars: o.maxChars,
     noteOf: o.noteOf ?? (() => undefined),
+    goesOn: o.goesOn === true,
   });
-  if (kept.length === 0) return null;
-  const note = dropped ? `${OMITTED}\n\n` : '';
+  if (kept.length === 0 && notes === undefined) return null;
+  const note = `${notes === undefined ? '' : `${notes}\n\n`}${dropped ? `${OMITTED}\n\n` : ''}`;
   return `${HEAD}\n\n${FENCE}\n${note}${kept.join('\n\n')}\n${FENCE}`;
 }
 
@@ -192,12 +196,13 @@ export function buildHandover(
  */
 export function handoverWouldCut(
   history: readonly Entry[],
-  o: { now: number; maxChars: number; noteOf?: NoteHere },
+  o: { now: number; maxChars: number; noteOf?: NoteHere; goesOn?: boolean },
 ): boolean {
   if (history.length === 0) return false;
   return layout(history, {
     now: o.now,
     maxChars: o.maxChars,
     noteOf: o.noteOf ?? (() => undefined),
+    goesOn: o.goesOn === true,
   }).cutByChars;
 }
