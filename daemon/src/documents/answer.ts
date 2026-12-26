@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Json } from '@xinu/proto';
 import { textTokens } from '../prompt/estimate.ts';
 import { DocFault, wrong } from './limits.ts';
@@ -17,6 +18,9 @@ export const CUT = /\S*… \(\d+ more characters\)$/;
  */
 export const place = (tag: string, part: string, n: number | string): string =>
   `${tag.slice(0, 12)}:${part}:${n}`;
+/** The tag for an answer that was read from two files, so that neither can change between two parts of it. */
+export const tagOfBoth = (tag: string, second: string): string =>
+  createHash('sha256').update(`${tag}:${second}`).digest('hex');
 export function placeIn(after: string | undefined, tag: string, part: string): string | null {
   if (after === undefined) return null;
   const [file, own, n, ...more] = after.split(':');
@@ -25,7 +29,7 @@ export function placeIn(after: string | undefined, tag: string, part: string): s
   if (file !== tag.slice(0, 12))
     throw new DocFault(
       'conflict',
-      'the file has changed since the first part was read. Begin again without after',
+      'a file that this answer is read from has changed since its first part. Begin again without after',
     );
   return own === part ? n : null;
 }
