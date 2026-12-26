@@ -1,6 +1,7 @@
 import { registerSystemJob } from '../engine/registry.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
-import type { DaemonModule, Host } from '../host.ts';
+import type { DaemonModule } from '../host.ts';
+import type {} from '../pictures/types.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
@@ -18,12 +19,6 @@ export interface CaptureOptions {
   eyes?: () => Eyes;
 }
 
-/** The part that reads pictures on this Mac (L48b). Null while there is none that gives their words. */
-function eyesOf(h: Host): Eyes | null {
-  const pictures: object | null = h.optional('pictures');
-  return pictures !== null && 'note' in pictures ? (pictures as Eyes) : null;
-}
-
 /** What the owner tells of stands in the right tracker, with nothing to set up (L91c). */
 export function captureModule(o: CaptureOptions = {}): DaemonModule {
   let begin = (): void => undefined;
@@ -39,7 +34,7 @@ export function captureModule(o: CaptureOptions = {}): DaemonModule {
       const photos = new PhotoEntries({
         clock: h.clock,
         templates: () => h.port('trackers').templates(),
-        eyes: () => o.eyes?.() ?? eyesOf(h),
+        eyes: () => o.eyes?.() ?? h.optional('pictures'),
         enter: (m, fit, photo) => ({
           handled: (t) => {
             talk.enter(t, m, fit, h.clock.now(), photo);

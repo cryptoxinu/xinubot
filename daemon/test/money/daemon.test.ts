@@ -75,6 +75,7 @@ test('daemon.money_views: the owner says one holding and sends exports, and the 
   assert.deepEqual(await held(), first, 'one Undo takes back all of one file');
 
   await d.gives(thread, 'And my bank', 'bank.csv', Buffer.from(exported('larkwing-bank.csv')));
+  assert.equal(d.told()['written'], 4, JSON.stringify(d.told()));
   assert.equal((await d.page('money-transactions')).total, 4);
   const accounts = await d.page('money-accounts');
   assert.deepEqual(

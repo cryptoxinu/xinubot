@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { LOOPBACK_PORTS } from '../connections/oauth.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -18,6 +19,7 @@ import { WebCache } from './cache.ts';
 import { Citations } from './citations.ts';
 import { currentModel } from './current-model.ts';
 import { Dialer, type GuardedDialer, type NetworkParts } from './egress/dialer.ts';
+import { HeldPorts } from './egress/held-ports.ts';
 import { EgressLog } from './egress/log.ts';
 import { type EgressProxy, Proxy } from './egress/proxy.ts';
 import { Extractor } from './fetch/extractor.ts';
@@ -58,6 +60,8 @@ declare module '../host.ts' {
     robots: Robots;
     /** The places of `sources/origins.json`, for jobs that ship with us (L91b). */
     reviewedSources: ReviewedSources;
+    /** What was read of the web lately, for a part that asks those places by itself. */
+    webCache: WebCache;
   }
 }
 
@@ -108,6 +112,7 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       const way = new Proxy({
         ...{ dialer: guarded, log: egress, paused, newId: randomUUID },
+        ports: new HeldPorts({ log: h.log, free: LOOPBACK_PORTS }),
         localEndpoint: localEndpoint(h),
       });
       [log, dialer, proxy] = [egress, guarded, way];
@@ -177,7 +182,11 @@ export function webModule(o: WebOptions): DaemonModule {
       };
       h.provide('fetchPage', pageForOwner(fetching));
       h.provide('robots', robotsReader(pages, clock));
-      h.provide('reviewedSources', reviewedSources(pages));
+      h.provide(
+        'reviewedSources',
+        reviewedSources(pages, () => clock.now()),
+      );
+      h.provide('webCache', cache);
       const fetch = fetchTool(fetching);
       h.extend('toolRegistry', (r) => {
         r.register(search);

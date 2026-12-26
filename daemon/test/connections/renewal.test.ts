@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { connectionFaults } from '../../src/connections/faults.ts';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
@@ -241,9 +242,16 @@ test('needs_you.one_card: five accounts at once are one notice', async (t) => {
       )
       .run(),
   );
+  const faults = () => x.tx((tx) => connectionFaults(tx));
+  assert.equal(faults().length, 5);
+  assert.deepEqual(faults()[0], {
+    ...{ component: `connection:${ids[0] ?? ''}`, title: 'Lists', state: 'needs_sign_in' },
+    detail: 'Lists needs you to sign in again. Open Connections.',
+  });
   await x.port('connections').tidy();
   assert.deepEqual([openCards(x), notices(x).map((n) => n.body['text'])], [[], ['5 connections need you.']]);
   for (const id of ids) await x.check(id);
+  assert.deepEqual(faults(), []);
   assert.deepEqual([openCards(x), notices(x)], [[], []]);
 });
 

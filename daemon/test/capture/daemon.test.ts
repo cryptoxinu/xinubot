@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, MessageBlock, NoticeCard } from '@xinu/proto';
-import { captureModule } from '../../src/capture/module.ts';
-import { textOf } from '../../src/trackers/types.ts';
+import type { Json, NoticeCard } from '@xinu/proto';
 import { calls } from '../documents/support/talk.ts';
+import { pictureDaemon } from '../pictures/support/whole.ts';
 import { until } from '../support/model-lab.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { FIRST } from './support/lab.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -26,38 +25,10 @@ const rowsOf = (d: WholeDaemon, slug: string) =>
     slug,
   );
 
-/** A photo of the owner with these words on it, sent from the phone. */
-async function sendsPhoto(d: WholeDaemon, threadId: string): Promise<string> {
-  const bytes = new TextEncoder().encode('the pixels of a receipt');
-  const kept = await d.phone.raw('POST', '/blobs', bytes, {
-    headers: { 'content-type': 'application/octet-stream' },
-  });
-  const { sha256: blob } = kept.body as { sha256: string };
-  const photo: MessageBlock = {
-    ...{ type: 'attachment', blob, name: 'a.jpg', mediaType: 'image/jpeg', size: bytes.length },
-    inputKind: 'attached',
-  };
-  const body = { blocks: [photo] as unknown as Json };
-  const { runId } = await d.phone.change('POST', `/threads/${threadId}/messages`, body);
-  return d.settled(textOf(runId));
-}
-
 test('daemon.capture: "Ran 5k" three times, a receipt, "no, 6" and weeks of silence, with one request to a model in all', async (t) => {
   let day = '';
-  const d = await wholeDaemon(t, [calls('tracker', FIRST)], {
-    swap: (m) =>
-      m.name === 'capture'
-        ? captureModule({
-            eyes: () => ({
-              note: () =>
-                Promise.resolve({
-                  ...{ careful: true, confidence: 95, hides: [] },
-                  text: `Café Morgenrot\n${day}\nSumme EUR 11,20\nKartenzahlung`,
-                }),
-            }),
-          })
-        : m,
-  });
+  // Xinu Host is the one of the tests, and what reads, judges and keeps its words is as it ships.
+  const d = await pictureDaemon(t, [calls('tracker', FIRST)]);
   assert.equal(await d.host.need('capture'), 'ready', d.lines.slice(-8).join(''));
   const thread = await d.thread();
   for (const words of ['Ran 5k', 'Ran 5k', 'ran five k'])
@@ -74,7 +45,8 @@ test('daemon.capture: "Ran 5k" three times, a receipt, "no, 6" and weeks of sile
     [6, 2, 'owner'],
   ]);
 
-  assert.equal(await sendsPhoto(d, thread), 'succeeded');
+  const text = `Café Morgenrot\n${day}\nSumme EUR 11,20\nKartenzahlung`;
+  await d.shows(thread, 'Log this receipt', { ...d.eyes.picture({ text }), name: 'IMG_0001.HEIC' });
   const [paid, ...more] = rowsOf(d, 'money-transactions');
   assert.deepEqual(more, []);
   const receipt = JSON.parse(String(paid?.['data'])) as Record<string, Json>;

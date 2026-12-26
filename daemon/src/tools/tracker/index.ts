@@ -18,12 +18,13 @@ import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { staysInside } from '../../memory/rounds.ts';
+import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
-import { evidenceFor } from '../../trackers/evidence.ts';
+import { evidenceFor, givenIn } from '../../trackers/evidence.ts';
 import {
   type Filled,
   type List,
@@ -74,6 +75,8 @@ export interface TrackerToolParts extends DefineParts {
   labels: () => Pick<LabelStore, 'read'>;
   workbooks: () => Promise<Workbooks>;
   keepers: Pick<Keepers, 'ifThere'>;
+  /** Null: nothing here reads pictures. */
+  pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   clock: Clock;
 }
 
@@ -200,6 +203,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
   function upsert(a: JsonObject, ctx: ToolContext): ToolResult {
     const slug = textOf(a['collection']);
     const { labels } = o.labels().read(ctx.threadId);
+    const source = a['source'] as string | undefined;
+    const isPhoto = source !== undefined && read((r) => givenIn(r, ctx.runId, source)) !== null;
+    const photo = isPhoto ? (o.pictures()?.attachmentNote(source, ctx.threadId) ?? null) : null;
     return ctx.commit((t) =>
       t.savepoint(() => {
         const changeId = o.records().newChange();
@@ -213,12 +219,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
           a['key'] === undefined
             ? partedBy(c, a['values'] as Values)
             : { key: a['key'] as Values, values: a['values'] as Values };
-        const source = a['source'] as string | undefined;
         const told = source === undefined ? toldIn(t, { ...ctx, labels }) : null;
         const row = { ...given.key, ...given.values };
         const more = provenBy(t, c, { ...{ given: a['capture'], told, at: ctx.clock.now() }, row });
         return writeOne(t, more.length === 0 ? c : withPatterns(t, c, more, ctx), ctx, {
-          ...{ ...given, source, told, labels, changeId, isFirst: false },
+          ...{ ...given, source, photo, told, labels, changeId, isFirst: false },
         });
       }),
     );
@@ -244,13 +249,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
       key: Values;
       values: Values;
       source: string | undefined;
+      /** All that was read in the picture that `source` names. */
+      photo?: string | null;
       told: Told | null;
       labels: Labels;
       changeId: string;
       isFirst: boolean;
     },
   ): ToolResult {
-    const { labels, changeId, told, source } = w;
+    const { labels, changeId, told, source, photo = null } = w;
     const [records, now] = [o.records(), ctx.clock.now()];
     const isEntry = isLog(c.schema) && isEmpty(w.key[MARK]) && isEmpty(w.values[MARK]);
     const { key, values } = isEntry
@@ -261,7 +268,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       : w;
     const all = checkedValues(c, { ...key, ...values });
     const from = evidenceFor(t, o.blobs(), {
-      ...{ collection: c, values: all, source, runId: ctx.runId, labels, now },
+      ...{ collection: c, values: all, source, photo, runId: ctx.runId, labels, now },
     });
     const odd = from.unsaid.find((f) => c.schema.key.includes(f));
     if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
@@ -501,7 +508,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
           {
             collection: COLLECTION,
             ...{ key: { type: 'object' }, values: { type: 'object', description: 'null clears a field' } },
-            source: { ...TEXT, minLength: 3, maxLength: 500, description: 'id or address from a result' },
+            source: {
+              ...TEXT,
+              minLength: 3,
+              maxLength: 500,
+              description: 'id or address from a result, or the file of a photo',
+            },
             capture: CAPTURE,
           },
           ['collection', 'values'],

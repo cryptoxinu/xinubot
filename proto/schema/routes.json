@@ -2933,6 +2933,17 @@
         "size": { "type": "integer", "minimum": 0 }
       }
     },
+    "JoinBlobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size", "parts", "mediaType"],
+      "properties": {
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 0 },
+        "parts": { "type": "array", "maxItems": 100, "items": { "$ref": "common.json#/$defs/Sha256" } },
+        "mediaType": { "type": "string", "maxLength": 128 }
+      }
+    },
     "PushRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -4340,6 +4351,18 @@
       "auth": "device",
       "mutation": false,
       "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/BlobAnswer" }
+    },
+    "POST /blobs/parts": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/BlobAnswer" }
+    },
+    "POST /blobs/join": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/JoinBlobs" },
       "response": { "$ref": "#/$defs/BlobAnswer" }
     },
     "GET /blobs/{sha}": { "auth": "device", "mutation": false, "response": { "x-bytes": true } },

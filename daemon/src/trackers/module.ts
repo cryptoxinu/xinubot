@@ -169,6 +169,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
         ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
         labels: () => h.port('labels'),
         keepers,
+        pictures: () => h.optional('pictures'),
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
           if ((await h.need('documents')) === 'off') throw switchedOff('documents');

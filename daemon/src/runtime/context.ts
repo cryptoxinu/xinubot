@@ -10,6 +10,7 @@ import {
   bare,
   has,
   hasState,
+  isAsk,
   withoutRefused,
   withoutState,
   withoutVolatile,
@@ -38,8 +39,8 @@ export interface StoredStep {
   output: Entry | null;
   /** Why the answer ended. It is kept with it, so that a crash changes nothing of what follows from it. */
   reason?: EndReason;
-  /** No part of the conversation: a turn that saves notes, or one that writes the log of a compaction. */
-  aside?: 'flush' | 'log';
+  /** No part of the conversation: a turn that saves notes, one that writes the log of a compaction, or one that looks at pictures. */
+  aside?: 'flush' | 'log' | 'picture';
   /** What the estimate said of the whole request, and what the provider did. */
   size?: { estimate: number; reported: number };
   /** The whole of each text that was cut in this step, which has a reference to it. */
@@ -92,6 +93,9 @@ export const sameModel = (a: ModelRef | null, b: ModelRef | null): boolean =>
 /** Each entry once, where it stands first. */
 export const unique = (chain: readonly ModelRef[]): ModelRef[] =>
   chain.filter((r, i) => chain.findIndex((x) => sameModel(x, r)) === i);
+/** It ended its turn: with an answer, or with a refusal that was looked at and kept. One that nobody has judged has no reason. */
+export const isAnswered = ({ reason }: Pick<StoredStep, 'reason'>): boolean =>
+  reason === 'end' || reason === 'refused';
 /** A blob that a purge has taken, or that has expired. */
 export const isGone = (e: unknown): boolean => e instanceof XinuError && e.code === 'not_found';
 /** Its time was over. Whatever else is left of the conversation may still be used. */
@@ -329,6 +333,24 @@ export class Contexts {
         tools.map(async (s) => ({ id: String(s['id']), stored: await this.#call(s['result_blob']) })),
       ),
     };
+  }
+
+  /** How many inputs of a run stand behind its last answer that ended a turn: nobody has answered them yet. */
+  async open(runId: string): Promise<number> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare(
+          'SELECT result_blob FROM steps WHERE run_id = ? AND session_id IS NOT NULL AND result_blob IS NOT NULL ORDER BY n DESC',
+        )
+        .all([runId]),
+    );
+    let open = 0;
+    for (const row of rows) {
+      const step = await this.#read(String(row['result_blob']));
+      if (step !== null && isAnswered(step)) break;
+      open += step?.input.filter(isAsk).length ?? 0;
+    }
+    return open;
   }
 
   /** Null: a purge has taken it. */

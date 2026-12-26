@@ -6,6 +6,7 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const CHANGE =
@@ -13,6 +14,10 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const BROWSE =
+  'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
+const LOOKUPS =
+  'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
@@ -59,6 +64,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.sample': DOCUMENTS,
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
+  'pictures.look': PICTURES,
   'docs.edit': PAPERS,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
@@ -73,6 +79,13 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'browse.open': BROWSE,
+  'browse.read': BROWSE,
+  'browse.picture': BROWSE,
+  'browse.save': BROWSE,
+  'browse.close': BROWSE,
+  'weather.forecast': LOOKUPS,
+  'places.find': LOOKUPS,
   'mail.search': MAIL,
   'mail.read': MAIL,
   'mail.thread': MAIL,
@@ -125,6 +138,7 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
+  media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
@@ -135,6 +149,9 @@ const NEVER: Readonly<Record<string, string>> = {
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
   'house.act': ACTS,
   'house.scene': ACTS,
+  'browser.act':
+    'Pressing and filling in on websites, except for looking something up where you told it to look',
+  'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
   outside_text:
     'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
   earlier_copy: 'Sending again when an earlier copy may have gone',
