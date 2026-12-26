@@ -1124,7 +1124,9 @@ registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId, at: 
   describe(trigger, at: { owner: string; r?: Reader }): string; firedBy: 'time' | 'owner' | 'others'; immediate?: true; keeps?: true;
   recheck?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
   confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }): void;
-interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: Labels }     // `events` in the place of the rest
+interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: Labels;      // `events` in the place of the rest
+  as?: Record<string, JsonObject>;                                          // by its key: an event that is not as it was
+  unknown?: true }                                                          // at the start: nobody can say it now, ask again
 // scheduler/triggers/   who looks for what starts one (L19b). A connection registers one source in `wire` for each kind of
 //              account: message:<accounts.kind>, calendar:<accounts.kind>, registered:<name>, tracker, event:web, event:file,
 //              file, bot, time, webhook:<hook>. Everything else is one engine: when to look, one transaction for state and firings, holds,
@@ -1135,7 +1137,7 @@ interface TriggerSource { everyMinutes(w: Watch): number | null;            // n
   mustBeAllowed?(r: Reader, w: Watch): void;                                // throws while the owner has not signed that it starts work
   waits?(r: Reader, w: Watch): string | null;                               // the same for the row of one that is there already
   describe?(r: Reader, trigger: Trigger): string;                           // of a registered one: when it starts something
-  nextAt?(w: Watch, state: Json): number | null;
+  nextAt?(w: Watch, state: Json): number | null;                            // not after now for what `begin` gave: look at once
   poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
   recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;   // at once, in a transaction
   confirm?(w: Watch, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }   // before the work, may ask its
@@ -1782,6 +1784,7 @@ calls it.
 | L60a | settings | `mac:<space>:enabled`; `mac:<space>:always_ready`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`. `always_ready`: `false`, or `{ memoryMb, quietHour }`. The third holds the date and the sentence of Apple's terms that was shown |
 | L20b | settings | `mail:<account id>:sends`; `mail:<account id>:starts_work` | Policy items of the kind `thing_setting`: `true`, or not there. Without the first no mail leaves from that account, without the second no new mail in it starts work (R-627, point 7). `true` is refused with `conflict` until the address was read under the present sign-in. The id is that of the mail account, and not of the connection it is a part of |
 | L20b | notice codes | `mail_switched_off` | Both settings of a mail account ended by themselves, as it has another address now or may belong to somebody else. Only when one of them was on (R-627, point 8) |
+| L20b | notice code | `mail_in_doubt` | One or more mails came in so near to the moment from which new mail starts work that their time does not say on which side. They started nothing, and each is named once. No word of a mail is in it (R-627, point 7) |
 | L60b | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
 | L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/`. Where the data opens in `/Library/Application Support/XinuHome/<account>/data`, `vm/` lies in the folder `mac` beside it, on a volume of its own (R-561, points 3 and 4): no such folder means "not set up yet", and one that is closed starts and makes nothing |
 | L60b | helper namespace | `vm`, more | `copy`, for `before_run`. The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |

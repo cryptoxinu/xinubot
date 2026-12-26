@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rowOf, stateOf } from '../../src/connections/rows.ts';
+import { rowOf, signInOf, stateOf } from '../../src/connections/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import { type ConnectionsTest, GOOGLE_CLIENT, connectionsStart, over } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
@@ -310,6 +310,21 @@ for (const reason of ['expired', 'revoked', 'key_rejected'] as const)
     await until('the card', () => x.cards('sign_in').some((y) => y.state === 'open'));
     assert.equal((await x.view(id)).words, 'needs_you');
   });
+
+test('sign_in.number: one that was used is never used again, also when the Keychain has lost what was under it', async (t) => {
+  const x = await connectionsStart(t);
+  const { id } = await x.add('lists');
+  const signIn = (): string => x.read((r) => signInOf(r, rowOf(r, id)));
+  const seen: string[] = [];
+  for (const key of ['one', 'two', 'three']) {
+    x.keys.keys.set(key, sam);
+    await x.enter(id, { key });
+    await x.check(id);
+    seen.push(signIn());
+    x.keychain.secrets.clear();
+  }
+  assert.equal(new Set(seen).size, 3, seen.join(' '));
+});
 
 test('late_no: a key that the service has ended is one card, also when nobody says which key it was', async (t) => {
   const x = await connectionsStart(t);

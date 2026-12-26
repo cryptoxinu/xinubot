@@ -47,20 +47,25 @@ export class Taking {
 
   /** Puts new access in force beside the old, and takes the old out (rule 49). */
   async take(attempt: Attempt, x: Passed, space?: string): Promise<SignInAnswer> {
-    const back = await this.#p.bundles.add(attempt.rootId, x.slot, x.registration, (n) =>
-      this.#p.store().tx((t) => {
-        const root = this.still(t, attempt);
-        // A new account is taken in only while the guards let one in. The same person is not a new one.
-        if (x.key !== null && root.identityKey !== x.key) {
-          const holder = holderOf(t, x.key);
-          if (holder !== null) throw new ConnectionError('already_connected', { accountId: holder.id });
-        }
-        if (stateOf(root).inForce === 0) this.guard(space ?? root.space, stateOf(root).service);
-        return this.inForce(t, attempt, x, n, space);
-      }),
-    );
+    const back = await this.#p.bundles.add(attempt.rootId, x.slot, x.registration, {
+      inForce: () => this.inForceNow(attempt.rootId),
+      commit: (n) =>
+        this.#p.store().tx((t) => {
+          const root = this.still(t, attempt);
+          // A new account is taken in only while the guards let one in. The same person is not a new one.
+          if (x.key !== null && root.identityKey !== x.key) {
+            const holder = holderOf(t, x.key);
+            if (holder !== null) throw new ConnectionError('already_connected', { accountId: holder.id });
+          }
+          if (stateOf(root).inForce === 0) this.guard(space ?? root.space, stateOf(root).service);
+          return this.inForce(t, attempt, x, n, space);
+        }),
+    });
     FAULT: fault('in_force');
     return this.done(attempt, x, back ?? []);
+  }
+  inForceNow(rootId: string): number {
+    return this.#p.store().readTx((r) => stateOf(rowOf(r, rootId)).inForce);
   }
   still(t: Tx, attempt: Attempt): Account {
     this.#attempts.mustBeNewest(attempt);
