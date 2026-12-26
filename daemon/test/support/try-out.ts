@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import type { TryStatus } from '@xinu/proto';
 import type { TryProgram } from '../../src/try/child.ts';
+import { until } from './model-lab.ts';
 import { Refused, type ScriptedDevice } from './scripted-client.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
@@ -22,7 +23,7 @@ export const TRIES = { program: PROGRAM, free: (): Promise<number> => Promise.re
 export const tryStatus = async (phone: ScriptedDevice): Promise<TryStatus> =>
   (await phone.call('GET', '/try')) as unknown as TryStatus;
 
-const logOf = (d: WholeDaemon): string => {
+export const logOf = (d: WholeDaemon): string => {
   try {
     return readFileSync(join(d.root, 'try', 'data', 'logs', 'try.log'), 'utf8').slice(-4000);
   } catch {
@@ -40,8 +41,9 @@ export async function tryIsOn(d: WholeDaemon, phone = d.phone): Promise<TryStatu
     await setTimeout(50);
   }
 }
-/** The owner makes a try-out in an app. */
+/** The owner makes a try-out in an app. The bots of a new installation come a moment after the way in, and are in the copy. */
 export async function tryOut(d: WholeDaemon, model = false): Promise<TryStatus> {
+  await until('the bots', () => d.rows("SELECT 1 FROM meta WHERE key = 'home_commit'").length > 0);
   const said = (await d.phone.change('POST', '/try', { model })) as unknown as TryStatus;
   assert.equal(said.state, 'making');
   return tryIsOn(d);

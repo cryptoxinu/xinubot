@@ -4,7 +4,7 @@ import type { JsonObject, Snapshot } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
 import { typed } from '../support/temp-store.ts';
-import { TRIES, refused, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, logOf, refused, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -55,7 +55,11 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
     'the answer of the try-out',
     () => JSON.stringify(phone.applied()).includes('By bus it takes a night.'),
     30_000,
-  );
+  ).catch((e: unknown) => {
+    // What the second daemon says of itself is gone with the test.
+    const heard = JSON.stringify(phone.applied()).slice(-4000);
+    throw new Error([String(e), logOf(d), ...d.lines.slice(-10), heard].join('\n'));
+  });
   assert.equal(asked.filter((text) => text.includes('And by bus?')).length, 1);
   assert.ok(((await tryStatus(phone)).spentMicro ?? 0) > 0);
 
