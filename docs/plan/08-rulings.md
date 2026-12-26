@@ -4018,6 +4018,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
    silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
+   So the small question fills two packets each way, and a request that was given up leads to the other relay, when the daemon
+   answers there.
 3. **Back to the free relay** under "Automatic" is tried when the app opens and every 5 minutes, on the side, and taken only
    after a signed answer. A direct way is taken whenever the library finds one, under each setting.
 4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
@@ -4027,7 +4029,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds, so candidates are dialled side by side with a limit of ours.
 
 **R-356. The relay of our own** is the folder `relay/`: the maker's `iroh-relay`, pinned by version and digest, behind a door
-of ours in one small container. The owner puts it on Railway, where they have a plan; any host for containers will do.
+of ours in one small container. The owner puts it on Railway, where they have a plan. Another platform needs a front that
+sets `x-real-ip` itself, by which the door tells callers apart.
 
 1. **Who may use it.** The hosts are named by public key in the setting `HOST_KEYS`. Each host sends a signed list of its
    devices' link keys over plain HTTPS to `POST /keys`: at each change, when its place in the relay comes back, and every
@@ -4035,7 +4038,7 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    daemon to be reachable first.
 2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
    phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
-   for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
+   for each key (`http`) a new phone works within a second and a lost one is cut off at the next list (R-585).
 3. **It holds nothing.** No secret, no volume, no account, no name. The lists and the month's figure live in memory and come
    again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
@@ -4044,7 +4047,8 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
    has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
    one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
-   ended without a byte. **The month's limit is R-363.**
+   ended without a byte. An address from which a listed key or a list came in the last day keeps the pace and the 8 places of
+   one address, and a crowd of strangers takes nothing from it. **The month's limit is R-363.**
 5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
    is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
 6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
@@ -7773,6 +7777,21 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+**R-585. A removed device hears of it over the relay that is chosen, and can do nothing else there.** Under "Our relay only"
+nothing goes over the free relay, not even this word.
+
+1. **Our relay goes on admitting the key** of a removed device, for one purpose: to hear that it was removed. The host says it,
+   signed and encrypted, and closes. The key goes a day after the word was said, since it may have been lost on its way, and 30
+   days after the removal at the latest.
+2. **It is bounded at the relay,** not only at the host: 64,000 bytes a day in both directions together, 10 seconds for each
+   connection, and the places and the pace of a stranger. Beyond that it is refused until the next day by UTC.
+3. **From the moment of the removal.** With the list that says so, a connection that is open gets these bounds, and one whose key
+   is on no list any more is ended.
+4. **A relay that is no longer used** gets a last list that lets nobody in, tried once a minute, ten times.
+5. When the word was said is held in the memory of `xinu-link`. After a restart it counts as not said, and the 30 days hold.
+
+Tests: `relay/test/door/`, `relay.removed`, `relay.left`, `link.revoked`.
 
 **R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
 daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no

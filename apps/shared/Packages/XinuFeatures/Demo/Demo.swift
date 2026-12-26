@@ -94,6 +94,8 @@
       public static let earlierDown = Trouble(rawValue: 131072)
       /// The app stands on the Mac that Xinu Host runs on.
       public static let hostHere = Trouble(rawValue: 262144)
+      /// The owner chose that nothing goes over the free relay.
+      public static let ownOnly = Trouble(rawValue: 524288)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -104,6 +106,7 @@
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
+        "own-only": .ownOnly,
       ]
 
       public init(_ text: String) {
@@ -164,6 +167,10 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if trouble.contains(.ownOnly) {
+          identity.link = Self.relays
+          identity.link?.choice = .own
+        }
         if scenario == .scene("back") || !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
           identity.auditN = Samples.auditBefore
         }

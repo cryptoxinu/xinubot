@@ -1078,10 +1078,15 @@
         guard case .linkRelay(let signed) = try owner(fields, [.linkRelay], device) else {
           throw refusal(.approvalMismatch)
         }
-        link.relays.removeAll { $0.kind == .own }
-        if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
-        (link.ownOn, link.billDay) = (signed.url.map { _ in false }, signed.billDay)
-        (link.spend, link.spent, link.choice) = (nil, false, .auto)
+        let before = link.relays.first { $0.kind == .own }?.url
+        link.billDay = signed.billDay
+        if signed.url == nil || signed.url != before {
+          link.relays.removeAll { $0.kind == .own }
+          if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
+          (link.ownOn, link.spend, link.spent) = (signed.url.map { _ in false }, nil, false)
+          let stays = link.choice == .free && before != nil && signed.url != nil
+          link.choice = stays ? .free : .auto
+        }
       }
       link.rev += 1
       set(link: link)

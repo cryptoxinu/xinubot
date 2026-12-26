@@ -106,6 +106,8 @@ test('link.revoked: the list changes with the revocation, and Xinu Host hears it
     [key],
   );
   assert.equal(isItsWord(phone, gone[0]?.word), true);
+  const revoked = p.g.rows('SELECT revoked_at FROM devices WHERE id = ?', phone.id)[0]?.['revoked_at'];
+  assert.equal(gone[0]?.until, Number(revoked) + 30 * 86_400_000, 'so long our relay lets it in to hear it');
 });
 
 test('link.revoked: a restart gives the whole list again', async (t) => {
