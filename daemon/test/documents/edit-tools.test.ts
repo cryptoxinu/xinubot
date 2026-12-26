@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Change } from '../../src/documents/work.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
+import type { Called } from '../../src/tools/types.ts';
 import { below, refusedWith, said, words } from '../support/core-tools.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
@@ -161,6 +162,27 @@ test('lookup.source: a table of one file is joined with one of another, with the
     }),
   );
   assert.deepEqual([alone['rows'], alone['exact']], [[['Milk']], true], JSON.stringify(alone));
+
+  // Reading on is bound to both files: here only the second one changes.
+  const byKind = (after?: string): Promise<Called> =>
+    x.call(w, 'sheet', {
+      ...{ op: 'query', source: { path: 'sold.xlsx' } },
+      query: {
+        ...{ table: 'Data!A1:B3', columns: ['Item'], limit: 1, ...(after === undefined ? {} : { after }) },
+        lookup: {
+          ...{ source: { path: x.path('names.csv') }, table: 'Sheet1!A1:B3' },
+          ...{ on: ['Item', 'Item'], take: ['Kind'] },
+        },
+        sort: [{ field: 'Kind', dir: 'asc' }],
+      },
+    });
+  const page = said(await byKind());
+  assert.deepEqual(page['rows'], [['Tea']]);
+  const next = textAt(page, 'next');
+  assert.deepEqual(said(await byKind(next))['rows'], [['Bread']]);
+  x.put('papers/names.csv', 'Item;Kind\nTea;Food\nBread;Drink\n');
+  refusedWith(await byKind(next), 'conflict', /changed since its first part/);
+  assert.deepEqual(said(await byKind())['rows'], [['Bread']]);
 });
 
 test('doc.replace: a text in a letter is replaced in a copy, tracked, and the letter stays', async (t) => {
