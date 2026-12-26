@@ -1,6 +1,14 @@
-import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import {
+  type Stats,
+  chmodSync,
+  createReadStream,
+  lstatSync,
+  readdirSync,
+  rmSync,
+  truncateSync,
+} from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
@@ -14,7 +22,7 @@ import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { IS_CHECKPOINT, REMOVED, letGoIn } from '../../store/purge.ts';
-import { heldBy, readBlob } from '../../tools/stored.ts';
+import { heldBy } from '../../tools/stored.ts';
 import { type Said, ofSpace } from '../forget.ts';
 import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
@@ -24,15 +32,42 @@ import type { Digest } from './rows.ts';
 import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, finderOf, isOwnText, preview } from './texts.ts';
 
-const LARGEST = 8 * 1024 * 1024;
+/** So much of a file is looked at together, and its end again with what follows: a text can stand across the cut. */
+const PIECE = 8 * 1024 * 1024;
+const AGAIN = 1024 * 1024;
 const REFS = '(SELECT value FROM json_each(?1))';
 /** An upload that no message has yet, whoever brought the same bytes first. */
 const UNSENT = `(refs = 0 AND sha256 IN (${UPLOADED}))`;
-/** The text of a file, or null for one that holds something else or is too long. */
-function textOf(bytes: Uint8Array): string | null {
-  if (bytes.length > LARGEST || bytes.subarray(0, 8000).includes(0)) return null;
-  return Buffer.from(bytes).toString('utf8');
+/** The first thing found in the text of a file, however long it is. A file that holds something else has none. */
+async function hitIn(file: AsyncIterable<Uint8Array>, find: Finder): Promise<string | null> {
+  let held: Uint8Array[] = [];
+  let size = 0;
+  let isCut = false;
+  /** Undefined: it is no text. */
+  const look = (): string | null | undefined => {
+    const bytes = Buffer.concat(held);
+    if (!isCut && bytes.subarray(0, 8000).includes(0)) return undefined;
+    const text = bytes.toString('utf8');
+    held = [bytes.subarray(-AGAIN)];
+    return find(text) ?? (isCut || size >= PIECE ? find(unescaped(text)) : null);
+  };
+  for await (const part of file) {
+    held.push(part);
+    size += part.byteLength;
+    if (size < PIECE) continue;
+    const hit = look();
+    if (hit !== null) return hit ?? null;
+    [isCut, size] = [true, AGAIN];
+    await othersFirst();
+  }
+  return look() ?? null;
 }
+const SIGNS: Readonly<Record<string, string>> = { b: ' ', f: ' ', n: '\n', r: ' ', t: ' ' };
+/** A piece of JSON is none, so what stands in it is looked for as it was before it was written down. */
+const unescaped = (piece: string): string =>
+  piece.replace(/\\(?:u([0-9a-f]{4})|(.))/gi, (_, code: string | undefined, sign: string) =>
+    code !== undefined ? String.fromCharCode(parseInt(code, 16)) : (SIGNS[sign] ?? sign),
+  );
 
 // -- Stored files
 
@@ -41,14 +76,13 @@ export const blobRef = (digest: Digest, sha256: string): string => `blob:${diges
 
 /**
  * Which stored files hold the words. `session`: nobody asks for it, or a session
- * is made of it and is written again without them. `inSessions`: looked for in those alone.
+ * is made of it and is written again without them. `inSessions`: looked for in those alone. `closed` is told of one that
+ * nobody can read. A damaged one is searched as it is.
  */
 export async function searchBlobs(
   read: <T>(fn: (r: Reader) => T) => T,
-  blobs: Pick<BlobStore, 'open'>,
-  find: Finder,
-  digest: Digest,
-  inSessions: Finder = () => null,
+  blobs: Pick<BlobStore, 'open' | 'readNow'>,
+  o: { find: Finder; inSessions?: Finder | undefined; digest: Digest; closed: Told['closed'] },
 ): Promise<{ item: PlaceItem; session: boolean }[]> {
   const rows = read((r) =>
     r
@@ -57,27 +91,38 @@ export async function searchBlobs(
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
-         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
+         FROM blobs WHERE media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
            AND media_type <> '${PART_TYPE}'`,
       )
-      .all([LARGEST]),
+      .all(),
   );
   const found: { item: PlaceItem; session: boolean }[] = [];
   for (const row of rows) {
     const sha256 = String(row['sha256']);
-    const bytes = await readBlob(blobs, sha256).catch(() => null);
-    const text = bytes === null ? null : textOf(bytes);
-    const hit = find(text) ?? (row['session'] === 1 ? inSessions(text) : null);
+    const wanted: Finder = (text) =>
+      o.find(text) ?? (row['session'] === 1 ? (o.inSessions?.(text) ?? null) : null);
+    const hit = await hitIn(blobs.open(sha256), wanted)
+      .catch(() => hitIn(asItIs(blobs, sha256), wanted))
+      .catch((e: unknown) => {
+        o.closed(join('blobs', sha256), e);
+        return null;
+      });
     if (hit !== null)
       found.push({
         item: {
-          ...{ ref: blobRef(digest, sha256), kind: 'file', at: Number(row['created_at']) },
+          ...{ ref: blobRef(o.digest, sha256), kind: 'file', at: Number(row['created_at']) },
           preview: hit,
         },
         session: row['session'] === 1,
       });
   }
   return found;
+}
+/** The bytes that stand there, whether they are still those of its name or not. Nothing when it is gone. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* asItIs(blobs: Pick<BlobStore, 'readNow'>, sha256: string): AsyncGenerator<Uint8Array> {
+  const bytes = blobs.readNow(sha256);
+  if (bytes !== null) yield bytes;
 }
 
 /** For a step that nobody can name: no number is as high. */
@@ -257,11 +302,11 @@ export function removeBlobs(
   }
 }
 
-/** A file that is damaged says nothing of what is beside it, and goes all the same. */
+/** A file that is damaged or closed says nothing of what is beside it, and goes all the same. */
 function besideOf(blobs: Pick<BlobStore, 'readNow'>, sha256: string, log: Pick<Logger, 'error'>): string[] {
-  const bytes = blobs.readNow(sha256);
-  if (bytes === null) return [];
   try {
+    const bytes = blobs.readNow(sha256);
+    if (bytes === null) return [];
     if (sha256Hex(bytes) !== sha256) throw new Error('the file of a step is damaged');
     return heldBy(JSON.parse(Buffer.from(bytes).toString('utf8')) as Kept);
   } catch (e) {
@@ -757,8 +802,30 @@ export function filesOfRuns(root: string, runs: readonly string[], digest: Diges
     ),
   );
 }
+/** By its exact path: a digest of the name itself is the same for two that differ in case or in a quotation mark. */
 const fileRef = (digest: Digest, root: string, path: string): string =>
+  `file:at:${digest(Buffer.from(relative(root, path)).toString('hex'))}`;
+/** As a tombstone or a line of the ledger from before names it. */
+const olderRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
+
+/** The run that a path below the data folder belongs to, or null where the path does not say. */
+export function runOfPath(path: string): string | null {
+  const [folder, name = ''] = path.split(sep);
+  if (folder === 'workspaces') return name === '' ? null : name;
+  // `BrowserFiles` names a download after its run.
+  return folder === 'quarantine' ? (/^run_[0-9A-Z]{26}(?=-)/.exec(name)?.[0] ?? null) : null;
+}
+/** Every file that a search of the folders can name, by its ref: its path below the data folder. */
+export function pathsByRef(root: string, digest: Digest): Map<string, string> {
+  const told = { closed: () => undefined };
+  return new Map(
+    FOLDERS.flatMap((f) => filesIn(root, f, told)).map((path) => [
+      fileRef(digest, root, path),
+      relative(root, path),
+    ]),
+  );
+}
 
 export async function searchFolder(
   root: string,
@@ -771,9 +838,8 @@ export async function searchFolder(
   for (const path of filesIn(root, p, told)) {
     const at = relative(root, path);
     try {
-      const { size, mtimeMs, nlink } = await stat(path);
-      const text = size > LARGEST ? null : textOf(await readFile(path));
-      const hit = find(at) ?? find(text);
+      const { mtimeMs, nlink } = await stat(path);
+      const hit = find(at) ?? (await hitIn(createReadStream(path), find));
       if (hit === null) continue;
       if (nlink > 1) told.linked?.(at);
       found.push({
@@ -799,7 +865,8 @@ export async function removeFiles(
   if (wanted.size === 0 && p.always === undefined) return;
   const isAlsoOutside = namesOutside(root);
   for (const path of filesIn(root, p, told)) {
-    if (!wanted.has(fileRef(digest, root, path)) && p.always?.test(path) !== true) continue;
+    const isWanted = [fileRef, olderRef].some((of) => wanted.has(of(digest, root, path)));
+    if (!isWanted && p.always?.test(path) !== true) continue;
     const at = relative(root, path);
     try {
       const s = lstatSync(path);
