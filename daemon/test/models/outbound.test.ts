@@ -146,13 +146,23 @@ test('attempts.broken: a connection that breaks before any answer is asked once 
     breaks(code, times);
     let may = repeats;
     const from = gate.before_.length;
-    const events = await lab.ask({ chain: [ONE], repeatsBroken: () => may-- > 0 });
+    // A model that nobody reached is waited for a moment. This test is about what was asked before that.
+    const waits = (): number => lab.f.lines.filter((l) => l.includes('models.wait')).length;
+    const [before, stop] = [waits(), new AbortController()];
+    let isOver = false;
+    const answer = lab
+      .ask({ chain: [ONE], repeatsBroken: () => may-- > 0 }, stop.signal)
+      .finally(() => void (isOver = true));
+    await until('an answer or the wait', () => isOver || waits() > before);
+    const waited = waits() > before;
+    if (waited) stop.abort();
+    const events = await answer;
     breaks('', 0);
     const bills = gate.after_.slice(from).map((x) => x.r);
     const held = gate.before_.slice(from).map((x) => x.worstCaseMicro);
     // What was learned of the provider does not reach into the next case.
     await lab.clock.advance(60 * 60_000);
-    return { events, bills, held };
+    return { events, bills, held, waited };
   };
   const cooling = (): boolean =>
     lab.host
@@ -170,7 +180,9 @@ test('attempts.broken: a connection that breaks before any answer is asked once 
     if (['ECONNREFUSED', 'ENOTFOUND'].includes(code)) assert.equal(bill, null, code);
     else assert.deepEqual([bill?.costMicro, bill?.estimated], [once.held[0], true], code);
     const twice = await asked(code, 2, 1);
-    assert.deepEqual([errorOf(twice.events)?.hadOutput, twice.held.length], [false, 2], code);
+    const isAway = ['ECONNREFUSED', 'ENOTFOUND'].includes(code);
+    assert.deepEqual([twice.waited, twice.held.length], [isAway, 2], code);
+    assert.equal(errorOf(twice.events)?.hadOutput, isAway ? undefined : false, code);
     assert.equal((await asked(code, 1, 0)).held.length, 1, code);
   }
   for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'CERT_HAS_EXPIRED'])
