@@ -32,6 +32,25 @@ export interface ViewDef {
   sort: SortBy[];
 }
 
+/** A place of a pattern: the field that the value there fills, and what it counts in. */
+export interface Slot {
+  field: string;
+  type: FieldType;
+  /** Of a number: what is measured. Of money: the currency when none is said. */
+  unit?: string;
+}
+/**
+ * How the owner says that something happened (R-454). `words` in their order: `ran|jogged` is one of several ways, and
+ * `{distance}` the place of a slot.
+ */
+export interface Pattern {
+  words: string[];
+  slots: Slot[];
+}
+/** When a tracker is over: on a day, at a goal, or when nothing has come for long. */
+export type Ends =
+  { on: string } | { goal: { field: string; op: 'gte' | 'lte'; value: Json } } | { silence: true };
+
 /** What the file of a tracker says, and nothing of its rows. */
 export interface Schema {
   fields: FieldDef[];
@@ -47,6 +66,9 @@ export interface Schema {
   private: boolean;
   /** Of the trips alone. */
   booking_domains: string[];
+  /** The sentences that become a row with no model. */
+  capture?: Pattern[];
+  ends?: Ends;
 }
 /** A file under `recipes/trackers/`. */
 export interface Template extends Schema {
