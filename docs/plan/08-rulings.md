@@ -7225,11 +7225,10 @@ Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), 
 
 ## 32. Which model answers: the picker and "Automatic"
 
-The owner's words of 2026-12-25: "I want to have a picker where I can switch between haiku, Sonnet, Opus, and then
-even let the bots be able to determine within it. And even fable if I want. Same thing for OpenAI ... and then the
-ambient API key and whatever open frontier models is available to it", and "there should be nothing I decide, you
-figure out what's best". R-148 gave one resolver, five places for a choice and the bounds between sign-ins. It left out
-how a run gets a small or a strong model without anybody choosing, and there was no screen.
+The product lets its owner switch between the models of a company, small to strong, with a plan or a key, and add the
+open models behind another key. Bots may move within that by themselves, and the presets work without a decision of
+anybody's. R-148 gave one resolver, five places for a choice and the bounds between sign-ins. It left out how a run gets a
+small or a strong model without anybody choosing, and there was no screen.
 
 **R-563. "Automatic" chooses by the task, in code, and only inside the owner's bounds.** It adds a third mode to a
 choice of R-148, beside `fixed` and `balanced`. Everything R-148, R-114 and R-117 say stays in force around it: the
@@ -7320,7 +7319,7 @@ tap on, its program is told to sign out whatever it said last, and the row stays
 restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
 that the vendor refuses to a plan stays in the picker as "Not in your plan" (`PlanModel.notInPlan`), and nothing takes it.
 
-**"Every model of this sign-in".** The owner said "all the models", and one Face ID for each new one is too much. So a
+**"Every model of this sign-in".** A sign-in is of use with all its models, and one Face ID for each new one is too much. So a
 signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
 its address, or the program of its plan) and the dearest output that it covers (`outputUpTo`, 30 dollars for a million
 tokens). It is the preset of a sign-in that is added from the apps, and the sheet says it in one sentence with the vendor
