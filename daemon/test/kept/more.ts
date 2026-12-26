@@ -117,6 +117,7 @@ async function doesMore(w: World): Promise<void> {
     async talk() {
       const thread = await w.thread();
       await phone.change('PUT', `/threads/${thread}/model`, { choice: null });
+      await phone.change('PUT', `/threads/${thread}/place`, { pinned: true });
       await w.ask(thread, TOLD);
       const isKept = "SELECT 1 FROM events WHERE type = 'memory.kept'";
       await until('the memory', () => d.rows(isKept).length > 0);
