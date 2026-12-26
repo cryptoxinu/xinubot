@@ -123,7 +123,8 @@ for (const [name, { files, options, words, isReading, holds }] of Object.entries
     const costs: { cpu: number; wall: number }[] = [];
     const given = await files();
     for (let i = 0; i < TIMES; i++) {
-      // A run is ended when it asks for the same a fourth time, so each round is one of its own.
+      // A run is ended when it asks for the same a fourth time, so each round is one of its own, and ends
+      // with it: only so many work at a time.
       const w = await x.p.atWork();
       cost.cpu = 0;
       const began = performance.now();
@@ -133,6 +134,7 @@ for (const [name, { files, options, words, isReading, holds }] of Object.entries
       assert.deepEqual(failedIn(c), []);
       await holds(answer, (blob) => x.bytes(blob));
       costs.push({ cpu: cost.cpu, wall: (performance.now() - began) / 1000 });
+      await w.end();
     }
     const [cpu, wall] = [costs.map((c) => c.cpu), costs.map((c) => c.wall)];
     const { peak } = cost;

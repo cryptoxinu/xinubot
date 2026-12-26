@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ErrorCode, Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import type { ErrorCode, Json, Labels, Origin } from '@xinu/proto';
 import { pause } from '../clock.ts';
 import type { DocFile } from '../documents/files.ts';
 import type { DocumentWork } from '../documents/module.ts';
