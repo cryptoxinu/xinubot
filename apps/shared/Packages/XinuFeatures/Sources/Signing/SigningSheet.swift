@@ -318,7 +318,6 @@ struct OwnerPage: View {
   var connector: ChangeText?
   /// What it costs.
   let warning: String?
-  @State private var showsText = false
 
   var body: some View {
     if let connector {
@@ -336,17 +335,13 @@ struct OwnerPage: View {
         }
       }
       .padding(.top, Space.s)
-      if change != nil {
-        QuietAction(
-          to: Text(showsText ? "Hide what is written" : "Show exactly what is written"),
-          id: "signing.exact"
-        ) { showsText.toggle() }
-        .frame(minHeight: Size.touch).padding(.top, Space.s)
-      }
     }
     if let warning { SheetWarning("\(warning)") }
-    // Without words of ours the text itself is all there is to read.
-    if connector == nil, let change, showsText || words.isEmpty {
+    // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
+    if connector == nil, let change {
+      if !words.isEmpty, ChangeWords.isDiff(change) {
+        ChangeWords.theSame.padding(.top, Space.card)
+      }
       WholeChange(text: change).padding(.top, Space.s)
     }
     if case .proposal = request, change == nil {
@@ -455,7 +450,7 @@ struct SigningFoot: View {
             SheetWord("Never allow this", .danger, id: "signing.never") {
               Task { await model.never() }
             }
-            .disabled(!isLive)
+            .disabled(!isLive || !model.wasReadToTheEnd)
           }
         }
       } else {

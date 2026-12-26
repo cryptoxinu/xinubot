@@ -87,6 +87,7 @@
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
           "createdAt": now().millis, "fromDisk": false, "policyVersion": settings.policyVersion,
+          "words": $0.settings.map { "\($0.key) in short" },
         ]
       }
     }

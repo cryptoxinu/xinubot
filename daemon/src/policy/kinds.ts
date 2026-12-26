@@ -37,8 +37,8 @@ function kindOf(c: Case, { author }: Audience, p: { account: string; handle: str
 }
 
 export type AccessAnswer =
-  /** The owner's own thing. `asks`: one that cannot be undone, or that makes something run by itself (R-535). */
-  | { goes: 'own'; asks?: 'not_kept' | 'starts' }
+  /** The owner's own thing. `asks`: one that cannot be undone (R-535). */
+  | { goes: 'own'; asks?: 'not_kept' }
   /** Every one of these goes out unshown. */
   | { goes: 'send'; kinds: RecipientKind[] }
   /** The owner wants to see it first, because of this kind, the check of the draft, or a text that needs its term. */
@@ -50,11 +50,8 @@ export function accessOf(c: Case): AccessAnswer | null {
   const { a, run, t } = c;
   if (!c.external || run.mode === 'read_only') return null;
   const digests = choicesAbove(t, run).map((x) => (x === null || x === ASK_FIRST ? null : x.manifest));
-  const isOwn = !c.sends && c.recipients.length === 0 && a.audience === undefined && claimsOwn(a);
-  const own = isOwn && a.store?.access === 'only_owner';
-  const covers = (digest: string | null): boolean =>
-    digest !== null && accessManifest()?.covers(digest, a.tool, a.operation, own ? 'own' : 'others') === true;
-  if (!digests.every(covers)) return null;
+  const own = isOwn(c);
+  if (!digests.every((digest) => digest !== null && covers(c, digest))) return null;
   if (own) return { goes: 'own', ...asksStill(a) };
   const kinds = kindsOf(c);
   if (kinds === null) return null;
@@ -67,12 +64,36 @@ export function accessOf(c: Case): AccessAnswer | null {
   return { goes: 'send', kinds };
 }
 
-/** What a bot does to files is unasked only where it can be undone and nothing starts by it. */
-function asksStill(a: Case['a']): { asks?: 'not_kept' | 'starts' } {
-  if (a.tool !== FILES) return {};
-  if (a.starts === 'itself') return { asks: 'starts' };
-  return a.keepsEarlier === true ? {} : { asks: 'not_kept' };
+/** An effect on a thing of the owner's own that nobody else sees. */
+const isOwn = ({ a, sends, recipients }: Case): boolean =>
+  !sends &&
+  recipients.length === 0 &&
+  a.audience === undefined &&
+  claimsOwn(a) &&
+  a.store?.access === 'only_owner';
+const covers = (c: Case, digest: string): boolean =>
+  accessManifest()?.covers(digest, c.a.tool, c.a.operation, isOwn(c) ? 'own' : 'others') === true;
+
+/**
+ * Whether full access is on, for a list in which this operation was not yet, or did less. The page says that what is new
+ * asks, so it does, also where the mode of the bot would not (L53, rule 4).
+ */
+export function isNewSinceSigned(c: Case): boolean {
+  const current = accessManifest()?.current().digest;
+  if (current === undefined || !covers(c, current)) return false;
+  return choicesAbove(c.t, c.run).some((x) => x !== null && x !== ASK_FIRST && !covers(c, x.manifest));
 }
+
+/** What a bot does to files is unasked only where it can be undone. */
+const asksStill = (a: Case['a']): { asks?: 'not_kept' } =>
+  a.tool !== FILES || a.keepsEarlier === true ? {} : { asks: 'not_kept' };
+
+/**
+ * A file that something starts, or takes orders from, without the owner. Only a yes to that one change lets it stand
+ * there: no mode, no full access and no permission for the folder does (R-580).
+ */
+export const startsByItself = ({ a, external }: Case): boolean =>
+  external && a.tool === FILES && a.starts === 'itself';
 
 /** Whether the owner's choice for these kinds has answered this reason of step 4. That of a group speaks of a group. */
 export function isMet(answer: AccessAnswer | null, ruleId: string): boolean {

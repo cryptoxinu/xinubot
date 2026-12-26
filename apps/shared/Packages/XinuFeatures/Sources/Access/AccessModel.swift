@@ -69,6 +69,13 @@ public final class AccessModel {
   /// Whether anything that full access turns on reaches other people. As long as nothing does, no message goes out.
   var reaches: Bool { rules?.fullAccess?.reaches ?? false }
 
+  /// The owner said something for every bot. Until then each goes by its own mode.
+  var hasChosen: Bool { standing(nil).holds != .none }
+  /// "Ask first" for every bot would change something: it was not said yet, or a bot has full access of its own.
+  var canAskFirst: Bool {
+    rules?.fullAccess != nil && (standing(nil).holds != .askFirst || own.contains { isFull($0) })
+  }
+
   /// Bots that do not follow the choice for every bot.
   var own: [Slug] { (rules?.fullAccess?.bots ?? []).filter(\.own).map(\.bot).sorted() }
 

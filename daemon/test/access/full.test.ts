@@ -78,6 +78,38 @@ test('manifest.snapshot: what changed since the signature asks until the new lis
   assert.equal(p.cards('proposal').filter((c) => c.state === 'open').length, 0, 'and it is gone once signed');
 });
 
+test('manifest.snapshot: what is new asks also of a bot that does everything without asking', async (t) => {
+  const row = (op: string, rowId: string): OnRow => onRow(`fixture_other.${op}`, 'others', rowId);
+  const one = manifestOf(1, row('do', 'web.fetch'), row('widen', 'web.search'));
+  const two = manifestOf(
+    2,
+    ...[row('do', 'web.fetch'), row('widen', 'web.x_search'), row('fresh', 'files.search')],
+  );
+  const operations = ['do', 'widen', 'fresh', 'unlisted'];
+  const { p } = await changesStart(t, (h) => wireAccess(h, manifests(one, two), operations));
+  const w = await p.atWork({ mode: 'run_everything' });
+  const target = { path: '/x', audience: audience({ recipients: [{ account: p.mail, handle: KNOWN }] }) };
+  const answers = async (): Promise<string[]> => {
+    const all: string[] = [];
+    for (const operation of operations) {
+      const d = await p.judge(w.ctx, other({ operation, target }));
+      all.push(d.answer);
+      if (d.answer === 'ask') assert.deepEqual(ruleIds(d), ['full_access.asks.new']);
+    }
+    return all;
+  };
+  const asTheMode = ['allow', 'allow', 'allow', 'allow'];
+  assert.deepEqual(await answers(), asTheMode, 'nobody chose, so the mode decides (R-536)');
+  turnOn(p, ['known'], one);
+  assert.deepEqual(await answers(), ['allow', 'ask', 'ask', 'allow']);
+  await t.test('and after a way back to a version that does not know the list', async () => {
+    turnOn(p, ['known'], manifestOf(3, row('do', 'web.fetch')));
+    assert.deepEqual(await answers(), ['ask', 'ask', 'ask', 'allow']);
+  });
+  turnOn(p, ['known'], two);
+  assert.deepEqual(await answers(), asTheMode);
+});
+
 test('manifest.local_wins: what the owner set, and what is closed at the Mac, holds whatever the list says', async (t) => {
   const x = await full(t);
   const { p, call, answer } = x;

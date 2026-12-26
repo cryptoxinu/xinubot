@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync } from 'node:fs';
+import { mkdtempSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { putNotice } from '../../engine/health.ts';
 import type { Rescue } from '../../engine/workspace.ts';
@@ -7,6 +7,7 @@ import type { Store } from '../../store/index.ts';
 import { isThere } from './kept-places.ts';
 import type { KeptFiles } from './kept.ts';
 import type { ToTrash } from './trash.ts';
+import { digestOf } from './tree.ts';
 
 /** The notice about files whose only copy was in a workspace. */
 export const RESCUED = 'files_rescued';
@@ -16,17 +17,16 @@ export const RESCUED = 'files_rescued';
  * is not put back where it was, for it may be the owner who took it away. Whatever fails keeps the workspace.
  */
 export async function rescueCopies(
-  p: { store: Store; kept: Pick<KeptFiles, 'knowsWhere'>; toTrash: ToTrash },
+  p: { store: Store; kept: Pick<KeptFiles, 'hasElsewhere'>; toTrash: ToTrash },
   ...[runId, copies]: Parameters<Rescue>
 ): Promise<void> {
-  const only = copies.filter(({ from }) => !isThere(from) && !p.kept.knowsWhere(from));
   const saved: string[] = [];
-  for (const [n, { real, from }] of only.entries()) {
+  for (const { real, from } of copies) {
     // Two files of the owner with the same bytes have one copy.
-    if (!isThere(real)) continue;
-    // Under the name that the owner knows it by.
-    const named = join(dirname(real), `rescued-${n}`, basename(from));
-    mkdirSync(dirname(named), { recursive: true });
+    if (isThere(from) || !isThere(real)) continue;
+    if (await p.kept.hasElsewhere(from, await digestOf(real))) continue;
+    // Under the name that the owner knows it by, in a folder where nothing else can be.
+    const named = join(mkdtempSync(join(dirname(real), 'rescued-')), basename(from));
     renameSync(real, named);
     await p.toTrash(named, new AbortController().signal);
     saved.push(from);

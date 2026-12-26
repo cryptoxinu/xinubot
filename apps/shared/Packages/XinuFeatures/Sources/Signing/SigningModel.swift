@@ -319,9 +319,10 @@ final class SigningModel {
     }
   }
 
-  /// "Never" is a rule for the time to come, so it is signed. A plain "Deny" is not.
+  /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
   func never() async {
-    guard let approval, approval.choices.contains(.never), workspace.link.isLive else { return }
+    guard wasReadToTheEnd, let approval, approval.choices.contains(.never), workspace.link.isLive
+    else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,

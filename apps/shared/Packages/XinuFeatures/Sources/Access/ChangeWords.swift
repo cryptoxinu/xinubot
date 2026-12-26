@@ -46,6 +46,12 @@ enum ChangeWords {
     !isDiff(text) && lines(text).contains { if case .exact = $0 { false } else { true } }
   }
 
+  /// Over the text itself, where something says it in other words above.
+  @MainActor static var theSame: some View {
+    Text("The same, letter by letter").font(Letters.small.semibold).foregroundStyle(Tint.ink)
+      .accessibilityAddTraits(.isHeader)
+  }
+
   static func lines(_ text: String) -> [Line] {
     text.split(separator: "\n").map(String.init).map {
       if isSetting($0) { return .exact($0) }
@@ -83,8 +89,7 @@ struct WholeChange: View {
           }
         }
         if !settings.isEmpty {
-          Text("The same, letter by letter").font(Letters.small.semibold).padding(.top, Space.s)
-            .accessibilityAddTraits(.isHeader)
+          ChangeWords.theSame.padding(.top, Space.s)
           ForEach(Array(settings.enumerated()), id: \.offset) { _, words in
             whole(words).font(Letters.codeSmall).foregroundStyle(Tint.text2)
           }

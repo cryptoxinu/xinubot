@@ -54,6 +54,12 @@ struct AccessPage: View {
           Text(face.map { "Turn on for \($0.name)" } ?? "Turn on full access")
         }
       }
+      // It needs no signature, and nobody has to turn full access on first to say so.
+      if bot == nil, !isFull, access.canAskFirst {
+        Pill("Always ask first", .pale, size: .large, id: "access.ask_first") {
+          ask { try await access.askFirst(nil) }
+        }
+      }
     }
   }
 
@@ -100,7 +106,8 @@ struct AccessContent: View {
     if let face {
       return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
     }
-    return isFull ? Text("Bots work without asking") : Text("Bots ask first")
+    if isFull { return Text("Bots work without asking") }
+    return access.hasChosen ? Text("Bots ask first") : Text("What may bots do?")
   }
 
   private var line: Text? {
@@ -114,6 +121,12 @@ struct AccessContent: View {
     }
     if access.isOfOtherVersion(bot) {
       return Text("You turned it on in another version. Here it does not count.")
+    }
+    if bot == nil, access.own.contains(where: { access.isFull($0) }) {
+      return Text("Some work without asking. They stand below.")
+    }
+    if bot == nil, !access.hasChosen {
+      return Text("You have not chosen yet. Until then each bot does as you set it up.")
     }
     return access.manifest == nil
       ? Text("Full access comes with a newer version of Xinu Host.")

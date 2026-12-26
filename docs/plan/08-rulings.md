@@ -6939,7 +6939,9 @@ R-155, R-163 (8) and R-269 for files.
    to it: tags, the mark of a download, times, rights, flags. An old folder comes back though a new one has its name: the
    new one stays beside it as `name (new)`, and the notice says so. A file is not put in the place of a new file.
 2. **It runs by itself** when something starts the file and nobody has to: a git hook, an editor task, a `.command`, a
-   login item and their like. It always asks (`full_access.asks.starts`). A script, a Makefile and a package.json, which
+   login item and their like. It always asks (`full_access.asks.starts`), with full access or without (R-580), and so does
+   with full access what cannot be undone: no permission
+   that was given before answers for it, and none can be given on its card. A script, a Makefile and a package.json, which
    somebody has to start, do not ask, and the sheet says so under accepted risk 25. A pipeline that a service runs after a
    push (`.github/workflows` and its like) counts as a script. **A link counts as a file does**, by its own name and by what
    it leads to, and so does the name of a link that a bot writes through. **A move into such a place asks also when the
@@ -6947,7 +6949,9 @@ R-155, R-163 (8) and R-269 for files.
    along. A folder named like `shop.app` is a package when it is built like one.
 3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
    A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
-   that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays.
+   that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays. That it is safe
+   elsewhere is known by its bytes, and not by the name that it had. **A folder that the owner opened by itself stays where
+   it is**, so what it lies in is neither moved nor put into the Trash.
 4. **What the bot read.** Text from the folders that the owner opened, and the output of its own command that had no
    network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
    (`Labels.ownFiles`). It goes on counting as private and from outside for sending, the network, memory, settings,
@@ -7293,3 +7297,14 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-580. A file that something starts by itself asks every time, with full access or without.** The audit of L42b saw
+that a permission for a folder let a bot write a git hook or a `.command` there, and nobody was asked.
+
+1. What counts is the list of R-535, point 2: git hooks, editor tasks, `.command`, launch agents, the start files of a
+   shell and their like, and a script of somebody else that is put into a folder.
+2. No permission for the folder covers it, old or new, for the task or for good, and neither does the mode
+   `run_everything`. Only the owner's signed yes to that one change does. Its card offers "once", "never" and "deny".
+3. A script that somebody has to start stays as it is (accepted risk 25).
+
+Test: `access.each_time`.

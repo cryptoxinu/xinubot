@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ErrorCode, JsonObject, Labels, NoticeAction } from '@xinu/proto';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
@@ -32,6 +32,7 @@ import {
 import {
   type MadeFolder,
   copyName,
+  copyOf,
   isThere,
   keepCopy,
   makeFolders,
@@ -43,6 +44,7 @@ import {
 } from './kept-places.ts';
 import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
+import { digestOf } from './tree.ts';
 
 const POINTS = [
   'kept_before_row',
@@ -238,11 +240,22 @@ export class KeptFiles {
     }
   }
 
-  /** Whether a bot moved this file of the owner somewhere where it still is, or into the Trash. */
-  knowsWhere(path: string): boolean {
-    return this.#where("kind IN ('move', 'trash') AND state IN ('written', 'crossed', 'left', 'undo')").some(
-      (r) => isIn(path, r.path) && (r.kind === 'trash' || (r.movedTo !== null && isThere(r.movedTo))),
-    );
+  /**
+   * Whether these very bytes, which stood at this path, are still where a bot moved them, or in the copy of what it put
+   * into the Trash. By the path alone nobody can say it: another file can have come to stand there since.
+   */
+  async hasElsewhere(path: string, sha256: string): Promise<boolean> {
+    for (const row of this.#where("kind IN ('move', 'trash') AND state <> 'undone'")) {
+      if (!isIn(path, row.path)) continue;
+      const now = row.kind === 'trash' ? copyOf(this.#p.folder, row) : (row.movedTo ?? row.path);
+      const at = `${now}${path.slice(row.path.length)}`;
+      try {
+        if (lstatSync(at).isFile() && (await digestOf(realpathSync.native(at))) === sha256) return true;
+      } catch {
+        // It is gone, or nobody can read it. Then a second copy does no harm.
+      }
+    }
+    return false;
   }
 
   /** Whether a version of this size can be kept, once those that are old enough have made room. */
@@ -428,8 +441,11 @@ export class KeptFiles {
     if (rows.length === 0) throw new XinuError('not_found', 'the versions before are not kept any more');
     const ready = rows.filter((r) => r.state !== 'undo');
     const asked = all ? ready : ofLastRun(ready);
-    // Each press has a time of its own, also two within a millisecond.
-    const at = Math.max(now, ...rowsOfCard(t, cardId).map((r) => (r.askedAt ?? 0) + 1));
+    // Each press has a time of its own, also two within a millisecond, and also of two notices: what is told of one
+    // press goes into the conversation of its notice, with its labels.
+    let at = Math.max(now, ...rowsOfCard(t, cardId).map((r) => (r.askedAt ?? 0) + 1));
+    const isTaken = t.prepare('SELECT 1 FROM kept_files WHERE asked_at = ? LIMIT 1');
+    while (isTaken.get([at]) !== undefined) at += 1;
     for (const { id } of asked)
       t.prepare("UPDATE kept_files SET state = 'undo', asked_at = ? WHERE id = ?").run([at, id]);
     openOf(t).afterCommit.push(() => void this.resume());
@@ -565,6 +581,10 @@ export class KeptFiles {
           aside: (path) =>
             this.#p.store().tx((t) => {
               t.prepare('UPDATE kept_files SET put_aside = ? WHERE id = ?').run([path, row.id]);
+            }),
+          beside: (path) =>
+            this.#p.store().tx((t) => {
+              t.prepare('UPDATE kept_files SET temporary = ? WHERE id = ?').run([path, row.id]);
             }),
         });
         if (became.state === 'undone') await removeMade(row.madeFolders, this.#p.log);

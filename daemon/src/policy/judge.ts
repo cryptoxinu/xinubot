@@ -4,7 +4,7 @@ import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
-import { accessOf, isMet } from './kinds.ts';
+import { accessOf, isMet, startsByItself } from './kinds.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
@@ -64,7 +64,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const told = tight.disclosure === 'ask' && !onFloor && doubt === null && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
-  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null;
+  // What runs by itself, or cannot be undone with full access, is asked for each time: no word given before answers it.
+  const isEachTime = startsByItself(c) || (access?.goes === 'own' && access.asks !== undefined);
+  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);

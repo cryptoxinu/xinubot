@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
-import { mkdir, rmdir } from 'node:fs/promises';
+import { mkdir, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import { isIn } from '../paths/guard.ts';
@@ -10,6 +12,9 @@ import { hasName, isSameEntry, moveTo } from './move.ts';
 import { nameBeside } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { treeDigest } from './tree.ts';
+
+const POINTS = ['kept_beside'] as const;
+FAULT: defineFaultPoints('L42b', POINTS);
 
 /** The rows that are no change of bytes: a move, something that a bot put there, and what went to the Trash. */
 type Became = Pick<Row, 'state' | 'why'>;
@@ -97,6 +102,8 @@ export interface BackParts {
   toTrash: ToTrash;
   /** Remembers where something goes that stands in the way, before it goes there. */
   aside: (path: string) => void;
+  /** Remembers the name of a copy beside its place before there is one, and forgets it once there is none. */
+  beside: (path: string | null) => void;
 }
 /** Takes the act back. Nothing that stands there now is replaced, and nothing is deleted. Twice does no harm. */
 export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
@@ -108,6 +115,7 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
     await o.toTrash(row.path, new AbortController().signal);
     return done;
   }
+  if (row.kind === 'trash' && row.temporary !== null) await dropBeside(row.temporary, o);
   const from = row.kind === 'move' ? (row.movedTo ?? row.path) : copyOf(o.kept, row);
   if (row.kind === 'move' && isSameEntry(row.path, from)) {
     if (!hasName(row.path)) await moveTo(from, row.path);
@@ -124,14 +132,31 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
   if (!isThere(from)) return { state: 'undo', why: row.kind === 'move' ? 'gone' : 'lost' };
   await mkdir(dirname(row.path), { recursive: true, mode: 0o700 });
   if (row.kind === 'move') await moveTo(from, row.path);
-  else {
-    // Under its own name there is never half of it, also after a kill.
-    const beside = join(dirname(row.path), `.${basename(row.path).slice(0, 60)}.${row.id}.back`);
-    await removeTree(beside);
-    await copyTree(from, beside);
-    await moveTo(beside, row.path);
-  }
+  else await bringBack(from, row.path, o);
   return done;
+}
+
+/**
+ * Under its own name there is never half of it, also after a kill. The name beside it is one that nothing of the owner
+ * can have, and it stands in the row before there is anything of that name: only what is named there is ever removed.
+ */
+async function bringBack(from: string, to: string, o: BackParts): Promise<void> {
+  const beside = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.back`);
+  o.beside(beside);
+  try {
+    await copyTree(from, beside);
+    FAULT: await faultAt('kept_beside');
+    await moveTo(beside, to);
+  } finally {
+    await dropBeside(beside, o);
+  }
+}
+/** What a try left there. A second name of a file goes as a name, for its flags and rights are those of the file. */
+async function dropBeside(path: string, o: BackParts): Promise<void> {
+  const what = lstatSync(path, { throwIfNoEntry: false });
+  if (what?.isFile() === true && what.nlink > 1) await rm(path);
+  else await removeTree(path);
+  o.beside(null);
 }
 const isFolder = (path: string): boolean => lstatSync(path).isDirectory();
 

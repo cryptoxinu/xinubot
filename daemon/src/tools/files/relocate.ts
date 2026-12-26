@@ -40,15 +40,19 @@ export interface TrashArgs {
   paths: string[];
 }
 
-/** The path of something that is to go from where it is; the folders themselves stay. */
+/** The path of something that is to go from where it is; the folders that the owner opened stay, wherever they lie. */
 function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
   const at = writable(p, input, ctx.runId);
   requireWhole(p, input, at, ctx);
-  const isRoot =
-    at.inWorkspace === 'files' ||
-    at.inWorkspace === 'tmp' ||
-    p.folders.list().some((f) => f.path === at.real);
-  if (isRoot) throw new XinuError('policy_blocked', `${input} is a whole folder that stays where it is`);
+  const opened = p.folders.list().filter((f) => isIn(f.path, at.real));
+  if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp' || opened.some((f) => f.path === at.real))
+    throw new XinuError('policy_blocked', `${input} is a whole folder that stays where it is`);
+  // Elsewhere it would have other rights than the owner gave it.
+  if (opened.length > 0)
+    throw new XinuError(
+      'policy_blocked',
+      `${input} holds a folder that the owner has opened by itself, which stays where it is; take the other parts one by one`,
+    );
   return at;
 }
 /** Something is there, and nothing in it is closed to the run. */

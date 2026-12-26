@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync, readdirSync } from 'node:fs';
+import { constants, lstatSync, readdirSync, renameSync } from 'node:fs';
 import { link, lstat, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError, diskError } from '../../errors.ts';
@@ -57,6 +57,27 @@ export function isSameEntry(a: string, b: string): boolean {
 /** Whether it stands there under this very name, letter by letter. */
 export const hasName = (path: string): boolean => readdirSync(dirname(path)).includes(basename(path));
 
+const taken = (to: string): XinuError =>
+  new XinuError('conflict', `there is something at ${to} already; choose another name`);
+/** What a volume answers that has no second names for a file, as exFAT. */
+const NO_LINKS: ReadonlySet<unknown> = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM']);
+/**
+ * Gives a plain file a free name. A rename would replace a file that came meanwhile; a second name for the same file does
+ * not. Where there are none, the look and the rename follow each other with nothing in between. True: it still has its
+ * first name as well.
+ */
+async function nameFile(from: string, to: string): Promise<boolean> {
+  try {
+    await link(from, to);
+    return true;
+  } catch (e) {
+    if (!NO_LINKS.has(codeOf(e))) throw e;
+  }
+  if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
+  renameSync(from, to);
+  return false;
+}
+
 /**
  * Moves a file or folder to a free name. At no moment is there none, and nothing that stands there is replaced. `stop`
  * ends the copy to another disk; what is done in one step is done.
@@ -75,19 +96,13 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
         );
       return;
     }
-    if (lstatSync(to, { throwIfNoEntry: false }) !== undefined)
-      throw new XinuError('conflict', `there is something at ${to} already; choose another name`);
+    if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
     if (what.isDirectory()) await rename(from, to);
-    else {
-      // A rename would replace a file that came meanwhile; a second name for the same file does not.
-      await link(from, to);
-      await unlink(from);
-    }
+    else if (await nameFile(from, to)) await unlink(from);
     await syncFolder(dirname(to));
   } catch (e) {
     if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
-    if (codeOf(e) === 'EEXIST' || codeOf(e) === 'ENOTEMPTY')
-      throw new XinuError('conflict', `there is something at ${to} already; choose another name`);
+    if (codeOf(e) === 'EEXIST' || codeOf(e) === 'ENOTEMPTY') throw taken(to);
     throw e instanceof XinuError ? e : pathError(e, from);
   }
 }
@@ -100,6 +115,7 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
       'a folder is not moved to another disk; move its files one by one',
     );
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
+  let hasBoth: boolean;
   try {
     await copyTree(from, temporary, stop);
     const file = await openReal(temporary, constants.O_RDONLY);
@@ -110,13 +126,13 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     }
     if ((await digestOf(temporary)) !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
-    await link(temporary, to);
+    hasBoth = await nameFile(temporary, to);
   } catch (e) {
     await removeTree(temporary);
     throw e instanceof XinuError ? e : diskError(e);
   }
   // From here on it is another name of the file that was moved.
-  await unlink(temporary);
+  if (hasBoth) await unlink(temporary);
   await syncFolder(dirname(to));
   await unlink(from);
 }

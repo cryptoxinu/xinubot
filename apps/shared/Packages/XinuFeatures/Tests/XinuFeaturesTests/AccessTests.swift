@@ -81,6 +81,24 @@ import XinuSync
     #expect(access.own == ["ledger", "scout"])
   }
 
+  /// Whoever wants to be asked says so at once, and signs nothing for it.
+  @Test func askFirstCanBeTheFirstChoice() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let access = AccessModel(workspace: workspace)
+    await access.load()
+    #expect(!access.hasChosen && access.canAskFirst)
+    #expect(try await access.askFirst(nil) == nil, "nothing to sign")
+    #expect(access.hasChosen && !access.canAskFirst && !access.isFull(nil))
+    #expect(await demo.daemon.settings.choices["full_access"] == .string("ask_first"))
+    #expect(faces(demo).isEmpty)
+
+    // One bot has full access of its own, which the same tap takes back.
+    let mixed = Rules.FullAccess(
+      manifest: "new", every: .init(.askFirst), bots: [.init("poppy", own: true, .init(.full))])
+    #expect(
+      AccessModel(workspace: workspace, rules: Rules(items: [], fullAccess: mixed)).canAskFirst)
+  }
+
   /// A word that this app does not know is no yes.
   @Test func anUnknownWordIsNotTakenForFullAccess() throws {
     let text = #"{"manifest":"a","reaches":false,"every":{"holds":"half","news":false},"bots":[]}"#
@@ -277,6 +295,30 @@ import XinuSync
   private func expectAlike(_ name: String, _ view: some View) {
     let problems = LookPicture.check(view.padding(.vertical, Space.l), name)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  /// Every line that gets signed is on the page as it opens, whatever the daemon says beside it (BR8-17).
+  @Test(arguments: [
+    "thing_setting mac_approval_on_host: not set -> \"on\"\nAccepted risk 20: a program that runs as you can approve.",
+    "denial prp_9: \"on\" -> \"off\" (loosens)\nTake back: never send mail to mara@example.com.",
+    "provider_entry work/openai: not set -> {\"model\":\"m\"} (loosens)",
+    "- limit month = 5\n+ limit month = 500",
+  ])
+  func theExactTextIsOnThePage(text: String) {
+    func texts(_ view: some View) -> Int {
+      AddedHyphens.look(at: VStack(alignment: .leading) { view }, size: .large).texts
+    }
+    func page(_ change: String?) -> OwnerPage {
+      OwnerPage(
+        request: .policy(
+          OwnerPolicy(
+            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
+            diffDigest: sha256Hex(text), policyVersion: 3)),
+        change: change, words: ["In short"], warning: nil)
+    }
+    let own = texts(WholeChange(text: text)) + (ChangeWords.isDiff(text) ? 1 : 0)
+    #expect(own > text.split(separator: "\n").count, "each line, and what stands over them")
+    #expect(texts(page(text)) == texts(page(nil)) + own)
   }
 
   @Test func theSheetOfFullAccess() {

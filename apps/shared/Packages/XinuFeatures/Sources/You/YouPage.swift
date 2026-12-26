@@ -54,7 +54,8 @@ struct YouPage: View {
   private var access: String {
     if roster.access.isOutOfReach { return "Not known right now" }
     if roster.access.rules == nil { return "One moment" }
-    return roster.access.isFull(nil) ? "Full access" : "They ask first"
+    if roster.access.isFull(nil) { return "Full access" }
+    return roster.access.hasChosen ? "They ask first" : "Not chosen yet"
   }
 
   private var needs: String {
