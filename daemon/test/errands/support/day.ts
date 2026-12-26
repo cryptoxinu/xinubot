@@ -36,6 +36,7 @@ export interface ErrandDay extends WholeDaemon {
   run(): string;
   errand(): Record<string, unknown>;
   releases(): string[];
+  story(): string;
 }
 
 /** The turns of a scripted model that uses the tool as it is told to. */
@@ -77,23 +78,33 @@ export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Pro
   for (const part of ['bots', 'browser', 'trackers', 'errands'])
     assert.equal(await d.host.need(part), 'ready', part);
   const app = mandateApp(d, d.phone);
+  const raw = (step: Record<string, unknown>): string =>
+    new TextDecoder().decode(d.host.port('blobs').readNow(String(step['result_blob'])) ?? undefined);
+  /** Everything that a test which failed has to say. */
+  d.story = () =>
+    [
+      ...d.rows('SELECT id, state, step, plan FROM errands').map((e) => JSON.stringify(e).slice(0, 1500)),
+      ...d.rows('SELECT state, state_reason, needs FROM runs').map((r) => JSON.stringify(r)),
+      ...d
+        .rows("SELECT kind, status, result_blob FROM steps WHERE kind = 'tool' ORDER BY id")
+        .map((x) => `${String(x['status'])} ${x['result_blob'] === null ? '-' : raw(x).slice(0, 1200)}`),
+      ...d.lines.slice(-12),
+    ].join('\n');
   const results = (): Shown[] =>
     d
       .rows("SELECT result_blob FROM steps WHERE kind = 'tool' AND result_blob IS NOT NULL ORDER BY id DESC")
       .flatMap((step) => {
-        const bytes = d.host.port('blobs').readNow(String(step['result_blob']));
-        const { result } = JSON.parse(new TextDecoder().decode(bytes ?? undefined)) as {
-          result: { content: { text: string }[] };
-        };
+        const { result } = JSON.parse(raw(step)) as { result: { content: { text: string }[] } };
         try {
           return [JSON.parse(result.content[0]?.text ?? '') as Shown];
         } catch {
           return [];
         }
       });
-  d.told = () => results()[0] ?? assert.fail('the tool has said nothing');
+  d.told = () => results()[0] ?? assert.fail(`the tool has said nothing\n${d.story()}`);
   d.page = () =>
-    results().find((x) => (x as Partial<Shown>).map !== undefined) ?? assert.fail('no page was read');
+    results().find((x) => (x as Partial<Shown>).map !== undefined) ??
+    assert.fail(`no page was read\n${d.story()}`);
   const row = (): Record<string, unknown> =>
     d.rows("SELECT id, body FROM cards WHERE kind = 'errand' ORDER BY created_at DESC, id DESC")[0] ??
     assert.fail(`no card of a form: ${JSON.stringify(results()[0])} ${d.lines.slice(-8).join('')}`);
@@ -104,7 +115,9 @@ export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Pro
     const { gaps, record } = d.card();
     const all = [...gaps, ...(record?.lines ?? [])];
     const given = Object.entries(values).map(([label, v]) => ({
-      field: all.find((g) => g.label.includes(label))?.field ?? assert.fail(`${label} is not on the card`),
+      field:
+        all.find((g) => g.label.includes(label))?.field ??
+        assert.fail(`${label} is not on the card\n${d.story()}`),
       ...v,
     }));
     await d.answers({

@@ -67,8 +67,10 @@ const PLAIN: PaymentFacts = {
 };
 const FREE = { ...PLAIN, freeWords: ['free of charge'] };
 type SiteControl = FormFacts['controls'][number];
-const button = (name: string, more: Partial<SiteControl> = {}): SiteControl =>
-  ({ ...{ ref: 'e1', name, class: 'write', submits: true }, ...more }) as SiteControl;
+const button = (name: string, more: Partial<SiteControl> = {}): SiteControl => ({
+  ...{ ref: 'e1', name, class: 'write', submits: true },
+  ...more,
+});
 
 test('booking.free: a booking is free only when the page says so and everything on it was read', () => {
   const reserve = [button('Reserve')];
@@ -137,6 +139,7 @@ test('outcome.site_said: "sent" takes the word of the site, and whatever is not 
     'refused_by_site',
   );
   assert.equal(referenceIn('Application 2027'), null);
+  assert.equal(referenceIn('Your request was received. Ticket no. 4711-B'), '4711-B');
 });
 
 const answer = (topic: string, more: Partial<KnownAnswer> = {}): KnownAnswer => ({

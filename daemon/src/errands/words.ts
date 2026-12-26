@@ -79,9 +79,12 @@ export const wantsAccount = says(WANTS_ACCOUNT);
 export const saysFailed = says(NOT_YET);
 export const saysReceived = (text: string): boolean => says(RECEIPT)(text) && !saysFailed(text);
 
-/** What follows a word for a number of a case: letters and digits, with at least three digits. */
+/**
+ * What follows a word for a number of a case: letters and digits, with at least three digits. A word without any is passed
+ * over, for in "your application. Reference number: 4711" the number belongs to the second word.
+ */
 const REFERENCE =
-  /(?:\b(?:reference|ref|confirmation|application|booking|reservation|request|case|ticket|order|submission|tracking)(?:\s+(?:number|no|nr|id|code))?|\b(?:referenz|vorgangs|bestatigungs|bestätigungs|bewerbungs|buchungs|reservierungs|antrags|auftrags)(?:nummer|nr|code)|\breferenz|\b(?:numero|numéro|número)\s+de\s+(?:reference|référence|dossier|confirmation|referencia|solicitud|confirmacion|confirmación|reserva)|\b(?:référence|referencia))\s*(?:(?:is|ist|est|es|lautet)\s*)?[:#.]?\s*#?\s*([A-Z0-9][A-Z0-9/_-]{3,39})\b/giu;
+  /(?:\b(?:reference|ref|confirmation|application|booking|reservation|request|case|ticket|order|submission|tracking)(?:\s+(?:number|no|nr|id|code))?|\b(?:referenz|vorgangs|bestatigungs|bestätigungs|bewerbungs|buchungs|reservierungs|antrags|auftrags)(?:nummer|nr|code)|\breferenz|\b(?:numero|numéro|número)\s+de\s+(?:reference|référence|dossier|confirmation|referencia|solicitud|confirmacion|confirmación|reserva)|\b(?:référence|referencia))\s*(?:(?:is|ist|est|es|lautet)\s*)?[:#.]?\s*#?\s*((?=[A-Z/_-]*\d)[A-Z0-9][A-Z0-9/_-]{3,39})\b/giu;
 /** The number that the site gave, when it gave one. */
 export function referenceIn(text: string): string | null {
   for (const m of text.matchAll(REFERENCE)) {

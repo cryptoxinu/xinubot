@@ -5,8 +5,7 @@ import { type ErrandDay, errandDay, says } from './support/day.ts';
 import { SITE } from './support/forms.ts';
 
 const skip = { skip: noChrome };
-const why = (d: ErrandDay): string =>
-  `${JSON.stringify(d.told()).slice(0, 3000)}\n${d.lines.slice(-12).join('')}`;
+const why = (d: ErrandDay): string => d.story();
 
 test(
   'walk.more: a later page that asks for something new comes back once, and says what is new',

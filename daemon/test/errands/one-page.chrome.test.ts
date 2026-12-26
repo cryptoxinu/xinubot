@@ -5,8 +5,7 @@ import { ANSWERS, type ErrandDay, errandDay, says } from './support/day.ts';
 import { SITE } from './support/forms.ts';
 
 const skip = { skip: noChrome };
-const why = (d: ErrandDay): string =>
-  `${JSON.stringify(d.told()).slice(0, 3000)}\n${d.lines.slice(-12).join('')}`;
+const why = (d: ErrandDay): string => d.story();
 const sentTo = (d: ErrandDay, path: string): Record<string, string>[] =>
   d.web.asked
     .filter((a) => a.path === path && a.method === 'POST')
