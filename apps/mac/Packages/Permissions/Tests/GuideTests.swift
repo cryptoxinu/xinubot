@@ -135,10 +135,11 @@ extension GuideModel {
     await guide.open()
     await guide.look()
     #expect(mac.asked.isEmpty && mac.opened.isEmpty && mac.now.withLock { $0.on.isEmpty })
-    #expect(mac.reads.count == 26)
+    // Twice each of the twelve rows. What is no namespace, such as texts without asking, was not installed.
+    #expect(mac.reads.count == 24)
     guide.close()
     await guide.look()
-    #expect(mac.reads.count == 26)
+    #expect(mac.reads.count == 24)
   }
 
   @Test func oneButtonAsksOnceAndTurnsItsSwitchOn() async {
