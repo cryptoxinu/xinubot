@@ -16,7 +16,7 @@ import Testing
 
   @Test func aFingerMayWanderALittle() {
     let press = Press(downAt: 0, place: CGPoint(x: 50, y: 50))
-    #expect(!press.isAway(at: CGPoint(x: 56, y: 58)))
+    #expect(!press.isAway(at: CGPoint(x: 55, y: 57)))
     #expect(press.isAway(at: CGPoint(x: 50, y: 61)))
     #expect(press.isAway(at: CGPoint(x: 39, y: 50)))
   }

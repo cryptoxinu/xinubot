@@ -150,11 +150,12 @@
         identity.gaveSecret = true
         identities.save(.paired(identity))
         if trouble.contains(.anotherMac) {
-          mirror = FolderVault(
-            folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+          mirror = Self.onDisk()
           try await Self.write(to: mirror.open(keys.pairing), of: keys.pairing)
         }
       }
+      // What was written here is there after the move only when it lies on the disk.
+      if trouble.contains(.oldBackup) { mirror = Self.onDisk() }
       client = Client(
         platform: Platform(
           keys: vault,
@@ -199,7 +200,8 @@
         if trouble.contains(.goesAway) {
           Task {
             while !daemon.isWatched { try? await Task.sleep(for: .milliseconds(20)) }
-            // Long enough for the first load.
+            // The house is read once before, however slow the computer is, and the rest has some time.
+            while daemon.house?.reads == 0 { try? await Task.sleep(for: .milliseconds(20)) }
             try? await Task.sleep(for: .milliseconds(700))
             daemon.unreachable = .hostSilent
             daemon.cut()
@@ -237,6 +239,11 @@
   }
 
   extension Demo {
+    private static func onDisk() -> FolderVault {
+      FolderVault(
+        folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    }
+
     /// Words that did not go out before the Mac was another.
     private static func write(to place: StoreLocation, of pairing: PairingId) async throws {
       let store = try Store(place, of: pairing)

@@ -92,6 +92,7 @@ import XinuVerify
     identity.arrivals = ["dev_3": 7]
     identity.hostSignPub = "sign"
     identity.gaveSecret = true
+    identity.earlier = EarlierPairing(identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
     for field in Mirror(reflecting: identity).children {
       #expect("\(field.value)" != "nil", "fill in \(field.label ?? "") above")
     }

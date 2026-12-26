@@ -197,6 +197,8 @@ private let hour: Millis = 3_600_000
 
   /// The backup is older than the second talk. What was written there is shown apart, and goes where the owner says.
   @Test func whatHasNoTalkAnyMoreIsNotLost() async throws {
+    let store = try Store(.memory, of: "one")
+    try await store.replace(with: snapshot())
     let gone = "thr_01JZ0000000000000000000099"
     let (first, second) = (UUID(), UUID())
     let sha = String(repeating: "a", count: 64)
