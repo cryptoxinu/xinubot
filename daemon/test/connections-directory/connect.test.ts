@@ -143,7 +143,7 @@ for (const isSigned of [false, true])
     await signIn(id);
     if (isSigned)
       await x.sign(id, (i) =>
-        i.key.endsWith(':make_task') ? { ...i, value: { ...(i.value as JsonObject), setting: 'block' } } : i,
+        i.key.endsWith(':make_task') ? { ...i, value: { ...i.value, setting: 'block' } } : i,
       );
     const other = await x.add(SERVICE, { space: 'personal' });
     assert.equal(other.next, isSigned ? 'sign_in' : 'signature');
