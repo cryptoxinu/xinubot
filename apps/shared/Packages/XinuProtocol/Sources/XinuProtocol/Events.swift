@@ -455,9 +455,10 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
     case renamed
     case approvalKeyReplaced
     case approvalKeyDropped
+    case vouched
     case unknown(String)
 
-    public static let known: [Self] = [.paired, .revoked, .renamed, .approvalKeyReplaced, .approvalKeyDropped]
+    public static let known: [Self] = [.paired, .revoked, .renamed, .approvalKeyReplaced, .approvalKeyDropped, .vouched]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -466,6 +467,7 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
       case "renamed": self = .renamed
       case "approval_key_replaced": self = .approvalKeyReplaced
       case "approval_key_dropped": self = .approvalKeyDropped
+      case "vouched": self = .vouched
       default: self = .unknown(rawValue)
       }
     }
@@ -477,6 +479,7 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
       case .renamed: "renamed"
       case .approvalKeyReplaced: "approval_key_replaced"
       case .approvalKeyDropped: "approval_key_dropped"
+      case .vouched: "vouched"
       case .unknown(let value): value
       }
     }

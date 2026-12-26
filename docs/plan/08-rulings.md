@@ -7772,17 +7772,19 @@ Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sen
 1. **An undo is final.** Each forget has an id of its own. Once its undo is done, no copy of the database and no second
    reading of the ledger hides the thing again.
 2. **A fact changes files of its own space only.** The space is the one that the folder, the first lines of a note or the
-   line itself names. A line that names none can be of any space. The owner's own two files hold for every space.
+   line itself names. A line of a journal or a correction that names none is of the only space that the bot has, and of
+   none when it has two; no bot reads it then. The owner's own two files hold for every space.
 3. **What was forgotten is not said again by a tool.** The bot's answer to those words is left out with them, though it may
-   hold something else too; the undo brings both back. The words stay in the thread, where the owner reads them.
+   hold something else too, and so is each message of that space that says them; the undo brings all of it back. The words
+   stay in the thread, where the owner reads them.
 4. **A quotation is of whoever said it,** and a thing that is not settled is never given as certain, by a tool as little as
    in a block.
 5. **A yes is for what stood on the card.** When something else holds by then, nothing is replaced, and the owner is shown
-   the new pair on a new card.
+   the new pair on a new card. The same holds when they choose another place for it. The card says it in words.
 6. **"This was not me" also covers questions.** What a bot came to know through a question of that device, it does not know.
 
 Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `session_search.forgotten`,
-`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, and `restore.replay_order` with an undo from before the set.
+`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, `proposal.place`, and `restore.replay_order` with an undo from before the set.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
@@ -7862,6 +7864,88 @@ daemon never touched the first one: whoever replaced it was the owner or a progr
 rescue when its workspace is cleaned, and no notice comes each time that a file was saved which a bot had looked at. A folder
 or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
 `access.rescue_newer`.
+
+**R-590. Weather, places and opening hours come from two public services that ask for no account.** The terms were read on
+25 December 2026.
+
+1. **The weather: Open-Meteo.** Free without a key for use that is not commercial, up to 10,000 requests a day, data under
+   CC BY 4.0 with a link. One request gives the hours, the days, the rain and the time zone of the place, and the same maker
+   finds towns by name. Weighed and not taken: **MET Norway**, as free, but it asks each program for an address of
+   whoever runs it, and has neither time zones nor a search for towns; and the **US National Weather Service**, for one
+   country only. Whoever makes a commercial product of this program needs a plan of Open-Meteo or another row.
+2. **Places: the public Nominatim of OpenStreetMap.** It knows names, kinds, addresses and opening hours. Its rules are
+   kept in code: at most one request in 1.1 seconds from this Mac, every answer kept (fresh for a day, at most a week), no
+   suggestions while somebody types, no areas read in rows, the program named by its name alone, the source named on each
+   card. Weighed and not taken: the public **Overpass** server, whose operators ask programs not to build on it, and
+   **Photon**, which gives no opening hours. The policy (https://operations.osmfoundation.org/policies/nominatim/) wants
+   programs able to leave the service: each is one row of `origins.json` behind one reader, and an update changes it.
+3. **One tap each, and a switch.** The first question asks the owner, on one card together with the place when that is
+   missing too. The yes is a row under Connections, `Weather` or `Places`, that can be paused and removed. A yes from the
+   command line does not count, and a run that nobody attends does not ask. Under the signed choice of full access the row
+   is turned on without a question. This takes the place of the policy item `weather.source`. Such a row holds no account of
+   the owner, so the guard of the backup lets it pass and the setup does not count it.
+4. **What leaves.** For the weather a town, a postcode or a place rounded to a tenth of a degree, never a street. For
+   places what is looked for, and near what; the area around it has its middle rounded to a hundredth of a degree. A
+   text with a secret, an e-mail address or a telephone number is refused. Nothing of a space set to "This Mac only" leaves.
+5. **Worked out in code, and never guessed.** Whether it will be wet, and whether a place is open, is decided by code. Hours
+   are read by a strict part of the grammar; what is not understood as a whole is shown as it is written. They count by the
+   clock of the place, from its country and state; where two clocks are possible only what is true by both is said. On
+   25 December and 1 January nothing is called open unless its hours name holidays. Hours that are missing are
+   read on the place's own page with `web_fetch`, or said to be unknown. No package for time zones by map was added: the one
+   that fits is under CC0-1.0, which is not on the list of licences.
+6. **Honest about age.** A forecast is fresh for 30 minutes. When the service is silent the last one counts for 6 hours, and
+   the answer says how old it is.
+7. **Units** follow the owner's word, which is kept with the switch, else the time zone of the phone.
+
+Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
+`lookups.live_set`.
+
+**R-592. A row of money holds what the owner said, and nothing that a bot worked out.** R-507 has a model's row pass only when
+its numbers and names stand in the owner's message. Building it (L43a, part 1) needed an answer to what that means:
+
+1. **The words that count** are those that the owner typed or spoke in the messages that the run answers, and for a row
+   that code reads out of a sentence, those of the message that it stands in. A run that answers nobody writes nothing here
+   (`policy_blocked`, `not_said`), and neither does a system (`reads_only`).
+2. **What has to stand there:** every quantity and amount, the name of the account and of the instrument, and the remark. A
+   number said as "12.4k", "three thousand" or "2 Mio" is that number. What a write leaves as it was is not looked at
+   again.
+3. **The currency** has to be named, by its code, its sign or its name. When the owner names none, it is the one in which all
+   their figures of this space are; with none or several there, the bot asks (`which_currency`).
+4. **What the owner need not say, code completes.** `source` is always code's. The day is today in the owner's zone, and none to
+   come. A part of a name that was left out comes from the one row that fits the rest; when several fit, the bot asks
+   (`which_row`). A row that had only a part of its name gets the rest and does not become two.
+5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
+   neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
+6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
+   it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
+7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
+   reads it.
+8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.
+
+*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `daemon.money_views`.
+
+**R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
+
+1. **Only a file that the owner gave,** with a message, pasted, or in a folder that they opened, and only in a run that
+   answers them. One that a mail or a page brought is refused, whoever asks.
+2. **Nine checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
+   there twice, a file without rows, and the date. The first that fails is named, and nothing at all is written.
+3. **A total that the file states is worked out again,** for each currency, and an opening balance with the sum of what moved has
+   to give the closing one. The value of holdings may differ by half of the smallest unit for each line, which is what
+   rounding gives; nothing else may differ. A file whose total cannot be worked out, because it holds no value or several
+   currencies with one sum, is written, and the line says that the total was not checked.
+4. **The file says how its numbers are written.** A cell such as `1.200` is settled by the other cells of the file, and
+   refused when they do not settle it. A date with dots has the day first. One with slashes that can be read in two ways is
+   refused.
+5. **What the file does not say, the owner does:** the account, the day and the currency go in as `every`, and only when they
+   stand in the owner's words. What the file says goes before it.
+6. **A bank's own number of a payment is its mark** when each line has one and all differ. Otherwise the mark is made of the
+   line, with a count for lines that are alike, so that two coffees on one day are two and the same file again is none.
+7. **The closing balance goes into the accounts** when the file gives its day. It is part of the same change, and one Undo
+   takes all of it back.
+8. **What is left out is counted** and said: lines of cash among holdings, which have no quantity.
+
+*Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
 ## 32. Keeping it growing
 
@@ -8226,3 +8310,22 @@ the walls: another space, a private tracker, a child without the tool, a query w
 
 *Tests:* `view.keep`, `view.versions`, `view.simpler`, `view.learn`, `view.tap` (over the wire), `purge.view`, and the kept
 installation, which has one kept view after a restart and after a restore.
+
+**R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
+credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
+environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
+
+1. **A service that has no call that writes.** There is nothing to refuse, and often no test environment. In its place
+   stand the whole published list of its calls, checked by us, and a first report that the owner reads before a row is
+   written. A call that is new in that list closes the connection until it was looked at.
+2. **Reading limited by the plan and not by the key.** This counts for rule 1 of L43 while all of these hold: the plan
+   holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
+   calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
+   again. The page of the connection says so to the owner in one plain sentence.
+
+Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+what was read stays with its day, and files and the owner's words go on (R-507).
+
+*Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
+`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
+page), `views.own_page` (a page that is not the bank's own is refused).

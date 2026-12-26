@@ -53,7 +53,7 @@ extension Store {
         let kept = ClientEntry(
           kind: .init(rawValue: entry.kind.rawValue)!, id: entry.id, refs: entry.refs,
           proof: entry.proof)
-        try keep(kept, n: entry.n, db)
+        try keepEntry(kept, n: entry.n, db)
       }
       try dropMirror(db)
       if before.epoch == 0 {
@@ -79,7 +79,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE state = 'held' AND card_id IS NOT NULL
-            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open')
+            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
+          DELETE FROM half_written WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           """)
       try db.execute(
         sql: """
@@ -129,7 +130,10 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in ["outbox", "ledger", "composer", "views", "kept_views", "house", "permissions"] {
+      for table in [
+        "outbox", "ledger", "composer", "half_written", "views", "kept_views",
+        "house", "permissions",
+      ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(
@@ -192,7 +196,7 @@ extension Store {
       try remove(refs: purge.refs, seqs: purge.seqs, db)
       try drop(reworded: purge.reworded ?? [], db)
       if let proof = purge.proof {
-        try keep(
+        try keepEntry(
           ClientEntry(kind: .purge, id: purge.tombstoneId, refs: purge.refs, proof: proof),
           n: purge.n, db)
       }
@@ -200,7 +204,7 @@ extension Store {
         sql: "UPDATE link SET ledger_n = max(ledger_n, ?)", arguments: [purge.n])
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
-      if let entry = change.entry { try keep(entry, n: 0, db) }
+      if let entry = change.entry { try keepEntry(entry, n: 0, db) }
     case .viewChanged(let change):
       try heard(of: change.viewId, rev: change.rev, db)
       try Self.changeKept(db) { views in
@@ -367,6 +371,7 @@ extension Store {
         try encoded(card),
       ])
     if card.state != .open {
+      try db.execute(sql: "DELETE FROM half_written WHERE card_id = ?", arguments: [card.id])
       try db.execute(
         sql: "DELETE FROM outbox WHERE card_id = ? AND state = 'accepted'", arguments: [card.id])
       try db.execute(
@@ -424,8 +429,8 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"), ("history", "thread_id"), ("views", "id"),
-        ("views", "thread_id"),
+        ("composer", "thread_id"), ("half_written", "card_id"), ("half_written", "thread_id"),
+        ("history", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql:

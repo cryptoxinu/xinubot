@@ -179,7 +179,7 @@ struct KeptViewPage: View {
       if let view = model?.view(id) {
         OpenedCard(
           id: view.cardId, thread: view.threadId, stage: stage, workspace: workspace,
-          roster: roster, isPage: true, known: view, close: close)
+          roster: roster, place: .page, known: view, close: close)
       } else if model?.views != nil {
         Hero(
           .app, state: .idle, title: Text("This is not kept any more"),

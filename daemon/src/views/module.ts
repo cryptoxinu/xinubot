@@ -4,6 +4,7 @@ import * as validators from '@xinu/proto/validators';
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerCardKind } from '../tools/core-tools.ts';
+import { codeViews } from './from-code.ts';
 import { viewOperations } from './operations.ts';
 import { registerOwnSources } from './own-sources.ts';
 import { KeptViews } from './keep.ts';
@@ -30,6 +31,7 @@ export function viewsModule(): DaemonModule {
       registerSystemJob('views.sweep', 'daily@04:35', () =>
         Promise.try(() => kept.sweep((fn) => h.store.tx(fn))),
       );
+      h.provide('codeViews', codeViews(p));
       registerOwnSources();
       const { view, ...more } = viewOperations(p);
       const card = {

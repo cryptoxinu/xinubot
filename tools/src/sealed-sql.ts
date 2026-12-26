@@ -23,6 +23,7 @@ const COLUMNS: Record<string, { sealed: readonly string[]; open: readonly string
   },
   ledger: { sealed: [], open: ['id', 'kind', 'refs', 'proof'] },
   composer: { sealed: ['json', 'other'], open: ['thread_id'] },
+  half_written: { sealed: ['json'], open: ['card_id', 'thread_id'] },
   link: { sealed: ['inbox'], open: ['pairing', 'device'] },
   history: { sealed: [], open: ['thread_id'] },
   views: { sealed: ['json', 'state'], open: ['id', 'thread_id'] },

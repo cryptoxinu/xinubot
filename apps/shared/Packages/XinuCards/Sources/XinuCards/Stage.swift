@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import XinuCompat
+import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -9,6 +11,10 @@ import XinuSync
 public protocol StageHost: AnyObject {
   var link: LinkState { get }
   var canApprove: Bool { get }
+  /// Nil while no device is paired, as in a picture.
+  var thisDevice: DeviceId? { get }
+  /// What the owner calls a device, or nil for one that nobody can name now.
+  func name(of device: DeviceId) async -> String?
   func queue(_ mutation: Mutation) async throws
   /// What became of it in the outbox, now and at every change. Nil when it is not there, as when it has been taken.
   func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?>
@@ -25,6 +31,9 @@ public protocol StageHost: AnyObject {
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
+  /// What the owner has begun to write on a card, as this device kept it. Nil: nothing.
+  func halfWritten(on card: CardId) async -> JSONObject?
+  func keep(halfWritten words: JSONObject?, on card: CardId) async
   /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// The views that the owner keeps, now and at every change. Nil: the daemon never gave a list of them.
@@ -34,6 +43,9 @@ public protocol StageHost: AnyObject {
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
+  /// False: a text can only be taken along to Messages, and not filled in there.
+  var fillsInMessages: Bool { get }
+  func compose(_ request: ComposeRequest) async -> ComposeResult
   func updateStatus() async throws -> UpdateStatus
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
@@ -48,6 +60,7 @@ public protocol StageHost: AnyObject {
 }
 
 extension Workspace: StageHost {
+  public var thisDevice: DeviceId? { deviceId }
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
   public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
     store.observeWaiting(mutation)
@@ -55,6 +68,12 @@ extension Workspace: StageHost {
   public func keptView(_ id: ViewId) async -> ViewCopy? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)
+  }
+  public func halfWritten(on card: CardId) async -> JSONObject? {
+    try? await store.halfWritten(on: card)
+  }
+  public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+    try? await store.keep(halfWritten: words, on: card)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func keptViews() -> AsyncStream<[KeptView]?> { store.observeKeptViews() }
@@ -139,6 +158,11 @@ public final class Stage {
   /// Cards whose action is on its way right now.
   public private(set) var busy: Set<CardId> = []
 
+  /// The copies that may have gone and that the owner has read of, by the draft they want to open all the same.
+  @ObservationIgnored var earlier: [CardId: [String]] = [:]
+  /// Messages, while it is open over the app.
+  @ObservationIgnored var composing: Task<Void, Never>?
+
   @ObservationIgnored private var shared: [String: Weak] = [:]
 
   private struct Weak { weak var object: AnyObject? }
@@ -191,6 +215,11 @@ public final class Stage {
         if let request { sign(Self.rule(request, body), card) }
       }
     case .atHome(let mutation): try await host.atHome(mutation)
+    case .openInMessages(let rev):
+      if let card { try await openInMessages(card, rev: rev) }
+    case .copy(let words):
+      Compat.copy(words)
+      done = DoneLine("Copied")
     case .sign(let request): sign(request, card)
     case .open(Self.cardSurface, let parameters):
       if let card, card.id == parameters["id"] ?? card.id {

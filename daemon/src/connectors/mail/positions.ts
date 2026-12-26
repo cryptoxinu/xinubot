@@ -18,8 +18,8 @@ export interface Position {
 const STREAM = 'mail.inbox';
 /** Which mails were handed on already. In a row of its own, as it is long and changes only with a new mail. */
 const SEEN = 'mail.seen';
-/** A week of nearly three hundred a day, after which the provider knows the position itself. */
-const MOST_SEEN = 2000;
+/** A week of nearly three hundred a day, each with up to two names, after which the provider knows the position itself. */
+const MOST_SEEN = 4000;
 
 const rowOf = (r: Reader, id: string, stream: string): string | null => {
   const row = r.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get([id, stream]);

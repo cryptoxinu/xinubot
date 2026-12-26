@@ -52,6 +52,7 @@ import XinuProtocol
       blocks: [.text(ProseBlock(id: "words", text: canary))])
     try await store.keepView(view, of: thread)
     try await store.keepState(["day": .string(canary)], of: view.id)
+    try await store.keep(halfWritten: ["text": .string(canary)], on: ulid("crd", 1))
     try await store.keepHouse(
       HouseView(
         asOf: 1, place: .here, line: canary, rooms: [], parts: [], groups: [], links: [],
@@ -121,6 +122,8 @@ import XinuProtocol
       let view = try await store.view(ulid("vw", 1))
       #expect(view?.state == ["day": .string(canary)])
       #expect(try await store.keptViews()?.map(\.name) == [canary])
+      let begun = try await store.halfWritten(on: ulid("crd", 1))
+      #expect(begun == ["text": .string(canary)])
       let talks = try await store.talks(of: ["run_1", ulid("msg", 1)])
       #expect(talks.found == [thread] && talks.isWhole)
       let (house, permissions) = (try await store.house(), try await store.permissions())

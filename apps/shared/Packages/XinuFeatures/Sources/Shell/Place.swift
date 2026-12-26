@@ -225,7 +225,7 @@ struct PlaceView: View {
       .id(id)
     case .card(let id):
       OpenedCard(
-        id: id, stage: stage, workspace: workspace, roster: roster, isPage: true, close: back
+        id: id, stage: stage, workspace: workspace, roster: roster, place: .page, close: back
       )
       .id(id)
     case .view(let id):

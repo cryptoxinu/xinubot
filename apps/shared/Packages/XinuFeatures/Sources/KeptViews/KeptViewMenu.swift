@@ -70,7 +70,7 @@ struct KeptViewButton: View {
   }
 }
 
-/// At the foot of the card of a view: one word that keeps it, and the menu once it is kept.
+/// At the foot of the card of a view and of its panel: one word that keeps it, and the menu once it is kept.
 struct KeptViewFoot: View {
   let id: ViewId
   let bot: BotFace
@@ -95,7 +95,6 @@ struct KeptViewFoot: View {
           }
         }
       }
-      .padding(.horizontal, KitSpace.edgeSide).padding(.bottom, KitSpace.edgeBottom)
     }
   }
 }

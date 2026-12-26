@@ -64,6 +64,7 @@ struct ShownView: View {
           VStack(alignment: .leading, spacing: 0) {
             KitCard(model, bot: context.bot, act: act)
             KeptViewFoot(id: sent.viewId, bot: context.bot, stage: context.stage)
+              .padding(.horizontal, KitSpace.edgeSide).padding(.bottom, KitSpace.edgeBottom)
           }
           .modifier(Ground(isCard: true))
         case .page:

@@ -101,6 +101,10 @@
       public static let openDisk = Trouble(rawValue: 524288)
       /// The owner chose that nothing goes over the free relay.
       public static let ownOnly = Trouble(rawValue: 1_048_576)
+      /// Touch ID cannot be reached for now.
+      public static let closedLid = Trouble(rawValue: 2_097_152)
+      /// Another device let this one in, and the owner has not said yet that it is theirs.
+      public static let inQuestion = Trouble(rawValue: 4_194_304)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -112,7 +116,7 @@
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
         "open-disk": .openDisk,
-        "own-only": .ownOnly,
+        "own-only": .ownOnly, "closed-lid": .closedLid, "in-question": .inQuestion,
       ]
 
       public init(_ text: String) {
@@ -134,8 +138,11 @@
     public let connections: DemoConnections
     let scenario: Scenario
     public let models: DemoModels
-    private static let device = "dev_01JZ0000000000000000000001"
+    private static let first = "dev_01JZ0000000000000000000001"
     nonisolated public static let otherPhone = "dev_garden"
+    /// As the daemon says it to a device in question.
+    nonisolated public static let sayFirst =
+      "First say on your other device that this Mac is yours. Open “Needs you” on your phone"
 
     private static let relays = LinkView(
       choice: .auto, rev: 1,
@@ -149,13 +156,15 @@
 
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
+    /// `beside`: another device of the same owner, on the same daemon. This one brings nothing of its own.
     public init(
-      _ scenario: Scenario = .talks, trouble: Trouble = [],
+      _ scenario: Scenario = .talks, beside other: Demo? = nil, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
       pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
     ) async throws {
-      let daemon = FakeDaemon()
+      let daemon = other?.daemon ?? FakeDaemon()
+      let device = other == nil ? Self.first : "dev_01JZ0000000000000000000002"
       self.daemon = daemon
       self.scenario = scenario
       connections = DemoConnections(daemon)
@@ -168,11 +177,12 @@
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(
-          Self.device, signPub: signer.publicKey, approvePub: approval.publicKey,
+          device, signPub: signer.publicKey, approvePub: approval.publicKey,
           secret: base64url(vault.continuitySecret(keys)))
         var identity = Identity(
-          place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
-          keys: keys)
+          // A Mac that is a client has no other way to the bots.
+          place: biometry == .touchID ? .link(FakeDaemon.place) : .name("mac.example.net"),
+          daemonPub: pinned, deviceId: device, epoch: 1, keys: keys)
         identity.gaveSecret = true
         if trouble.contains(.ownOnly) {
           identity.link = Self.relays
@@ -211,6 +221,7 @@
         clock: clock)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
+      if other != nil { return }
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
@@ -230,14 +241,17 @@
       }
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
+      if trouble.contains(.inQuestion) { await daemon.set { $0.sayFirst = Self.sayFirst } }
       if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       await daemon.quietly(link: Self.relays)
-      if trouble.contains(.otherFace) {
-        vault.state.withLock { $0.changeFaces() }
-        // One that can sign in its place.
-        if trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
-          await daemon.enrol(other: Self.otherPhone, name: "Garden iPhone")
-        }
+      if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      if trouble.contains(.closedLid) { vault.state.withLock { $0.isResting = true } }
+      // One that can sign in its place.
+      if !trouble.isDisjoint(with: [.otherFace, .closedLid, .hostHere, .inQuestion]),
+        ![.unpaired, .new].contains(scenario),
+        trouble.isDisjoint(with: [.replacedMac, .twoMacs])
+      {
+        await daemon.enrol(other: Self.otherPhone, name: "Garden iPhone")
       }
       await connections.install(links: links)
       await models.install()

@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuReminders
 import XinuRooms
 import XinuSync
 
@@ -35,6 +36,9 @@ public struct AppView: View {
         }
         .tint(Tint.ink)
       }
+      .cover(item: offering) { item in
+        OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)
+      }
       .task { await client.start() }
       .onChange(of: isOpen) { if !isOpen { desk.rest() } }
       .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
@@ -51,6 +55,17 @@ public struct AppView: View {
 
   private var pairing: Binding<PairingItem?> {
     Binding(get: { client.pairing.map(PairingItem.init) }, set: { _ in })
+  }
+
+  private struct OfferingItem: Identifiable {
+    let offering: Offering
+    var id: ObjectIdentifier { ObjectIdentifier(offering) }
+  }
+
+  /// Of a Mac that is paired already it lies over the open app. The first one has the window.
+  private var offering: Binding<OfferingItem?> {
+    Binding(
+      get: { isOpen ? client.offering.map(OfferingItem.init) : nil }, set: { _ in })
   }
 
   /// The iPhone scans a code. A Mac shows one.
@@ -169,6 +184,7 @@ struct WorkspaceView: View {
     .task { await roster.follow() }
     .task { await rooms.follow() }
     .task { await kept.follow() }
+    .modifier(HoldsReminders(workspace))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
@@ -291,7 +307,10 @@ struct StageLayer: ViewModifier {
 
   private var opened: Binding<OpenedItem?> {
     Binding(
-      get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
+      // The window of the Mac has it beside the talk.
+      get: {
+        Compat.isPhone && stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil
+      },
       set: { stage.open($0?.id) })
   }
 
@@ -336,13 +355,15 @@ struct LinkQuestion: View {
 
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
+  enum Place { case sheet, page, panel }
+
   let id: CardId
   /// Where a link says that it is. Its older events are read when the card is not here.
   var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
-  var isPage = false
+  var place = Place.sheet
   /// The kept view that is opened. Its card can be shown before the talk of it is here, and when that never comes.
   var known: KeptView?
   let close: () -> Void
@@ -351,38 +372,29 @@ struct OpenedCard: View {
 
   var body: some View {
     Group {
-      if let card = model?.content.cards.first(where: { $0.id == id }) ?? known?.card {
-        CardScreen(
-          CardFrame(
-            card: card, status: status(of: card),
-            bot: known.map { roster.face(of: $0) } ?? roster.face(of: card.threadId), stage: stage,
-            labels: model?.content.thread?.labels, thisDevice: workspace.deviceId,
-            fullScreen: true),
-          kind: Words.kind(card.kind), isPage: isPage, close: close
+      if place == .panel {
+        CardPanelFrame(
+          bot: bot, kind: card.map { Words.kind($0.kind) }
         ) {
-          if case .view(let body) = card.body {
-            KeptViewButton(
-              id: body.viewId,
-              bot: known.map { roster.face(of: $0) } ?? roster.face(of: card.threadId),
-              stage: stage, close: close)
+          if let whole { whole } else { noCard }
+        } foot: {
+          if case .view(let shown)? = card?.body {
+            KeptViewFoot(id: shown.viewId, bot: bot, stage: stage)
           }
         }
-        .saysDone(stage)
-      } else if isGone || model?.isLoaded == true {
-        VStack {
-          Hero(
-            .app, state: .idle, title: Text("This item is no longer here"),
-            line: Text("It was answered, or it ran out."))
+      } else if let card, let whole {
+        CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close) {
+          menu
         }
-        .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+        .saysDone(stage)
       } else {
-        ProgressView()
+        noCard
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        if !isPage { close() }
+        if place == .sheet { close() }
         stage.follow(url)
         return .handled
       }
@@ -398,10 +410,42 @@ struct OpenedCard: View {
     }
   }
 
-  private func status(of card: CardRecord) -> CardStatus {
-    model?.status(of: card, now: workspace.now())
+  private var card: CardRecord? {
+    model?.content.cards.first { $0.id == id } ?? known?.card
+  }
+
+  private var bot: BotFace {
+    known.map { roster.face(of: $0) } ?? roster.face(of: card?.threadId ?? thread ?? "")
+  }
+
+  private var whole: CardFrame? {
+    guard let card else { return nil }
+    let status =
+      model?.status(of: card, now: workspace.now())
       ?? CardStatus(
         state: card.state, link: workspace.link, canApprove: workspace.canApprove,
         now: workspace.now())
+    return CardFrame(
+      card: card, status: status, bot: bot, stage: stage, labels: model?.content.thread?.labels,
+      thisDevice: workspace.deviceId, fullScreen: true)
+  }
+
+  @ViewBuilder private var menu: some View {
+    if case .view(let shown)? = card?.body {
+      KeptViewButton(id: shown.viewId, bot: bot, stage: stage, close: close)
+    }
+  }
+
+  @ViewBuilder private var noCard: some View {
+    if isGone || model?.isLoaded == true {
+      VStack {
+        Hero(
+          .app, state: .idle, title: Text("This item is no longer here"),
+          line: Text("It was answered, or it ran out."))
+      }
+      .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+    } else {
+      ProgressView().frame(maxWidth: .infinity)
+    }
   }
 }
