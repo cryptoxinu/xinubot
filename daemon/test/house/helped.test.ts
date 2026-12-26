@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { MessageBlock } from '@xinu/proto';
+import type { Connections } from '../../src/connections/service.ts';
+import { HOUSE_STEP, Helped } from '../../src/house/helped.ts';
+import { KNOWN_MAKERS, makerAskedFor } from '../../src/house/known-makers.ts';
+import { MAKERS } from '../../src/house/makers/index.ts';
+import type { HandlerAnswer } from '../../src/runtime/turn-handlers.ts';
+import { chatHouse } from './support/chat.ts';
+
+const NOBODY: Pick<Connections, 'inSpace' | 'offer'> = { inSpace: () => [], offer: () => 'made' };
+
+async function helpedHouse(t: Parameters<typeof chatHouse>[0]) {
+  const h = await chatHouse(t, () => undefined);
+  const helped = new Helped({
+    ...{ house: h.house, clock: h.clock },
+    connections: () => NOBODY as Connections,
+  });
+  /** What the message of the bot says, or null where the sentence goes to the model. */
+  const say = (text: string): string | null => {
+    const { id, runId } = h.wrote(text);
+    const at = { id, words: text, threadId: h.thread, runId, bot: 'main', space: 'personal' };
+    const answer: HandlerAnswer = helped.handle(at);
+    if (answer === 'pass' || !('handled' in answer)) return null;
+    h.store.tx((x) => answer.handled(x));
+    const [row] = h.store.readTx((r) =>
+      r.prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'").all([runId]),
+    );
+    const [block] = JSON.parse(String(row?.['blocks'])) as MessageBlock[];
+    return block?.type === 'text' ? block.text : '';
+  };
+  const steps = (): { id: string; state: string; text: string }[] =>
+    h.store
+      .readTx((r) =>
+        r
+          .prepare(
+            "SELECT id, state, body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = ? ORDER BY rowid",
+          )
+          .all([HOUSE_STEP]),
+      )
+      .map((c) => ({ id: String(c['id']), state: String(c['state']), text: String(c['text']) }));
+  const open = (): string[] => steps().flatMap((s) => (s.state === 'open' ? [s.text] : []));
+  /** As the route does it for "OK". */
+  const ok = (): void =>
+    h.store.tx((x) => {
+      const id = steps().at(-1)?.id ?? '';
+      x.updateCard(id, { state: 'resolved', resolvedBy: null });
+      helped.next(x, { id, threadId: h.thread });
+    });
+  return { h, helped, say, steps, open, ok };
+}
+
+test('house.helped: a sentence that tells of a thing of a maker, and nothing else, names that maker', () => {
+  const says: [string, string | null][] = [
+    ['I have a Dreame vacuum', 'Dreame'],
+    ["I've got two Philips Hue lamps at home.", 'Philips Hue'],
+    ['Can you reach my LIFX bulbs?', 'LIFX'],
+    ['can you work with sonos', 'Sonos'],
+    ['Do you support Shelly devices?', 'Shelly'],
+    ['I have a lamp in the Alexa app', 'Alexa'],
+    ['i have a thermostat in Apple Home', 'Apple Home'],
+    ['I have a smart plug from Tapo', 'Tapo'],
+    ['I bought a Ring doorbell', 'Ring'],
+    ['Hey, I have a Z-Wave switch', 'Z-Wave'],
+    ['How do I add my Nest thermostat?', 'Nest'],
+    ['add my Hue bridge please', 'Philips Hue'],
+    // A name that is a word of every day says nothing by itself.
+    ['I have a ring', null],
+    ['I have a nest', null],
+    ['Can you use thread?', null],
+    // Whoever says more wants more than this answer.
+    ['I have a Hue lamp and it flickers', null],
+    ['I have a Dreame vacuum, should I sell it?', null],
+    ['add Hue lamps to my shopping list', null],
+    ['connect my LIFX account', null],
+    ['turn on the Hue lamp', null],
+    ['Is Sonos a good company?', null],
+    ['I have a Blorbo lamp', null],
+    ['I have a meeting', null],
+    ['', null],
+  ];
+  for (const [text, maker] of says) assert.equal(makerAskedFor(text)?.name ?? null, maker, text);
+  // Every row is found by each of its names, and what it leads to is there.
+  for (const m of KNOWN_MAKERS) {
+    for (const name of m.names) assert.equal(makerAskedFor(`I have a ${name} device`)?.name, m.name, name);
+    assert.match(m.checked, /^20\d\d-\d\d-\d\d$/);
+    for (const r of m.routes) {
+      if (r.by === 'matter') assert.ok(r.says !== undefined || r.some !== undefined, m.name);
+      if (r.by === 'account')
+        assert.ok(
+          MAKERS.some((d) => `house_maker.${d.slug}` === r.service),
+          m.name,
+        );
+    }
+    const isOpen = m.routes.some((r) => r.by === 'matter' || r.by === 'account');
+    assert.ok(isOpen || m.said !== undefined, `${m.name} says what would open a way`);
+  }
+});
+
+test('house.helped: for each maker the way of the list is taken, and with none the answer says so and what would open one', async (t) => {
+  const { say, open } = await helpedHouse(t);
+  const byMatter = [
+    'Philips Hue',
+    'Shelly',
+    'Kasa',
+    'Tapo',
+    'Tuya',
+    'Roborock',
+    'Dreame',
+    'Ecobee',
+    'SmartThings',
+  ];
+  for (const name of byMatter) {
+    const said = say(`I have a ${name} device`) ?? '';
+    assert.match(said, /Matter/, name);
+    assert.equal(open().length, 1, name);
+    assert.match(open()[0] ?? '', /^Step 1 of 2\. /, name);
+  }
+  assert.match(say('I have a Roborock vacuum') ?? '', /I do not sign in with your password/);
+  const before = open();
+  for (const name of ['WLED', 'Nanoleaf', 'Sonos', 'Lutron', 'Ring'])
+    assert.match(
+      say(`I have a ${name} device`) ?? '',
+      new RegExp(`^I cannot reach things of ${name} yet\\. .{20}`),
+    );
+  assert.deepEqual(open(), before, 'with no way there is no step');
+  assert.match(
+    say('I have a LIFX lamp') ?? '',
+    /key from your LIFX account.* Current LIFX lamps speak Matter/,
+  );
+  for (const name of ['Blorbo', 'Halden', 'Quux Home', 'Vantaa'])
+    assert.equal(say(`I have a ${name} lamp`), null, 'the model reads what is in no list');
+  for (const text of [say('I have a Hue lamp'), say('I have a Ring doorbell'), say('I have a LIFX lamp')])
+    assert.doesNotMatch(text ?? '', /connected/i);
+});
+
+test('house.helped: the steps come one at a time, and what the thing says by itself nobody has to say', async (t) => {
+  const { h, helped, say, steps, open, ok } = await helpedHouse(t);
+  say('I have a Hue lamp');
+  assert.deepEqual(open(), [
+    'Step 1 of 2. In the Hue app, switch Matter on for the bridge. The app shows a code.',
+  ]);
+  ok();
+  assert.deepEqual(open(), ['Step 2 of 2. In Rooms, choose "Add a device", and scan or type the code.']);
+  ok();
+  assert.deepEqual(open(), [], 'after the last one there is none');
+
+  say('I have a Hue lamp');
+  h.store.tx((x) => helped.ready(x));
+  assert.match(open()[0] ?? '', /^Step 2 of 2/);
+  const count = steps().length;
+  h.store.tx((x) => helped.ready(x));
+  assert.equal(steps().length, count, 'a second thing that stands ready makes no second card');
+  h.store.tx((x) => helped.added(x));
+  assert.deepEqual(open(), []);
+
+  // One way at a time, and none for ever.
+  say('I have a Hue lamp');
+  say('I have a Dreame vacuum');
+  assert.equal(open().length, 1);
+  assert.match(open()[0] ?? '', /Dreame/);
+  h.store.tx((x) => helped.endOld(x));
+  assert.equal(open().length, 1);
+  await h.clock.advance(24 * 3_600_000);
+  h.store.tx((x) => helped.endOld(x));
+  assert.equal(steps().at(-1)?.state, 'expired');
+  const left = h.store.readTx((r) => r.prepare("SELECT key FROM meta WHERE key LIKE 'house_step:%'").all([]));
+  assert.deepEqual(left, []);
+});
+
+test('house.helped: what was read more than a year ago is said with its day', async (t) => {
+  const { h, say } = await helpedHouse(t);
+  const at = (day: string): void => h.clock.set(Date.parse(day) - h.clock.now());
+  at('2027-12-01');
+  assert.doesNotMatch(say('I have a Sonos speaker') ?? '', /I read this/);
+  at('2028-01-01');
+  assert.match(
+    say('I have a Sonos speaker') ?? '',
+    /I read this on 2026-12-24, so it may be different by now\.$/,
+  );
+});
