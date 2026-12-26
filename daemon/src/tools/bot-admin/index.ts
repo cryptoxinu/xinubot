@@ -228,7 +228,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     const made = o.store().tx((t) => {
       const row = t
         .prepare(
-          "SELECT device_id, body, key_id, signature FROM approvals WHERE action_id = ? AND decision <> 'deny' ORDER BY created_at DESC, id DESC LIMIT 1",
+          "SELECT device_id, body, key_id, signature FROM approvals WHERE action_id = ? AND decision <> 'deny' ORDER BY rowid DESC LIMIT 1",
         )
         .get([key]);
       // Nothing but the owner's own signature on this very text makes a bot.
@@ -248,7 +248,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         told: {
           actionId: key,
           ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }),
-          ...(args.starter === undefined ? {} : { starter: args.starter }),
+          ...(args.starter === undefined ? {} : { starter: { slug: args.starter, version: o.version() } }),
         },
       });
     });
@@ -449,7 +449,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       o.store().readTx((r) => requireNew(r, o, bot));
       const shown = textOfNew(bot);
       // What is signed is what is kept, so nothing may be taken out of it later.
-      if (o.redactor().redact(shown, 'store', { thread: null }).text !== shown)
+      if (o.redactor().redact(shown, 'store', { thread: ctx.threadId }).text !== shown)
         throw new XinuError('invalid_argument', 'the texts of a bot hold no secret');
       const payload = new TextEncoder().encode(shown);
       if (payload.byteLength > MAX_SHOWN_BYTES)

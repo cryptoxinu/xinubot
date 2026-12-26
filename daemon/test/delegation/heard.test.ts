@@ -145,7 +145,14 @@ test('task.forwarded: after "This was not me" the next try is given nothing of w
   x.plays('research/task', says('Watered.'));
   x.say(at, 'How far are you?');
   await x.wait(2 * MINUTE);
-  x.tx((tx) => tx.prepare('UPDATE devices SET disowned_at = ? WHERE id = ?').run([x.clock.now(), other]));
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `UPDATE devices SET disowned_at = ?, out_run = (SELECT max(rowid) FROM runs),
+           out_session = (SELECT max(rowid) FROM sessions) WHERE id = ?`,
+      )
+      .run([x.clock.now(), other]),
+  );
   await x.wait(16 * MINUTE);
   await x.quiet();
   assert.equal(tries(x), 2);

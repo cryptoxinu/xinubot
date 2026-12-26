@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
+import { holdBytes } from '../../src/outbound/senders.ts';
+import { mailKey } from '../../src/policy/mail-items.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
-import { lineIn } from '../support/fake-mail/arrived.ts';
+import { arrived, asSent, lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { type FakeSmtp, startSmtp } from '../support/fake-mail/smtp.ts';
 import { type MailTest, caughtUp, mailStart, mailsOf } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
+import { putItem } from '../support/signer.ts';
 import { until } from '../support/model-lab.ts';
 
 const DANA = 'dana@firm.example';
@@ -28,24 +33,30 @@ const both = (name: string, fn: (x: MailTest, p: MailProvider, id: string) => Pr
       await fn(x, p, await x.link(p, sam));
     });
 };
-/** One tap of the owner, at the provider's own page. */
+/** One tap of the owner, at the provider's own page, and their switch. */
 async function allow(x: MailTest, p: MailProvider, id: string, untick: string[] = []): Promise<void> {
   const { url } = await x.open(id, { use: 'read_write' });
   await inTime(x, x.finish(id, x.auth[p].consent(url, { as: sam, untick })));
+  x.may(id, 'sends');
 }
 const target = (account: string, more: Partial<MailTarget> = {}): MailTarget => ({
   ...{ channel: 'mail', account, to: [DANA], cc: [], bcc: [], subject: 'The key', attachments: [], ...more },
 });
 function actionOf(x: MailTest, t: MailTarget, key = KEY): Action {
-  const { space, binding } = x.account(t.account);
+  const { space, binding, config } = x.account(t.account);
+  // From whom it goes, as the card said it to the owner.
+  const { address, name } = config as { address: string; name?: string };
+  const whole = { from: { address, ...(name === undefined || name === '' ? {} : { name }) }, ...t };
   const a = {
     ...{ id: key, account: t.account, space, binding },
-    ...{ target: t as unknown as JsonObject, idempotencyKey: key, createdAt: x.clock.now() },
+    ...{ target: whole as unknown as JsonObject, idempotencyKey: key, createdAt: x.clock.now() },
   };
   return a as unknown as Action;
 }
-const send = (x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) =>
-  inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', bytes(text), signal));
+function send(x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) {
+  holdBytes(a, bytes(text));
+  return inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', null, signal));
+}
 const readBack = (x: MailTest, a: Action) => inTime(x, x.mailPort.sender.readBack(a));
 
 both(
@@ -139,6 +150,135 @@ both('mail.send: what was not taken is not said to be sent', async (x, p, id) =>
   assert.equal(x.mails.asked.filter((q) => q.path === '/send').length, 2, 'each was asked once');
 });
 
+both('mail.send: whoever signs in while the mail is made ready gets nothing of it', async (x, p, id) => {
+  await allow(x, p, id);
+  x.box(sam).put({ id: 'm-1', thread: 't-1' });
+  const a = actionOf(x, target(id, { replyTo: { threadId: 't-1', messageId: 'm-1' } }));
+  const suite = x.account(id).connection?.suite ?? '';
+  let n = 0;
+  // The mail that is answered is read once more, and in that moment it is somebody else's mailbox.
+  x.mails.before = () => {
+    n += 1;
+    x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([suite]));
+    return Promise.resolve();
+  };
+  await assert.rejects(send(x, a), notSent);
+  assert.deepEqual([n > 0, x.mails.writes(), x.mails.taken], [true, [], []]);
+});
+
+both('mail.send: after another sign-in nothing goes from the address of the one before', async (x, p, id) => {
+  // Its address is read anew beside this sign-in, and that has to be over before another one is written there.
+  const forget = "UPDATE accounts SET config = json_remove(config, '$.address') WHERE id = ?";
+  x.tx((tx) => tx.prepare(forget).run([id]));
+  await allow(x, p, id);
+  await caughtUp(x, id);
+  const old = { address: 'old@acorn.example', name: 'Old' };
+  const { binding } = x.account(id);
+  const { sender } = x.mailPort;
+  // Nobody wrote down under which sign-in it was read, or it was the one before this.
+  for (const [n, readUnder] of [null, binding].entries()) {
+    const config = JSON.stringify({ ...old, ownAddresses: [], readUnder });
+    x.tx((tx) =>
+      tx
+        .prepare('UPDATE accounts SET binding = ?, config = json_patch(config, ?) WHERE id = ?')
+        .run([binding + n, config, id]),
+    );
+    const key = `act_01JZ000000000000000000000${n}`;
+    await assert.rejects(send(x, actionOf(x, target(id, { from: old }), key)), notSent);
+    assert.equal(x.mails.taken.length, n);
+    const live = (await inTime(x, sender.liveTarget(target(id)))) as MailTarget;
+    assert.deepEqual(live.from, { address: sam.email, name: 'Sam Döe' });
+    await send(x, actionOf(x, live, key));
+    assert.match(lineIn(x.mails.taken[n]?.lines ?? [], 'From') ?? '', new RegExp(`<${sam.email}>$`));
+  }
+  // One that was made before a mail said from whom it goes.
+  const bare = { ...actionOf(x, target(id)), target: target(id) as unknown as JsonObject };
+  await assert.rejects(send(x, bare), notSent);
+  assert.equal(x.mails.taken.length, 2);
+});
+
+/** A file of the owner, as a draft holds it. */
+async function fileOf(x: MailTest, name: string, mediaType: string) {
+  const about = {
+    ...{ mediaType, origin: 'owner' as const, maxBytes: 2000 },
+    labels: { spaces: ['work'], private: true, untrusted: false, privateSources: [] },
+  };
+  const { sha256, size } = await x.port('blobs').put(
+    // eslint-disable-next-line @typescript-eslint/require-await -- one piece, and nothing to wait for
+    (async function* () {
+      yield Buffer.from(name);
+    })(),
+    about,
+  );
+  return { name, sha256, size };
+}
+
+both(
+  'mail.send: a file goes as what its approved name says, whatever else is noted of it',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const files = [await fileOf(x, 'a.txt', 'text/html'), await fileOf(x, 'notes', 'application/x-sh')];
+    await send(x, actionOf(x, target(id, { attachments: files })));
+    assert.deepEqual(
+      x.mails.taken[0]?.files.map((f) => [f.name, f.type]),
+      [
+        ['a.txt', 'text/plain'],
+        ['notes', 'application/octet-stream'],
+      ],
+    );
+  },
+);
+
+/** As long as the contract lets them be, in letters of one sign and of many. */
+const LONG: [subject: string, name: string][] = [
+  ['The plan of the house '.repeat(68).trim(), `${'plan '.repeat(50)}.pdf`],
+  ['契約書'.repeat(300), `${'契約書'.repeat(83)}.pdf`],
+  ['👩‍🚀'.repeat(300), `${'👩‍🚀'.repeat(83)}.pdf`],
+];
+/** What the owner sees of it, which is what was given, and what they approve. */
+async function shown(x: MailTest, id: string, [subject, name]: (typeof LONG)[number]): Promise<MailTarget> {
+  const account = { id, kind: 'mail', label: '' };
+  const to = [{ kind: 'to' as const, handle: DANA }];
+  const files = [await fileOf(x, name, 'application/pdf')];
+  const t = (await inTime(x, x.mailPort.targets.build(account, to, subject, undefined, files))) as MailTarget;
+  assert.deepEqual([t.subject, t.attachments[0]?.name], [subject, name]);
+  return t;
+}
+const areShort = (raw: string): boolean => raw.split('\r\n').every((line) => line.length <= 998);
+
+both(
+  'mail.as_shown: a long subject and a long name of a file arrive as they were approved',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    for (const [n, each] of LONG.entries()) {
+      const t = await shown(x, id, each);
+      await send(x, actionOf(x, t, `act_01JZ000000000000000000000${n}`));
+      const mail = x.mails.taken[n];
+      assert.deepEqual([x.box(sam).find(`sent-${n + 1}`)?.subject, mail?.files[0]?.name], each);
+      assert.ok(areShort(mail?.raw ?? ''));
+    }
+  },
+);
+
+both('mail.send: a file that is not the one that was approved stays here', async (x, p, id) => {
+  await allow(x, p, id);
+  const about = {
+    ...{ mediaType: 'text/plain', origin: 'owner' as const, maxBytes: 100 },
+    labels: { spaces: ['work'], private: true, untrusted: false, privateSources: [] },
+  };
+  const { sha256, size } = await x.port('blobs').put(
+    // eslint-disable-next-line @typescript-eslint/require-await -- one piece, and nothing to wait for
+    (async function* () {
+      yield Buffer.from('ten a month');
+    })(),
+    about,
+  );
+  const a = actionOf(x, target(id, { attachments: [{ name: 'a.txt', sha256, size }] }));
+  writeFileSync(join(x.f.dir.blobs, sha256), 'two a month');
+  await assert.rejects(send(x, a), notSent);
+  assert.deepEqual([x.mails.writes(), x.mails.taken], [[], []]);
+});
+
 both(
   'mail.allow: without the right nothing goes, reading goes on, and one tap gives it',
   async (x, p, id) => {
@@ -162,6 +302,32 @@ both(
     assert.deepEqual(x.mails.taken, [], 'to allow it sends nothing');
     await send(x, actionOf(x, t));
     assert.equal(x.mails.taken.length, 1);
+  },
+);
+
+both(
+  'mail.switch: off, nothing leaves whatever was approved, and what has gone is still found',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const { sender } = x.mailPort;
+    const went = actionOf(x, target(id));
+    await send(x, went);
+    x.may(id, 'sends', false);
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    // It was looked at while it was on, and only the hand-over is left.
+    await assert.rejects(send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000002')), notSent);
+    assert.equal(x.mails.taken.length, 1);
+    assert.equal((await readBack(x, went))?.level, 'read_back');
+    // The switch of one account says nothing of another, and the other switch nothing of this one.
+    x.may(id, 'starts_work');
+    x.may(await x.link(p === 'google' ? 'microsoft' : 'google', sam), 'sends');
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    // Whoever can write in the database has not signed.
+    const item = { kind: 'thing_setting', key: mailKey(id, 'sends'), value: true, at: x.clock.now() };
+    x.tx((tx) => putItem(tx, { ...item, signature: null }));
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    x.may(id, 'sends');
+    assert.equal(await sender.canSend(target(id)), 'ok');
   },
 );
 
@@ -226,6 +392,7 @@ async function cloud(t: TestContext): Promise<Cloud> {
   await x.enter(id, { address: ADDRESS, password: PASSWORD });
   await inTime(x, x.check(id));
   await caughtUp(x, id);
+  x.may(id, 'sends');
   return { x, imap, smtp, box, id };
 }
 const appends = (c: Cloud): string[] => c.imap.said.filter((s) => s.startsWith('APPEND'));
@@ -280,6 +447,27 @@ test('imap.send: a server that files its own copy gets no second one, and a lost
   assert.deepEqual([appends(c).length, smtp.taken.length], [1, 2]);
 });
 
+test('imap.send: a long subject and a long name of a file arrive as they were approved', async (t) => {
+  const { x, smtp, id } = await cloud(t);
+  for (const [n, each] of LONG.entries()) {
+    const target = await shown(x, id, each);
+    await send(x, actionOf(x, target, `act_01JZ000000000000000000000${n}`));
+    const mail = arrived(smtp.taken[n]?.raw.toString('latin1') ?? '');
+    assert.deepEqual([asSent(mail).subject, mail.files[0]?.name], each);
+    assert.ok(areShort(mail.raw));
+  }
+});
+
+test('imap.send: whoever signs in between a send and its copy gets no mail of the one before', async (t) => {
+  const c = await cloud(t);
+  const { x, smtp, id } = c;
+  await send(x, actionOf(x, target(id)));
+  const root = x.account(id).connection?.suite ?? id;
+  x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([root]));
+  await inTime(x, new Promise((resolve) => x.clock.setTimer(60_000, () => resolve(null))));
+  assert.deepEqual([smtp.taken.length, appends(c)], [1, []]);
+});
+
 test('imap.send: a service of which nobody knows where it takes mail in cannot send', async (t) => {
   const { x, box } = await cloud(t);
   const { id } = await x.add('imap_mail', { space: 'work' });
@@ -288,6 +476,7 @@ test('imap.send: a service of which nobody knows where it takes mail in cannot s
   await x.enter(id, { address: 'sam@own.example.com', password: PASSWORD, server: 'mail.own.example.com' });
   await inTime(x, x.check(id));
   await caughtUp(x, id);
+  x.may(id, 'sends');
   assert.equal(await inTime(x, x.mailPort.sender.canSend(target(id))), 'unsupported');
   await assert.rejects(send(x, actionOf(x, target(id))), notSent);
 });

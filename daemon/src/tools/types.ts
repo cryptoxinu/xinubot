@@ -95,6 +95,8 @@ export interface Tool {
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  /** The operations that `lookup` can say something of. Without it: each of them. */
+  looksUp?: readonly string[];
   /** The progress line, written by code. */
   summary?(op: string, args: unknown): string;
   /**
@@ -166,6 +168,11 @@ export interface ToolResult {
   /** Of an error: it is proved that nothing was done. */
   applied?: false;
   wait?: ToolWait;
+  /**
+   * The owner has read all that there is to say, in a line of code, and the call has done all that they asked for. When each
+   * call of an answer says so, the turn ends with no further request.
+   */
+  ends?: true;
   /**
    * It could not be done, and nothing was: the row of `Tool.notYet` that says why. The executor puts the words of the row
    * in the place of `content`, so neither the model nor an argument has a part in them.

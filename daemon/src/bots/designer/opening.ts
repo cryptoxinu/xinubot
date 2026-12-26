@@ -1,5 +1,6 @@
 import type { MessageBlock, Origin } from '@xinu/proto';
 import { putNotice } from '../../engine/health.ts';
+import { writeOrigin } from '../../engine/origin.ts';
 import { onRunEnd } from '../../engine/registry.ts';
 import { type Reader, findRun, readAction, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
@@ -52,7 +53,7 @@ export function requireFirstWords(r: Reader, runId: string): void {
 export function openTalk(t: Tx, o: OpeningParts, e: BotCreated): void {
   if (e.actionId === undefined) return;
   const signed = openingOf(o.home().view(t), e.slug);
-  const text = signed ?? (e.starter === undefined ? '' : starter(e.starter).gettingStarted);
+  const text = signed ?? (e.starter === undefined ? '' : starter(e.starter.slug).gettingStarted);
   if (text.trim() === '') return;
   const from = readRun(t, readAction(t, e.actionId).runId);
   const [first = from.space] = e.spaces;
@@ -82,6 +83,8 @@ export function openTalk(t: Tx, o: OpeningParts, e: BotCreated): void {
     ...{ id: runId, thread: threadId, bot: e.slug, space, budget: BUDGET_MICRO },
     ...{ tools: JSON.stringify(TOOLS), at: o.clock.now() },
   });
+  // It is the owner's where the talk that led to the bot was, and nothing from outside is in what it is told.
+  writeOrigin(t, runId, from.origin === 'owner' && !isOutside ? 'owner_message' : undefined);
   t.append({ type: 'run.state', threadId, payload: { runId, state: 'queued' } });
   const say = (words: string, origin: Origin): void => {
     const blocks: MessageBlock[] = [{ type: 'text', text: words }];

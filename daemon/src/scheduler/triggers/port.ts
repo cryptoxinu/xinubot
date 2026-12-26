@@ -57,10 +57,17 @@ export interface TriggerSource<T extends Trigger = Trigger> {
   /** Throws for what it cannot watch, with the field that is wrong. Asked when a version is saved, and before each look. */
   check?(r: Reader, w: Watch<T>): void;
   /**
+   * Throws, in words for the owner, while they have not allowed that this starts work. Asked when a version is saved. Later
+   * the source finds nothing while that is so.
+   */
+  mustBeAllowed?(r: Reader, w: Watch<T>): void;
+  /**
    * Where a watch begins, in the transaction that switches it on. Without it the first look is given null. What was there
    * before that starts nothing.
    */
   begin?(r: Reader, w: Watch<T>): Json;
+  /** Of a registered source: when it starts something, in words for the owner. Else it is told with its name. */
+  describe?(r: Reader, trigger: T): string;
   /** A time that is known, such as ten minutes before a meeting. */
   nextAt?(w: Watch<T>, state: Json): number | null;
   /** Outside any transaction, for a minute at most. When it throws, the state stays and it is asked again later. */

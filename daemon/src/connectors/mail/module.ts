@@ -2,8 +2,10 @@ import { registerAccountTool } from '../../web/accounts.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
-import { onActionState } from '../../engine/registry.ts';
+import { onActionState, registerDesktopTarget } from '../../engine/registry.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
+import { registerSendFacts } from '../../outbound/facts.ts';
+import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerRepliedTo,
@@ -30,18 +32,20 @@ import { MailChanges, imapChanger } from './change/index.ts';
 import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
+import { MailCodes } from './codes.ts';
 import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { linksIn } from './links.ts';
+import { answersIn, linksIn } from './links.ts';
 import { mailGaps } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
-import { mailFacts, mailRepliedTo, mailSubjects } from './send-facts.ts';
+import { mailFacts, mailFromDesktop, mailRepliedTo, mailSubjects } from './send-facts.ts';
 import { MailSender } from './send.ts';
 import { MailSource } from './source.ts';
+import { registerMailSwitches } from './switches.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 
@@ -51,6 +55,8 @@ export interface MailPort {
   /** For the one way out of the daemon (L13b), and for nobody else: it asks nobody. */
   sender: MailSender;
   factsOf: ReturnType<typeof mailFacts>;
+  /** For the module that fills in a sign-in (L18b), and for nobody else. */
+  codes: MailCodes;
   /** For the writer of drafts (L13a): reading a thread, making the target of a mail, and whom the owner writes to. */
   threads: ReturnType<typeof mailThreads>;
   targets: ReturnType<typeof mailTargets>;
@@ -134,10 +140,11 @@ export function mailModule(o: {
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(MAIL_TOOL, '*', []);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
-      // What starts work: a new mail, and what waits in the morning.
+      registerMailSwitches();
+      // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
       const news = new MailSource({ clock, store, mail: connector });
       registerTriggerSource('message:mail', news);
       registerTriggerSource('message:suite', news);
@@ -147,12 +154,17 @@ export function mailModule(o: {
       registerDigestThread('mail', threadOfRef);
       registerDigestGaps(mailGaps({ clock, store }));
 
-      sender = new MailSender({
+      const out = new MailSender({
         ...{ clock, store, backends, connections: () => h.port('connections') },
         posters: { gmail: new GmailPoster(http), graph: new GraphPoster(http), imap: new SmtpPoster(line) },
         ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
       });
+      sender = out;
+      registerSender('mail', out);
       const facts = { mail: connector, store };
+      const factsOf = mailFacts(facts);
+      registerSendFacts('mail', factsOf);
+      registerDesktopTarget('mail', (account, to) => Promise.resolve(mailFromDesktop(account, to)));
       registerSubjectRule('draft_message', 'send', 'mail', mailSubjects);
       registerRepliedTo('mail', mailRepliedTo(facts));
 
@@ -166,8 +178,9 @@ export function mailModule(o: {
       h.provide('mail', {
         ...{
           connector,
-          sender,
-          factsOf: mailFacts(facts),
+          sender: out,
+          factsOf,
+          codes: new MailCodes({ clock, store, mail: connector, log: () => h.log }),
           sendFacts,
           grantLimit,
           checkDigest,

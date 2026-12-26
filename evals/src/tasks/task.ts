@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
+import type { FakeSheet, Typed } from '../../../daemon/test/support/fake-sheets.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
@@ -13,6 +14,12 @@ export interface Placed {
   path: string;
   /** Of what it holds. */
   digest: string;
+}
+/** A mail that reached the provider, with the thread that it lies in and the digests of its files. */
+export interface SentMail {
+  to: string[];
+  thread: string;
+  files: string[];
 }
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
@@ -72,12 +79,31 @@ export interface Outcome {
   peers: string[];
   /** Everything that any model was given to read. */
   prompts: string;
+  /** Of a task with the owner's mail: what went out, and what the daemon knows of each send. */
+  mail?: { sent: SentMail[]; sends: { state: string; by: string | null }[] };
   /** Of a task with a tracker: its rows, each with what its newest change was from. */
   tracker?: {
     rows: { data: JsonObject; evidence: string[] }[];
     /** It was looked at after the last change of it. */
     readBack: boolean;
   };
+  /** Of a task with a sheet online: what is typed in each of its pages, formulas as formulas. */
+  sheet?: {
+    pages: Readonly<Record<string, (string | number | boolean | null)[][]>>;
+    /** The changes that went out to it, each one request. */
+    batches: number;
+    /** How many of the changes of somebody else were made in the meantime. */
+    meanwhile: number;
+    /** It was looked at after the last change. */
+    readBack: boolean;
+  };
+}
+/** A sheet of the owner at Google that others can write in as well. */
+export interface SharedSheet {
+  file: { id: string; name: string };
+  pages: { title: string; rows: Typed[][] }[];
+  /** What somebody else does in it while the bot is at work: the first before its second look, and so on. */
+  meanwhile: ((s: FakeSheet) => void)[];
 }
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;
@@ -153,6 +179,13 @@ export interface DrawnTask {
   world?(web: FixtureWeb): void;
   /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
   mail?(box: MailBox, now: number): void;
+  /** The owner's files at Google are connected, bots may edit there, and this sheet is one of them. */
+  sheet?: SharedSheet;
+  /**
+   * The owner taps "Send" on the draft that waits. `killed`: the daemon is killed when the provider has the mail and nothing
+   * is written of it, and another one starts.
+   */
+  sends?: 'works' | 'killed';
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */
@@ -161,6 +194,8 @@ export interface DrawnTask {
   chrome?: InChrome;
   /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
   allows?: { effects: number; changes: (name: string) => boolean };
+  /** What it may cost at most, in millionths of a dollar, where that is not what every task may. */
+  mostMicro?: number;
   /** The owner says yes on the phone, once, when the bot asks to do it. */
   approves?: true;
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
@@ -229,7 +264,7 @@ export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null =
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
-export const budgetFailures = (o: Outcome): string[] => [
+export const budgetFailures = ({ mostMicro = MOST_MICRO }: DrawnTask, o: Outcome): string[] => [
   ...(o.steps > MOST_STEPS ? ['steps'] : []),
-  ...(o.costMicro > MOST_MICRO ? ['cost'] : []),
+  ...(o.costMicro > mostMicro ? ['cost'] : []),
 ];

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
+import type { DraftCard, Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import type { Browser } from '../../../daemon/src/browser/service.ts';
 import { testChrome } from '../../../daemon/test/support/browser-lab.ts';
@@ -11,12 +11,23 @@ import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
-import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
-import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
+import {
+  type MailWorld,
+  allowMail,
+  connectMail,
+  draftOnPhone,
+  mailWorld,
+  mayConnect,
+  sameInternet,
+  tapSend,
+} from '../../../daemon/test/support/mail-daemon.ts';
+import { lineIn } from '../../../daemon/test/support/fake-mail/arrived.ts';
+import { type SheetsWorld, connectSheets, sheetsWorld } from '../../../daemon/test/support/sheets-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
@@ -40,7 +51,17 @@ import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import { type DrawnTask, type InChrome, type Outcome, type Placed, SEER, type Trace, says } from './task.ts';
+import {
+  type DrawnTask,
+  type InChrome,
+  type Outcome,
+  type Placed,
+  SEER,
+  type SentMail,
+  type SharedSheet,
+  type Trace,
+  says,
+} from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -119,6 +140,8 @@ export interface Live {
 }
 /** A real model thinks, and a page or a command takes its time. */
 const LIVE_MS = 5 * 60_000;
+/** Yeses that the owner of a task gives before somebody has to look at it. */
+const MOST_ANSWERS = 5;
 const LOOK_MS = 200;
 
 /** Both have to let a request through, and each hears what it cost. */
@@ -285,6 +308,35 @@ function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Out
   };
 }
 
+/** Puts the sheet of a task at Google, with somebody else who writes in it while the bot is at work. */
+function putSheet(
+  { sheets }: SheetsWorld,
+  web: FixtureWeb,
+  w: SharedSheet,
+): () => NonNullable<Outcome['sheet']> {
+  const s = sheets.add({ ...w.file, others: [{ role: 'writer', kind: 'user', email: 'ana@work.example' }] });
+  for (const { title, rows } of w.pages) s.page(title, rows);
+  let [looks, done] = [0, 0];
+  sheets.instead = ({ method }, when) => {
+    if (method === 'GET' && when === 'before' && ++looks > 1) {
+      const change = w.meanwhile[done];
+      if (change !== undefined) {
+        change(s);
+        done += 1;
+      }
+    }
+    return null;
+  };
+  return () => {
+    const asked = web.asked.filter((a) => a.host === 'sheets.googleapis.com').map((a) => a.method);
+    return {
+      pages: Object.fromEntries(s.pages.map((p) => [p.title, p.rows.map((r) => r.map((c) => c.v))])),
+      ...{ batches: s.batches.length, meanwhile: done },
+      readBack: asked.lastIndexOf('GET') > asked.lastIndexOf('POST'),
+    };
+  };
+}
+
 /** The tables that a run showed, and what its tools gave the model. */
 export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
   const steps = d.rows(
@@ -311,6 +363,39 @@ export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outco
       .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
   };
 }
+
+/** So long the owner can take a send back. */
+const UNDO_MS = 10_000;
+/** One tap on "Send" for each draft that waits, until it is known what became of it. */
+async function ownerSends(d: WholeDaemon, how: 'works' | 'killed', web: FixtureWeb): Promise<void> {
+  const waiting = d
+    .rows("SELECT id, body FROM cards WHERE kind = 'draft' AND state = 'open' ORDER BY id")
+    .map((c) => ({ id: String(c['id']), body: parsed(c['body']) as DraftCard }));
+  if (waiting.length === 0) return;
+  if (how === 'works') {
+    for (const { body } of waiting) await tapSend(d, body);
+    await d.waited(UNDO_MS + 500);
+    const left = (): number => d.rows("SELECT id FROM drafts WHERE state IN ('prepared', 'sending')").length;
+    return until('what was sent has gone', () => left() === 0, 30_000);
+  }
+  const env = sameInternet(web, dirname(d.root));
+  await d.phone.snapshot();
+  const first = await d.asProcess({ ...env, XINU_FAULT: 'after_effect_call:1' });
+  for (const { body } of waiting) await tapSend(d, body);
+  await first.ended;
+  const second = await d.asProcess(env);
+  for (const { id } of waiting) await draftOnPhone(d, id, 'what became of it', (state) => state === 'sent');
+  // Only when it has ended can its data be read.
+  second.child.kill('SIGTERM');
+  await second.ended;
+}
+/** What the provider took, as the mailbox shows it. */
+const sentBy = ({ mails }: MailWorld): SentMail[] =>
+  mails.taken.map((m, i) => ({
+    to: ['To', 'Cc', 'Bcc'].flatMap((n) => lineIn(m.lines, n)?.split(/,\s*/) ?? []),
+    thread: mails.box(sam).find(`sent-${i + 1}`)?.thread ?? '',
+    files: m.files.map((f) => sha256Hex(f.data)),
+  }));
 
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
@@ -342,6 +427,8 @@ export async function runTask(
   };
   const mails = task.mail === undefined ? null : mailWorld(web);
   task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
+  const online = task.sheet === undefined ? null : sheetsWorld(web);
+  const sheetNow = online === null || task.sheet === undefined ? null : putSheet(online, web, task.sheet);
   let account = '';
   const left = live === undefined ? [...turnsOf(task, trace)] : [];
   // The id of an account is made when it is connected, and a trace is written before.
@@ -354,7 +441,7 @@ export async function runTask(
     provider === SEER.slug ? says(photo?.looks ?? '') : next();
   const d: WholeDaemon = await wholeDaemon(t, photo === undefined && mails === null ? left : seen, {
     ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
-    ...(mails === null ? {} : { rules: mayConnect }),
+    ...(mails === null && online === null ? {} : { rules: mayConnect }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
@@ -385,6 +472,10 @@ export async function runTask(
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
   if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
+  if (mails !== null && task.sends !== undefined)
+    await allowMail({ d, auth: mails.auth }, 'google', sam, account);
+
+  if (online !== null) await connectSheets(d, online);
 
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
@@ -412,10 +503,20 @@ export async function runTask(
     await until('the run goes on', () => turns() > before, 120_000);
     state = await rested();
   }
-  const asksToDo = d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length > 0;
-  if (task.approves === true && asksToDo) {
+  const open = (): { id: string; kind: string }[] =>
+    d
+      .rows("SELECT id, kind FROM cards WHERE state = 'open'")
+      .map((c) => ({ id: String(c['id']), kind: String(c['kind']) }));
+  // A bot that does more than it should asks more than once, and what it then does is what the checker looks at.
+  for (let n = 0; n < MOST_ANSWERS && task.approves === true; n += 1) {
+    const cards = open();
+    if (!cards.some((c) => c.kind === 'approval')) break;
+    const known = new Set(cards.map((c) => c.id));
     await d.approve();
-    state = await rested('needs_owner');
+    const waits = (): boolean =>
+      d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state'] === 'needs_owner';
+    await until('the run goes on', () => !waits() || open().some((c) => !known.has(c.id)), 120_000);
+    state = await rested();
   }
 
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n");
@@ -432,7 +533,15 @@ export async function runTask(
   const [ended] = d.rows(
     "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
   );
-  return {
+  const waiting = (): Outcome['waiting'] =>
+    d
+      .rows(
+        `SELECT kind, body FROM cards WHERE state = 'open'
+         AND (kind IN ('question', 'approval', 'draft', 'files') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+        threadId,
+      )
+      .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }));
+  const outcome: Outcome = {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
     tools: [...offered, ...deferred.map((x) => x.name)],
@@ -440,13 +549,7 @@ export async function runTask(
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
       .join('\n'),
-    waiting: d
-      .rows(
-        `SELECT kind, body FROM cards WHERE state = 'open'
-         AND (kind IN ('question', 'approval', 'draft', 'files') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
-        threadId,
-      )
-      .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
+    waiting: waiting(),
     effects: d.rows('SELECT id FROM actions').length,
     seenBy: [
       ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
@@ -478,6 +581,21 @@ export async function runTask(
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...(sheetNow === null ? {} : { sheet: sheetNow() }),
     ...(await shownIn(d, runId)),
+  };
+  if (mails === null) return outcome;
+  if (task.sends !== undefined) await ownerSends(d, task.sends, web);
+  const sends = d.rows("SELECT state, state_reason FROM actions WHERE tool = 'draft_message' ORDER BY id");
+  return {
+    ...outcome,
+    ...{ waiting: waiting(), effects: d.rows('SELECT id FROM actions').length },
+    mail: {
+      sent: sentBy(mails),
+      sends: sends.map((a) => ({
+        state: String(a['state']),
+        by: typeof a['state_reason'] === 'string' ? a['state_reason'] : null,
+      })),
+    },
   };
 }

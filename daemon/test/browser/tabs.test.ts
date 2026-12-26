@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ResourceLeases } from '../../src/engine/types.ts';
-import { type OpenTab, type PageView, type Pages, Tabs } from '../../src/browser/tabs.ts';
+import { type OpenTab, type PageView, type Pages, Tabs, frontOf } from '../../src/browser/tabs.ts';
 import { XinuError } from '../../src/errors.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { codeIs, randomFrom } from '../support/temp-store.ts';
@@ -208,6 +208,38 @@ test('a tab of another run, a closed one and one that is held are told apart', a
     (e: Error) => !e.message.includes('shop'),
   );
   assert.deepEqual(x.log, ['public a', 'emptied']);
+});
+
+test('byhand.view: where the owner is while they sign in is told to nobody, and its windows are a part of the tab', async () => {
+  const x = lab();
+  const a = await x.lease('a');
+  await x.tabs.use(a, () => settle());
+  const page = a.page as unknown as { url: string };
+  const window = (): PageView =>
+    ({ page: { once: () => undefined, isClosed: () => false } }) as unknown as PageView;
+  assert.equal(x.tabs.putAbove(a, window()), false, 'only while the owner has it');
+
+  Object.assign(a, {
+    hold: 'owner_sign_in',
+    address: 'https://shop.example.com/login',
+    title: 'Orders of Alex',
+  });
+  page.url = 'https://id.example.net/back?code=81';
+  await x.tabs.use(a, () => settle(), { holder: true });
+  const { url, title } = x.tabs.view(a);
+  assert.deepEqual([url, title, a.address], ['https://shop.example.com/login', '', url]);
+  const last = window();
+  assert.deepEqual(
+    [window(), window(), last, window()].map((v) => x.tabs.putAbove(a, v)),
+    [true, true, true, false],
+  );
+  assert.equal(frontOf(a), last);
+  await x.tabs.clearAbove(a);
+  assert.equal(frontOf(a), a.page);
+
+  a.hold = null;
+  await x.tabs.use(a, () => settle());
+  assert.equal(x.tabs.view(a).url, page.url);
 });
 
 test('windows of a page: within the limit they stay, and what is too many is closed and counted', async () => {

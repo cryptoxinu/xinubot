@@ -7,6 +7,7 @@ import { registerSubjectRule } from '../../src/policy/registries.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { documentsModule } from '../../src/documents/module.ts';
+import { fileJobsModule } from '../../src/file-jobs/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
@@ -18,20 +19,26 @@ import { answersOf } from '../support/teach-day.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
-import { BOARD } from './parts/files.ts';
+import { withTexts, writes } from './parts/drafts.ts';
+import { desk } from './parts/file-jobs.ts';
+import { BOARD, LETTER } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
 import { eyes } from './parts/pictures.ts';
 import { SITE } from './parts/rules.ts';
-import { CUT } from './parts/sends.ts';
+import { CUT, NEWS_PAGE } from './parts/sends.ts';
 import { TRIP } from './parts/tasks.ts';
-import { plays } from './talk.ts';
+import { listens } from './said.ts';
+import { plays, remembers } from './talk.ts';
 
 type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
 
 const nothing = (): Promise<void> => Promise.resolve();
 
-/** Starts the daemon as it ships, with every part's words for the model and a board on which its tool can write. */
-export async function world(t: TestContext, o: Options): Promise<World> {
+/**
+ * Starts the daemon as it ships under a Xinu Host of this version, with every part's words for the model and a board on
+ * which its tool can write.
+ */
+export async function world(t: TestContext, version: string, o: Options): Promise<World> {
   const web = await startFixtureWeb(t);
   const sent: string[] = [];
   const over = Promise.withResolvers<void>();
@@ -47,6 +54,11 @@ export async function world(t: TestContext, o: Options): Promise<World> {
     {
       ...{ send: operation, note: operation, shout: operation, pin: operation, tell: operation },
       board: { effect: 'read', does: () => Promise.resolve(words(BOARD)) },
+      letter: {
+        ...{ effect: 'read', labels: { readsPrivate: false, returnsUntrusted: true } },
+        does: () => Promise.resolve(words(LETTER)),
+      },
+      look: { effect: 'read', does: () => Promise.resolve(words('No news.')) },
     },
     {
       facts: (op, args) =>
@@ -55,6 +67,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
             target: { to: 'the board' },
             payload: new TextEncoder().encode((args as { text: string }).text),
             subject: op === 'pin' ? { kind: 'site', origin: SITE } : null,
+            ...(op === 'look' ? { address: NEWS_PAGE } : {}),
           }),
         ),
     },
@@ -63,11 +76,11 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
-  const d = await wholeDaemon(t, answers, {
+  const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
     // The made-up services have files of their own. The mail is the one that ships.
     without: ['cloud-files'],
-    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, ...o },
-    ...{ fixtures: eyes.fixtures, sees: true },
+    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
+    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -76,20 +89,30 @@ export async function world(t: TestContext, o: Options): Promise<World> {
       });
       registerConnectGuard('test', () => null);
     },
-    swap: (m, folder) =>
-      m.name === 'documents'
-        ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
-        : m.name === 'core-tools'
-          ? coreToolsModule({
-              ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
-              // Only a Mac can tell what was downloaded, and without an answer every file would count as brought from outside.
-              quarantined: () => Promise.resolve(false),
-            })
-          : m,
+    swap(m, folder) {
+      switch (m.name) {
+        case 'voices':
+          return withTexts(m);
+        case 'documents':
+          return documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) });
+        case 'file-jobs':
+          desk.root = folder;
+          // Its routes are for the macOS of the host, and this also runs where there is none.
+          return fileJobsModule({ folder, version: '27.3.0' });
+        case 'core-tools':
+          return coreToolsModule({
+            ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
+            // Only a Mac can tell what was downloaded, and without an answer every file would count as brought from outside.
+            quarantined: () => Promise.resolve(false),
+          });
+        default:
+          return m;
+      }
+    },
   });
   made.port = d.host.port('connections');
   eyes.folder = dataDir(d.root).blobs;
-  return { t, d, web, sent, letGo: () => over.resolve(), ...hands(d) };
+  return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
 /** The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs. */
@@ -98,6 +121,8 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'bots',
     'core-tools',
     'documents',
+    'file-jobs',
+    'trackers',
     'find',
     'pictures',
     'memory',
@@ -107,11 +132,11 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'delegation',
     'web',
     'views',
-    'trackers',
     'sheet-links',
     'backup',
     'push',
     'scheduler',
+    'attention',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }
@@ -119,7 +144,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
 
 /** What the owner does with the phone. */
-function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'web' | 'sent' | 'letGo'> {
+function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'heard' | 'sent' | 'letGo'> {
   return {
     async thread(bot = 'primary', space = 'personal') {
       const { thread } = await d.phone.change('POST', '/threads', { bot, space });

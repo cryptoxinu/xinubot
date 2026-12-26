@@ -100,6 +100,8 @@ export interface DateText {
   zone: string;
   /** The year has two digits, so its century is a guess. */
   isShort?: true;
+  /** Written with points between numbers, which nobody does with the month in front. */
+  hasPoints?: true;
 }
 
 /** Null for a time that there is not. */
@@ -153,7 +155,7 @@ export function dateText(text: string): DateText | null {
       month[3],
     );
   const m = DIGITS.exec(t);
-  const [, a = '', , b = '', c = ''] = m ?? [];
+  const [, a = '', mark, b = '', c = ''] = m ?? [];
   if (m === null || a.length === 3 || c.length === 3 || (a.length > 2 && c.length > 2)) return null;
   const time = timeOf(m.slice(5));
   if (time === null) return null;
@@ -171,5 +173,9 @@ export function dateText(text: string): DateText | null {
   const days = Object.fromEntries(made.filter(([, day]) => day !== null)) as DateText['days'];
   return Object.keys(days).length === 0
     ? null
-    : { days, ...time, ...(a.length < 4 && c.length < 4 ? { isShort: true } : {}) };
+    : {
+        ...{ days, ...time },
+        ...(a.length < 4 && c.length < 4 ? { isShort: true } : {}),
+        ...(mark === '.' ? { hasPoints: true } : {}),
+      };
 }

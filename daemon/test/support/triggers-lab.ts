@@ -7,7 +7,7 @@ import type { DaemonModule, Host } from '../../src/host.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import type { StillTrue } from '../../src/scheduler/registries.ts';
 import { type Occurrence, occurrencesWhere } from '../../src/scheduler/rows.ts';
-import type { WatchFolder } from '../../src/scheduler/triggers/file.ts';
+import type { WatchFolder } from '../../src/scheduler/triggers/folder-ears.ts';
 import { triggersModule } from '../../src/scheduler/triggers/module.ts';
 import {
   type FoundFiring,

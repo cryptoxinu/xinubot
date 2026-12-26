@@ -1,10 +1,12 @@
 import type { Json, RunState } from '@xinu/proto';
+import { writeOrigin } from '../engine/origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { threadFor } from './delivery.ts';
 import { move, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
+import { causeOf } from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
 
 const ALONE =
@@ -39,6 +41,7 @@ export function queueRun(
     ...{ id, thread: threadId, bot: s.bot, space: s.space, budget: a.budget.perRunMicro, slug: s.slug },
     ...{ occ: o.id, at: p.clock.now() },
   });
+  writeOrigin(t, id, causeOf(a.trigger));
   t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
   const say = (text: string, origin: 'system' | 'untrusted'): void =>
     t.putMessage({
@@ -57,7 +60,9 @@ const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
 function keepPending(p: Parts, t: Tx, id: AutomationId, occurrenceId: string, state: Json): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-  ).run([...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state)), p.clock.now()]]);
+  ).run([
+    ...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state), null), p.clock.now()],
+  ]);
 }
 /** What the check before this run has found, for whoever reads what the run makes of it. Null for any other run. */
 export function pendingOf(r: Reader, run: { id: string }): Json | null {

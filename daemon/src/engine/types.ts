@@ -16,6 +16,7 @@ import type {
 import { XinuError, errorFields } from '../errors.ts';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
+import type { RunOrigin } from './origin.ts';
 
 export type { DispatchGate };
 
@@ -28,6 +29,8 @@ export interface Run {
   bot: string;
   space: string;
   source: string;
+  /** Where it comes from (R-491), fixed when it was made. */
+  origin: RunOrigin;
   automation?: string;
   occurrenceId?: string;
   mode: Mode;
@@ -273,12 +276,17 @@ export interface ReviewEnd {
 export interface EngineSignals {
   /** After the commit of a decision. */
   decided(actionId: string): void;
-  /** For "Send now": an approved send that is held. Throws for any other. */
-  sendNow(actionId: string): void;
+  /** For "Send now", in the transaction of that answer: an approved send that is held. Throws for any other. */
+  sendNow(t: Tx, actionId: string): void;
   /** In the transaction that ends the draft. */
   reviewEnded(t: Tx, e: ReviewEnd): void;
   /** In the transaction that raises `accounts.binding`. */
   bindingChanged(t: Tx, account: string): void;
+  /**
+   * In the transaction that pauses an account. A send of it that the owner has approved goes no more by itself, also not
+   * when the pause ends before its undo time does: it waits for "Send now", as after a pause of everything.
+   */
+  accountPaused(t: Tx, account: string): void;
   /** In the transaction that asks for something newer in its place: nobody has answered this one, and nobody can now. */
   replaced(t: Tx, actionId: string): void;
   /** After the commit of a changed limit. */
@@ -322,8 +330,10 @@ export interface NewLinkedRun {
   space: string;
   mode: Mode;
   attended: boolean;
-  /** 0, for a hand-off alone: what its bot has for any run. */
+  /** 0, for a hand-off and what stands `beside`: what its bot has for any run. */
   budgetMicro: number;
+  /** A question that hangs on no work of the run it comes from: a root of its own, with money and an end of its own. */
+  beside?: true;
   deadlineAt?: number;
   tools?: string[];
   tier?: Tier;

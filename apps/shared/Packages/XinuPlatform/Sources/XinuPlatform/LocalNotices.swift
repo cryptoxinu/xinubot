@@ -7,6 +7,7 @@ public final class LocalNotices: Sendable {
   public static let addressKey = "xinu.url"
   private static let actionKey = "xinu.action"
   private static let overKey = "xinu.over"
+  private static let versionKey = "xinu.version"
   private let answers = NoticeReplies()
   private var center: UNUserNotificationCenter { .current() }
 
@@ -58,6 +59,7 @@ public final class LocalNotices: Sendable {
     if let url = notice.url { content.userInfo[addressKey] = url.absoluteString }
     if let action = notice.actionId { content.userInfo[actionKey] = action }
     if notice.comesOverApp { content.userInfo[overKey] = true }
+    if let version = notice.version { content.userInfo[versionKey] = version }
     content.interruptionLevel =
       switch notice.level {
       case .passive: .passive
@@ -78,6 +80,22 @@ public final class LocalNotices: Sendable {
 
   public func pending() async -> [String] {
     await center.pendingNotificationRequests().map(\.identifier)
+  }
+
+  public func own() async -> [OwnNotice] {
+    let waiting = await center.pendingNotificationRequests().compactMap {
+      Self.own($0, hasRung: false)
+    }
+    return await center.deliveredNotifications().compactMap { Self.own($0.request, hasRung: true) }
+      + waiting
+  }
+
+  /// What came from the daemon has no trigger of this device: a push has its own, and what a Mac shows at once has none.
+  static func own(_ request: UNNotificationRequest, hasRung: Bool) -> OwnNotice? {
+    guard let trigger = request.trigger, !(trigger is UNPushNotificationTrigger) else { return nil }
+    return OwnNotice(
+      id: request.identifier, url: address(in: request.content),
+      version: request.content.userInfo[versionKey] as? Int, hasRung: hasRung)
   }
 
   public func setBadge(_ count: Int) async { try? await center.setBadgeCount(count) }

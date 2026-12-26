@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { Labels, MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { textTokens } from '../../prompt/estimate.ts';
@@ -25,7 +25,8 @@ export interface Shown {
  * What a guest may see of the talk that it was called into, read when it begins, so nothing of it is copied and what was
  * forgotten by then is not there. All of the talk or none of it when it holds things of a space that the bot does not
  * work in; nothing from before the owner last said that something stays from this bot; and no sentence that tells what
- * only others were told (R-526, R-543). No file and no card: what they hold is not told here.
+ * only others were told (R-526, R-543). No file and no card of before: what they hold is not told here. The bot of the
+ * talk itself, asked beside its work, was told all of it.
  */
 export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: Run): Shown {
   const labels = labelsOfRun(r, parent);
@@ -36,23 +37,27 @@ export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: R
   const { threadId } = parent;
   const asked = r
     .prepare(
-      `SELECT seq, at FROM events WHERE thread_id = ? AND type = 'message.created'
+      `SELECT seq FROM events WHERE thread_id = ? AND type = 'message.created'
          AND json_extract(payload, '$.message.id') = ?`,
     )
     .get([threadId, calledBy(guest)]);
   if (asked === undefined) return nothing;
-  const [seq, at] = [Number(asked['seq']), Number(asked['at'])];
+  const seq = Number(asked['seq']);
   const after = resetBefore(r, threadId, seq);
   const to = { bot: guest.bot, space: guest.space };
-  const since = p.keptBack.since(r, threadId, to);
-  const all = [
-    ...(after === 0 ? (entriesBefore(r, threadId) ?? []) : []),
-    // What its bot has answered since is no part of what the owner asks about.
-    ...entriesFromRows(r, { threadId, after, upTo: seq - 1, about: labels }).filter((e) => (e.at ?? 0) <= at),
+  const isOwn = guest.bot === parent.bot;
+  // What its bot has answered since is no part of what the owner asks about.
+  const o = { threadId, upTo: seq - 1, about: labels, isUpTo: true } as const;
+  const saidSince = (since: (threadId: string) => number): Entry[] => [
+    ...(after === 0 ? (entriesBefore(r, threadId, since) ?? []) : []),
+    ...entriesFromRows(r, { ...o, after: Math.max(after, since(threadId)) }),
   ];
-  const mine = all.filter((e) => (e.at ?? 0) > since);
+  const all = saidSince(() => 0);
+  // A word that something stays holds for the talk in which it stands and for those that go on from it.
+  const here = isOwn ? 0 : p.keptBack.since(r, threadId, to);
+  const mine = isOwn ? all : saidSince((id) => Math.max(here, p.keptBack.since(r, id, to)));
   const lines = newest(mine.flatMap(lineOf(nameOfBot(p, r, parent.bot))));
-  if (lines.length === 0) return { lines, labels, isLess: mine.length < all.length };
+  if (lines.length === 0 || isOwn) return { lines, labels, isLess: mine.length < all.length };
 
   const from = { id: parent.id, bot: parent.bot, space: parent.space, threadId };
   const textOf = (o: { lines: string[] }): string => o.lines.join('\n');
@@ -73,7 +78,7 @@ const lineOf =
       if (by === 'code' || by === 'described') return [];
       if (by === 'owner') return [`Owner: ${text}`];
       if (by === 'bot') return [`${host}: ${text}`];
-      return [by === 'attached' ? '(The owner attached a file.)' : framed(by, text)];
+      return [by === 'attached' ? '(The owner attached a file here. You do not have it.)' : framed(by, text)];
     });
     return words.length === 0 ? [] : [words.join('\n')];
   };
@@ -85,14 +90,15 @@ function newest(lines: readonly string[]): string[] {
   return lines.slice(first + 1);
 }
 
-/** The words with which the owner has called it, as they wrote them. Empty when they are not there any more. */
-export function askedOf(r: Reader, guest: Run): Record<string, unknown> | undefined {
-  return r
+/** The words with which the owner has called it, as they wrote them. Null when they are not there any more. */
+export function askedOf(r: Reader, messageId: string): MessageBlock[] | null {
+  const row = r
     .prepare(
-      `SELECT m.blocks, m.origin FROM messages m WHERE m.id = ? AND NOT EXISTS (
+      `SELECT m.blocks FROM messages m WHERE m.id = ? AND NOT EXISTS (
          SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`,
     )
-    .get([calledBy(guest)]);
+    .get([messageId]);
+  return row === undefined ? null : (JSON.parse(String(row['blocks'])) as MessageBlock[]);
 }
 export const talkOf = (r: Reader, guest: Run): Run | null =>
   guest.parentId === undefined ? null : readRun(r, guest.parentId);

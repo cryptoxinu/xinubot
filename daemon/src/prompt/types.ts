@@ -31,12 +31,14 @@ export interface PromptSources {
     /** `task`: the owner's rules for this job, at most `TASK_TOKENS`. A run does not begin without what its owner has. */
     /** `mandate`: what the mandate that this run is bound to allows and leaves it, in one line. */
     /** `skills`: which of the bot's skills the words of the owner seem to ask for, and what has become of them. */
+    /** `capture`: how to write down what the owner tells of, when their message seems to (L91c). */
   }): Promise<{
     task: string;
     mandate: string;
     skills: string;
     recall: string;
     openLoops: string;
+    capture: string;
     labels: Labels;
   }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */

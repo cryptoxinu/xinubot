@@ -476,7 +476,20 @@ import XinuVerify
     #expect(unsure.1 == ["confirmed", "failed"])
     let lost = try after(
       Samples.draft(state: .sending, action: action), CardStatus(action: .unconfirmed, now: now))
-    #expect(lost.1 == ["check_again"])
+    #expect(lost.1 == ["check_again", "confirmed", "failed"])
+    // As the Mac says it: the card settles its own message, and it can be looked for once more.
+    let own = try after(
+      Samples.draft(state: .sending, action: action, settles: Settles(actionId: action)), status)
+    #expect(own.0 == .unconfirmed(action, canLook: true))
+    #expect(own.0?.title(at: now) == "It may have gone")
+    #expect(own.1 == ["check_again", "confirmed", "failed"])
+    #expect(own.0?.actions.filter { $0.style == .main }.map(\.id) == ["check_again"])
+    // Its words were deleted, so nothing is left to look with.
+    let nameless = try after(
+      Samples.draft(state: .sending, settles: Settles(actionId: action)), status)
+    #expect(nameless.0 == .unconfirmed(action, canLook: false))
+    #expect(nameless.1 == ["confirmed", "failed"])
+    #expect(nameless.0?.actions.first?.style == .main)
     // Before Send nothing of this is there.
     #expect(try after(Samples.draft(), status).0 == nil)
   }

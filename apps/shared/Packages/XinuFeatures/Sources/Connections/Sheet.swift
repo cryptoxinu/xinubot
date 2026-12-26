@@ -99,6 +99,9 @@ private struct ServicePage: View {
           id: "connect.\(space)"
         ) { await flow.connect(to: space) }
       }
+      if service.canRemove == true {
+        WordButton("Remove", .danger, id: "service.remove") { Task { await flow.removeService() } }
+      }
     }
   }
 

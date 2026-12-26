@@ -102,7 +102,8 @@
         "thread_moved",
         "other_draft",
         "rough",
-        "answers_elsewhere"
+        "answers_elsewhere",
+        "from_outside"
       ]
     },
     "RecipientName": {
@@ -138,7 +139,7 @@
     "NoGrant": {
       "description": "Why nothing but the owner's own Send may send it (R-119).",
       "type": "string",
-      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft"]
+      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft", "answers_elsewhere"]
     },
     "ByHand": {
       "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
@@ -220,6 +221,15 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
+        "notSent": {
+          "description": "Why the owner's last Send did not go out, in words for them.",
+          "type": "string"
+        },
+        "warnings": {
+          "description": "One line for each kind of sign in it that is not seen for what it is (SEC-038).",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "accountName": {
           "description": "The account it goes out from, as the owner calls it.",
           "type": "string"
@@ -577,6 +587,7 @@
         "go_on",
         "stop_here",
         "run_now",
+        "other",
         "follow",
         "unfollow",
         "use_now"
@@ -593,6 +604,7 @@
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "raise": { "$ref": "#/$defs/NoticeRaise" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
+        "other": { "$ref": "#/$defs/NoticeOther" },
         "chips": {
           "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
           "type": "array",
@@ -600,6 +612,13 @@
           "maxItems": 200
         }
       }
+    },
+    "NoticeOther": {
+      "description": "The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": { "label": { "type": "string", "maxLength": 80 } }
     },
     "NoticeRaise": {
       "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
