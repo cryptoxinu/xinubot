@@ -35,6 +35,7 @@ import { bareSubject } from '../readers.ts';
 import { isHelperGated } from '../registries.ts';
 import { ceilingOf } from '../signed-items.ts';
 import { perDayOf, usedToday } from './counts.ts';
+import { groupOn } from './groups.ts';
 import { type Mandate, digestOf, goneSigner, termRows } from './rows.ts';
 import { numbersFor, wholeTerm } from './terms.ts';
 
@@ -120,10 +121,12 @@ export function drawOffer(r: Reader, d: Drawn): MandateOffer {
   if (count === 0) wrong('a mandate has at least one term');
   if (count > MAX_TERMS)
     throw new XinuError('conflict', `a mandate has at most ${MAX_TERMS} terms`, { reason: 'sheet_full' });
+  const asItWas = (grant: string): MandateTerm | undefined =>
+    d.last?.terms.find((x) => x.grant.grantId === grant);
   const terms = [
     ...stays.map(({ g, digest }): MandateTerm => ({ grant: g.body, digest, ...shown(r, g, at) })),
     ...fresh.map((x) => sameGrant(d, x)),
-  ];
+  ].map((x) => ({ ...x, ...groupOn(r, x.grant.subject, asItWas(x.grant.grantId)) }));
   sheet.grants = terms.map((x) => x.digest ?? '');
   assertForm(sheet);
   return {

@@ -697,6 +697,7 @@ type Subject =                                                               // 
   | { kind: 'recipients'; account: string; handles: string[] } | { kind: 'errand'; digest: string }   // the exact set
   // Classes, only for a term of a mandate: at most 200 handles
   | { kind: 'people'; account: string; handles: string[] } | { kind: 'domain'; account: string; domain: string }
+  // contacts_group: a group of the owner's own address book. Whoever joins later is reached once the owner was told (R-630)
   | { kind: 'contacts_group'; account: string; group: string } | { kind: 'wrote_first'; account: string };
 type Attachment = { name: string; sha256: string; size?: number };           // size in bytes, signed with the rest (entry 346)
 type MailRef = { account: string; threadId: string; messageId: string };     // the service's ids are unique per account

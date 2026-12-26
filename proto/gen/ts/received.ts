@@ -2010,6 +2010,12 @@ export interface MandateChange {
   to: Json;
 }
 
+/** Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone. */
+export interface GroupCount {
+  people: number;
+  unreached?: number;
+}
+
 /** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
 export interface MandateTerm {
   grant: GrantBody;
@@ -2018,6 +2024,7 @@ export interface MandateTerm {
   replaces?: string;
   usedToday?: number;
   helperChecks?: boolean;
+  group?: GroupCount;
 }
 
 /** What counts when another limit is tighter than a number on the sheet. */
@@ -6251,6 +6258,7 @@ export interface ReceivedTypes {
   "ModelPickerChange": ModelPickerChange;
   "ModelPickerCard": ModelPickerCard;
   "MandateChange": MandateChange;
+  "GroupCount": GroupCount;
   "MandateTerm": MandateTerm;
   "MandateBound": MandateBound;
   "MandateOffer": MandateOffer;

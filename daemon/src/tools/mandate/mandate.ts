@@ -87,6 +87,7 @@ export function mandateTool(o: {
       ...(add === undefined ? {} : { add: terms }),
       ...(days === undefined ? {} : { notAfter: ctx.clock.now() + days * DAY_MS }),
     };
+    await o.mandates().readGroups(draft);
     const made = o.store().tx((t) =>
       o.mandates().propose(t, draft, {
         ...{ bot: ctx.bot, runId: ctx.runId, threadId: ctx.threadId },
