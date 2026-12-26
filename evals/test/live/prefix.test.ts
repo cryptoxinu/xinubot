@@ -78,6 +78,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   assert.equal(tasksLoad().cheap?.requests, Object.keys(TASKS).length, 'each answer may be looked at');
   assert.deepEqual(Object.keys(LIVE).sort(), [
     'cache-share',
+    'lookups',
     'memory',
     'models',
     'prefix',

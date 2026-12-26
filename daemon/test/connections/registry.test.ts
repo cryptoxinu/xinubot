@@ -177,6 +177,48 @@ test('guard.restore: no real account is let in until the backup is proven, and a
   assert.equal(connectionsModule({ isTest: false }).name, 'connections');
 });
 
+test('open_service: it holds no account of the owner, so it is let in before the backup and counts as none', async (t) => {
+  const x = await connectionsStart(t, {
+    isTest: false,
+    more: () => openDescriptors().forEach((d) => registerConnection(d)),
+  });
+  const services = x.port('openServices');
+  assert.equal(
+    x.read((r) => services.state(r, 'weather')),
+    'new',
+  );
+  x.tx((tx) => services.turnOn(tx, 'weather', 'dev_1'));
+  assert.equal(
+    x.read((r) => services.state(r, 'weather')),
+    'on',
+  );
+  // The same by the page, where the owner turns it on without a question of a bot.
+  const places = await x.add('places');
+  assert.equal((await x.check(places.id)).status, 'connected');
+  assert.equal(
+    x.read((r) => services.state(r, 'places')),
+    'on',
+  );
+  assert.deepEqual((await x.list()).accounts.map((a) => a.service).sort(), ['places', 'weather']);
+  assert.deepEqual(
+    x.read((r) => x.port('connections').setupRow(r)),
+    { name: 'accounts', state: 'later', reason: 'restore_not_proven' },
+  );
+  assert.equal(x.web.asked.length, 0, 'to switch it on asks nobody');
+
+  await x.route('POST /accounts/{id}/pause', { params: { id: places.id } });
+  assert.equal(
+    x.read((r) => services.state(r, 'places')),
+    'off',
+  );
+  assert.throws(() => x.tx((tx) => services.turnOn(tx, 'places')), refused('paused'), 'only the owner does');
+  await x.resume(places.id);
+  assert.equal(
+    x.read((r) => services.state(r, 'places')),
+    'on',
+  );
+});
+
 test('guard.restore: it is asked again before a new identity is taken in, and not for a sign-in again', async (t) => {
   const x = await connectionsStart(t, {
     guard: (_, d) => (d.group === 'models' ? null : x.guard.reason),

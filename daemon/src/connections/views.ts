@@ -234,10 +234,11 @@ export class Views {
 
   /** The row "Connect accounts" of the screen "Set up" (rule 51). */
   setupRow(r: Reader): SetupRow {
-    const works = allRows(r).some(
-      (a) =>
-        a.connection !== null && a.state === 'ok' && descriptorNamed(stateOf(a).service)?.group !== 'models',
-    );
+    const isAccount = (a: Account): boolean => {
+      const d = descriptorNamed(stateOf(a).service);
+      return d?.group !== 'models' && d?.isOpen !== true;
+    };
+    const works = allRows(r).some((a) => a.connection !== null && a.state === 'ok' && isAccount(a));
     if (works) return { name: 'accounts', state: 'done' };
     const reason = allGuards()
       .map((g): ConnectionReason | null => g('personal', { id: 'any', group: 'other' }))

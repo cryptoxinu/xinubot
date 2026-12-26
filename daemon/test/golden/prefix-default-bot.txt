@@ -1,5 +1,5 @@
 == tool tool_search
-Find more tools by words for what they do: writing to somebody for the owner, mail, calendar, a tracker. Then use tool_call.
+Find more tools by words for what they do: writing to somebody for the owner, mail, calendar, a tracker. For the weather, opening hours or a place near by it finds a better one than web_search. Then use tool_call.
 {"type":"object","properties":{"op":{"type":"string","enum":["search"],"description":"search(query, limit?)"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":["op"],"additionalProperties":false}
 == tool tool_call
 Use a tool that tool_search found. Give its name, one of its operations and the arguments for that operation.

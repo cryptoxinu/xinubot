@@ -120,6 +120,8 @@ export async function askAll(
   model: ModelInfo,
   sentences: readonly Said[] = SENTENCES,
   ownSkills: readonly Findable[] = TAUGHT,
+  /** What a call goes for, or null. */
+  found: (name: string, args: unknown) => string | null = loadedBy,
 ): Promise<FindReport> {
   const { prefix, beside } = await setting(ownSkills);
   const r: FindReport = {
@@ -135,7 +137,7 @@ export async function askAll(
       r.trouble = trouble;
       break;
     }
-    const first = calls.map((c) => loadedBy(c.name, c.args)).find((name) => name !== null) ?? null;
+    const first = calls.map((c) => found(c.name, c.args)).find((name) => name !== null) ?? null;
     r.asked += 1;
     if (find === null) r.quiet += Number(first === null);
     else if (first === find) r.right += 1;

@@ -16,6 +16,7 @@ import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { lookupsModule } from './lookups/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
@@ -119,6 +120,8 @@ export const modules = (o: {
           { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
           // The owner's mail at Google and Microsoft 365 (L20a). It reads and has no way to send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
+          { module: lookupsModule() },
         ]
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.

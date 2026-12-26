@@ -13,6 +13,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const LOOKUPS =
+  'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
@@ -68,6 +70,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'weather.forecast': LOOKUPS,
+  'places.find': LOOKUPS,
   'mail.search': MAIL,
   'mail.read': MAIL,
   'mail.thread': MAIL,
