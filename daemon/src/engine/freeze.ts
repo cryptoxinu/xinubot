@@ -56,12 +56,16 @@ export async function freeze(e: Engine, given: NewAction): Promise<Frozen> {
 
 /**
  * Stores a frozen action as `proposed`. Authority that is newer than what was read is never joined to it (R-128). What the
- * judgement read of the place it writes to goes into the facts, beside the digest and not in it.
+ * judgement read of the place it writes to, and of who gets it, goes into the facts, beside the digest and not in it.
  */
 export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const a = f.action;
-  const { store, ...decision } = a.decision;
-  const facts = store === undefined ? a.facts : { ...a.facts, store };
+  const { store, audience, ...decision } = a.decision;
+  const facts = {
+    ...a.facts,
+    ...(store === undefined ? {} : { store }),
+    ...(audience === undefined ? {} : { audience }),
+  };
   const run = readRun(t, a.runId);
   const account = accountOf(a.target);
   const binding =

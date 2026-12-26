@@ -108,6 +108,7 @@ final class PairingUITests: DemoCase {
     reads("demo.code")
     see("pairing.unproven")
     isWhole("This Mac does not know this phone", lines: 2)
+    XCTAssertTrue(see("pairing.lost").label.contains("2 messages"))
     picture("another-mac")
     XCTAssertEqual(fact("messages"), 0)
     tap("pairing.as_new")
@@ -186,6 +187,64 @@ final class PairingUITests: DemoCase {
     isGone("put_back")
     see("bot.poppy")
     wait(for: "keys", 1)
+  }
+
+  /// Xinu Bot did not come up on the first Mac: it does nothing, and it can take no pause yet.
+  func testAnEarlierMacThatIsDownSaysSo() {
+    start("talks", trouble: "other-face,two-macs,earlier-down")
+    tap("key.notice")
+    tap("key.pair_again")
+    reads("demo.other_code")
+    seeText("Your earlier Mac still answers")
+    tap("pairing.pause_earlier")
+    seeText("Xinu Bot did not come up on it")
+    picture("earlier-mac-down")
+    tap("pairing.match")
+    // What came back opens by itself, before the bots go on (R-564).
+    see("put_back.go_on")
+    tap("put_back.close")
+    isGone("put_back")
+    see("bot.poppy")
+    tap("earlier.banner")
+    tap("earlier.pause")
+    seeText("Xinu Bot did not come up on it")
+    picture("earlier-mac-down-later")
+  }
+
+  /// The owner went on without a pause. The earlier Mac is still named afterwards, and what was written in a talk that
+  /// the backup did not have is not lost.
+  func testWhatIsLeftAfterTheOtherMacTookOver() {
+    start("talks", trouble: "other-face,two-macs,old-backup")
+    open("poppy")
+    write("canary draft")
+    tap("header.back")
+    tap("key.notice")
+    tap("key.pair_again")
+    reads("demo.other_code")
+    seeText("Your earlier Mac still answers")
+    tap("pairing.match")
+    // What came back opens by itself, before the bots go on (R-564).
+    see("put_back.go_on")
+    tap("put_back.close")
+    isGone("put_back")
+    see("bot.poppy")
+    see("left.banner")
+    see("earlier.banner")
+    picture("after-the-move")
+    tap("earlier.banner")
+    picture("earlier-mac-later")
+    tap("earlier.pause")
+    isGone("earlier.banner")
+    XCTAssertEqual(fact("pauses"), 1)
+    tap("left.banner")
+    see("left.item")
+    seeText("canary draft")
+    picture("not-in-the-backup")
+    tap("left.move")
+    app.buttons["Poppy"].firstMatch.tap()
+    let entry = see("composer.text")
+    XCTAssertEqual(entry.value as? String, "canary draft")
+    XCTAssertEqual(fact("messages"), 0)
   }
 
   func testDataThatStaysBlocksPairing() {

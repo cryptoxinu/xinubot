@@ -27,7 +27,15 @@ struct XinuHostApp: App {
       .windowResizability(.contentSize)
     window(.health, "Health") { HealthWindow(model: $0) }
     window(.backup, "Backup") { BackupWindow(model: $0.backup) }
-    window(.permissions, "Permissions") { PermissionsWindow(model: $0) }
+    Window("Permissions", id: HostWindow.permissions.rawValue) {
+      if let assembly = delegate.assembly {
+        PermissionsWindow(
+          model: assembly.model, guide: assembly.guide, stop: delegate.stopEverything)
+      }
+    }
+    // It comes back by itself after the new start that it offered.
+    .defaultLaunchBehavior(HostConfig.guideMemory.isBack(Date()) ? .presented : .suppressed)
+    .restorationBehavior(.disabled)
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
     window(.print, "If Something Is Lost") { PrintWindow(model: $0) }
   }
@@ -50,6 +58,8 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
   private(set) var held: StartHold?
   @ObservationIgnored private var work: Task<Void, Never>?
   @ObservationIgnored private var isEnding = false
+  /// From the question "Stop everything?" until the owner said no or the Stop is over.
+  @ObservationIgnored private var isAskingStop = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     #if DEBUG
@@ -79,6 +89,10 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     self.assembly = assembly
     let model = assembly.model
     model.tell = { [weak self] in self?.show($0) }
+    model.leaveForNewStart = { [weak self, weak model] in
+      // An end that looks like a fall, so that launchd starts the app again.
+      await model?.startAnew({ await self?.stopAnswered() }, { exit(1) })
+    }
     let center = NSWorkspace.shared.notificationCenter
     async let _: Void = assembly.builds.judge()
     async let _: Void = {
@@ -158,7 +172,13 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     return .terminateLater
   }
 
+  private func stopAnswered() async {
+    while isAskingStop { try? await Task.sleep(for: .milliseconds(100)) }
+  }
+
   func stopEverything() {
+    guard !isAskingStop else { return }
+    isAskingStop = true
     let alert = NSAlert()
     alert.messageText = "Stop everything?"
     alert.informativeText =
@@ -166,8 +186,14 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     alert.addButton(withTitle: "Stop")
     alert.addButton(withTitle: "Cancel")
     NSApp.activate()
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    guard alert.runModal() == .alertFirstButtonReturn else {
+      isAskingStop = false
+      return
+    }
     let tool = Bundle.main.bundleURL.appending(path: "Contents/MacOS/xinu-stop")
-    Task { await assembly?.model.stopEverything { try StopProcess(tool) } }
+    Task {
+      await assembly?.model.stopEverything { try StopProcess(tool) }
+      isAskingStop = false
+    }
   }
 }
