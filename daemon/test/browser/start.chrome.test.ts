@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { WHOLE_START_MS } from '../../src/browser/chrome/chrome.ts';
 import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
 import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { systemClock } from '../../src/clock.ts';
+import { XinuError } from '../../src/errors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { chromeLab, noChrome } from '../support/chrome-lab.ts';
 import { until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
+import { tempStore } from '../support/temp-store.ts';
 
 const skip = noChrome;
 
@@ -84,6 +87,19 @@ test(
   },
 );
 
+test('chrome.start_ends: a Mac that never says which processes there are holds nobody for ever', async (t) => {
+  const { clock } = tempStore(t);
+  const never = (): Promise<never> => new Promise(() => undefined);
+  const x = await chromeLab(t, { clock, system: { processesOf: never } });
+  let why = '';
+  const starting = x.start().catch((e: unknown) => (why = e instanceof XinuError ? e.code : 'another'));
+  await clock.advance(WHOLE_START_MS);
+  assert.equal(why, '', 'it is told to end first');
+  await clock.advance(20_000);
+  await starting;
+  assert.equal(why, 'tool_failed');
+});
+
 test(
   'chrome.ended_in_start: nothing that ends one Chrome goes on when the next may start',
   { skip },
@@ -112,8 +128,11 @@ test(
       () => 'open',
       () => 'ended',
     );
-    while ((await macBrowserSystem.processesOf(join(x.folder, 'work'))).length === 0)
+    let isOver = false;
+    void starting.then(() => (isOver = true));
+    while (!isOver && (await macBrowserSystem.processesOf(join(x.folder, 'work'))).length === 0)
       await new Promise<void>((ok) => void systemClock.setTimer(5, ok));
+    assert.equal(isOver, false, 'it failed before there was a process');
     isSlow = true;
     stop.abort(new Error('a pause'));
     assert.equal(await starting, 'ended');

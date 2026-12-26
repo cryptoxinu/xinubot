@@ -175,13 +175,14 @@ interface VaultPort { keep(t: Tx, k: { space: string; account: string; title: st
 ```
 
 **`SignInResult`** gains the failures `wrong_page`, `unsafe_page`, `no_form`, `rejected`, `unconfirmed`,
-`flow_changed`, `needs_code`, `host_locked`, `not_kept_yet`. Each carries a reason and a fixed sentence, never page
+`flow_changed`, `needs_code`, `host_locked`, `not_kept_yet`, `cancelled`, `replaced`, `page_changed`,
+`account_changed`, `new_account`, `codes_spent`, `to_confirm`. Each carries a reason and a fixed sentence, never page
 text, a user name or a field value.
 
-**Account row** (`accounts`, kind `site`, L17's). This lane adds to `config`: `loginUrl`, `flow` (for each step its
-path and the names of its fields, no value), `item?` (the vault item of this account's login), `refused?` (`{item,
+**Account row** (`accounts`, kind `site`, L17's). This lane adds to `config`: `loginUrl`, `flow` (for each step a
+digest of its path and the names of its fields, no value), `item?` (the vault item of this account's login), `refused?` (`{item,
 version}` after a clear refusal), and in L18b `codeSource?`, `codeSender?`, `codeBody?`, `codeSignature?`,
-`codeOffered?`. `accounts.tier` goes.
+`codeOffered?`. `accounts.tier` is gone (CHANGES 1148).
 
 **Modules.** `credentials` (L18a) and `credentials-codes` (L18b), neither core. `credentials` provides `fill`,
 `registerKeptRelease` and the origin's writer (which is part of the engine and core); it requires the ports of L03,
@@ -318,7 +319,7 @@ process ends. Nobody may say more than that.
     once within 5 minutes against the authority that released the password, without a second Face ID. The tab
     stays dark meanwhile.
 24. **Nobody present.** A fill whose authority is neither an approval nor a `site_fill` of this very action runs
-    only when each step's path and field names equal the recorded `flow`. Otherwise no release is asked for, and
+    only when the digest of each step's path and field names equals the recorded one in `flow`. Otherwise no release is asked for, and
     the result is `flow_changed`: the next use asks.
 25. **The cover.** After a fill the tab stays dark for every model, viewer and picture until it shows a new
     document at the account's origin that code has checked, with no password field that holds a value. If that

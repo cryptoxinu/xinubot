@@ -105,8 +105,11 @@ describe('signing in by hand', { skip: noChrome }, () => {
   });
 
   test('byhand.window: a window of the sign-in is a part of that page, for the owner alone, and ends with it', async () => {
-    const { call, o } = await begun();
     const pcs = x.p.port('browserComputers');
+    /** What somebody who looks on was told last to look at. */
+    let front: unknown = null;
+    pcs.onChange(() => (front = pcs.shown(COMPUTER)?.page ?? null));
+    const { call, o } = await begun();
     for (const [i, button] of ['#window', '#alone'].entries()) {
       await pageOf(o).click(button);
       await until('the window is there', () => o.above.length === i + 1);
@@ -119,10 +122,12 @@ describe('signing in by hand', { skip: noChrome }, () => {
       'no tab that a bot could name',
     );
     assert.equal(pcs.shown(COMPUTER)?.page, second?.page, 'the owner sees what came last');
+    assert.equal(front, second?.page, 'and whoever looks on already heard of it');
     assert.equal(await pcs.sensitive(COMPUTER), true);
     await second?.page.fill('#pw', CANARY);
     await second?.page.close();
     assert.equal(pcs.shown(COMPUTER)?.page, first?.page);
+    await until('the one below is told', () => front === first?.page);
 
     isIn = true;
     await pageOf(o).goto(`https://${HOST}/`);
@@ -130,6 +135,11 @@ describe('signing in by hand', { skip: noChrome }, () => {
     const done = await x.goOn(w, call, 'answer');
     assert.equal(first?.page.isClosed(), true);
     assert.equal(pcs.shown(COMPUTER)?.page, pageOf(o));
+    assert.equal(front, pageOf(o));
+    await x.browser.darken(o);
+    assert.equal(front, null, 'nobody is left looking into the dark');
+    x.browser.lighten(o, null);
+    assert.equal(front, pageOf(o));
     const seen = await x.b(w, 'snapshot', { tab: o.id });
     assert.doesNotMatch(words(done) + words(seen), /popups|Door/);
   });

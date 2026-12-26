@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xinu/proto';
@@ -9,25 +9,26 @@ import { cards, says, started } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { filesIn, finds, withTables } from '../support/spellings.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const SHOP = 'https://shop.example.com';
 const NAME = 'canary-robin@example.com';
 const PASSWORD = 'canary-7312-Quill&x';
-const CODE = '481516';
+/** Long enough that no other number in a file holds it by chance. */
+const CODE = '4815162342';
 const LOGIN = `<title>Login</title><form method=post action="/session">
   <label>Mail <input name=mail type=email autocomplete=username></label>
   <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`;
 const ASKS = `<title>Code</title><form method=post action="/code">
   <label>Code <input name=otp inputmode=numeric autocomplete=one-time-code></label><button>Go on</button></form>`;
 
-/** Every byte that the daemon has in its data folder, which is all that outlives it. */
-const written = (root: string): Buffer[] =>
-  readdirSync(root, { recursive: true, withFileTypes: true })
-    // What Chrome keeps of the site it is signed in to is the owner's session, and holds no password.
-    .filter((f) => f.isFile() && !f.parentPath.includes('profiles'))
-    .map((f) => readFileSync(join(f.parentPath, f.name)));
+/** All that outlives this moment: every file of the data folder, the profile of Chrome too, and every row. */
+const lies = (d: WholeDaemon, secret: string): string[] => [
+  ...finds(secret, filesIn(d.root)),
+  ...withTables(d.root, ({ tables, indexed }) => [...finds(secret, tables), ...indexed(secret)]),
+];
 
 /** The daemon with a Chrome, invented sites, and connections that note who is signed in. */
 async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: WholeDaemon) {
@@ -144,12 +145,21 @@ test(
     );
     assert.equal(d.mac.stage.stages.size, 0);
 
-    // Not in what the model was told, not in the log, and in no file.
-    const seen = d.script.seen.map((s) => textOf(s)).join('') + d.lines.join('');
-    for (const secret of [NAME, PASSWORD, CODE]) {
-      assert.ok(!seen.includes(secret), 'what a model or the log was told');
-      for (const bytes of written(d.root)) assert.ok(!bytes.includes(secret), 'a file');
-    }
+    // scan.recorded_run: not in what the model was told, not in the log, and in no file or row, however it is written.
+    const seen = new Map([
+      ['a request', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+      ['the log', d.lines.join('')],
+    ]);
+    assert.ok(!/"type":"image"/.test(seen.get('a request') ?? ''), 'no picture of it');
+    for (const secret of [PASSWORD, CODE])
+      assert.deepEqual([...finds(secret, seen), ...lies(d, secret)], [], 'while it runs');
+    assert.deepEqual(finds(NAME, seen), []);
+    await d.stop();
+    for (const secret of [PASSWORD, CODE])
+      assert.deepEqual(finds(secret, filesIn(d.root)), [], 'when all has ended');
+    // The same look finds what is there.
+    writeFileSync(join(d.root, 'kept.txt'), Buffer.from(PASSWORD).toString('base64'));
+    assert.notDeepEqual(finds(PASSWORD, filesIn(d.root)), []);
   },
 );
 
