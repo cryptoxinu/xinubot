@@ -3,7 +3,7 @@ import { globSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { shippedMigrations } from '../../../daemon/src/store/migrate.ts';
 import { readRaw } from '../../../proto/src/schema.ts';
-import type { ProtocolRange } from '../../../proto/src/wire.ts';
+import type { ProtocolRange } from '../../../proto/gen/ts/index.ts';
 import type { KeptMigration } from './migrations.ts';
 import type { KeptProtocol } from './proto-diff.ts';
 
