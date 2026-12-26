@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import {
   type HomeLab,
   PASSWORD,
@@ -21,7 +22,6 @@ import {
   nowhere,
 } from '../support/home-lab.ts';
 import { gitIn } from '../support/real-git.ts';
-import { until } from '../support/scripted-client.ts';
 
 const OLD = ' An older commit in the history of home/ still holds it.';
 const MOVED = 'I moved a password from Chief of staff’s notes to the vault.';
@@ -228,8 +228,14 @@ test('home.still_in_git: with a tag and a stash made after a kill the owner has 
   gitIn(x.home, 'stash', '-q');
   const stash = gitIn(x.home, 'rev-parse', 'refs/stash');
 
+  x.phone.drop();
   const next = await x.asProcess();
-  await until(() => x.notices('vault_in_git').length > 0, 'the line about the commit');
+  // The daemon looks at the folder while an app is open. It keeps its database to itself, so the phone sees the line.
+  await x.phone.connect();
+  x.phone.presence('active');
+  const isTold = (): boolean => JSON.stringify(x.phone.applied()).includes('"vault_in_git"');
+  for (const end = performance.now() + 90_000; !isTold(); await wait(50))
+    assert.ok(performance.now() < end, 'the phone never showed the line about the commit');
   await next.helper.call('daemon.shutdown', {});
   await next.ended;
   assert.equal(gitIn(x.home, 'rev-parse', 'spring'), mine);
