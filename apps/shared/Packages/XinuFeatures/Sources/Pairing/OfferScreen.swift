@@ -41,12 +41,29 @@ struct OfferScreen: View {
           line: Text("Each code is good for two minutes and for one Mac."))
       } buttons: {
         again
+        here
         leave
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("offer.over")
+    case .asking:
+      Steps {
+        Hero(.app, state: .working, title: Text("Asking Xinu Host"))
+      } buttons: {
+        leave
+      }
+    case .match(let digits): compare(digits)
+    case .waiting:
+      Steps {
+        Hero(
+          .app, state: .working, title: Text("Now confirm in Xinu Host"),
+          line: Text("Its window on this Mac asks for Touch ID or your password."))
+      } buttons: {
+        leave
+      }
+      .accessibilityElement(children: .contain).accessibilityIdentifier("offer.waiting")
     case .joining, .done:
       Steps {
-        Hero(.app, state: .working, title: Text("Your iPhone let this Mac in"))
+        Hero(.app, state: .working, title: Text("This Mac was let in"))
       } buttons: {
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("offer.joining")
@@ -57,6 +74,7 @@ struct OfferScreen: View {
           .accessibilityIdentifier("offer.failure")
       } buttons: {
         if failure != .notBuilt { again }
+        here
         leave
       }
     }
@@ -71,9 +89,24 @@ struct OfferScreen: View {
       Text(approval).foregroundStyle(Tint.ink).accessibilityIdentifier("offer.approval")
       Text("The code is good for two minutes.").font(Letters.second).foregroundStyle(Tint.text2)
     } buttons: {
+      here
       leave
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("offer.code")
+  }
+
+  /// Xinu Host shows the same number in a window of its own.
+  private func compare(_ digits: String) -> some View {
+    Steps {
+      Text("Same number in the window of Xinu Host?").font(Letters.message)
+        .foregroundStyle(Tint.text2).accessibilityAddTraits(.isHeader)
+      SixDigits(digits, id: "offer.digits")
+    } buttons: {
+      Pill("They match", size: .large, id: "offer.match") { offering.answer(match: true) }
+      WordButton("They differ", id: "offer.differ") { offering.answer(match: false) }
+        .keyboardShortcut(.cancelAction).frame(minHeight: Size.touch)
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("offer.compare")
   }
 
   private func drawn(_ code: String) -> String {
@@ -95,6 +128,14 @@ struct OfferScreen: View {
     Pill("Show a new code", size: .large, id: "offer.again") { offering.show() }
   }
 
+  /// Only while no iPhone can approve. Xinu Host knows whether that is so, and says no otherwise.
+  @ViewBuilder private var here: some View {
+    if offering.canPairHere {
+      WordButton("Pair with Xinu Host on this Mac", .ink, id: "offer.here") { offering.pairHere() }
+        .frame(minHeight: Size.touch)
+    }
+  }
+
   private var leave: some View {
     WordButton("Cancel", id: "offer.cancel", action: cancel)
       .keyboardShortcut(.cancelAction).frame(minHeight: Size.touch)
@@ -113,6 +154,13 @@ struct OfferScreen: View {
       "Xinu Host on your bot’s computer is too old for this app. Update it there first."
     case .clock:
       "The clock of this Mac is wrong. Let the Mac set it by itself in System Settings, then show a new code."
+    case .hostForged:
+      "The Xinu Host on this Mac is not signed as it should be, so nothing was handed to it. Install it again."
+    case .hostSilent: "Xinu Host does not answer. Open it on this Mac, then try again."
+    case .hostRefused:
+      "Xinu Host did not let this app in. If you have an iPhone with Xinu Bot, add this Mac there."
+    case .differed:
+      "The numbers were not the same, so nothing was paired. Try once more. If it happens again, restart this Mac."
     case .refused: "This Mac could not make or keep its keys. Restart it if this stays."
     }
   }

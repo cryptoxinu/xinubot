@@ -59,6 +59,9 @@ targets:
             CFBundleURLSchemes: [xinubot]
         # Where the page "Update" finds the newest Mac app.
         XinuRepository: $(XINU_REPOSITORY)
+        # By these the app knows Xinu Host on the same Mac.
+        XinuTeam: $(XINU_TEAM)
+        XinuOfferService: $(XINU_OFFER_SERVICE)
     # These and no others (L35, "Interfaces"): no camera, no microphone, no files that the owner did not choose.
     entitlements:
       path: Config/XinuMac.entitlements

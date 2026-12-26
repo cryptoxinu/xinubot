@@ -70,6 +70,8 @@ export const LOOKS: readonly Look[] = [
   { page: 'put-back', scene: 'scene.back' },
   { page: 'unpaired', scene: 'unpaired', sizes },
   { page: 'offer', scene: 'unpaired', layer: 'offer', sizes },
+  { page: 'offer-host-here', scene: 'unpaired', layer: 'offer', trouble: 'host-here', sizes },
+  { page: 'digits-here', scene: 'unpaired', layer: 'digits-here', trouble: 'host-here', sizes },
   { page: 'empty', scene: 'empty', sizes },
 ];
 

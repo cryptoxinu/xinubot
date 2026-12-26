@@ -124,11 +124,7 @@ public struct PairingScreen: View {
     VStack(spacing: Corner.menu) {
       Text("Same number on your Mac?").font(Letters.message).foregroundStyle(Tint.text2)
         .accessibilityAddTraits(.isHeader)
-      Text(verbatim: "\(digits.prefix(3)) \(digits.dropFirst(3))")
-        .font(Letters.digits).tracking(Tracking.digits).foregroundStyle(Tint.ink)
-        .lineLimit(1).minimumScaleFactor(Fade.shrink)
-        .accessibilityLabel(digits.map(String.init).joined(separator: " "))
-        .accessibilityIdentifier("pairing.digits")
+      SixDigits(digits, id: "pairing.digits")
       if pairing.reason == .afterRestore { restored }
       if pairing.hasNewSigningKey {
         Text(

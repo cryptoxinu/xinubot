@@ -700,6 +700,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "PauseParams": PauseParams.self,
   "PairingCancelParams": PairingCancelParams.self,
   "PairingConfirmParams": PairingConfirmParams.self,
+  "PairingAnswerParams": PairingAnswerParams.self,
   "PairingConfirmed": PairingConfirmed.self,
   "PairingOfferParams": PairingOfferParams.self,
   "PairingOpened": PairingOpened.self,

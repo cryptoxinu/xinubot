@@ -234,12 +234,17 @@
 
     /// The owner's other device has scanned the code of a Mac and let it in. What is said to that Mac proves it, unless
     /// `falseProof` says otherwise.
-    public func letIn(_ code: OfferCode, by place: LinkPlace) {
-      let device = id("dev")
+    @discardableResult
+    public func letIn(
+      _ code: OfferCode, by place: LinkPlace, as known: DeviceId? = nil
+    ) -> PairStatus {
+      let device = known ?? id("dev")
       enrol(device, signPub: code.offer.signPub, approvePub: code.offer.approvePub)
       let tag = falseProof == nil ? code.tag(for: publicKey) : base64url(LinkKeys.newSecret())
       offered[device] = (tag, place)
       isStillAsked = false
+      return PairStatus(
+        deviceId: device, epoch: epoch, daemonPub: publicKey, hostTag: tag, link: place)
     }
 
     /// Where a Mac that is let in finds this one.

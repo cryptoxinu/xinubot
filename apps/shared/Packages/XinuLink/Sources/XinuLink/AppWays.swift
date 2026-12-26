@@ -23,6 +23,9 @@ public enum AppWays {
     }
   }
 
+  /// This build has the library of the link.
+  public static var hasLink: Bool { RealCarrier.isBuilt }
+
   /// Where a Mac that shows its code can be called.
   public static let offered: @Sendable (Data) async throws -> any OfferPlace = { secret in
     guard RealCarrier.isBuilt else { throw OfferFailure.notBuilt }

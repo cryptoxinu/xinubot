@@ -1026,7 +1026,8 @@ The channel is two-way. The helper calls the daemon for the things the owner doe
 `daemon.pairing_begin(link?)` (takes the host's place on the link for the QR code; returns the one-time code, the QR payload and the `pairingId` that names this one attempt),
 `daemon.pairing_cancel(pairingId)` (ends that attempt alone, by code or offer; an unknown or finished id changes nothing),
 `daemon.pairing_confirm(pairingId, keyId?, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
-returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too,
+returns a `pairingId` of its own, the device id and the six digits), `daemon.pairing_answer(answer)` (the signed
+`PairingAnswer` of that app, which reaches no route yet; it counts by the signature of the offered key). `local_auth` for a pairing carries the `pairingId` too,
 and `system.pairing_cancel(pairingId)` closes its window when the daemon ends the attempt.
 Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause(expectedBackAt?)`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and

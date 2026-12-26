@@ -131,10 +131,13 @@
 
     /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer".
     public func pair(upTo step: String?) async {
-      if step == "offer" {
+      if step == "offer" || step == "digits-here" {
         while client.beginOffer(name: "Desk Mac") != .begun {
           try? await Task.sleep(for: .milliseconds(50))
         }
+        guard step == "digits-here", let offering = client.offering else { return }
+        while !offering.canPairHere { try? await Task.sleep(for: .milliseconds(50)) }
+        offering.pairHere()
         return
       }
       guard step == "scan" || step == "digits" else { return }

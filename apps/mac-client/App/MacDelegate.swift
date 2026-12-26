@@ -19,7 +19,11 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     client = Client(
       platform: .mac(keys: keys.vault, mirror: MemoryVault()), identities: keys.identities,
       transport: AppWays.standard,
-      offers: OfferWays(place: AppWays.offered, hasHost: { HostApp.isHere() }))
+      offers: OfferWays(
+        place: AppWays.offered, hasHost: { HostApp.isHere() },
+        // Without the link this app could be let in and then never reach the host.
+        hand: AppWays.hasLink
+          ? HostDesk(Bundle.main.infoDictionary, beside: Bundle.main.bundlePath)?.hand : nil))
     desk = NoticeDesk(client: client, catalog: Catalog(registrations))
     super.init()
   }

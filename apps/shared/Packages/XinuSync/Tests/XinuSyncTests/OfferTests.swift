@@ -22,6 +22,19 @@ private final class Places: Sendable {
   }
 }
 
+/// What Xinu Host on the same Mac was handed.
+private final class Desks: Sendable {
+  private let all = Mutex<[FakeHostDesk]>([])
+  let refusal = Mutex<OfferFailure?>(nil)
+  var last: FakeHostDesk? { all.withLock { $0.last } }
+  func open(_ offer: PairingOffer, _ secret: Data, _ host: FakeDaemon) throws -> any HostTalk {
+    if let refusal = refusal.withLock({ $0 }) { throw refusal }
+    let desk = FakeHostDesk(offer, secret, host)
+    all.withLock { $0.append(desk) }
+    return desk
+  }
+}
+
 /// A Mac that is paired with nothing yet.
 @MainActor
 private struct NewMac {
@@ -31,6 +44,7 @@ private struct NewMac {
   let end = End()
   let clock = HoldingClock()
   let places = Places()
+  let desks = Desks()
   let client: Client
 
   init(_ host: FakeDaemon, biometry: Biometry = .touchID, hasHost: Bool = false) {
@@ -41,7 +55,7 @@ private struct NewMac {
     _ host: FakeDaemon, _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ hasHost: Bool
   ) {
     (self.host, self.vault, self.identities) = (host, vault, identities)
-    let places = places
+    let (places, desks) = (places, desks)
     client = Client(
       platform: Platform(
         keys: EndingKeys(inner: vault, end: end), mirror: MemoryVault(), notifier: TestNotifier(),
@@ -50,7 +64,9 @@ private struct NewMac {
       transport: { place, _ in
         place == .link(FakeDaemon.place) ? host.transport : nil
       },
-      offers: OfferWays(place: { try places.open($0) }, hasHost: { hasHost }), clock: clock)
+      offers: OfferWays(
+        place: { try places.open($0) }, hasHost: { hasHost },
+        hand: { try desks.open($0, $1, host) }), clock: clock)
   }
 
   func relaunched() -> NewMac { NewMac(host, vault, identities, false) }
@@ -71,6 +87,17 @@ private struct NewMac {
     try await eventually("a code") { isShown }
     guard case .shown(let text, _)? = step else { throw NotOpen(phase: "\(client.phase)") }
     return try #require(OfferCode(scanned: text))
+  }
+
+  /// The offer in the hands of Xinu Host on this Mac.
+  func handed() async throws -> FakeHostDesk {
+    if isShown { try await eventually("the time of the code runs") { clock.isHolding } }
+    clock.letGo()
+    clock.holdsNext(Offering.patience)
+    let before = desks.last
+    client.offering?.pairHere()
+    try await eventually("Xinu Host has it") { desks.last !== before }
+    return try #require(desks.last)
   }
 
   /// The owner's iPhone has said yes, and the host calls.
@@ -147,6 +174,115 @@ private struct NewMac {
     } catch DaemonError.refused(let body) { #expect(body.code == .conflict) }
     try await opened(mac.client).close()
     await there.close()
+  }
+
+  /// Xinu Host is on this very Mac, and no iPhone can approve yet. Only two yeses pair.
+  @Test func xinuHostOnTheSameMacLetsItIn() async throws {
+    let mac = NewMac(host, hasHost: true)
+    await mac.client.start()
+    _ = mac.begin()
+    let shown = try await mac.shownCode()
+    #expect(mac.client.offering?.canPairHere == true)
+    let desk = try await mac.handed()
+    // Another offer than the one that was on the screen. Nobody dials for it, and it asks for no right to approve.
+    #expect(desk.offer.offerId != shown.offer.offerId && desk.offer.signPub != shown.offer.signPub)
+    #expect(desk.offer.approvePub == nil && desk.offer.link?.relays == [])
+    #expect(desk.offer.hostInstalled && LinkKeys.isPublicKey(desk.offer.link?.id ?? ""))
+    #expect(mac.step == .asking)
+    desk.open()
+    let digits = try #require(
+      Wire.sixDigits(daemonPub: host.publicKey, signPub: desk.offer.signPub))
+    try await eventually("the digits") { mac.step == .match(digits: digits) }
+    mac.client.offering?.answer(match: true)
+    // One word each.
+    mac.client.offering?.answer(match: false)
+    #expect(mac.step == .waiting && (try? mac.identities.identity()) == nil)
+    await desk.confirm()
+    try await eventually("open") { (try? opened(mac.client)) != nil }
+    let said = try #require(desk.answers.first)
+    #expect(desk.answers.count == 1 && desk.isClosed)
+    #expect(verifySignature(said.body, said.signature, desk.offer.signPub))
+    let answer = try JSONDecoder().decode(PairingAnswer.self, from: Data(said.body.utf8))
+    #expect(answer.match && answer.daemonKeyHash == Wire.keyHash(host.publicKey))
+    let identity = try #require(try? mac.identities.identity())
+    #expect(identity.daemonPub == host.publicKey && identity.place == .link(FakeDaemon.place))
+    #expect(try !opened(mac.client).canApprove)
+    try await opened(mac.client).close()
+  }
+
+  /// One side alone, other digits, a false proof, a refusal and silence: nothing is pinned, and the keys are gone.
+  @Test func anyOtherEndAtTheHostLeavesNothing() async throws {
+    let mac = NewMac(host, hasHost: true)
+    await mac.client.start()
+    _ = mac.begin()
+    _ = try await mac.shownCode()
+    let ends = { (why: OfferFailure) in
+      try await eventually("\(why)") { mac.step == .failed(why) }
+      #expect(mac.hasNoKeys && mac.identities.load() == nil)
+      #expect(mac.desks.last?.isClosed == true)
+    }
+    // Only the host says yes.
+    var desk = try await mac.handed()
+    desk.open()
+    await desk.confirm()
+    try await ends(.wrongKey)
+    // It says so without a window.
+    desk = try await mac.handed()
+    await desk.confirm()
+    try await ends(.wrongKey)
+    desk = try await mac.handed()
+    desk.open(digits: "000000")
+    try await ends(.wrongKey)
+    // The owner sees other digits there.
+    desk = try await mac.handed()
+    desk.open()
+    try await eventually("digits") { if case .match? = mac.step { true } else { false } }
+    mac.client.offering?.answer(match: false)
+    try await ends(.differed)
+    let answer = try JSONDecoder().decode(
+      PairingAnswer.self, from: Data(try #require(desk.answers.first).body.utf8))
+    #expect(!answer.match)
+    // It does not know the secret of the offer.
+    await host.turn { $0.falseProof = .forged }
+    desk = try await mac.handed()
+    desk.open()
+    try await eventually("digits") { if case .match? = mac.step { true } else { false } }
+    mac.client.offering?.answer(match: true)
+    await desk.confirm()
+    try await ends(.wrongKey)
+    desk = try await mac.handed()
+    desk.refuse()
+    try await ends(.hostRefused)
+    desk = try await mac.handed()
+    desk.open()
+    desk.leave()
+    try await ends(.hostSilent)
+    // Nobody answers at all.
+    desk = try await mac.handed()
+    try await eventually("its time runs") { mac.clock.isHolding }
+    mac.clock.letGo()
+    try await ends(.hostSilent)
+    // It is not signed as it should be, so it gets nothing.
+    mac.desks.refusal.withLock { $0 = .hostForged }
+    mac.client.offering?.pairHere()
+    try await ends(.hostForged)
+    // The owner leaves, and the host hears it.
+    mac.desks.refusal.withLock { $0 = nil }
+    desk = try await mac.handed()
+    desk.open()
+    await mac.client.endOffer()
+    #expect(desk.isClosed && mac.hasNoKeys && mac.identities.load() == nil)
+  }
+
+  @Test func withoutXinuHostNothingIsHandedOver() async throws {
+    let mac = NewMac(host)
+    await mac.client.start()
+    _ = mac.begin()
+    _ = try await mac.shownCode()
+    #expect(mac.client.offering?.canPairHere == false)
+    mac.client.offering?.pairHere()
+    #expect(mac.isShown && mac.desks.last == nil)
+    await mac.client.endOffer()
   }
 
   /// Whoever learns the way to the Mac can call it. Without the secret of the code that is worth nothing.

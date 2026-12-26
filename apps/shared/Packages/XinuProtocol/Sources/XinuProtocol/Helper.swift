@@ -2450,6 +2450,15 @@ public struct PairingConfirmParams: Codable, Sendable, Equatable {
   }
 }
 
+/// What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer.
+public struct PairingAnswerParams: Codable, Sendable, Equatable {
+  public var answer: SignedPairing
+
+  public init(answer: SignedPairing) {
+    self.answer = answer
+  }
+}
+
 public struct PairingConfirmed: Codable, Sendable, Equatable {
   public var state: State
 
@@ -2743,6 +2752,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"
   case daemonPairingConfirm = "daemon.pairing_confirm"
+  case daemonPairingAnswer = "daemon.pairing_answer"
   case daemonPairingOffer = "daemon.pairing_offer"
   case daemonOauthStart = "daemon.oauth_start"
   case daemonOauthFinish = "daemon.oauth_finish"

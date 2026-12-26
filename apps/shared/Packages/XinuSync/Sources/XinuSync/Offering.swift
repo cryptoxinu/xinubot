@@ -15,19 +15,42 @@ public protocol OfferPlace: Sendable {
   func close()
 }
 
+/// What Xinu Host on this same Mac says to an offer that was handed to it.
+public enum HostWord: Sendable, Equatable {
+  /// Its window is open. The key and the device id are the daemon's.
+  case opened(PairingOpened)
+  /// Both have said yes. It is what `GET /pair/status` says to a device that comes over the link.
+  case paired(PairStatus)
+}
+
+/// One offer in the hands of Xinu Host on this Mac.
+public protocol HostTalk: Sendable {
+  /// Ends without `paired` when the host said no, and throws `hostSilent` when it went away.
+  var words: AsyncThrowingStream<HostWord, any Error> { get }
+  /// The owner's word on the six digits.
+  func answer(_ answer: SignedPairing)
+  /// Whoever leaves takes the question at the host back.
+  func close()
+}
+
 /// For a device that shows a code and scans none.
 public struct OfferWays: Sendable {
   /// `secret` is the link key of this device.
   let place: @Sendable (_ secret: Data) async throws -> any OfferPlace
   /// Whether Xinu Host is on this Mac. Then no approval can be signed here (L35, rule 5).
   let hasHost: @MainActor @Sendable () -> Bool
+  /// Hands an offer and its secret to Xinu Host on this Mac, once its signature has been checked. Nil where that is not
+  /// built.
+  let hand: (@Sendable (PairingOffer, Data) async throws -> any HostTalk)?
 
   public init(
     place: @escaping @Sendable (_ secret: Data) async throws -> any OfferPlace,
-    hasHost: @escaping @MainActor @Sendable () -> Bool
+    hasHost: @escaping @MainActor @Sendable () -> Bool,
+    hand: (@Sendable (PairingOffer, Data) async throws -> any HostTalk)? = nil
   ) {
     self.place = place
     self.hasHost = hasHost
+    self.hand = hand
   }
 
   /// A device that scans codes itself.
@@ -46,11 +69,20 @@ public enum OfferFailure: Error, Equatable {
   /// The clock of this Mac is wrong by more than the host allows.
   case clock
   case refused
+  /// The Xinu Host on this Mac is not the one that its signature promises.
+  case hostForged
+  /// It does not run, or it went away.
+  case hostSilent
+  /// The owner declined there, its time ran out, or another device can approve already.
+  case hostRefused
+  /// The two windows showed other digits.
+  case differed
 }
 
 /// Shows an offer that a device which can approve scans, and waits until the host calls. Nobody is asked for an address.
 /// The host is believed only when it proves with the secret of the code that the owner's other device sent it here.
-/// Until then no key counts, and any other end removes what was made.
+/// Until then no key counts, and any other end removes what was made. With Xinu Host on this same Mac the offer may be
+/// handed to it instead, and the owner compares six digits (L35, rule 4).
 @MainActor @Observable
 public final class Offering {
   public enum Step: Equatable {
@@ -58,6 +90,12 @@ public final class Offering {
     case shown(code: String, until: Date)
     /// Its time is over, and the code is no longer on the screen.
     case over
+    /// Xinu Host on this Mac has the offer, and its window is about to open.
+    case asking
+    /// Its window shows six digits, and so does this one.
+    case match(digits: String)
+    /// This side said yes; the host has not yet.
+    case waiting
     /// The host has proved itself, and what is here is made ready.
     case joining
     case done
@@ -82,6 +120,8 @@ public final class Offering {
   /// Makes the new identity the one that counts, or refuses.
   @ObservationIgnored private let onDone: @MainActor (Offering, Identity) async throws -> Void
   @ObservationIgnored private var showing: Task<Void, Never>?
+  /// Takes the owner's word on the six digits, once.
+  @ObservationIgnored private var compared: ((Bool) -> Void)?
   @ObservationIgnored private var isOver = false
 
   /// How often the host is asked whether the owner's other device has let this one in.
@@ -105,15 +145,36 @@ public final class Offering {
   }
 
   /// Makes a new offer with new keys. A code is good for one use, and what a host has refused once stays refused.
-  public func show() {
+  public func show() { begin(.making) { try await $0.shown($1) } }
+
+  /// Xinu Host is on this Mac, and an offer can be handed to it.
+  public var canPairHere: Bool { hasHost && ways.hand != nil }
+
+  /// Makes a new offer that is on no screen, and hands it to Xinu Host on this Mac.
+  public func pairHere() {
+    guard canPairHere else { return }
+    begin(.asking) { try await $0.handed($1) }
+  }
+
+  /// "They match" or "They differ".
+  public func answer(match: Bool) {
+    guard case .match = step, let say = compared else { return }
+    compared = nil
+    if match { step = .waiting }
+    say(match)
+  }
+
+  private func begin(
+    _ first: Step, _ way: @escaping @MainActor (Offering, Made) async throws -> Found?
+  ) {
     guard !isOver, step != .done else { return }
     let before = showing
     before?.cancel()
-    step = .making
+    step = first
     showing = Task { [weak self] in
       await before?.value
       guard !Task.isCancelled else { return }
-      await self?.run()
+      await self?.run(way)
     }
   }
 
@@ -126,6 +187,14 @@ public final class Offering {
   func abandon() {
     isOver = true
     showing?.cancel()
+  }
+
+  /// The keys of one offer.
+  private struct Made {
+    let signer: any DeviceSigner
+    let approvePub: String?
+    let linkPub: String
+    let linkSecret: Data
   }
 
   /// What was made for one code.
@@ -143,7 +212,8 @@ public final class Offering {
     let place: LinkPlace
   }
 
-  private func run() async {
+  /// `way` ends with the host that proved itself, or with nil when the time of the code is over.
+  private func run(_ way: @MainActor (Offering, Made) async throws -> Found?) async {
     // For which daemon they are, nobody knows before it has called.
     let keys = KeyRef(for: "offer.\(UUID().uuidString)")
     var made = [keys]
@@ -153,25 +223,16 @@ public final class Offering {
       hasHost = ways.hasHost()
       let approvePub =
         hasHost || vault.biometry == .none ? nil : try vault.makeApprovalKey(keys).publicKey
-      _ = try vault.makeLinkKey(keys)
+      let linkPub = try vault.makeLinkKey(keys)
       guard let linkSecret = try vault.linkSecret(keys) else { throw KeyVaultError.noKeys }
-      let place = try await placed(linkSecret)
-      defer { place.close() }
+      let found = try await way(
+        self,
+        Made(signer: signer, approvePub: approvePub, linkPub: linkPub, linkSecret: linkSecret))
       try Task.checkCancellation()
-      let secret = LinkKeys.newSecret()
-      let offer = try offer(by: signer, approvePub, place.link, hasHost: hasHost)
-      willApprove = approvePub != nil
-      step = .shown(
-        code: try OfferCode(offer, secret: secret).text(),
-        until: Date(timeIntervalSince1970: Double(offer.expiresAt) / 1000))
-      let claim = Claim(offerId: offer.offerId, secret: secret, signer: signer)
-      let answer = await called(at: place, claim)
-      try Task.checkCancellation()
-      guard let answer else {
+      guard let found else {
         step = .over
         return undo(made)
       }
-      let found = try answer.get()
       step = .joining
       let bound = KeyRef(with: found.daemonPub)
       made.append(bound)
@@ -189,6 +250,90 @@ public final class Offering {
     }
   }
 
+  /// The way over the owner's other device: it reads the code, and the host calls here.
+  private func shown(_ made: Made) async throws -> Found? {
+    let place = try await placed(made.linkSecret)
+    defer { place.close() }
+    try Task.checkCancellation()
+    let secret = LinkKeys.newSecret()
+    let offer = try offer(by: made.signer, made.approvePub, place.link)
+    willApprove = made.approvePub != nil
+    step = .shown(
+      code: try OfferCode(offer, secret: secret).text(),
+      until: Date(timeIntervalSince1970: Double(offer.expiresAt) / 1000))
+    let claim = Claim(offerId: offer.offerId, secret: secret, signer: made.signer)
+    return try await called(at: place, claim)?.get()
+  }
+
+  /// The way over the desk of this Mac. Nobody dials here, so the offer names no relay, and it never brings an approval
+  /// key.
+  private func handed(_ made: Made) async throws -> Found? {
+    guard hasHost, let hand = ways.hand else { throw OfferFailure.hostSilent }
+    let secret = LinkKeys.newSecret()
+    let offer = try offer(by: made.signer, nil, OfferedLink(id: made.linkPub, relays: []))
+    let claim = Claim(offerId: offer.offerId, secret: secret, signer: made.signer)
+    let talk = try await hand(offer, secret)
+    defer {
+      compared = nil
+      talk.close()
+    }
+    let (words, say) = AsyncThrowingStream<HostWord, any Error>.makeStream()
+    let listening = Task {
+      do {
+        for try await word in talk.words { say.yield(word) }
+        say.finish()
+      } catch { say.finish(throwing: error) }
+    }
+    let timer = Task { [clock] in
+      guard (try? await clock.sleep(for: Self.patience)) != nil else { return }
+      say.finish(throwing: OfferFailure.hostSilent)
+    }
+    defer {
+      listening.cancel()
+      timer.cancel()
+    }
+    var opened: PairingOpened?
+    // The word of the host alone lets nothing in: the owner has to say here too that the digits match.
+    var isMatch = false
+    for try await word in words {
+      switch word {
+      case .opened(let new):
+        guard opened == nil, let hash = Wire.keyHash(new.daemonPub),
+          let digits = Wire.sixDigits(daemonPub: new.daemonPub, signPub: made.signer.publicKey),
+          digits == new.sixDigits
+        else { throw OfferFailure.wrongKey }
+        opened = new
+        compared = { match in
+          do {
+            let answer = PairingAnswer(
+              deviceId: new.deviceId, daemonKeyHash: hash, match: match)
+            talk.answer(try Self.signed(answer, by: made.signer))
+            isMatch = match
+            if !match { say.finish(throwing: OfferFailure.differed) }
+          } catch { say.finish(throwing: error) }
+        }
+        step = .match(digits: digits)
+      case .paired(let status):
+        guard let opened, isMatch, status.deviceId == opened.deviceId else {
+          throw OfferFailure.wrongKey
+        }
+        return try Self.found(status, by: opened.daemonPub, claim).get()
+      }
+    }
+    try Task.checkCancellation()
+    throw OfferFailure.hostRefused
+  }
+
+  /// The host ends its question with the offer, and then has the daemon's last word to wait for.
+  static let patience: Duration = .milliseconds(OfferCode.life) + .seconds(15)
+
+  private static func signed(
+    _ answer: PairingAnswer, by signer: any DeviceSigner
+  ) throws -> SignedPairing {
+    let text = try canonicalJson(answer)
+    return SignedPairing(body: text, signature: try signer.sign(Data(text.utf8)))
+  }
+
   private func placed(_ secret: Data) async throws -> any OfferPlace {
     do { return try await ways.place(secret) } catch {
       if error is CancellationError || error is OfferFailure { throw error }
@@ -202,7 +347,7 @@ public final class Offering {
   }
 
   private func offer(
-    by signer: any DeviceSigner, _ approvePub: String?, _ link: OfferedLink, hasHost: Bool
+    by signer: any DeviceSigner, _ approvePub: String?, _ link: OfferedLink
   ) throws -> PairingOffer {
     let time = now().millis
     var offer = PairingOffer(
