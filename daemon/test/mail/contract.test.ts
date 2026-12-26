@@ -161,8 +161,7 @@ both('mail.contract, encodings of old, names and people', async (x, p, id) => {
 
 both('mail.contract, a busy service is asked again, and three times at most', async (x, p, id) => {
   const mail = x.box(sam).put({ id: 'm-1' });
-  const w = await x.atWork();
-  const read = () => x.tool(w, 'read', { ref: { account: id, threadId: mail.thread, messageId: 'm-1' } });
+  const read = () => x.alone('read', { ref: { account: id, threadId: mail.thread, messageId: 'm-1' } });
   const [when, busy] = [
     /^\/messages\/m-1$/,
     { status: 429, type: 'application/json', headers: { 'retry-after': '2' }, body: '{}' },
@@ -193,9 +192,8 @@ both('mail.contract, a busy service is asked again, and three times at most', as
 
 both('mail.contract, an answer that nobody can read, or that leads away', async (x, p, id) => {
   x.box(sam).put({ id: 'm-1' });
-  const w = await x.atWork();
   const when = /^\/messages/;
-  const search = () => x.tool(w, 'search', { account: id, query: { text: 'words' } });
+  const search = () => x.alone('search', { account: id, query: { text: 'words' } });
   for (const body of ['', '[]', '<html>', 'null', '{"a":'])
     for (const type of ['application/json', 'text/html']) {
       x.mails.refuse({ type, body }, { when });

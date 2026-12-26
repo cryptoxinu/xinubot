@@ -83,7 +83,7 @@ export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext):
         return await mail.search(account, a.query, limit, underOf(p, account, ctx));
       } catch (error) {
         if (ctx.signal.aborted) throw error;
-        p.refused().refuse(ctx.runId, account.id, questionOf(a.query), whyOf(account, error));
+        p.refused().refuse(ctx.runId, account.id, questionOf(a.query), whyOf(p, account, error));
         unread.push({ account, error });
         return [];
       }
@@ -105,7 +105,7 @@ export async function search(p: MailToolParts, a: SearchArgs, ctx: ToolContext):
         ? {}
         : {
             notRead: unread.map((u) => ({
-              ...{ account: u.account.id, label: u.account.label, why: whyOf(u.account, u.error) },
+              ...{ account: u.account.id, label: u.account.label, why: whyOf(p, u.account, u.error) },
             })),
           }),
     },
@@ -244,7 +244,7 @@ function ended(p: MailToolParts, u: Unread, ctx: ToolContext): ToolResult {
   if (ctx.signal.aborted) throw u.error;
   // An id that is not there says nothing of the account.
   const isAnswer = u.error instanceof XinuError && ['not_found', 'disk_low'].includes(u.error.code);
-  if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, 'a mail', whyOf(u.account, u.error));
+  if (!isAnswer) p.refused().refuse(ctx.runId, u.account.id, 'a mail', whyOf(p, u.account, u.error));
   return notGiven(p, u, ctx);
 }
 function notGiven(p: MailToolParts, { account, error }: Unread, ctx: ToolContext): ToolResult {
@@ -258,14 +258,17 @@ function notGiven(p: MailToolParts, { account, error }: Unread, ctx: ToolContext
       },
     };
   if (reasonIn(error) === null) throw error;
-  throw new XinuError('tool_failed', `${whyOf(account, error)}. Go on without it, and say so`);
+  throw new XinuError('tool_failed', `${whyOf(p, account, error)}. Go on without it, and say so`);
 }
 const waitsForSignIn = (p: Pick<MailToolParts, 'store'>, a: Account): boolean =>
   p.store().readTx((r) => {
     const now = findRow(r, a.id);
     return now !== null && [now, rootOf(r, now)].some((x) => x.state === 'needs_sign_in' && !x.paused);
   });
-function whyOf(a: Account, error: unknown): string {
+function whyOf(p: Pick<MailToolParts, 'store'>, a: Account, error: unknown): string {
+  // A token was refused, and the service that gives new ones is down: nobody has to sign in for that.
+  const isOver = ['expired', 'revoked'].includes(reasonIn(error) ?? '');
+  if (isOver && !waitsForSignIn(p, a)) return `${a.label} does not answer`;
   if (needsOwner(error)) return `${a.label} cannot be read until the owner has looked at it`;
   if (reasonIn(error) !== null) return `${a.label} does not answer`;
   if (error instanceof XinuError && error.code === 'paused') return `the owner has paused ${a.label}`;

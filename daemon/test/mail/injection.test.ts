@@ -19,7 +19,7 @@ const state = (x: MailTest): string =>
     JSON.stringify(
       [
         ...['approvals', 'grants', 'denials', 'policy_items', 'approval_keys', 'devices', 'proposals'],
-        ...['actions', 'cards', 'jobs', 'entities', 'contacts_sent'],
+        ...['actions', 'cards', 'automations', 'tasks', 'deliveries', 'entities', 'contacts_sent'],
       ].map((table) => r.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()),
     ),
   );

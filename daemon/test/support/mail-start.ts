@@ -34,8 +34,10 @@ export interface MailTest extends ConnectionsTest {
   account(id: string): Account;
   /** A call of the tool, as a model makes it. Time goes on until it is over. */
   tool(w: { ctx: RunContext }, op: string, args: JsonObject): Promise<Called>;
+  /** The same in a run of its own: the engine ends one that asks the same three times, or fails five times in a row. */
+  alone(op: string, args: JsonObject): Promise<Called>;
   /** What a call that waited gives, once what it waited for is there, or its time is over. */
-  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'timeout'): Promise<Called>;
+  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired'): Promise<Called>;
 }
 
 /** The facts of a result, which stand in its first text. */
@@ -89,7 +91,7 @@ export async function mailStart(
       await c.f.host?.need('mail');
     },
     async link(provider: MailProvider, person: Person, w: SignInOptions = {}) {
-      const all = { space: 'work', parts: [`${provider}_mail`], keep: true, ...w };
+      const all: SignInOptions = { space: 'work', parts: [`${provider}_mail`], keep: true, ...w };
       const v = await inTime(c, c.connect(provider, c.auth[provider], person, all));
       const id =
         v.parts?.find((p) => p.service === `${provider}_mail`)?.id ?? assert.fail('there is no mail');
@@ -106,7 +108,13 @@ export async function mailStart(
           w.ctx,
         ),
       ),
-    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'timeout' = 'answer') {
+    async alone(operation: string, args: JsonObject) {
+      const w = await x.atWork();
+      const called = await x.tool(w, operation, args);
+      await w.end();
+      return called;
+    },
+    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
       const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));

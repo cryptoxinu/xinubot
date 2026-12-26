@@ -78,8 +78,10 @@ class Lines {
     if (this.#text !== '') this.#due = Math.max(this.#due, n);
     this.#space = false;
   }
-  add(s: string, pre = false): void {
+  add(given: string, pre = false): void {
     if (this.isFull) return;
+    // One piece can be as long as the whole mail.
+    const s = given.slice(0, 2 * MOST_LOOKED);
     const plain = pre ? s.replaceAll(/\r\n?/g, '\n') : s.replaceAll(/[\s\u00a0]+/g, ' ');
     const text = pre ? plain : plain.trimStart();
     if (text === '') {
@@ -92,7 +94,7 @@ class Lines {
         : (this.#space || text !== plain) && this.#text !== ''
           ? ' '
           : '';
-    this.#text += gap + (pre ? text : text.trimEnd());
+    this.#text += (gap + (pre ? text : text.trimEnd())).slice(0, MOST_LOOKED - this.#text.length);
     [this.#due, this.#space] = [0, !pre && text !== text.trimEnd()];
   }
   done(): string {
@@ -259,12 +261,14 @@ const SENDER = /^\s*\*?(?:from|von|de|da|van|från|fra) ?:\*? ?\S/i;
 const FIELD =
   /^\s*\*?(?:sent|date|to|subject|gesendet|datum|an|betreff|enviado|enviada|fecha|data|para|asunto|assunto|envoyé|à|objet|inviato|oggetto|verzonden|aan|onderwerp) ?:\*? ?\S/i;
 
+const isMarked = (line: string): boolean => /^\s{0,3}>/.test(line);
 /** Whether the mail that is quoted begins at this line, in the ways in which mail programs write it. */
 function begins(lines: readonly string[], i: number): boolean {
   const [here = '', next = '', third = '', fourth = ''] = lines.slice(i, i + 4);
   if (MARK.test(here) || WROTE.test(here)) return true;
-  // A long "On … wrote:" is broken into lines, and has a date in it.
-  if (/^\s*\p{L}/u.test(here) && /\d/.test(`${here}${next}`) && here.length < 200) {
+  // A long "On … wrote:" is broken into lines, and has a date in it or what it quotes right below.
+  const isHead = /\d/.test(`${here}${next}`) || [third, fourth].some(isMarked);
+  if (/^\s*\p{L}/u.test(here) && isHead && here.length < 200) {
     if (WROTE.test(`${here} ${next.trim()}`) || WROTE.test(`${here} ${next.trim()} ${third.trim()}`))
       return true;
   }
@@ -274,7 +278,6 @@ function begins(lines: readonly string[], i: number): boolean {
 /** An answer below or between what it quotes stays; everything behind the head of another mail goes. */
 export function splitQuoted(text: string): { text: string; quoted: string | null } {
   const lines = text.split('\n');
-  const isMarked = (l: string): boolean => /^\s{0,3}>/.test(l);
   const [kept, gone]: [string[], string[]] = [[], []];
   let at = 0;
   for (; at < lines.length; at += 1) {

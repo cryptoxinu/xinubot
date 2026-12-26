@@ -98,12 +98,15 @@ test('mail.account_rung: a search that names the mail account is sent to its too
     (query: string, more: JsonObject = {}): (() => Turn) =>
     () =>
       call('web_search', { op: 'search', query, ...more });
-  const n = web.asked.length;
+  // A new account is still looked at beside this; what counts is every other place.
+  const elsewhere = (): string[] =>
+    web.asked.map((a) => a.host).filter((h) => !/(?:^|\.)(?:googleapis|google)\.com$/.test(h));
+  const before = elsewhere();
   next.push(search('salary list', { account }), () => says('I look in the mail.'));
   assert.equal(await d.ask(await d.thread(), 'Is there a salary list?'), 'succeeded');
   assert.match(heard(x), /use_tool/);
   assert.match(heard(x), /"tool\\*":\\*"mail\\*"/);
-  assert.equal(web.asked.length, n);
+  assert.deepEqual(elsewhere(), before);
   // Paused, the mail is asked nothing, and what it did not answer is asked nowhere else.
   await d.phone.change('POST', `/accounts/${suite}/pause`);
   next.push(
@@ -115,7 +118,7 @@ test('mail.account_rung: a search that names the mail account is sent to its too
   const said = d.script.seen.slice(-2).map(textOf);
   assert.match(said[0] ?? '', /paused/);
   assert.match(said[1] ?? '', /refused/);
-  assert.equal(web.asked.length, n);
+  assert.deepEqual(elsewhere(), before);
 });
 
 test('mail.remove_offers_purge: a removal ends the access, what was read stays, and the purge that is offered then takes it', async (t) => {

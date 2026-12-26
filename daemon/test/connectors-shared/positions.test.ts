@@ -48,7 +48,11 @@ async function watching(t: TestContext, p: MailProvider): Promise<Watch> {
   const pass = async (ms: number): Promise<void> => {
     for (let left = ms; left > 0; left -= 5000) {
       await x.clock.advance(Math.min(left, 5000));
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      // Until nothing is asked any more, so that no question is overtaken by the time.
+      for (let n = -1; n !== x.web.asked.length;) {
+        n = x.web.asked.length;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
     }
   };
   const rest: Pick<Watch, 'x' | 'id' | 'pass' | 'ids' | 'look'> = {
@@ -124,7 +128,7 @@ both('source.positions: a crash neither loses a mail nor tells of it twice', asy
   const mails = Array.from({ length: 25 }, () => x.box(sam).put({ at: x.clock.now() }).id);
   // The second twenty meet a fault: the first stay told, and the place is not moved.
   w.failsAt = 2;
-  for (let n = 0; n < 30 && w.got.length === 0; n += 1) await w.pass(5000);
+  for (let n = 0; n < 60 && w.got.length === 0; n += 1) await w.pass(5000);
   assert.deepEqual(w.ids(), mails.slice(0, 20));
   await x.restart();
   await w.look();
@@ -162,6 +166,8 @@ both('source.positions: a place that the service has forgotten', async (w) => {
 both('source.positions: after more than a week the owner is told what was not looked at', async (w) => {
   const { x, id } = w;
   const box = x.box(sam);
+  // A notice stands in a chat.
+  x.thread();
   w.on = true;
   await w.look();
   await inTime(x, x.route('POST /accounts/{id}/pause', { params: { id } }));

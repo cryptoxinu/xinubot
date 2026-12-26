@@ -60,7 +60,7 @@ both(
     const view = await x.view(id);
     const words = Object.fromEntries((view.parts ?? []).map((y) => [y.service, y.words]));
     assert.deepEqual(words, { [`${p}_mail`]: 'working', [`${p}_calendar`]: 'needs_you' });
-    assert.deepEqual(view.can, { reads: ['your mail', 'your calendar'], asks: ['changes your calendar'] });
+    assert.deepEqual(view.can, { reads: ['your calendar', 'your mail'], asks: ['changes your calendar'] });
     const mail = view.parts?.find((y) => y.service === `${p}_mail`)?.id ?? '';
     await inTime(
       x,
@@ -134,8 +134,12 @@ both('mail.space, mail.refs', async (x, p) => {
   for (const id of ['../profile', 'm-1/attachments', 'm-1?format=raw', '..', 'm%2F1', 'a b'])
     for (const op of ['read', 'thread']) {
       const n = x.mails.asked.length;
-      assert.equal((await x.tool(w, op, { ref: refOf(one, id) })).isError, true, id);
-      assert.equal(x.mails.asked.length, n, `${op} ${id} reached the service`);
+      const r = await x.alone(op, { ref: refOf(one, id) });
+      assert.deepEqual([r.isError, r.code], [true, 'not_found'], id);
+      // Microsoft finds a thread by a word in quotes, and no id of one is ever a part of a path there.
+      const isWord = p === 'microsoft' && op === 'thread';
+      const paths = x.mails.asked.slice(n).map((a) => a.path);
+      assert.ok(isWord ? paths.every((y) => !y.includes(id)) : paths.length === 0, `${op} ${paths.join()}`);
     }
   // Another space has nothing for this one, by its id either.
   const n = x.mails.asked.length;
@@ -144,7 +148,7 @@ both('mail.space, mail.refs', async (x, p) => {
     ['thread', { ref: refOf(home, 'm-3') }],
     ['search', { account: home, query: { subject: 'offer' } }],
   ] as const) {
-    const r = await x.tool(w, op, args);
+    const r = await x.alone(op, args);
     assert.equal(r.isError, true);
     assert.doesNotMatch(textOf(r), /private|home\.example/);
   }
@@ -157,13 +161,14 @@ both('mail.paused: what runs ends, nothing is asked any more, and a new call say
     ...{ id: 'm-1', subject: 'The offer' },
     files: [{ name: 'a.txt', type: 'text/plain', data: Buffer.from('the-words-of-the-file') }],
   });
-  const w = await x.atWork();
-  const seen = await x.tool(w, 'read', { ref: refOf(id, 'm-1') });
+  const seen = await x.alone('read', { ref: refOf(id, 'm-1') });
   const [file] = (factsOf(seen)['mail'] as JsonObject)['attachments'] as JsonObject[];
-  for (const [when, op, args] of [
+  const calls: [when: RegExp, op: string, args: JsonObject][] = [
     [/^\/messages$/, 'search', { query: { subject: 'offer' } }],
     [/attachments\/./, 'read', { ref: refOf(id, 'm-1'), saveAttachments: [file?.['id'] as string] }],
-  ] as const) {
+  ];
+  for (const [when, op, args] of calls) {
+    const w = await x.atWork();
     const held = Promise.withResolvers<void>();
     let isAsked = false;
     x.mails.before = (one) => {
@@ -182,12 +187,13 @@ both('mail.paused: what runs ends, nothing is asked any more, and a new call say
     const again = await x.tool(w, op, args);
     assert.deepEqual([again.isError, /paused/.test(textOf(again))], [true, true], textOf(again));
     assert.equal(x.mails.asked.length, n);
+    await w.end();
     // A token that is renewed meanwhile begins nothing.
     await x.clock.jump(2 * 60 * 60_000);
     await x.job('connections.renew');
     assert.equal(x.mails.asked.length, n);
     await x.resume(id);
-    assert.equal((await x.tool(w, 'read', { ref: refOf(id, 'm-1') })).isError, undefined);
+    assert.equal((await x.alone('read', { ref: refOf(id, 'm-1') })).isError, undefined);
   }
   assert.deepEqual(
     x
@@ -244,14 +250,15 @@ test('mail.sign_in_expired: nobody signs in, or somebody else has', async (t) =>
   const w = await x.atWork();
   const waits = await x.tool(w, 'read', { ref: refOf(id, 'm-1') });
   assert.equal(waits.wait?.needs, 'sign_in');
-  assert.match(textOf(await x.goOn(w, waits, 'timeout')), /Nobody has signed in/);
+  assert.match(textOf(await x.goOn(w, waits, 'expired')), /Nobody has signed in/);
   const other = await x.atWork();
   const second = await x.tool(other, 'read', { ref: refOf(id, 'm-1') });
   await inTime(x, x.signIn(suiteOf(x, id), x.auth.google, sam));
   x.tx((r) => r.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([suiteOf(x, id)]));
   const n = x.mails.asked.length;
   assert.match(textOf(await x.goOn(other, second)), /somebody else than before/);
-  assert.equal(x.mails.asked.length, n);
+  // The sign-in itself may still ask whose mailbox it is.
+  assert.ok(!x.mails.asked.slice(n).some((a) => a.path.startsWith('/messages/')));
 });
 
 test('mail.sign_in_expired: a service that is down for a while makes no run wait for a sign-in', async (t) => {
@@ -301,10 +308,11 @@ both('mail.not_yet: what comes with sending says so, and reaches nobody', async 
   x.box(sam).put({ id: 'm-1' });
   const w = await x.atWork();
   const n = x.mails.asked.length;
-  for (const [op, more] of [
+  const calls: [op: string, more: JsonObject][] = [
     ['label', { add: ['Later'] }],
     ['archive', {}],
-  ] as const) {
+  ];
+  for (const [op, more] of calls) {
     const r = await x.tool(w, op, { ref: refOf(id, 'm-1'), ...more });
     assert.equal(r.code, 'unsupported');
     assert.match(textOf(r), /I can read and draft mail\. Labels and archiving come with sending\./);
@@ -398,5 +406,12 @@ test('mail.idle: with four accounts and nobody who watches, an hour goes by with
     x.box(sam).put({ subject: `Number ${n}` });
     await x.clock.advance(60_000);
   }
-  assert.deepEqual([x.mails.asked.length, x.web.asked.length], [asked, met]);
+  assert.deepEqual(
+    x.mails.asked.slice(asked).map((a) => `${a.provider} ${a.who} ${a.path}`),
+    [],
+  );
+  assert.deepEqual(
+    x.web.asked.slice(met).map((a) => `${a.host}${a.path}`),
+    [],
+  );
 });

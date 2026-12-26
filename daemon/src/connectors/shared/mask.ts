@@ -21,7 +21,7 @@ const NEAR = 240;
 const RESET =
   /(?:reset|forgot(?:ten)?|recover|change|new|set|choose|create|zur(?:ü|ue)cksetzen|r[ée]initialis\w*|restablecer|reimposta\w*|redefinir)[\s_-]{0,3}(?:(?:your|the|my|a|ihr|dein|votre|tu|su|la|il|de|du|le|mot|sua|senha)[\s_-]{1,3}){0,3}(?:password|passwd|passwort|kennwort|pwd|mot de passe|contrase[ñn]a|passe|pass|senha)|(?:password|passwd|passwort|kennwort|pwd)[\s_-]{0,3}(?:reset|recovery|change|zur(?:ü|ue)cksetzen)/iu;
 const SIGN_IN =
-  /sign(?:ing)?[\s_-]{0,2}(?:you[\s_-])?in(?![a-z])|log(?:ging)?[\s_-]{0,2}(?:you[\s_-])?in(?![a-z])|magic[\s_-]{0,2}link|(?:verif\w{1,8}|confirm\w{0,5}|activat\w{1,3}|validat\w{1,3})[\s_-]{0,3}(?:(?:that|it|is|you|your|the|this|new)[\s_-]{1,3}){0,4}(?:e-?mail|address|account|identity|device|sign|log|it's you)|one[\s_-]time[\s_-]link|passwordless|anmelde[\s_-]?link|einloggen|se connecter|connexion|iniciar sesi[óo]n|(?<![a-z])(?:sso|otp|oauth|2fa|mfa)(?![a-z])/iu;
+  /sign(?:ing)?[\s_-]{0,2}(?:you[\s_-])?in(?![a-z])|log(?:ging)?[\s_-]{0,2}(?:you[\s_-])?in(?![a-z])|magic[\s_-]{0,2}link|(?:verif\w{1,8}|confirm\w{0,5}|activat\w{1,3}|validat\w{1,3})[\s_-]{0,3}(?:(?:that|it|is|you|your|the|this|new)[\s_-]{1,3}){0,4}(?:e-?mail|address|account|identity|device|sign|log|you(?![a-z]))|one[\s_-]time[\s_-]link|passwordless|anmelde[\s_-]?link|einloggen|se connecter|connexion|iniciar sesi[óo]n|(?<![a-z])(?:sso|otp|oauth|2fa|mfa)(?![a-z])/iu;
 /** Names under which an address carries something that only its reader may have. */
 const KEYS =
   /[?&#;/](?:[a-z_-]{0,20}(?:token|code|key|sig(?:nature)?|hash|otp|nonce|secret|ticket|auth|jwt|session|magic|oob_?code)|t|k|c|h|u|id|upn|data|p)=[^&#]{6,}/i;
