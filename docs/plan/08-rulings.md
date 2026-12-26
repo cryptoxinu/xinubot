@@ -8699,8 +8699,16 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
    refused. So of one name the addresses outside the home are left out of an announcement when it has one inside.
 7. **Without the profile nothing of it runs.** The app reads the network from the day on which it can start the program.
    Until then it says, as before, that it knows no network. Reading asks macOS for no permission: it sends nothing.
+8. **How a network is known again, when the router does not say who it is.** Changes R-464 (2). The first of these that is
+   there makes the mark: the hardware address of the router, as a neighbour or as the system noted it; its own link-local
+   address of IPv6; the networks of fd00::/8 that the home made for itself, with the address of the router. An address that
+   many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP). With none of them the mark is a number by
+   chance for this one connection: it ends when the interface was down, after sleep, with another router, subnet or address
+   of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
+   another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
+   as the connection stands it never takes the place of a better one.
 
-*Tests:* `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
+*Tests:* `house.proof` (each way, on invented data), `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
 `DaemonHost` `house.routes` (invented tables, and the one of the Mac that runs the test) and `house.home`. `spikes/E25/lan.ts`
 runs the program of a release on a real interface with simulated lamps. *At the server:* whether macOS takes the route of a
 border router, and what a VPN does there (E25, Q9).

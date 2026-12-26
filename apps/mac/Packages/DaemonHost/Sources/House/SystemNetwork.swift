@@ -33,7 +33,8 @@ struct NetworkInterface: Equatable, Sendable {
 public final class SystemNetwork: NetworkReading {
   /// The system says here that something has changed. Below zero when it does not, and what was true once is nothing then.
   private let changing: Int32
-  private let first = Mutex<NetworkFacts?>(nil)
+  private let notes = SystemNotes()
+  private let book = Mutex(ConnectionBook())
 
   public init() {
     changing = socket(PF_ROUTE, SOCK_RAW, 0)
@@ -43,22 +44,21 @@ public final class SystemNetwork: NetworkReading {
   }
   deinit { if changing >= 0 { close(changing) } }
 
-  public func facts() -> NetworkFacts? {
-    let read = changing < 0 ? nil : Self.read()
-    return first.withLock { first in
-      guard let read else {
-        first = nil
-        return nil
+  public func facts() -> NetworkFacts? { look().facts }
+
+  /// `again`: in how many seconds to look again, though nothing changes.
+  private func look() -> (facts: NetworkFacts?, again: Double?) {
+    book.withLock { book in
+      var found = changing < 0 ? nil : Self.read()
+      if let place = found?.place {
+        found?.noted = notes.hardware(of: place.router, on: place.interface)
       }
-      var facts = read
-      // The same router on the same interface: it is the same connection.
-      if let first, first.router == facts.router, first.home?.interface == facts.home?.interface,
-        first.subnet == facts.subnet, first.link == facts.link
-      {
-        facts.since = first.since
-      }
-      first = facts
-      return facts
+      // Asked last: a connection that broke while the table was read is not the one that was read.
+      let hasBroken = notes.hasBroken()
+      let facts = book.look(
+        found, isWatched: hasBroken != nil, hasBroken: hasBroken ?? false, at: .now,
+        seconds: ProcessInfo.processInfo.systemUptime)
+      return (facts, book.again)
     }
   }
 
@@ -67,34 +67,41 @@ public final class SystemNetwork: NetworkReading {
     let changing = changing
     guard changing >= 0 else { return AsyncStream { $0.finish() } }
     return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { stream in
-      let source = DispatchSource.makeReadSource(
-        fileDescriptor: changing, queue: DispatchQueue(label: "xinu.network"))
+      let queue = DispatchQueue(label: "xinu.network")
+      let source = DispatchSource.makeReadSource(fileDescriptor: changing, queue: queue)
       let last = Mutex(facts())
-      source.setEventHandler { [self] in
-        var room = [UInt8](repeating: 0, count: 4096)
-        // What was lost for want of room has changed something as well.
-        while Darwin.read(changing, &room, room.count) > 0 || errno == ENOBUFS || errno == EINTR {}
-        let now = facts()
+      @Sendable func check() {
+        let (now, again) = look()
         let isNew = last.withLock { last in
           defer { last = now }
           return last != now
         }
         if isNew { stream.yield() }
+        guard let again else { return }
+        queue.asyncAfter(deadline: .now() + again) { if !source.isCancelled { check() } }
+      }
+      source.setEventHandler { [changing] in
+        var room = [UInt8](repeating: 0, count: 4096)
+        // What was lost for want of room has changed something as well.
+        while Darwin.read(changing, &room, room.count) > 0 || errno == ENOBUFS || errno == EINTR {}
+        check()
       }
       stream.onTermination = { _ in source.cancel() }
       source.activate()
+      // It may wait for something already that no change will tell.
+      queue.async { check() }
     }
   }
 
-  private static func read() -> NetworkFacts? {
+  private static func read() -> Connection? {
     guard let routes = RouteTable.read(), let interfaces = interfaces() else { return nil }
-    return facts(routes, interfaces, since: .now)
+    return connection(routes, interfaces)
   }
 
   /// Which connection this Mac has, whatever a VPN lays over it: the default route of Wi-Fi or Ethernet.
-  static func facts(
-    _ routes: [RouteEntry], _ interfaces: [Int: NetworkInterface], since: Date
-  ) -> NetworkFacts? {
+  static func connection(
+    _ routes: [RouteEntry], _ interfaces: [Int: NetworkInterface]
+  ) -> Connection? {
     let ways = routes.compactMap { route -> (RouteEntry, NetworkAddress)? in
       guard route.isWay, route.bits == 0, case .address(let router) = route.gateway,
         interfaces[route.interface]?.link != nil
@@ -106,8 +113,7 @@ public final class SystemNetwork: NetworkReading {
       (route.destination.isV4 ? 0 : 1, route.isScoped ? 1 : 0, route.interface)
     }
     guard let (way, router) = ways.min(by: { rank($0.0) < rank($1.0) }),
-      let on = interfaces[way.interface], let link = on.link,
-      let hardware = hardware(of: router, on: way.interface, routes)
+      let on = interfaces[way.interface], let link = on.link
     else { return nil }
     // Of several addresses the one that the router is a neighbour of.
     let older = on.own.filter(\.address.isV4)
@@ -115,21 +121,24 @@ public final class SystemNetwork: NetworkReading {
       older.first { router.isV4 && $0.address.network($0.bits) == router.network($0.bits) }
       ?? older.first
     let prefixes = on.own.filter { !$0.address.isV4 && !$0.address.isLinkLocal && $0.bits < 128 }
-    return NetworkFacts(
-      router: hardware, subnet: mine?.network, prefixes: unique(prefixes.map(\.network)),
-      link: link, since: since, waysOut: waysOut(routes, interfaces),
-      home: home(routes, on, way.interface, mine))
+    let routers = ways.filter { $0.0.interface == way.interface && $0.1.isLinkLocal }.map(\.1)
+    return Connection(
+      place: .init(
+        interface: on.name, link: link, router: router, subnet: mine?.network,
+        own: mine?.address.text),
+      neighbour: hardware(of: router, on: way.interface, routes), routers: unique(routers),
+      networks: prefixes, prefixes: unique(prefixes.map(\.network)),
+      waysOut: waysOut(routes, interfaces), home: home(routes, on, way.interface, mine))
   }
 
-  /// As a neighbour told it. Zeros stand for one that the system does not say.
+  /// As the neighbour told it.
   private static func hardware(
     of router: NetworkAddress, on interface: Int, _ routes: [RouteEntry]
-  ) -> String? {
+  ) -> [UInt8]? {
     for route in routes where route.interface == interface && route.destination == router {
-      guard route.bits == router.bytes.count * 8, case .hardware(let bytes) = route.gateway,
-        bytes.dropFirst().contains(where: { $0 != 0 })
-      else { continue }
-      return bytes.map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined(separator: ":")
+      if route.bits == router.bytes.count * 8, case .hardware(let bytes) = route.gateway {
+        return bytes
+      }
     }
     return nil
   }

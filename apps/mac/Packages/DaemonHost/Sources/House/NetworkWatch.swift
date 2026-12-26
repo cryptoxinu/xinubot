@@ -6,8 +6,8 @@ import XinuProtocol
 /// What tells one network from another, and how one leaves it. The daemon gets a hash of it, and `waysOut` goes to
 /// `xinu-house` alone, which refuses these addresses. None of it is ever written to a log.
 public struct NetworkFacts: Sendable, Equatable {
-  /// The hardware address of the default router.
-  public var router: String
+  /// What tells it from every other network.
+  public var proof: NetworkProof
   /// The subnet of IPv4 on the physical interface, if it has one.
   public var subnet: String?
   /// The prefixes of IPv6 that are on the link there.
@@ -19,10 +19,10 @@ public struct NetworkFacts: Sendable, Equatable {
   public var waysOut: [String]?
   public var home: HomeFacts?
   public init(
-    router: String, subnet: String?, prefixes: [String], link: NetworkMark.Link, since: Date,
+    proof: NetworkProof, subnet: String?, prefixes: [String], link: NetworkMark.Link, since: Date,
     waysOut: [String]?, home: HomeFacts? = nil
   ) {
-    self.router = router
+    self.proof = proof
     self.subnet = subnet
     self.prefixes = prefixes
     self.link = link
@@ -103,13 +103,8 @@ public actor NetworkWatch {
       mark: Self.mark(of: facts, key: key), link: facts.link, since: facts.since.millis)
   }
 
-  /// Of the prefixes only those count that the home gave itself (fc00::/7). One that comes from the provider can be
-  /// another one tomorrow, and the home would be a strange network then.
   static func mark(of facts: NetworkFacts, key: Data) -> String {
-    let own = facts.prefixes.map { $0.lowercased() }.filter {
-      $0.hasPrefix("fc") || $0.hasPrefix("fd")
-    }
-    let text = (["network 1", facts.router.lowercased(), facts.subnet ?? ""] + own.sorted())
+    let text = facts.proof.words(subnet: facts.subnet, prefixes: facts.prefixes)
       .joined(separator: "\n")
     let code = HMAC<SHA256>.authenticationCode(
       for: Data(text.utf8), using: SymmetricKey(data: key))

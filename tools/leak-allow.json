@@ -557,5 +557,28 @@
       "f40307d056de8c60",
       "f482d6d4976cb11b"
     ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "apps/mac/Packages/DaemonHost/Tests/NetworkProofTests.swift",
+    "reason": "Invented addresses that show which ones tell one home from another; nothing is sent to them",
+    "values": [
+      "07cdc7e9362ae1e9",
+      "3a73fc96938ea01a",
+      "4dc3c6bd5e42e7ec",
+      "63e1932c7dc569e9",
+      "746496e9a37513bf",
+      "782933478bb0f3c4",
+      "96d3fd629888968d",
+      "97c603ceaf087131",
+      "a8bd957cc91ed268",
+      "abee60503c95d7f6",
+      "b45d6e3cb77d8e30",
+      "c66169099d04b460",
+      "c7e296034dc760f9",
+      "dbf395847e82cfcd",
+      "ee9ad2cc307afe50",
+      "f2899c964e168e2d"
+    ]
   }
 ]

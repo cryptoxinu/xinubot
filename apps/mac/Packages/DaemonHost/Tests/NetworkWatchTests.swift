@@ -19,7 +19,7 @@ private final class Network: NetworkReading {
 }
 
 private let home = NetworkFacts(
-  router: "02:00:00:00:00:01", subnet: "192.0.2.0/24",
+  proof: .hardware("02:00:00:00:00:01"), subnet: "192.0.2.0/24",
   prefixes: ["fd00:1::/64", "2001:db8:1::/64"],
   link: .wifi, since: Date(timeIntervalSince1970: 1_800_000_000),
   waysOut: ["192.0.2.1", "fe80::1%en0"])
@@ -34,17 +34,19 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
 
   @Test func theMarkIsOfTheHomeAndNotOfTheDay() {
     let mark = NetworkWatch.mark(of: home, key: key)
-    #expect(mark.count == 43)
+    // The very words of R-464: with others each home that said yes would be a strange one.
+    #expect(mark == "aR-FlMzeAGsexlKYOwZsjyLjoeXwZtHIPb-z-7I1yrY")
     // Another way in, another day, the order in which the system names them, and the prefix of the provider.
     for same in [
       changed {
         $0.link = .ethernet
         $0.since = .now
       }, changed { $0.prefixes = ["2001:db8:2::/64", "FD00:1::/64"] },
-      changed { $0.router = $0.router.uppercased() },
+      changed { $0.proof = .hardware("02:00:00:00:00:01".uppercased()) },
     ] { #expect(NetworkWatch.mark(of: same, key: key) == mark) }
     for other in [
-      changed { $0.router = "02:00:00:00:00:02" }, changed { $0.subnet = "198.51.100.0/24" },
+      changed { $0.proof = .hardware("02:00:00:00:00:02") },
+      changed { $0.subnet = "198.51.100.0/24" },
       changed { $0.prefixes = ["fd00:2::/64"] },
     ] { #expect(NetworkWatch.mark(of: other, key: key) != mark) }
     #expect(NetworkWatch.mark(of: home, key: Data(repeating: 8, count: 32)) != mark)

@@ -119,8 +119,10 @@ private struct Table {
   static func facts(
     _ text: String, _ interfaces: [Int: NetworkInterface] = interfaces
   ) throws -> NetworkFacts? {
-    SystemNetwork.facts(
-      try #require(parsed(text)), interfaces, since: Date(timeIntervalSince1970: 0))
+    let found = SystemNetwork.connection(try #require(parsed(text)), interfaces)
+    return found.flatMap { found in
+      NetworkWays.best(found).map { found.facts($0, since: Date(timeIntervalSince1970: 0)) }
+    }
   }
   static func with(_ lines: String) -> String { home + "\n" + lines }
   static func without(_ word: String) -> String {
@@ -131,7 +133,7 @@ private struct Table {
 @Suite("house.routes") struct SystemNetworkTests {
   @Test func aHomeIsItsRouterItsNetworksAndWhatLiesBehindABorderRouter() throws {
     let facts = try #require(try Table.facts(Table.home))
-    #expect(facts.router == "02:00:00:00:00:a1" && facts.link == .ethernet)
+    #expect(facts.proof == .hardware("02:00:00:00:00:a1") && facts.link == .ethernet)
     #expect(facts.subnet == "192.168.4.0/22")
     #expect(facts.prefixes == ["fd12:3456:789a:1::/64", "2001:db8:0:1::/64"])
     #expect(facts.waysOut == ["192.168.4.1", "fe80::1%en0", "fe80::%utun4"])
@@ -162,7 +164,7 @@ private struct Table {
         """
     for (text, more) in [(halves, ["10.200.0.1", "fe80::5%utun4"]), (whole, [])] {
       let facts = try #require(try Table.facts(text))
-      #expect(facts.home == home.home && facts.router == home.router)
+      #expect(facts.home == home.home && facts.proof == home.proof)
       #expect(NetworkWatch.mark(of: facts, key: key) == NetworkWatch.mark(of: home, key: key))
       let ways = Set(try #require(facts.waysOut))
       #expect(ways == Set(try #require(home.waysOut) + more))
@@ -205,7 +207,7 @@ private struct Table {
     #expect(facts.link == .wifi && facts.subnet == "10.9.0.0/24" && facts.home?.v4 == "10.9.0.8")
     // By IPv6 alone.
     let newer = try #require(try Table.facts(Table.without("192.168.4.1 ")))
-    #expect(newer.router == "02:00:00:00:00:a1" && newer.home?.interface == "en0")
+    #expect(newer.proof == .hardware("02:00:00:00:00:a1") && newer.home?.interface == "en0")
     // At an address of the internet it is no home, and still a network.
     var open = Table.interfaces
     open[4]?.own = [Table.own("198.51.100.9", 24)]
@@ -219,6 +221,9 @@ private struct Table {
   }
 
   @Test func withoutARouterThatIsKnownThereIsNoNetwork() throws {
+    // With nothing else that would tell this network from another (`NetworkProofTests`).
+    var plain = Table.interfaces
+    plain[4]?.own = [Table.own("192.168.4.9", 22)]
     for text in [
       "127.0.0.1  127.0.0.1  UH  lo0",
       "default  10.200.0.1  UGSc  utun4",
@@ -228,7 +233,7 @@ private struct Table {
       "default  192.168.4.1  UGSc  en0\n192.168.4.1  2:0:0:0:0:0  UHL  en0",
       // The answer came on another interface.
       "default  192.168.4.1  UGSc  en0\n192.168.4.1  2:0:0:0:0:a1  UHL  en1",
-    ] { #expect(try Table.facts(text) == nil, "\(text)") }
+    ] { #expect(try Table.facts(text, plain) == nil, "\(text)") }
     // A way out over an interface that has no name here makes all of them unknown.
     var fewer = Table.interfaces
     fewer[20] = nil
@@ -300,12 +305,19 @@ private struct Table {
     }
     print("E25 the router as a neighbour in the table: \(neighbours)")
     let network = SystemNetwork()
-    guard neighbours.contains("an address") else {
-      #expect(network.facts() == nil)
-      return
-    }
-    let facts = try #require(network.facts())
-    #expect(facts.waysOut?.contains(router) == true && facts.home?.interface == on)
-    #expect(network.facts() == facts, "the same connection since the same time")
+    let facts = network.facts()
+    let kind =
+      switch facts?.proof {
+      case .hardware: "its hardware address"
+      case .none: "nothing yet"
+      default: "something weaker"
+      }
+    print("E25 at the first look the network is known by: \(kind)")
+    // A weaker way waits for the router to answer.
+    #expect(kind != "something weaker")
+    guard neighbours.contains("an address") || facts != nil else { return }
+    let now = try #require(facts)
+    #expect(now.waysOut?.contains(router) == true && now.home?.interface == on)
+    #expect(network.facts() == now, "the same connection since the same time")
   }
 }
