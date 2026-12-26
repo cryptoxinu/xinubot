@@ -250,7 +250,8 @@ export class GitHubStandIn {
     const isGet = args.length === 2;
     const path = (isGet ? args[1] : args[3]) ?? '';
     const body = isGet ? {} : (JSON.parse(input) as Record<string, unknown>);
-    if (path === `repos/${this.repository}`)
+    // As GitHub's: large and small letters are one name.
+    if (path.toLowerCase() === `repos/${this.repository}`.toLowerCase())
       return JSON.stringify({ full_name: this.now, permissions: { admin: this.isAdmin } });
     if (path === 'user') return JSON.stringify({ id: 7 });
     if (!path.startsWith(`repos/${this.repository}/`)) throw new Error(`another repository: ${path}`);
