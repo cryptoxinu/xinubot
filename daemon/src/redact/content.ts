@@ -36,6 +36,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'entity', 'reworded', 'taken'],
+  // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
+  'task',
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',

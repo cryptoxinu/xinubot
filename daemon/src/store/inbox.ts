@@ -3,7 +3,7 @@ import type { SqlDriver } from './driver.ts';
 import { append } from './events.ts';
 import { type Open, num, text } from './tx.ts';
 
-/** The kinds that wait for the owner. A digest does while one of its items asks for something. */
+/** The kinds that wait for the owner. A digest does while one of its items asks for something, and found files when a run waits for one. */
 const WAITING = [
   'question',
   'draft',
@@ -15,6 +15,7 @@ const WAITING = [
   'notice',
   'mandate',
   'reminder',
+  'files',
 ];
 
 /** Notices of what was done and can be taken back. Nothing waits for the owner, so they count nowhere. */
@@ -26,7 +27,9 @@ const QUIET = [
 
 /** Whether an open card offers the owner an action. The query below says the same to the database. */
 export const cardWaits = (c: CardRecord): boolean =>
-  (WAITING.includes(c.kind) && !(c.kind === 'notice' && QUIET.includes(c.body.code))) ||
+  (WAITING.includes(c.kind) &&
+    !(c.kind === 'notice' && QUIET.includes(c.body.code)) &&
+    !(c.kind === 'files' && c.body.waits !== true)) ||
   (c.kind === 'digest' && c.body.items.some((i) => i.asksOwner && i.done !== true));
 
 export interface InboxCounts {
@@ -52,6 +55,7 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
        WHERE state = 'open' AND threads.archived_at IS NULL AND ${SHOWN} AND (?1 IS NULL OR json_type(cards.body, '$.device.shownTo') IS NULL
          OR ?1 IN (SELECT value FROM json_each(cards.body, '$.device.shownTo')))
          AND NOT (kind = 'notice' AND json_extract(cards.body, '$.code') IN (SELECT value FROM json_each(?3)))
+         AND NOT (kind = 'files' AND json_extract(cards.body, '$.waits') IS NOT 1)
          AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
          SELECT 1 FROM json_each(cards.body, '$.items') WHERE json_extract(value, '$.asksOwner') = 1
            AND json_extract(value, '$.done') IS NOT 1)))

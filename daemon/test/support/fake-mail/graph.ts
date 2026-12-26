@@ -5,6 +5,7 @@ import {
   type MailBox,
   type Query,
   hasFile,
+  isNamed,
   json,
   ownId,
   personIn,
@@ -63,6 +64,8 @@ function one(part: string, m: Mail): boolean | null {
       return inAny(m.cc);
     case 'subject':
       return inAny([m.subject]);
+    case 'attachment':
+      return isNamed(m, v);
     case 'category':
       return m.labels.some((l) => l.toLowerCase() === v);
     default:

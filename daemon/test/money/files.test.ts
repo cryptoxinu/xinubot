@@ -406,4 +406,22 @@ test('pairs.again: a line of the bank that is one with what the owner said goes 
     ['A-1', 'A-2', said.ref],
   );
   assert.deepEqual(got.rows[2]?.values, { bank_ref: 'A-3', bank_text: 'Strom', bank_date: '2024-04-12' });
+
+  // Two lines that are one payment say so once, and none of them stands for the whole of it.
+  const bank = { bank_ref: 'A-2\nA-3', bank_text: 'Miete\nStrom', bank_date: '2024-04-12' };
+  const both = await read(PAYMENTS, exported('otter-bank.csv'), {
+    there: [{ ...said, ...bank }],
+    accounts: [],
+  });
+  assert.deepEqual(
+    both.rows.map(({ key }) => key['ref']),
+    ['A-1', said.ref],
+  );
+  assert.deepEqual([both.rows[1]?.values, both.leftOut], [bank, got.leftOut]);
+  // What was booked in another currency than the owner had said is kept beside their amount.
+  const dollars = { ...said, amount: { minor: -9_000, currency: 'USD' } };
+  const abroad = await read(PAYMENTS, exported('otter-bank.csv'), { there: [dollars], accounts: [] });
+  const [, , line] = (await read(PAYMENTS, exported('otter-bank.csv'), { there: [], accounts: [] })).rows;
+  assert.ok(line?.values['amount']);
+  assert.deepEqual(abroad.rows[2]?.values['bank_amount'], line.values['amount']);
 });

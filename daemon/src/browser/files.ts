@@ -55,11 +55,13 @@ export function kindOf(name: string, head: Uint8Array): string {
     throw new XinuError(
       'unsupported',
       'only documents, pictures and data are taken in, and this is of another kind: look for one of those on the page',
+      { notYet: 'kind' },
     );
   if (begins?.some((b) => hex.startsWith(b)) === false || (TEXT.test(mediaType) && head.includes(0)))
     throw new XinuError(
       'unsupported',
       'what came is not of the kind that its name says: look for another link to it',
+      { notYet: 'kind' },
     );
   return mediaType;
 }
@@ -237,4 +239,6 @@ export class TabFiles {
 }
 
 const tooLarge = (): XinuError =>
-  new XinuError('unsupported', 'the file is larger than 100 MB, or this task has taken 500 MB already');
+  new XinuError('unsupported', 'the file is larger than 100 MB, or this task has taken 500 MB already', {
+    notYet: 'size',
+  });

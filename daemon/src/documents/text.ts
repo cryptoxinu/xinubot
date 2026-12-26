@@ -40,7 +40,7 @@ export type DocPart = (typeof DOC_PARTS)[number];
 
 /** The pages of a PDF that are pictures, and how many it has. */
 export async function barePages(doc: Doc): Promise<{ pages: number[]; total: number }> {
-  if (doc.kind !== 'pdf') throw new DocFault('unsupported', `a ${doc.kind} file has no scanned pages`);
+  if (doc.kind !== 'pdf') throw wrong(`a ${doc.kind} file has no scanned pages`);
   const pages: number[] = [];
   for (let i = 0; i < doc.count; i++)
     if (isBlank((await doc.unit(i)).text) && doc.emptyFor?.(i) === undefined) pages.push(i + 1);

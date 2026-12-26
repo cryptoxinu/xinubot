@@ -86,8 +86,12 @@ export const googleNo = (reason: string, status = 403): Answer =>
     status,
   );
 
+const PDF = 'application/pdf';
 /** Drive, version 3, as its reference describes it: it reads the query, and gives only the fields that were asked for. */
 export class FakeGoogleDrive extends FakeCloud {
+  /** The largest page that Google prints of a document. */
+  mostPrinted = 10 * 1024 * 1024;
+
   constructor(web: FixtureWeb, auth: FakeAuth, person: Person) {
     super(auth, person);
     web.set('www.googleapis.com/*', (_, r) => {
@@ -123,10 +127,18 @@ export class FakeGoogleDrive extends FakeCloud {
     return json({ ...more, files: all.slice(0, most).map((f) => this.#facts(f, fields)) });
   }
 
-  async #one(id: string, q: URLSearchParams): Promise<Answer> {
+  async #one(path: string, q: URLSearchParams): Promise<Answer> {
+    const [id, what] = path.split('/');
     const f = this.files.find((x) => x.id === id);
     if (f === undefined || (f.drive !== undefined && q.get('supportsAllDrives') !== 'true'))
       return googleNo('notFound', 404);
+    if (what === 'export') {
+      if (!/apps\.(?:document|presentation|drawing|spreadsheet)$/.test(f.type) || q.get('mimeType') !== PDF)
+        return googleNo('badRequest', 400);
+      if (f.body.length > this.mostPrinted) return googleNo('exportSizeLimitExceeded');
+      await this.beforeBytes(f);
+      return { type: PDF, body: f.body };
+    }
     if (q.get('alt') !== 'media') return json(this.#facts(f, q.get('fields') ?? 'id,name,mimeType'));
     if (f.type.startsWith('application/vnd.google-apps.')) return googleNo('fileNotDownloadable');
     await this.beforeBytes(f);

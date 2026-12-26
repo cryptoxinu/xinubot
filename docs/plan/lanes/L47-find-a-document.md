@@ -46,7 +46,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 |---|---|---|
 | Nothing of the search is built. L12, L20a, L23 and L36c are not merged; E21 is open | `PROGRESS.md` | L47a opens when they are merged. A source whose lane is missing is not registered, and `looked` does not name it |
 | The words of the files the bots used (R-173) are kept and read through a port | `daemon/src/bots/file-words.ts` (`fileWords`) | Rule 3 reads the port and stores no words of its own |
-| The helper's `files.stat`, `.list`, `.read`, `.write`, `.move` and `.trash` are in the schema; the helper has no code that asks Spotlight | `proto/schema/helper.json` | `files.find` is added by this lane, in the schema and in the helper |
+| The helper's `files.stat`, `.list`, `.read`, `.write`, `.move` and `.trash` are in the schema; the helper has no code that asks Spotlight | `proto/schema/helper.json` | `files.find` is added by this lane, in the schema and in the helper. Built as `system.file_find`, by path: R-605, point 5 |
 | The card kinds are a closed list without `files`; the answer of a card reaches code through the route `/cards/{id}/answer` | `proto/schema/cards.json`, `daemon/src/gateway/mount.ts` (`onCardAnswer`) | The `files` card is a new kind with one handler, and the `Pick` of rule 14 is made there and nowhere else |
 | What cannot be done says so by itself | `daemon/src/tools/types.ts` (`Unsupported`) | A place that cannot be searched is a line of `looked`; the tool has no `notYet` row for it, since the search still answers |
 

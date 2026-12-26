@@ -63,6 +63,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
   style_events: { channel: 'mail', kind: 'edited' },
   tasks: { state: 'open', mode: 'ask' },
+  wishes: { kind: 'not_built', count: 1 },
   taught: { home: 'task', state: 'done', from_at: 0, to_at: 9 },
   task_runs: { rev: 1, end: null },
   occurrences: { state: 'done' },
@@ -149,6 +150,8 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_links: 'hl',
     house_groups: 'grp',
     doc_edits: 'dce',
+    find_picks: 'fpk',
+    wishes: 'wsh',
   },
 };
 /** Columns that hold a stored file by name. */

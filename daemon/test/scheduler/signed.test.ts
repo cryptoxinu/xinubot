@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AutomationRef, Json, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
+import type { AutomationRef, Json, MandateOffer } from '@xinu/proto';
 import type { Automation, Script } from '../../src/scheduler/automation.ts';
 import { registerJob } from '../../src/scheduler/registries.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { signSheet } from '../support/mandates.ts';
-import { DAY, HOUR, MINUTE, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import {
+  DAY,
+  HOUR,
+  MINUTE,
+  type SchedulerLab,
+  id,
+  jobMandate,
+  schedulerLab,
+  tells,
+} from '../support/scheduler-lab.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 
 const HOURLY = every('0 * * * *');
@@ -191,35 +200,10 @@ test('free.job: a job that needs more than nothing is not free', async (t) => {
   );
 });
 
-/** A mandate that lets this bot make the job of this name. */
-async function mandate(lab: SchedulerLab, name: string, days: number): Promise<string> {
-  const { b } = lab;
-  const offer = await b.route<MandateOffer>('POST /mandates/pending', {
-    body: {
-      clientOpId: 'op-0001',
-      draft: {
-        ...{ bot: 'primary', space: 'personal', purpose: 'Looks after the shop.' },
-        balance: { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 },
-        notAfter: b.clock.now() + days * DAY,
-        add: [
-          {
-            ...{ tool: 'schedule', operation: 'create', covers: ['automation'] },
-            subject: { kind: 'job', bot: 'primary', name },
-          },
-        ],
-      },
-    },
-  });
-  const { mandates } = await b.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
-    body: { clientOpId: 'op-0002', selections: [signSheet(b.phone, offer, { now: b.clock.now() })] },
-  });
-  return mandates[0]?.mandateId ?? assert.fail('nothing was signed');
-}
-
 test('schedule.why_it_runs: under a mandate it runs as long as that counts, and is never judged free again', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => ({ wake: true, context: 'It is back.' });
-  const mandateId = await mandate(lab, 'shop', 30);
+  const mandateId = await jobMandate(lab, 'shop', 30);
   const made = lab.propose(asks(), { by: 'bot' });
   assert.equal(made.free, false);
   const [grant] = lab.b.read((r) => r.prepare('SELECT id FROM grants WHERE mandate_id = ?').all([mandateId]));
@@ -261,7 +245,7 @@ test('schedule.why_it_runs: under a mandate it runs as long as that counts, and 
 
 test('schedule.why_it_runs: one that waits past the end of its mandate does not start', async (t) => {
   const lab = await schedulerLab(t);
-  const mandateId = await mandate(lab, 'shop', 1);
+  const mandateId = await jobMandate(lab, 'shop', 1);
   const made = lab.propose(asks({ trigger: every('58 8 * * *') }), { by: 'bot' });
   lab.b.tx((x) =>
     lab.versions.install(x, id(), made.version, { by: 'mandate', mandateId, grantId: 'grn_1' }),
@@ -287,7 +271,7 @@ test('schedule.why_it_runs: at the end of its mandate one notice names it, and a
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => ({ wake: true, context: 'It is back.' });
   const { b } = lab;
-  const mandateId = await mandate(lab, 'shop', 1);
+  const mandateId = await jobMandate(lab, 'shop', 1);
   const made = lab.propose(asks(), { by: 'bot' });
   b.tx((x) => lab.versions.install(x, id(), made.version, { by: 'mandate', mandateId, grantId: 'grn_1' }));
   b.worker.usual = tells();

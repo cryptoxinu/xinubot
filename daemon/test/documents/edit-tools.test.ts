@@ -7,8 +7,8 @@ import { textAt } from '../../src/tools/files/parts.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { below, refusedWith, said, words } from '../support/core-tools.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
-import { makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
-import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
+import { makePdf, makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
+import { DEARER, PRICES, digest, editTools, isDearer, made } from './support/edits.ts';
 import { asks, placeOf } from './support/hands.ts';
 import { certificate, signedBy } from './support/signed-office.ts';
 import { officeForm, signer } from './support/signed.ts';
@@ -325,6 +325,21 @@ test('pdf: a form is filled into a new file and read back', async (t) => {
     );
 });
 
+test('notyet.kinds: a change that cannot be made has a row of the tool, and the wrong tool for a file has none', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'plain.pdf', makePdf([[[50, 700, 'no form']]]), { origin: 'owner' });
+  await x.placed(w, 'prices.xlsx', PRICES, { origin: 'owner' });
+  await x.read(w, 'plain.pdf', 'doc');
+  await x.read(w, 'prices.xlsx');
+  const fill = (path: string): ReturnType<typeof x.call> =>
+    x.call(w, 'doc', { op: 'pdf', source: { path }, to: 'filled.pdf', fields: { name: 'x' } });
+  const missing = await fill('plain.pdf');
+  refusedWith(missing, 'unsupported', /^unsupported \(not_built\): the PDF has no form/);
+  assert.equal(missing.unsupported?.what, 'Xinu Bot cannot make this change to a file yet.');
+  refusedWith(await fill('prices.xlsx'), 'invalid_argument', /Only a PDF has fields/);
+});
+
 test('pdf: a form of an office is filled into a new file beside it, and the answer says what is not in it', async (t) => {
   const x = await editTools(t);
   const old = await officeForm(signer(t));
@@ -446,4 +461,18 @@ test('signed.order: only words of the owner in this run order the change of a si
   const answer = made(await order());
   assert.match((answer['notes'] as string[]).join(), /has to be signed again by Ana Example/);
   assert.deepEqual([answer['state'], x.bytes('letter.docx').equals(letter)], ['copy', true]);
+});
+
+test('edit.locked: a file with a password is told as something that only the owner can open, also through a change', async (t) => {
+  const x = await editTools(t);
+  const locked = Buffer.concat([
+    Buffer.from('d0cf11e0a1b11ae1'.padEnd(2048, '0'), 'hex'),
+    Buffer.from('EncryptedPackage', 'utf16le'),
+  ]);
+  x.put('papers/locked.xlsx', locked);
+  const w = await x.p.atWork();
+  const source = { path: x.path('locked.xlsx') };
+  const c = await x.call(w, 'sheet', { op: 'edit', source, baseTag: digest(locked), ...DEARER });
+  refusedWith(c, 'unsupported', /^unsupported \(needs_you\): .*password/);
+  assert.deepEqual([x.bytes('locked.xlsx'), x.edits()], [locked, []]);
 });

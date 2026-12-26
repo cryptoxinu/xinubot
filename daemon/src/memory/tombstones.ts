@@ -126,7 +126,26 @@ export function matchOf(
   };
 }
 
+/**
+ * Whether a text says a value that the owner has had forgotten in this space, and that nobody has told since. It is asked
+ * when the text is read, so an undo brings the text back as it was.
+ */
+export function saysForgotten(r: Reader, space: string): (text: string) => boolean {
+  const values = r
+    .prepare(
+      `SELECT DISTINCT f.value FROM facts f WHERE f.id IN (${HIDDEN}) AND f.value <> '(none)'
+         AND (f.space IS NULL OR f.space = ?) AND NOT EXISTS (SELECT 1 FROM facts n
+           WHERE n.value = f.value AND n.valid_to IS NULL AND n.id NOT IN (${HIDDEN}))`,
+    )
+    .all([space])
+    .map((f) => plain(String(f['value'])))
+    .filter(isKnownBy);
+  return (text) => values.some((v) => holds(plain(text), v));
+}
+
 const LEAST = 4;
+/** Long enough that the same words are the same thing. */
+const isKnownBy = (words: string): boolean => words.length >= (UNSPACED.test(words) ? 2 : LEAST);
 /**
  * Where in a space the words of a value stand: the rounds, by the message that each begins with, and the messages. A chat
  * that has read something from outside has no rounds, and a round holds a long message only in part.
@@ -134,7 +153,7 @@ const LEAST = 4;
 function saidAgain(r: Reader, space: Row[string] | undefined, value: string): string[] {
   const words = plain(value);
   const unspaced = UNSPACED.test(words);
-  if (words.length < (unspaced ? 2 : LEAST)) return [];
+  if (!isKnownBy(words)) return [];
   const phrase = (words.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
   if (phrase === '') return [];
   // The index knows no words of a script without spaces, so there the text itself is looked at.

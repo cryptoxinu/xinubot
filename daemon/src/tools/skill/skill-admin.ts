@@ -71,7 +71,8 @@ export const skillAdminTool = (o: { library: Library }): Tool => ({
   notYet: {
     propose: {
       kind: 'not_built',
-      what: 'Xinu Bot cannot propose a change of a skill yet. You can change the file yourself in Settings.',
+      what: 'Xinu Bot cannot propose a change of a skill yet.',
+      nearest: 'You can change the file yourself in Settings.',
       lane: 'L27b',
     },
   },

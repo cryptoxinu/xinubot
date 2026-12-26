@@ -194,9 +194,11 @@ test('quiet_line: a repair of a fault in safety is told on the day it is out, an
   const offered = async (): Promise<string | undefined> => (await u.status()).available?.version;
   const asked = (): string[] =>
     shelf.web.asked.filter((a) => a.host === 'github.com').map((a) => a.path.replace(/^.*\/releases/, ''));
-  assert.deepEqual(d.rows("SELECT schedule FROM system_jobs WHERE name = 'update-safety'"), [
-    { schedule: 'daily@10:10' },
-  ]);
+  const jobs = d.rows("SELECT schedule FROM system_jobs WHERE name = 'update-safety'");
+  assert.deepEqual(
+    jobs.map((job) => job['schedule']),
+    ['daily@10:10'],
+  );
   d.store.tx(morningTold);
   shelf.put('1.2.0');
   const before = asked().length;

@@ -1,5 +1,8 @@
+import { LONG_WORK } from '../engine/go-on.ts';
 import { type Reader, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { speaksFor } from '../model-control/labels.ts';
@@ -9,6 +12,7 @@ import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-
 import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
+import { Checkpoints } from './checkpoint.ts';
 import { Contexts } from './context.ts';
 import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
@@ -79,6 +83,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         allowed: () => h.port('allowedChain'),
         resolveModels,
       };
+      const asking = { ...common, ...asks, tools, control };
       const judging = new Judging({ ...common, ...asks, late: (l) => verdicts.add(l) });
       h.provide('judging', judging);
       const chosenAt = (r: Reader, run: Run): number => choice()?.chosenAt(r, run) ?? 0;
@@ -90,13 +95,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       };
       registerRuntime(
         'native',
-        () =>
-          new NativeRuntime({
-            ...{ ...common, tools },
-            ...asks,
-            ...{ control, chosenAt, judging },
-            pictures: () => h.optional('pictures'),
-          }),
+        () => new NativeRuntime({ ...asking, chosenAt, judging, pictures: () => h.optional('pictures') }),
       );
       /** The program that runs this model, when it is one of a plan. */
       const planOf = (model: ModelRef): PlanLane | null => {
@@ -160,16 +159,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       );
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
       // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.
-      const compact = planCompactor({
-        ...{ ...common, tools },
-        client: () => h.port('modelClient'),
-        allowed: () => h.port('allowedChain'),
-        resolveModels,
-      });
+      const compact = planCompactor(asking);
       h.provide(
         'worker',
         new Worker({
           ...common,
+          checkpoints: new Checkpoints({ ...asking, pickModels }),
           compact,
           // The plan that would answer now, else the one that stands first, whose own words then say what is wrong. What
           // answers now can also be no plan any more: the plans before it are used up, or the owner chose another model
@@ -194,6 +189,13 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           newId: idMaker(clock),
         }),
       );
+      // The two buttons of the card with which long work waits. Money is raised by a signature, and never by a tap.
+      onNoticeAction(LONG_WORK, (t, card, action, c) => {
+        if (action !== 'go_on' && action !== 'stop_here')
+          throw new XinuError('unsupported', 'a limit is raised with the signature of the owner');
+        h.port('signals').answerHold(t, card, action, c.deviceId);
+        return 'stays';
+      });
       h.provide('firstCost', firstCostOf({ store, pickModels, prices: () => h.port('prices') }));
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },

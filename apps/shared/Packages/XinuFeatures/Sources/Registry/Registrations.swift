@@ -9,6 +9,7 @@ public let registrations: [Registration] = [
   .card(DraftModule.self),
   .card(ApprovalModule.self),
   .card(FileModule.self),
+  .card(FilesModule.self),
   .card(ProgressModule.self),
   .card(TableModule.self),
   .card(TripModule.self),
@@ -39,5 +40,6 @@ public let registrations: [Registration] = [
   .surface(PickerSurface.self),
   .surface(SignInsSurface.self),
   .surface(RecordChangesSurface.self),
+  .surface(WishesSurface.self),
   .surface(PutBackSurface.self),
 ]

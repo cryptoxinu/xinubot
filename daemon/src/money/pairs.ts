@@ -19,16 +19,20 @@ import {
 } from '../trackers/types.ts';
 import { sameKey, shown } from '../trackers/values.ts';
 import {
+  BANK_AMOUNT,
   MAYBE,
   OF_CODE,
   OTHERS,
   type Pair,
   bankOf,
+  bankRefs,
   isOfBank,
   isShell,
   isSaidAlone,
   othersOf,
   samePayments,
+  togetherAs,
+  typeOfCode,
 } from './views/same.ts';
 import { TRANSACTIONS } from './views/trackers.ts';
 
@@ -39,7 +43,9 @@ interface Asked {
   said: string;
   /** The rows of the bank among which the owner chooses. */
   lines: string[];
-  /** Which of these each answer means. */
+  /** Which of them are one payment only together, as places in `lines`. Without it each of them stands for itself. */
+  groups?: number[][];
+  /** Which group each answer means. */
   options: number[];
 }
 type AllAsked = Record<string, Asked>;
@@ -53,6 +59,12 @@ const MOST_TEXT = 80;
 const short = (text: string): string => (text.length <= MOST_TEXT ? text : `${text.slice(0, MOST_TEXT)}…`);
 const nameOf = (x: Values, field = 'text'): string => short(textOf(x[field])) || 'a payment';
 const amountOf = (x: Values): string => shown(x['amount']);
+const refOf = (x: RowOf): string => textOf(x.data['ref']);
+/** Lines as the marks of a row name them. */
+const nameOfAll = (lines: readonly RowOf[]): string => togetherAs(lines.map(refOf));
+/** What the owner chooses between: the ids of rows, as they stand in one question. */
+const groupsOf = (a: Asked): string[][] =>
+  (a.groups ?? a.lines.map((_, i) => [i])).map((g) => g.flatMap((i) => a.lines[i] ?? []));
 
 /**
  * One payment is one row, also when the owner said it and a file of the bank has it (R-507). After each change of the
@@ -108,7 +120,8 @@ export class Payments {
       .all([changeId, TRANSACTIONS]);
     for (const { id, ref } of rows) {
       const row = findRow(t, String(id));
-      if (row !== null && row.deletedAt === null) this.#apart(t, row, [String(ref)]);
+      if (row !== null && row.deletedAt === null)
+        this.#apart(t, row, [togetherAs(bankRefs({ bank_ref: String(ref) }))]);
     }
   }
 
@@ -123,8 +136,12 @@ export class Payments {
     // A closed space rests as it is.
     if (isClosedSpace(a.space)) return false;
     const said = alive(t, a.said);
-    const lines = a.lines.map((id) => alive(t, id));
-    if (said === null || !isSaidAlone(said.data) || lines.every((l) => l === null)) {
+    // Of lines that are one payment only together, none may be missing.
+    const groups = groupsOf(a).map((ids) => {
+      const lines = ids.flatMap((id) => alive(t, id) ?? []);
+      return lines.length < ids.length ? null : lines;
+    });
+    if (said === null || !isSaidAlone(said.data) || groups.every((g) => g === null)) {
       if (card?.['state'] === 'open') t.updateCard(cardId, { state: 'superseded' });
       return true;
     }
@@ -136,78 +153,92 @@ export class Payments {
       options?: string[];
     };
     const at = a.options[options.indexOf(answer)];
-    const line = at === undefined ? undefined : lines[at];
-    if (line == null) {
+    const lines = at === undefined ? undefined : groups[at];
+    if (lines == null) {
       if (answer === NONE_OF_THEM)
         this.#apart(
           t,
           said,
-          lines.flatMap((l) => (l === null ? [] : [textOf(l.data['ref'])])),
+          groups.flatMap((g) => (g === null ? [] : [nameOfAll(g)])),
         );
       return true;
     }
-    this.#join(t, [{ said, line }]);
+    this.#join(t, [{ said, lines }]);
     return true;
   }
 
   #inSpace(t: Tx, c: Collection, left: AllAsked): void {
     if (liveRows(t, c).some((x) => isShell(x.data))) this.#tidy(t, c);
     const rows = liveRows(t, c);
-    this.#splitAgain(t, rows);
+    this.#splitAgain(t, c, rows);
     const said = rows.filter((x) => isSaidAlone(x.data));
-    const { sure, open } = samePayments(
+    const { sure, open: all } = samePayments(
       said,
       rows.filter((x) => isOfBank(x.data)),
     );
+    // A tracker without the place for what the bank booked cannot keep it, so nobody is asked about that.
+    const canKeep = hasField(c, BANK_AMOUNT);
+    const open = all.map((o) => ({
+      said: o.said,
+      meant: canKeep ? o.meant : o.meant.filter((g) => !isAbroad(o.said, g)),
+    }));
     // What the owner has written into a line of the bank is not taken away by code.
-    const [clear, theirs] = [sure.filter((p) => !isTheirs(p.line)), sure.filter((p) => isTheirs(p.line))];
+    const [clear, theirs] = [
+      sure.filter((p) => !p.lines.some(isTheirs)),
+      sure.filter((p) => p.lines.some(isTheirs)),
+    ];
     if (clear.length > 0) this.#join(t, clear);
-    const doubted = new Map<string, readonly RowOf[]>([
-      ...open.map((o) => [o.said.id, o.lines] as const),
-      ...theirs.map((p) => [p.said.id, [p.line]] as const),
+    const doubted = new Map<string, readonly (readonly RowOf[])[]>([
+      ...open.map((o) => [o.said.id, o.meant] as const),
+      ...theirs.map((p) => [p.said.id, [p.lines]] as const),
     ]);
     const joined = new Set(clear.map((p) => p.said.id));
     for (const x of said) {
       if (joined.has(x.id)) continue;
-      const lines = doubted.get(x.id) ?? [];
-      const refs = lines.map((l) => textOf(l.data['ref'])).join('\n');
+      const meant = doubted.get(x.id) ?? [];
+      const [lines, refs] = [once(meant), meant.map(nameOfAll).join('\n')];
       if (textOf(x.data[MAYBE]) !== refs)
         this.#write(t, x, { [MAYBE]: refs === '' ? null : refs }, { labels: labelsOf(lines), from: lines });
     }
     const waiting = Object.values(left);
     let isRoom = MOST_ASKED - Object.keys(left).filter((id) => stateOf(t, id) === 'open').length;
     for (const x of said) {
-      const lines = joined.has(x.id) ? [] : (doubted.get(x.id) ?? []).slice(0, MOST_LINES);
-      const known = waiting.filter((a) => a.said === x.id).flatMap((a) => a.lines);
+      const meant = joined.has(x.id) ? [] : (doubted.get(x.id) ?? []).slice(0, MOST_LINES);
+      const known = waiting.filter((a) => a.said === x.id).flatMap((a) => groupsOf(a).map(keyOf));
       // Nothing is left to choose from, as after a change of its day or its account.
-      if (lines.length === 0) this.#close(t, x.id, left);
-      if (isRoom <= 0 || lines.every((l) => known.includes(l.id))) continue;
-      const cardId = this.#ask(t, x, lines, left);
+      if (meant.length === 0) this.#close(t, x.id, left);
+      if (isRoom <= 0 || meant.every((g) => known.includes(keyOf(g.map((l) => l.id))))) continue;
+      const cardId = this.#ask(t, x, meant, left);
       if (cardId === null) return;
       isRoom--;
     }
   }
 
-  /** Of a payment whose words were deleted, the line of the bank stands for itself again. */
+  /** Of a payment whose words were deleted, the lines of the bank stand for themselves again. */
   #tidy(t: Tx, c: Collection): void {
     const writer = this.#p.trackers().sheet;
     const change = writer.newChange();
     for (const { id, data, labels } of liveRows(t, c)) {
       if (!isShell(data)) continue;
-      const line = isEmpty(data['bank_ref']) ? null : removedLine(t, c, data);
+      const lines = bankRefs(data).flatMap((ref) => removedLine(t, c, ref) ?? []);
       writer.remove(t, c, { recordId: id, changeId: change, labels, evidence: [] });
-      if (line !== null) writer.back(t, line, change);
+      for (const line of lines) writer.back(t, line, change);
     }
   }
 
-  /** A line of the bank that the owner has brought back by hand is a payment of its own. */
-  #splitAgain(t: Tx, rows: readonly RowOf[]): void {
+  /** A line of the bank that the owner has brought back by hand is a payment of its own, and so are those beside it. */
+  #splitAgain(t: Tx, c: Collection, rows: readonly RowOf[]): void {
     const lines = rows.filter((x) => isOfBank(x.data));
+    const writer = this.#p.trackers().sheet;
     for (const x of rows.filter((y) => !isEmpty(y.data['bank_ref']) && !isOfBank(y.data))) {
-      const back = lines.find(
-        (l) => sameKey(l.data['ref'], x.data['bank_ref']) && sameKey(l.data['account'], x.data['account']),
-      );
-      if (back !== undefined) this.#apart(t, x, [textOf(back.data['ref'])]);
+      const refs = bankRefs(x.data);
+      const isBack = (ref: string): boolean =>
+        lines.some((l) => sameKey(l.data['ref'], ref) && sameKey(l.data['account'], x.data['account']));
+      const away = refs.filter((ref) => !isBack(ref));
+      if (away.length === refs.length) continue;
+      const change = writer.newChange();
+      for (const id of away.flatMap((ref) => removedLine(t, c, ref) ?? [])) writer.back(t, id, change);
+      this.#apart(t, x, [togetherAs(refs)]);
     }
   }
 
@@ -218,54 +249,63 @@ export class Payments {
       delete left[cardId];
     }
   }
-  #ask(t: Tx, said: RowOf, lines: readonly RowOf[], left: AllAsked): string | null {
+  #ask(t: Tx, said: RowOf, meant: readonly (readonly RowOf[])[], left: AllAsked): string | null {
     const threadId = threadOf(t, said);
     if (threadId === null) return null;
     // Two lines that read the same are one answer: which of them it is makes no difference.
     const options = new Map<string, number>();
-    lines.forEach((l, i) => {
-      const text = `${nameOf(l.data)}, ${textOf(l.data['date'])}`;
+    const isPlain = meant.every((g) => g.length === 1 && !isAbroad(said, g));
+    meant.forEach((g, i) => {
+      const text = g.map((l) => inWords(l, isPlain)).join(' + ');
       if (!options.has(text)) options.set(text, i);
     });
+    const lines = once(meant);
     this.#close(t, said.id, left);
     const cardId = t.putCard({
       ...{ kind: 'question', threadId, createdBy: 'engine', labels: privateIn(said.space, [said, ...lines]) },
       body: {
-        prompt: `You told me of ${nameOf(said.data)}, ${amountOf(said.data)}, on ${textOf(said.data['date'])}. Which line of your bank is it?`,
+        prompt: `You told me of ${nameOf(said.data)}, ${amountOf(said.data)}, on ${textOf(said.data['date'])}. ${isPlain ? 'Which line of your bank is it?' : 'Which of these at your bank is it?'}`,
         ...{ options: [...options.keys(), NONE_OF_THEM], allowFreeText: false },
       },
     });
     left[cardId] = {
-      ...{ space: said.space, said: said.id, lines: lines.map((l) => l.id), options: [...options.values()] },
+      ...{ space: said.space, said: said.id, lines: lines.map((l) => l.id) },
+      groups: meant.map((g) => g.map((l) => lines.indexOf(l))),
+      options: [...options.values()],
     };
     return cardId;
   }
 
-  /** Two rows become the one of the owner, which has the line of the bank beside their words. */
+  /** The rows of one payment become the one of the owner, which has the lines of the bank beside their words. */
   #join(t: Tx, pairs: readonly Pair<RowOf>[]): void {
     const writer = this.#p.trackers().sheet;
     const change = writer.newChange();
-    for (const { said, line } of pairs) {
-      const { account = null } = line.data;
+    for (const { said, lines } of pairs) {
+      const { account = null } = lines[0]?.data ?? {};
       const values = {
-        ...bankOf(line.data),
+        ...bankOf(
+          lines.map((l) => l.data),
+          said.data,
+        ),
         ...(isEmpty(said.data['account']) ? { account } : {}),
         [MAYBE]: null,
       };
-      this.#write(t, said, values, { labels: line.labels, from: [line], change });
-      const c = findCollection(t, line.space, line.collection);
-      if (c !== null)
+      this.#write(t, said, values, { labels: labelsOf(lines), from: lines, change });
+      const c = findCollection(t, said.space, said.collection);
+      if (c === null) continue;
+      for (const line of lines)
         writer.remove(t, c, {
           ...{ recordId: line.id, changeId: change, labels: line.labels },
           evidence: evidenceOf(t, [line]),
         });
     }
     const [first] = pairs;
-    if (first === undefined) return;
-    const { said, line } = first;
+    const [line] = first?.lines ?? [];
+    if (first === undefined || line === undefined) return;
+    const { said } = first;
     const text =
       pairs.length === 1
-        ? `What you told me, ${nameOf(said.data)}, and ${nameOf(line.data)} in the file of your bank are one payment of ${amountOf(line.data)}. It is one row now.`
+        ? joinedAs(first)
         : `${pairs.length} payments that you had told me are in the file of your bank too. Each is one row now.`;
     const threadId = threadOf(t, line) ?? threadOf(t, said);
     if (threadId === null) return;
@@ -273,7 +313,7 @@ export class Payments {
       ...{ code: FILLED, text, actions: ['undo', 'ack'], threadId },
       labels: privateIn(
         said.space,
-        pairs.flatMap((p) => [p.said, p.line]),
+        pairs.flatMap((p) => [p.said, ...p.lines]),
       ),
     });
     if (card !== null) writer.rename(t, change, card);
@@ -281,7 +321,12 @@ export class Payments {
 
   #apart(t: Tx, said: RowOf, refs: readonly string[]): void {
     const others = [...new Set([...othersOf(said.data), ...refs])].join('\n');
-    const bank = isEmpty(said.data['bank_ref']) ? {} : { bank_ref: null, bank_text: null, bank_date: null };
+    const bank = isEmpty(said.data['bank_ref'])
+      ? {}
+      : {
+          ...{ bank_ref: null, bank_text: null, bank_date: null },
+          ...(isEmpty(said.data[BANK_AMOUNT]) ? {} : { [BANK_AMOUNT]: null }),
+        };
     this.#write(t, said, { ...bank, [OTHERS]: others, [MAYBE]: null }, { labels: said.labels, from: [said] });
   }
 
@@ -302,20 +347,44 @@ export class Payments {
   }
 }
 
-const hasFields = (c: Collection): boolean => OF_CODE.every((f) => c.schema.fields.some((x) => x.name === f));
+/** Whether a field of code is there and holds what code writes: the owner may have one of that name for something else. */
+const hasField = (c: Collection, name: string): boolean =>
+  c.schema.fields.some((x) => x.name === name && x.type === typeOfCode(name));
+const hasFields = (c: Collection): boolean =>
+  OF_CODE.every((name) => name === BANK_AMOUNT || hasField(c, name));
+/** A line that the bank has booked in another currency than the owner had said. */
+const isAbroad = (said: RowOf, lines: readonly RowOf[]): boolean =>
+  lines.some((l) => currencyOf(l.data) !== currencyOf(said.data));
+const currencyOf = (x: Values): string => textOf((x['amount'] as Values | null | undefined)?.['currency']);
+const once = (groups: readonly (readonly RowOf[])[]): RowOf[] => [...new Set(groups.flat())];
+const keyOf = (ids: readonly string[]): string => ids.toSorted().join(' ');
+/** A line of the bank as an answer. Its amount stands there where it is another one than the owner had said. */
+const inWords = (l: RowOf, isPlain: boolean): string =>
+  `${nameOf(l.data)}, ${textOf(l.data['date'])}${isPlain ? '' : `, ${amountOf(l.data)}`}`;
+/** What the owner reads of one payment that is one row now. */
+function joinedAs({ said, lines }: Pair<RowOf>): string {
+  const names = lines.map((l) =>
+    lines.length === 1 ? nameOf(l.data) : `${nameOf(l.data)} (${amountOf(l.data)})`,
+  );
+  const there =
+    names.length === 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+  const isBooked = isAbroad(said, lines);
+  const booked = isBooked ? `, booked as ${amountOf(lines[0]?.data ?? {})}` : '';
+  return `What you told me, ${nameOf(said.data)}, and ${there} in the file of your bank are one payment of ${amountOf(said.data)}${booked}. It is one row now.`;
+}
 const isTheirs = (x: RowOf): boolean => x.data['source'] === 'owner';
 const alive = (r: Reader, id: string): RowOf | null => {
   const row = findRow(r, id);
   return row === null || row.deletedAt !== null ? null : row;
 };
 /** The row that a line of the bank was before it was joined. */
-function removedLine(r: Reader, c: Collection, joined: Values): string | null {
+function removedLine(r: Reader, c: Collection, ref: string): string | null {
   const row = r
     .prepare(
       `SELECT id FROM records WHERE space = ? AND collection = ? AND deleted_at IS NOT NULL
          AND data ->> '$.ref' = ? AND data ->> '$.amount' IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT 1`,
     )
-    .get([c.space, c.slug, textOf(joined['bank_ref'])]);
+    .get([c.space, c.slug, ref]);
   return row === undefined ? null : String(row['id']);
 }
 const stateOf = (r: Reader, cardId: string): string =>
