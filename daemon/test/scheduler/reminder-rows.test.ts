@@ -103,25 +103,29 @@ test('reminders.conditions: what a page wrote into a row keeps no reminder away,
   const values = { next_step: 'Nothing' };
   const { value } = await x.use(thread, 'upsert', { collection: 'pipeline', key: { firm: 'Birch' }, values });
   const id = value.records?.[0]?.id ?? assert.fail();
-  const says = (o?: { outside: boolean }): boolean | null =>
+  const says = (value: string, o?: { outside: boolean }): boolean | null =>
     x.store.readTx((r) =>
       reminderRows.holds(
         r,
         'primary',
-        row({ space: 'work', tracker: 'pipeline', key: 'Birch', field: 'next_step', value: 'nothing' }),
+        row({ space: 'work', tracker: 'pipeline', key: id, field: 'next_step', value }),
         o,
       ),
     );
   assert.equal(x.row(id).origin, 'untrusted');
-  assert.equal(says(), null, 'nobody can say, so the reminder comes');
-  assert.equal(says({ outside: true }), true, 'that it is done may come from outside: Undo is there');
+  assert.equal(says('nothing'), null, 'nobody can say, so the reminder comes');
+  assert.equal(
+    says('nothing', { outside: true }),
+    true,
+    'that it is done may come from outside: Undo is there',
+  );
 
   await x.edit({
     type: 'upsert',
     recordId: id,
     rev: x.row(id).rev,
-    values: { firm: 'Birch', next_step: 'Nothing' },
+    values: { firm: 'Birch Capital', next_step: 'Done' },
   });
   assert.equal(x.row(id).origin, 'owner');
-  assert.equal(says(), true, 'the owner says the same');
+  assert.equal(says('done'), true, 'what the owner wrote over it counts');
 });
