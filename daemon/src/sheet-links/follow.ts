@@ -228,7 +228,7 @@ export class Follower implements SheetLinks {
     return links.map((l) => `${nameOf(l.collection)} had been told to follow a file. It does not any more.`);
   }
 
-  /** Links that a purge has emptied: the owner is told once, as the sheet would have brought back what they deleted. */
+  /** Links that have ended: the owner is told once, as the sheet would have brought back what they deleted. */
   tellEnded(t: Tx): void {
     for (const link of linksIn(t, 'ended')) {
       dropLink(t, link);
@@ -236,7 +236,7 @@ export class Follower implements SheetLinks {
       this.#settle(t, link);
       this.#tell(t, link, {
         code: HELD,
-        text: `${nameOf(link.collection)} does not follow its sheet any more: something that came from it was deleted for good, and the sheet would bring it back.`,
+        text: `${nameOf(link.collection)} does not follow its sheet any more: something that came from it was deleted for good or is in your vault now, and the sheet would bring it back.`,
         actions: ['ack'],
       });
     }
@@ -247,6 +247,9 @@ export class Follower implements SheetLinks {
    * is followed.
    */
   async look(signal: AbortSignal): Promise<void> {
+    // The vault ends a link as well, when it takes something out that came by it.
+    if (this.#p.store().readTx((r) => linksIn(r, 'ended')).length > 0)
+      this.#p.store().tx((t) => this.tellEnded(t));
     const links = this.#p.store().readTx((r) => (isPaused(r) ? [] : linksIn(r, 'on', 'held')));
     const books = links.length === 0 ? null : await this.#p.workbooks();
     if (books === null) return;

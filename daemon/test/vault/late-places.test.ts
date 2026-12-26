@@ -42,10 +42,18 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   watches: ['state'],
   mandate_drafts: ['draft', 'source'],
   audit_log: ['body', 'salt'],
+  records: ['data'],
+  record_history: ['before', 'after', 'evidence'],
+  sheet_links: ['rel_path', 'place', 'columns'],
+  sheet_base: ['key', 'data', 'was'],
+  entities: ['name', 'handles'],
+  contacts_sent: ['handle'],
+  outward_text: ['origin', 'learned_from'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
 const DEVICE = 'what a device tells of itself, and no words of anybody';
+const HOME = 'read again out of its file in `home/`, in which the vault looks for secrets by itself';
 const SIGNED =
   'the owner signed it, so it stays word for word, and they are told where the value still stands';
 /** Nothing is taken out of these, and why that is right. */
@@ -71,6 +79,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   policy_items: { value: SIGNED, signature: SIGNED },
   rule_changes: { before: 'the row of a signed rule as it was, with its signature', after: SIGNED },
   folders: { label: 'the name of what was signed, by which it is found', path: SIGNED, body: SIGNED },
+  collections: { schema: HOME, views: HOME },
   cursors: { position: 'a place in what a service sends' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
@@ -86,19 +95,11 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   proposals: ['diff_blob'],
   leases: ['resource'],
   automations: ['addresses'],
-  collections: ['schema', 'views'],
-  outward_text: ['origin', 'learned_from'],
-  entities: ['name', 'handles'],
-  contacts_sent: ['handle'],
   home_paths: ['path'],
   kept_files: ['path', 'moved_to', 'temporary', 'old_blob', 'made_folders', 'put_aside'],
   imports: ['source_blob', 'report'],
   tombstones: ['reason'],
   occurrences: ['event_blob'],
-  records: ['data'],
-  record_history: ['before', 'after', 'evidence'],
-  sheet_links: ['rel_path', 'place', 'columns'],
-  sheet_base: ['key', 'data', 'was'],
   accounts: ['label', 'config'],
   telegram_messages: ['sender', 'chat_title', 'text', 'attachment'],
   cache: ['blob'],

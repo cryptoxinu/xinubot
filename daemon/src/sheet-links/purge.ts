@@ -1,4 +1,5 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Row, Tx } from '../store/index.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const LINK = "'shl:' || l.space || '/' || l.collection";
@@ -15,6 +16,18 @@ const ENDS = `
     OR EXISTS (SELECT 1 FROM doc_files d WHERE d.id IN ${REFS} AND d.space = l.space
       AND d.place = 'folder:' || l.folder_id || '/' || l.rel_path)`;
 
+/** It stays without its words until the owner was told that it ended. Of one that nobody followed there is nothing to say. */
+const END = `UPDATE sheet_links SET rel_path = '', place = '{}', columns = '{}', fills = '[]', last = NULL,
+  seen = NULL, why = iif(state = 'known', NULL, 'gone'), state = 'ended' WHERE space || '/' || collection = :key`;
+/** Ends the link of this tracker with all that it knew of the lines, as the next step would bring them back. */
+export function endLink(t: Tx, { space, collection }: Row): void {
+  t.prepare('DELETE FROM sheet_base WHERE space = ? AND collection = ?').run([
+    String(space),
+    String(collection),
+  ]);
+  t.prepare(END).run({ key: `${String(space)}/${String(collection)}` });
+}
+
 /** What a purge takes out of the links, also while their module is off. */
 export const sheetLinkRows: RowPlace[] = [
   {
@@ -26,12 +39,10 @@ export const sheetLinkRows: RowPlace[] = [
     remove: 'DELETE FROM sheet_base WHERE rowid = :key',
   },
   {
-    // It stays without its words until the owner was told that it ended. Of one that nobody followed there is nothing to say.
     ...{ name: 'sheet_links.rel_path sheet_links.place sheet_links.columns', table: 'sheet_links' },
     ...{ kind: 'record', ids: 'shl:', key: "x.space || '/' || x.collection", at: 'x.created_at' },
     title: "'The sheet that a tracker follows'",
     goes: `SELECT 'shl:' || space || '/' || collection AS ref FROM (${ENDS})`,
-    remove: `UPDATE sheet_links SET rel_path = '', place = '{}', columns = '{}', fills = '[]', last = NULL,
-               seen = NULL, why = iif(state = 'known', NULL, 'gone'), state = 'ended' WHERE space || '/' || collection = :key`,
+    remove: END,
   },
 ];

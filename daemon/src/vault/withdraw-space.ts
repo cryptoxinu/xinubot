@@ -1,3 +1,4 @@
+import type { Json } from '@xinu/proto';
 import { purgeRows } from '../audit/purge.ts';
 import { DROP_ENTRIES } from '../documents/purge.ts';
 import { putNotice } from '../engine/health.ts';
@@ -9,6 +10,8 @@ import { placeholder } from '../redact/patterns.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import type { BlobStore, Row, Tx } from '../store/index.ts';
 import type { Reach } from './reach.ts';
+import { endLink } from '../sheet-links/purge.ts';
+import { changeRecord, changeRevision, forgetDigests } from './withdraw-records.ts';
 import { type SignedKind, tellSigned } from './withdraw-signed.ts';
 import { isSame, parsed } from './withdraw-values.ts';
 
@@ -32,9 +35,11 @@ interface Parts {
   /** The conversation in which the value was given. */
   threadId: string;
   tombstone: string;
+  /** The conversations in which the words stood. */
+  threads: readonly string[];
 }
-/** `signed`: what the owner signed and what has the words, which stays. */
-type Changing = Parts & { signed: SignedKind[] };
+/** `signed`: what the owner signed and what has the words, which stays. `least`: what goes whenever a thing was written. */
+export type Changing = Parts & { signed: SignedKind[]; least: readonly Swap[] };
 interface OfSpace {
   columns: readonly string[];
   /** The row is `x`, and the conversation that it came from `th`. */
@@ -69,6 +74,8 @@ function rewrite(t: Tx, table: string, x: Row, columns: readonly string[], swaps
   });
 }
 const JSONS: ReadonlySet<string> = new Set(['wiki_pages.aliases', 'wiki_sources.ref']);
+/** The next step would bring it back out of the sheet, so the whole link ends, and the owner is told. */
+const endsLink = ({ t }: Parts, x: Row): void => endLink(t, x);
 
 /** What the search has of a picture in its space. A changed entry is another one, so that its vector is made anew too. */
 function rewriteEntries({ t, clock }: Parts, picture: string, swaps: readonly Swap[]): void {
@@ -203,6 +210,52 @@ export const OF_SPACE = {
     // The chain runs over the digests, so it still holds.
     change: ({ t, tombstone }, x) => purgeRows(t, [Number(x['n'])], tombstone),
   },
+  // The word of a conversation goes by the change that gave it, and with that out of the row.
+  records: {
+    ...{ columns: ['data'], from: `records x ${NO_TALK}`, space: 'x.space', at: 'x.updated_at' },
+    change: changeRecord,
+  },
+  record_history: {
+    columns: ['before', 'after', 'evidence'],
+    from: `record_history x JOIN records k ON k.id = x.record_id LEFT JOIN runs r ON r.id = x.run_id
+           LEFT JOIN threads th ON th.id = r.thread_id`,
+    ...{ space: 'k.space', at: 'x.at', change: changeRevision },
+  },
+  sheet_base: {
+    ...{ columns: ['key', 'data', 'was'], from: `sheet_base x ${NO_TALK}`, space: 'x.space' },
+    ...{ at: 'x.created_at', change: endsLink },
+  },
+  sheet_links: {
+    ...{ columns: ['rel_path', 'place', 'columns'], from: `sheet_links x ${NO_TALK}`, space: 'x.space' },
+    ...{ at: 'x.created_at', change: endsLink },
+  },
+  entities: {
+    columns: ['name', 'handles'],
+    ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x, swaps) => {
+      rewrite(t, 'entities', x, ['name'], swaps);
+      // Nobody is reached at a stand-in.
+      const handles = (parsed(x['handles']) as Json[]).filter((h) =>
+        isSame(swapped(h, swaps, { whole: 'all' }), h),
+      );
+      t.prepare('UPDATE entities SET handles = ? WHERE rowid = ?').run([
+        ...[JSON.stringify(handles), Number(x['n'])],
+      ]);
+    },
+  },
+  contacts_sent: {
+    ...{ columns: ['handle'], from: `contacts_sent x JOIN accounts k ON k.id = x.account_id ${NO_TALK}` },
+    ...{ space: 'k.space', at: 'x.created_at' },
+    // The next send to it is a first one again.
+    change: ({ t }, x) => void t.prepare('DELETE FROM contacts_sent WHERE rowid = ?').run([Number(x['n'])]),
+  },
+  outward_text: {
+    columns: ['origin', 'learned_from'],
+    from: 'outward_text x JOIN runs r ON r.id = x.root_id JOIN threads th ON th.id = r.thread_id',
+    ...{ space: 'th.space', at: 'x.created_at' },
+    // The count of the task stays.
+    change: ({ t }, x, swaps) => void rewrite(t, 'outward_text', x, ['origin', 'learned_from'], swaps),
+  },
   grants: {
     ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
     ...signed('permission'),
@@ -227,7 +280,7 @@ export const OF_SPACE = {
 
 /** The rows that were found, as they are now. */
 export function rewriteSpace(parts: Parts, found: readonly Found[], reach: Reach): void {
-  const p: Changing = { ...parts, signed: [] };
+  const p: Changing = { ...parts, signed: [], least: reach.least(null) };
   for (const { table, n } of found) {
     const of: OfSpace = OF_SPACE[table];
     const x = p.t
@@ -240,5 +293,6 @@ export function rewriteSpace(parts: Parts, found: readonly Found[], reach: Reach
     const thread = typeof x['of_thread'] === 'string' ? x['of_thread'] : null;
     of.change(p, x, reach.at(thread, Number(x['of_time'])));
   }
+  forgetDigests(p.t, p.threads);
   tellSigned(p.t, p.threadId, p.signed);
 }
