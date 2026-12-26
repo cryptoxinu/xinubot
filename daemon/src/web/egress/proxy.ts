@@ -24,7 +24,14 @@ export interface EgressRequest {
   allowedHosts?: string[];
   /** The key of a provider entry, `<space>/<slug>`, whose model server runs on this Mac. */
   localEndpoint?: string;
+  /** Of Chrome alone: hosts that it does not get, such as those of the list of advertising. It can only refuse. */
+  refuses?: (host: string) => boolean;
 }
+/**
+ * A name that no network knows. The proxy itself answers for it, once the credential is right: Chrome opens it before its
+ * first page, hands over the credential there and keeps it in memory (spike E3, H3).
+ */
+export const PRIME_HOST = 'prime.test';
 export interface EgressProxy {
   issue(s: EgressRequest): Promise<EgressCredential>;
   /** Also closes its open connections. */
@@ -38,6 +45,9 @@ interface Issued {
   runId?: string;
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
+  refuses?: (host: string) => boolean;
+  /** The refused hosts that stand in the log already: a page asks for the same one hundreds of times. */
+  told: Set<string>;
   open: Set<Duplex>;
 }
 
@@ -108,6 +118,8 @@ export class Proxy implements EgressProxy {
       (s.client === 'chrome' || this.#p.localEndpoint(s.localEndpoint) === null)
     )
       throw new XinuError('policy_blocked', 'the owner has confirmed no model server of this name for it');
+    if (s.refuses !== undefined && s.client !== 'chrome')
+      throw new XinuError('invalid_argument', 'only Chrome has hosts that it does not get');
     const hosts = s.client === 'chrome' ? null : new Set((s.allowedHosts ?? []).map(exactHost));
     // An install can be worded so that nobody recognises it. This way sees no path, so it cannot hold somebody to the one
     // package and version that the owner allowed, and it opens these to nobody (CHANGES 423).
@@ -115,8 +127,9 @@ export class Proxy implements EgressProxy {
       throw new XinuError('policy_blocked', 'a source of packages is open to no job');
     const [id, password] = [this.#p.newId(), randomBytes(32).toString('base64url')];
     const c: Issued = {
-      ...{ id, digest: digestOf(password), client: s.client, open: new Set() },
+      ...{ id, digest: digestOf(password), client: s.client, open: new Set(), told: new Set() },
       hosts,
+      ...(s.refuses === undefined ? {} : { refuses: s.refuses }),
       ...(s.runId === undefined ? {} : { runId: s.runId }),
       ...(s.localEndpoint === undefined ? {} : { localEndpoint: s.localEndpoint }),
     };
@@ -209,6 +222,11 @@ export class Proxy implements EgressProxy {
       throw new XinuError('policy_blocked', 'this address is not open to it', { reason });
     };
     if (c.open.size > MOST_CONNECTIONS) return refuse('too_many');
+    if (host !== null && c.refuses?.(host) === true) {
+      if (!c.told.has(host)) log.refuse({ ...asker, host, port }, 'advertising');
+      c.told.add(host);
+      throw new XinuError('policy_blocked', 'this address is not open to it', { reason: 'advertising' });
+    }
     const local = c.localEndpoint === undefined ? null : localEndpoint(c.localEndpoint);
     const isLocal = local !== null && host === hostOf(local.host) && port === local.port;
     if (c.hosts !== null && !isLocal) {
@@ -250,6 +268,10 @@ export class Proxy implements EgressProxy {
       const url = URL.canParse(req.url ?? '') ? new URL(req.url ?? '') : null;
       if (url?.protocol !== 'http:' || url.username !== '' || url.password !== '')
         throw new XinuError('invalid_argument', 'no address of a web page');
+      if (c.client === 'chrome' && url.hostname === PRIME_HOST) {
+        res.writeHead(200, { 'content-type': 'text/plain', 'content-length': 0, connection: 'close' }).end();
+        return done();
+      }
       const port = url.port === '' ? 80 : Number(url.port);
       const to = await this.#dial(c, url.hostname, port, gone);
       if (res.destroyed) return void to.destroy();

@@ -16,6 +16,9 @@ import { type SignedOffice, addedTo, namesIn, signedOffice } from './office.ts';
 
 const SIGNS = 'which only the owner does. Leave it as it is, and make the other changes without it';
 
+/** The lists of what a package holds. */
+const LISTS = /^\[Content_Types\]\.xml$|(?:^|\/)_rels\//i;
+
 const NOTHING: SignedOffice = {
   ...{
     standing: [],
@@ -53,6 +56,11 @@ export class Unsigned {
       throw needsApp(
         `${stuck}. A change would stand above it, so tell the owner so in one sentence and ask for a file without it`,
       );
+  }
+  /** Whether something goes out of the sheets themselves, and not only a digital signature with its parts. */
+  get isInSheets(): boolean {
+    const { cells, spans } = this.#office;
+    return cells.length > 0 || [...spans.keys()].some((part) => !LISTS.test(part));
   }
   get parts(): ReadonlySet<string> {
     return this.#office.parts;

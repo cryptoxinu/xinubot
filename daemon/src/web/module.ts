@@ -60,6 +60,8 @@ declare module '../host.ts' {
     robots: Robots;
     /** The places of `sources/origins.json`, for jobs that ship with us (L91b). */
     reviewedSources: ReviewedSources;
+    /** What was read of the web lately, for a part that asks those places by itself. */
+    webCache: WebCache;
   }
 }
 
@@ -180,7 +182,11 @@ export function webModule(o: WebOptions): DaemonModule {
       };
       h.provide('fetchPage', pageForOwner(fetching));
       h.provide('robots', robotsReader(pages, clock));
-      h.provide('reviewedSources', reviewedSources(pages));
+      h.provide(
+        'reviewedSources',
+        reviewedSources(pages, () => clock.now()),
+      );
+      h.provide('webCache', cache);
       const fetch = fetchTool(fetching);
       h.extend('toolRegistry', (r) => {
         r.register(search);
