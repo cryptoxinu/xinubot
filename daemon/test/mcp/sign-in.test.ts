@@ -380,7 +380,8 @@ test('identity.another: whoever is added beside the first is a server of their o
 
 test('identity.not_taken: whoever signs in and is not taken leaves nothing in the row of the first', async (t) => {
   const { x, desk, id, s } = await lab(t, { more: named() });
-  s.session = 'of-sam';
+  // A server of before, which names each conversation.
+  [s.era, s.session] = ['legacy', 'of-sam'];
   await x.signIn(id, desk.auth, sam);
   await x.rest();
   await x.sign(id, reads);
