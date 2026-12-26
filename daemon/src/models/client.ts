@@ -5,7 +5,7 @@ import type { Clock, RedactHit, Redactor } from '../ports.ts';
 import { type Breakers, profileKey } from './breakers.ts';
 import type { Catalogue, Denial } from './catalogue.ts';
 import { type Chain, type Target, effortFor } from './chain.ts';
-import { type Failure, classify, movesOn, retryable } from './errors.ts';
+import { type Failure, type Lost, classify, movesOn, retryable } from './errors.ts';
 import type { Health } from './health.ts';
 import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
@@ -152,10 +152,10 @@ export class FallbackClient implements ModelClient {
     const failed = (
       code: ErrorCode,
       detail: string,
-      o: { ref?: ModelRef; hadOutput?: boolean; skipped?: Skipped[]; broke?: true; paid?: ModelRef[] } = {},
+      o: { ref?: ModelRef; hadOutput?: boolean; skipped?: Skipped[]; lost?: Lost; paid?: ModelRef[] } = {},
     ): ModelEvent => ({ type: 'error', code, retryable: retryable(code), hadOutput: false, detail, ...o });
     /** What the failures on the way mean for whoever would ask again. */
-    const marks: { broke?: true; paid?: ModelRef[] } = {};
+    const marks: { lost?: Lost; paid?: ModelRef[] } = {};
     let clean: Clean;
     try {
       clean = redactRequest(this.#o.redactor(), req);
@@ -251,7 +251,7 @@ export class FallbackClient implements ModelClient {
           continue;
         }
         const { failure, hadOutput } = out;
-        if (failure.broke === true) marks.broke = true;
+        if (failure.lost !== undefined) marks.lost = failure.lost;
         if (out.isPaid) marks.paid = [...(marks.paid ?? []), ref];
         if (hadOutput || !(movesOn(failure.code) || failure.misplaced === true)) {
           yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput, ...marks });
@@ -526,7 +526,8 @@ export class FallbackClient implements ModelClient {
       const detail = refused instanceof XinuError ? refused.message : 'the cost could not be reserved';
       return { code, cools: null, detail };
     }
-    if (transport.timedOut) return { code: 'timeout', cools: null, detail: 'it stopped answering' };
+    if (transport.timedOut)
+      return { code: 'timeout', cools: null, lost: 'silent', detail: 'it stopped answering' };
     if (transport.failure !== null) return classify(transport.failure, this.#o.clock.now());
     if (transport.misplaced !== null) {
       const { code, message } = transport.misplaced;
@@ -545,7 +546,7 @@ export class FallbackClient implements ModelClient {
     const kind = e instanceof Error ? e.name : 'unknown';
     this.#o.log().info('models.stream_error', { provider: p.provider, kind, code: connectionCode(e) });
     return transport.sent
-      ? { code: 'provider_error', cools: null, broke: true, detail: 'the stream broke' }
+      ? { code: 'provider_error', cools: null, lost: 'broke', detail: 'the stream broke' }
       : { code: 'provider_error', cools: null, detail: 'the request could not be written for it' };
   }
 
@@ -574,7 +575,7 @@ const livesLong = (wire: Wire, m: ReturnType<typeof placeMarks>): boolean =>
 function brokenBy(f: Finish | null, o: { shaped: boolean; hadOutput: boolean }): Failure | null {
   const broken = (detail: string): Failure => ({ code: 'provider_error', cools: null, detail });
   if (f === null || f.reason === 'broken')
-    return { ...broken('the stream ended before the answer did'), broke: true };
+    return { ...broken('the stream ended before the answer did'), lost: 'broke' };
   if (f.reason === 'bad_shape' && !o.shaped) return broken('it could not keep to the shape of a tool');
   if (f.reason === 'length' && !o.hadOutput && f.reasoned === true)
     return broken('reasoning used up the output limit, so there is no answer');

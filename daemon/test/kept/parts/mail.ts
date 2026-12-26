@@ -136,6 +136,7 @@ export const mail: Part = {
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     const said = await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected', JSON.stringify(said));
+    await w.sign({ kind: 'thing_setting', key: `mail:${id}:sends`, value: true });
 
     // Whom the owner writes to most, and one tap that says who that is.
     await phone.change('POST', '/imports', { kind: 'people', input: { space: 'personal' } });
