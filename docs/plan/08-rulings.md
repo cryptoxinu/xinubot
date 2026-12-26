@@ -7252,7 +7252,8 @@ that entry 380 left open. The rule for words stays as it is and is what counts w
 2. **Nothing of a skill is made at a question.** What the skills say is made when one is saved or switched on, and when the
    model wakes. A message waits at most 50 ms. The model that is missing, asleep, late or failing leaves the words alone, and
    says so only where memory already does. The vectors are held in memory: no table, no migration.
-3. **The nearest skill is nearly always the right one; the question is whether any is meant.** Five signals are weighed
+3. **What is hard is to tell whether any skill is meant,** and less which one: in our own sets the right one is mostly the
+   nearest. Five signals are weighed
    together: how near the whole of what the skill says is, how far it leads the second, its words, how near the message is
    to everyday talk (`skills/everyday.ts`), and whether it asks how something is. The weights are fitted to the model that
    ships. Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
