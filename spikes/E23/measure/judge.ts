@@ -203,7 +203,7 @@ function apart(events: Note[], memory: string): Point {
       `process of the app ${String(b?.['app'])}, of the page ${String(b?.['page'])}`,
       `names that the bridge adds for the page: ${told(list(b?.['added']))}`,
       `calls from other frames refused: closed ${counts(b ?? { kind: '', at: 0 })['bridge-other-frame-refused'] ?? 0}, open ${counts(open ?? { kind: '', at: 0 })['bridge-other-frame-refused'] ?? 0}`,
-      `the secret of the app in an the memory (-1: not read): app ${finds('closed app')}, page ${finds('closed page')}, page that was given it ${finds('leaky page')}; ${weight('closed page')} MB of the page read`,
+      `the secret of the app in the memory (-1: not read): app ${finds('closed app')}, page ${finds('closed page')}, page that was given it ${finds('leaky page')}; ${weight('closed page')} MB of the page read`,
     ],
   };
 }

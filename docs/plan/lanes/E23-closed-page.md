@@ -54,7 +54,71 @@ Three more, which decide how L90c is built and not whether:
 
 ## Result
 
-To be written by the builder: the verdict in one line; the table of Q1 to Q9 with yes, no or "scripts off"; the
-table of settings, each with the version it was proved on; what stays open, as rows for the accepted risks; the
-figures of Q9. On a yes, L90c takes the table of settings as it stands (its rule 45). On a no, the designer marks
-L90c `dropped`, and R-426 and rule 44 of L90 hold.
+**Verdict: no for the frame as R-422 words it, because of the leash (Q6). On a rented Mac and in the simulator nothing got out of
+the page.** A narrower form, the bot's script in a worker of a page that is the app's own, repairs two of the leash's three parts.
+The third, 150 MB, no form can keep: the system tells an app nothing of a page's memory. A real iPhone and a real Mac are still to be
+measured (`spikes/E23/OWNER-STEPS.md`).
+
+Measured on macOS 27.0.1 and in the simulator of iOS 27.2, Xcode 27.2, on 2026-12-26. Not tried: an older system, mobile data.
+Runs: 51931678091 (all points) and 51936409948 (the closed page alone, then an open one, with a picture after each), in both of which
+the capture that decides lost no packet, and 51923845526 (each setting alone; its capture lost
+packets, so it is used only for what it saw getting out, never for a silence).
+
+| # | Mac | Simulator | What was seen |
+|---|---|---|---|
+| Q1 | yes | yes | 0 look-ups, 0 packets, 0 arrivals from the closed page. The open page got out by 43 of 49 ways. Without scripts: 0, control 11 of 15. In a worker: 0, control 9 of 11 |
+| Q2 | yes | yes | 0 of 26 ways left the page, nothing was downloaded, no other app opened. The open page left by 16 on the Mac, but it opened no other app there either (telephone, mail, our own scheme), so that part is for the sitting. The one packet counted at `location` came from the open page before it: the same port of the sender |
+| Q3 | yes | yes | 0 files with the page's word while it was open, after it was closed, and after the app was ended with it open. The open page left 7 and 8 |
+| Q4 | yes | yes | 0 of 30 asks were granted, 0 questions of the system, the clipboard neither read nor written. The open page brought up the questions for microphone, place and local network, wrote to the clipboard and kept the screen on. Run alone, the closed page left the screen free of questions; the open page after it did not. Passkeys, payment, notices and full screen were not granted to the open page either, so for them this proves little |
+| Q5 | yes | yes | Another process. All its memory was read: the app's secret 0 times, in the app itself 5 and 3 times, in a page that was handed it 8 times. Calls from other frames were refused |
+| Q6 | **no** | **no** | See below |
+| Q7 | in part | not shown | Under a picture 3 keys stayed 3. The clicks of the control did not reach the page either, so clicks are not shown. A finger is for the sitting |
+| Q8 | not tried | not shown | The app's bar did not come up in the simulator, which may be its keyboard of the Mac. Hidden fields and auto-fill: no setting was found, so the check of the bundle has to refuse them |
+| Q9 | 0.3 to 0.7 s, 16 MB | 0.7 to 0.9 s, 17 MB | First word of a page, and the weight of its process. Within the budget, but on a Mac's processor |
+
+**Ways that even the open page did not show,** so they count as not proved and the check of the bundle must refuse them: `prefetch`,
+speculation rules, icons, `<model>`, service workers, and names of links that nobody taps; without scripts also `dns-prefetch`.
+
+### The leash
+
+| Part | A whole page with scripts | The bot's script in a worker |
+|---|---|---|
+| Stopped off the screen | **No.** It is slowed to about one tick a second and goes on, for 30 seconds too. Taking the page away does stop it, and loses what it did not `set` | Yes, if the app ends the worker when the page goes off the screen. That ending works is measured, below; the going off is not |
+| Ended after 5 s of holding the processor | **Half.** The app notices and takes it away after 5.1 s, and a new one starts. The old process goes on at a full processor until the app ends (13.9 s of 13 s used, long after it was taken away) | Yes. Ended in 1.0 s, and on the Mac the process used nothing afterwards. In the simulator the use afterwards was not seen |
+| Ended at 150 MB | **No.** A page took 500 MB; the app cannot see it, and the system did not end it | **No**, for the same reason |
+| Silent off the screen | Yes for sound and speech made by script: both are gone from the closed page. A sound file in the bundle was not tried | The same |
+
+### The settings
+
+| Setting | What it shuts, seen by leaving it alone in force or out |
+|---|---|
+| Content policy with `sandbox allow-scripts` (`FreeFrame.swift`, `Bundled.policy`) | All loads and forms, storage, and the page's own origin. Alone it let peer connections, `dns-prefetch` and `preconnect` out |
+| The web view's own content rules, block all | All loads. Alone it let peer connections and WebTransport out |
+| Proxy of the data store to a dead port, no way around | Names and addresses outside. Alone it let this device's own address and peer connections through |
+| Lockdown for this page | Peer connections, sound by script, speech, notices. Alone it let every load out |
+| A script before the page: takes away peer connections, WebTransport, clipboard, share, staying awake, passkeys, payment | Without it the closed page wrote to the clipboard, brought up the system's paste menu and kept the screen on. No setting shuts these three |
+| Delegates that cancel all | Navigation, windows, downloads, camera, place, files, dialogs |
+| A data store that is never on the disk | The second lock of Q3: without it the policy alone kept the disk clean |
+
+With any one of policy, rules, proxy, lockdown, the header against names, or the script left out, still nothing got out to the
+network: each way is shut at least twice.
+
+### What stays open
+
+- **Memory has no limit of ours.** Only the system's own limit holds; at how much an iPhone ends a page is for the sitting.
+- **A page in an endless loop** cannot be ended by a public call of the system. Only the worker avoids it.
+- **The clipboard rests on a script of ours,** not on a setting. The page tried to get it back through an empty frame and was refused.
+- **A new system may change any of this.** ST-270 runs again before a free page is shown on it.
+
+### Only a real iPhone and a real Mac can prove
+
+Camera, microphone, motion, place and saved passwords with the real parts there; mobile data; a finger on a held page; the system's
+own limit of memory; Q9 on the oldest iPhone. One sitting of about ten minutes, one file to open, one text to read. The script for it
+has not been tried on a device.
+
+### To rule
+
+1. **The form.** If L90c is built, the bot's script runs in a worker without a document and draws on a canvas. It then has no text
+   fields, no links and no frames of its own; the app's page has to pass touches and keys on to it.
+2. **150 MB.** Either R-422 point 6 says "the system's own limit" in place of 150 MB, or L90c is dropped. As R-422 is worded today, one
+   point is not kept, and SEC-393 then switches scripts off, which leaves nothing that moves by script or is played with.
