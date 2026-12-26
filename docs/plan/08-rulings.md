@@ -7310,8 +7310,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
    events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
-   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
-   of the value and the shorter one.
+   read in pictures and said of them, the pages about people and matters, the rows of trackers with their history, and the
+   other conversations, for the whole reading of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
@@ -7319,7 +7319,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
 6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
-   them alone. The owner is told which of these still have the value, and can take them back.
+   them alone. The owner is told which of these still have the value, and can take them back. The same holds for what an
+   account is connected with, as nothing would be reached without it.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 

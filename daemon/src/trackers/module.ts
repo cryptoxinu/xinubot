@@ -187,10 +187,6 @@ function build(h: Host, templates: readonly Template[]): () => void {
       const links = h.optional('sheetLinks');
       if (links === null) throw switchedOff('sheet-links');
       links.followFill(t, card.id, c.deviceId);
-      if (card.kind === 'notice')
-        t.updateCard(card.id, {
-          body: { ...card.body, actions: card.body.actions.filter((x) => x !== 'follow') },
-        });
       return 'stays';
     }
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
