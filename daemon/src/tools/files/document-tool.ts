@@ -5,8 +5,8 @@ import type { Answer } from '../../documents/reader.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { type WriteOperation, effectOf, writeFacts, writeOnce } from './document-writes.ts';
-import { readEffect, readFacts, readOnce } from './outside.ts';
 import { type FileParts, bytes, facts } from './parts.ts';
+import { readEffect, readFacts, readOnce } from './reading.ts';
 
 /** A file on this Mac, or one of a cloud account. */
 export interface Given {
@@ -81,12 +81,12 @@ export function documentTool(o: {
     operations: Object.fromEntries([
       ...Object.entries(o.schemas).map(([op, schema]): [string, Operation] => [
         op,
-        { schema, effect, labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
+        { schema, effect, reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
       ]),
       ...Object.entries(o.writes).map(([op, { schema, ask }]): [string, Operation] => [
         op,
         {
-          ...{ schema, labels: 'per_result', timeoutMs: WRITE_MS },
+          ...{ schema, reach: 'own', labels: 'per_result', timeoutMs: WRITE_MS },
           effect: (args, ctx) => effectOf(o.editor, ask(args as JsonObject), ctx),
         },
       ]),

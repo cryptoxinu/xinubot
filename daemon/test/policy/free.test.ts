@@ -249,32 +249,35 @@ test('free.claims', async (t) => {
     assert.equal(c.wait?.needs, 'approval');
     assert.equal(x.actionOf(c).facts.store?.access, 'shared');
   });
-  await t.test('a change of a file that is not kept, is in no folder or carries a risk', async (t) => {
-    const { judge } = await table(t, {
-      wire() {
-        registerFacts('files_write', '*', []);
-        registerSubjectRule('files_write', '*', null, folderSubjects);
-        registerStoreAccess('files_write', () =>
-          Promise.resolve({ ref: 'mine', access: 'only_owner', version: '1' }),
-        );
-      },
-    });
-    const folderId = 'fld_01JZ0000000000000000000000';
-    const file: Partial<ProposedAction> = {
-      ...{ ...own, tool: 'files_write', effect: 'external_effect' },
-      ...{ target: { folderId }, subject: { kind: 'folder', folderId } },
-    };
-    const nowhere = { ...file, target: {}, subject: null };
-    for (const operation of ['write', 'edit']) {
-      assert.deepEqual(ruleIds(await judge(other({ ...file, operation }))), ['free.file']);
-      for (const more of [{ ...file, keepsEarlier: false }, nowhere]) {
-        const d = await judge(other({ ...more, operation }));
-        assert.deepEqual([d.answer, ruleIds(d).includes('free.file')], ['ask', false]);
+  await t.test(
+    'a change of a file that is not kept, is no plain document, is in no folder or carries a risk',
+    async (t) => {
+      const { judge } = await table(t, {
+        wire() {
+          registerFacts('files_write', '*', []);
+          registerSubjectRule('files_write', '*', null, folderSubjects);
+          registerStoreAccess('files_write', () =>
+            Promise.resolve({ ref: 'mine', access: 'only_owner', version: '1' }),
+          );
+        },
+      });
+      const folderId = 'fld_01JZ0000000000000000000000';
+      const file: Partial<ProposedAction> = {
+        ...{ ...own, plain: true, tool: 'files_write', effect: 'external_effect' },
+        ...{ target: { folderId }, subject: { kind: 'folder', folderId } },
+      };
+      const nowhere = { ...file, target: {}, subject: null };
+      for (const operation of ['write', 'edit']) {
+        assert.deepEqual(ruleIds(await judge(other({ ...file, operation }))), ['free.file']);
+        for (const more of [{ ...file, keepsEarlier: false }, { ...file, plain: false }, nowhere]) {
+          const d = await judge(other({ ...more, operation }));
+          assert.deepEqual([d.answer, ruleIds(d).includes('free.file')], ['ask', false]);
+        }
+        const risky = await judge(other({ ...file, operation, risks: ['bulk_trash'] }));
+        assert.deepEqual([risky.answer, ruleIds(risky).includes('free.file')], ['ask', false]);
       }
-      const risky = await judge(other({ ...file, operation, risks: ['bulk_trash'] }));
-      assert.deepEqual([risky.answer, ruleIds(risky).includes('free.file')], ['ask', false]);
-    }
-  });
+    },
+  );
   await t.test('one that says it is about money is blocked, whoever says it', async (t) => {
     const { judge } = await table(t);
     const d = await judge(other({ reach: 'money' }));
@@ -407,6 +410,7 @@ test('free.approved_then_shared', async (t) => {
     const { x, w, c } = await signed(t);
     x.p.item('thing_setting', '*/*/notes.create', null);
     x.p.tx((t) => t.prepare("UPDATE runs SET mode = 'run_everything'").run([]));
+    x.p.item('bot_permission', 'primary.mode', 'run_everything');
     x.s.shared.add('my list');
     await x.answer(w, c);
     assert.deepEqual([x.s.writes, x.actionOf(c).state], [[], 'proposed']);

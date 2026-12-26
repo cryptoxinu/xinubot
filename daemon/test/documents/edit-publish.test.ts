@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { XinuError } from '../../src/errors.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
 import { jobs } from '../../src/engine/registry.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { noteNight } from '../../src/retention/night.ts';
@@ -360,6 +361,22 @@ test('publish.asks: a place that others can open brings a card with every line o
   assert.match(text, /other people can open it/);
   assert.equal(said(await x.answer(w, c))['state'], 'copy');
   assert.deepEqual(x.bytes('prices.xlsx'), PRICES);
+});
+
+test('publish.closed: a folder that the owner closes right before the exchange keeps its file as it was', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/prices.xlsx', PRICES);
+  t.after(() => watchFaults(null));
+  let isClosed = false;
+  watchFaults(async (point) => {
+    if (point !== 'file_before_rename' || isClosed) return;
+    isClosed = true;
+    await x.p.route('POST /folders/{id}/close', { params: { id: x.folderId }, body: { clientOpId: 'op' } });
+  });
+  const c = await x.edit(await x.p.atWork(), x.path('prices.xlsx'));
+  assert.ok(isClosed);
+  refusedWith(c, 'not_found', /not open to you any more/);
+  assert.deepEqual([x.bytes('prices.xlsx'), x.names(), x.edits()], [PRICES, ['prices.xlsx'], []]);
 });
 
 test('publish.asks: a formula that would hand the new value to a service brings a card that names it', async (t) => {

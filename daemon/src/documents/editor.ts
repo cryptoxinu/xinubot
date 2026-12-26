@@ -9,11 +9,23 @@ import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { type Seen, saysKept } from '../tools/files/kept.ts';
-import { type FileParts, isFree, joined, nameOf, writable } from '../tools/files/parts.ts';
-import { mayStayUnasked } from '../tools/files/unasked-document.ts';
+import {
+  type FileParts,
+  asNamed,
+  holdOf,
+  isFree,
+  joined,
+  nameOf,
+  requireOpen,
+  writable,
+} from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
-import { lookAt } from '../tools/files/outside.ts';
+import { lookAt } from '../tools/files/reading.ts';
 import { present, replaceFile } from '../tools/files/safe-write.ts';
+import type { Starts } from '../tools/files/starts.ts';
+import { judged } from '../tools/files/unasked-document.ts';
+import { isFromOutside } from '../tools/labels.ts';
+import { requireGoing } from '../tools/limits.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
@@ -84,9 +96,11 @@ export interface Plan {
   ownFlag: boolean;
   /** What the new file holds was changed or written by a bot. */
   isAltered: boolean;
-  /** Whether the version before, or nothing, can be put back later, and whether nobody has to be asked for that reason. */
+  /** Whether the version before, or nothing, can be put back later. */
   keeps: boolean;
-  isUnasked: boolean;
+  /** Whether it is a document that anybody may change unasked where it is kept (R-155). */
+  isPlain: boolean;
+  starts: Starts | undefined;
   undoes?: string;
 }
 export interface Edited {
@@ -223,7 +237,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         'conflict',
         'the file, or what stands around it, is not what it was when this was allowed. Read it again; nothing was changed',
       );
-    if (allowed !== undefined && saysKept(allowed) && !plan.isUnasked)
+    if ((saysKept(allowed) && !plan.keeps) || (allowed?.['plain'] === true && !plan.isPlain))
       throw new XinuError(
         'conflict',
         'it was allowed because it can be taken back, which does not hold any more. Try again; nothing was changed',
@@ -290,13 +304,17 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (change.op === 'pages' && other !== null && isOfAltered)
       done = await this.#work(files, { ...change, isAltered: true }, ctx);
     const beforeTag = done.tags.input ?? '';
-    const known = [source.file.knownOf(beforeTag), other?.file.knownOf(done.tags.other ?? '')].filter(
-      (k) => k !== undefined,
-    );
+    const known = [
+      await source.file.knownOf(beforeTag),
+      ...(other === null ? [] : [await other.file.knownOf(done.tags.other ?? '')]),
+    ];
     // An answer names what stands in the file, so the conversation must have it already.
     if (
       known.some(
-        ({ labels }) => (labels.private && !context.private) || (labels.untrusted && !context.untrusted),
+        ({ labels }) =>
+          (labels.private && !context.private) ||
+          (labels.untrusted && !context.untrusted) ||
+          (isFromOutside(labels) && !isFromOutside(context)),
       )
     )
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
@@ -422,7 +440,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   async #placed(
     ask: EditAsk,
     ctx: ToolContext,
-    d: Omit<Plan, 'keeps' | 'isUnasked' | 'old'> & { old?: Plan['old'] },
+    d: Omit<Plan, 'keeps' | 'isPlain' | 'starts' | 'old'> & { old?: Plan['old'] },
   ): Promise<Plan> {
     const plan = { old: null, ...d };
     return { ...plan, ...(await this.#judge(plan, ask, ctx)) };
@@ -432,17 +450,19 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     plan: Pick<Plan, 'at' | 'old' | 'next' | 'labels' | 'told'>,
     ask: EditAsk,
     ctx: ToolContext,
-  ): Promise<Pick<Plan, 'keeps' | 'isUnasked' | 'labels'>> {
+  ): Promise<Pick<Plan, 'keeps' | 'isPlain' | 'starts' | 'labels'>> {
     const p = this.#p.files();
     const labels = joined([plan.labels, p.labels(ctx.threadId)]);
-    if (plan.at.zone !== 'folder_write') return { keeps: true, isUnasked: false, labels };
+    const { at } = plan;
+    if (at.zone !== 'folder_write') return { keeps: true, isPlain: false, starts: undefined, labels };
+    // An editor or an agent finds it by the name that the bot gave, too, when that leads there through a link.
+    const given = 'to' in ask ? ask.to : 'path' in ask ? ask.path : at.real;
+    const named = join(dirname(asNamed(given, at.real)), basename(at.real));
+    const what = await judged(p, { ...plan, named, labels, texts: textsIn(ask) }, ctx);
     const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
     // The new values would go to a service as soon as somebody opens the file.
-    const isUnasked =
-      keeps &&
-      plan.told['sends'] === undefined &&
-      (await mayStayUnasked(p, { ...plan, labels, texts: textsIn(ask) }, ctx));
-    return { keeps, isUnasked, labels };
+    const isPlain = keeps && what.isPlain && plan.told['sends'] === undefined;
+    return { keeps, isPlain, starts: what.starts, labels };
   }
 
   /** Why the old file cannot change places with the new one, in words for the owner, or null when it can. */
@@ -647,19 +667,31 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (at.inWorkspace !== undefined) {
       const origin = plan.origin === 'untrusted' ? 'untrusted' : 'agent';
       p.workspaces.note(ctx.runId, { relPath: at.inWorkspace, sha256: tag, origin, labels });
+      requireGoing(ctx);
       await replaceFile(at.real, next, { old: old?.sha256 ?? null, folders: true });
       return 'written';
     }
     const { real: path, folderId } = at;
     if (folderId === undefined) throw new XinuError('policy_blocked', 'this lies in no folder of the owner');
-    const change = { runId: ctx.runId, folderId, path, old, next };
-    // Without room for the version before, only a new file is written, and the owner has said yes to it.
-    if (!plan.keeps) {
-      if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
-      await p.kept.write(change);
-      return 'written';
+    if (isFromOutside(labels)) p.outside.note([{ path, folderId, sha256: tag }]);
+    const hold = holdOf(p, [at], ctx);
+    const mayGo = (): void => {
+      requireGoing(ctx);
+      requireOpen(hold);
+    };
+    const change = { runId: ctx.runId, folderId, path, old, next, mayGo };
+    try {
+      mayGo();
+      // Without room for the version before, only a new file is written, and the owner has said yes to it.
+      if (!plan.keeps) {
+        if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
+        await p.kept.write(change);
+        return 'written';
+      }
+      return await p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
+    } finally {
+      hold.release();
     }
-    return p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
   }
 
   tidy(): Promise<void> {

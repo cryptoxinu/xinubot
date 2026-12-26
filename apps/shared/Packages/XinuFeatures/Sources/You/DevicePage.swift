@@ -8,6 +8,7 @@ import XinuSync
 struct DevicePage: View {
   let workspace: Workspace
   let stage: Stage
+  let roster: RosterModel
   @Environment(Client.self) private var client: Client?
 
   var body: some View {
@@ -28,6 +29,7 @@ struct DevicePage: View {
               : "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
           ))
         if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
+        OtherDevices(workspace: workspace, stage: stage, roster: roster)
       }
     } buttons: {
       if !workspace.canApprove {

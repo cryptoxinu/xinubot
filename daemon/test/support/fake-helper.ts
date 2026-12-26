@@ -9,9 +9,12 @@ import {
   type HelperResults,
   type Json,
   type JsonObject,
+  type LinkPlace,
   PROTOCOL_VERSION,
+  type PairingOffer,
   type PolicyClosed,
   type PolicyRule,
+  type PolicyTold,
   type SessionState,
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
@@ -96,6 +99,10 @@ export class FakeHelper {
   admitted: HelperParams['system.link_admit'] | null = null;
   /** Runs with each new list. */
   onAdmitted: () => void = () => undefined;
+  /** Dials a new Mac with this link key, and says where that one finds this Mac. Null: nobody answers there. */
+  reaches: (key: string) => LinkPlace | null = () => null;
+  /** The offers whose Mac it has dialled. */
+  readonly #dialled = new Set<string>();
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
   readonly transport: HelperTransport;
@@ -244,6 +251,8 @@ export class FakeHelper {
     try {
       if (method === 'vault.seal')
         return this.vault.seal(p as unknown as HelperParams['vault.seal']) as unknown as Json;
+      if (method === 'vault.seal_more')
+        return this.vault.sealMore(p as unknown as HelperParams['vault.seal_more']);
       if (method === 'vault.put_back')
         return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
       if (method === 'vault.settle')
@@ -316,6 +325,14 @@ export class FakeHelper {
         this.admitted = p as unknown as HelperParams['system.link_admit'];
         this.onAdmitted();
         return { ok: true };
+      case 'system.link_dial': {
+        const { offerId, link: to } = this.#offerOf(p);
+        const isFirst = !this.#dialled.has(offerId);
+        this.#dialled.add(offerId);
+        const isListed = to !== undefined && this.admitted?.offered?.includes(to.id) === true;
+        const link = isFirst && isListed ? this.reaches(to.id) : null;
+        return (link === null ? {} : { link }) as unknown as Json;
+      }
       case 'system.pairing_cancel':
         return { ok: true };
       case 'system.device_vouched':
@@ -331,6 +348,7 @@ export class FakeHelper {
         this.memory.hear(method, p);
         return { recorded: true };
       case 'system.device_enrol':
+        this.#offerOf(p);
         this.memory.hear(method, p);
         return { stored: true };
       case 'system.policy_known':
@@ -339,6 +357,10 @@ export class FakeHelper {
         return { verdict: this.memory.seen(p as unknown as PolicyRule) };
       case 'system.policy_closed':
         return { verdict: this.memory.closed(p as unknown as PolicyClosed) };
+      case 'system.policy_told':
+        return {
+          verdicts: this.memory.told((p as unknown as PolicyTold).told).map((verdict) => ({ verdict })),
+        };
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
     }
@@ -375,6 +397,13 @@ export class FakeHelper {
       this.memory.trust({ keyId: keyIdOf(approvePub), pub: approvePub, deviceId }, epoch);
     }
     return state === 'active';
+  }
+
+  /** The offer of a new device, unless its key is that of one which was removed. */
+  #offerOf(p: JsonObject): PairingOffer {
+    const offer = p['offer'] as unknown as PairingOffer;
+    if (this.memory.isStruckOff(offer.signPub)) throw new Refusal('device_revoked', 'the device was revoked');
+    return offer;
   }
 
   #entered(name: string, value: Json): string {

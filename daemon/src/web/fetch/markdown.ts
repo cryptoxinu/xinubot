@@ -171,13 +171,14 @@ export class Markdown {
       for (const x of row) {
         const words = this.#inline(x, depth).replaceAll(/\s+/g, ' ').replaceAll('|', '/').trim();
         const [wide, high] = [spanOf(x, 'colspan'), spanOf(x, 'rowspan')];
+        const isFull = line.length >= MOST_COLUMNS;
         for (let i = 0; i < wide && line.length < MOST_COLUMNS; i++) {
           if (high > 1) down.set(line.length, { words, left: high - 1 });
           line.push(words);
         }
         fromAbove();
         // A row that is wider by its own cells is no table of a person; its words stay all the same.
-        if (line.length >= MOST_COLUMNS && wide === 1) line.push(words);
+        if (isFull && wide === 1) line.push(words);
       }
       rows.push(line);
     }

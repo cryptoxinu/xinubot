@@ -4,15 +4,17 @@ import SwiftUI
 public struct Sentence: Layout {
   private let gap: CGFloat
   private let line: CGFloat
+  private let between: CGFloat
   private let alignment: HorizontalAlignment
 
-  /// `line` is the height of one line, so that pills in it never touch those of the next.
+  /// `line` is the least height of one line, and `between` what always lies between two, however tall they are.
   public init(
-    gap: CGFloat = Space.tight, line: CGFloat = Size.touch,
+    gap: CGFloat = Space.tight, line: CGFloat = Size.touch, between: CGFloat = 0,
     alignment: HorizontalAlignment = .leading
   ) {
     self.gap = gap
     self.line = line
+    self.between = between
     self.alignment = alignment
   }
 
@@ -43,7 +45,8 @@ public struct Sentence: Layout {
   ) -> CGSize {
     let lines = lines(proposal.width ?? .infinity, subviews)
     return CGSize(
-      width: lines.map(\.width).max() ?? 0, height: lines.reduce(0) { $0 + $1.height })
+      width: lines.map(\.width).max() ?? 0,
+      height: lines.reduce(0) { $0 + $1.height } + between * CGFloat(max(lines.count - 1, 0)))
   }
 
   public func placeSubviews(
@@ -57,7 +60,7 @@ public struct Sentence: Layout {
           at: CGPoint(x: bounds.minX + start + place.x, y: y + line.height / 2), anchor: .leading,
           proposal: ProposedViewSize(place.size))
       }
-      y += line.height
+      y += line.height + between
     }
   }
 }
@@ -82,18 +85,32 @@ public struct InlinePill<Items: View>: View {
     Menu {
       items
     } label: {
-      HStack(spacing: Space.xs) {
-        if let bot { Avatar(bot, size: Size.Avatar.sentence) }
-        Text(verbatim: title).font(Letters.note.medium)
-        Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
-      }
-      .foregroundStyle(Tint.ink)
-      .padding(.leading, bot == nil ? Space.m : Space.tight).padding(.trailing, Space.ten)
-      .frame(minHeight: Self.height)
-      .background(Tint.fill, in: .capsule)
-      .target(drawn: Self.height)
+      InlineWords(title: title, bot: bot).room()
     }
-    .buttonStyle(.plain).accessibilityIdentifier(id)
+    .buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
+  }
+}
+
+/// How the part of a sentence that can be changed is drawn.
+public struct InlineWords: View {
+  private let title: String
+  private let bot: BotFace?
+
+  public init(title: String, bot: BotFace? = nil) {
+    self.title = title
+    self.bot = bot
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.xs) {
+      if let bot { Avatar(bot, size: Size.Avatar.sentence) }
+      Text(verbatim: title).font(Letters.note.medium)
+      Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
+    }
+    .foregroundStyle(Tint.ink)
+    .padding(.leading, bot == nil ? Space.m : Space.tight).padding(.trailing, Space.ten)
+    .frame(minHeight: Self.height)
+    .background(Tint.fill, in: .capsule)
   }
 
   private static var height: CGFloat { 34 }

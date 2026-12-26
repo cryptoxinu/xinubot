@@ -93,15 +93,15 @@ worked out from a code.
 | Rule | |
 |---|---|
 | 13 | **Two endpoints, one key.** The host has one endpoint on each relay, always, whatever the setting says. An endpoint whose relay has been silent for 20 seconds is made anew. |
-| 14 | **At first connecting** the chosen way is dialled, and the other 2.5 seconds later. After a loss both at once. The first that answers a signed `/hello` is used. |
+| 14 | **At first connecting** the free relay is dialled under "Automatic", and ours 2.5 seconds later (779). "Only" dials the one. After a loss both at once. The first that answers a signed `/hello` is used. |
 | 15 | **Lost and in doubt** are as in R-355, point 2. Requests in flight are made again with the same `clientOpId`, the stream goes on from its cursor. |
-| 16 | **Coming back** to our relay is tried at opening and every 5 minutes, on the side, and never in the middle of a file. |
-| 17 | **The switch** is R-354: dial, signed `/hello`, save over the new way, `link.changed`, let go. Any failure before the saving changes nothing. From the host, `xinu-link` first dials its own key through the new relay from a third endpoint. |
-| 18 | **The page "Connection"** in both apps and in the host's menu: the three choices by their names of R-353, the way in use now, our relay's address, and one line of what a relay can see. L09b's Settings opens it; L35a shows the same view. |
-| 19 | **The key list** goes to our relay as in R-356, with the time and the relay's own address signed. A refusal is one line in Health and is tried again after a minute. |
-| 20 | **The free relay** the host is on goes into the signed greeting; when it is gone for 10 minutes the host moves (R-358). |
+| 16 | **Coming back** to the free relay, under "Automatic", is tried at opening and every 5 minutes, on the side, and never in the middle of a file. |
+| 17 | **The switch** is R-354: dial, signed `/hello`, save over the new way, `link.changed`, let go. Any failure before the saving changes nothing. The daemon cannot see by which way a request came, so it takes a choice only when Xinu Host says that this Mac is on that relay as well (781). From the host, `xinu-link` first dials its own key through the new relay from a third endpoint. |
+| 18 | **The page "Connection"**, under "This Mac", in both apps and in the host's menu: the three choices by their names of R-353, the way in use now, our relay's address, what the month costs, and one line of what a relay can see. The views are shared, so L35a shows the same page. |
+| 19 | **The key list** goes to our relay as in R-356, with the time, the relay's own address and the month's figure signed; the answer is the relay's own figure (R-363). A refusal is one line in Health and is tried again after a minute. |
+| 20 | **The free relay** the host is on is in `LinkView`, which every device reads over the signed way; when it is gone for 10 minutes the host moves (R-358). |
 | 21 | **The relay's folder** exists from E22 (`relay/`). This slice builds its image in `ci.yml` without publishing it, runs its tests, and adds its version to `check:vulns`. |
-| 22 | **"Add your own relay"** is a row of "Set up", after `pair`, never needed: it says what it costs, opens the steps, takes the address with the approval key, and is done when both ends have used it once. The owner enters the day of the bill, which joins "Dates". |
+| 22 | **"Add your own relay"** is a page behind "Connection", never needed: it says what it costs, opens the steps, shows the host's key for `HOST_KEYS`, takes the address with the approval key, and is done when both ends have used it once. The lane that builds the page "Set up" adds a row after `pair` that opens it. The owner enters the day of the bill, which joins "Dates". |
 
 ## Files
 
@@ -128,6 +128,7 @@ relays.
 | a | `link.sandbox`, `link.killed` | integration, macOS | Rule 2: no file of the owner opens; back within 2 seconds |
 | a | `link.files` | integration | Rule 6: 25 MB and 50 MB each way, whole, under 50 MB of memory |
 | a | `link.logs` | integration | Rule 12, against planted addresses and keys |
+| b | `link.nothing_readable`, `link.lying_relay` | integration, macOS | R-357, SEC-349; ST-230 and ST-227 at our own relay with the real library. `sh relay/test/sealed.sh`; in no workflow until part 2 of L88a brings the library into `xinu-link`, which then takes the place of the spike's program |
 | b | `link.relay_fails` | soak | Rules 13 to 16; ST-234, 20 rounds with random moments |
 | b | `link.switch`, `link.late_device` | integration, UI | Rules 17 and 18; ST-235 |
 | b | `relay.door` | integration | Rule 19; ST-236 |
@@ -223,13 +224,19 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 | **How long a dead connection stays on the host:** after 16 of one key the next is refused | the host |
 | **A second endpoint with the same key on the same relay:** a doubted connection stays until the new one answers, and the relay may push the older one out. What is under way on it is then lost sooner | the real relay |
 | **Closing an endpoint during a dial**, 200 times: threads, sockets and memory | this Mac |
-| **The sandbox** with real names, routes, certificates and a change of network, and `::ffff:0.0.0.0` again | this Mac |
+| **The sandbox** with real names, routes, certificates and a change of network, and whether datagrams need a rule like the one for connections | this Mac |
 
 **Owed beyond the library**, so that nobody takes it for done:
 
-- **`::ffff:0.0.0.0`** passes the sandbox of `xinu-link` and leads to what listens on 127.0.0.1 (CHANGES 478, a known issue in
-  `LinkSandboxTests`). To be decided with the real library: without IPv6 the direct way is lost.
-- **A further Mac** (rule 23, R-519): the host dials it, and `link.offered_mac`. Nothing of it exists yet.
+- **`::ffff:0.0.0.0`** is another name for this Mac. The sandbox of `xinu-link` refuses connections to it by the address of
+  this side (`LinkSandboxTests`). Datagrams stay open: the same rule would take the direct way over IPv6 with it. **This is
+  settled with the real library before `RealCarrier.isBuilt` becomes true**, and shown by a test.
+- **A further Mac** (rule 23, R-519, change 834): the daemon, Xinu Host and `xinu-link` are built, with a scripted Mac at the
+  other end over the memory network; the app's side is L35a's. Only the real library shows: finding the Mac on the local
+  network without a relay and without an address, with what the sandbox must open for it; a call through a free relay on
+  which the host does not stand, since that is a second endpoint with the host's key; and a real relay in between. With
+  "Our relay only" `own.only` in the list of `link_admit` keeps the free relay out, and our relay is told the new Mac's
+  key beside those of the devices (`OurRelayTests`).
 - **A dead line in front within 5 s** (rule 15, L88b). Until then a line on which nothing is asked can be dead for up to 50 s
   while the app says "live". Nothing that was written is lost.
 - **Another relay** when the one that was chosen closes: L88b moves it. Until then this Mac cannot be reached from outside.

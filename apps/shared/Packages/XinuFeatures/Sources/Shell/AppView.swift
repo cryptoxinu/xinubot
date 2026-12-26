@@ -111,6 +111,8 @@ struct WorkspaceView: View {
   @State private var roster: RosterModel
   @State private var rooms: RoomsModel
   @State private var opened: Place?
+  /// Where the window was before a page of a bot opened.
+  @State private var before: Place?
   @State private var jump: Place?
   @Environment(Client.self) private var client
 
@@ -176,10 +178,18 @@ struct WorkspaceView: View {
           self.opened = $0
         } replace: {
           self.opened = $0
+        } back: {
+          self.opened = before
         }
       } else {
         ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
       }
+    }
+    .onChange(of: stage.page) { _, card in
+      guard let card else { return }
+      stage.page = nil
+      before = opened
+      opened = .card(card)
     }
   }
 }
@@ -224,10 +234,20 @@ struct StageLayer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: opened) { item in
-        OpenedCard(
-          id: item.id, thread: stage.openedThread, stage: stage, workspace: workspace,
-          roster: roster
-        )
+        NavigationStack {
+          OpenedCard(
+            id: item.id, thread: stage.openedThread, stage: stage, workspace: workspace,
+            roster: roster
+          ) {
+            stage.open(nil)
+          }
+          .inlineTitle()
+          .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+              Button("Done") { stage.open(nil) }.accessibilityIdentifier("card.done")
+            }
+          }
+        }
         .sheetLook()
       }
       .sheet(item: surface) { route in
@@ -285,42 +305,36 @@ struct OpenedCard: View {
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
+  var isPage = false
+  let close: () -> Void
   @State private var model: ThreadModel?
   @State private var isGone = false
 
   var body: some View {
-    NavigationStack {
-      Group {
-        if let model, let card = model.content.cards.first(where: { $0.id == id }) {
-          CardScreen(
-            CardFrame(
-              card: card, status: model.status(of: card, now: workspace.now()),
-              bot: roster.face(of: card.threadId), stage: stage,
-              labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
-              fullScreen: true),
-            title: Words.kind(card.kind))
-        } else if isGone {
-          VStack {
-            Hero(
-              .app, state: .idle, title: Text("This item is no longer here"),
-              line: Text("It was answered, or it ran out."))
-          }
-          .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
-        } else {
-          ProgressView()
+    Group {
+      if let model, let card = model.content.cards.first(where: { $0.id == id }) {
+        CardScreen(
+          CardFrame(
+            card: card, status: model.status(of: card, now: workspace.now()),
+            bot: roster.face(of: card.threadId), stage: stage,
+            labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
+            fullScreen: true),
+          kind: Words.kind(card.kind), isPage: isPage, close: close)
+      } else if isGone {
+        VStack {
+          Hero(
+            .app, state: .idle, title: Text("This item is no longer here"),
+            line: Text("It was answered, or it ran out."))
         }
-      }
-      .inlineTitle()
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { stage.open(nil) }.accessibilityIdentifier("card.done")
-        }
+        .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+      } else {
+        ProgressView()
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        stage.open(nil)
+        if !isPage { close() }
         stage.follow(url)
         return .handled
       }

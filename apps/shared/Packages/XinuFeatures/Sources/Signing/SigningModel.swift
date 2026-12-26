@@ -16,6 +16,7 @@ final class SigningModel {
     case renewal([GrantRenewal])
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
+    case grant(GrantBody, change: ProposalId)
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
     /// says of a connector and its tools. Only that text is signed.
     case owner(
@@ -107,6 +108,7 @@ final class SigningModel {
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
     case .limits(let limits): show(.limits(limits))
+    case .grant(let grant, let change): show(.grant(grant, change: change))
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
@@ -140,6 +142,7 @@ final class SigningModel {
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
     case .limits(let limits): show(.limits(limits))
+    case .grant(let grant, let change): show(.grant(grant, change: change))
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
@@ -177,12 +180,17 @@ final class SigningModel {
       guard change.says(policy.diffDigest) else {
         return refuse("The text of this change is not the one that would be signed.")
       }
+      // Its version is the one that the daemon has for it now, and so are the automations that it names.
+      var body = policy
+      body.policyVersion = change.policyVersion ?? policy.policyVersion
+      body.automations = change.automations
       let text = ChangeText(change, digest: policy.diffDigest)
       let isConnector = text?.parts.contains { ConnectorKey($0.item) != nil } == true
+      // Sentences that get signed are read there, and none stands beside them that is not.
+      let words = isConnector || ChangeWords.saysItself(change.diff) ? [] : change.words ?? []
       show(
         .owner(
-          .policy(policy), change: change.diff, words: isConnector ? [] : change.words ?? [],
-          connector: isConnector ? text : nil))
+          .policy(body), change: change.diff, words: words, connector: isConnector ? text : nil))
     } catch {
       guard workspace.link.isLive else {
         waitsForLink = true
@@ -262,6 +270,7 @@ final class SigningModel {
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
     case .limits(let limits): return !limits.isEmpty
+    case .grant: return true
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
       switch body {
@@ -305,18 +314,22 @@ final class SigningModel {
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
-      case .owner(let body, _, _, _):
+      case .grant(let grant, _):
+        try await workspace.sign(
+          [grant], reason: "Allow this without asking", ifStill: self.isStillAsked)
+      case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
-          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+          body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
       case .loading, .refused: return
       }
     }
   }
 
-  /// "Never" is a rule for the time to come, so it is signed. A plain "Deny" is not.
+  /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
   func never() async {
-    guard let approval, approval.choices.contains(.never), workspace.link.isLive else { return }
+    guard wasReadToTheEnd, let approval, approval.choices.contains(.never), workspace.link.isLive
+    else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,
@@ -336,7 +349,11 @@ final class SigningModel {
 
   /// The change of the rules that this sheet can put away.
   var change: ProposalId? {
-    if case .owner(.policy(let policy), _, _, _) = content { policy.pendingId } else { nil }
+    switch content {
+    case .owner(.policy(let policy), _, _, _): policy.pendingId
+    case .grant(_, let change): change
+    default: nil
+    }
   }
 
   func decline() async {

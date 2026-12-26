@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { PUBLIC } from '../support/fake-network.ts';
 import { type Answer, redirect } from '../support/fixture-web.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
@@ -82,6 +83,8 @@ const ends: [string, () => JsonObject | Answer, string, boolean][] = [
     'unconfirmed',
     true,
   ],
+  ['an error that is a word', () => ({ ...said('no'), isError: 'true' }), 'unconfirmed', true],
+  ['content that is no list', () => ({ content: 'failed' }), 'unconfirmed', true],
   ['arguments that the server refuses', () => ({ error: { code: -32602, message: 'bad' } }), 'failed', false],
   ['a tool that is gone', () => ({ error: { code: -32601, message: 'none' } }), 'failed', false],
 ];
@@ -98,6 +101,55 @@ for (const [what, run, state, isOpen] of ends)
     await x.clock.advance(60 * 60_000);
     assert.equal(s.calls.length, 1);
   });
+
+/** The calls that came to any address of the web. */
+const posted = (x: McpTest): string[] =>
+  x.web.asked.filter((a) => a.body.includes('"tools/call"')).map((a) => a.path);
+for (const status of [307, 308])
+  for (const [what, first, paths] of [
+    ['to no address', { status }, ['/mcp']],
+    ['to its own address', redirect('/mcp', status), ['/mcp']],
+    ['to its own address with a mark', redirect('#again', status), ['/mcp']],
+    ['in a circle', redirect('/other', status), ['/mcp', '/other']],
+  ] as const)
+    test(`effects.once: a ${status} ${what} has no address asked twice`, async (t) => {
+      const { x, w } = await lab(t, () => first);
+      x.web.set('a.example.com/other', () => redirect('/mcp', status));
+      const asked = await x.call(w, make, { title: 'Once' });
+      await assert.rejects(x.answer(w, asked), LeaseLost);
+      assert.deepEqual(posted(x), paths);
+      assert.equal(x.action(x.actionOf(asked).id).state, 'unconfirmed');
+      assert.match(JSON.stringify(x.cards('notice')), /outcome_unknown/);
+    });
+
+test('effects.once: a server that moved to another address of its own does it once, and it is told as done', async (t) => {
+  const x = await mcpStart(t);
+  const tools = [{ name: 'make_task', description: 'Makes a task', inputSchema: schema }];
+  const s = fakeServer(x.web, { path: '/mcp/', tools });
+  x.web.set('a.example.com/mcp', () => redirect('/mcp/', 307));
+  s.url = x.web.url('a.example.com', '/mcp');
+  await x.ready(s);
+  const w = await x.atWork();
+  const asked = await x.call(w, make, { title: 'Once' });
+  const done = await x.answer(w, asked);
+  assert.match(words(done), /make_task is done/);
+  assert.equal(x.action(x.actionOf(asked).id).state, 'confirmed');
+  assert.deepEqual([posted(x), s.calls.length], [['/mcp', '/mcp/'], 1]);
+});
+
+test('effects.once: what one address got and the next could not get may have been done', async (t) => {
+  let gone = (): void => undefined;
+  const { x, w } = await lab(t, () => {
+    gone();
+    return redirect('/other', 307);
+  });
+  gone = () => void x.web.net.places.delete(PUBLIC.a);
+  const asked = await x.call(w, make, { title: 'Once' });
+  await assert.rejects(x.answer(w, asked), LeaseLost);
+  assert.deepEqual(posted(x), ['/mcp']);
+  assert.equal(x.action(x.actionOf(asked).id).state, 'unconfirmed');
+  assert.match(JSON.stringify(x.cards('notice')), /outcome_unknown/);
+});
 
 test('effects.once: a conversation that the server forgot is begun again for a reading, and never for an act', async (t) => {
   const x = await mcpStart(t);

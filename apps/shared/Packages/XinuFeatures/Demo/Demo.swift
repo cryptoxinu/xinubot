@@ -88,6 +88,10 @@
       public static let replacedMac = Trouble(rawValue: 16384)
       /// The other one was made from its backup, and the first still answers.
       public static let twoMacs = Trouble(rawValue: 32768)
+      /// The backup of which the other one was made has no talk with the first bot yet.
+      public static let oldBackup = Trouble(rawValue: 65536)
+      /// Xinu Bot did not come up on the first Mac, and it says so.
+      public static let earlierDown = Trouble(rawValue: 131072)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -97,6 +101,7 @@
         "slow-list": .slowList, "new-device": .newDevice,
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
+        "old-backup": .oldBackup, "earlier-down": .earlierDown,
       ]
 
       public init(_ text: String) {
@@ -117,6 +122,16 @@
     public let desk: NoticeDesk
     public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
+
+    private static let relays = LinkView(
+      choice: .auto, rev: 1,
+      relays: [
+        LinkRelay(kind: .free, url: "https://free.example.net/"),
+        LinkRelay(kind: .own, url: "https://relay.example.net/"),
+      ], freeOn: true, ownOn: true, spent: false,
+      spend: LinkSpend(
+        month: "2026-12", bytes: 3_200_000_000, limit: 20_000_000_000, most: 40_000_000_000,
+        cents: 108, moreCents: 50), billDay: 12)
 
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
@@ -145,11 +160,12 @@
         identity.gaveSecret = true
         identities.save(.paired(identity))
         if trouble.contains(.anotherMac) {
-          mirror = FolderVault(
-            folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+          mirror = Self.onDisk()
           try await Self.write(to: mirror.open(keys.pairing), of: keys.pairing)
         }
       }
+      // What was written here is there after the move only when it lies on the disk.
+      if trouble.contains(.oldBackup) { mirror = Self.onDisk() }
       client = Client(
         platform: Platform(
           keys: vault,
@@ -171,8 +187,15 @@
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
+      await daemon.turn {
+        $0.wordsOfChange = { settings in
+          let isFull = settings.contains { $0.key.hasSuffix("full_access") && $0.value != .null }
+          return isFull ? Samples.access : settings.map(\.key).joined(separator: "\n")
+        }
+      }
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
+      await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
       if case .scene(let name) = scenario { connections.fill(name) }
@@ -203,7 +226,13 @@
         }
         if trouble.contains(.whose) {
           daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
-          daemon.set { $0.inQuestion = ["dev_kitchen"] }
+          daemon.set {
+            $0.inQuestion = ["dev_kitchen"]
+            $0.work["dev_kitchen"] = [
+              DeviceWork(
+                bot: "poppy", threadId: "thr_dinner", title: "Dinner for the club on Friday")
+            ]
+          }
         }
         if trouble.contains(.newDevice) {
           Task {
@@ -216,15 +245,28 @@
           }
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
+        if trouble.contains(.earlierDown) {
+          daemon.refusals["/pause"] = ErrorBody(
+            code: .conflict, message: "", retryable: false,
+            details: ["reason": .string("update_waits")])
+        }
       }
       if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
-        await otherMac.restore(from: daemon.backup)
+        let young =
+          await trouble.contains(.oldBackup)
+          ? daemon.threads.filter { $0.bot == "poppy" }.map(\.id) : []
+        await otherMac.restore(from: daemon.backup, without: Set(young))
         await otherMac.turn { $0.macSaysYes = true }
       }
     }
   }
 
   extension Demo {
+    private static func onDisk() -> FolderVault {
+      FolderVault(
+        folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    }
+
     /// Words that did not go out before the Mac was another.
     private static func write(to place: StoreLocation, of pairing: PairingId) async throws {
       let store = try Store(place, of: pairing)
@@ -251,6 +293,7 @@
       all.waiting = [
         .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
       ]
+      (all.folders, all.grants) = (Samples.folders, Samples().grants)
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
       all.dates = [

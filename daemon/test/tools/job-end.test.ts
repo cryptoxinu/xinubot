@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
-import { endLeftovers } from '../../src/tools/shell/runner.ts';
+import { jobEnvironment } from '../../src/tools/shell/developer.ts';
+import { JOB_LIMITS, endLeftovers } from '../../src/tools/shell/runner.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { shownOf } from '../support/shown.ts';
 
@@ -72,7 +73,9 @@ test('no_survivors.halt_is_refused', ON_MAC, async (t) => {
   assert.deepEqual([r.status, r.exitCode], ['exited', 0]);
   assert.deepEqual(r.text.split('\n').slice(0, 3), ['asked', 'ended', 'end']);
   assert.doesNotMatch(r.text, /STOP|TSTP|TTIN|TTOU|CONT/);
-  assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
+  const pids = pidsIn(join(lab.files, 'pids'));
+  assert.ok(pids.length > 0, 'something had left the group');
+  assert.deepEqual(pids.filter(alive), []);
 });
 
 test('no_survivors.neighbour', ON_MAC, async (t) => {
@@ -114,12 +117,50 @@ test('job.cancelled', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const stop = new AbortController();
   const run = lab.run('sleep 60 & echo $! >> pids; wait', { signal: stop.signal });
-  for (let n = 0; n < 50 && !existsSync(join(lab.files, 'pids')); n++) await wait(50);
+  const pids = (): number[] => pidsIn(join(lab.files, 'pids'));
+  for (let n = 0; n < 200 && pids().length === 0; n++) await wait(50);
+  assert.ok(pids().length === 1 && pids().every(alive), 'it is at work');
   stop.abort();
   assert.equal((await run).status, 'cancelled');
-  assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
+  assert.deepEqual(pids().filter(alive), []);
   const never = await lab.run('echo x > ran', { signal: AbortSignal.abort() }).catch(() => null);
   assert.ok(never === null && !existsSync(join(lab.files, 'ran')));
+});
+
+/** As on a Mac with much to do: the keeper alone needs two seconds to start. `up`: a file that stands once it began to. */
+function slowKeeper(t: TestContext): { program: string; up: string } {
+  const beside = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
+  t.after(() => rmSync(beside, { recursive: true, force: true }));
+  const [program, up] = [join(beside, 'slow.mjs'), join(beside, 'up')];
+  const real = new URL('../../src/tools/shell/keeper.ts', import.meta.url).href;
+  writeFileSync(
+    program,
+    `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(up)}, '');
+    await new Promise((r) => setTimeout(r, 2000)); await import(${JSON.stringify(real)});\n`,
+  );
+  return { program, up };
+}
+
+test('job.stopped_as_the_keeper_starts: a command that had not begun does not begin', ON_MAC, async (t) => {
+  const { program, up } = slowKeeper(t);
+  const lab = sandboxLab(t, undefined, [program]);
+  const folder = join(lab.root, 'ws/jobs/one');
+  mkdirSync(folder, { recursive: true });
+  const commandFile = join(folder, 'command');
+  writeFileSync(commandFile, 'echo x > ran; sleep 1');
+  const stop = new AbortController();
+  const run = lab.sandbox.run(
+    {
+      ...{ folder, commandFile, cwd: lab.files, env: jobEnvironment(lab.tmp, null), limits: JOB_LIMITS },
+      reach: { readFiles: [], readRoots: [], writeRoots: [lab.files, lab.tmp], noStart: [], noRead: [] },
+    },
+    stop.signal,
+  );
+  for (let n = 0; n < 200 && !existsSync(up); n++) await wait(20);
+  stop.abort();
+  assert.equal((await run).status, 'cancelled');
+  assert.ok(!existsSync(join(lab.files, 'ran')) && !existsSync(join(folder, 'output')));
+  assert.ok(!lab.sandbox.isAlive(folder));
 });
 
 for (const [name, command, limits] of [
@@ -149,16 +190,8 @@ test(
   'limits.time_of_the_command: what it takes to put the sandbox up is not taken from it',
   ON_MAC,
   async (t) => {
-    const beside = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
-    t.after(() => rmSync(beside, { recursive: true, force: true }));
-    // As on a Mac with much to do: the keeper alone needs longer to start than the command may take.
-    const slow = join(beside, 'slow.mjs');
-    const real = new URL('../../src/tools/shell/keeper.ts', import.meta.url).href;
-    writeFileSync(
-      slow,
-      `await new Promise((r) => setTimeout(r, 2000)); await import(${JSON.stringify(real)});\n`,
-    );
-    const lab = sandboxLab(t, undefined, [slow]);
+    // The keeper alone needs longer to start than the command may take.
+    const lab = sandboxLab(t, undefined, [slowKeeper(t).program]);
     const r = await lab.run('echo done', { limits: { timeoutMs: 2000 } });
     assert.deepEqual([r.status, r.text], ['exited', 'done\n']);
   },
@@ -170,6 +203,7 @@ test('clean_env', ON_MAC, async (t) => {
   t.after(() => delete process.env['XINU_TEST_CANARY']);
   const r = await lab.run('/usr/bin/env; echo "HOME=$HOME"');
   assert.ok(!r.text.includes('canary-of-the-daemon'));
+  assert.match(r.text, /^PATH=/m, 'the environment was shown');
   assert.ok(r.text.includes(`HOME=${lab.tmp}`));
   assert.ok(!/SSH|TOKEN|KEY=|XINU/.test(r.text));
 });

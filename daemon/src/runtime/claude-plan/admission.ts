@@ -67,7 +67,11 @@ export function admit(turn: TurnFacts, deps: AdmitDeps): AdmitResult {
       reason: `this lane serves ${deps.subscriptionProvider}, not ${turn.provider}`,
     };
   }
-  const allowed = deps.allowed(turn.refs, turn.policy);
+  // The session always runs the chosen model, turn.refs[0]. A LATER same-provider entry that survives the policy filter
+  // must not admit the turn, or a context a space allows only to another sign-in or model of this provider would reach
+  // the wrong account (EN-17). Filter the chosen model alone and admit only if it itself survives.
+  const self = turn.refs[0];
+  const allowed = self === undefined ? [] : deps.allowed([self], turn.policy);
   if (!allowed.some((r) => r.provider === turn.provider)) {
     const what = `${turn.policy.dataClass}${turn.policy.private ? ', private,' : ''} data of ${
       turn.policy.spaces.join(', ') || 'no known space'

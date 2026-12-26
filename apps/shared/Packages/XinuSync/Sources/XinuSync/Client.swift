@@ -76,14 +76,14 @@ public final class Client {
       switch try identities.load() {
       case .paired(let identity), .refreshing(let identity, _):
         // Of a refresh that was cut off, or of the device id before this one. They speak for nobody.
-        if (try? platform.keys.destroy(allBut: identity.keys)) != nil {
+        if (try? platform.keys.destroy(allBut: identity.allKeys)) != nil {
           try? identities.save(.paired(identity))
         }
         phase = .locked
         await unlock()
       case .moving(_, let identity, _):
         // What the device keeps is moved when it is opened, and until then the record says so.
-        try? platform.keys.destroy(allBut: identity.keys)
+        try? platform.keys.destroy(allBut: identity.allKeys)
         phase = .locked
         await unlock()
       case .wiping(_, let revoked): await remove(revoked)
@@ -118,10 +118,12 @@ public final class Client {
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
-      transport: transport, clock: clock, now: now,
+      transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
+      clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
-      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
+      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
       await workspace.close()
@@ -130,6 +132,39 @@ public final class Client {
     leftAt = nil
     phase = .open(workspace)
     await workspace.open()
+  }
+
+  private func watch(_ earlier: EarlierPairing, by keys: KeyRef) -> EarlierMacWatch? {
+    guard now().millis - earlier.since < EarlierMacWatch.limit else {
+      forget(earlier, by: keys)
+      return nil
+    }
+    guard let transport = transport(earlier.place, earlier.linkSecret),
+      let signer = try? platform.keys.signers(earlier.keys ?? keys).device
+    else { return nil }
+    if let choice = earlier.choice, case .link(let place) = earlier.place {
+      (transport as? any RelayedTransport)?.follow(LinkPlan(choice: choice, relays: place.relays))
+    }
+    return EarlierMacWatch(
+      daemon: Daemon(
+        transport: transport, signer: signer, deviceId: earlier.deviceId,
+        daemonPub: earlier.daemonPub, epoch: earlier.epoch, now: now)
+    ) { [weak self] in self?.forget(earlier, by: keys) }
+  }
+
+  /// What was kept for the earlier Mac goes, a key of its own included. The next start removes one that stays.
+  private func forget(_ earlier: EarlierPairing, by keys: KeyRef) {
+    note(keys) { $0.earlier = nil }
+    if let own = earlier.keys { try? platform.keys.destroy(own) }
+  }
+
+  /// New keys for the same Mac end nothing between the owner and the earlier one. That one knows only the old device key.
+  private func kept(_ present: Identity) throws -> EarlierPairing? {
+    guard var earlier = present.earlier, earlier.keys == nil else { return present.earlier }
+    let own = KeyRef(for: present.pairing)
+    try platform.keys.carry(from: present.keys, to: own)
+    earlier.keys = own
+    return earlier
   }
 
   /// Without a way what is here can still be read, and the owner is asked to pair again.
@@ -210,10 +245,11 @@ public final class Client {
     let revoked = Mutex(false)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
-      transport: transport, clock: clock, now: now,
+      transport: transport, earlier: nil, clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } },
-      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
+      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
     var isSent = false
     do {
       let id = try await workspace.outbox.enqueue(mutation)
@@ -358,6 +394,10 @@ public final class Client {
     guard self.pairing === pairing, follows(identity, present, pairing.reason) else {
       throw PairingFailure.declined
     }
+    var identity = identity
+    if pairing.reason == .newKeys, let before = present?.identity {
+      identity.earlier = try? kept(before)
+    }
     var former = present?.identity?.deviceId
     if pairing.reason.isMove, let before = present?.identity {
       try identities.save(
@@ -370,7 +410,7 @@ public final class Client {
     }
     (wasRevoked, isLeaving) = (false, false)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
-    try? platform.keys.destroy(allBut: identity.keys)
+    try? platform.keys.destroy(allBut: identity.allKeys)
     if case .open(let workspace) = phase { await workspace.close() }
     do { try await openWorkspace(former: former) } catch {
       if isPresent(identity.keys) { phase = .broken }
@@ -401,6 +441,15 @@ public final class Client {
   }
 
   private func gaveSecret(_ keys: KeyRef) { note(keys) { $0.gaveSecret = true } }
+
+  private func heard(_ link: LinkView, for keys: KeyRef) {
+    note(keys) {
+      $0.link = link
+      if case .link(let place) = $0.place, !link.relays.isEmpty {
+        $0.place = .link(LinkPlace(id: place.id, relays: link.relays))
+      }
+    }
+  }
 
   private func note(_ keys: KeyRef, _ change: (inout Identity) -> Void) {
     guard isPresent(keys), let record = try? identities.load(), var identity = record.identity
@@ -468,7 +517,7 @@ public final class Client {
   private func remove(_ revoked: Bool) async {
     phase = .removing
     let steps: [() throws -> Void] = [
-      { try self.platform.keys.destroy(allBut: nil) }, { try self.platform.mirror.destroy() },
+      { try self.platform.keys.destroy(allBut: []) }, { try self.platform.mirror.destroy() },
     ]
     let failed = steps.count { (try? $0()) == nil }
     await removeNotices()

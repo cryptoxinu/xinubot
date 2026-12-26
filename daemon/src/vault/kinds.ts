@@ -2,8 +2,8 @@ import type { VaultKind } from '@xinu/proto';
 
 export type Kind = VaultKind;
 
-/** How a value was found: by a form that proves itself, by the word that names it, as a pair, by the net, by the owner. */
-export type FoundBy = 'form' | 'word' | 'pair' | 'reader' | 'net' | 'owner';
+/** How a value was found: by a form that proves itself, by the word that names it, as a pair, by the net, by the owner, by the model that answers. */
+export type FoundBy = 'form' | 'word' | 'pair' | 'reader' | 'net' | 'owner' | 'model';
 
 /** One field of an item, by its place in a text. */
 export interface Found {
@@ -12,6 +12,13 @@ export interface Found {
   kind: Kind;
   field: string;
   by: FoundBy;
+  /** Only a piece of a value: its ending, or a sign that was missing. */
+  isPart?: true;
+  /**
+   * Several words without quotes, so nobody can be sure that all of them are the password. `first`: how long the
+   * shorter reading is, which is tried before the longer one.
+   */
+  doubt?: { first?: number };
 }
 
 interface KindRow {

@@ -110,6 +110,8 @@ export interface OwnWrite {
    * then found and put back (L45 rule 20).
    */
   pause?: () => Promise<void>;
+  /** Throws when it is over by now. It is asked right before the step, and then nothing has changed. */
+  mayGo?: () => void;
 }
 
 /**
@@ -145,6 +147,7 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
     FAULT: await faultAt('file_after_temp');
     if (((await present(real))?.sha256 ?? null) !== old) throw changed();
     FAULT: await faultAt('file_before_rename');
+    o.mayGo?.();
     await exchange(real, ours, o);
   } catch (e) {
     await rm(partOf(temporary), { force: true });
@@ -153,15 +156,33 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
     throw e instanceof XinuError ? e : diskError(e);
   }
   o.isOut(true);
-  FAULT: await faultAt('file_after_rename');
-  if (o.pause !== undefined && old !== null && (await digestOf(temporary)) === old) await o.pause();
-  const { kept } = await settle(real, { ...o, ours });
+  const { kept } = await afterwards(real, async () => {
+    FAULT: await faultAt('file_after_rename');
+    if (o.pause !== undefined && old !== null && (await digestOf(temporary)) === old) await o.pause();
+    return settle(real, { ...o, ours });
+  });
   if (kept !== 'nothing') {
+    if (kept !== 'in its place' && (await digestOf(real).catch(() => null)) === ours)
+      throw new XinuError(
+        'outcome_unknown',
+        `${real} was written. The owner saved it at that moment, and that save is now ${kept}. Read both`,
+        { savedAs: kept },
+      );
     o.isOut(false);
     throw kept === 'in its place' ? changed() : changed(kept);
   }
   await syncFolder(dirname(real));
 }
+
+/** What fails once the file has changed says so, for else the caller would hear that nothing was done. */
+const afterwards = <T>(real: string, work: () => Promise<T>): Promise<T> =>
+  work().catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : String(e);
+    throw new XinuError(
+      'outcome_unknown',
+      `${real} was written, and then something failed: ${why}. Read it again`,
+    );
+  });
 
 /** Throws when the new file is not in its place, whatever the answer was: a late one may have been carried out. */
 async function exchange(real: string, ours: string, o: OwnWrite): Promise<void> {
@@ -198,12 +219,15 @@ async function renameOver(real: string, { temporary, old }: OwnWrite): Promise<v
     const now = lstatSync(real, { bigint: true });
     if (now.ino !== seen.ino || now.mtimeNs !== seen.mtimeNs || now.size !== seen.size) throw conflict();
     renameSync(temporary, real);
-    // A program that had it open can have written to what is gone now. That goes back.
-    const later = await read();
-    if (sha256(later) === old) return;
-    await writeFile(temporary, later, { flag: 'wx', mode: Number(seen.mode) & 0o777 });
-    renameSync(temporary, real);
-    throw conflict();
+    const isBack = await afterwards(real, async () => {
+      // A program that had it open can have written to what is gone now. That goes back.
+      const later = await read();
+      if (sha256(later) === old) return false;
+      await writeFile(temporary, later, { flag: 'wx', mode: Number(seen.mode) & 0o777 });
+      renameSync(temporary, real);
+      return true;
+    });
+    if (isBack) throw conflict();
   } finally {
     await file.close();
   }
@@ -216,7 +240,8 @@ const digestOf = async (real: string): Promise<string | null> =>
 /**
  * What became of the file beside it, also after a stop at any step. It holds our bytes, or those that it replaced: then
  * it goes. Or the owner saved at that moment: then that save goes back into
- * its place, and where a newer one stands there already it gets a name of its own. `kept`: where the save is now.
+ * its place, and where a newer one stands there already, or Xinu Host does not do it, it gets a name of its own, for
+ * nobody finds a hidden file. `kept`: where the save is now.
  */
 export async function settle(
   real: string,
@@ -236,23 +261,24 @@ export async function settle(
     return { kept: 'nothing' };
   }
   if (live === ours) {
-    await publish({ path: real, temporary, replaces: true });
+    // What became of it, the files say.
+    await publish({ path: real, temporary, replaces: true }).catch(() => undefined);
     if ((await digestOf(temporary)) === ours) {
       await drop();
       return { kept: 'in its place' };
     }
   }
-  const name = nameBeside(real);
+  const name = nameBeside(real, 'saved');
   renameSync(temporary, name);
   return { kept: name };
 }
 
 /** `plan (saved 2).md`: a name that nothing has. */
-function nameBeside(real: string): string {
+export function nameBeside(real: string, word: 'saved' | 'new'): string {
   const kind = extname(real);
   const stem = join(dirname(real), basename(real, kind));
   for (let n = 1; ; n += 1) {
-    const name = `${stem} (saved${n === 1 ? '' : ` ${n}`})${kind}`;
+    const name = `${stem} (${word}${n === 1 ? '' : ` ${n}`})${kind}`;
     if (lstatSync(name, { throwIfNoEntry: false }) === undefined) return name;
   }
 }

@@ -11,6 +11,18 @@ public protocol HostSigning: Sendable {
   func publicKey() throws -> P256.Signing.PublicKey
   /// The raw signature as base64url.
   func sign(_ text: String) throws -> String
+  /// A new key in place of one that cannot be read. One that can stays.
+  func replaceUnreadable() throws
+}
+
+extension HostSigning {
+  public func replaceUnreadable() throws {}
+}
+
+extension HelperFailure {
+  /// Only the owner may let another key take its place.
+  public static let signingKeyUnreadable = HelperFailure(
+    .toolFailed, "the signing key of this Mac cannot be read")
 }
 
 /// Made in the Secure Enclave at the first use: this device only, after the first unlock. Its handle is kept as the one
@@ -33,9 +45,8 @@ public final class EnclaveHostSigner: HostSigning {
       if let held { return held }
       let key: SecureEnclave.P256.Signing.PrivateKey
       if let handle = try vault.read(Self.name) {
-        // Never replaced: every phone would then take this Mac for another one until it is paired again.
-        guard let old = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: handle)
-        else { throw HelperFailure(.toolFailed, "the signing key of this Mac cannot be read") }
+        // Never replaced by itself: every phone would then take this Mac for another one until it is paired again.
+        guard let old = Self.open(handle) else { throw HelperFailure.signingKeyUnreadable }
         key = old
       } else {
         key = try Self.make()
@@ -44,6 +55,20 @@ public final class EnclaveHostSigner: HostSigning {
       held = key
       return key
     }
+  }
+
+  public func replaceUnreadable() throws {
+    try key.withLock { held in
+      guard held == nil, let handle = try vault.read(Self.name), Self.open(handle) == nil
+      else { return }
+      let key = try Self.make()
+      try vault.write(Self.name, key.dataRepresentation)
+      held = key
+    }
+  }
+
+  private static func open(_ handle: Data) -> SecureEnclave.P256.Signing.PrivateKey? {
+    try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: handle)
   }
 
   private static func make() throws -> SecureEnclave.P256.Signing.PrivateKey {

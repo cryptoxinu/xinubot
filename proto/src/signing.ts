@@ -76,9 +76,9 @@ export function verifySignature(body: string, signature: string, publicKey: stri
 
 /** What `proof` signs: every other field of the offer. */
 export function offerProofText(o: PairingOffer): string {
-  const signed: JsonObject = { ...o };
-  delete signed['proof'];
-  return canonicalJson(signed);
+  const signed: Partial<PairingOffer> = { ...o };
+  delete signed.proof;
+  return canonicalJson(signed as unknown as JsonObject);
 }
 
 /** HMAC-SHA256 as base64url. */

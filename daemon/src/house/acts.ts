@@ -184,6 +184,7 @@ export class Acts {
         ...{ part: id, ability, from: before?.value ?? null, to, cause: o.cause, result: 'sent', at: now },
         ...{ ...(o.tTap === undefined ? {} : { tTap: o.tTap }), tIn: now },
       });
+      this.#results.begin(row);
       // What closes a way or shuts a thing off is never taken for done: what it last said of itself stays.
       if (!isGuarding) writeState(t, id, { ability, value: to, at: now, source: 'assumed' });
       else if (was?.isSafer === false) putBack(t, id, ability, was.before);

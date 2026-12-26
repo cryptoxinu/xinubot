@@ -24,7 +24,8 @@ export class LinkWay {
   refused = 0;
   readonly #root: string;
   readonly #mac: () => FakeHelper;
-  readonly #open = new Map<Socket, string>();
+  /** With the word whether its key may still be there. */
+  readonly #open = new Map<Socket, () => boolean>();
   readonly #t: TestContext;
 
   constructor(t: TestContext, root: string, mac: () => FakeHelper) {
@@ -38,7 +39,7 @@ export class LinkWay {
   follow(): void {
     this.#mac().onAdmitted = () => {
       // What came with a code has a moment for the answer that is on its way.
-      const gone = [...this.#open].filter(([, key]) => this.#door(key) === null);
+      const gone = [...this.#open].filter(([, mayStay]) => !mayStay());
       setTimeout(() => gone.forEach(([socket]) => socket.destroy()), LAST_WORDS_MS);
     };
   }
@@ -50,16 +51,25 @@ export class LinkWay {
   }
 
   /** The end of a device that calls with this key: a port for a client of the test. */
-  async dial(key: string): Promise<{ port: number; server: Server }> {
+  dial(key: string): Promise<{ port: number; server: Server }> {
+    return this.#serve(() => this.#door(key));
+  }
+
+  /** The end of a new Mac that Xinu Host has dialled: it reaches the pairing routes while its offer is open. */
+  dialled(key: string): Promise<{ port: number; server: Server }> {
+    return this.#serve(() => (this.#mac().admitted?.offered?.includes(key) === true ? 'pairing.sock' : null));
+  }
+
+  async #serve(doorOf: () => string | null): Promise<{ port: number; server: Server }> {
     const server = createServer({ allowHalfOpen: true }, (caller) => {
-      const door = this.#door(key);
+      const door = doorOf();
       if (door === null) {
         this.refused += 1;
         caller.destroy();
         return;
       }
       this.joined += 1;
-      this.#open.set(caller, key);
+      this.#open.set(caller, () => doorOf() !== null);
       const daemon = connect({ path: join(this.#root, 'run', door), allowHalfOpen: true });
       caller.pipe(daemon).pipe(caller);
       const end = (): void => {

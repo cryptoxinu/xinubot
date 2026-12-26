@@ -27,6 +27,7 @@ export const PROGRAMS: readonly Program[] = [
 /** All of them lie in one folder beside the bundle, so no two may have the same name. */
 export const FILES = [
   ['daemon/src/store', 'migrations'],
+  ['daemon/src/access', 'manifests'],
   ['daemon/src/memory', 'predicates.yaml'],
   ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],
@@ -128,6 +129,9 @@ if (isMain(import.meta.url)) {
   const unknown = args.filter((a) => a !== '--release');
   if (unknown.length > 0) throw new Error(`unknown option: ${unknown.join(' ')}`);
   const kind = args.includes('--release') ? 'release' : 'development';
-  await buildBundles({ kind, outDir: join(ROOT, 'dist') });
+  const outDir = join(ROOT, 'dist');
+  // All that lies there goes into the app, also what an older tree has built.
+  if (kind === 'release') rmSync(outDir, { recursive: true, force: true });
+  await buildBundles({ kind, outDir });
   console.log(`built dist/xinud.mjs and dist/xinu.mjs (${kind})`);
 }

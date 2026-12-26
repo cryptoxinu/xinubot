@@ -126,11 +126,11 @@ public struct EnclaveVault: KeyVault {
     for part in Part.allCases { try item(part, ref).delete() }
   }
 
-  public func destroy(allBut ref: KeyRef?) throws {
+  public func destroy(allBut kept: [KeyRef]) throws {
     for group in Set([group, shared]) {
       for account in try KeychainItem.accounts(service: service, group: group)
       where Part.allCases.contains(where: { account.hasPrefix($0.rawValue + ".") }) {
-        if let ref, account.hasSuffix(".\(ref)") { continue }
+        if kept.contains(where: { account.hasSuffix(".\($0)") }) { continue }
         try KeychainItem(service: service, account: account, group: group).delete()
       }
     }

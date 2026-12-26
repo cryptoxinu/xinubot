@@ -205,6 +205,56 @@ test('chip.save: a message without a find is kept whole as a note, before and af
   assert.equal(x.text(sent.messageId), 'the ladder is behind the shed');
 });
 
+test('chip.save: what is left of a message that is in the vault in part goes there too (LC-25)', async (t) => {
+  const x = await vaultLab(t);
+  const threadId = x.g.thread();
+  const { messageId } = await x.say(
+    threadId,
+    'my netflix password is Trout77!x, the club calls me otter lake',
+  );
+  const [login] = x.items();
+  const first = x.text(messageId);
+  assert.match(first, /^my netflix password is \[vault: Netflix\], the club calls me otter lake$/);
+  const kept = await x.phone.change('POST', '/vault/save', { messageId });
+  assert.notEqual(kept['item'], login?.id);
+  assert.equal(x.text(messageId), 'my netflix password is [vault: Netflix][vault: Note]');
+  assert.ok(!x.database().includes('otter lake'));
+  assert.deepEqual(
+    x
+      .message(messageId)
+      .blocks.flatMap((b) => (b.type === 'text' ? (b.ranges ?? []).map((r) => r.item) : [])),
+    [login?.id, kept['item']],
+  );
+  // Nothing is left that says anything.
+  await assert.rejects(x.phone.change('POST', '/vault/save', { messageId }), refusedAs('conflict'));
+  await putBack(x, kept['item'] as string, { messageId });
+  assert.equal(x.text(messageId), first);
+  assert.equal(x.items().find((i) => i.id === login?.id)?.state, 'provisional');
+});
+
+test('chip.save: a message with two codes of a sign-in is kept once, in whatever order they stand (SD-8)', async (t) => {
+  const x = await vaultLab(t);
+  const threadId = x.g.thread();
+  const codes = ['your verification code is 402913', 'G-448213 is your Google verification code'];
+  const removed = '[removed: one_time_code]';
+  for (const [first, last] of [codes, codes.toReversed()]) {
+    const text = `${first}, the blue heron sings, ${last}`;
+    const blocks = [{ type: 'text', text, inputKind: 'typed' }];
+    const made = await x.phone.change('POST', '/vault/save', { message: { threadId, blocks } });
+    const [item, messageId] = [made['item'] as string, made['messageId'] as string];
+    const kept = JSON.stringify(
+      x
+        .items()
+        .find((i) => i.id === item)
+        ?.fields(),
+    );
+    assert.equal(kept.split('the blue heron sings').length, 2, kept);
+    assert.doesNotMatch(kept, /402913|448213/);
+    await putBack(x, item, { messageId });
+    assert.equal(x.text(messageId), text.replace('402913', removed).replace('G-448213', removed));
+  }
+});
+
 test('chip.forget: the item goes with every word of it, and a marker stays where it stood', async (t) => {
   const x = await vaultLab(t, { ledger: true });
   const thread = x.g.thread();

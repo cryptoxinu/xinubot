@@ -9,6 +9,7 @@ import { EditJournal } from '../../../src/documents/journal.ts';
 import { ParserProcess } from '../../../src/documents/parser-process.ts';
 import { writeFacts } from '../../../src/tools/files/document-writes.ts';
 import type { KeptFiles } from '../../../src/tools/files/kept.ts';
+import { OutsideFiles } from '../../../src/tools/files/outside.ts';
 import type { FileParts } from '../../../src/tools/files/parts.ts';
 import { FOLDER, keeperOf } from '../../support/kept-lab.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
@@ -36,12 +37,17 @@ export function labOf(o: {
   const folder = { id: FOLDER, space: 'work', label: 'Papers', path: dirname(file) };
   const parts = {
     guard: { resolve: at, zoneOf: at, holdsClosed: () => false },
-    folders: { list: () => [{ ...folder, access: 'write', editsCopied: false }], isAway: () => false },
+    folders: {
+      list: () => [{ ...folder, access: 'write', editsCopied: false }],
+      isAway: () => false,
+      hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
+    },
     ...{ store, kept, room: () => undefined, workspaces: { open: () => Promise.resolve() } },
     labels: () => ({ ...NO_LABELS, private: true, untrusted: true }),
     addresses: () => Promise.resolve(new Set<string>()),
     diskOf: () => Promise.resolve('apfs'),
     placeOf: () => Promise.resolve({ state: 'own' }),
+    outside: new OutsideFiles({ store, clock, quarantined: () => Promise.resolve(false) }),
   } as unknown as FileParts;
   const journal = new EditJournal({ clock, store, blobs: () => blobs, newId: idMaker(clock) });
   const parser = new ParserProcess({ folder: o.root, clock, sandbox: () => new PlainRunner() });
@@ -52,7 +58,8 @@ export function labOf(o: {
     ...{ editor, kept },
     async edit(ask, of) {
       const ctx = {
-        ...{ ...of, space: 'work', clock, blobs, signal: new AbortController().signal },
+        ...{ ...of, space: 'work', clock, blobs },
+        ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
       } as unknown as ToolContext;
       const { target, payload } = await writeFacts({ files: parts, editor }, ask, ctx);
       return editor.run(ask, { ...ctx, approved: { target, payload } });

@@ -11,7 +11,8 @@ export interface Statement {
 
 /** Which part of the database a statement from outside the store may touch. */
 export interface Access {
-  mayWrite: (table: string, column: string | null) => boolean;
+  /** `by`: the trigger that writes, when it is not the statement itself. */
+  mayWrite: (table: string, column: string | null, by: string | null) => boolean;
   mayRead: (table: string) => boolean;
 }
 

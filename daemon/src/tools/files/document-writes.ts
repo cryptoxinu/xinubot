@@ -29,17 +29,22 @@ export async function writeFacts(
   ctx: ToolContext,
 ): Promise<ActionFacts> {
   const plan = await p.editor.plan(ask, ctx);
-  const { at, old, tag, isUnasked, keeps } = plan;
+  const { at, old, tag, isPlain, keeps, starts } = plan;
+  const isKept = keeps && at.folderId !== undefined;
   const folder = p.files.folders.list(ctx.space).find((f) => f.id === at.folderId);
   const target: JsonObject = {
     ...{ path: at.real, folderId: at.folderId ?? '' },
     relPath: folder === undefined ? at.real : at.real.slice(folder.path.length + 1),
-    ...{ oldSha256: old?.sha256 ?? null, newSha256: tag, keepsEarlier: isUnasked },
+    ...{ oldSha256: old?.sha256 ?? null, newSha256: tag, keepsEarlier: isKept, plain: isPlain },
   };
   return {
     ...{ risks: [], account: null, machine: 'host', target, subject: folderSubjects(target)[0] ?? null },
     payload: bytes(wordsOf(plan, ask, keeps)),
-    ...(isUnasked ? { reach: 'own' as const, keepsEarlier: true } : {}),
+    // Formulas that hand its values to a service reach more than the owner as soon as somebody opens the file.
+    ...(at.folderId === undefined || plan.told['sends'] !== undefined ? {} : { reach: 'own' as const }),
+    ...(isKept ? { keepsEarlier: true } : {}),
+    ...(isPlain ? { plain: true } : {}),
+    ...(starts === undefined ? {} : { starts }),
   };
 }
 
