@@ -183,6 +183,18 @@ private struct Spy: NamespaceHandling {
     #expect(ThisMac(dataFolder: missing).freeDiskBytes() > 0)
   }
 
+  /// Asked what it could clear, macOS counts what is only marked as removable on the first one, and says 0 of the second.
+  @Test func onlyWhatIsFreeNowCountsOnTheStartVolumeAndOnOneBesideIt() throws {
+    for path in ["/System/Volumes/Data", "/System/Volumes/Preboot"] {
+      let key = FileAttributeKey.systemFreeSize
+      let free = try #require(
+        FileManager.default.attributesOfFileSystem(forPath: path)[key] as? NSNumber
+      ).int64Value
+      let said = Int64(ThisMac(dataFolder: URL(filePath: path)).freeDiskBytes())
+      #expect(said > 0 && abs(said - free) < 1 << 30, "\(path)")
+    }
+  }
+
   /// A volume of its own can have a limit, and what it says of itself is then not what others have left.
   @Test func aVolumeOfItsOwnOnTheStartDiskAlsoTellsWhatTheWholeDiskHasFree() throws {
     let outside = { (path: String) in ThisMac(dataFolder: URL(filePath: path)).freeOutsideBytes() }
