@@ -107,7 +107,11 @@ async function away(
     /"at":[1-9]/.test(
       String(d.rows("SELECT state FROM watches WHERE source = 'message:mail'")[0]?.['state']),
     );
-  if (o.byHand !== true) await until('it knows its place in the mailbox', looked);
+  if (o.byHand !== true) {
+    await until('it knows its place in the mailbox', looked);
+    // Deliver after the watch begins, clear of clock skew and whole-second timestamps.
+    await d.waited(6000);
+  }
 
   const ref = { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' };
   next.push(
