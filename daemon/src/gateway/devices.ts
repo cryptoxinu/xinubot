@@ -257,7 +257,7 @@ export class Devices implements DeviceService {
          -- Somebody at Xinu Host has let it in now, so it is held up no more.
          let_in_by = iif(excluded.let_in_by IS NULL, NULL, let_in_by)`,
     ).run([
-      ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
+      ...[d.id, t.clean(d.name, null), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
       ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now, d.linkPub ?? null],
     ]);
   }

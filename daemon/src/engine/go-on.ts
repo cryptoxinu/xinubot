@@ -133,7 +133,11 @@ const isOwn = (r: Reader, run: Run, messageId: string): boolean =>
 /** Of an amount that was said for the order, what the runs before this one have left of it. */
 function leftOf(r: Reader, run: Run, messageId: string, micro: number): number {
   if (isOwn(r, run, messageId)) return micro;
-  const before = runsWhere(r, `id IN ${runsOfOrder('?1')} AND id < ?2`, [run.rootId, run.id]);
+  const before = runsWhere(
+    r,
+    `id IN ${runsOfOrder('?1')} AND rowid < (SELECT rowid FROM runs WHERE id = ?2)`,
+    [run.rootId, run.id],
+  );
   return Math.max(
     0,
     before.reduce((left, b) => left - spent(r, ofTree(b.id)), micro),
@@ -154,8 +158,9 @@ const wordsOf = (e: Engine, r: Reader, messageId: string): { text: string; at: n
 const ownersOf = (r: Reader, run: Run): string[] =>
   r
     .prepare(
-      `SELECT id FROM messages WHERE run_id IN ${runsOfOrder(orderRun('?1'))} AND run_id <= ?1 AND role = 'owner'
-       ORDER BY n`,
+      `SELECT m.id FROM messages m JOIN runs r ON r.id = m.run_id
+       WHERE r.id IN ${runsOfOrder(orderRun('?1'))} AND r.rowid <= (SELECT rowid FROM runs WHERE id = ?1)
+         AND m.role = 'owner' ORDER BY m.n`,
     )
     .all([run.id])
     .map((m) => String(m['id']));
@@ -164,14 +169,17 @@ const unreadOf = (r: Reader, run: Run): string[] =>
     .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n")
     .all([run.threadId])
     .map((m) => String(m['id']));
-/** The owner has written since this run began to wait, which is the last change of its state. */
+/**
+ * Whether the owner wrote since this run began to wait. The last event of its state says when that was, and a message came
+ * after it when its own event did: no time says that once the clock was put back.
+ */
 const wroteSince = (r: Reader, run: Run): boolean =>
   r
     .prepare(
       `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'owner' AND m.run_id IS NULL
-         AND e.seq > (SELECT max(seq) FROM events WHERE thread_id = ?1 AND type = 'run.state'
-           AND payload ->> '$.runId' = ?2) LIMIT 1`,
+         AND e.seq > (SELECT w.seq FROM events w WHERE w.thread_id = ?1 AND w.type = 'run.state'
+           AND w.payload ->> '$.runId' = ?2 ORDER BY w.tseq DESC LIMIT 1) LIMIT 1`,
     )
     .get([run.threadId, run.id]) !== undefined;
 

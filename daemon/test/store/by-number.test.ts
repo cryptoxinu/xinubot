@@ -38,6 +38,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/bots/space-index.ts': {
     'ORDER BY created_at DESC': 'the day of the last work, as a date to read',
   },
+  'daemon/src/capture/behind.ts': {
+    'ORDER BY c.id': 'all of them are taken, and the order only lists them',
+  },
   'daemon/src/connections/offers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -75,9 +78,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'max(ended_at)': 'how long nobody listened',
     'ended_at >': 'a span of days, or since that first word of a device',
     'abs(v.created_at - m.created_at) >': 'how far the two lie apart',
-  },
-  'daemon/src/memory/purge/files.ts': {
-    'created_at >=': 'beside its number: what goes too much is only a note between two legs',
   },
   'daemon/src/memory/pass/pointed.ts': {
     'created_at >=': 'how long ago it may have been; which one it is says the number',
@@ -118,6 +118,7 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/runtime/context.ts': {
     'm.created_at >=': 'a message and a step share no number; both are of one run, moments apart',
+    'c.created_at >=': 'as above, of a card and a step',
   },
   'daemon/src/runtime/declined.ts': {
     'ifnull(ended_at, created_at) >=': 'a session has no number; it is only about which model is asked first',
