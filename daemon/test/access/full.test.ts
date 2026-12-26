@@ -155,6 +155,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'media'));
       return answer(other({ operation: 'copy_as_is', target: { path: '/pictures' } }));
     },
+    // Nor the program behind the house: Xinu Host starts it for the daemon alone.
+    async house({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'house'));
+      return answer(other({ operation: 'start', target: { path: '/house' } }));
+    },
     // Nor the logins of the sheet: only the owner's signature for that one page gives one out.
     async cred({ answer }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'cred'));
@@ -203,10 +208,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       return await answer(call());
     },
   };
-  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`.
+  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
+  // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable'];
-  const elsewhere = ['starts_itself', 'mcp:*.*', 'browser.act', ...planning];
+  const elsewhere = ['starts_itself', 'mcp:*.*', 'browser.act', 'calendar.respond', ...planning];
   assert.deepEqual(
     [...Object.keys(cases), ...elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),

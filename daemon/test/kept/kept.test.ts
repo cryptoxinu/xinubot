@@ -50,6 +50,12 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   // What an edit online has left is known here alone, so without it nothing can be put back.
   { letter: 'b', part: 'online-sheets', does: 'UPDATE doc_edits SET online = NULL WHERE online IS NOT NULL' },
+  // By these two alone it is known which sheet a tracker can be kept in step with.
+  {
+    letter: 'b',
+    part: 'followed-online',
+    does: "UPDATE sheet_links SET file_id = '' WHERE file_id IS NOT NULL",
+  },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   // The one that is paused, which nothing but its row tells of.

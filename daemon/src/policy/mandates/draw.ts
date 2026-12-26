@@ -31,6 +31,7 @@ import {
   toolDigestOf,
 } from '../grants.ts';
 import { mint } from '../minting.ts';
+import { bareSubject } from '../readers.ts';
 import { isHelperGated } from '../registries.ts';
 import { ceilingOf } from '../signed-items.ts';
 import { perDayOf, usedToday } from './counts.ts';
@@ -89,7 +90,7 @@ const kindOf = (r: Reader, b: Pick<GrantBody, 'subject'>): string | null => {
   return account === null ? null : (findAccount(r, account)?.kind ?? null);
 };
 const key = (b: Pick<TermDraft, 'tool' | 'operation' | 'subject'>): string =>
-  canonicalJson([b.tool, b.operation, { ...b.subject }] as Json);
+  canonicalJson([b.tool, b.operation, bareSubject(b.subject)] as Json);
 
 interface Standing {
   g: GrantRow;

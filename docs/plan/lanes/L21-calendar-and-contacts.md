@@ -55,6 +55,22 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | A proposal is written through the built port, and its kinds are a closed list that has `audience` | `daemon/src/bots/proposals.ts`, `proto/schema/store.json` | Rule 21 uses the port. Rule 30 adds no kind: its question is a card |
 | A tool can wait for the owner's answer to a question, and gets that answer back in code, not through the model | `daemon/src/tools/types.ts` (`ToolResult.wait`, `Tool.resume`, `WaitEnd`) | Rule 30 |
 
+## What was built differently
+
+The rulings R-608 and R-609 and the entries 1099 to 1103 of `CHANGES.md` win over the text below.
+
+| Of the brief | Built |
+|---|---|
+| The field `local` of `EventTime` | It is called `at` |
+| Rule 7: a signature each time, whatever grant exists | A standing permission for exactly these people covers the next invitation; an answer to one is never covered (R-608) |
+| Rules 14 and 16: the helper's change notice; `recheck` reads the event again | A change from here asks at once, any other is found within five minutes; the event is read again in `confirm` |
+| Rule 18 and `people.same_person`: the part before `@` is compared exactly | An address is compared in small letters as a whole (R-536) |
+| Rule 19: a card with two addresses joins their rows | Only when the names can be those of one person (R-609) |
+| `ContactsConnector.search` asks the service | The address book is read into memory and searched here; only people who were asked for become rows |
+| Rule 33: new events by the sync token | A calendar is read anew when its change tag or sync token is another one, and held in memory for an hour at most |
+| Rule 34: a deleted event has no way back | A single event can be put back from what was read before; it asks as permanent all the same |
+| Rule 35: `create` and `update` with attendees | Also no change and no deletion of an event that has other people in it already |
+
 ## What only the owner can give
 
 | What | When | Without it |
@@ -237,7 +253,7 @@ ports of L06, L08, L12, L13a, L19, L20a and L36a. While it is off both tools ans
 | 27 | **"Same person?"** When an unknown handle bears the name of exactly one known person of the space, `sameName` returns that person and the draft card asks "Same person?". Until the owner taps yes the handle is a first contact with the neutral voice. The tap calls `/merge`; "No" is kept and not asked again for that pair. No bot, tool result or message can answer it. |
 | 28 | Each join, by code or by the owner, calls `onJoined` in the same transaction with the handles the person gained, so that L24 can fill in what was sent to them before. |
 | 30 | **Two rows that he says are one person.** `contacts.same_person` (internal_write; `a`, `b`: entity ids of the run's space) raises a `question` card with the words of rule 27, both names with their handles, and "Yes" and "No", and waits on it (`ToolResult.wait`). Its `resume` joins the rows through the code of `/merge` when the wait ended with the owner's "Yes", and only then; the bot's own words never do. From an `untrusted` context the card names its source. "No" is kept for that pair. So "Anna Lee and A. Lee are the same person" is one sentence and one tap, and no screen has to be found. |
-| 29 | **"Today".** `registerBriefSection('Today', …)` returns the space's events of the local day for the morning card: time, title, people and conflicts, at most 12, and the accounts that could not be read. Code writes it, no model. |
+| 29 | **"Today".** `registerBriefSection('Today', …)` returns the accounts that were asked and the space's events of the local day for the morning card: time, title, people and conflicts, at most 12, and the accounts that could not be read. Code writes it, no model. |
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -246,6 +262,8 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"Own" is read from the service (R-269, SEC-295).** Each calendar and each list the connector returns carries `audience`: `own` when the service reports no other member, no delegate and no link, `others` when it reports one, `unknown` when it cannot say. The connector fills it at every listing and reads it again at dispatch; a change between proposal and dispatch stops the write and asks. Shared and unknown are a group of other people for every rule that frees the owner's own things. |
+
+Rules 7, 9, 10 and 19 hold as R-608 and R-609 say them now.
 
 ### Apple's own calendars and contacts (R-520)
 

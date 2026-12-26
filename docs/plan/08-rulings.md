@@ -4079,7 +4079,8 @@ way; a device that finds it nowhere tries the maker's other public relays side b
    dials afresh and reads on from its cursor, and until then push brings the news as before (R-122). The notification extension
    does not use the link.
 2. A direct connection inside the home network needs the system's permission "Local Network" on both systems. The purpose
-   text says "To reach your Mac directly when you are at home. Without this it works through a relay." Saying no costs speed
+   text says "To reach your Mac directly when you are at home. Without this it works through a relay." At the Mac it is the
+   text of R-626 (5). Saying no costs speed
    and nothing else. When the question appears is measured on a real phone in E7.
 3. The privacy manifest of our app speaks for the library, which brings none. The export question is answered "uses standard
    encryption outside the system's own"; the owner files what App Store Connect asks for (E7, E6).
@@ -5638,8 +5639,7 @@ maker (upkeep for one person, and Matter covers most of them now); Bluetooth at 
 the same signed bundle and sealed manifest as the daemon.
 
 1. The helper starts it with its own privacy responsibility kept, not disclaimed. macOS then asks its question
-   "Local Network" once, for Xinu Host, with the purpose "To find and control the devices in your home. Nothing on
-   this network is touched before you say it is your home." A launch agent is not exempt from that question, and
+   "Local Network" once, for Xinu Host, with the purpose text of R-626 (5). A launch agent is not exempt from that question, and
    a tool an app starts counts as the app (Apple's note TN3179). Spike E25 proves this on the host, also behind
    the lock and after a restart.
 2. It runs only while the installation has a local device or a search is open. With no house there is no process
@@ -5659,7 +5659,7 @@ the same signed bundle and sealed manifest as the daemon.
 6. Budget, measured by E25 on the host and a gate of L92a against the simulated house: at most 150 MB resident with 40 devices of which 25 are
    Matter nodes; at most 0.5 percent of one core over an hour in which nothing changes; ready 3 seconds after its
    start. A figure that is not met is reported with the number of devices at which it breaks.
-7. If it ends, the helper starts it again after 1, 2, 4 and up to 60 seconds. After 5 seconds without it the
+7. If it ends, `xinud` asks for it again after 1, 2, 4 and up to 60 seconds (R-626, point 2). After 5 seconds without it the
    tiles say "Reconnecting to the house". What a rule should have done in the gap follows R-482.
 8. Kept responsibility has a price: macOS counts this child as Xinu Host for every privacy grant the helper
    holds, the Messages folder among them, and the child reads what devices send and runs a library of another
@@ -5705,8 +5705,8 @@ when it is used, and the bot reads the maker's page again before it relies on it
 
 1. Nothing of the house reaches a network before a home is confirmed: no browse, no listening, no request.
 2. The helper works out a **mark** of the network the host stands in (`system.network_mark`): a keyed hash over the
-   hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface,
-   with the kind of link and the time since it is up. The network's name is not read: that would need the
+   hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface that the
+   home gave itself (R-626, point 4), with the kind of link and the time since it is up. The network's name is not read: that would need the
    permission for location. A VPN on the host does not change the mark.
 3. The first time anything of the house is wanted, the app asks on a sheet of its own (`DESIGN.md`, section 11):
    "Is the server Mac at your home right now?" It shows what code knows: "On Wi-Fi since Tuesday 18:04", and
@@ -6796,7 +6796,7 @@ keeps it in step, with no model request.
 1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
    the file and the columns of that `fill`.
 2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
-   a source of its own among L19b's triggers (R-594, point 9); an online sheet of L45c the same way, by its own change source.
+   a source of its own among L19b's triggers (R-594, point 9); an online sheet the same way, asked every five minutes (R-629).
 3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
    Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
    keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
@@ -7785,6 +7785,73 @@ or the answer of a tool can say "connect your mail to go on", and a model may re
    the outside text stands on it.
 
 Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
+
+**R-608. The owner's own calendar changes without a question, a little at a time.** Adds to R-269 and to L21 rules 7
+to 10.
+
+1. The owner's own calendar is one of which the service says that nobody else sees it. A change there goes without a
+   question when nobody else is in the event, it is of one event and not of a whole series, and it can be taken back. A
+   new event is such a change, as long as it does not repeat.
+2. How many go so depends on the mode, and new events, changes and deletions count together:
+
+   | Mode | Without a question |
+   |---|---|
+   | "Ask" | Five for one request, with all the helpers that work on it, and twenty in a day of the owner. In a run that nobody attends it asks |
+   | "Full access" that the owner signed | A hundred in a day, attended or not. When the run has read a text from outside, the five and the twenty hold here too |
+
+   They are counted in the transaction that dispatches, so two runs at the same time do not get past them together.
+3. Each of them leaves a notice with "Undo". Undo writes only over what the bot wrote: when the event was changed since,
+   it leaves it and says so. An event with other people has no such button, because they have heard of it. It is offered
+   only where the state before comes back whole; where it does not, the change asks first (`no_way_back`) or has no
+   button. What Undo needs is kept for seven days.
+4. Whatever others hear of or see asks in every mode: an invitation, a change or a deletion with people in it, a calendar
+   that others see, and one of which the service cannot say. "Full access" alone never covers it. A standing permission
+   does: for exactly these people, or for one named calendar. That one names who sees the calendar, and holds only as
+   long as nobody more does. With it an automation may put things into a calendar.
+5. In every mode, and whatever stands, a signature is needed for a whole series, also for making one or for turning an
+   event into one, for more than 20 events in one act, for what cannot be brought back, for a room that is booked with it,
+   and when somebody is added to an event that has a text which is hidden from bots.
+6. An answer to an invitation is never covered. It takes a fresh signature each time, and is refused while the owner is
+   away. Where a service takes no condition with the answer, the event is read once more right before it, and the
+   receipt says for which time it was given.
+7. What the owner agrees to is one thing: the event, its calendar, who sees that, its version, its scope and whether it
+   can be undone. All of it is read when the card is made and again right before the act; a difference makes a new card.
+8. Whoever is added to an event gets all of it, so the card shows the whole event as they get it.
+9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them. An
+   invitation is an event that anybody can put there.
+
+Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
+`calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
+
+**R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
+the telephone of a household, and joining by it would give one person the messages of another.
+
+1. The same address is the same person.
+2. A card with two addresses joins their rows only when it has a real name, and when the names of all these rows agree
+   with it and with one another. An address, a number or signs without a letter are no name. Else the address stays with
+   whoever has it, and the bot is told who shares it.
+3. Two rows that the owner has called two people are not joined by code, whatever a card says. "Same person?" is about the
+   two as the card shows them, with their names and addresses. When one of them has changed before the answer, or was
+   joined to a third, a Yes joins nobody and the question is asked anew.
+4. Somebody of whom the owner has said who they are, or for whom they chose a voice, gains no address by code. The bot is
+   told that they may be one (`maybeOne`), and one tap of the owner settles it.
+5. Two answers that do not agree, of who somebody is or of their voice, leave neither, and the owner is asked once. Until
+   they answer, nobody goes by either: of two rows that were joined only the one that stands is asked, for mail, for
+   voices and for whom the owner knows. The other is kept for a split alone.
+6. An address that the card has no more is kept as retired: whoever writes from it is known, and no message and no
+   invitation goes there unless the owner says that address. This holds wherever the address came from, so also for one
+   that a bot has read in an earlier mail and gives by itself: the last place that settles recipients asks for it. To say
+   it is to write it in the request at hand, or to choose it on a card of that request, on a device of the owner that is
+   no command line. A book that was not read whole retires nothing but what a card that was read no longer has.
+7. Of several addresses of one person, an invitation goes to the only one that was written to within 90 days; else the
+   owner says which.
+8. Only people from an address book of the owner, from their own words, or whom they have written to count as known. A row
+   that a text from outside has made gives nobody an easier way to the owner's mail.
+9. When an address book is forgotten, the addresses that only it had go with it, and the names and addresses in the notes
+   of each join. Whom the owner knew without it stays.
+
+Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+`purge.people`, `voice.known`, `voice.retired`.
 
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 
@@ -8815,6 +8882,83 @@ keeps on a web server of its own.
 *Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
 
+**R-626. How Xinu Host serves the house.** Changes R-462 (1), (5) and (7) and R-464 (2), and for the Mac the text of R-359 (2).
+
+1. **The connection goes round.** A program in Node cannot be handed an open socket by another one. So for one start
+   `xinud` listens at `run/house.sock`, which only this account can open, and gives `house.start` a word of 32 random
+   bytes. Xinu Host connects there, says the word, and starts `xinu-house` with that connection as its descriptor 3. Who
+   does not say the word is cut off, and the socket is gone when the start is over.
+2. **`xinud` asks for each start.** Xinu Host never starts the program by itself, also not after a fall: only `xinud`
+   knows whether anybody still needs it. There is one at a time, and it ends with the daemon that asked for it. There is
+   no `house.state`: `xinud` sees the end of the program at its own connection.
+3. **`waysOut`.** Xinu Host tells `xinu-house`, and nobody else, the address of every router of the network that the Mac
+   stands in, beside the keys on descriptor 4: first of all after each start, and at once when it changes. It is there to
+   refuse these addresses. Not known is said as `null`. One address that cannot be read makes the whole list `null` and
+   never a shorter one, and whoever asks refuses then too. It goes into no log, no prompt and no app.
+4. **The mark** counts of the IPv6 prefixes only those that the home gave itself (`fc00::/7`). The one of a provider can be
+   another one tomorrow, and the home would be a strange network then.
+5. **One text for "Local Network" at the Mac,** since an app has one, and the link with the owner's devices needs it too:
+   "Your devices reach this Mac directly, and Xinu Bot finds and controls the things in your home. It touches none of them
+   before you have said that this is your home. Without this, your devices go through a relay, and nothing at home can be
+   controlled." It ships before the house works at the server. Nothing of the house asks macOS for it before the owner has
+   turned the house on: a network that he called home, the server standing in it, and a device of his or a search that he
+   opened. Reading the mark and the routers must not raise the question either. What `xinu-link` does for his devices is
+   not changed by this.
+6. **What waits.** The sandbox profile and the reading of the real network come after the sitting at the server. Until
+   then Xinu Host knows no network and refuses to start the program, so the house of a release stays off.
+
+*Tests:* `house.host` (start, fall, another network and stop with nothing lost; the word; a start that is given up; nothing
+started before the house is on; the text and the Bonjour types), `house.ways_out`, and in `DaemonHost` `house.keeper` and
+`house.mark`.
+
+**R-628. What the house may reach, and who says so.** On top of R-614, R-624 and R-626.
+
+1. **Xinu Host reads the home, and `xinu-house` judges it again.** Xinu Host reads the system's own table of routes. The
+   home is the interface with the default route of Wi-Fi or Ethernet, whatever a VPN lays over it. It says this home in one
+   line, `home`, on the private pair of descriptors of `waysOut`: the interface, this Mac's addresses there, its private
+   networks, the networks behind a router of it (R-614), and until when all of that holds. The line comes at each start, at
+   each change and every 30 seconds, and holds for 45.
+2. **Not known means nobody.** Before the first word, after `null`, after a word that is over, and once Xinu Host has gone,
+   no address is reached, and at the start no socket is opened either. The time that a word holds is counted by the time of
+   day and by the clock that nobody can set, whichever ends first. A real home never falls back to the loopback interface:
+   that one belongs to the simulated house alone.
+3. **One bad part makes all of it unknown.** The program takes 10/8, 172.16/12 and 192.168/16 or a part of one, and of IPv6
+   a network of 64 bits in fc00::/7. A global network, a wider one, a tunnel, an address of this Mac that is not private, a
+   router that is no neighbour on this interface: each empties the whole word. Xinu Host leaves such networks out before.
+4. **Who is believed.** Xinu Host makes the pair of descriptors for this one start and keeps the other end. Nothing else has
+   a way to it: not `xinud`, whose channel is another one, no file and no address. A line `home` on the channel of `xinud`
+   says nothing.
+5. **The dialer sends datagrams alone** (R-624): there is nothing in it that opens a TCP connection. It asks for the home
+   anew for each datagram, out and in, so an open socket ends with its home. The groups are joined and sent on this one
+   interface. The socket of IPv4 is bound to the address there. The one of IPv6 is bound to no address, since a device
+   behind a border router cannot answer a link-local one and the system has to choose; what comes from outside the home is
+   dropped before Matter reads it. When the interface or an address of this Mac is another one, the program ends and `xinud`
+   starts it again.
+6. **An address that cannot be reached is not offered to Matter.** matter.js waits about 10 seconds at an address that is
+   refused. So of one name the addresses outside the home are left out of an announcement when it has one inside.
+7. **Without the profile nothing of it runs.** The app reads the network from the day on which it can start the program.
+   Until then it says, as before, that it knows no network. Reading asks macOS for no permission: it sends nothing.
+8. **How a network is known again, when the router does not say who it is.** Changes R-464 (2). The first of these that is
+   there makes the mark: the hardware address of the router, as a neighbour or as the system noted it; its own link-local
+   address of IPv6; the networks of fd00::/8 that the home made for itself, with the address of the router. An address that
+   many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP). With none of them the mark is a number by
+   chance for this one connection: it ends when the interface was down, after sleep, with another router, subnet or address
+   of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
+   another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
+   as the connection stands it never takes the place of a better one.
+9. **A mark of the last way is passing.** Changes R-464 (5). To be built with `POST /house/network`, which brings the field
+   that says so, with a test for each sentence:
+   - A new passing mark takes the place of the last passing one, and never of a lasting one.
+   - It counts for the present connection alone. It is not kept over a restart of the Mac or a change of the network.
+   - It goes into no backup.
+   - When the home gets a lasting mark, by one of the first three ways, the passing one goes.
+   - The app tells the owner in plain words that they will be asked again after the connection breaks, and why.
+
+*Tests:* `house.proof` (each way, on invented data), `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
+`DaemonHost` `house.routes` (invented tables, and the one of the Mac that runs the test) and `house.home`. `spikes/E25/lan.ts`
+runs the program of a release on a real interface with simulated lamps. *At the server:* whether macOS takes the route of a
+border router, and what a VPN does there (E25, Q9).
+
 **R-625. The free page is a worker, and its memory has no number of ours.** Settled by the desk after spike E23. In a page
 that the bot wrote whole, a script that never ends could not be stopped: the app took the page away, and its process went on
 at a full processor. A page also took 500 MB without the app seeing it. So:
@@ -8885,6 +9029,41 @@ under another one. Adds to R-105 and R-601.
 *Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
+
+**R-629. A sheet online is followed only while nobody else can open it, and what others may have written waits for a yes.**
+Adds to R-517 and R-594, whose points hold for a sheet online too unless one of these says otherwise. No service tells us of a
+change, and in a sheet that somebody else can open nobody can say whose a value is.
+
+1. **One question every five minutes.** The facts of a followed sheet are asked for once in five minutes, however many trackers
+   follow it, and it is read only when its version is another one. After a start of the daemon the first questions are spread
+   over five minutes. After an error, or an answer that there were too many requests, the wait doubles each time, up to an hour,
+   and nobody is told. Nothing is asked while the link is held, its account is paused or signed out, or the bots are off. A link
+   that only waits until something is out of the sheet that went into the vault is asked for as one that is followed.
+2. **"Nobody else" leaves nobody out.** The list of the service has to name the owner alone: no other person, also one who only
+   reads, no group or company, nobody by a link, and it is not published on the web. A sheet that the owner shares on purpose is
+   so not followed at first.
+3. **It is asked twice for each reading,** before it, and again after it right before the step is written. An answer to the second
+   question that does not come counts as "somebody else can open it"; where the first one does not come, nothing is read. If
+   somebody can open it, nothing is written, the link is held and one card says so.
+4. **The end of the sharing does not make it the owner's.** What came while others could open the sheet stays theirs. "Go on" then
+   has the sheet read and the step worked out and taken back again, and a card shows what it would change: twenty rows at most,
+   what changes or goes before what is new, and how many more there are. "Use the sheet as it is now" is a yes to this version
+   with just these changes. If either is another one by then, a new card asks. Where nothing would change, nobody is asked.
+   A word to a bot is no such yes, and neither is ending the link and beginning it anew, or a new list out of the same sheet.
+5. **A held link goes on by the owner's hand,** since nobody looks for another version meanwhile: "Go on" on its card, or their
+   words. One whose account was signed out goes on by itself after the sign-in. After an Undo a card says that it is held.
+   Whatever the owner says to a link, also to one with a file in a folder, is followed by a look right away: the growing wait
+   between two looks at the same version is for looks that nobody asked for.
+6. **A list out of a sheet that others can open is a list like others,** and does not offer to be kept in step. The tracker
+   forgets which sheet an older list came from, so that nobody's "keep it in step" means that one.
+7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Nothing is written into a
+   sheet.
+
+Not covered: a sheet that was shared and shut again between two looks, with no look in between, is taken as the owner's; the
+service tells who can open it now, and nothing of who could.
+
+*Tests:* `step.online` (`daemon/test/sheet-links/online.test.ts`), `daemon.sheet_online`, `migrate.sheets_online`, and the part
+`followed-online` of the kept installation.
 
 ## 37. Signing in without the bot seeing it
 

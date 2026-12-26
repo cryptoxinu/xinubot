@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { namesHandle, sameHandle } from './addresses.ts';
 import { SMALL_WORDS, plain, wordsOf } from './normalise.ts';
@@ -249,6 +250,10 @@ export interface Person {
   id: string;
   name: string;
   handles: string[];
+  /** Those of them that no card has any more. They say who writes, and nobody is written to there unasked. */
+  old: string[];
+  /** From an address book of the owner, or from their own words. A text from outside makes nobody known. */
+  isKnown: boolean;
   audience: string | null;
   confirmed: boolean;
   pin: string | null;
@@ -259,17 +264,21 @@ export const addressIn = (h: Json): string | null => {
   const value = typeof h === 'object' && h !== null && !Array.isArray(h) ? (h['value'] ?? h['handle']) : null;
   return typeof value === 'string' ? value : null;
 };
-const handlesIn = (json: unknown): string[] =>
-  (JSON.parse(String(json)) as Json[]).map(addressIn).filter((h) => h !== null);
 export function peopleOf(r: Reader, space: string): Person[] {
   return r
     .prepare(
-      `SELECT id, name, handles, audience, audience_confirmed, voice_pin FROM entities
+      `SELECT id, name, handles, audience, audience_confirmed, voice_pin, origin FROM entities
        WHERE space = ? AND kind = 'person' AND merged_into IS NULL ORDER BY id`,
     )
     .all([space])
     .map((p) => ({
-      ...{ id: String(p['id']), name: String(p['name']), handles: handlesIn(p['handles']) },
+      ...{
+        id: String(p['id']),
+        name: String(p['name']),
+        handles: entriesIn(p['handles']).map((h) => h.value),
+      },
+      old: entriesIn(p['handles']).flatMap((h) => (knownIn(h).old === true ? [h.value] : [])),
+      isKnown: ['owner', 'imported'].includes(String(p['origin'])) || p['audience_confirmed'] === 1,
       audience: typeof p['audience'] === 'string' ? p['audience'] : null,
       confirmed: p['audience_confirmed'] === 1,
       pin: typeof p['voice_pin'] === 'string' ? p['voice_pin'] : null,
@@ -316,7 +325,7 @@ export function toldToWrite(said: string, people: readonly Person[], handle: str
 const BEGINS = '(?:that|if|whether|when|about|because|as)';
 
 /** Known people whom somebody of this name can be taken for: "Nora" and "Nora L. Lind" for Nora Lind. */
-export function takenFor(people: readonly Person[], name: string, said: string): Person[] {
+export function takenFor<P extends { name: string }>(people: readonly P[], name: string, said: string): P[] {
   const words = wordsOf(plain(name.replace(TITLE, '')));
   const [first = ''] = words;
   const exact = namedLike(people, name);
@@ -331,7 +340,7 @@ export function sharing(people: readonly Person[], name: string): Person[] {
   return first === undefined ? [] : people.filter((p) => wordsOf(plain(p.name)).includes(first));
 }
 /** Those whom a name can mean: the whole name counts before a part of it. */
-export function namedLike(people: readonly Person[], name: string): Person[] {
+export function namedLike<P extends { name: string }>(people: readonly P[], name: string): P[] {
   const wanted = plain(name);
   const whole = people.filter((p) => plain(p.name) === wanted);
   return whole.length > 0
