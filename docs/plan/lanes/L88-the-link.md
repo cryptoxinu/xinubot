@@ -230,7 +230,11 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 - **`::ffff:0.0.0.0`** is another name for this Mac. The sandbox of `xinu-link` refuses connections to it by the address of
   this side (`LinkSandboxTests`). Datagrams are decided with the real library: the same rule would take the direct way over
   IPv6 with it.
-- **A further Mac** (rule 23, R-519): the host dials it, and `link.offered_mac`. Nothing of it exists yet.
+- **A further Mac** (rule 23, R-519, change 834): the daemon, Xinu Host and `xinu-link` are built, with a scripted Mac at the
+  other end over the memory network; the app's side is L35a's. Only the real library shows: finding the Mac on the local
+  network without a relay and without an address, with what the sandbox must open for it; a call through a free relay on
+  which the host does not stand, since that is a second endpoint with the host's key; and a real relay in between. Our own
+  relay is L88b's: until it is there, "Our relay only" reaches a new Mac on the local network alone.
 - **A dead line in front within 5 s** (rule 15, L88b). Until then a line on which nothing is asked can be dead for up to 50 s
   while the app says "live". Nothing that was written is lost.
 - **Another relay** when the one that was chosen closes: L88b moves it. Until then this Mac cannot be reached from outside.

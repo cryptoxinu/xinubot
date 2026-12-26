@@ -519,7 +519,7 @@
         "deviceKind": { "type": "string", "enum": ["mac", "phone"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
-        "linkPub": { "type": "string", "maxLength": 64 },
+        "link": { "$ref": "#/$defs/OfferedLink" },
         "hostInstalled": { "type": "boolean" }
       }
     },
@@ -539,6 +539,25 @@
         { "$ref": "#/$defs/OwnerHouseRemove" },
         { "$ref": "#/$defs/OwnerHouseNoHeat" }
       ]
+    },
+    "LinkRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "OfferedLink": {
+      "description": "The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "relays"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/LinkRelay" } }
+      }
     },
     "PairingOffer": {
       "type": "object",
@@ -561,7 +580,7 @@
         "kind": { "type": "string", "enum": ["phone", "mac"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
-        "linkPub": { "type": "string", "maxLength": 64 },
+        "link": { "$ref": "#/$defs/OfferedLink" },
         "hostInstalled": { "type": "boolean" },
         "issuedAt": { "type": "integer", "minimum": 0 },
         "expiresAt": { "type": "integer", "minimum": 0 },

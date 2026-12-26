@@ -322,6 +322,7 @@
         "house_refused",
         "house_not_home",
         "house_too_late",
+        "unreachable",
         "vault_unavailable",
         "intake_missed",
         "needs_device"

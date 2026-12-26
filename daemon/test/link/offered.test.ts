@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, PairingOffer } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
+import { UNREACHABLE } from '../../src/gateway/offered.ts';
+import { HOST_LINK, LinkWay, newLinkKey } from '../support/link-way.ts';
+import type { Paired } from '../support/paired.ts';
+import { ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { type Told, toldGateway } from '../support/told.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+
+type Start = Paired & { told: Told };
+const macOf = (p: Start): ScriptedDevice => {
+  const mac = p.clients.device('mac');
+  mac.daemonPub = p.g.identity.publicKey;
+  return mac;
+};
+const offerOf = (mac: ScriptedDevice, id: string, o: Parameters<ScriptedDevice['offer']>[0] = {}) =>
+  mac.offer({ approve: true, link: { id, relays: HOST_LINK.relays }, ...o });
+const devices = (p: Start): number => p.g.rows("SELECT id FROM devices WHERE state = 'enrolled'").length;
+/** No list that Xinu Host was ever given had a key to dial, and it was told to dial nobody. */
+const nobodyWasDialled = (p: Start, why: string): void => {
+  assert.deepEqual(p.told.dialled, [], why);
+  assert.ok(
+    p.told.lists.every((l) => l.offered === undefined),
+    why,
+  );
+};
+
+void test('link.offered_mac: the host dials a new Mac once, tells it the way, and lets go of its key', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  const key = newLinkKey();
+  const offer = offerOf(mac, key);
+  p.told.reaches = async () => {
+    // Xinu Host has the key before it is told to dial, and nobody can call by it.
+    assert.deepEqual([p.told.last?.offered, p.told.last?.devices], [[key], []]);
+    assert.deepEqual(p.g.host.port('linkAdmission').keys(), []);
+    const s = await mac.status();
+    assert.deepEqual([s.status, s.body['code']], [409, 'pairing_pending'], 'before it is in');
+    return { link: HOST_LINK };
+  };
+  await p.phone.enrol(offer, 'the-tag');
+  assert.deepEqual(p.told.dialled, [offer.offerId]);
+  await mac.wait();
+  assert.deepEqual([mac.hostTag, mac.link], ['the-tag', HOST_LINK]);
+  await mac.wait();
+  assert.deepEqual(mac.link, HOST_LINK, 'still there when an answer was lost');
+
+  await p.g.clock.advance(5000);
+  await until(() => p.told.last?.offered === undefined, 'the end of the way for its answer');
+  assert.deepEqual(p.told.last, { devices: [key] });
+  await mac.wait();
+  assert.equal(mac.link, undefined);
+  assert.equal(p.told.dialled.length, 1);
+});
+
+void test('link.offered_mac: its first call by its own key ends the way at once', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  await p.phone.enrol(offerOf(mac, newLinkKey()));
+  await mac.wait();
+  assert.equal(p.told.last?.offered?.length, 1);
+  await mac.call('GET', '/inbox');
+  await until(() => p.told.last?.offered === undefined, 'the shorter list');
+});
+
+void test('link.offered_mac: an offer that no approving device signed, or that is over, dials nobody', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  const now = p.g.clock.now();
+  const signedWith = (o: PairingOffer): Promise<JsonObject> =>
+    p.phone.change('POST', '/devices/enrol', {
+      ...{ hostTag: 'tag', proof: o.proof },
+      owner: p.phone.own(
+        { ...(JSON.parse(p.phone.ownDevice(o).body) as { kind: 'device' }) },
+        p.phone.sign,
+      ) as unknown as JsonObject,
+    });
+  await assert.rejects(signedWith(offerOf(mac, newLinkKey())), { code: 'bad_signature' });
+  nobodyWasDialled(p, 'signed by no approval key');
+
+  await assert.rejects(p.phone.enrol(offerOf(mac, newLinkKey(), { issuedAt: now - 121_000 })), {
+    code: 'approval_expired',
+  });
+  nobodyWasDialled(p, 'an offer that has run out');
+
+  const other = { link: { id: newLinkKey(), relays: [] } };
+  await assert.rejects(p.phone.enrol(offerOf(mac, newLinkKey()), 'tag', other), { code: 'bad_signature' });
+  nobodyWasDialled(p, 'the owner signed another place');
+
+  await assert.rejects(p.phone.enrol(offerOf(mac, 'no key')), { code: 'invalid_argument' });
+  nobodyWasDialled(p, 'no link key');
+
+  p.g.mac.helper = 'no';
+  await assert.rejects(p.phone.enrol(offerOf(mac, newLinkKey())), { code: 'policy_blocked' });
+  nobodyWasDialled(p, 'Xinu Host does not take the signature');
+  assert.equal(devices(p), 1);
+});
+
+void test('link.offered_mac: a Mac that cannot be reached is not in, and no key of it stays', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  const nobody = async (name: string, enrolled: Promise<JsonObject>): Promise<void> => {
+    await assert.rejects(enrolled, { code: 'unreachable', message: UNREACHABLE }, name);
+    await until(() => p.told.last?.offered === undefined, `the shorter list: ${name}`);
+    assert.equal(devices(p), 1, name);
+    await until(() => p.g.mac.keys.get(mac.approve?.keyId ?? '') !== 'pending', `undone: ${name}`);
+  };
+  p.told.reaches = () => Promise.resolve({});
+  await nobody('nobody answers', p.phone.enrol(offerOf(mac, newLinkKey())));
+  p.told.reaches = () => Promise.reject(new Error('Xinu Host broke'));
+  await nobody('Xinu Host fails', p.phone.enrol(offerOf(mac, newLinkKey())));
+
+  p.told.reaches = () => new Promise(() => undefined);
+  const silent = p.phone.enrol(offerOf(mac, newLinkKey()));
+  silent.catch(() => undefined);
+  await until(() => p.told.dialled.length === 3, 'the third call');
+  await p.g.clock.advance(15_000);
+  await nobody('Xinu Host says nothing', silent);
+
+  // A new code, on the same network this time.
+  p.told.reaches = () => Promise.resolve({ link: HOST_LINK });
+  await p.phone.enrol(offerOf(mac, newLinkKey()));
+  assert.equal(devices(p), 2);
+});
+
+void test('link.offered_mac: the key goes when the offer runs out, and with the device', async (t) => {
+  const p = await toldGateway(t);
+  await p.phone.enrol(offerOf(macOf(p), newLinkKey()));
+  assert.equal(p.told.last?.offered?.length, 1);
+  await p.g.clock.advance(120_000);
+  await until(() => p.told.last?.offered === undefined, 'after 120 seconds');
+
+  // An answer near the end makes it no longer.
+  const slow = macOf(p);
+  await p.phone.enrol(offerOf(slow, newLinkKey()));
+  await p.g.clock.advance(118_000);
+  await slow.wait();
+  await p.g.clock.advance(2000);
+  await until(() => p.told.last?.offered === undefined, 'after 120 seconds, though it asked');
+
+  const { deviceId } = await p.phone.enrol(offerOf(macOf(p), newLinkKey()));
+  assert.equal(p.told.last?.offered?.length, 1);
+  p.g.host.port('devices').revoke(deviceId as string, 'host');
+  await until(() => p.told.last?.offered === undefined, 'after its removal');
+});
+
+void test('link.offered_mac: one that has called by its key is not dialled again, one that never got the answer is', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  const key = newLinkKey();
+  await p.phone.enrol(offerOf(mac, key));
+  await p.phone.enrol(offerOf(mac, key));
+  assert.equal(p.told.dialled.length, 2);
+  await mac.wait();
+  await mac.call('GET', '/inbox');
+  await p.phone.enrol(offerOf(mac, key));
+  assert.equal(p.told.dialled.length, 2);
+  await p.phone.enrol(offerOf(mac, newLinkKey()));
+  assert.equal(p.told.dialled.length, 3, 'with another key');
+});
+
+void test('link.offered_mac: over the link the Mac reaches the pairing routes only, and then calls by itself', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const way = new LinkWay(t, d.root, () => d.mac);
+  const reached: string[] = [];
+  d.mac.reaches = (key) => {
+    reached.push(key);
+    return HOST_LINK;
+  };
+  const at = { port: 0 };
+  const mac = new ScriptedClients(t, {
+    ...{ clock: systemClock, named: 'xinu' },
+    get port() {
+      return at.port;
+    },
+  }).device('mac');
+  mac.daemonPub = d.phone.daemonPub;
+  const key = newLinkKey();
+  // A code that ends meanwhile does not take the way of the Mac with it.
+  const pairing = d.host.port('pairing');
+  const code = pairing.begin(HOST_LINK);
+  await d.phone.enrol(offerOf(mac, key), 'the-tag');
+  assert.deepEqual(reached, [key]);
+  pairing.cancel(code.pairingId);
+
+  at.port = (await way.dialled(key)).port;
+  await mac.wait();
+  assert.deepEqual([mac.hostTag, mac.link], ['the-tag', HOST_LINK]);
+  const tried = await mac.raw('GET', '/inbox');
+  assert.deepEqual([tried.status, tried.body['code']], [401, 'unauthenticated']);
+  await assert.rejects(mac.connect());
+
+  at.port = (await way.dial(key)).port;
+  await mac.call('GET', '/inbox');
+  await until(() => d.mac.admitted?.offered === undefined, 'the shorter list');
+  at.port = (await way.dialled(key)).port;
+  await assert.rejects(mac.status(), 'its way for pairing is gone');
+  const log = d.lines.join('\n');
+  for (const secret of [key, HOST_LINK.id, 'relay.example'])
+    assert.ok(!log.includes(secret), 'a key or an address in the log');
+});

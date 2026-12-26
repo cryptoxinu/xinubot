@@ -50,12 +50,14 @@ public struct PairStatus: Codable, Sendable, Equatable {
   public var epoch: Int
   public var daemonPub: String
   public var hostTag: String?
+  public var link: LinkPlace?
 
-  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil) {
+  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil, link: LinkPlace? = nil) {
     self.deviceId = deviceId
     self.epoch = epoch
     self.daemonPub = daemonPub
     self.hostTag = hostTag
+    self.link = link
   }
 }
 

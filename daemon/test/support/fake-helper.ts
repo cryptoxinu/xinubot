@@ -9,7 +9,9 @@ import {
   type HelperResults,
   type Json,
   type JsonObject,
+  type LinkPlace,
   PROTOCOL_VERSION,
+  type PairingOffer,
   type PolicyClosed,
   type PolicyRule,
   type SessionState,
@@ -96,6 +98,10 @@ export class FakeHelper {
   admitted: HelperParams['system.link_admit'] | null = null;
   /** Runs with each new list. */
   onAdmitted: () => void = () => undefined;
+  /** Dials a new Mac with this link key, and says where that one finds this Mac. Null: nobody answers there. */
+  reaches: (key: string) => LinkPlace | null = () => null;
+  /** The link keys of the offers that it has checked, each until it is dialled. */
+  readonly #offered = new Map<string, string>();
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
   readonly transport: HelperTransport;
@@ -316,6 +322,14 @@ export class FakeHelper {
         this.admitted = p as unknown as HelperParams['system.link_admit'];
         this.onAdmitted();
         return { ok: true };
+      case 'system.link_dial': {
+        const offerId = str(p['offerId']);
+        const key = this.#offered.get(offerId);
+        this.#offered.delete(offerId);
+        const isListed = key !== undefined && this.admitted?.offered?.includes(key) === true;
+        const link = isListed ? this.reaches(key) : null;
+        return (link === null ? {} : { link }) as unknown as Json;
+      }
       case 'system.pairing_cancel':
         return { ok: true };
       case 'system.device_vouched':
@@ -330,9 +344,12 @@ export class FakeHelper {
       case 'system.grant_revoked':
         this.memory.hear(method, p);
         return { recorded: true };
-      case 'system.device_enrol':
+      case 'system.device_enrol': {
+        const { offerId, link } = p['offer'] as unknown as PairingOffer;
+        if (link !== undefined) this.#offered.set(offerId, link.id);
         this.memory.hear(method, p);
         return { stored: true };
+      }
       case 'system.policy_known':
         return this.memory.known() as unknown as Json;
       case 'system.policy_seen':

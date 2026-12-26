@@ -168,6 +168,7 @@ export class Admission implements LinkAdmission {
   readonly #fault: () => string | null;
   readonly #fns: (() => void)[] = [];
   #code: string | null = null;
+  #offered: readonly string[] = [];
   /** By device. A signature is made once. */
   readonly #words = new Map<string, string>();
 
@@ -212,6 +213,7 @@ export class Admission implements LinkAdmission {
     return {
       devices,
       ...(this.#code === null ? {} : { code: this.#code }),
+      ...(this.#offered.length === 0 ? {} : { offered: [...this.#offered] }),
       ...(gone.length === 0 ? {} : { gone }),
       ...(off === null ? {} : { off }),
     };
@@ -251,6 +253,18 @@ export class Admission implements LinkAdmission {
     this.#tell();
   }
 
+  /** The keys of new Macs that Xinu Host may dial. They may not call, so `keys` does not name them (R-519). */
+  setOffered(keys: readonly string[]): void {
+    if (keys.join() === this.#offered.join()) return;
+    this.#offered = keys;
+    this.#tell();
+  }
+
+  /** Whether somebody may come in who reaches the pairing routes alone. */
+  get hasGuests(): boolean {
+    return this.#code !== null || this.#offered.length > 0;
+  }
+
   #tell(): void {
     for (const fn of this.#fns) fn();
   }
@@ -268,6 +282,7 @@ export class AdmissionFeed {
   #closed = false;
   #failures = 0;
   #timer: { cancel(): void } | null = null;
+  #waiting: (() => void)[] = [];
 
   constructor(host: () => Host, admission: Admission) {
     this.#h = host;
@@ -278,6 +293,12 @@ export class AdmissionFeed {
   send(): void {
     this.#due = true;
     if (!this.#sending) void this.#run();
+  }
+
+  /** Resolves once Xinu Host has taken the list as it is now. While it does not answer this waits. */
+  settled(): Promise<void> {
+    if (!this.#due && !this.#sending) return Promise.resolve();
+    return new Promise((resolve) => this.#waiting.push(resolve));
   }
 
   async #run(): Promise<void> {
@@ -291,6 +312,7 @@ export class AdmissionFeed {
         await host.admit(this.#admission.list());
         this.#failures = 0;
       }
+      for (const taken of this.#waiting.splice(0)) taken();
     } catch (e) {
       this.#h().log.error('link.not_told', e);
       this.#due = true;

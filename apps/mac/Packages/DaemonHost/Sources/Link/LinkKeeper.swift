@@ -20,6 +20,8 @@ public actor LinkKeeper {
   /// It writes at least every ten seconds. So many looks of ten seconds without a line, and it hangs. A Mac that slept
   /// has at most one look behind it when it wakes.
   static let looks = 3
+  /// For the answer to a dial. The program itself gives up sooner.
+  static let dialling: Double = 8
 
   public struct Parts: Sendable {
     /// The program in the app.
@@ -81,6 +83,9 @@ public actor LinkKeeper {
   private var starts: [Date] = []
   /// Looks without a line of the program that runs.
   private var quiet = 0
+  /// The dials that wait for their answer, by number.
+  private var dials: [Int: Once<Bool>] = [:]
+  private var dialled = 0
   /// Asks again later: for the library, or for a relay that could be written down.
   private var later: [Later: Task<Void, Never>] = [:]
   private enum Later { case look, choice }
@@ -174,6 +179,23 @@ public actor LinkKeeper {
     self.list = list
     send(LinkOrder(allow: list))
     start()
+  }
+
+  /// `system.link_dial`: whether a new Mac answered there. Its key is on the list already, for the pairing routes alone.
+  public func dial(_ to: OfferedLink) async -> Bool {
+    guard process != nil else { return false }
+    dialled += 1
+    let (n, answer) = (dialled, Once<Bool>())
+    dials[n] = answer
+    let late = Task { [clock = parts.clock] in
+      if (try? await clock.sleep(seconds: Self.dialling)) != nil { answer.set(false) }
+    }
+    defer {
+      late.cancel()
+      dials[n] = nil
+    }
+    send(LinkOrder(dial: .init(n: n, to: to)))
+    return await answer.wait() ?? false
   }
 
   /// Ends the link and keeps it off, over restarts too (SEC-129). Access is cut also when that could not be written down.
@@ -274,6 +296,7 @@ public actor LinkKeeper {
     watch.cancel()
     await quit(process)
     self.process = nil
+    for answer in dials.values { answer.set(false) }
     if let record { parts.run.settle(record, parts.table) }
     return true
   }
@@ -291,6 +314,7 @@ public actor LinkKeeper {
     quiet = 0
     if let ready = report.ready { seen.withLock { $0.id = ready.id } }
     if let state = report.state { show(state.free == true || state.own == true ? .on : .noRelay) }
+    if let one = report.dialled { dials[one.n]?.set(one.answers) }
     if let chosen = report.chosen, chosen.kind == .free {
       // Not kept, it would be another one at the next start, and no phone would find this Mac there.
       guard (try? parts.state.change { $0.freeRelay = chosen.url }) != nil else {

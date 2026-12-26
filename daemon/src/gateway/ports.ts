@@ -67,7 +67,7 @@ export interface Listener {
 /** What a listener says of a connection that did not come in under its own `names`. */
 export interface Door {
   names: readonly string[];
-  /** It came with the link key of the open pairing code, which reaches the routes of pairing and nothing else. */
+  /** It came with the link key of the open pairing code, or from a new Mac that was dialled. That reaches the routes of pairing and nothing else. */
   pairingOnly: boolean;
 }
 
@@ -87,12 +87,16 @@ export interface LinkAdmission {
 export interface LinkList {
   devices: string[];
   code?: string;
+  /** The keys of new Macs whose offers are open: dialled once, for the pairing routes alone, and never let in. */
+  offered?: string[];
   gone?: { key: string; word: string }[];
   off?: string;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
   admit(list: LinkList): Promise<void>;
+  /** Dials the new Mac of an offer that `PairingHost.enrol` has taken. `link` is missing when nobody answered there. */
+  dial(offerId: string): Promise<{ link?: LinkPlace }>;
 }
 
 /** Built in L08. `confirm` is true once its key is active. */

@@ -216,6 +216,8 @@ export class GatewayServer {
 
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
+    // It has found its own way here.
+    this.#p.offered.end(device.id);
     try {
       this.#p.devices.called(device);
     } catch (e) {
@@ -406,7 +408,9 @@ export class GatewayServer {
     this.#checkSignature(req, claims, known.pub);
     this.#connections.verified(req.socket);
     try {
-      this.#send(res, 200, asJson(this.#p.pairing.status(known.device)), claims.nonce);
+      const status = this.#p.pairing.status(known.device);
+      const link = this.#p.offered.answered(status.deviceId);
+      this.#send(res, 200, asJson({ ...status, ...(link === undefined ? {} : { link }) }), claims.nonce);
     } catch (e) {
       const { status, body } = httpError(e, randomUUID());
       this.#send(res, status, asJson(body), claims.nonce);

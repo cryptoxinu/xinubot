@@ -265,6 +265,32 @@ private struct Bench {
     await b.stopped()
   }
 
+  @Test("link.offered_mac: a dial has one answer, and no wait outlives its time or the program")
+  func dials() async throws {
+    let b = try await Bench()
+    let to = OfferedLink(id: b.list.devices[0], relays: [])
+    #expect(await !b.keeper.dial(to), "nothing runs yet")
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 }
+    let reached = Task { await b.keeper.dial(to) }
+    #expect(try await b.orders(2).last == LinkOrder(dial: .init(n: 1, to: to)))
+    // The answer to another one is none to this.
+    try b.say(LinkReport(dialled: .init(n: 7, answers: false)))
+    try b.say(LinkReport(dialled: .init(n: 1, answers: true)))
+    #expect(await reached.value)
+
+    let slow = Task { await b.keeper.dial(to) }
+    await b.pass(LinkKeeper.dialling)
+    #expect(await !slow.value)
+
+    let cut = Task { await b.keeper.dial(to) }
+    await until { b.clock.waits(LinkKeeper.dialling) }
+    b.launcher.last.end(DaemonExit(code: 1))
+    #expect(await !cut.value)
+    await until { b.launcher.count == 2 }
+    await b.stopped()
+  }
+
   @Test("SEC-129: isolated stays isolated, over restarts too, until it is taken back")
   func isolation() async throws {
     let memory = Memory()

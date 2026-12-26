@@ -82,6 +82,100 @@ private struct Spy: NamespaceHandling {
   }
 }
 
+@Suite("link.offered_mac") struct LinkDialTests {
+  private let phone = TestDevice("0")
+  private let mac = TestDevice("5")
+  private let link = OfferedLink(
+    id: String(repeating: "0a", count: 32),
+    relays: [LinkRelay(kind: .free, url: "https://relay.example")])
+  private let place = LinkPlace(id: String(repeating: "0b", count: 32), relays: [])
+
+  private func params(
+    _ id: String, _ host: TestHost, key: P256.Signing.PrivateKey? = nil, link: OfferedLink? = nil
+  ) throws -> DeviceEnrolParams {
+    let now = host.clock.millis()
+    var offer = PairingOffer(
+      offerId: id, name: "Mac", kind: .mac, signPub: mac.signPub, link: link ?? self.link,
+      hostInstalled: false, issuedAt: now, expiresAt: now + 120_000, proof: "")
+    offer.proof = try signature(offerProofText(offer), mac.sign)
+    let body = OwnerDevice(
+      expiresAt: now + 60_000, epoch: 7, deviceId: phone.id, nonce: "n", offerId: id,
+      offerIssuedAt: now, offerExpiresAt: now + 120_000, name: "Mac", deviceKind: .mac,
+      signPub: mac.signPub, link: self.link, hostInstalled: false)
+    let text = try canonicalJson(body)
+    return DeviceEnrolParams(
+      deviceId: mac.id, keyId: keyId(of: mac.signPub)!,
+      owner: OwnerSigned(
+        body: text, keyId: phone.approveId, signature: try signature(text, key ?? phone.approve)),
+      offer: offer)
+  }
+
+  @Test func onlyTheKeyOfASignedOfferIsDialledAndOnce() async throws {
+    let dialled = Mutex<[OfferedLink]>([])
+    let place = place
+    let host = try TestHost(
+      place: { place },
+      dial: { to in
+        dialled.withLock { $0.append(to) }
+        return true
+      })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    func dial(_ id: String) async throws -> JSONObject? {
+      try await wire.call("system.link_dial", .object(["offerId": .string(id)]))["result"]?.fields
+    }
+    #expect(try await dial("o1") == [:], "an offer that nobody has seen")
+    // Signed by the key that signs requests, and with another way than the owner signed.
+    let elsewhere = OfferedLink(id: String(repeating: "0c", count: 32), relays: [])
+    for wrong in [try params("o1", host, key: phone.sign), try params("o1", host, link: elsewhere)]
+    {
+      #expect(errorCode(try await wire.call("system.device_enrol", try jsonValue(wrong))) != nil)
+      #expect(try await dial("o1") == [:])
+    }
+    #expect(dialled.withLock { $0.isEmpty })
+
+    let right = try jsonValue(try params("o1", host))
+    #expect(errorCode(try await wire.call("system.device_enrol", right)) == nil)
+    #expect(try await dial("o1") == ["link": try jsonValue(place)])
+    #expect(dialled.withLock { $0 } == [link])
+    // The enrolment said again is no new offer.
+    #expect(errorCode(try await wire.call("system.device_enrol", right)) == nil)
+    #expect(try await dial("o1") == [:])
+    #expect(dialled.withLock { $0.count } == 1)
+    await wire.close()
+  }
+
+  @Test func anOfferThatHasRunOutDialsNobody() async throws {
+    let host = try TestHost()
+    let offer = try params("o1", host).offer
+    let now = offer.issuedAt
+    let ways = OfferedWays()
+    ways.note(offer, now: now)
+    #expect(ways.take("o1", now: offer.expiresAt) == nil)
+    #expect(ways.take("o1", now: offer.expiresAt - 1) == link)
+    ways.note(offer, now: offer.expiresAt)
+    #expect(ways.take("o1", now: offer.expiresAt - 1) == nil)
+    var long = offer
+    long.offerId = "o2"
+    long.expiresAt += 1
+    ways.note(long, now: now)
+    #expect(ways.take("o2", now: now) == nil, "longer than any offer lives")
+  }
+
+  @Test func whoWasNotReachedGetsNoWay() async throws {
+    let place = place
+    let host = try TestHost(place: { place })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    _ = try await wire.call("system.device_enrol", try jsonValue(try params("o1", host)))
+    let answer = try await wire.call("system.link_dial", .object(["offerId": .string("o1")]))
+    #expect(answer["result"]?.fields == [:])
+    await wire.close()
+  }
+}
+
 @Suite("fake-parity") struct FakeParityTests {
   @Test func theRecordedScriptGivesTheSameAnswers() async throws {
     let script = try JSONDecoder().decode(

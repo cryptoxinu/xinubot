@@ -6,45 +6,17 @@ import { type TestContext, test } from 'node:test';
 import { linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
 import { canonicalJson, verifySignature } from '@xinu/proto/signing';
 import { waysIn } from '../../src/gateway/link.ts';
-import type { LinkHost } from '../../src/gateway/ports.ts';
 import { settle } from '../support/fake-clock.ts';
-import type { FakeGateway, GatewayOptions } from '../support/fake-gateway.ts';
+import type { FakeGateway } from '../support/fake-gateway.ts';
 import { HOST_LINK, newLinkKey } from '../support/link-way.ts';
 import { onEnd } from '../support/on-end.ts';
-import { type Paired, paired } from '../support/paired.ts';
+import type { Paired } from '../support/paired.ts';
 import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { toldGateway as start } from '../support/told.ts';
 
-type List = Parameters<LinkHost['admit']>[0];
 const keyOfCode = (code: string): string => linkKeyOf(linkSecretOfCode(Buffer.from(code, 'base64url')));
 const refusedAs = (code: string) => (e: unknown) => e instanceof Refused && e.code === code;
 
-/** Xinu Host, which keeps the lists that it is given. */
-class Told implements LinkHost {
-  readonly lists: List[] = [];
-  fails = 0;
-  admit(list: List): Promise<void> {
-    if (this.fails > 0) {
-      this.fails -= 1;
-      return Promise.reject(new Error('Xinu Host did not answer'));
-    }
-    this.lists.push(list);
-    return Promise.resolve();
-  }
-  get last(): List | undefined {
-    return this.lists.at(-1);
-  }
-}
-
-const start = async (t: TestContext, o: GatewayOptions = {}): Promise<Paired & { told: Told }> => {
-  const told = new Told();
-  const run = mkdtempSync(join(tmpdir(), 'xinu-run-'));
-  onEnd(t, () => rmSync(run, { recursive: true, force: true }));
-  const p = await paired(t, {
-    ...{ listener: waysIn({ run, address: { port: 0 } }), wire: (h) => h.provide('linkHost', told) },
-    ...o,
-  });
-  return { ...p, told };
-};
 const admission = (g: FakeGateway) => g.host.port('linkAdmission');
 const linked = async (p: Paired, key: string): Promise<ScriptedDevice> =>
   p.clients.device('phone').pair(p.g.host.port('pairing').begin().qr, { linkPub: key });
@@ -171,15 +143,17 @@ test('link.keys: a Mac brings its link key in the offer that the owner signs', a
   const p = await start(t);
   const [key, next] = [newLinkKey(), newLinkKey()];
   const mac = p.clients.device('mac');
-  await p.phone.enrol(mac.offer({ approve: true, linkPub: key }));
+  await p.phone.enrol(mac.offer({ approve: true, link: { id: key, relays: [] } }));
   assert.deepEqual(admission(p.g).keys(), [key]);
   // The owner signed another key than the one that the offer proves.
   const forged = p.clients.device('mac');
   await assert.rejects(
-    p.phone.enrol(forged.offer({ approve: true, linkPub: newLinkKey() }), 'tag', { linkPub: next }),
+    p.phone.enrol(forged.offer({ approve: true, link: { id: newLinkKey(), relays: [] } }), 'tag', {
+      link: { id: next, relays: [] },
+    }),
     refusedAs('bad_signature'),
   );
-  await p.phone.enrol(mac.offer({ approve: true, linkPub: next }));
+  await p.phone.enrol(mac.offer({ approve: true, link: { id: next, relays: [] } }));
   assert.deepEqual(admission(p.g).keys(), [next], 'a new offer of the same Mac takes its old key off');
 });
 

@@ -151,6 +151,11 @@ export class Devices implements DeviceService {
     return row === undefined ? null : toDevice(row);
   }
 
+  linkKey(r: Reader, id: string): string | null {
+    const row = r.prepare('SELECT link_pub FROM devices WHERE id = ?').get([id]);
+    return row?.['link_pub'] == null ? null : String(row['link_pub']);
+  }
+
   /** The approval key in force that this device may use, or null. */
   approvalKey(r: Reader, d: Device): string | null {
     if (d.revoked || (d.hostInstalled && this.#h().optional('hostApproval')?.allowed() !== true)) return null;

@@ -102,6 +102,7 @@ const linkHost = (client: HostClient): LinkHost => ({
   async admit(list) {
     await client.call('system.link_admit', list);
   },
+  dial: (offerId) => client.call('system.link_dial', { offerId }),
 });
 
 /** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */

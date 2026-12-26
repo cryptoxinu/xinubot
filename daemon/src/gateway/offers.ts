@@ -33,6 +33,8 @@ export interface CheckedOffer {
   signKeyId: string;
   approveKeyId?: string;
   existed: boolean;
+  /** It has called by this link key before, so nobody has to tell it where the host is. */
+  knowsTheWay: boolean;
 }
 
 /** Offers that a new Mac or phone shows: their checks, the ids that are spent, and what is undone after half an enrolment. */
@@ -52,7 +54,7 @@ export class Offers {
     return {
       ...{ v: 1, offerId: b.offerId, name: b.name, kind: b.deviceKind, signPub: b.signPub },
       ...(b.approvePub === undefined ? {} : { approvePub: b.approvePub }),
-      ...(b.linkPub === undefined ? {} : { linkPub: b.linkPub }),
+      ...(b.link === undefined ? {} : { link: b.link }),
       ...{ hostInstalled: b.hostInstalled, issuedAt: b.offerIssuedAt, expiresAt: b.offerExpiresAt, proof },
     };
   }
@@ -85,11 +87,18 @@ export class Offers {
     }
     const existed = there !== null && !there.revoked;
     const deviceId = existed ? there.id : this.#newId();
-    if (o.linkPub !== undefined) {
-      if (!isLinkKey(o.linkPub)) throw new XinuError('invalid_argument', 'that is no link key');
-      this.#devices.refuseLinkKey(r, o.linkPub, deviceId);
+    if (o.link !== undefined) {
+      if (!isLinkKey(o.link.id)) throw new XinuError('invalid_argument', 'that is no link key');
+      this.#devices.refuseLinkKey(r, o.link.id, deviceId);
     }
-    if (o.approvePub === undefined) return { offer: o, deviceId, signKeyId, existed };
+    // Its tag goes with its first call.
+    const knowsTheWay =
+      existed &&
+      there.hostTag === null &&
+      o.link !== undefined &&
+      this.#devices.linkKey(r, deviceId) === o.link.id;
+    const found = { offer: o, deviceId, signKeyId, existed, knowsTheWay };
+    if (o.approvePub === undefined) return found;
     const approveKeyId = keyIdOf(o.approvePub);
     if (!isPublicKey(o.approvePub) || o.approvePub === o.signPub) {
       throw new XinuError('invalid_argument', 'the approval key is not a key of its own');
@@ -103,7 +112,7 @@ export class Offers {
     ) {
       throw new XinuError('policy_blocked', 'approving on the Mac that runs Xinu Host is switched off');
     }
-    return { offer: o, deviceId, signKeyId, approveKeyId, existed };
+    return { ...found, approveKeyId };
   }
 
   /** A row that only a restore revoked is no hindrance; which one that is, only the ledger can say. */

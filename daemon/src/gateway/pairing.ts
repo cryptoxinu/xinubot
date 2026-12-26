@@ -57,8 +57,10 @@ interface Waiting {
 }
 
 /** The link key that a new device brought, where it brought one. */
-export const linkKeyIn = (o: { linkPub?: string } | undefined): { linkPub?: string } =>
-  o?.linkPub === undefined ? {} : { linkPub: o.linkPub };
+export const linkKeyIn = (o: PairingOffer | PairingBody | undefined): { linkPub?: string } => {
+  const key = o === undefined ? undefined : 'offerId' in o ? o.link?.id : o.linkPub;
+  return key === undefined ? {} : { linkPub: key };
+};
 
 /** Thrown for a wrong code past the allowed rate: the caller drops the connection without an answer. */
 export class Silent extends Error {}

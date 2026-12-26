@@ -30,6 +30,8 @@ public final class HelperService: Sendable {
     /// The link of this Mac: who may call, and what a code says of the way here.
     public var admit: @Sendable (LinkAdmitParams) async -> Void
     public var place: @Sendable () throws -> LinkPlace?
+    /// Whether a new Mac was reached there.
+    public var dial: @Sendable (OfferedLink) async -> Bool
     public var signer: (any HostSigning)?
 
     public init(
@@ -41,6 +43,7 @@ public final class HelperService: Sendable {
       updates: UpdateDesk? = nil,
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+      dial: @escaping @Sendable (OfferedLink) async -> Bool = { _ in false },
       signer: (any HostSigning)? = nil
     ) {
       self.state = state
@@ -60,6 +63,7 @@ public final class HelperService: Sendable {
       self.files = files
       self.admit = admit
       self.place = place
+      self.dial = dial
       self.signer = signer
     }
   }
@@ -75,6 +79,7 @@ public final class HelperService: Sendable {
   public let pairing: PairingDesk
   public let offers: OfferDesk
   public let enrolment: Enrolment
+  let offered = OfferedWays()
   public let policy: PolicyRules
 
   public init(_ given: Parts) {
@@ -298,6 +303,11 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
+    case .systemLinkDial:
+      let id = try fromJSON(LinkDialParams.self, params).offerId
+      guard let to = service.offered.take(id, now: parts.clock.millis()), await parts.dial(to)
+      else { return .object([:]) }
+      return try jsonValue(LinkDialed(link: try? parts.place()))
     case .systemKeyRetired:
       let p = try fromJSON(KeyRetiredParams.self, params)
       try service.enrolment.keyRetired(p.keyId, activates: p.activates)
@@ -306,7 +316,9 @@ final class HelperSession: Sendable {
       try service.enrolment.grantRevoked(try fromJSON(GrantRevokedParams.self, params).grantId)
       return .object(["recorded": .bool(true)])
     case .systemDeviceEnrol:
-      try service.enrolment.enrol(try fromJSON(DeviceEnrolParams.self, params))
+      let p = try fromJSON(DeviceEnrolParams.self, params)
+      try service.enrolment.enrol(p)
+      service.offered.note(p.offer, now: parts.clock.millis())
       return .object(["stored": .bool(true)])
     case .systemPolicyKnown: return try jsonValue(service.policy.known)
     case .systemPolicySeen:

@@ -1932,40 +1932,6 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
-public struct LinkRelay: Codable, Sendable, Equatable {
-  public var kind: Kind
-  public var url: String
-
-  public init(kind: Kind, url: String) {
-    self.kind = kind
-    self.url = url
-  }
-
-  public enum Kind: OpenEnum {
-    case own
-    case free
-    case unknown(String)
-
-    public static let known: [Self] = [.own, .free]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "own": self = .own
-      case "free": self = .free
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .own: "own"
-      case .free: "free"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
 /// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey
@@ -1981,14 +1947,34 @@ public struct LinkPlace: Codable, Sendable, Equatable {
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
+  public var offered: [LinkKey]?
   public var gone: [LinkGone]?
   public var off: String?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
     self.devices = devices
     self.code = code
+    self.offered = offered
     self.gone = gone
     self.off = off
+  }
+}
+
+/// Xinu Host dials the key in this offer, which an approving device signed and it has checked itself. Any other name dials nobody.
+public struct LinkDialParams: Codable, Sendable, Equatable {
+  public var offerId: String
+
+  public init(offerId: String) {
+    self.offerId = offerId
+  }
+}
+
+/// `link`: where the new device finds this Mac from then on. Left out when it could not be reached.
+public struct LinkDialed: Codable, Sendable, Equatable {
+  public var link: LinkPlace?
+
+  public init(link: LinkPlace? = nil) {
+    self.link = link
   }
 }
 
@@ -2585,6 +2571,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemLinkDial = "system.link_dial"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"

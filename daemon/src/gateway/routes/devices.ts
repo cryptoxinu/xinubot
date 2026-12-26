@@ -19,9 +19,10 @@ import { ASIDE, connectionOf } from '../under-question.ts';
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
   const h = p.host;
-  const { devices, offers, ownerSigned } = p;
+  const { devices, offered, offers, ownerSigned } = p;
 
   const settle = (deviceId: string): void => {
+    offered.end(deviceId);
     offers.settle(deviceId);
     devices.sendHostCalls();
   };
@@ -43,6 +44,7 @@ export function mountDevices(p: Parts): void {
       });
       try {
         await offers.atHost(checked, body.owner);
+        if (!checked.knowsTheWay) await offered.reach(checked.deviceId, checked.offer);
       } catch (e) {
         settle(checked.deviceId);
         throw e;
