@@ -40,10 +40,11 @@ test('extract.gate: only a proved mail of an investor is read, and whatever else
   assert.deepEqual([d.script.seen.length, items(x)], [0, []]);
   assert.ok(x.states('investor-mail').every((s) => ['gated_out', 'folded'].includes(s)));
   assert.equal((await x.row(DANA)).data['last_contact'], dana.data['last_contact']);
-  // Of those who are proved it is known when they wrote, and no address of theirs stands there.
-  const known = d.rows('SELECT * FROM contact_times');
-  assert.equal(known.length, 2);
-  assert.doesNotMatch(JSON.stringify(known), /bob|eve|dana|firm\.example/i);
+  // Of those who are proved it is known when they wrote, and of nobody else.
+  assert.deepEqual(
+    d.rows('SELECT address FROM contact_times ORDER BY 1').map((r) => r['address']),
+    ['bob@other.example', 'eve@evil.example'],
+  );
 });
 
 test('contact.linked_later: a person who is linked after three contacts gets the newest, with no model call', async (t) => {
@@ -329,6 +330,35 @@ for (const point of ['tracker_after_row', 'after_occ_start'])
     assert.deepEqual(items(x), ['done']);
   });
 
+/** The owner has these forgotten for good. */
+async function purge({ d }: PipelineDaemon, refs: string[]): Promise<void> {
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+}
+
+test('contact.purge: with a person goes when they were in touch, at each of their addresses, and nobody else', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  const { d } = x;
+  const [ID, HOME] = ['ent_00000000000000000000000001', 'dana@home.example'];
+  d.store.tx((tx) => d.host.port('people').give(tx, ID, handleFrom(HOME)));
+  x.mail({ from: FROM_DANA, subject: 'One' });
+  x.mail({ from: `Dana <${HOME}>`, subject: 'Two' });
+  x.mail({ from: 'Bob <bob@other.example>', subject: 'Three' });
+  await x.looked();
+  const known = (): unknown[] =>
+    d.rows('SELECT address FROM contact_times ORDER BY 1').map((r) => r['address']);
+  assert.deepEqual(known(), ['bob@other.example', DANA, HOME]);
+  assert.equal(items(x).length, 2);
+  await purge(x, [ID]);
+  assert.deepEqual([known(), items(x)], [['bob@other.example'], []]);
+  // What they write from now on is of somebody whom nobody knows.
+  const before = d.script.seen.length;
+  x.mail({ from: FROM_DANA, subject: 'Four' });
+  await x.looked();
+  assert.deepEqual([d.script.seen.length, items(x)], [before, []]);
+});
+
 test('records.purge: what the mail account has brought goes with it, and so does the time of a single mail', async (t) => {
   const x = await pipelineDaemon(t, { people: PEOPLE });
   const { d } = x;
@@ -342,19 +372,14 @@ test('records.purge: what the mail account has brought goes with it, and so does
   const count = (table: string): number => d.rows(`SELECT 1 FROM ${table}`).length;
   assert.deepEqual([count('contact_times'), count('extracted_items')], [1, 1]);
 
-  const purge = async (refs: string[]): Promise<void> => {
-    const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
-    await d.phone.change('POST', '/memory/purge', { refs, authority });
-    await d.host.port('purger').idle();
-  };
-  await purge([row.id]);
+  await purge(x, [row.id]);
   assert.equal(count('contact_times'), 0, 'or the day would be written there again');
   assert.deepEqual(await x.rowsOf(), []);
 
   x.mail({ from: FROM_DANA, subject: 'Dinner again', text: `Let us meet at ${WORD}, both of us.` });
   await x.looked();
   assert.equal((await x.row('Dana Reed')).data['next_step'], `meet at ${WORD}`);
-  await purge([`from:${x.account}`]);
+  await purge(x, [`from:${x.account}`]);
   assert.deepEqual([count('contact_times'), count('extracted_items')], [0, 0]);
   const held = d
     .rows("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'")

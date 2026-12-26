@@ -17,6 +17,7 @@ import {
   tells,
 } from '../support/scheduler-lab.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
+import { triggersLab } from '../support/triggers-lab.ts';
 
 const HOURLY = every('0 * * * *');
 /** One that asks a model whenever its check says so, so it is never free. */
@@ -55,6 +56,40 @@ test('version.approved_keeps_running: an edit waits for its signature, and the v
   await lab.pass(HOUR);
   assert.equal(lab.scripts.seen.at(-1)?.script.source, 'exit 0');
   assert.deepEqual(lab.states(), ['gated_out', 'gated_out', 'gated_out']);
+});
+
+test('version.tools: a bot has what only works in here, and what acts outside when the owner has put it in its list', async (t) => {
+  const x = await triggersLab(t);
+  await x.putBots('ada');
+  const has = (name: string, effects: Record<string, 'read' | 'internal_write' | 'external_effect'>): void =>
+    x.b.port('toolRegistry').register({
+      ...{ name, description: 'A tool of this test.', load: 'deferred' },
+      operations: Object.fromEntries(
+        Object.entries(effects).map(([op, effect]) => [
+          op,
+          { schema: { type: 'object' }, effect, labels: { readsPrivate: false, returnsUntrusted: false } },
+        ]),
+      ),
+      facts: () => Promise.reject(new Error('nobody calls it here')),
+      run: () => Promise.reject(new Error('nobody calls it here')),
+    });
+  has('fixture_rows', { list: 'read', write: 'internal_write' });
+  has('fixture_post', { read: 'read', send: 'external_effect' });
+  has('fixture_shout', { shout: 'external_effect' });
+  const makes = (...tools: string[]) => x.propose(asks({ tools }), { bot: 'ada' });
+  for (const tool of ['fixture_rows', 'fixture_rows.write', 'fixture_post', 'fixture_post.read'])
+    assert.equal(makes(tool).free, false, tool);
+  const isRefused = codeIs('invalid_argument');
+  for (const tool of [
+    'fixture_shout',
+    'fixture_post.send',
+    'fixture_none',
+    'mcp:notes',
+    'fixture_rows.other',
+  ])
+    assert.throws(() => makes('fixture_rows', tool), isRefused, tool);
+  await x.b.right('ada.tools.allow', ['fixture_shout']);
+  assert.equal(makes('fixture_shout').free, false);
 });
 
 test('enable.one_signature: four with one signature, and none when one of them is not as it was shown', async (t) => {

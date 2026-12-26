@@ -6,10 +6,11 @@ import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
-import { modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
+import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
 import type { AutomationDigests } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
+import type { Tool } from '../tools/types.ts';
 import {
   type Automation,
   type AutomationId,
@@ -138,13 +139,15 @@ export class Versions implements Automations, AutomationDigests {
   readonly #p: Parts;
   readonly #proposals: () => Proposals;
   readonly #holds: StoredHolds;
+  readonly #tools: () => Tool[];
   /** Set while this class writes a file itself. */
   #writing = false;
 
-  constructor(p: Parts, o: { proposals: () => Proposals; holds: StoredHolds }) {
+  constructor(p: Parts, o: { proposals: () => Proposals; holds: StoredHolds; tools: () => Tool[] }) {
     this.#p = p;
     this.#proposals = o.proposals;
     this.#holds = o.holds;
+    this.#tools = o.tools;
   }
 
   costLine(a: Automation, bot: string): CostLine {
@@ -160,6 +163,18 @@ export class Versions implements Automations, AutomationDigests {
         'job',
       );
   }
+  /**
+   * Whether some of this tool only reads or writes in here. The owner's list of the tools of a bot is about effects outside
+   * and servers alone (L11, rule 20), so any bot has these. What of it acts outside is still refused at the call.
+   */
+  #isInside(name: string): boolean {
+    const [tool, operation] = toolName(name);
+    const its = this.#tools().find((t) => t.name === tool);
+    if (its === undefined || mcpServer(tool) !== null) return false;
+    return Object.entries(its.operations).some(
+      ([op, { effect }]) => (operation === '*' || operation === op) && effect !== 'external_effect',
+    );
+  }
   /** Refuses what cannot run here, with the field that is wrong (rules 2, 53 and 60). */
   check(r: Reader, a: Automation, from: Asked): void {
     const { bot } = from;
@@ -169,7 +184,7 @@ export class Versions implements Automations, AutomationDigests {
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
     const own = toolsOf(r, bot);
-    const more = a.tools.find((x) => own !== null && !names(own, ...toolName(x)));
+    const more = a.tools.find((x) => own !== null && !names(own, ...toolName(x)) && !this.#isInside(x));
     if (more !== undefined) refuse(`this bot does not have ${more}`, 'tools');
     if (!isTimed(a.trigger)) triggerOf(a.trigger.kind).check(a.trigger, { bot, slug: a.slug }, { r, a });
     else if (nextFiring(a.trigger, ownerZone(r), this.#p.clock.now()) === null)

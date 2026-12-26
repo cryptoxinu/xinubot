@@ -244,6 +244,10 @@ export const OF_SPACE = {
     // The next send to it is a first one again.
     change: ({ t }, x) => void t.prepare('DELETE FROM contacts_sent WHERE rowid = ?').run([Number(x['n'])]),
   },
+  contact_times: {
+    ...{ columns: ['address'], from: `contact_times x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x) => void t.prepare('DELETE FROM contact_times WHERE rowid = ?').run([Number(x['n'])]),
+  },
   outward_text: {
     columns: ['origin', 'learned_from'],
     from: 'outward_text x JOIN runs r ON r.id = x.root_id JOIN threads th ON th.id = r.thread_id',

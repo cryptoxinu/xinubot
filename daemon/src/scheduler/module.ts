@@ -94,7 +94,10 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
-      const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
+      const versions = new Versions(p, {
+        ...{ proposals: () => h.port('proposals'), holds },
+        tools: () => h.port('toolRegistry').all(),
+      });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
       const reminders = new Reminders(p, {

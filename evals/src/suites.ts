@@ -28,7 +28,7 @@ export const JOURNEYS: readonly Journey[] = [
   // Seeded mail and calendar give the rows that were expected.
   {
     ...{ id: 'S3', title: 'Fundraising pipeline kept current', owner: 'L24', phase: 3 },
-    needsTools: ['mail', 'calendar', 'tracker'],
+    ...{ needsTools: ['mail', 'calendar', 'tracker'], whole: true },
   },
   // One trip and the right reminders; a genuine change applies at once, a false one is a proposal, nothing is bought.
   {

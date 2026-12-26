@@ -1,9 +1,11 @@
 import ts from 'typescript';
 
-/** The columns that say when, and the ids, which are made of the time. */
-const COLUMN = /(?:\b(\w+)\s*\.\s*)?\b(id|created_at|ended_at)\b(?!\s*[.(])/g;
+/** The columns that say when, and the ids, which are made of the time. `at` is one in the tables of `BY_AT` alone. */
+const COLUMN = /(?:\b(\w+)\s*\.\s*)?\b(id|created_at|ended_at|at)\b(?!\s*[.(])/g;
 const TABLE =
   /\b(?:FROM|JOIN|UPDATE)\s+(\w+)(?:\s+INDEXED\s+BY\s+\w+)?(?:\s+(?:AS\s+)?(?!(?:WHERE|INNER|JOIN|CROSS|LEFT|ORDER|ON|SET|INDEXED|GROUP|LIMIT|UNION|USING)\b)([a-z]\w*))?/g;
+/** What was outside, and has nothing but the time that is given there. */
+const BY_AT = 'contact_times';
 const isOurs = (table: string): boolean =>
   ['messages', 'runs', 'cards', 'approvals', 'kept_back'].includes(table);
 /** A part of a statement can leave out the tables. These are what they are called wherever such a part is used. */
@@ -14,7 +16,7 @@ interface Group {
   from: number;
   to: number;
   above: Group | null;
-  tables: { name: string; isOurs: boolean }[];
+  tables: { name: string; isOurs: boolean; isByAt: boolean }[];
 }
 
 /** The same length without what is no code of it: texts, and notes to the reader. */
@@ -33,17 +35,18 @@ function groupsOf(sql: string): (at: number) => Group {
   }
   const at = (n: number): Group => all.findLast((g) => g.from < n && n < g.to) ?? whole;
   for (const m of sql.matchAll(TABLE))
-    at(m.index).tables.push({ name: m[2] ?? m[1] ?? '', isOurs: isOurs(m[1] ?? '') });
+    at(m.index).tables.push({ name: m[2] ?? m[1] ?? '', isOurs: isOurs(m[1] ?? ''), isByAt: m[1] === BY_AT });
   // `(SELECT ... FROM messages) x`: what x gives is of messages.
   for (const g of all.toReversed()) {
     const [, name] = /^\)\s*(?:AS\s+)?([a-z]\w*)/.exec(sql.slice(g.to)) ?? [];
     if (name !== undefined && g.above !== null && g.tables.length > 0)
-      g.above.tables.push({ name, isOurs: g.tables.some((t) => t.isOurs) });
+      g.above.tables.push({ name, isOurs: g.tables.some((t) => t.isOurs), isByAt: false });
   }
   return at;
 }
 
-function isOfOurs(from: Group, table: string | undefined): boolean {
+function isOfOurs(from: Group, table: string | undefined, column: string | undefined): boolean {
+  if (column === 'at') return from.tables.some((t) => t.isByAt && (table === undefined || t.name === table));
   for (let g: Group | null = from; g !== null; g = g.above) {
     const there = g.tables.filter((t) => table === undefined || t.name === table);
     if (there.length > 0) return there.some((t) => t.isOurs);
@@ -64,7 +67,7 @@ export function byTimeInSql(statement: string): string[] {
   });
   for (const m of sql.matchAll(COLUMN)) {
     const group = groupAt(m.index);
-    if (!isOfOurs(group, m[1])) continue;
+    if (!isOfOurs(group, m[1], m[2])) continue;
     const order = orders.find((o) => o.from < m.index && m.index < o.to);
     if (order !== undefined) {
       if (!order.isFound) found.push(sql.slice(order.from, order.to));

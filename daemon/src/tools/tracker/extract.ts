@@ -37,7 +37,7 @@ export async function extractOne(
   const { space, bot, runId } = ctx;
   const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
   const listed = read((r) => listedFor(r, runId, a.source));
-  if (listed === null) refuse('source', 'is an item that this run was given, such as "item-1"');
+  if (listed === null) return refuse('source', 'is an item that this run was given, such as "item-1"');
   const is = { space, extractor: PIPELINE };
   read((r) => {
     const c = findCollection(r, space, PIPELINE);

@@ -168,6 +168,11 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'm.created_at >=': 'dates that somebody names',
     'm.created_at <': 'dates that somebody names',
   },
+  'daemon/src/trackers/contact-times.ts': {
+    'at >': 'against a day that the owner has set, or a send of theirs, which have a time alone',
+    'ORDER BY at DESC, ref': 'the last contact is the newest mail or meeting, whenever it was read here',
+    'ORDER BY at DESC, n DESC': 'as above: whoever was in touch longest ago is let go first',
+  },
   'daemon/src/update/aside.ts': {
     'created_at >=': 'since a time that another database gave, whose numbers are its own',
   },
@@ -245,6 +250,7 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
     ['SELECT 1 FROM steps s WHERE EXISTS (SELECT 1 FROM messages WHERE id > s.id)', 'id >'],
     ["SELECT id FROM cards WHERE kind = 'question' ORDER BY id DESC LIMIT 1", 'ORDER BY id DESC'],
     ['SELECT x.id FROM (SELECT id FROM messages) x ORDER BY x.id', 'ORDER BY x.id'],
+    ['SELECT ref FROM contact_times WHERE space = ? ORDER BY at DESC LIMIT 1', 'ORDER BY at DESC'],
     // A part of a statement, which is put into another one.
     ['AND m.created_at > ${since}', 'm.created_at >'],
   ];
@@ -256,6 +262,7 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
     'SELECT s.id FROM steps s JOIN runs r ON r.id = s.run_id ORDER BY s.id',
     'SELECT c.id FROM cards c WHERE c.state = ? ORDER BY c.rowid DESC LIMIT 1',
     "SELECT id FROM messages WHERE role = 'ORDER BY id'",
+    'SELECT id FROM cursors WHERE at > ? ORDER BY at',
   ];
   for (const sql of right) assert.deepEqual(inSql(sql), [], sql);
 

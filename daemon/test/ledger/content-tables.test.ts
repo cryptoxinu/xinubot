@@ -65,6 +65,9 @@ const GOES: Record<string, Record<string, string>> = {
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
     ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was' },
   },
+  'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
+    ...{ contact_times: 'address', extracted_items: 'content' },
+  },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },

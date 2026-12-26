@@ -9189,7 +9189,7 @@ outside and counts as data.
 2. **Who is an investor:** a contact of the pipeline, by an address that stands in the row or by the one person of that name whom
    the owner knows, or somebody of whom the owner has said it (`investor`). A name that is known from mails alone is nobody's here.
 3. **The gate `pipeline.participant` asks no model.** It takes mails and meetings only, not the words of a hook or a page that say
-   they are one. It notes when each proved person was in touch, as a digest of the address, and puts the items of investors down
+   they are one. It notes when each proved person was in touch, by their address, and puts the items of investors down
    to be read. They wait in a table, so a run that fails loses none. One run is given twenty at most, the oldest first; an item
    that three runs have not read is given up.
 4. **The run hears no word of an item.** It gets numbers and calls `tracker.upsert` with `extractor` and `source`. Code reads the
@@ -9205,7 +9205,9 @@ outside and counts as data.
    always a proposal, with the words from the text. `notes` are not written. With several rows for one person the firm decides,
    and without it nothing is written.
 7. **`last_contact`** also counts the newest proved mail and ended meeting. It holds no word of theirs, so it is not marked as from
-   outside, and it goes with its account. Somebody who is written down or linked later has it at once.
+   outside, and it goes with its account. Somebody who is written down or linked later has it at once. The address and the time
+   are something about a person: they go with that person, at each address of theirs, with the account, and with the mail. What
+   was read of a person's newest mail goes too. That an older one was read names nobody and is let go after 90 days.
 8. **What they ask of the owner** is one card of the engine for a mail: "{name} asks: “{line}”", in their words, without links. A mail
    by a program, one the owner has answered and one with the same words within two days raise none.
 9. **Friday** is a job of code (`pipeline.friday`): what is overdue, whom nobody was in touch with for 14 days, and each stage that is
@@ -9216,8 +9218,8 @@ Not covered: a day in a language other than English in the text leaves the due d
 `startReplyDraft` (L13b), and "I sent it" for the handover of L13b; two mails that ask for the same stage are two proposals.
 
 *Tests:* `extract.gate`, `extract.bad_output`, `extract.injection`, `pipeline.fields`, `pipeline.older`, `pipeline.asks_owner`,
-`pipeline.friday`, `pipeline.killed`, `contact.told`, `contact.meeting`, `contact.linked_later`, `records.purge`,
-`daemon.trackers_fill`, journey S3.
+`pipeline.friday`, `pipeline.killed`, `contact.told`, `contact.meeting`, `contact.linked_later`, `contact.purge`,
+`records.purge`, `daemon.trackers_fill`, journey S3.
 
 ## 37. Signing in without the bot seeing it
 
