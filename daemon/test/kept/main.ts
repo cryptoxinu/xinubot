@@ -53,7 +53,7 @@ async function tryAll(versions: readonly string[]): Promise<void> {
   for (const version of versions)
     await asTest(async (t) => {
       const opened = await openInstallation(t, packedOf(version));
-      const faults = [...triesTables(t, opened), ...(await triesParts(opened, { version }))];
+      const faults = [...(await triesParts(opened, { version })), ...(await triesTables(t, opened))];
       for (const f of faults) say(`kept: ${version} (${f.letter}) ${f.part}: ${f.why}`);
       if (faults.length === 0) say(`kept: ${version} works as it did`);
       else process.exitCode = 1;

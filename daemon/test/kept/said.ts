@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { type RawFile, readRaw } from '../../../proto/src/schema.ts';
 import type { World } from './part.ts';
+import { tripOf } from './parts/tasks.ts';
 
 /**
  * What this daemon says on a kept installation, for the test `ReadsWhatIsSaid` of an app of another release: every answer
@@ -26,7 +27,8 @@ export const TYPED: readonly string[] = Object.entries(routes).flatMap(([route, 
 const q = encodeURIComponent;
 
 /** One path of each route with every id that the installation has for it. */
-function pathsOf({ d }: World): Record<string, string[]> {
+async function pathsOf(w: World): Promise<Record<string, string[]>> {
+  const { d } = w;
   const ids = (sql: string): string[] => d.rows(sql).map((r) => String(r['id']));
   const of = (sql: string, path: (id: string) => string): string[] => ids(sql).map(path);
   const soul = q('bots/travel/SOUL.md');
@@ -38,13 +40,13 @@ function pathsOf({ d }: World): Record<string, string[]> {
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /tasks/{bot}': ['/tasks/primary'],
-    'GET /tasks/{bot}/{name}': ['/tasks/primary/trip-search'],
+    'GET /tasks/{bot}/{name}': [await tripOf(w)],
     'GET /models': ['/models?provider=fake&spaces=personal'],
   };
 }
 
 export async function whatIsSaid(w: World): Promise<Said[]> {
-  const paths = pathsOf(w);
+  const paths = await pathsOf(w);
   const said: Said[] = [];
   for (const route of TYPED.filter((x) => UNASKED[x] === undefined)) {
     for (const path of paths[route] ?? [route.slice('GET '.length)]) {

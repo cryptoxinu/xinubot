@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync } from 'node:zlib';
 import { scanTree } from '../../src/leaks.ts';
 import { textsIn } from '../../src/released/words.ts';
 import { openKeep, packFolder, readKeep } from '../../src/released/xkeep.ts';
@@ -43,7 +43,7 @@ test('released.xkeep: one that is cut, longer or leads out is refused', (t) => {
     const length = Buffer.alloc(4);
     length.writeUInt32BE(head.length);
     const body = Buffer.concat([length, head, Buffer.from(content)]);
-    return Buffer.concat([Buffer.from('XKEEP1\n'), gzipSync(body)]);
+    return Buffer.concat([Buffer.from('XKEEP1\n'), brotliCompressSync(body)]);
   };
   assert.equal(readKeep(made('a', 3, 'one')).length, 1);
   for (const path of ['../a', '/a', 'a/../../b', 'a//b', '.'])
@@ -59,7 +59,7 @@ test('released.words: what is sealed is no text, and what is in it by chance is 
 
 test('leaks.kept: a private word is found wherever it lies in a kept installation', (t) => {
   const repo = scratchRepo(t);
-  repo.write(NAME, packed(t, { 'logs/a.log': 'all is well\n' }));
+  repo.write(NAME, packed(t, { 'logs/a.log': 'all is well\n', 'home/bots/ada/a.md': 'Ada\n' }));
   assert.deepEqual(scanTree(repo.dir), []);
   repo.write(NAME, packed(t, waysToHold(PRIVATE_ADDRESS)));
   const found = scanTree(repo.dir);

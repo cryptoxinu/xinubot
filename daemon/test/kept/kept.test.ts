@@ -12,6 +12,7 @@ import { scanPieces } from '../../../tools/src/secrets.ts';
 import { EMPTY, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
+import { tripOf } from './parts/tasks.ts';
 import { TYPED, UNASKED, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
@@ -25,7 +26,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'a', part: 'tables', does: 'ALTER TABLE shipped_parts ADD COLUMN more TEXT' },
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
   // A task is a file and no row, so the new build itself takes it away.
-  { letter: 'c', part: 'tasks', does: (w) => w.d.phone.change('DELETE', '/tasks/primary/trip-search') },
+  { letter: 'c', part: 'tasks', does: async (w) => w.d.phone.change('DELETE', await tripOf(w)) },
   {
     letter: 'd',
     part: 'rules',
@@ -55,7 +56,7 @@ test('kept: every release is opened by the build of today, and works there as it
     await t.test(`kept.upgrade ${version}`, async (one) => {
       const opened = await openInstallation(one, packed);
       const known = version === 'today' ? {} : { version };
-      const faults = [...triesTables(one, opened), ...(await triesParts(opened, known))];
+      const faults = [...(await triesParts(opened, known)), ...(await triesTables(one, opened))];
       assert.deepEqual(faults, []);
     });
 
@@ -131,8 +132,9 @@ test('kept: every release is opened by the build of today, and works there as it
       const isRow = typeof does === 'string';
       const opened = await openInstallation(one, newest.packed, isRow ? does : undefined);
       if (!isRow) await does(opened.w);
-      const faults =
-        part === 'tables' ? triesTables(one, opened) : await triesParts(opened, { only: [part] });
+      const faults = await (part === 'tables'
+        ? triesTables(one, opened)
+        : triesParts(opened, { only: [part] }));
       assert.deepEqual([...new Set(faults.map((f) => f.letter))], [letter], 'nobody has noticed it');
     });
 });

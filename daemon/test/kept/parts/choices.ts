@@ -6,6 +6,7 @@ const TELLS = 'Tell the neighbours about the fence.';
 const NEWS = 'said never: the fence';
 const HELD = "Don't tell Ada about the surprise party.";
 const UNSENT = 'Ask about the ferry';
+const TYPED = { text: UNSENT, ranges: [], attachments: [] };
 const CHOICE = { refs: [{ provider: 'fake', model: 'main' }], mode: 'fixed' };
 const FORGOTTEN = 'The piano teacher comes on Fridays.';
 
@@ -25,7 +26,7 @@ export const choices: Part = {
       id: chosen,
       choice: CHOICE,
     });
-    await phone.call('PUT', `/state/unsent:${chosen}`, { baseRev: 0, value: { text: UNSENT } });
+    await phone.call('PUT', `/state/unsent:${chosen}`, { baseRev: 0, value: TYPED });
     await phone.change('POST', '/push/register', {
       ...{ kind: 'alert', token: 'abc', environment: 'sandbox', topic: 'app', pushKey: 'key' },
     });

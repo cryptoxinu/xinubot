@@ -1,11 +1,21 @@
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 
-/** The most that a kept installation may add to the repository with each release. */
-export const MAX_KEPT_BYTES = 1_500_000;
+/**
+ * The most that a kept installation may add to the repository with each release. Most of it is the backup, whose copy of
+ * the database is sealed and gets no smaller.
+ */
+export const MAX_KEPT_BYTES = 4_000_000;
 /** What it may be when it is open. More is not one of ours. */
 const MAX_OPEN_BYTES = 200_000_000;
+/** It looks back over all of it, since the log of the database repeats its pages. */
+const PACK = {
+  params: {
+    [constants.BROTLI_PARAM_QUALITY]: 9,
+    [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS,
+  },
+};
 const MARK = Buffer.from('XKEEP1\n');
 
 interface Entry {
@@ -43,13 +53,13 @@ export function packFolder(folder: string): Buffer {
   const head = Buffer.from(JSON.stringify(entries));
   const length = Buffer.alloc(4);
   length.writeUInt32BE(head.length);
-  return Buffer.concat([MARK, gzipSync(Buffer.concat([length, head, ...contents]), { level: 9 })]);
+  return Buffer.concat([MARK, brotliCompressSync(Buffer.concat([length, head, ...contents]), PACK)]);
 }
 
 /** What is in one, in its order. Throws for a file that is not whole, or whose paths lead out of a folder. */
 export function readKeep(packed: Buffer): KeptFile[] {
   if (!isKeep(packed)) throw new Error('this is no kept installation');
-  const all = gunzipSync(packed.subarray(MARK.length), { maxOutputLength: MAX_OPEN_BYTES });
+  const all = brotliDecompressSync(packed.subarray(MARK.length), { maxOutputLength: MAX_OPEN_BYTES });
   let at = 4 + all.readUInt32BE(0);
   const entries = JSON.parse(all.toString('utf8', 4, at)) as Entry[];
   const files = entries.map((e) => {

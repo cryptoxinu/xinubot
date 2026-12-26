@@ -95,8 +95,8 @@ export async function makeInstallation(t: TestContext, seed: string): Promise<Bu
     // In one step, so that nothing is written between two files: what is there is what a cut of the power leaves.
     cpSync(d.root, join(keep, 'data'), {
       recursive: true,
-      // The ways into a daemon that runs are made anew by the next one.
-      filter: (from) => !lstatSync(from).isSocket(),
+      // The ways into a daemon that runs, and the room that it holds free, are made anew by the next one.
+      filter: (from) => !lstatSync(from).isSocket() && from !== join(d.root, 'run', 'spare'),
     });
     const ofSeed = ['daemon.identity', 'backup.key'];
     const secrets = Object.fromEntries([...d.mac.secrets].filter(([name]) => !ofSeed.includes(name)));

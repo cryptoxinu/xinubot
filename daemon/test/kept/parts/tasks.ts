@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { TaskList } from '@xinu/proto';
 import { proposal } from '../../support/teach-day.ts';
-import type { Part } from '../part.ts';
+import type { Part, World } from '../part.ts';
 
 const TEACHES =
   'Whenever I ask you for a trip search, check award fares; also the rental costs at Kestrel; gather all rates and compare them.';
@@ -17,6 +17,12 @@ export const TRIP = proposal({
   result: { form: 'comparison', fields: [] },
 });
 
+const listOf = async ({ d }: World): Promise<TaskList['tasks']> =>
+  ((await d.phone.call('GET', '/tasks/primary')) as unknown as TaskList).tasks;
+/** Its route. The daemon gives it its name. */
+export const tripOf = async (w: World): Promise<string> =>
+  `/tasks/primary/${(await listOf(w))[0]?.name ?? assert.fail('there is no task')}`;
+
 /** A job that the owner taught by talking, asked for by its name. */
 export const tasks: Part = {
   ...{ name: 'tasks', letter: 'c' },
@@ -27,9 +33,8 @@ export const tasks: Part = {
     return {};
   },
   async tries(w) {
-    const { tasks: list } = (await w.d.phone.call('GET', '/tasks/primary')) as unknown as TaskList;
     assert.deepEqual(
-      list.map((x) => [x.title, x.madeBy]),
+      (await listOf(w)).map((x) => [x.title, x.madeBy]),
       [['Trip search', 'owner']],
     );
     await w.ask(await w.thread(), 'Trip search to Lisbon.');

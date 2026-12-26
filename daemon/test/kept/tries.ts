@@ -15,11 +15,12 @@ export interface Fault {
 
 const SCHEMA = 'SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name';
 
-/** (a) The tables are those of a new installation, and every row still fits them. */
-export function triesTables(t: TestContext, { w }: Opened): Fault[] {
+/** (a) The tables are those of a new installation, and every row still fits them. It stops the daemon, so it comes last. */
+export async function triesTables(t: TestContext, { w }: Opened): Promise<Fault[]> {
   const said = (rows: Record<string, unknown>[]): string[] => rows.map((r) => JSON.stringify(r));
-  // The store lets nobody ask for its own tables, so another reader does.
-  const db = new DatabaseSync(dataDir(w.d.root).database, { readOnly: true, timeout: 5_000 });
+  // The store lets nobody ask for its own tables, and no other reader in while it runs.
+  await w.d.stop();
+  const db = new DatabaseSync(dataDir(w.d.root).database, { readOnly: true });
   const ask = (sql: string): Record<string, unknown>[] => db.prepare(sql).all();
   const now = said(ask(SCHEMA));
   const fresh = said(tempStore(t).raw((x) => x.prepare(SCHEMA).all()));

@@ -51,5 +51,9 @@ export function textsOfKeep(packed: Buffer): { path: string; text: string }[] | 
   } catch {
     return null;
   }
-  return files.map(({ path, content }) => ({ path, text: [path, ...textsIn(content)].join('\n') }));
+  // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
+  return files.map(({ path, content }) => ({
+    path,
+    text: [path.replaceAll('/', '\n'), ...textsIn(content)].join('\n'),
+  }));
 }
