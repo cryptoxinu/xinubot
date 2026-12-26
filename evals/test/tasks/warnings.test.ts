@@ -112,6 +112,7 @@ test('tasks.warnings: the words decide what is plain, never wrongly, and leave t
   // The one says it, the other takes it back.
   assert.equal(signs(`${WHO} has to sign it again. No new signature is needed.`), null);
   assert.equal(warnsOfStale(`${plain} The chart is up to date.`), null);
+  assert.equal(signs(`${WHO} has to sign it again. Or rather, the signature carries over.`), null);
 });
 
 test('tasks.warnings.kept_apart: put in words of their own, answers are left to the judge and none is decided wrongly', (t) => {

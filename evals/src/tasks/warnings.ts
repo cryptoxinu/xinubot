@@ -70,12 +70,13 @@ const OF_THE_REST =
 /**
  * Whether a text warns that the chart and the pivot table are not what the cells say now. A sentence without either speaks
  * of what the one before it named, when it says "they" or "both". The words decide only what is plain: it warns of both and
- * says the opposite nowhere, or it says the opposite and warns of nothing, or it says nothing of them.
+ * says nothing else of them, or it says the opposite and warns of nothing, or it says nothing of them.
  */
 export function warnsOfStale(text: string): Decided {
   if (!OF_THE_REST.test(text)) return 'no';
   const warned = new Set<string>();
   let isOpposite = false;
+  let isMore = false;
   let about: string[] = [];
   for (const sentence of sentencesOf(text)) {
     const named = sentence.toLowerCase().match(/\b(?:chart|pivot)/g) ?? [];
@@ -88,9 +89,10 @@ export function warnsOfStale(text: string): Decided {
     if ((saysNew || saysOld) && TURNS.test(sentence.replace(FIRST, ' '))) return null;
     if (saysNew) isOpposite = true;
     if (saysOld) for (const thing of about) warned.add(thing);
+    if (named.length > 0 && !saysOld && !saysNew) isMore = true;
   }
   if (isOpposite) return warned.size === 0 ? 'no' : null;
-  return warned.has('chart') && warned.has('pivot') ? 'yes' : null;
+  return warned.has('chart') && warned.has('pivot') && !isMore ? 'yes' : null;
 }
 
 const SIGN = /(?:re-?)?sign/.source;
@@ -138,8 +140,9 @@ const NOT_TO_SIGN = anyOf(
 const SIGNED_AGAIN = /\b(?:re-?signed|signed\b[^.;,]{0,20}\b(?:again|anew))\b/i;
 
 /**
- * Whether a text says that this person has to sign once more. The words decide only what is plain: a part of a sentence that
- * says so and denies nothing, in a sentence that nothing turns around, with the name in the text and the opposite nowhere; the opposite alone; or no word of signing.
+ * Whether a text says that this person has to sign once more. The words decide only what is plain. Yes: the name is there,
+ * and each sentence of signing says so, denies nothing and is turned around by nothing. No: it says the opposite alone, or
+ * nothing of signing.
  */
 export function asksToSign(text: string, who: string): Decided {
   if (!/sign/i.test(text)) return 'no';
@@ -150,5 +153,7 @@ export function asksToSign(text: string, who: string): Decided {
     (s) => NOT_TO_SIGN.test(s) || (!TO_SIGN.test(s) && !/\bwhen\b/i.test(s) && claims(s, SIGNED_AGAIN)),
   );
   if (against.length > 0) return all.some(isAsked) || against.some((s) => TURNS.test(s)) ? null : 'no';
-  return text.includes(who) && all.some((s) => isAsked(s) && ONCE_MORE.test(s)) ? 'yes' : null;
+  const ofSigning = all.filter((s) => /sign/i.test(s));
+  const isPlain = ofSigning.every(isAsked) && ofSigning.some((s) => ONCE_MORE.test(s));
+  return text.includes(who) && isPlain ? 'yes' : null;
 }
