@@ -125,6 +125,7 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
     'vm',
     'extensions',
     'previous',
+    'try',
     'run',
   ])
     writeFileSync(join(dir.root, place, 'canary'), canary, { mode: 0o600 });

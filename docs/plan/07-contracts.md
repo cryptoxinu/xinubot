@@ -1400,6 +1400,7 @@ installation's account. A volume made by `scripts/home-setup.sh` (R-561) opens a
 | `run/` | Sockets and the writer's lock file | metadata | no |
 | `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, `snapshot/` from before an update; a purge deletes the snapshot at once, or when the update that still needs it is over. `aside/<id>/` is what a way back took the place of, which only the owner deletes (R-542) | content | no |
 | `update/` | The journal of an update, the downloaded image until it is in place, and the working copy of the listener that waits for the owner's word (L86) | content | no |
+| `try/` | A try-out: a data folder of its own on a copy of the data, without a key or a login, and its note. Gone after 7 days, with an update, a restore and every purge (R-569, L95) | content | no |
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |

@@ -45,6 +45,7 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the copy itself, and what was put aside' },
   'update/': { out: 'the update itself' },
+  'try/': { out: 'a try-out, which an update ends (R-569)' },
   'backup/': { out: 'plain copies while a backup is under way' },
   'restore/': { out: 'plain copies while a restore is under way' },
   'backup-index.json': { out: 'what lies at the destination, which a way back does not change' },
