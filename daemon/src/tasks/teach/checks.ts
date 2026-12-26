@@ -1,4 +1,4 @@
-import type { Act, RuleCheck, TaskSource } from '../schema/types.ts';
+import type { Act, RuleCheck, TaskRule, TaskSource } from '../schema/types.ts';
 import { COMMA } from './words.ts';
 
 const ACTS: readonly [RegExp, Act][] = [
@@ -67,10 +67,12 @@ export const COUNTS =
   /^[ -](?!(?:max(?:imum|imal)?|tops|budget|limit|most|or|in|total|altogether|overall|all|each|per|a|an|and|at|for|from|to|on|is|would|with|please|the|if|but|as|und|oder|für|pro|insgesamt)(?!\p{L}))\p{L}/iu;
 
 const SIDES = {
-  above: 'above|over|more than|higher than|exceed(?:s|ing)?|über|mehr als',
-  below: 'under|below|less than|fewer than|lower than|cheaper than|unter|weniger als',
+  above:
+    'above|over|more than|higher than|longer than|larger than|bigger than|exceed(?:s|ing)?|über|mehr als',
+  below:
+    'under|below|less than|fewer than|lower than|cheaper than|shorter than|smaller than|unter|weniger als',
   least: 'at least|min(?:imum)?|mindestens',
-  most: 'at most|max(?:imum)?|up to|bis zu|höchstens',
+  most: 'at most|max(?:imum)?|up to|within|bis zu|höchstens',
 };
 type Side = keyof typeof SIDES;
 /** The words that bound the number right after them. */
@@ -128,9 +130,12 @@ const SAID_OF =
 const ALONE =
   /^\s*(?:$|(?:stay|keep|stick|go|only|just|always|must|show|look|find|pick|choose|take|nur|immer)(?!\p{L}))/iu;
 const CLAUSE = new RegExp(
-  String.raw`[;:!?\n]|\.(?!\d)|${COMMA}|(?<!\p{L})(?:and|but|unless|und|aber)(?!\p{L})`,
+  String.raw`[;:!?\n]|\.(?!\d)|${COMMA}|(?<!\p{L}|(?:between|zwischen) (?:(?! (?:and|und) ).){1,40} )(?:and|but|unless|und|aber)(?!\p{L})`,
   'iu',
 );
+/** The clause that a bound stands in: what is said before it, and after it. */
+const clauseOf = (before: string, tail: string): string =>
+  `${before.split(CLAUSE).at(-1) ?? ''} … ${tail.split(CLAUSE)[0] ?? ''}`;
 const SENTENCE = /[;!?\n]|\.(?!\d)/u;
 
 /** Which way a bound goes. `either`: it can be read both ways. `none`: it is clear, and no limit can say it. */
@@ -170,27 +175,56 @@ interface Bound {
   number: string;
   /** The rule says nothing else. */
   isAll: boolean;
+  start: number;
+  clause: string;
+}
+/** A number in words that code does not count: "thirty", "a hundred", "half an hour". */
+const LARGE =
+  /(?<![\p{L}\p{N}-]|\d )(?:thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|dozen)(?!\p{L})/giu;
+/** "Before 8 am", "not after 22:00". Without a sign of an hour it has to end there: "before 8". */
+const CLOCK =
+  /(?<!\p{L})(?:(?:before|after|until|till|by|from|between|earlier than|later than|vor|nach|ab|bis) (?:\d{1,2}(?::\d{2})?\s?(?:am|pm|a\.m\.|p\.m\.|o['’]clock|uhr)|\d{1,2}:\d{2}|noon|midnight)|(?:before|after|earlier than|later than|vor|nach) \d{1,2}(?=\s*(?:[.,;!]|$)))(?![\p{L}\d])/giu;
+const LASTS = /^[ -](?:h|hrs?|hours?|mins?|minutes?|days?|nights?|weeks?|months?|stunden?|tage?)(?!\p{L})/iu;
+/** "Only one stop", "exactly 4 stars": neither the least nor the most, and a limit all the same. */
+const EXACT = /(?<!\p{L})(?:only|exactly|just|precisely|nur|genau)\s+$/iu;
+/** Whether two numbers beside each other are the ends of one range: "between 100 and 200 dollars". */
+function isRangeOf(words: string, a: Amount, b: Amount | undefined): boolean {
+  if (b === undefined) return false;
+  const [before, gap, rest] = [words.slice(0, a.start), words.slice(a.end, b.start), words.slice(b.end)];
+  if (/(?<!\p{L})(?:between|zwischen)\s+$/iu.test(before))
+    return /^(?:[ -]\p{L}+)?\s+(?:and|und)\s+$/iu.test(gap);
+  const isOne = FROM.test(before) || b.currency !== undefined || UNIT.some(([form]) => form.test(rest));
+  return isOne && /^(?:[ -]\p{L}+)?\s*(?:to|till|until|bis|[-–—])\s*$/iu.test(gap);
 }
 const CURRENCY_WORD = /^ (?:euros?|dollars?|pounds?|francs?)(?!\p{L})/iu;
 const SPELT = new RegExp(`(?<![\\p{L}\\p{N}-])(?:${[...COUNT.keys()].join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+/** "10h" as "10 h". */
+const apart = (words: string): string =>
+  words.replace(/(?<![\p{L}\p{N}.,:/-])(\d+(?:[.,]\d+)?)(h|hrs?|mins?|k|km|kg)(?![\p{L}\p{N}])/giu, '$1 $2');
 /** "At most one stop" with its number in digits. "The best one" counts nothing and stays. */
 const inDigits = (words: string): string =>
-  words.replace(SPELT, (w: string, at: number) => {
-    const rest = words.slice(at + w.length);
+  apart(words).replace(SPELT, (w: string, at: number, all: string) => {
+    const rest = all.slice(at + w.length);
     const isNumber =
-      BEFORE.test(words.slice(0, at)) || CURRENCY_WORD.test(rest) || UNIT.some(([form]) => form.test(rest));
+      BEFORE.test(all.slice(0, at)) || CURRENCY_WORD.test(rest) || UNIT.some(([form]) => form.test(rest));
     return isNumber ? String(COUNT.get(w.toLowerCase())) : w;
   });
 function boundsIn(spoken: string): Bound[] {
   const words = inDigits(spoken);
-  return amountsIn(words).flatMap((a): Bound[] => {
+  const amounts = amountsIn(words);
+  const counted = amounts.flatMap((a, i): Bound[] => {
     const before = words.slice(0, a.start);
     const rest = words.slice(a.end);
     const unit = UNIT.find(([form]) => form.test(rest));
-    const tail = unit === undefined ? rest : rest.replace(unit[0], '');
+    const isRange = isRangeOf(words, a, amounts[i + 1]);
+    const prior = i === 0 ? undefined : amounts[i - 1];
+    const isInRange = isRange || (prior !== undefined && isRangeOf(words, prior, a));
+    // "10 hours max": what it counts stands between the number and its bound.
+    const counts = unit === undefined && COUNTS.test(rest) ? rest.replace(/^[ -]\p{L}+/u, '') : rest;
+    const tail = unit !== undefined ? rest.replace(unit[0], '') : AFTER.test(counts) ? counts : rest;
     const ahead = BEFORE.exec(before);
     const from = FROM.exec(before);
-    const isRange = from !== null && /^\s+up to(?!\p{L})/iu.test(tail);
+    const isUpTo = from !== null && /^\s+up to(?!\p{L})/iu.test(tail);
     const isFromUp = from !== null && /^\s+(?:up|upwards?)(?!\p{L}|\s+to(?!\p{L}))/iu.test(tail);
     const sides: Side[] = [
       ...sideOf(ahead),
@@ -198,25 +232,54 @@ function boundsIn(spoken: string): Bound[] {
       ...(isFromUp ? ['least' as const] : []),
     ];
     const [side] = sides;
-    if (side === undefined && !isRange) return [];
-    const lead = before.slice(0, (ahead ?? from)?.index);
-    const field = measured(words, a, unit?.[1]);
+    const exact = EXACT.exec(before);
+    const isExact =
+      side === undefined &&
+      exact !== null &&
+      (unit !== undefined || a.currency !== undefined || LASTS.test(rest));
+    if (side === undefined && !isUpTo && !isInRange && !isExact) return [];
+    const lead = before.slice(0, (ahead ?? from ?? exact)?.index);
+    const field = isExact ? undefined : measured(words, a, unit?.[1]);
     const ways = new Set(sides.map((s) => wayOf(s, lead, tail)));
     const [only = 'none', ...others] = ways;
-    const way =
-      isRange || CONDITION.test(words) || ways.has('none') ? 'none' : others.length > 0 ? 'either' : only;
+    const isNone = isUpTo || isInRange || CONDITION.test(words) || ways.has('none');
+    const way = isNone ? 'none' : others.length > 0 ? 'either' : only;
     const step = side === 'above' && way === 'min' ? 1 : side === 'below' && way === 'max' ? -1 : 0;
     const value = WHOLE.includes(field ?? '') ? Math.max(0, Number(a.value) + step) : a.value;
+    const what = (unit?.[0] ?? (COUNTS.test(rest) ? /^[ -]\p{L}+/u : /^\s?%/u)).exec(rest)?.[0] ?? '';
     return [
       {
         ...(field === undefined ? {} : { field }),
         ...{ way, value: withCurrency(String(value), a), number: withCurrency(a.value, a) },
         isRefused: REFUSED.test(lead.split(CLAUSE).at(-1) ?? ''),
-        said: `${words.slice(a.start, a.end)}${unit?.[0].exec(rest)?.[0] ?? ''}`,
+        said: `${words.slice(a.start, a.end)}${what}`,
         isAll: PLAIN.test(lead) && /^[\s.!]*$/u.test(tail),
+        ...{ start: a.start, clause: clauseOf(lead, tail) },
       },
     ];
   });
+  const others = [
+    ...[...words.matchAll(LARGE)].filter((m) => {
+      const tail = words.slice(m.index + m[0].length).replace(/^[ -]\p{L}+/u, '');
+      return BEFORE.test(words.slice(0, m.index)) || AFTER.test(tail);
+    }),
+    // "If I write after 10 pm" says when a rule is meant.
+    ...[...words.matchAll(CLOCK)].filter(
+      (m) =>
+        !/(?<!\p{L})(?:if|when|whenever|wenn|falls)(?!\p{L})/iu.test(
+          words.slice(0, m.index).split(CLAUSE).at(-1) ?? '',
+        ) && !counted.some((b) => b.start >= m.index && b.start < m.index + m[0].length),
+    ),
+  ].map((m): Bound => {
+    const [lead, rest] = [words.slice(0, m.index), words.slice(m.index + m[0].length)];
+    const isLarge = !/\s/u.test(m[0]);
+    return {
+      ...{ way: 'none', value: '', number: '', isAll: false, start: m.index, clause: clauseOf(lead, rest) },
+      isRefused: REFUSED.test(lead.split(CLAUSE).at(-1) ?? ''),
+      said: isLarge ? `${m[0]}${/^[ -]\p{L}+/u.exec(rest)?.[0] ?? ''}` : m[0],
+    };
+  });
+  return [...counted, ...others].toSorted((a, b) => a.start - b.start);
 }
 const withCurrency = (value: string, a: Amount): string =>
   a.currency === undefined ? value : `${value} ${a.currency}`;
@@ -248,7 +311,7 @@ export interface Unclear {
   isAll: boolean;
 }
 export function unclearIn(words: string, sources: readonly TaskSource[]): Unclear | null {
-  const [bound, ...others] = boundsIn(words).filter((b) => b.field !== undefined);
+  const [bound, ...others] = boundsIn(words);
   if (bound?.field === undefined || bound.way !== 'either' || others.length > 0) return null;
   // What holds at one place alone, no limit can say.
   if (isOfPlace(words, sources)) return null;
@@ -263,6 +326,22 @@ export function unclearIn(words: string, sources: readonly TaskSource[]): Unclea
     ],
     isAll,
   };
+}
+
+/** The limits that the words of a rule set and that its check does not hold, as they were said. */
+export function openLimits(
+  rule: Pick<TaskRule, 'words' | 'check'>,
+  sources: readonly TaskSource[],
+): { limits: string[]; isOfPlace: boolean } {
+  const { words, check } = rule;
+  const open = boundsIn(words).filter((b) => {
+    if (check?.kind === 'limit' && b.field === check.field && b.way === check.op) return false;
+    // "Never book above 200 dollars without asking me": they are asked each time, whatever it costs.
+    if (ASK.test(b.clause)) return check?.kind !== 'ask_before';
+    // "Tell me when it is under 200 dollars" sets none.
+    return !CONDITION.test(b.clause);
+  });
+  return { limits: open.map((b) => b.said), isOfPlace: isOfPlace(words, sources) };
 }
 
 /** The check that the words of a rule stand for, where code is sure of it. Without one the rule holds by its words. */
