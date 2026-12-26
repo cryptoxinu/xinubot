@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { ApprovalCard, Json, JsonObject } from '@xinu/proto';
+import { Breakers } from '../../../src/models/breakers.ts';
+import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { STILL_OPEN } from '../../../src/runtime/claude-plan/message.ts';
 import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
@@ -15,6 +17,7 @@ import type { TestContext } from 'node:test';
 import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
 import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
+import type { WholeDaemon } from '../../support/whole-daemon.ts';
 import type { Step } from '../../support/plan-daemon.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import { filler } from '../../support/loop-lab.ts';
@@ -85,6 +88,54 @@ test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane,
     'native',
     'an unproven plan login is kept off the subscription lane',
   );
+});
+
+/** Who the choice of this talk goes to, as the daemon tells the apps. */
+const resolvedIn = async (d: WholeDaemon, id: string): Promise<Record<string, unknown>> =>
+  (await d.phone.call('GET', `/models/choice?role=talk&scope=thread&id=${id}`))['resolved'] as Record<
+    string,
+    unknown
+  >;
+const lastWords = (d: WholeDaemon): string =>
+  String(d.rows('SELECT blocks FROM messages ORDER BY n DESC LIMIT 1')[0]?.['blocks']);
+
+test('plan.unsaid: a plan that waits for the word on its paid extra use says that, and nothing of what the space may see', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    ...{ force: false, billing: () => ({ planOnly: false, overageEnabled: false }) },
+  });
+  planSignIn(d);
+  const id = await d.thread();
+  assert.equal(await d.ask(id, 'Hello'), 'failed');
+  assert.match(
+    lastWords(d),
+    /Main needs your word that its paid extra use is off\. You give it with that sign-in/,
+  );
+  assert.equal(d.probe.sessions.length, 0);
+  const { outcome, why } = await resolvedIn(d, id);
+  assert.equal(outcome, 'exhausted');
+  assert.match(String(why), /needs your word that its paid extra use is off\.$/);
+});
+
+test('plan.held_here: a talk that was set to a plan at its limit says when that is back, whatever its bot has', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    ...{ force: false, signIns: [SECOND] },
+  });
+  await d.host.need('bots');
+  // The bot has `main`, by a key that the owner has paused. Only this talk was given the plan.
+  const profile = planSignIn(d, { ...second, account: accountId('B'), slug: second.provider });
+  const back = d.host.clock.now() + 3_600_000;
+  const holds = planHolds({
+    ...{ breakers: new Breakers(() => d.store, d.host.clock), store: () => d.store },
+    ...{ clock: d.host.clock, runtime: 'claude' },
+  });
+  holds.limit({ provider: second.provider, profile }, back);
+  d.store.tx((x) => x.prepare('UPDATE accounts SET paused = 1 WHERE id <> ?').run([profile]));
+  const id = await d.thread();
+  const choice = fixed({ ...second, profile });
+  await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+  assert.equal(await d.ask(id, 'Hello'), 'failed');
+  assert.match(lastWords(d), /the plan limit is reached; resets/);
+  assert.equal(d.probe.sessions.length, 0, 'the plan was not asked');
 });
 
 /** A tool whose one act waits for the owner. */
@@ -288,11 +339,11 @@ test('BR8-1: a held first model does not stop the plan that the resolver selecte
   });
   // Hold the first model (the native endpoint) at a breaker, so the resolver passes it over for the plan. The key is the
   // native profile's own (`provider/account`), so only it is held; the plan's sign-in is untouched.
-  const until = d.host.clock.now() + 3_600_000;
+  const back = d.host.clock.now() + 3_600_000;
   d.store.tx((tx) =>
     tx
       .prepare('INSERT INTO breakers (provider, state, until, reason, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run([`other/${accountId('B')}`, 'cooling', until, 'held for the test', d.host.clock.now()]),
+      .run([`other/${accountId('B')}`, 'cooling', back, 'held for the test', d.host.clock.now()]),
   );
   const runId = (await d.phone.send(thread, 'Hello'))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));

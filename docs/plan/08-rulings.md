@@ -8138,11 +8138,12 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
    day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
    that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
-   line under the answer then says that it is because of money, and under hard work it carries one button, "Use the
-   strong model today anyway": it lifts "careful from" until the day ends, and nothing else. The signed limits of the
-   day, the month and the run stay above it. (4) A request that would take more than a third of
-   what the run or the day has left goes one strength down. A strength that nobody in the bounds has becomes the next
-   lower one, and only when there is none the next higher one.
+   line under the answer then says that it is because of money, also when that led to another company, and under hard
+   work it carries one button, "Use the strong model today anyway": it lifts "careful from" until the day ends, and
+   nothing else. The signed limits of the day, the month and the run stay above it. (4) A request that would take more
+   than a third of what the run or the day has left goes one strength down. A strength that nobody in the bounds has
+   becomes the next lower one, and only when there is none the next higher one. What a part of the work may have at most
+   (point 6) holds for its whole chain, stand-ins too, as long as anything within it can answer.
 5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
    provider whose entry was signed first. All strengths of a talk come from there as long as it has a model that
    answers. When a model of a talk has answered within 5 minutes and going down to a smaller one would cost more than
@@ -8188,7 +8189,9 @@ something else carries the old time along. A plan is used only when it is signed
 signed in. A sign-in goes the way of every account, through Connections (rules 24 and 45 of L36): nothing uses it from the
 tap on, its program is told to sign out whatever it said last, and the row stays until that has worked, also over a
 restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
-that the vendor refuses to a plan stays in the picker as "Not in your plan" (`PlanModel.notInPlan`), and nothing takes it.
+that the vendor refuses to a plan stays in the picker as "Not in your plan", and nothing takes it: because its program
+lists it so (`PlanModel.notInPlan`), or because a request ended with "no such model". The second is kept for that
+sign-in (`meta`) for a day, as a plan can grow, or until somebody signs in anew.
 
 **"Every model of this sign-in".** A sign-in is of use with all its models, and one Face ID for each new one is too much. So a
 signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
@@ -8207,7 +8210,7 @@ without the field means what it meant: the models that it names and no others.**
 - another vendor, or the same sign-in at another address than `at`;
 - a model of the class `top`: by its family, or because it costs more than `outputUpTo`. Automatic takes such a one only
   when the entry names it with `"automatic": true`, which is the owner's switch "Fable for Automatic" and has its own
-  signature;
+  signature. A later version needs one too: until then it has a row of its own, off, beside the one that is signed;
 - a model that is paid by use and whose price is not known;
 - in a context that is not public, a model whose conditions differ from those of its vendor: one marked so in the dated
   list, or a variant with a `:` in its id, which gateways use for free or relayed versions.
@@ -8254,8 +8257,8 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 4. **The program is asked first who is signed in.** Somebody who is in already sees no page. Only a sign-in with a plan
    counts, not one that pays by use. When another account signs in, the word on paid extra use counts no longer and has to
    be signed again.
-5. **An update that pins another version fetches it by itself** as long as a sign-in at this plan stands. Without one
-   nothing is ever fetched unasked.
+5. **An update that pins another version fetches it by itself** as long as somebody is signed in at this plan. Without
+   that nothing is ever fetched unasked, also not for an account that has signed out.
 6. **Signing out goes through the program,** which keeps the login where the system wants it, and only then the folder
    goes. From the sign-out on nothing uses the login, whatever the vendor answers. When the vendor could not be told, what
    is needed for that stays and it is tried again, for a day at most; then all of it goes, and the owner is told in one

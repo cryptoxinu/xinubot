@@ -20,6 +20,8 @@ import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engin
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { modelName } from '../../models/names.ts';
+import { NOT_IN_PLAN } from '../../models/plan-door.ts';
 import type { ContextPolicy, ModelRef, Skipped, TokenUsage } from '../../models/types.ts';
 import type { PicturePlace, Pictures } from '../../pictures/types.ts';
 import type { LabelStore } from '../../policy/types.ts';
@@ -149,9 +151,11 @@ export interface RuntimeDeps {
   /**
    * Reports that the login's billing is no longer the plan alone — a frame showed paid overage on, bought credits are
    * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
-   * next model instead (LN-4). Default: a breaker trip, the same lever as a limit.
+   * next model instead (LN-4). Default: the time of the lapse is recorded.
    */
   reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
+  /** Reports that the vendor has no such model for this plan, so that the next message goes to another one. */
+  reportModelRefused?: ((profile: string, model: string) => void) | undefined;
   /**
    * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and reads it back. A new run uses a
    * fresh runtime object, so comparing only the in-memory account catches a login swap within one run but not between
@@ -332,7 +336,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   constructor(deps: RuntimeDeps) {
     // What a child still says of a sign-in that is gone would hold it back, or name its owner, once more.
     const { signal } = this.#left;
-    const { rememberAccount, reportBillingLapsed } = deps;
+    const { rememberAccount, reportBillingLapsed, reportModelRefused } = deps;
     this.#deps = {
       ...deps,
       reportLimit: (p, resetsAt) => {
@@ -343,6 +347,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       },
       reportBillingLapsed: (p, why) => {
         if (!signal.aborted) reportBillingLapsed?.(p, why);
+      },
+      reportModelRefused: (profile, model) => {
+        if (!signal.aborted) reportModelRefused?.(profile, model);
       },
       rememberAccount: (profile, account) => {
         if (!signal.aborted) rememberAccount?.(profile, account);
@@ -1310,6 +1317,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       );
     } else if (err === 'billing_error') {
       this.#lapseBilling(plan.profile, 'the model reported a billing error');
+    } else if (err === 'model_not_found') {
+      this.#breakNow(this.#notInPlan());
     } else if (err === 'rate_limit') {
       // A rate-limit error carried on the frame is a reached limit, like a 429 or a "rejected" frame: the turn ends as a
       // limit, the sign-in is held and the next model answers (LN-33). Arm the short wait so that if the stream then
@@ -1333,6 +1342,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #breakNow(error: ErrorBody): void {
     this.#broken = true;
     this.#queue.push({ type: 'done', reason: 'error', error });
+  }
+
+  /** The vendor has no such model for this plan. The form is that of a limit, so that the next model answers now. */
+  #notInPlan(): ErrorBody {
+    const { plan } = this.#here();
+    this.#deps.reportModelRefused?.(plan.profile, plan.model);
+    return bodyOf(
+      'provider_quota',
+      `${modelName(plan.model)} is ${NOT_IN_PLAN}, so it is passed over for now`,
+      {
+        ownText: true,
+      },
+    );
   }
 
   #here2ref(): ModelRef {
@@ -1409,6 +1431,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // The program may call a refusal an error of the request. It is an answer, and `#drain` has it judged.
     if (this.#isRefused && this.#signInError === null) return { type: 'done', reason: 'end' };
+    // The program asks one address alone, so what is not found there is the model.
+    if (r?.is_error === true && r.api_error_status === 404 && this.#signInError === null)
+      return { type: 'done', reason: 'error', error: this.#notInPlan() };
     // A sign-in error carried on an assistant frame ends the turn as a lost sign-in even when the result has no HTTP
     // status (LN-7); otherwise the HTTP status of the failed request decides the code.
     if (r?.is_error === true || this.#signInError !== null) {
