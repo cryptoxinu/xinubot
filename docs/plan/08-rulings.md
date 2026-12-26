@@ -2685,7 +2685,8 @@ lane is named. Decisions D09, D39 and D95 to D97 give the reasons.
 journal lines and the rounds of chats. A search runs the full-text query of L12 rule 14 and a scan of the vectors of
 one small local model, and joins the two lists by rank. The scopes a bot may read and "not named by a tombstone" are
 conditions of both searches, never a filter after them. Vectors get 120 of the 150 ms a recall may take; when they are
-late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. No
+late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. A
+search that the bot makes by itself waits up to a second for its vector. No
 vector database, no reranker and no cloud embedding: every text is embedded on the host, for every space, "This Mac
 only" included. This replaces "no vectors at launch" (D09). Tests: `recall.hybrid`, `recall.fallback`,
 `recall.scope_before_rank`.
@@ -2848,7 +2849,7 @@ holds at all; any other row found by words is left to the vectors. The test: L12
 word, in its store filled to 50,000 rows by seed, with the measure and without it. It stays only if it finds at least
 two more of the 15 and loses at most one of the other questions; otherwise it is taken out, the bar for that part is 6
 of 15, and the brief says so. Keeping two places for the nearest vectors, which E8 proposed, gained nothing on its
-tuning part and is not built. The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
+tuning part and is not built; two places for the nearest facts among facts are (CHANGES 1120). The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
 test.
 
 **R-304. A secret is never a fact; memory may hold that it exists.** A password, a card number, an identity number

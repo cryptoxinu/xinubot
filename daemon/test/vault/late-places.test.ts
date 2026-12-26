@@ -94,6 +94,7 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   occurrences: ['event_blob'],
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
+  watches: ['state'],
   sheet_links: ['rel_path', 'place', 'columns'],
   sheet_base: ['key', 'data', 'was'],
   accounts: ['label', 'config'],
