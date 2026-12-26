@@ -173,6 +173,8 @@ test('webhook.attacks: paused or held it says so and takes nothing, and the same
 
 test('webhook.one_name: a hook belongs to one automation, and its key goes to no other', async (t) => {
   const { x, make, callerOf } = await lab(t);
+  // With this one switched on the way in stays open all the time.
+  await make('other');
   const door = await make('door');
   assert.throws(() => x.propose(watches('second', by('door'))), /starts another automation already/);
   assert.throws(
@@ -190,6 +192,9 @@ test('webhook.one_name: a hook belongs to one automation, and its key goes to no
     x.b.read((r) => hooksOf(r, id('second'))),
     [{ hook: 'door', hasKey: false }],
   );
+  // Xinu Host still has the key of the one that is gone.
+  assert.deepEqual(await door.call(), REFUSED);
+  assert.equal(x.all('second').length, 0);
   const second = await callerOf('second', 'door');
   const old = new HookCaller({ ...second.key, key: door.key.key }, () => x.b.clock.now());
   assert.deepEqual(await old.call(), REFUSED);
