@@ -235,8 +235,8 @@ test('imap.send: the mail goes out once, and one copy stands where the server ke
   const { x, smtp, box, id } = c;
   box.put({ id: 'm-1', at: x.clock.now() });
   const [found] = mailsOf(await x.alone('search', { query: { subject: 'offer' } }));
-  const { threadId, messageId } = found?.['ref'] as JsonObject;
-  const replyTo = { threadId: String(threadId), messageId: String(messageId) };
+  const { threadId, messageId } = found?.['ref'] as { threadId: string; messageId: string };
+  const replyTo = { threadId, messageId };
   const a = actionOf(x, target(id, { bcc: ['ann@y.example'], replyTo }));
   assert.equal(await inTime(x, x.mailPort.sender.canSend(target(id))), 'ok');
   assert.equal((await send(x, a)).level, 'submitted');

@@ -114,7 +114,7 @@ export class FakeGmail {
   /** What changes a mailbox. A label that is there cannot be made again, and one that is not there cannot be set. */
   change(box: MailBox, path: string, body: JsonObject): Answer {
     if (path === '/labels') {
-      const name = String(body['name'] as string);
+      const name = body['name'] as string;
       if (box.labels.some((l) => l.toLowerCase() === name.toLowerCase()))
         return no(409, 'ABORTED', 'aborted');
       box.labels.push(name);

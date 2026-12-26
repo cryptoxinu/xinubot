@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { CardRecord, JsonObject } from '@xinu/proto';
 import { MAIL_ARCHIVED, MAIL_BACK } from '../../src/connectors/mail/change/notice.ts';
-import type { CardRecord } from '../../src/gateway/ports.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -51,7 +50,7 @@ const actions = (x: MailTest): Row[] =>
 const states = (x: MailTest): string[] => actions(x).map((a) => `${a.operation} ${a.state}`);
 const asked = (x: MailTest): number => x.cards('approval').length;
 const notices = (x: MailTest, code: string) => x.cards('notice').filter((c) => c.body['code'] === code);
-const said = (x: MailTest, code: string): string => String(notices(x, code).at(-1)?.body['text'] as string);
+const said = (x: MailTest, code: string): string => (notices(x, code).at(-1)?.body['text'] ?? '') as string;
 /** The tap on Undo, as the gateway hands it on. */
 function undo(x: MailTest, cardId = notices(x, MAIL_ARCHIVED).at(-1)?.id ?? ''): void {
   const { act } = noticeActs.get(MAIL_ARCHIVED) ?? assert.fail('nobody hears the tap');
@@ -117,10 +116,11 @@ both(
   'mail.allow_changes: without the right the owner is asked for it, nothing is changed, and reading goes on',
   async (x, id, p) => {
     const m = x.box(sam).put();
-    for (const [op, more] of [
+    const asks: [string, JsonObject][] = [
       ['label', { add: ['Later'] }],
       ['archive', {}],
-    ] as const) {
+    ];
+    for (const [op, more] of asks) {
       const c = await x.alone(op, { ref: refOf(id, m), ...more });
       assert.equal(c.code, 'needs_sign_in');
       assert.match(textOf(c), /more_access_needed/);

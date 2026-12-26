@@ -190,7 +190,7 @@ export const digestAnswer =
     const start = o.start();
     if (start === null)
       throw new XinuError('unsupported', 'no bot can write a reply yet', { kind: 'not_built', lane: 'L13b' });
-    const { threadId } = start(t, { ...gatheredBy(t, card, String(id)), item: thread, deviceId });
+    const { threadId } = start(t, { ...gatheredBy(t, card, item?.id ?? ''), item: thread, deviceId });
     return { stays: { ref: REPLY, id: threadId }, settles: true };
   };
 /** Of the morning card, whose items are named by the card that they came on, the bot of that card. */

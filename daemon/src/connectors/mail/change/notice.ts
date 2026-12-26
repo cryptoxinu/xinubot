@@ -1,4 +1,4 @@
-import type { ActionState, Labels } from '@xinu/proto';
+import type { ActionState, Labels, NoticeCard } from '@xinu/proto';
 import { findRow } from '../../../connections/rows.ts';
 import { putNotice } from '../../../engine/health.ts';
 import { byOwner } from '../../../engine/registry.ts';
@@ -83,7 +83,7 @@ export class ArchiveNotices {
     const now = this.#p.clock.now();
     if (open !== null && known !== null) {
       const all = actionsOf(t, ids);
-      const body = { code: MAIL_ARCHIVED, text: archivedText(all), actions: ['undo', 'ack'] };
+      const body: NoticeCard = { code: MAIL_ARCHIVED, text: archivedText(all), actions: ['undo', 'ack'] };
       t.updateCard(open, { body, labels: labelsOf(all) });
       return keep(t, open, { ids }, now);
     }

@@ -383,7 +383,6 @@ export class Graph implements MailBackend {
   }
 }
 const DELTA = `${ME}/mailFolders/inbox/messages/delta`;
-const NO_FOLDERS: Folders = { sentitems: '', deleteditems: '', junkemail: '', drafts: '' };
 const pageOf = (limit: number): number => Math.max(1, Math.min(limit, PAGE));
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 'YYYY-MM-DD'.length);
 const timeOf = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');

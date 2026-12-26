@@ -275,7 +275,7 @@ export function linkOf(a: Pick<Account, 'config'>, w: Pick<Whole, 'threadId' | '
 export const refText = ({ account, threadId, messageId }: MailRef): string =>
   `${sourceRef(account, plain(threadId))}/${plain(messageId)}`;
 /** The same mail again, as the `thread` of a draft takes it. */
-export function threadOfRef(ref: string): MailThreadRef | null {
+export function threadOfRef(ref: string): (MailThreadRef & Record<string, string>) | null {
   const [account = '', threadId = '', messageId = '', ...more] = ref.split('/');
   if (!/^acc_[0-9A-Z]{26}$/.test(account) || threadId === '' || messageId === '' || more.length > 0)
     return null;

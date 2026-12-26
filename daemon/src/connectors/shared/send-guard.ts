@@ -46,7 +46,7 @@ export function sendFacts(
   target: SendTarget,
   thread: AnsweredThread | null,
   entityOf: (handle: string) => string | null,
-): SendFacts {
+): SendFacts & Required<Pick<SendFacts, 'recipients' | 'repliedTo' | 'destination' | 'ownRecords'>> {
   const recipients = recipientsOf(target, []);
   const handles = recipients.map((r) => r.handle).toSorted();
   const [only, ...more] = handles;

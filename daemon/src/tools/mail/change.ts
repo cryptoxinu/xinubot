@@ -129,10 +129,11 @@ const ownWords = (ctx: ToolContext, source: string): Labels => ({
 export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): Promise<LookedUp> {
   const row = p.store().readTx((r) => mailRow(r, a.account ?? '', a.space));
   if (row.binding !== a.binding) return 'unknown';
-  const { threadId, messageId, add, remove } = a.target;
+  const { threadId, messageId } = a.target as { threadId: string; messageId: string };
+  const { add, remove } = a.target;
   let now: Standing;
   try {
-    now = await p.changes.standing(row, { threadId: String(threadId), messageId: String(messageId) });
+    now = await p.changes.standing(row, { threadId, messageId });
   } catch (e) {
     // Where a mail that is moved gets another id, it is in the inbox under this one no more.
     const isGone = e instanceof XinuError && e.code === 'not_found';

@@ -133,9 +133,7 @@ export class FakeGraph {
     const m = box.mails.find((x) => idOf(x) === decodeURIComponent(id));
     if (m === undefined) return notFound();
     if (isMove !== undefined) {
-      const to = (FOLDERS as Record<string, Mail['folder'] | undefined>)[
-        String(body['destinationId'] as string)
-      ];
+      const to = (FOLDERS as Record<string, Mail['folder'] | undefined>)[body['destinationId'] as string];
       if (to === undefined) return no(404, 'ErrorFolderNotFound');
       box.move(m, to);
     } else {

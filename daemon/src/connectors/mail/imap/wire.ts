@@ -142,7 +142,7 @@ const inQuotes = (text: string): string | null =>
  */
 export function piecesOf(tag: string, verb: string, args: readonly (Arg | { bytes: Buffer })[]): Buffer[] {
   const pieces: Buffer[] = [];
-  let now = Buffer.from(`${tag} ${verb}`);
+  let now: Buffer = Buffer.from(`${tag} ${verb}`);
   for (const a of args) {
     if (typeof a === 'string') {
       if (!/^[\x21-\x7e][\x20-\x7e]*$/.test(a)) throw new Error('no part of a command');
