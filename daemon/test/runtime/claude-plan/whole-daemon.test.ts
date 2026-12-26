@@ -226,6 +226,45 @@ test('LN-38: a run held before the plan starts keeps the owner message on the na
   assert.match(String(two[0]?.['blocks']), /Answer two\./, 'the native model answered the second message');
 });
 
+// OP-19: a second message comes while the plan still answers the first one, and the plan is used up before the second. What
+// was shown was the answer to the first, so the next model answers the second.
+test('OP-19: a limit at a message that came during an answer hands that message to the next model', async (t) => {
+  const [asked, sent] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const first: Step = async () => {
+    asked.resolve();
+    await sent.promise;
+    return [say('Answer one.'), resultOk()];
+  };
+  const limited: Step = () =>
+    Promise.resolve([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + 3_600_000 } },
+      resultOk(),
+    ]);
+  const d = await planDaemon(t, [first, limited], {
+    force: false,
+    signIns: [{ ...SECOND, role: 'primary' }],
+    native: [
+      {
+        expect: { provider: 'other', lastTextIncludes: 'Second message' },
+        events: [{ text: 'Answer two.' }, { stop: 'end' }],
+      },
+    ],
+  });
+  planSignIn(d);
+  const thread = await d.thread();
+  const run = (await d.phone.send(thread, 'First message'))['runId'] as string;
+  await asked.promise;
+  assert.equal((await d.phone.send(thread, 'Second message'))['runId'], run, 'it belongs to the run at work');
+  sent.resolve();
+  assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-12).join(''));
+  const said = d
+    .rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ? ORDER BY id", run)
+    .map((r) => String(r['blocks']));
+  assert.equal(said.length, 2, said.join('\n'));
+  assert.match(said[0] ?? '', /Answer one\./);
+  assert.match(said[1] ?? '', /Answer two\./);
+});
+
 // LN-36 (fifth look): with a full plan and a dead second key, the owner must read the second model's own lost-sign-in,
 // not the plan's "limit reached" (which would hide a dead model for days). When the native fallback's own error is a
 // lost sign-in, show THAT.

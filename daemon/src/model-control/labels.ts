@@ -1,5 +1,5 @@
 import type { Reader } from '../engine/rows.ts';
-import { EXTRA_USE_OPEN, NOT_IN_PLAN } from '../models/plan-door.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN, ONLY_AT_ONCE } from '../models/plan-door.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import { sameModel as sameRef } from '../runtime/context.ts';
 import type { From, Role } from './types.ts';
@@ -58,8 +58,8 @@ const REASONS: Readonly<Record<Skipped['why'], string>> = {
 export const reasonOf = (s: Pick<Skipped, 'why' | 'detail'>): string =>
   s.why === 'model' && s.detail === NOT_IN_PLAN
     ? `is ${NOT_IN_PLAN}`
-    : s.detail === EXTRA_USE_OPEN
-      ? EXTRA_USE_OPEN
+    : s.detail === EXTRA_USE_OPEN || s.detail === ONLY_AT_ONCE
+      ? s.detail
       : s.why === 'unsupported' && s.detail.includes('pictures')
         ? 'cannot see pictures'
         : s.why === 'unsupported' && s.detail.includes('program of its vendor')

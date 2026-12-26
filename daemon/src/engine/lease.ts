@@ -1,5 +1,7 @@
 import { errorFields } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { isAskedToGoOn, laneAfterBreak, wordToGoOn } from './after-break.ts';
+import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
@@ -21,7 +23,7 @@ import {
   type RunOutcome,
   type Step,
 } from './types.ts';
-import { waitEnd } from './waits.ts';
+import { type Wait, waitEnd } from './waits.ts';
 import { takesOwner } from './word-waits.ts';
 
 export const LEASE_MS = 30_000;
@@ -123,7 +125,8 @@ export class Workers {
       return moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
-          ...{ mode: plan.mode, model: plan.model, lane: plan.lane, budget_micro: plan.budgetMicro },
+          ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro },
+          lane: laneAfterBreak(t, queued, { lane: plan.lane, now }),
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: plan.inLegs === true ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time),
           input_seq: headOf(t),
@@ -164,19 +167,37 @@ export class Workers {
         endRun(e, t, waiting, { state: 'out_of_budget', reason: this.#limitName(t, waiting) });
         return null;
       }
-      return { run: this.#goOn(t, waiting, by), resumed: { ref: wait.ref, by } };
+      const lane = this.#laneOn(t, waiting, wait, by);
+      if (lane === 'stop') {
+        // What had come before the card is answered with it.
+        t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
+        return { stopped: cancelTree(e, t, readRun(t, runId), 'owner') };
+      }
+      return { run: this.#goOn(t, waiting, by, lane), resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
     if (next === null) return false;
+    if ('stopped' in next) {
+      void finishStops(e, next.stopped);
+      return false;
+    }
     this.#start(next.run, lowDisk, next.resumed);
     return true;
+  }
+
+  /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
+  #laneOn(t: Tx, run: Run, w: Pick<Wait, 'needs' | 'ref'>, by: ResumedBy): 'stop' | Run['lane'] {
+    const now = this.#e.clock.now();
+    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, by, now);
+    if (w.needs === 'owner_takeover') return run.lane;
+    return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
   }
 
   /**
    * Back to work under a new generation. The time it waited does not count against its deadline. Of a run that another
    * one counts on it does, but for the wait for an approval once that one has ended (R-525).
    */
-  #goOn(t: Tx, run: Run, by: ResumedBy): Run {
+  #goOn(t: Tx, run: Run, by: ResumedBy, lane = run.lane): Run {
     if (by === 'owner_message') takesOwner(this.#e, t, run);
     const row = t
       .prepare(
@@ -190,7 +211,7 @@ export class Workers {
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
-        ...{ wait_ref: null, wait_until: null, waiting_since: null },
+        ...{ lane, wait_ref: null, wait_until: null, waiting_since: null },
         ...(run.deadlineAt === undefined ? {} : { deadline_at: run.deadlineAt + waited }),
       },
     });
@@ -333,7 +354,8 @@ export class Workers {
       outcome.state === 'needs_owner'
         ? { ...outcome, until: outcome.needs === 'owner_takeover' ? null : outcome.until }
         : { needs: 'limit' as const, ref: '', until: e.clock.now() + LIMIT_WAIT_MS };
-    const ended = waitEnd(e, t, run, wait);
+    // What came meanwhile for the card that asks whether to go on is looked at once the run waits (`resume`).
+    const ended = isAskedToGoOn(t, wait) ? null : waitEnd(e, t, run, wait);
     if (ended !== null) {
       if (h.idleWaits >= MAX_IDLE_WAITS) {
         endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
@@ -521,6 +543,10 @@ export class Workers {
 
 const headOf = (t: Pick<Tx, 'prepare'>): number =>
   Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
+const waitsSince = (t: Pick<Tx, 'prepare'>, runId: string): number | null => {
+  const since = t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([runId])?.['waiting_since'];
+  return typeof since === 'number' ? since : null;
+};
 const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
   Number(t.prepare('SELECT ifnull(max(n), 0) + 1 AS n FROM steps WHERE run_id = ?').get([runId])?.['n']);
 

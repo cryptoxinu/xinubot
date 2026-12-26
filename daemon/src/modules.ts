@@ -31,6 +31,7 @@ import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { skillsModule } from './skills/module.ts';
@@ -97,6 +98,8 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
     ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
+    // OpenAI's models on the owner's ChatGPT plan (L32), in the same lane.
+    ...(o.waits === undefined ? [{ module: codexPlanModule({ folder: o.dir.root }) }] : []),
     { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },

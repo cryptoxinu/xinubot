@@ -27,7 +27,7 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
     t
       .prepare(
         `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
-         ORDER BY id DESC LIMIT 1`,
+         AND created_by = 'bot' ORDER BY id DESC LIMIT 1`,
       )
       .get([ctx.runId, ctx.threadId]);
 

@@ -16,6 +16,7 @@ import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
+import { accountDiffers } from '../../../src/runtime/claude-plan/billing.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
@@ -144,7 +145,10 @@ function makeRuntime(o: {
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
     ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
-    ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
+    isOtherAccount: (profile, account) => {
+      const last = o.lastAccount?.(profile) ?? null;
+      return last !== null && accountDiffers(last, account);
+    },
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
     ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
@@ -1613,9 +1617,10 @@ test('LN-33: a session that never becomes ready holds the sign-in briefly and ha
     'the plan-specific sentence is shown, not the native one',
   );
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
-  assert.ok(
-    (limits[0]?.resetsAt ?? 0) > 0,
-    'with a brief hold so the plan is tried again, not asked each start',
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'a plain hung start reports no fixed reset, so the breaker hold backs off on a repeat instead of staying a fixed minute that costs 60 silent seconds again and again (fifth look, point 7)',
   );
 });
 
@@ -1755,6 +1760,155 @@ test('§5.10: an old session is not kept after a model change — the identity d
     sameSession(base, { ...base, model: 'claude-opus-5-6' }),
     false,
     'a model change makes a new session, so no stale cache is kept',
+  );
+});
+
+// LN-44: a reached limit is reported to the breaker exactly once per turn. A turn can build its terminal twice -- the
+// result frame ends it, then the child exits and `#readLoop` ends it again -- and a second report with no stated reset
+// would double the breaker's hold at once (1 to 2 minutes). RED before the guard: reportLimit fires twice.
+test('LN-44: a reached limit with no reset is reported to the breaker once per turn, not twice', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const m = makeRuntime({
+    endsAfterTurn: true, // the child exits after the turn's frames, so `#readLoop` ends the turn a second time
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }, resultOk()],
+  });
+  await turn(m);
+  assert.equal(limits.length, 1, 'the limit is reported exactly once, not again when the child then exits');
+});
+
+// Fifth look, point 7: a plain start failure before `init` reports NO fixed reset time to the breaker, so the breaker's
+// own hold backs off on a start that keeps hanging (1 min, 2, up to 15) instead of a fixed minute that never grows and
+// costs 60 silent seconds again and again. RED before: it reported a stated time (now + 60s), which the breaker never
+// doubles.
+test('fifth look, point 7: a start that fails before init reports no fixed reset, so the hold can back off', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const m = makeRuntime({
+    init: null,
+    endsAfterTurn: true,
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a bare start failure still falls to the next model');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'no fixed reset is reported, so the breaker backs off on a repeat',
+  );
+});
+
+// LN-35: an approved send that already ran this turn, before a limit ended the turn, is finished work; the owner is told
+// so rather than reading only "the plan limit is reached" and asking for it a second time. RED before: the note is absent.
+test('LN-35: an approved action that ran this turn is named when a limit then ends the turn', async () => {
+  const m = makeRuntime({
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'send', args: {} });
+      return [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+        resultOk(),
+      ];
+    },
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota');
+  assert.match(d.error?.message ?? '', /What you approved was done\./, 'the approved send is named as done');
+});
+
+// LN-35, the other way: with no approved action this turn, the limit line is unchanged (no stray note).
+test('LN-35: with nothing approved this turn the limit line carries no "approved" note', async () => {
+  const m = makeRuntime({
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      resultOk(),
+    ],
+  });
+  const d = done((await turn(m)).events);
+  assert.doesNotMatch(d.error?.message ?? '', /What you approved/, 'nothing ran, so nothing is claimed done');
+});
+
+// Fifth look, point 9: a reached limit arming the 5-second wait must not cut off a tool in flight, as the idle deadline
+// does not (LN-11). The wait is held while a tool runs and re-armed when the last one returns, so the turn still ends as
+// the limit. RED before: the wait fires at 5s and ends the turn while the tool is still running.
+test('fifth look, point 9: a reached limit while a tool runs waits for the tool, then ends as the limit', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const executor = new FakeExecutor();
+  executor.call = async (c): Promise<Called> => {
+    executor.calls.push(c);
+    await held;
+    return okCalled('s1', 'sent');
+  };
+  const m = makeRuntime({
+    executor,
+    onTurn: async () => {
+      void toolHandler(m, 'files')({ operation: 'send', args: {} });
+      await settle(); // the tool is dispatched and in flight (#openTools > 0) before the limit frame is read
+      return [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      ];
+    },
+  });
+  const { events, done: pump } = await inFlight(m);
+  await m.clock.advance(5_000); // past the 5-second limit-wait, but the tool is still running
+  assert.equal(
+    events.find((e) => e.type === 'done'),
+    undefined,
+    'the limit-wait did not cut off the running tool',
+  );
+  release();
+  await m.clock.advance(5_000); // the wait, re-armed when the tool returned, now fires
+  await pump;
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'once the tool returns the turn ends as the limit');
+});
+
+// LN-45: a frame before `init` that reports paid overage is not dropped: it lapses the signed plan-only billing, so the
+// plan is paused and the next turn uses the owner's next model, as the post-init overage path does. RED before: the
+// pre-init frame was ignored and nothing lapsed.
+test('LN-45: paid overage reported before init lapses the plan billing', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportBillingLapsed: (p) => lapses.push(p),
+    preInit: [{ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', isUsingOverage: true } }],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_not_allowed',
+    'the turn ends rather than spending real dollars at the start',
+  );
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the plan billing is lapsed once',
+  );
+});
+
+// LN-45: a bought-credits requirement before `init` is paid use too: it pauses the plan (lapses billing), not merely a
+// brief hold, so it is not retried until the owner answers the plan question anew. RED before: it held but did not lapse.
+test('LN-45: credits_required before init pauses the plan, not just a brief hold', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportBillingLapsed: (p) => lapses.push(p),
+    preInit: [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required' } },
+    ],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'the owner reads a plan limit, told as needing bought credits',
+  );
+  assert.match(d.error?.message ?? '', /bought credits/, 'worded as a credits requirement');
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the plan is paused, not retried',
   );
 });
 

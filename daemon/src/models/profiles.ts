@@ -171,6 +171,15 @@ export function planSignInOf(
   return { runtime, provider: c.slug };
 }
 
+/** Whether an account of the owner is one at a plan of this program. */
+export const hasPlanAt = (r: Reader, runtime: PlanRuntime): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM accounts WHERE kind = 'provider' AND state <> 'removing'
+         AND json_extract(config, '$.provider.runtime') = ?`,
+    )
+    .get([runtime]) !== undefined;
+
 /** A restore ends every sign-in, and marks its row so. */
 export const needsSignIn = (r: Reader, account: string): boolean =>
   r.prepare("SELECT 1 FROM accounts WHERE id = ? AND state = 'needs_sign_in'").get([account]) !== undefined;

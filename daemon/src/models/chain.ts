@@ -6,7 +6,7 @@ import type { Health } from './health.ts';
 import { EXTRA_USE_OPEN, NOT_IN_PLAN, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
-import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
+import type { EndpointProfile, PlanProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
 import { switchPolicy } from './switch-policy.ts';
 import {
@@ -77,7 +77,7 @@ interface ChainOptions {
   health: Health;
   secrets: () => SecretSource;
   /** The owner has signed that this plan costs nothing beside its price, and nothing since has shown otherwise. */
-  isPlanOnly: (profile: string) => boolean;
+  isPlanOnly: (p: Pick<PlanProfile, 'runtime' | 'profile'>) => boolean;
 }
 
 export class Chain {
@@ -116,7 +116,7 @@ export class Chain {
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
     if (isSignedOut(p)) return skip('auth', 'it needs a new sign-in');
-    if (p.kind === 'plan_login' && !this.#o.isPlanOnly(p.profile)) return skip('policy', EXTRA_USE_OPEN);
+    if (p.kind === 'plan_login' && !this.#o.isPlanOnly(p)) return skip('policy', EXTRA_USE_OPEN);
     if (req !== undefined && p.kind === 'plan_login') {
       // A plan is run by the vendor's own program, not asked here — but when its limit has just held it at a breaker,
       // the owner's next model must say so (the limit and its reset), not the generic "its program runs it" line, which

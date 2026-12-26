@@ -109,7 +109,8 @@ Only these. Do not load the rest of the plan.
   sends. They stay native-only (L14, L19). Behaviour rule 1 refuses them before a child starts.
 - Automatic switching **between two Claude plan sign-ins** to stretch usage: for Claude that is a one-tap card, not
   automatic (R-147, and L40's per-vendor matrix). Switching plan→API, or to another provider, is L40's and is automatic.
-- Other vendors' runtimes (Codex, Antigravity): L32, on demand, over ACP. This lane is Claude only, through the SDK.
+- Other vendors' runtimes: L32. This lane is Claude only, through the SDK. Codex runs on this lane's parts (R-565);
+  Antigravity stays on demand, over ACP.
 - The profile store, the cross-bot resolver, the switching modes and the Models screens: L40.
 - Vendor computer-use tools and the larger desktop prefix cap (R-072): a desktop session, L29/L32, not here.
 
@@ -158,8 +159,9 @@ with `trains`, which is `unknown` until the owner signs it (R-114). `usage`: `pr
 `units = { plan_turn: 1 }`, tokens and the cost **estimate** where the SDK reports them. `prices`: one row,
 `provider = claude-plan`, `source = owner`, all-zero, entered when the owner turns the plan on (R-117e).
 
-**Module** (R-101): `claude-plan`, **not core**. `requires: ['redactor']`. It provides the port `claudePlan`, a factory
-with `runtime(run, exec, policy)` (one `ClaudePlanRuntime` bound to a run on the `runtime` lane) and `ready()`. The
+**Module** (R-101): `claude-plan`, **not core**. `requires: ['redactor']`. It registers the lane of its program
+(`registerPlanLane`, R-565): `make` (one `ClaudePlanRuntime` bound to a run on the `runtime` lane), `ready`, `billingSafe`
+and `planLimited`. The
 engine (L05) hands the shared tool executor and policy in per turn, so the module wires cleanly in the current tree
 where L05/L06 are not built. `work()` loads the real SDK transport on first use; if the SDK is not installed the module
 is switched **off** (R-101) and a bot set to `claude-plan` falls back to its native model where policy allows. A fake
@@ -362,11 +364,14 @@ fallback lane with `begins: true`, so an approved send with a limit behind it st
 the mirror other→plan as a `buildHandover` unit test). A continued run checks the breaker hold **before** a child is
 opened, so a held plan is not asked again but handed to the owner's next model, opening no child (`runtime.test` LN-31).
 A login swapped **between runs** (each a fresh runtime) lapses the plan billing, because the last identity is kept in
-`meta` and read back (`runtime.test`/`billing.test` LN-4); the paid-use lapse itself is sticky across a restart until a
+`meta` and compared (`runtime.test`/`billing.test` LN-4), as digests under the key of the installation beside the masked
+address that the owner is shown (`billing.test`, OWN-9); the paid-use lapse itself is sticky across a restart until a
 plan-only statement is signed anew (`billing.test` `lapse_sticky`, LN-23). A sign-in is lost for the account, not one
 talk, so a second talk raises no second card and either talk clears the one card (`whole-daemon.test` LN-7). The cheap
 per-start install check self-heals a benign stat drift by confirming with the full content digest and rewriting the
-record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). The two fallback guards, a
+record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). It holds the record itself
+against the pins (`fast_check_pins`, OWN-8), and when it finds the files gone, the owner can install them again without a
+new start of the daemon (`module.test`, OP-16). The two fallback guards, a
 limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
 LN-32).
 
@@ -407,6 +412,28 @@ dropped it in exactly the run that reconnects and needs it (L39 rule 12, R-117).
 leading `notes` entries are always carried, and the two exchanges are counted only behind them. Both are shown at the
 runtime-unit level against `buildHandover` directly (`handover.test`): a typed, a fully pasted, a mixed and a
 frame-imitating owner message for EN-19, and a digest with two exchanges and the clock thirty-one minutes on for EN-20.
+
+**The sixth-look follow-up is built and tested** (CHANGES entry 836), each behaviour first held as a red test. LN-44: a
+reached limit is reported to the L04 breaker once per turn, so the child's exit after the result frame does not double a
+no-reset hold. Fifth look point 7: a start that fails before `init` reports no fixed reset, so the breaker's own hold
+backs off on a start that keeps hanging (1 minute, then 2, up to 15) rather than a fixed minute that costs 60 silent
+seconds again and again. LN-35: an approved send that ran this turn before a limit ended it is named as done, so the
+owner does not ask for it a second time. Fifth look point 9: the 5-second limit-wait is held while a tool is in flight
+and re-armed when the last call returns, so a limit does not cut off a running tool, as the idle deadline does not.
+LN-41 point a: a plan statement with no numeric `billing.at` of its own is refused, not fallen back to the entry signing
+time, so a re-signed entry that copied old billing cannot lift a paid-use pause after a lapse or a restore. LN-45: a
+frame before `init` that reports paid overage lapses the plan billing, and a bought-credits requirement there pauses the
+plan, as the post-init paths do. Fifth look point 11: `GET /runtime/status` uses the cheap per-file stat check, not the
+whole-tree content digest. LN-43: the three overstating texts (`backup/set.ts`, `07-contracts.md`, CHANGES 824) are
+corrected to say the account is not yet signed out on a restore, a way-back or a purge; that wiring is LN-3's.
+
+Still open, and tied to the LN-3 sign-in commit (sixth look point 3 and fifth look point 6, both marked soon there, and
+LN-3 merge-row 8): the whole-daemon guard test for LN-38 (message 1 hangs at the start, stop, message 2 hangs too, the
+second model must receive both) and the coverage for LN-37's four connections. The LN-38 code is right already
+(`worker.ts` `begins: storedThisRun`, CHANGES 815), but a guard needs a hung-start-then-native-fallback drive the
+`plan-daemon` harness does not yet expose without a never-resolving start and a stop race, which would make a
+timing-fragile test; it belongs with the LN-3 whole-daemon case ("create, sign, message, limit, next model, remove,
+nothing left"). The pause-guard half of LN-37 is now unit-covered by the `billing.at` test.
 
 ## Security requirements
 

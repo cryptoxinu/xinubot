@@ -1,7 +1,9 @@
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { speaksFor } from '../model-control/labels.ts';
+import type { Resolved } from '../model-control/types.ts';
 import type { ModelRef } from '../models/types.ts';
 import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-sources.ts';
 import type { PromptSources } from '../prompt/types.ts';
@@ -19,13 +21,13 @@ import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
-import { registerRuntime, runtimes } from './runtimes.ts';
+import { type PlanLane, planLanes, registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
 import { judgeStillOpen } from './still-open.ts';
 import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
 
-export { registerRuntime } from './runtimes.ts';
+export { registerPlanLane, registerRuntime } from './runtimes.ts';
 export { registerTurnHandler } from './turn-handlers.ts';
 export * from './types.ts';
 
@@ -95,42 +97,55 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             ...{ control, chosenAt, judging },
           }),
       );
-      // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
-      // native loop (R-147, audit N1). `runtimeOf` reads the model's profile; `claudePlan.ready` the install.
-      // The lane is also chosen only when the owner has signed that this login bills the plan with paid overage
-      // off (LN-4): without that proof the run falls to the native lane with its next model rather than being
-      // started on the plan and failing admission. The same signed statement admission reads, read here up front.
-      const lane = (model: ModelRef): 'runtime' | null => {
+      /** The program that runs this model, when it is one of a plan. */
+      const planOf = (model: ModelRef): PlanLane | null => {
         const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
-        if (runtime === null) return null;
-        const plan = h.optional('claudePlan');
-        if (plan?.ready() !== true) return null;
-        return plan.billingSafe(model.profile ?? model.provider) ? 'runtime' : null;
+        return runtime === null ? null : (planLanes.get(runtime) ?? null);
       };
+      const signInOf = (model: ModelRef): string => model.profile ?? model.provider;
+      // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the native loop
+      // (R-147, audit N1). The lane is also chosen only when the owner has signed that this login bills the plan with
+      // paid overage off (LN-4): without that proof the run falls to the native lane with its next model rather than
+      // being started on the plan and failing admission. The same signed statement admission reads, read here up front.
+      const canRun = (model: ModelRef): boolean => {
+        const plan = planOf(model);
+        return plan?.ready() === true && plan.billingSafe(signInOf(model));
+      };
+      const resolvedFor = (run: Run): Resolved | null => {
+        if (!isOwnersTurn(run)) return null;
+        const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
+        const { bot, space, threadId, id: runId } = run;
+        return h.optional('modelChoice')?.resolve('talk', { bot, space, threadId, runId }, policy) ?? null;
+      };
+      /** Those of its chain that nothing stands against now. One whose sign-ins are all paused names none of them. */
+      const openOf = ({ chain, skipped }: Resolved): ModelRef[] =>
+        chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
       // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
       // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an
       // unattended or child run, or a plan sign-in that a limit or lapse has passed over all return a non-plan or
       // null model here, so the run stays on the native loop with its next model and L40's line (LN-6).
       const laneModel = (run: Run): ModelRef | null => {
-        if (!run.attended || run.parentId !== undefined) return null;
-        const choice = h.optional('modelChoice');
-        if (choice === null) return null;
-        const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
-        const resolved = choice.resolve(
-          'talk',
-          { bot: run.bot, space: run.space, threadId: run.threadId, runId: run.id },
-          policy,
-        );
-        if (resolved.outcome === 'ok') return resolved.now ?? null;
+        const resolved = resolvedFor(run);
+        if (resolved === null) return null;
+        // Of those that nothing stands against, a plan without its program here, or without the owner's word on what it
+        // bills, is passed over too: the next may be the plan of another vendor.
+        if (resolved.outcome === 'ok')
+          return openOf(resolved).find((r) => planOf(r) === null || canRun(r)) ?? resolved.now ?? null;
         // No model resolves now. If the bot's own primary is a plan sign-in HELD at the breaker — and nothing else
         // can answer — keep the run on the runtime lane so its held-path names the limit and its reset to the owner
         // on this message too, not a bare "no model can be reached now" (LN-33). Any other reason the plan cannot run
         // (space forbids, not signed) stays native.
         const primary = h.optional('botModels')?.of(run.bot, run.space)?.primary ?? null;
-        const mc = h.optional('modelControl');
-        if (primary === null || mc === null || mc.runtimeOf(primary) === null) return null;
-        const held = h.optional('claudePlan')?.planLimited(primary.profile ?? primary.provider) ?? null;
+        const held = primary === null ? null : (planOf(primary)?.planLimited(signInOf(primary)) ?? null);
         return held !== null ? primary : null;
+      };
+      /** The model of a plan that a run would be given now, and whether none that is no plan could answer in its place. */
+      const passedPlan = (run: Run): { ref: ModelRef; isAlone: boolean } | null => {
+        const ref = laneModel(run);
+        if (ref === null || !canRun(ref)) return null;
+        const resolved = resolvedFor(run);
+        const open = resolved?.outcome === 'ok' ? openOf(resolved) : [];
+        return { ref, isAlone: open.every((r) => planOf(r) !== null) };
       };
       h.provide(
         'planner',
@@ -138,7 +153,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           store,
           clock,
           models: () => h.optional('botModels'),
-          lane,
+          lane: (model) => (canRun(model) ? 'runtime' : null),
           laneModel,
         }),
       );
@@ -155,15 +170,17 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         new Worker({
           ...common,
           compact,
-          // The plan model that would answer now stands first in the chain the runtime asks; else the one already
-          // first, whose own words then say what is wrong (BR8-1). Only one plan ships here, so its runtime is the
-          // one registered for the lane.
+          // The plan that would answer now, else the one that stands first, whose own words then say what is wrong. What
+          // answers now can also be no plan any more: the plans before it are used up, or the owner chose another model
+          // while the run waited for them.
           plan: (run, chain) => {
             const now = laneModel(run);
-            const ref = now !== null && lane(now) === 'runtime' ? now : chain[0];
-            const make = runtimes.get('runtime');
-            return ref === undefined || make === undefined ? null : { ref, make };
+            if (now !== null && planOf(now) === null) return null;
+            const ref = now !== null && canRun(now) ? now : chain[0];
+            const lane = ref === undefined ? null : planOf(ref);
+            return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
+          passedPlan,
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),

@@ -49,6 +49,7 @@ import type { Judging } from '../judging.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
+import { accountDiffers } from './billing.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import type { NoteOf } from '../pictures.ts';
@@ -63,8 +64,10 @@ import { closeSignInCards, openSignInCards } from './sign-in-cards.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
+  CanUseTool,
   SdkAccount,
   SdkAssistantMessage,
+  SdkMcpServerConfig,
   SdkMessage,
   SdkResultMessage,
   SubscriptionSession,
@@ -94,8 +97,23 @@ export interface StepStore {
   tail(threadId: string): Promise<Tail | null>;
 }
 
+/** What a session is opened with, whichever vendor's program is behind it. */
+export interface SessionTerms {
+  server: SdkMcpServerConfig;
+  canUseTool: CanUseTool;
+  maxTurns: number;
+}
+
 export interface RuntimeDeps {
-  transport: SubscriptionTransport;
+  /** The Claude Agent SDK. Left out where `openSession` opens another vendor's program. */
+  transport?: SubscriptionTransport;
+  /**
+   * Opens a session of another vendor's program on the owner's plan, locked down in its own way (L32). Its frames are
+   * those of `transport.ts`, and everything this runtime holds a session to holds for it too.
+   */
+  openSession?: (plan: PlanSpec, terms: SessionTerms) => SubscriptionSession;
+  /** The vendor's program, as the owner reads it and as the log names it. Default: Claude's. */
+  names?: { program: string; log: string };
   redactor: Redactor;
   clock: Clock;
   log: Logger;
@@ -146,13 +164,13 @@ export interface RuntimeDeps {
    */
   reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
   /**
-   * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and reads it back. A new run uses a
+   * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and compares with it. A new run uses a
    * fresh runtime object, so comparing only the in-memory account catches a login swap within one run but not between
    * runs; persisting it lets a run compare against what the run before saw, so a swap over several runs still lapses the
    * plan-only billing (LN-4). Absent in builds (and tests) that do not wire a store.
    */
   rememberAccount?: ((profile: string, account: SdkAccount) => void) | undefined;
-  lastAccount?: ((profile: string) => SdkAccount | null) | undefined;
+  isOtherAccount?: ((profile: string, account: SdkAccount) => boolean) | undefined;
   /** Until when a reached plan limit of this sign-in holds it back, read before a child starts so a held plan is not
    * asked again on a continued run but handed to the owner's next model at once (LN-31). Absent: no pre-start check. */
   planLimited?: ((profile: string) => number | null) | undefined;
@@ -180,8 +198,6 @@ const INTERRUPT_GRACE_MS = 5_000;
 const IDLE_MS = 90_000;
 /** After any sign of a reached limit, how long to wait for the result frame before ending the turn as a limit (LN-33). */
 const LIMIT_WAIT_MS = 5_000;
-/** How long a start that never becomes ready (a hung child) holds the sign-in before the next model is tried (LN-33). */
-const START_HANG_HOLD_MS = 60_000;
 /** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
 const RESET_MS_FLOOR = 1_000_000_000_000;
 
@@ -189,17 +205,6 @@ const RESET_MS_FLOOR = 1_000_000_000_000;
 function normalizeReset(resetsAt: number | undefined): number | undefined {
   if (resetsAt === undefined || resetsAt <= 0) return undefined;
   return resetsAt < RESET_MS_FLOOR ? Math.round(resetsAt * 1000) : resetsAt;
-}
-
-/**
- * Two account blocks name different logins when a field present on BOTH differs (LN-4). Identity is the owner's email
- * and organization together, since the published account carries no stable id. A field blank on either side is not read
- * as a change, so the vendor omitting one does not look like a swap.
- */
-function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
-  const differs = (x: string | undefined, y: string | undefined): boolean =>
-    x !== undefined && y !== undefined && x !== y;
-  return differs(a.email, b.email) || differs(a.organization, b.organization);
 }
 
 /**
@@ -241,6 +246,7 @@ interface Turn {
 
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
+  readonly #log: string;
   readonly #stop = new AbortController();
   /** Aborted when the owner takes the sign-in away: the plan ends here, and the next model goes on (LN-42). */
   readonly #left = new AbortController();
@@ -289,6 +295,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
   /** True once an assistant frame or a 429 result reported a rate limit this turn: treated as a reached limit (LN-33). */
   #rateLimited = false;
   /**
+   * True once this turn has already reported its reached limit to the L04 breaker, so a terminal built a second time in
+   * the same turn — the result frame ends the turn, then the child exits and `#readLoop` ends it again — does not report
+   * the limit twice. A second report with no stated reset time would double the breaker's hold at once (1 to 2 minutes,
+   * reaching 15 sooner), so a limit is reported exactly once per turn (LN-44).
+   */
+  #limitReported = false;
+  /**
    * After any sign of a reached limit — a "rejected" or `credits_required` frame, or a `rate_limit` error on an
    * assistant frame — the short timer that ends the turn as a limit if no result frame follows, so the next model
    * answers promptly rather than after the long idle deadline (LN-33). Cleared the moment a result arrives or the run
@@ -309,6 +322,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #turnTotalCostUsd: number | null = null;
 
   constructor(deps: RuntimeDeps) {
+    this.#log = deps.names?.log ?? 'claude_plan';
     // What a child still says of a sign-in that is gone would hold it back, or name its owner, once more.
     const { signal } = this.#left;
     const { rememberAccount, reportBillingLapsed } = deps;
@@ -430,7 +444,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         yield { type: 'done', reason: 'interrupted' };
         return;
       }
-      this.#deps.log.error('claude_plan.turn', e, { run: input.runId });
+      this.#deps.log.error(`${this.#log}.turn`, e, { run: input.runId });
       // Keep a known code (unsupported for a lockdown/init failure, tool_failed for a bad tool list) so the worker can
       // tell the owner why; an unknown throw becomes provider_error.
       const body =
@@ -632,7 +646,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       if (!this.#alive && this.#session === null) return;
       // A limit is never reached through the idle path: every limit sign arms the short limit-wait (`#armLimitWait`),
       // which ends the turn as a limit well before this 90-second deadline (LN-33).
-      this.#deps.log.error('claude_plan.idle', new XinuError('provider_error', 'the runtime went idle'), {});
+      this.#deps.log.error(`${this.#log}.idle`, new XinuError('provider_error', 'the runtime went idle'), {});
       void this.#session?.interrupt().catch(() => undefined);
       this.#queue.push({
         type: 'done',
@@ -668,6 +682,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#cancelled = false;
     this.#limit = null;
     this.#rateLimited = false;
+    this.#limitReported = false;
     this.#clearLimitWait();
     this.#turnTotalCostUsd = null;
     this.#openTools = 0;
@@ -685,6 +700,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
    */
   #armLimitWait(): void {
     if (this.#limitWaitTimer !== null) return;
+    // While a tool call is in flight the child is legitimately quiet, as with the idle deadline (LN-11): a build can
+    // take minutes, so the 5-second limit-wait would end the turn and cut the tool off. Hold off here; `#onToolFinished`
+    // re-arms the wait once the last open call returns, so a limit still ends the turn promptly once nothing is running
+    // (fifth look, point 9).
+    if (this.#openTools > 0) return;
     const queue = this.#queue;
     this.#limitWaitTimer = this.#deps.clock.setTimer(LIMIT_WAIT_MS, () => {
       this.#limitWaitTimer = null;
@@ -773,6 +793,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
       await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
+  #noStart(e: unknown): string {
+    return `the ${this.#deps.names?.program ?? 'Claude'} runtime did not initialise (${errorFields(e).error})`;
+  }
+
+  #opened(plan: PlanSpec, terms: SessionTerms): SubscriptionSession {
+    const { openSession, transport, baseEnv, executable } = this.#deps;
+    if (openSession !== undefined) return openSession(plan, terms);
+    if (transport === undefined) throw new XinuError('unsupported', 'there is no program for this plan');
+    return transport.open(
+      lockdown(plan, { ...terms, baseEnv, ...(executable === undefined ? {} : { executable }) }),
+    );
+  }
+
   /** The full check the init frame is held to (LN-12): the tool list, the model and the pinned program version. */
   #initExpectation(): InitExpectation {
     const { plan } = this.#here();
@@ -834,14 +867,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const gate = toolGate({ expected: this.#expected, onBypass: (name) => this.#onBypass(name) });
     // It was taken away while the folders were made; the sign-out waits, and removes them.
     if (this.#left.signal.aborted) throw signedOut();
-    const options = lockdown(plan, {
-      server,
-      canUseTool: gate,
-      maxTurns: this.#deps.maxTurns,
-      baseEnv: this.#deps.baseEnv,
-      ...(this.#deps.executable === undefined ? {} : { executable: this.#deps.executable }),
-    });
-    const session = this.#deps.transport.open(options);
+    const session = this.#opened(plan, { server, canUseTool: gate, maxTurns: this.#deps.maxTurns });
     this.#session = session;
     this.#iterator = session.messages()[Symbol.asyncIterator]();
     this.#verified = false;
@@ -870,11 +896,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
         throw e;
       }
-      const asStart = new XinuError(
-        'unsupported',
-        `the Claude runtime did not initialise (${errorFields(e).error})`,
-        { startTimeout: true },
-      );
+      const asStart = new XinuError('unsupported', this.#noStart(e), { startTimeout: true });
       const limit = this.#startLimitBody(asStart);
       if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
       throw asStart;
@@ -888,8 +910,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // to compare against is the one this runtime already saw, or — on a run's first open, when a fresh runtime has none
     // yet — the one a previous run persisted, so a swap between runs lapses too, not only one within a single run.
     const account = result.account;
-    const prior = this.#account ?? this.#deps.lastAccount?.(plan.profile) ?? null;
-    const swapped = account !== null && prior !== null && accountDiffers(prior, account);
+    const swapped =
+      account !== null &&
+      (this.#account === null
+        ? this.#deps.isOtherAccount?.(plan.profile, account) === true
+        : accountDiffers(this.#account, account));
     // Lapse the signed billing BEFORE the new identity is remembered (BR8-2). The lapse and the remember are two
     // separate store transactions, so a crash between them must not leave the new login stored as the one the owner
     // signed plan-only: with the lapse first, a crash leaves the OLD identity and the lapse, so the next turn sees the
@@ -945,11 +970,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // fall. A structured error of our own — a wrong model or tool list from verifyInit, readInit's own `unsupported`,
       // a limit frame — is kept as-is so the owner reads the real reason (or the hold fires through #startLimitBody).
       const start =
-        e instanceof XinuError
-          ? e
-          : new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`, {
-              startTimeout: true,
-            });
+        e instanceof XinuError ? e : new XinuError('unsupported', this.#noStart(e), { startTimeout: true });
       const limit = this.#startLimitBody(start);
       if (limit !== null) return { type: 'done', reason: 'error', error: limit };
       return { type: 'done', reason: 'error', error: bodyOf(start.code, start.message, start.details) };
@@ -967,21 +988,40 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #startLimitBody(e: unknown): ErrorBody | null {
     const details =
       e instanceof XinuError
-        ? (e.details as { startTimeout?: boolean; planLimitFrame?: boolean; resetsAt?: number } | undefined)
+        ? (e.details as
+            | { startTimeout?: boolean; planLimitFrame?: boolean; planPaidUse?: boolean; resetsAt?: number }
+            | undefined)
         : undefined;
-    if (details?.startTimeout !== true && details?.planLimitFrame !== true) return null;
     const { plan } = this.#here();
-    const resets = normalizeReset(details.resetsAt) ?? this.#deps.clock.now() + START_HANG_HOLD_MS;
-    this.#deps.reportLimit(
-      { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
-      resets,
-    );
+    // Paid use reported before `init` (paid overage, or a bought-credits requirement) means the plan would spend real
+    // dollars: lapse the signed plan-only billing so the next turn uses the owner's next model and the plan is not
+    // retried until the owner signs the plan question anew, exactly as the post-init paths do (LN-45). The lapse already
+    // holds the sign-in at the breaker, so the limit is not reported a second time below (that would double the hold).
+    const paidUse = details?.planPaidUse === true;
+    if (paidUse) this.#lapseBilling(plan.profile, 'paid use was reported before the runtime became ready');
+    if (details?.startTimeout !== true && details?.planLimitFrame !== true) return null;
+    // A limit frame before `init` carries the vendor's own reset time; pass it, and the hold stands until then. A plain
+    // hung start has no reset: pass no time, so the breaker uses its own hold that doubles on a start that keeps hanging
+    // (1 minute, then 2, up to 15), instead of a fixed one minute that never backs off and costs 60 silent seconds again
+    // and again (fifth look, point 7). The first hang is still about a minute, because the breaker's own first hold is.
+    const stated = normalizeReset(details.resetsAt);
+    if (!paidUse)
+      this.#deps.reportLimit(
+        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+        stated,
+      );
     const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const when = stated === undefined ? '' : `; resets ${localWhen(stated, zone)}`;
     const what =
       details.planLimitFrame === true
-        ? `the plan limit is reached; resets ${localWhen(resets, zone)}`
-        : `the plan did not start in time; it is held briefly, resets ${localWhen(resets, zone)}`;
-    return bodyOf('provider_quota', what, { ownText: true, resetsAt: resets });
+        ? paidUse
+          ? `the plan needs bought credits to continue${when}`
+          : `the plan limit is reached${when}`
+        : `the plan did not start in time; it is held briefly${when}`;
+    return bodyOf('provider_quota', what, {
+      ownText: true,
+      ...(stated === undefined ? {} : { resetsAt: stated }),
+    });
   }
 
   /** A tool call has started: pause the idle deadline (the child is legitimately quiet while it runs, LN-11). */
@@ -999,8 +1039,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   #onToolFinished(report: ToolReport): void {
     this.#openTools = Math.max(0, this.#openTools - 1);
-    // The last open call returned: let the idle deadline run again while the model thinks (LN-11).
-    if (this.#openTools === 0 && this.#alive) this.#armIdle();
+    // The last open call returned: let the idle deadline run again while the model thinks (LN-11). If a limit was seen
+    // while the tool ran, arm the short limit-wait now, so the turn ends as that limit rather than waiting out the long
+    // idle deadline (fifth look, point 9).
+    if (this.#openTools === 0 && this.#alive) {
+      if (this.#limitSeen()) this.#armLimitWait();
+      else this.#armIdle();
+    }
     this.#queue.push({
       type: 'tool',
       callId: report.callId,
@@ -1111,7 +1156,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
       }
     } catch (e) {
-      this.#deps.log.error('claude_plan.reader', e);
+      this.#deps.log.error(`${this.#log}.reader`, e);
       this.#alive = false;
       // A stream that breaks after a limit was seen ends as that limit, so the next model answers, rather than as a
       // generic stream failure that leaves the message unanswered and repeats on the next one (LN-33).
@@ -1202,7 +1247,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return;
       default:
         // An unknown frame type (the SDK adds new ones often) is logged and ignored, never treated as a breach (LN-12).
-        this.#deps.log.info('claude_plan.frame', { type: (msg as { type?: string }).type ?? 'unknown' });
+        this.#deps.log.info(`${this.#log}.frame`, { type: (msg as { type?: string }).type ?? 'unknown' });
         return;
     }
   }
@@ -1285,17 +1330,27 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
       // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).
       const { plan } = this.#here();
-      this.#deps.reportLimit(
-        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
-        resets,
-      );
+      // Report the limit to the breaker at most once per turn: a terminal can be built twice (the result frame ends the
+      // turn, then the child exits and `#readLoop` ends it again), and a second report with no stated reset would double
+      // the hold at once (LN-44). The owner-facing sentence below is still built each time; only the breaker side is guarded.
+      if (!this.#limitReported) {
+        this.#limitReported = true;
+        this.#deps.reportLimit(
+          { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+          resets,
+        );
+      }
       // The reset time is shown to the owner, so it reads as a clock in their zone, not a UTC ISO stamp (LN-6).
       const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
       const when = resets === undefined ? '' : `; resets ${localWhen(resets, zone)}`;
       // Name it honestly: an included-plan limit is reached, or the plan now needs bought credits to go on (LN-20).
-      const what = this.#creditsRequired
+      const base = this.#creditsRequired
         ? `the plan needs bought credits to continue${when}`
         : `the plan limit is reached${when}`;
+      // An approved action that already ran this turn (a send the owner approved) before the limit is finished work; say
+      // so, or the owner reads only "the plan limit is reached" and may ask for it a second time (LN-35).
+      const approvedRan = this.#toolParts.some((p) => p.block.type === 'tool_result');
+      const what = approvedRan ? `${base}. What you approved was done.` : base;
       return {
         type: 'done',
         reason: 'error',
@@ -1684,7 +1739,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (output !== null) this.#history.push(output);
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
-    this.#deps.log.info('claude_plan.answer', {
+    this.#deps.log.info(`${this.#log}.answer`, {
       run: ctx.run.id,
       step: stepId,
       provider: turn.ref.provider,
