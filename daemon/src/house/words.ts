@@ -35,7 +35,7 @@ export const PAIRING: Readonly<
   no_room: 'This device has no room for one more controller. Remove one in its own settings.',
   no_answer: 'The device did not answer in time. Open pairing mode again; a code lasts 15 minutes.',
   outside:
-    'This device gives an address outside your home network, so I did not speak with it. Nothing was added.',
+    'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>

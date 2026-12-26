@@ -56,6 +56,9 @@ test('house.pair: each way in which it does not work has its own words, and noth
   h.driver.codes.set('quiet', () => {
     throw new HouseError('no_answer');
   });
+  h.driver.codes.set('away', () => {
+    throw new HouseError('outside');
+  });
   const of = async (code: string): Promise<string[]> => {
     const { state, words } = await h.house.pair({ code });
     return [state, words];
@@ -69,6 +72,9 @@ test('house.pair: each way in which it does not work has its own words, and noth
     'This device has no room for one more controller. Remove one in its own settings.',
   ]);
   assert.equal((await of('quiet'))[0], 'no_answer');
+  const [state, words] = await of('away');
+  assert.equal(state, 'outside');
+  assert.match(words ?? '', /outside your home network.*same network as the server/);
   assert.deepEqual([h.view().parts, h.view().links], [[], []]);
 });
 

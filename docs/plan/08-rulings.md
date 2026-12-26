@@ -6158,7 +6158,7 @@ nothing pretends.
 | A pairing code that every device asked refuses | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
 | No device answers in time, also because the code is old | "The device did not answer in time. Open pairing mode again; a code lasts 15 minutes." |
 | No free place on the device | "This device has no room for one more controller. Remove one in its own settings." |
-| What fits the code gives only addresses that are none of the home (R-614) | "This device gives an address outside your home network, so I did not speak with it. Nothing was added." |
+| What fits the code gives only addresses that are none of the home (R-614) | "This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to." |
 | A device on Thread with no border router | "[Name] speaks Thread, and nothing in your home passes Thread on. An Apple TV, a HomePod or a hub of its maker would." |
 | A Bluetooth-only device before L92f | "Add [name] to Apple Home or its maker's app first. I take it from there." |
 | A bridge's button was not pressed in time | "I did not see the button. Press it, then tap Try again." |
