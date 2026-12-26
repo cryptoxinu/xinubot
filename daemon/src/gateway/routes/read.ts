@@ -91,8 +91,11 @@ export function mountReads(p: Parts): void {
     handle: (t, q, c) => {
       const { store, clock } = h();
       const parts = { store, clock, redactor: h().port('redactor'), t, deviceId: c.deviceId };
-      // The owner writes, so a message may come that somebody has to read.
-      if (q.params['key']?.startsWith('unsent:') === true) h().optional('vaultReader')?.wake();
+      // The owner writes, so a message may come that somebody has to read, and that memory is searched for by its meaning.
+      if (q.params['key']?.startsWith('unsent:') === true) {
+        h().optional('vaultReader')?.wake();
+        h().optional('embedder')?.wake();
+      }
       return ok(putOwnerState(parts, q.params['key'] ?? '', q.body));
     },
   });

@@ -33,15 +33,22 @@ const NOTHING_LEFT =
 /**
  * What the words of a talk may carry up to a moment: all that it had read by then. A step has what the talk had when it
  * began, so what the last one before that moment brought stands with the first one after it, or with the talk itself.
+ *
+ * A step has a time alone. When something came before that moment with a later time, the clock was put back, and the times
+ * do not say any more what had been read by then: all of the talk counts.
  */
-export function labelsBy(r: Reader, threadId: string, at: number): Labels {
+export function labelsBy(r: Reader, { threadId, seq, at }: Pick<Fork, 'threadId' | 'seq' | 'at'>): Labels {
+  const wasPutBack = r
+    .prepare('SELECT 1 AS n FROM events WHERE thread_id = ? AND seq < ? AND at > ? LIMIT 1')
+    .get([threadId, seq, at]);
+  const by = wasPutBack === undefined ? at : Number.MAX_SAFE_INTEGER;
   const steps = r
     .prepare(
       `SELECT DISTINCT s.labels FROM runs r JOIN steps s ON s.run_id = r.id WHERE r.thread_id = ?1 AND s.started_at <= ifnull((
          SELECT min(x.started_at) FROM runs y JOIN steps x ON x.run_id = y.id
          WHERE y.thread_id = ?1 AND x.started_at > ?2), ?2)`,
     )
-    .all([threadId, at])
+    .all([threadId, by])
     .map((s) => JSON.parse(String(s['labels'])) as Labels);
   const talk = r
     .prepare(
@@ -51,7 +58,7 @@ export function labelsBy(r: Reader, threadId: string, at: number): Labels {
              AND r.detail_gone_at IS NOT NULL) AS known
        FROM threads t WHERE t.id = ?1`,
     )
-    .get([threadId, at]);
+    .get([threadId, by]);
   // Of a run whose steps have expired nobody knows any more what it had read by then, so all of the talk counts.
   const all =
     talk === undefined || talk['known'] === 1 ? NONE : (JSON.parse(String(talk['labels'])) as Labels);
@@ -75,9 +82,9 @@ export function entriesBefore(r: Reader, threadId: string): Entry[] | null {
   if (fork === null) return null;
   let found: Entry[] = [];
   while (fork !== null && found.length < ROWS) {
-    const { threadId: from, seq, at }: Fork = fork;
+    const { threadId: from, seq }: Fork = fork;
     const after = resetBefore(r, from, seq);
-    const about = labelsBy(r, from, at);
+    const about = labelsBy(r, fork);
     const o = { threadId: from, after, upTo: seq, about, forked: { most: ROWS - found.length } };
     found = [...entriesFromRows(r, o), ...found];
     // There it began anew after that, so what it went on from itself was over.
