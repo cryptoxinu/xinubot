@@ -134,6 +134,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `memory_due` | `message_id`, `thread_id`, `read`: messages of the owner that no pass has read, or that a second reading still wants. Those from a device that the owner is still asked about wait here (R-541) |
 | `taught` | `message_id`, `from_at`, `to_at`, `home`, `task?`, `state` (`open`, `asked`, `done`, `left`), `card_id?`, `wish?` (json): one row for each statement of the owner that has a home, by its place in the message, so that it teaches once (L89a). It holds no word of theirs: `task` is the id of the task (R-528), and `wish`, what an open question is about, goes with a purge |
 | `task_runs` | `id`, `run_id`, `bot`, `task`, `version`, `rev`, `plan` (json), `end?`, `ended_at?`: a task that a run works on, by its id, with its inputs. `plan` goes after 90 days. L89a makes the row and the inputs, L89b the plan |
+| `learn_findings` | `bot`, `space`, `key` (a digest of what the cases have in common), `kind` (`corrected`, `loaded_corrected`, `other_way`, `series`, `unused`), `refs` (json: ids of messages and runs), `count`: what code found in the past weeks that a bot could do better, made anew each week, without a word of what was said (L27b) |
+| `skill_loads` | `run_id`, `skill` (the key of its setting): which run has loaded which skill. It goes with the run |
 | `house` | `id` (always 1), `name`, `place_label?`, `lat_tenths?`, `lon_tenths?`, `tz?`, `marks` (json: the confirmed marks of the home network, at most 2), `keeper?` (the bot of the composer), `first_added_at?` (an hour after it, what is heard for the first time is new). One house for an installation (R-469, L92) |
 | `house_rooms` | `id`, `name`, `ord` |
 | `house_links` | `id`, `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`. No key stands here |
@@ -990,18 +992,20 @@ interface SearchProvider { name: string; costClass: 'free' | 'paid';
 // places come back as `parts`; none there is an empty list.
 port fetchPage: (space: string, url: string, by: 'owner', signal?: AbortSignal, maxAgeMs?: number,
   how?: { whole?: true; select?: string }) => Promise<FetchItem>;
-// Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
-// reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
-interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
-  source: string;                                        // never without a version; source: an origin fixed in our code
-  integrity: string }                                    // `sha256-` or `sha512-` and the digest, frozen in the action
+// Installs (CHANGES 362, 423 and 1122; R-613). No job ever reaches a source of packages; the proxy refuses such a host in
+// every credential. The daemon fetches the package. Of npm and pip; any other manager is refused before a card.
+interface ApprovedPackage { manager: 'npm' | 'pip'; name: string; version: string;
+  source: string;                                        // a host fixed in our code
+  integrity: string;                                     // `sha256-` or `sha512-` and the digest, frozen in the action
+  published: string; at?: string[] }                     // its day; of npm the folders that it goes into
 interface PackageFetcher {
   // Before the card: what would come, its dependencies included. It reads the lists of the source and no package.
-  resolve(ref: PackageRef, signal: AbortSignal): Promise<ApprovedPackage[]>;
-  // After the approval: takes the packages from the action itself, never from a command or a model. Name, version and
-  // digest of each file are checked against it. One that differs fails the whole call and leaves no file behind.
+  // `has`: bytes from an earlier yes, which are taken again. `young`: out for less than seven days.
+  resolve(wanted: Wanted[], o: { signal; runId; has; python }): Promise<{ packages: ApprovedPackage[]; young: string[] }>;
+  // After the approval: takes the list out of the approved target (`downloads`), never from a command or a model. The
+  // digest of each file is checked against it. One that differs fails the whole call and leaves no file behind.
   // The job gets the files read-only and installs from them, still without a way to the source.
-  fetch(actionId: string, signal: AbortSignal): Promise<{ of: ApprovedPackage; path: string }[]>;
+  fetch(approved: ApprovedPackage[], folder: string, o: { signal; runId }): Promise<void>;
 }
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
@@ -1910,6 +1914,10 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L12 | port, optional | `similar` (`Similar`) | Provided by memory (R-574). `near(said, texts, signal)`: for each text a number from 0 to 1, seen from the middle of `talk`, or null for one it does not know yet; null in place of all when it cannot tell now. `know(texts, {soon, talk})`: all sentences by which a skill can be found, and which of them ask for nothing, handed over at the start and after each save, so that no question makes one. 50 ms at most; without it, late or wrong, words alone decide (entries 380, 843 and 938) |
 | L27a | port | `homeRepo`, `HomeChange.signed?` | The signature on the text of the proposal that a commit comes from, for whoever watches commits (entry 381) |
 | L27a | setting | `skill:<source>:<name>`, `skill:bot/<bot>:<name>` | A `thing_setting`: `{ enabled, digest, localSummary?, scripts?, bots?, vouched? }` (entry 381) |
+| L27b | setting | `skill:<source>:<name>/<path>@<sha256>` | `"allow"`: this script with these bytes may be run. A `thing_setting` of its own for each, always signed (R-613) |
+| L27b | `ProposalCard` | `task?: ProposedTask` | `{ title, becomes: new, changed or off, sharedBy: bot or all, text: [{ text, mark?: added or gone }], isCut?, pasted?, programs?: [{ path, trial, exitCode?, wrote? }], wants?, example? }`: the proposal of a skill as the task that it is |
+| L27b | port | `skillApplier`, `packageFetcher` | What puts an accepted skill in place; the one way for a package from its source to a job |
+| L27b | action target of `shell.run` | `downloads: ApprovedPackage[]` | What an install brings, on the card and frozen with it |
 | L27a | notice code | `skill_changed` | A skill is off because its files are not those that the owner signed |
 | L89b | tables | `task_runs` (`id` with prefix `trn`, `run_id`, `bot`, `task`, `version`, `rev`, `plan`, `end`, `ended_at`); `task_rule_results` (`run_id`, `rule_id`, `state`, `by`) | The plan of a run and what became of each rule. Content, by the labels of the run's thread; 90 days |
 | L89b | run end | `task_runs.end`: `done`, `partly`, `needs_you`, `stopped`, `failed`; `missing[]`; `go_on[]` | Every end but `done` carries a reason, what is missing and how to go on (R-376, point 7) |
@@ -2092,7 +2100,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | L92a | tool | `house` (deferred) | read: `find`, `read(room? \| part? \| group?)`, `explain(part, around?)`. external_effect: `act(parts \| group, ability, value)`, `scene(name)`. internal_write: `name(part, alias)`, `room(part, room)`, `group(name, parts)`, `runs(part, runs)`, `save(name, parts?)`, `rule(HouseRule, name)` from L92b, which proposes through L19's `Automations.propose`. A model is given ids and names, never a key or a code |
 | L92a | grammar | `shared/grammar/house.<language>.json`, `HouseCommands.read(text, house): Command \| null` | One reader in TypeScript (L92a) and one in Swift (L92e, for Siri) from the same tables; null when a word is left over. The handler `house` of `TurnHandlers` calls it (R-475). From L92c on it reads "unlock", "open" and "disarm" with a name, and code makes the proposal card with no model |
 | L92i | Swift | `RoomsTile`, `RoomsPartSheet`, `RoomsModel`, `RoomsAdd` in the shared package `XinuRooms` | The tile, the thing held, the data of Rooms and the screens for adding a device; used by the card `house`, the page, the strip on Home and, from L92e, the widget. Nothing of `XinuKit` is used, and no view's schema names them |
-| L92a | files | `daemon/src/house/signs.json`; `home/house/` | The Bonjour types and SSDP targets that are listened for; reviewed, in the signed build. `home/house/` holds what he may read and version: `rooms.json` (names and order) and, from L92d, `connectors/` |
+| L92a | files | `daemon/src/house/signs.json`; `home/house/` | The Bonjour types that are listened for; reviewed, in the signed build. `home/house/` holds what he may read and version: `rooms.json` (names and order) and, from L92d, `connectors/` |
 | L92a | error codes | `house_away`, `house_no_answer`, `house_refused`, `house_not_home`, `house_too_late` | The process is not running; the device did not confirm; the class or the choice forbids it; no confirmed home network; the act came after its `until` and was not done |
 | L92a | module | `house`, not core (R-101) | Requires the ports `policy`, `cards`, `purge`, `turnHandlers`; provides `house`. L92d adds `connections`. With it off there is no process, `GET /house` answers `{place: 'unknown', parts: []}` and nothing else changes |
 | L92b | automation | `job: { runner: 'house', params: HouseRule }`; `Trigger` gains `{ kind: 'house'; when: HouseWhen }` | `HouseRule`: `{ when: HouseWhen \| null; onlyIf?: Cond[]; do: Act[]; except?: PartId[]; then?: { after?: seconds; at?: 'sunrise' \| 'sunset'; do: Act[] }; window?: seconds }`; `when` is null when the trigger is one of L19's own. `Act`: `{ part \| group \| scene, ability?, value? }`. `HouseWhen`: `{sun: 'rise' \| 'set', offset}` \| `{presence: 'i_arrive' \| 'i_leave' \| 'first_arrives' \| 'last_leaves'}` \| `{sensor: part, what, op?, value?, margin?}` \| `{state: part, ability, is, for?: seconds}` \| `{scene: id}` \| `{button: part, press}`. `Cond`: `{between: [time, time]}` \| `{sun: 'up' \| 'down'}` \| `{home: 'somebody' \| 'nobody'}` \| `{state: ...}` \| `{sensor: ...}` |

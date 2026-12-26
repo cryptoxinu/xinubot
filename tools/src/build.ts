@@ -15,6 +15,7 @@ interface Program {
 export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/tools/packages/npm-install.ts', out: 'npm-install.mjs' },
   { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
   { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
@@ -33,6 +34,7 @@ export const FILES = [
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/tasks/teach', 'teach-prompt.md'],
+  ['daemon/src/skills/learn', 'challenge-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
