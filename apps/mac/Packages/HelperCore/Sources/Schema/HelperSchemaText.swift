@@ -113,6 +113,7 @@ let helperSchemaText = #"""
   "daemon.mac_start":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/VmSpaceParams"},"result":{"$ref":"#/$defs/VmAttempt"}},
   "daemon.mac_stop":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/MacStopParams"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.mac_changed":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}},
+  "daemon.secret_typed":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/SecretName"},"result":{"$ref":"#/$defs/Done"}},
   "daemon.shutdown":{"from":"helper","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}}
   },"$defs":{
   "AccountId":{"type":"string","pattern":"^acc_[0-9A-HJKMNP-TV-Z]{26}$","maxLength":30},

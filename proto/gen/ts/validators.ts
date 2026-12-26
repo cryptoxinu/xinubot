@@ -122121,5 +122121,6 @@ export const helperMethods: {
   'daemon.mac_start': { from: 'helper', changes: true, params: validateVmSpaceParams, result: validateVmAttempt },
   'daemon.mac_stop': { from: 'helper', changes: true, params: validateMacStopParams, result: validateDone },
   'daemon.mac_changed': { from: 'helper', changes: true, params: validateNothing, result: validateDone },
+  'daemon.secret_typed': { from: 'helper', changes: true, params: validateSecretName, result: validateDone },
   'daemon.shutdown': { from: 'helper', changes: true, params: validateNothing, result: validateDone },
 };

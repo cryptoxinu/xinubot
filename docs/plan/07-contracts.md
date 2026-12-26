@@ -1201,7 +1201,8 @@ of the damaged files that nobody has a good copy of; `files` is the count that w
 `daemon.shutdown`. `daemon.link_seen` says how it stands with each relay and what ours has sent this month, and
 `daemon.link_choose` is the switch in the menu (section 13.18). For the page of the bot's own Mac there are
 `daemon.mac_look(space, op)`, `daemon.mac_make(space)`, `daemon.mac_start(space)`, `daemon.mac_stop(force)` and
-`daemon.mac_changed` (section 13.15). A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
+`daemon.mac_changed` (section 13.15), and `daemon.secret_typed(name)` after a key of a model was typed at the Mac: it carries
+the name alone, and the daemon makes the sign-in of that company or tries the new key of the one that has this name. A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
 signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
 new device's own answer, so the daemon cannot add a key the owner did not confirm. A replacement key is active, and the
 old one retired, only when its sign-in is complete. The lane L08 brief lists the exact operations and the health
