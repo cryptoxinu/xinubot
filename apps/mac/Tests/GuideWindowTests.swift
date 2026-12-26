@@ -79,6 +79,10 @@ private struct ComesBack: StopTool {
       window.isReleasedWhenClosed = false
       window.contentView = NSHostingView(rootView: view)
       window.makeKeyAndOrderFront(nil)
+      // SwiftUI names its elements only where assistive technology asks for them.
+      NSApplication.shared.perform(
+        Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber,
+        with: "AXEnhancedUserInterface")
     }
     func close() {
       window.contentView = nil

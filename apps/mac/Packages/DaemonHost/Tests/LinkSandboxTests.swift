@@ -67,13 +67,17 @@ import Testing
     // An address of nobody, and nothing is sent to it. On a Mac without a network both say no.
     let far = await tries("/usr/bin/nc", ["-u", "-w", "1", "192.0.2.1", "9"])
     #expect(far.inside == far.outside)
-    // A connection to it gets no answer either. What counts is that nobody forbids it.
+    // A connection to it gets no answer either. What counts is that nobody forbids it: a relay is reached over TCP.
+    #expect(try await !forbids("192.0.2.1"))
+    // Without the rule that forbids this one, "::ffff:0.0.0.0" above would lead to the programs of this Mac.
+    let isForbidden = try await forbids("2001:db8::1")
+    withKnownIssue("no connection over IPv6 leaves the sandbox") { #expect(!isForbidden) }
+  }
+  private func forbids(_ address: String) async throws -> Bool {
     let plan = LinkSandbox.plan(program: "/usr/bin/nc", sockets: [], data: scratch.url)
-    for nobody in ["192.0.2.1", "2001:db8::1"] {
-      let said = await SystemCommands().run(
-        plan.program, plan.arguments + ["-v", "-z", "-w", "1", nobody, "9"])
-      #expect(try #require(said).output.contains("not permitted") == false, "\(nobody)")
-    }
+    let said = await SystemCommands().run(
+      plan.program, plan.arguments + ["-v", "-z", "-w", "1", address, "9"])
+    return try #require(said).output.contains("not permitted")
   }
 
   /// The program that is asked about is outside the sandbox and in the same process group, which the system treats as
