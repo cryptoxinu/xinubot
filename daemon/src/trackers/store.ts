@@ -31,7 +31,7 @@ import {
 } from './types.ts';
 import { keyText, same } from './values.ts';
 
-FAULT: defineFaultPoints('trackers', ['after_row', 'after_history', 'after_event']);
+FAULT: defineFaultPoints('trackers', ['tracker_after_row', 'tracker_after_history', 'tracker_after_event']);
 
 export interface StoreParts {
   clock: Clock;
@@ -295,7 +295,7 @@ export class RecordStore {
     t.prepare(
       'UPDATE records SET data = ?, rev = ?, deleted_at = ?, updated_at = ?, updated_by_run = ? WHERE id = ?',
     ).run([...[JSON.stringify(w.data), rev, w.after === null ? now : null, now, w.runId ?? null, w.id]]);
-    FAULT: fault('trackers.after_row');
+    FAULT: fault('tracker_after_row');
     t.prepare(
       `INSERT INTO record_history (id, record_id, rev, before, after, evidence, run_id, device_id, change_id, origin,
          labels, at, created_at)
@@ -304,13 +304,13 @@ export class RecordStore {
       ...[revision, w.id, rev, JSON.stringify(w.before), JSON.stringify(w.after), JSON.stringify(w.evidence)],
       ...[w.runId ?? null, w.deviceId ?? null, w.changeId, w.origin, JSON.stringify(w.labels), now, now],
     ]);
-    FAULT: fault('trackers.after_history');
+    FAULT: fault('tracker_after_history');
     settle(t, w.id);
     t.append({
       type: 'record.changed',
       payload: { space: row.space, collection: row.collection, recordId: w.id, rev },
     });
-    FAULT: fault('trackers.after_event');
+    FAULT: fault('tracker_after_event');
     return { rev, revision };
   }
 

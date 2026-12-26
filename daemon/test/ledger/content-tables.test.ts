@@ -30,6 +30,8 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
     ...{ tasks: 'title body', records: 'data', record_history: 'before after evidence', leases: 'resource' },
     ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },
+    // The names of the fields of a tracker, which are read again from its file when a purge is done (L24).
+    collections: 'schema views',
   },
   'what was decided (L05 and L06, called by L12)': {
     ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
