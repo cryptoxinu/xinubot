@@ -580,12 +580,27 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(bench.service.acceptedRestore == 1_798_100_000)
   }
 
-  static func report(ledger: String = "missing", kind: String = "restore") -> String {
+  @Test func aReportThatIsReadLateDoesNotSayThatItIsPaused() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report())
+    await flow.look()
+    guard case .report(let before) = flow.stage else { return #expect(Bool(false)) }
+    #expect(before.pause == "It is paused, and nothing was sent.")
+    try bench.control.says(.daemonRestoreStatus, Self.report(resumedAt: 1_798_100_500_000))
+    await flow.look()
+    guard case .report(let late) = flow.stage else { return #expect(Bool(false)) }
+    #expect(!late.pause.contains("is paused"))
+    #expect(late.pause.hasPrefix("It was paused until \(BackupModel.day(1_798_100_500_000))"))
+  }
+
+  static func report(
+    ledger: String = "missing", kind: String = "restore", resumedAt: Int? = nil
+  ) -> String {
     """
     {"state":"awaiting_owner","journal":null,"report":{"kind":"\(kind)","set":"\(newest)","setAt":1798083000000,
     "epoch":1798100000,"installId":"i","checks":[],"ledgerCopy":"\(ledger)","replayed":3,"remaining":[],
     "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"lostBefore":["b","c"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
-    "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],"settingsToSign":["s"]}}
+    "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],
+    "settingsToSign":["s"]\(resumedAt.map { ",\"resumedAt\":\($0)" } ?? "")}}
     """
   }
 }

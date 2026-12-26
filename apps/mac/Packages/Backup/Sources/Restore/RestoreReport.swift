@@ -28,6 +28,12 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
   /// Of an update. It asks for nothing.
   var isWayBack: Bool { kind == "rollback" }
 
+  /// The report stays until the owner has read it, also when they went on from another device.
+  @MainActor var pause: String {
+    guard let resumedAt else { return "It is paused, and nothing was sent." }
+    return "It was paused until \(BackupModel.day(resumedAt)), and nothing was sent before that."
+  }
+
   /// One line for each thing that is not as it was, what matters most first.
   struct Line: Equatable, Identifiable {
     let symbol: String
