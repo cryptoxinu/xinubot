@@ -5,8 +5,8 @@
 An assistant for one person that runs on a Mac they own. A program on a Mac that stays on does the work and keeps the
 data, and an iPhone app is how you talk to it.
 
-**It is not ready to use.** There is no release and no installer, and parts of it are missing. Do not give it real
-passwords or accounts.
+**It is not ready to use.** There is no release and no installer, there is no screen yet to enter the key of a model, and
+other parts are missing. Do not give it real passwords or accounts.
 
 <table>
   <tr>
@@ -32,26 +32,27 @@ You have one or more bots, each with a job, a memory and its own rights. You wri
 it asks you before it does something that reaches other people. You answer on the phone, and an approval is signed with a key
 that needs your face.
 
-The model that answers is your choice: Claude, OpenAI or Google with your own key, another service that speaks the same
-protocol as OpenAI's, or a model on your own Mac.
+The model that answers is meant to be your choice: Claude, OpenAI or Google with your own key, another service that speaks
+the same protocol as OpenAI's, or a model on your own Mac.
 
 ## What works and what does not
 
-"Works" means that the code is here and its tests pass. It has not been used every day by anybody.
+"Works" means that the code is here and its tests pass, with invented data and with stand-ins for the services outside. It
+has not been used every day by anybody.
 
 | Part | State |
 |---|---|
 | Talks with bots, their memory, their files, work that one bot hands to another | Works |
 | Teaching a bot a task in your own words | It keeps the task and your rules for it. Working through a task by a plan, with a check of each rule, is not built |
-| Models by API key, and a model on your own Mac | Works |
-| Claude on your own Claude plan, through Anthropic's own agent program | In the code, still being reviewed |
+| Models by API key, and a model on your own Mac | The program can ask them and change between them. The screen that sets one up is not built |
+| Claude on your own Claude plan, through Anthropic's own agent program | In the code, tested against a stand-in. The step that adds such a sign-in is not built |
 | Approvals, rules for each bot, limits on spending | Works |
 | Web search and reading web pages | Works |
 | Commands in a sandbox without network | Works |
 | Servers of the Model Context Protocol (MCP) | Works |
 | The vault for logins, cards and papers | Takes them in and seals them. Using one is not built |
 | Signing in to a Google or Microsoft account | The sign-in is built. The tools for mail and calendar are not |
-| Backup and restore | In the code, still being reviewed |
+| Backup and restore | In the code, tested with invented data. Nobody has yet brought back a real Mac with it |
 | Lights and other things at home, with rooms in the app | Against a simulated house only |
 | The iPhone app | Runs in the simulator with invented data. It reaches a real Mac only over a private network that you set up yourself |
 | The app for the Mac you sit at | Not built |

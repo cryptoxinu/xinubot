@@ -29,6 +29,11 @@ test('publish.codes: a code goes from a comment, and the sentence still reads', 
     ['  /// BR-25: the database is gone.', '  /// The database is gone.'],
     ["test('a.b: only the plan is billed (A7)', () => {", "test('a.b: only the plan is billed', () => {"],
     ['// Read by a person first (CHANGES 318 and 423).', '// Read by a person first.'],
+    ['/** Read back (audit LN-5, LN-6). */', '/** Read back. */'],
+    ['// LN-4 (rest): kept across runs.', '// Kept across runs.'],
+    ['  // N10: two are never one.', '  // Two are never one.'],
+    ["test('audit N7: nothing is no answer', () => {", "test('Nothing is no answer', () => {"],
+    ['// Told to the L06 rows.', '// Told to the policy engine rows.'],
   ];
   for (const [from, to] of table) assert.equal(clean(from), to);
 });
@@ -45,6 +50,11 @@ test('publish.codes: what only looks like a code stays', () => {
     "test('a sum: =SUM(A1) and door entry 66', () => {",
   ])
     assert.equal(clean(line), line);
+});
+
+test('publish.codes: where a lane is a way to run, the word stays', () => {
+  const line = '// The lane is chosen by the model (LN-5).';
+  assert.equal(withoutCodes(line, PHRASES, false, true).text, '// The lane is chosen by the model.');
 });
 
 test('publish.codes: among sentences that a test reads only comments and names of tests change', () => {

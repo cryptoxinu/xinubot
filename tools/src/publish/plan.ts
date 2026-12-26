@@ -64,3 +64,7 @@ export const VERBATIM = /^(?:pnpm-lock\.yaml|LICENSE|security\/corpus\/.*\.(?:js
 
 /** Sentences that a test reads hold what looks like a code. There only comments and names of tests are cleaned. */
 export const SENTENCES = /^daemon\/test\/vault\//;
+
+/** Here a lane is the way a run goes, by the loop of the daemon or by the program of a vendor, and not a piece of a plan. */
+export const LANES =
+  /^daemon\/(?:(?:src|test)\/runtime\/|test\/support\/(?:plan-daemon|runtime-contract|fake-subscription-transport)\.ts$)/;

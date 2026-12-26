@@ -316,7 +316,7 @@
   },
   {
     "path": "docs/operations/loss-export-retirement.md",
-    "from": " The rules behind it are SEC-125 and R-276 in `docs/plan/`.",
+    "from": " The rules behind it are SEC-125\nand R-276 in `docs/plan/`.",
     "to": ""
   },
   {
@@ -703,5 +703,105 @@
     "path": "docs/contracts.md",
     "from": "| Lane | Tool and operation | Floor |",
     "to": "| Part | Tool and operation | Floor |"
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/install.ts",
+    "from": " (LN-14 backstop)",
+    "to": ""
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/tool-server.ts",
+    "from": " — rule 11 / audit N6.",
+    "to": "."
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/module.ts",
+    "from": "(the web lane's dialer)",
+    "to": "(the dialer of the web part)"
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/module.ts",
+    "from": "so the web\n      // lane need not",
+    "to": "so the web\n      // part need not"
+  },
+  {
+    "path": "daemon/src/runtime/planner.ts",
+    "from": " (LN-5/6)",
+    "to": ""
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/handover.test.ts",
+    "from": " * LN-29, through the WHOLE daemon: when",
+    "to": " * Through the WHOLE daemon: when"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/install.test.ts",
+    "from": "cap is refused (LN-21 guard)",
+    "to": "cap is refused"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/install.test.ts",
+    "from": "archive is refused (LN-21 guard)",
+    "to": "archive is refused"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/lockdown.test.ts",
+    "from": "lockdown: LN-22 attachments",
+    "to": "lockdown: attachments"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/message.test.ts",
+    "from": "(message.ts). LN-22: the vendor's",
+    "to": "(message.ts). The vendor's"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/runtime.test.ts",
+    "from": "// LN-7 leftover: `verification_required` was",
+    "to": "// `verification_required` was"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/runtime.test.ts",
+    "from": "'LN-24/33: an init",
+    "to": "'An init"
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/runtime.test.ts",
+    "from": "the whole-daemon N6 test proves",
+    "to": "a test through the whole daemon proves"
+  },
+  {
+    "path": "daemon/test/runtime/plan-compaction.test.ts",
+    "from": "Before LN-27 the only trigger was",
+    "to": "Earlier the only trigger was"
+  },
+  {
+    "path": "daemon/test/support/plan-daemon.ts",
+    "from": "default refuses; audit N1.)",
+    "to": "default refuses.)"
+  },
+  {
+    "path": "daemon/test/support/plan-daemon.ts",
+    "from": "standing in for the selection the audit (N1) wants.",
+    "to": "standing in for the selection."
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/whole-daemon.test.ts",
+    "from": "This file is the ground truth for the\n * round-B audit: each `audit N*` test holds a defect the audit found, and fails until that defect is fixed.",
+    "to": "Many of these tests hold a\n * defect that an audit found, so that it does not come back."
+  },
+  {
+    "path": "daemon/test/runtime/claude-plan/lockdown.test.ts",
+    "from": "own tools loads (N18)'",
+    "to": "own tools loads'"
+  },
+  {
+    "path": "daemon/test/support/fake-subscription-transport.ts",
+    "from": " (spike/L39, audit round C)",
+    "to": ""
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/runtime.ts",
+    "from": "(N9, standing ruling: never",
+    "to": "(the rule: never"
   }
 ]

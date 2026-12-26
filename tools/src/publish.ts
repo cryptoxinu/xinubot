@@ -21,7 +21,7 @@ import { type Finding, ROOT, isMain, report } from './lib.ts';
 import { privateWords, wordFinder } from './private-words.ts';
 import { type Phrases, withoutCodes, withoutCodesInComments } from './publish/codes.ts';
 import { theyFor, theyInComments } from './publish/people.ts';
-import { LEFT_OUT, MOVED, PAGES, PATHS, PEOPLE, SENTENCES, VERBATIM } from './publish/plan.ts';
+import { LANES, LEFT_OUT, MOVED, PAGES, PATHS, PEOPLE, SENTENCES, VERBATIM } from './publish/plan.ts';
 
 interface Edit {
   path: string;
@@ -116,7 +116,7 @@ export function cleanEdition(
     if (VERBATIM.test(s.path)) return { ...s, content: Buffer.from(text) };
     const plain = SENTENCES.test(s.path)
       ? withoutCodesInComments(text, phrases)
-      : withoutCodes(text, phrases, isProse(s.path));
+      : withoutCodes(text, phrases, isProse(s.path), LANES.test(s.path));
     toRead.push(...plain.left.map((l) => ({ file: s.path, ...l })));
     text = plain.text;
     if (PEOPLE.test(s.path)) text = isProse(s.path) ? theyFor(text) : theyInComments(text);

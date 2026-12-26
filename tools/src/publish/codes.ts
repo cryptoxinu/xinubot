@@ -19,16 +19,16 @@ export interface Left {
 const LANE = 'L\\d{2}[a-k]?';
 /** Rulings and requirements; findings of audits, which begin with two letters; entries of the list of changes. */
 const RULE =
-  '(?:(?:R|SEC|ST|SH|BR|EV|GW|HS|MC|OA|TK)-\\d{1,4}|OJ\\d{1,2}|L\\d{2}[a-k]?-A\\d{1,2}|(?:CHANGES|entry|entries) \\d{3}(?:(?:,| and| to|, and) \\d{3})*)';
+  '(?:(?:R|SEC|ST|SH|BR|EV|GW|HS|LN|MC|OA|TK)-\\d{1,4}|(?:audit |round-[A-D] )N\\d{1,2}|OJ\\d{1,2}|L\\d{2}[a-k]?-A\\d{1,2}|(?:CHANGES|entry|entries) \\d{3}(?:(?:,| and| to|, and) \\d{3})*)';
 /** In a comment only: elsewhere `D12` and `E5` are cells of a table, or part of a message in a test. */
-const LOOSE = '(?:[DE]\\d{1,3}|[AFMQSV]\\d{1,2})';
+const LOOSE = '(?:[DE]\\d{1,3}|[AFMNQSV]\\d{1,2})';
 const NUMBERS = '\\d+[a-z]?(?:(?:,| and| to| or|, and)? \\d+[a-z]?)*';
 const PLACE = `(?:points?|rules?|rulings?|parts?|steps?|rows?|sections?|gates?|questions?|risks?) ${NUMBERS}(?: of the (?:lane|brief|plan))?`;
 /** The end of a line inside a comment, with the mark that begins the next one. */
 const GAP = '(?:[ \\t]*\\n[ \\t]*(?:\\*(?!/)|///?|#|--)?[ \\t]*|[ \\t]+)';
 
 const between = (code: string): string =>
-  `(?:the audit of |see |by |after |of |from |as |lane |lanes |spike |accepted |in )*(?:${code}|${PLACE})(?:'s)?`;
+  `(?:the audit of |audit |standing |see |by |after |of |from |as |lane |lanes |spike |accepted |in )*(?:${code}|${PLACE})(?:'s)?`;
 const aside = (code: string, before = `(?:${GAP})?`): RegExp =>
   new RegExp(
     `${before}\\(${between(code)}(?:(?:,${GAP}and${GAP}|,${GAP}|;${GAP}|${GAP}(?:and|to|or|of)${GAP}|${GAP}|/)${between(code)})*\\)`,
@@ -43,7 +43,7 @@ const TAIL = new RegExp(`(?:[,;:]${GAP}${between(`${LANE}|${RULE}`)})+(?=\\))`, 
 const HEAD = new RegExp(`(?<=\\()${between(`${LANE}|${RULE}`)}(?:,? ${PLACE})?[:;,] (?=[A-Za-z\`"])`, 'g');
 
 const LABEL = new RegExp(
-  `((?:^|\\n)[ \\t]*(?://+|/\\*\\*?|\\*|#|--)[ \\t]*(?:-- )?|@Test\\("|test\\((?:\\n\\s*)?['"\`])(?:lane )?(?:${LANE}|${RULE})(?:(?:, | and | to |/)(?:${LANE}|${RULE}|${PLACE}))*[:.;] (["“]?\\w)`,
+  `((?:^|\\n)[ \\t]*(?://+|/\\*\\*?|\\*|#|--)[ \\t]*(?:-- )?|@Test\\("|test\\((?:\\n\\s*)?['"\`])(?:lane )?(?:${LANE}|${RULE}|${LOOSE}(?=[:/]))(?:(?:, | and | to |/)(?:${LANE}|${RULE}|${PLACE}|\\d))*(?: \\([^()\\n]{1,20}\\)| control| leftover|, (?:first|second) half)?[:.;] (["“]?\\w)`,
   'g',
 );
 /** A comment that ends in codes, or holds nothing else. */
@@ -91,7 +91,13 @@ export function withoutCodesInComments(text: string, phrases: Phrases): { text: 
   return { text: lines.map((l) => l.text).join('\n'), left: lines.flatMap((l) => l.left) };
 }
 
-export function withoutCodes(text: string, phrases: Phrases, prose = false): { text: string; left: Left[] } {
+/** `keepLanes`: for the code that runs turns, where a lane is a word of the program. */
+export function withoutCodes(
+  text: string,
+  phrases: Phrases,
+  prose = false,
+  keepLanes = false,
+): { text: string; left: Left[] } {
   let out = text.replace(PLAN_FILE, '').replace(STRICT_ASIDE, '');
   out = prose ? out.replace(LOOSE_ASIDE, '') : inComments(out, LOOSE_ASIDE, '');
   out = out.replace(HEAD, '').replace(TAIL, '').replace(ONLY, '').replace(LAST, '');
@@ -105,6 +111,7 @@ export function withoutCodes(text: string, phrases: Phrases, prose = false): { t
   const words = (all: string, code: string, at: number, whole: string): string => {
     const known = laneOf(phrases, code)?.[0] ?? phrases.rules[code];
     if (known === undefined) return all;
+    if (/\bthe $/i.test(whole.slice(0, at)) && known.startsWith('the ')) return known.slice(4);
     return begins(whole, at) ? capital(known) : known;
   };
   const named = (code: string): RegExp =>
@@ -115,7 +122,7 @@ export function withoutCodes(text: string, phrases: Phrases, prose = false): { t
   out = out.replace(named(LANE), words).replace(named(RULE), words);
 
   const part = (_: string, many = ''): string => `part${many}`;
-  out = prose ? out.replace(LANE_WORD, part) : inComments(out, LANE_WORD, part);
+  if (!keepLanes) out = prose ? out.replace(LANE_WORD, part) : inComments(out, LANE_WORD, part);
 
   const rest = new RegExp(
     `(?<![\\w/.#$-])(?:${LANE}|${RULE})(?![\\w-])|\\brules? \\d{1,2}\\b|\\bspike E\\d+`,
