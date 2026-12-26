@@ -14,8 +14,8 @@ const { searchParams } = new URL(import.meta.url);
 const site = Number(searchParams.get('port'));
 const address = searchParams.get('address') ?? '';
 const apple = Number(searchParams.get('apple'));
-/** Google as the mail of an owner meets it: where access is given and renewed, and where the mail is. */
-const SERVICES = ['oauth2.googleapis.com', 'gmail.googleapis.com'];
+/** Google as an owner's account meets it: where access is given and renewed, and where the mail, the files and the sheets are. */
+const SERVICES = ['oauth2', 'gmail', 'www', 'sheets'].map((name) => `${name}.googleapis.com`);
 const real = net.connect;
 const realHttp2 = http2.connect;
 
