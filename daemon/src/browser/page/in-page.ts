@@ -191,8 +191,12 @@ export function readControl(el: Dom): RawControl {
   };
   const TEXT =
     'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type=text], input[type=search], input[type=email], input[type=tel], input[type=url], input[type=number], input[type=password], input[type=date], input[type=time], input[type=month], input[type=datetime-local]';
-  const valueOf = (e: Dom): string =>
-    e.isContentEditable === true ? cut(e.innerText, 10_000) : (e.value ?? '').slice(0, 10_000);
+  /** The value of an entry of a list is a number, and says nothing. */
+  const valueOf = (e: Dom): string => {
+    if (e.isContentEditable === true) return cut(e.innerText, 10_000);
+    const value: unknown = e.value;
+    return typeof value === 'string' ? value.slice(0, 10_000) : '';
+  };
   const labelOf = (e: Dom): string => {
     const said = labelsOf(e).join(' ');
     for (const x of [e.getAttribute('aria-label'), said, e.getAttribute('placeholder'), e.name, e.id])
