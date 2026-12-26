@@ -35,6 +35,7 @@ import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './mod
 import type { HostSide } from './ports.ts';
 import {
   type PartRow,
+  countSpokenTo,
   hasDevices,
   readBare,
   readGroups,
@@ -75,6 +76,8 @@ export interface HouseOptions {
   onReady?: (t: Tx) => void;
   /** The owner has added one. */
   onAdded?: (t: Tx) => void;
+  /** The connector that a bot wrote is in force no more: its copy in `home/` goes. */
+  onDropped?: (t: Tx, slug: string) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
 }
@@ -117,6 +120,7 @@ export class House {
             took: (t, a, d, things, began) => this.#took(t, a, d, things, began),
             silent: (t, account) => this.#silent(t, account),
             gone: (t, account) => void this.forget(t, account),
+            dropped: (t, slug) => o.onDropped?.(t, slug),
             other: () => this.#say(null),
           });
     this.keeper = new Keeper({
@@ -489,8 +493,10 @@ export class House {
   }
 
   #added(t: Tx, paired: Paired, all: Described): HousePairAnswer {
+    const before = countSpokenTo(t);
     const { added, link } = this.#adopted(t, paired);
     this.#described(t, all);
+    const n = countSpokenTo(t);
     const rooms = readRooms(t);
     const [first] = added;
     const isOneRoom = added.every((p) => p.room === first?.room);
@@ -498,7 +504,12 @@ export class House {
     const names = added.map((p) => p.name);
     const what =
       link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
-    const line = paired.unknownMaker ? `${what} ${words.UNKNOWN_MAKER}` : what;
+    // Said once, by the adding that makes them so many.
+    const line = [
+      what,
+      ...(paired.unknownMaker ? [words.UNKNOWN_MAKER] : []),
+      ...(before < words.MANY_DEVICES && n >= words.MANY_DEVICES ? [words.isMany(n)] : []),
+    ].join(' ');
     this.#notice(
       t,
       line,
@@ -534,9 +545,10 @@ export class House {
   }
   /** The rows of what was left. */
   forget(t: Tx, ref: string): string[] {
-    const { devices, parts } = forget(t, ref);
+    const { devices, parts, rooms } = forget(t, ref);
     this.acts.forget(t, parts);
-    changed(t, { parts: parts });
+    if (rooms.length > 0) this.#o.onRooms?.(t);
+    changed(t, { parts, ...(rooms.length === 0 ? {} : { rooms }) });
     queueMicrotask(() => void this.keeper.settle());
     return devices;
   }
@@ -556,6 +568,8 @@ export class House {
       }
       for (const table of ['house_groups', 'house_rooms', 'house_names', 'house_seen', 'house'])
         t.prepare(`DELETE FROM ${table}`).run([]);
+      // Those with an account go when its key has gone.
+      this.accounts?.dropUnused(t, Number.MAX_SAFE_INTEGER);
       this.#o.onRooms?.(t);
       changed(t, {});
     });

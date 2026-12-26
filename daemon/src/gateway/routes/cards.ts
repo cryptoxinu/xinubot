@@ -17,6 +17,7 @@ import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { isBlind, spaceOf } from '../accept.ts';
+import { actOnAnswer } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
@@ -82,16 +83,16 @@ function ownWords(card: CardRecord, answer: Json): string | null {
   return typeof text === 'string' && text.trim() !== '' && optionIn(card, text) === undefined ? text : null;
 }
 
-function answerQuestion(_t: Tx, card: CardRecord, answer: Json): ReturnType<CardAnswer> {
+function answerQuestion(t: Tx, card: CardRecord, answer: Json, c: CallContext): ReturnType<CardAnswer> {
   if (card.kind !== 'question' || !isObject(answer) || Object.keys(answer).length !== 1) return wrongForm();
   const { option, text } = answer;
   const words = typeof text === 'string' ? text.trim() : '';
   const chosen = option === undefined ? optionIn(card, words) : card.body.options?.find((o) => o === option);
   const own = words !== '' && card.body.allowFreeText ? (text as string) : undefined;
   const said = chosen ?? own;
-  return said === undefined || said.length > 100_000
-    ? wrongForm()
-    : { final: { ...card.body, answer: said } };
+  if (said === undefined || said.length > 100_000) return wrongForm();
+  actOnAnswer(t, card, said, c);
+  return { final: { ...card.body, answer: said } };
 }
 
 /** `{ action }`, one of those on the notice, or `{ text }` with its name; `ack` always. Undefined: none of them. */
@@ -275,9 +276,7 @@ export function mountCards(p: Parts): void {
       const there = t.prepare('SELECT 1 FROM actions WHERE id = ?').get([actionId]);
       if (there === undefined || !seen.shows('actionId', actionId)) hidden('action');
       const row = t
-        .prepare(
-          "SELECT * FROM cards WHERE action_id = ? ORDER BY state = 'open' DESC, created_at DESC LIMIT 1",
-        )
+        .prepare("SELECT * FROM cards WHERE action_id = ? ORDER BY state = 'open' DESC, rowid DESC LIMIT 1")
         .get([actionId]);
       if (row !== undefined && row['state'] === 'resolved') refuseSettled(cardRecord(row));
       const port = h().optional('decision');

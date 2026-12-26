@@ -253,9 +253,10 @@ public enum DraftFlag: OpenEnum {
   case otherDraft
   case rough
   case answersElsewhere
+  case fromOutside
   case unknown(String)
 
-  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere]
+  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere, .fromOutside]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -271,6 +272,7 @@ public enum DraftFlag: OpenEnum {
     case "other_draft": self = .otherDraft
     case "rough": self = .rough
     case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
     default: self = .unknown(rawValue)
     }
   }
@@ -289,6 +291,7 @@ public enum DraftFlag: OpenEnum {
     case .otherDraft: "other_draft"
     case .rough: "rough"
     case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
     case .unknown(let value): value
     }
   }
@@ -338,9 +341,10 @@ public enum NoGrant: OpenEnum {
   case claim
   case samePerson
   case otherDraft
+  case answersElsewhere
   case unknown(String)
 
-  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft]
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -350,6 +354,7 @@ public enum NoGrant: OpenEnum {
     case "claim": self = .claim
     case "same_person": self = .samePerson
     case "other_draft": self = .otherDraft
+    case "answers_elsewhere": self = .answersElsewhere
     default: self = .unknown(rawValue)
     }
   }
@@ -362,6 +367,7 @@ public enum NoGrant: OpenEnum {
     case .claim: "claim"
     case .samePerson: "same_person"
     case .otherDraft: "other_draft"
+    case .answersElsewhere: "answers_elsewhere"
     case .unknown(let value): value
     }
   }
@@ -457,6 +463,8 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
+  public var notSent: String?
+  public var warnings: [String]?
   public var accountName: String?
   public var byHand: ByHand?
   public var noGrant: NoGrant?
@@ -465,7 +473,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -487,6 +495,8 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
+    self.notSent = notSent
+    self.warnings = warnings
     self.accountName = accountName
     self.byHand = byHand
     self.noGrant = noGrant
@@ -940,8 +950,9 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var recordId: RecordId?
   public var items: [ProposalItem]?
   public var fullAccess: Bool?
+  public var task: ProposedTask?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil, task: ProposedTask? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
@@ -951,6 +962,173 @@ public struct ProposalCard: Codable, Sendable, Equatable {
     self.recordId = recordId
     self.items = items
     self.fullAccess = fullAccess
+    self.task = task
+  }
+}
+
+/// What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks.
+public struct ProposedTask: Codable, Sendable, Equatable {
+  public var title: String
+  public var becomes: Becomes
+  public var sharedBy: SharedBy
+  public var text: [ProposedLine]
+  public var isCut: Bool?
+  public var pasted: [String]?
+  public var programs: [ProposedProgram]?
+  public var wants: [String]?
+  public var example: ProposedExample?
+
+  public init(title: String, becomes: Becomes, sharedBy: SharedBy, text: [ProposedLine], isCut: Bool? = nil, pasted: [String]? = nil, programs: [ProposedProgram]? = nil, wants: [String]? = nil, example: ProposedExample? = nil) {
+    self.title = title
+    self.becomes = becomes
+    self.sharedBy = sharedBy
+    self.text = text
+    self.isCut = isCut
+    self.pasted = pasted
+    self.programs = programs
+    self.wants = wants
+    self.example = example
+  }
+
+  public enum Becomes: OpenEnum {
+    case new
+    case changed
+    case off
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .changed, .off]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "changed": self = .changed
+      case "off": self = .off
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .changed: "changed"
+      case .off: "off"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum SharedBy: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A line without a mark stays as it was.
+public struct ProposedLine: Codable, Sendable, Equatable {
+  public var text: String
+  public var mark: Mark?
+
+  public init(text: String, mark: Mark? = nil) {
+    self.text = text
+    self.mark = mark
+  }
+
+  public enum Mark: OpenEnum {
+    case added
+    case gone
+    case unknown(String)
+
+    public static let known: [Self] = [.added, .gone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "added": self = .added
+      case "gone": self = .gone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .added: "added"
+      case .gone: "gone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode.
+public struct ProposedProgram: Codable, Sendable, Equatable {
+  public var path: String
+  public var trial: Trial
+  public var exitCode: Int?
+  public var wrote: String?
+
+  public init(path: String, trial: Trial, exitCode: Int? = nil, wrote: String? = nil) {
+    self.path = path
+    self.trial = trial
+    self.exitCode = exitCode
+    self.wrote = wrote
+  }
+
+  public enum Trial: OpenEnum {
+    case ended
+    case stopped
+    case noSandbox
+    case notRunnable
+    case unknown(String)
+
+    public static let known: [Self] = [.ended, .stopped, .noSandbox, .notRunnable]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ended": self = .ended
+      case "stopped": self = .stopped
+      case "no_sandbox": self = .noSandbox
+      case "not_runnable": self = .notRunnable
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ended: "ended"
+      case .stopped: "stopped"
+      case .noSandbox: "no_sandbox"
+      case .notRunnable: "not_runnable"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ProposedExample: Codable, Sendable, Equatable {
+  public var given: String
+  public var expected: String
+
+  public init(given: String, expected: String) {
+    self.given = given
+    self.expected = expected
   }
 }
 
@@ -998,12 +1176,13 @@ public enum NoticeAction: OpenEnum {
   case goOn
   case stopHere
   case runNow
+  case other
   case follow
   case unfollow
   case useNow
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .follow, .unfollow, .useNow]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1018,6 +1197,7 @@ public enum NoticeAction: OpenEnum {
     case "go_on": self = .goOn
     case "stop_here": self = .stopHere
     case "run_now": self = .runNow
+    case "other": self = .other
     case "follow": self = .follow
     case "unfollow": self = .unfollow
     case "use_now": self = .useNow
@@ -1038,6 +1218,7 @@ public enum NoticeAction: OpenEnum {
     case .goOn: "go_on"
     case .stopHere: "stop_here"
     case .runNow: "run_now"
+    case .other: "other"
     case .follow: "follow"
     case .unfollow: "unfollow"
     case .useNow: "use_now"
@@ -1053,16 +1234,27 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var device: NoticeDevice?
   public var raise: NoticeRaise?
   public var opens: NoticePlace?
+  public var other: NoticeOther?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
     self.raise = raise
     self.opens = opens
+    self.other = other
     self.chips = chips
+  }
+}
+
+/// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
+public struct NoticeOther: Codable, Sendable, Equatable {
+  public var label: String
+
+  public init(label: String) {
+    self.label = label
   }
 }
 

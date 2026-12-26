@@ -118,13 +118,22 @@ test('switch.any_step: an answer that breaks off is made again through the other
   }
 });
 
-test('switch.any_step: every sign-in that breaks off is asked again once, and then the run ends', async (t) => {
-  const broken: Turn = { events: [{ text: 'half' }, { cut: true }] };
-  const x = await loopLab(t, [broken, broken, broken, broken], talksWith(main(), main(A), main(B)));
-  const run = await x.ask(x.thread(), 'hello');
-  x.script.check();
-  assert.equal(x.run(run).state, 'failed');
-  assert.deepEqual(asked(x), ['A', 'B', 'A', 'B']);
+test('switch.any_step: every sign-in that breaks off is asked again once only where it cost nothing, and then the run ends', async (t) => {
+  const half: Turn = { events: [{ text: 'half' }, { cut: true }] };
+  const none: Turn = { events: [{ cut: true }] };
+  for (const [turns, isFree, order] of [
+    [[half, half, half, half], true, ['A', 'B', 'A', 'B']],
+    [[half, half], false, ['A', 'B']],
+    // The first broke before a word, and the second in the middle of its answer: the first may be billed all the same.
+    [[none, half], false, ['A', 'B']],
+  ] as [Turn[], boolean, string[]][]) {
+    const x = await loopLab(t, turns, talksWith(main(), main(A), main(B)));
+    if (isFree) x.price('fake', 'main', { input: 0, output: 0 });
+    const run = await x.ask(x.thread(), 'hello');
+    x.script.check();
+    assert.deepEqual([x.run(run).state, reasonOf(x, run)], ['failed', 'connection_broke']);
+    assert.deepEqual(asked(x), order);
+  }
 });
 
 const OTHER: ScriptModel = { ...MAIN, provider: 'other', bindsHistory: true };

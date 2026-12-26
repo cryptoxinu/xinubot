@@ -193,7 +193,12 @@ test('free.count: the twenty-first that a bot thought of asks, and no wish of th
   for (let n = 0; n < 25; n++) make({ text: `Own ${n}` }, { by: 'bot', provenance: 'user' });
   const free = (own: Partial<Asked>): boolean =>
     b.read((r) => {
-      const { a } = port().plan(r, { space: 'personal', text: 'One more', when: { at: TOMORROW } });
+      const { a } = port().plan(r, {
+        bot: 'primary',
+        space: 'personal',
+        text: 'One more',
+        when: { at: TOMORROW },
+      });
       return lab.versions.free(r, a, from(own));
     });
   for (let n = 0; n < 20; n++) {

@@ -16,15 +16,21 @@ enum AfterSend: Equatable {
   /// An earlier message of the same draft of which nobody knows whether it went: from this draft's own action, or one
   /// that the owner sent by hand.
   case unsure(Settles)
-  /// This draft's own message may have gone.
-  case unconfirmed(ActionId)
+  /// This draft's own message may have gone. `canLook`: the Mac can ask the service once more. It cannot for a message
+  /// whose words were deleted meanwhile.
+  case unconfirmed(ActionId, canLook: Bool)
 
   init?(_ draft: DraftCard, _ status: CardStatus) {
+    let state = status.draft ?? draft.state
     if let settles = draft.settles {
-      self = .unsure(settles)
+      if let action = settles.actionId, state == .sending {
+        self = .unconfirmed(action, canLook: draft.actionId == action)
+      } else {
+        self = .unsure(settles)
+      }
       return
     }
-    switch status.draft ?? draft.state {
+    switch state {
     case .prepared:
       guard let action = draft.actionId else { return nil }
       if draft.held == true {
@@ -39,7 +45,7 @@ enum AfterSend: Equatable {
       self = .open(handoff)
     case .sending:
       if status.action == .unconfirmed, let action = draft.actionId {
-        self = .unconfirmed(action)
+        self = .unconfirmed(action, canLook: true)
       } else {
         self = .sending
       }
@@ -64,19 +70,17 @@ enum AfterSend: Equatable {
       if let handoff = settles.handoffId {
         Self.byHand(handoff)
       } else if let action = settles.actionId {
-        [
-          Self.settle(action, .confirmed, "It arrived"),
-          Self.settle(action, .failed, "It did not go"),
-        ]
+        Self.settle(action)
       } else {
         []
       }
-    case .unconfirmed(let action):
+    case .unconfirmed(let action, canLook: true):
       [
         CardAction(
           id: "check_again", title: "Check again", style: .main,
           effect: .answer(CardAnswerBody(action: "check_again", ["actionId": .string(action)])))
-      ]
+      ] + Self.settle(action, isMain: false)
+    case .unconfirmed(let action, canLook: false): Self.settle(action)
     }
   }
 
@@ -94,17 +98,21 @@ enum AfterSend: Equatable {
     }
   }
 
-  private static func settle(
-    _ action: ActionId, _ outcome: OwnerResolve.Outcome, _ title: LocalizedStringResource
-  ) -> CardAction {
-    CardAction(
-      id: outcome.rawValue, title: title, style: outcome == .confirmed ? .main : .plain,
-      effect: .sign(
-        .owner(
-          .resolve(
-            OwnerResolve(
-              expiresAt: 0, epoch: 0, deviceId: "", nonce: "", actionId: action, outcome: outcome)))
-      ))
+  /// The owner has looked, and says what became of it.
+  private static func settle(_ action: ActionId, isMain: Bool = true) -> [CardAction] {
+    let words: [(OwnerResolve.Outcome, LocalizedStringResource, ActionStyle)] = [
+      (.confirmed, "It arrived", isMain ? .main : .plain), (.failed, "It did not go", .plain),
+    ]
+    return words.map { outcome, title, style in
+      CardAction(
+        id: outcome.rawValue, title: title, style: style,
+        effect: .sign(
+          .owner(
+            .resolve(
+              OwnerResolve(
+                expiresAt: 0, epoch: 0, deviceId: "", nonce: "", actionId: action, outcome: outcome)
+            ))))
+    }
   }
 
   // MARK: Its words

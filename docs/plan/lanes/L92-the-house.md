@@ -171,8 +171,7 @@ interface State { part: PartId; ability: Ability; value: Value; at: number; sour
 type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
 function classOf(kind: Kind, ability: Ability, value: Value, limits: Limits): Class;      // the table of R-476
 function registerDriver(d: HouseDriver): void;           // in the process's `wire`; a name twice is an error
-interface LocalDialer { connect(addr: string, port: number, o: DialOpts): Promise<Socket>;      // refuses by rule 5
-  udp(group: 'mdns' | 'ssdp' | { device: DeviceId }): DatagramSocket }
+interface LocalDialer { udp(to: 'mdns' | 'home'): DatagramSocket }   // refuses by rule 5; no stream (R-624)
 interface SignSource { open(types: SignType[], tell: (s: Sign) => void): () => void }          // what was heard
 interface HelperPort { mark(): Promise<Mark | null>; onMark(fn: (m: Mark | null) => void): void;
   start(): Promise<Channel>; stop(): Promise<void>;
@@ -225,13 +224,12 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 4. **Another installation** (L92j). `house.start` answers `not_this_installation` where the operator's registry does not
    name this installation for local work. The module then offers only cloud drivers and says the words of R-488.
 5. **`LocalDialer`.** It connects only to an address inside the prefixes of the confirmed mark, to a link-local
-   address of that interface, or to the two multicast groups. For the Matter driver alone also to a private network of
-   64 bits that a router on that interface announces, at the addresses that a device gave (R-614). Anything else throws
-   `house_refused` and writes one line to the process's log. No other socket call exists under `daemon/src/house/local/`; `pnpm check:seams`
-   refuses one.
-6. **Finding.** The process browses the types of `signs.json` and listens for SSDP; it sends one SSDP search for
-   the root device when a search opens. It makes one read of a candidate's documented description, to the address
-   and port announced. It never connects to anything else.
+   address of that interface, or to the multicast group of Bonjour, and by datagram alone (R-624). For the Matter
+   driver alone also to a private network of 64 bits that a router on that interface announces, at the addresses that a
+   device gave (R-614). Anything else throws `house_refused` and writes one line to the process's log. No other socket
+   call exists under `daemon/src/house/local/`; `pnpm check:seams` refuses one.
+6. **Finding.** The process browses the types of `signs.json` and asks that question again when a search opens. It
+   reads no description that lies at a thing and sends no search of SSDP (R-624). It never connects to anything.
 7. **Candidates.** A candidate has a stable key from what the device says about itself (its announced id, not
    its address). One device is one candidate, however many signs it gives: a Matter device that is in three
    home apps gives three entries and is one thing. Such a device names neither maker nor kind, so the list says
@@ -355,8 +353,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 **L92j, his own house.**
 
-100. **The real ports.** `HelperPort` over the helper's channel, `SignSource` over the system's browser and one
-     SSDP socket on the home interface, `LocalDialer` with the prefixes of the confirmed mark and `MatterDialer` with the
+100. **The real ports.** `HelperPort` over the helper's channel, `SignSource` over one socket
+     of Bonjour on the home interface, `LocalDialer` with the prefixes of the confirmed mark and `MatterDialer` with the
      routes that routers of the home announce and how long each still holds (R-614). The suites
      `house.find` and `house.pair` of L92a pass again with them.
 101. **Local Network.** Xinu Host asks the system's question once, at the first search, with the words of
@@ -609,7 +607,9 @@ has to say.
 form his lamps are tiles, move from the phone and by a sentence with no model request, are read when a screen opens and
 not before, and go with the account; a pause and a key that counts no more stop a tap before it goes out; a daemon that
 is killed in the middle of a tap says that nobody knows, and asks the maker anew. `house.describe.run` (unit): what a
-description asks for and how an answer is read. `house.migration`: every account is the same after its table was made anew.
+description asks for and how an answer is read. `house.describe.own` (unit): what a bot may write, the text that is signed,
+and that only this text is kept. `daemon.house_own` (whole daemon, with `house.steps.page_orders`): a connector written
+from a page that gives orders is nothing before it is signed, and speaks with its one host. `house.migration`: every account is the same after its table was made anew.
 
 **Table E to H.** `house.outside` (UI; ST-316); `house.phone_pairs` (device, as E26 names it); `house.node`
 (integration on two machines); `house.built` (integration).

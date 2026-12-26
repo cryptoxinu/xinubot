@@ -25,7 +25,7 @@ export class Tools implements ToolRegistry {
       if (o.engineOnly === true) continue; // the lane that owns it registers it, with what the engine needs to send it
       registerEffect({
         ...{ tool: t.name, operation, timeoutMs: o.timeoutMs ?? TOOL_MS, by: 'run' },
-        ...(t.lookup === undefined
+        ...(t.lookup === undefined || t.looksUp?.includes(operation) === false
           ? {}
           : { lookup: (a) => t.lookup?.(operation, a) ?? Promise.resolve('unknown') }),
       } satisfies EffectSpec);

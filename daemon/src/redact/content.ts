@@ -15,10 +15,11 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['not', 'note', 'notes', 'oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place'],
   ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
-  ...['service', 'show'],
-  ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known'],
+  ...['address', 'request', 'service', 'sharedBy', 'show'],
+  ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
+  ...['expected', 'given', 'pasted', 'wrote'],
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
 ]);
 /** Everything below them is content, by whatever name. With a point: under this parent alone. */
@@ -35,12 +36,14 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['operation', 'origin', 'pick', 'privateSources', 'profile', 'provider', 'range', 'readAt', 'ref'],
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
-  ...['choices', 'entity', 'reworded', 'taken'],
+  ...['choices', 'chosen', 'entity', 'reworded', 'taken'],
   // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
   'task',
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
+  // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
+  ...['becomes', 'mark', 'trial', 'wants'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

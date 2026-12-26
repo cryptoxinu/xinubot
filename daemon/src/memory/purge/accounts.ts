@@ -23,8 +23,9 @@ const NAMES = `EXISTS (SELECT 1 FROM json_each(x.labels, '$.privateSources') s, 
   WHERE substr(s.value, 1, length(a.value)) = a.value)`;
 /** What the owner wrote down themselves stays theirs. */
 const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
-/** Runs in which a model had something from there before it. */
-const READ = `(SELECT x.run_id FROM steps x WHERE ${NAMES})`;
+/** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
+const READ = `(SELECT x.run_id FROM steps x WHERE ${NAMES}
+  UNION SELECT k.run_id FROM run_accounts k WHERE k.account_id IN (SELECT value FROM json_each(?1)))`;
 const of = (column: string): string => `x.${column} IN (SELECT value FROM json_each(?1))`;
 /** The things of the house that the account of a maker brought, and their parts. */
 const DEVICES = '(SELECT d.id FROM house_devices d WHERE d.account_id IN (SELECT value FROM json_each(?1)))';
@@ -46,12 +47,14 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  ...{ doc_files: NAMES, doc_edits: NAMES, find_picks: NAMES },
+  ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
+  // As the maker calls it, also when a thing of another one stands in it by now.
+  house_rooms: of('name_by'),
   // A name that the owner gave stays.
   house_parts: `x.name_by = 'device' AND x.device_id IN ${DEVICES}`,
   ...{ house_state: `x.part_id IN ${PARTS}`, house_log: `x.part_id IN ${PARTS}` },
@@ -67,7 +70,9 @@ const CAME: Readonly<Record<string, string>> = {
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
-export const WITHOUT_WORDS = ['threads', 'sessions', 'steps', 'handoffs', 'blobs', 'file_records'];
+export const WITHOUT_WORDS = [
+  ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records'],
+];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
 /**
@@ -130,7 +135,7 @@ export const runsOf = (r: Reader, accounts: readonly string[]): string[] =>
   accounts.length === 0
     ? []
     : r
-        .prepare(`SELECT DISTINCT x.run_id AS id FROM steps x WHERE ${NAMES}`)
+        .prepare(`SELECT run_id AS id FROM ${READ}`)
         .all([JSON.stringify(accounts)])
         .map((x) => String(x['id']));
 

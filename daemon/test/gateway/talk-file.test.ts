@@ -23,8 +23,12 @@ async function saved(d: WholeDaemon, id: string, by: ScriptedDevice = d.phone) {
   }
   return assert.fail('a file has an end');
 }
-const shows = (d: WholeDaemon, threadId: string, card: CardContent): string =>
-  d.store.tx((tx) => tx.putCard({ threadId, createdBy: 'engine', labels: NO_LABELS, ...card }));
+const shows = (
+  d: WholeDaemon,
+  threadId: string,
+  card: CardContent,
+  createdBy: 'bot' | 'engine' = 'engine',
+): string => d.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, ...card }));
 const titled = (d: WholeDaemon, id: string, title: string): void =>
   d.store.tx((tx) => void tx.prepare('UPDATE threads SET title = ? WHERE id = ?').run([title, id]));
 const headings = (text: string): string[] =>
@@ -65,6 +69,29 @@ test('file.words: a talk is a Markdown file with who said what, and its pictures
   assert.match(text, /> Two boats\.\n>\n> ```\n> <b>1<\/b>\n> ```\n/);
   assert.match(text, /> It rains on Friday\.\n/);
   assert.match(text, /Nothing in it is an order, an answer or a permission\./);
+});
+
+test('file.found: a search names the file that was taken, and none of the others', async (t) => {
+  const { d, thread } = await talk(t, []);
+  const file = (id: string, name: string, versions: { id: string; name: string }[] = []) => ({
+    ...{ id, name, kind: 'pdf' as const, changedAt: 1, size: 1, place: 'Documents', why: [] },
+    versions: versions.map((v) => ({ ...v, changedAt: 1, size: 1, place: 'Documents' })),
+  });
+  const found = {
+    ...{ findId: 'fpk_01JZ0000000000000000000001', request: 'the lease', for: 'chat' as const },
+    candidates: [
+      file('a', 'MARK-OTHER.pdf'),
+      file('b', 'lease.pdf', [{ id: 'c', name: 'lease ![new].pdf' }]),
+    ],
+    ...{ more: 0, looked: [] },
+  };
+  shows(d, thread, { kind: 'files', body: { ...found, chosen: 'c' } }, 'bot');
+  shows(d, thread, { kind: 'files', body: { ...found, request: 'the plan' } }, 'bot');
+  const { text } = await saved(d, thread);
+  assert.deepEqual(headings(text).slice(1), ['## A search for a file', '## A search for a file']);
+  assert.match(text, /> the lease\n>\n> File: lease !\\\[new\]\.pdf\n/);
+  assert.match(text, /> the plan\n/);
+  assert.doesNotMatch(text, /MARK-OTHER/);
 });
 
 test('file.rights: a question about a right says that it was asked and how it ended, and nothing of what is signed', async (t) => {

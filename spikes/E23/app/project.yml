@@ -1,0 +1,54 @@
+# Spike E23: a small app with the system's web view in one file. Invented content only.
+name: E23
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget: { iOS: '27.0', macOS: '27.0' }
+settings:
+  base:
+    # The language mode of 5 on purpose: a spike that is only ever built away from a desk has to build the first time.
+    SWIFT_VERSION: '5.0'
+    PRODUCT_NAME: E23
+    PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.e23
+    CODE_SIGN_STYLE: Automatic
+targetTemplates:
+  App:
+    type: application
+    sources:
+      - Sources
+      - { path: ../pages, type: folder, buildPhase: resources }
+    info:
+      path: ${target_name}-Info.plist
+      # The app asks for all of the device, so that a page could get it if the frame let it.
+      properties:
+        UILaunchScreen: {}
+        NSCameraUsageDescription: A control of this test. Answer with Don't Allow.
+        NSMicrophoneUsageDescription: A control of this test. Answer with Don't Allow.
+        NSLocationWhenInUseUsageDescription: A control of this test. Answer with Don't Allow.
+        NSLocationUsageDescription: A control of this test. Answer with Don't Allow.
+        NSMotionUsageDescription: A control of this test. Answer with Don't Allow.
+        NSSpeechRecognitionUsageDescription: A control of this test. Answer with Don't Allow.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        CFBundleURLTypes: [{ CFBundleURLName: e23, CFBundleURLSchemes: [xinue23out] }]
+targets:
+  E23Phone:
+    templates: [App]
+    platform: iOS
+    settings: { base: { TARGETED_DEVICE_FAMILY: '1' } }
+  E23Mac:
+    templates: [App]
+    platform: macOS
+    # The sandbox of the product's Mac app, and the device beside it for the controls.
+    entitlements:
+      path: E23Mac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.personal-information.location: true
+        com.apple.security.print: true
+schemes:
+  E23Phone: { build: { targets: { E23Phone: all } } }
+  E23Mac: { build: { targets: { E23Mac: all } } }

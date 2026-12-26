@@ -40,7 +40,7 @@ export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fire
   if (hard !== null) return fired(1, `hard.${hard}`);
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
-  return refusalOf(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
+  return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
 }
 
 /** Step 2: an action that the owner refused for good. */
@@ -49,6 +49,12 @@ function refusalOf(c: Case): Fired | null {
   const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
   const id = refusalFor(t, { tool: a.tool, operation: a.operation, bot: a.run.bot }, mine);
   return id === null ? null : fired(2, `denial.${id}`);
+}
+
+/** Step 2, too: a rule that the owner gave for this work forbids it. No signature on the action lifts that. */
+function workBlock({ work }: Case): Fired | null {
+  const id = work?.answer === 'block' ? work.ruleIds[0] : undefined;
+  return id === undefined ? null : fired(2, id);
 }
 
 /** Step 3. */
@@ -129,9 +135,9 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
          WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
            AND m.n > ${atReset('?2')}))
            -- What a device wrote that was never the owner's is in no run that begins after they have said so.
-           AND ifnull(d.disowned_at >= ?3, 1) LIMIT 1`,
+           AND ifnull(d.out_run >= (SELECT rowid FROM runs WHERE id = ?1), 1) LIMIT 1`,
       )
-      .get([at.id, at.threadId, at.createdAt]);
+      .get([at.id, at.threadId]);
     if (row !== undefined) return 'cli_cap';
   }
   return inQuestion(r, run.id) ? 'device_cap' : null;
@@ -159,7 +165,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  'mandate.propose',
+  ...['mandate.propose', 'skill_admin.learn'],
 ]);
 
 /**

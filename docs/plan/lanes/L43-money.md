@@ -35,7 +35,7 @@ part would call.
 | 1. Rows from a running talk | The three templates; the check of rule 28 on every row a model writes; who may write at all (rule 33, last sentence); the newest `as_of` stands, and an old figure is told with its day (rule 31) | nothing | yes, first |
 | 2. Rows from an export file | Rule 29 through `tracker.fill`: `headers.json`, one amount out of two columns, the currency from its own column, the facts above and below the table, every check before the first row, one line with Undo | nothing | yes, second |
 | 3. The view "Money" | Rule 32 | L90b, which registers the source `tracker` and keeps a view fresh. Until then the bot answers from a query of the rows, with the day of each | no |
-| 4. A sentence without a model | Rule 28, first half: capture patterns in the templates | L91c, which reads them. Until then the same sentence costs one turn | no |
+| 4. A sentence without a model | Rule 28, first half: capture patterns in the templates | nothing | built with L91c (R-610) |
 | 5. A system reads the rows | Rule 33, first sentence | L41a. The port `trackers.rows` is there for it | no |
 | 6. Connections | Rules 1, 2, 30 | spike E28, which needs the names of the owner's broker and banks | no |
 

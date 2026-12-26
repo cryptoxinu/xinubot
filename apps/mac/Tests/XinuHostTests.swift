@@ -130,6 +130,15 @@ import Testing
     #expect(tool.terminationStatus == 2)
   }
 
+  @Test func theToolForFilesIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-docs")
+    tool.arguments = ["--help"]
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus == 2)
+  }
+
   @Test func theMediaToolIsInsideAndRefusesWhatItDoesNotKnow() throws {
     let tool = Process()
     tool.executableURL = contents.appending(path: "MacOS/xinu-media")
@@ -191,8 +200,9 @@ import Testing
     #expect(told.last == "Xinu Bot is not running.")
     // Nothing was read before the window opens.
     #expect(assembly.guide.lines.isEmpty)
-    // The vault and the reading of pictures are built and have no switch. Of those with a switch only the backup is built
-    // yet, so there are its row and those that the app itself needs. Opening reads their states and asks nothing.
+    // The vault, the reading of pictures and the work on files are built and have no switch. Of those with a switch only
+    // the backup is built yet, so there are its row and those that the app itself needs. Opening reads their states and
+    // asks nothing.
     await assembly.guide.open()
     #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
     #expect(assembly.guide.lines.last?.isOn == false)
@@ -214,8 +224,33 @@ import Testing
     try form.save(to: Secrets(vault: vault))
     #expect(form.value.isEmpty)
     #expect(form.saved == "provider.main")
-    #expect(form.nextStep?.contains("iPhone") == true)
     #expect(vault.items.withLock { $0.keys.sorted() } == ["provider.main"])
+  }
+
+  /// A key at the Mac is no yes: the window names the page on the phone where it is given.
+  @Test func aKeyOfACompanySaysWhatIsLeft() throws {
+    let form = SecretForm(clock: clock)
+    form.name = try #require(SecretForm.companies.first).name
+    form.value = "abc"
+    try form.save(to: Secrets(vault: vault))
+    #expect(form.nextStep?.contains("“Sign-ins”") == true)
+    #expect(form.nextStep?.contains("iPhone") == true)
+    form.name = "company.acc_1"
+    form.value = "abc"
+    try form.save(to: Secrets(vault: vault))
+    #expect(form.nextStep?.contains("iPhone") == false, "its sign-in was made there already")
+  }
+
+  @Test func onlyKeysThatASignInHasAreOfferedBesideTheCompanies() throws {
+    let secrets = Secrets(vault: vault)
+    for name in ["provider.openai", "provider.gateway.acc_1", "mcp.a"] {
+      try secrets.put(name, .string("abc"))
+    }
+    #expect(SecretForm.others(try secrets.list()) == ["gateway.acc_1"])
+    let form = SecretForm(clock: clock)
+    form.name = "openai"
+    form.kind = .hook
+    #expect(form.name.isEmpty)
   }
 
   /// A name as Apple gives them.

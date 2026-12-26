@@ -61,11 +61,11 @@ export function readFacts(db: Pick<SqlDriver, 'prepare'>): CopyFacts {
   };
 }
 
-/** The rows that are in no set go, with the references that they held, and then the files that nobody refers to. */
-function dropRows(db: SqlDriver): void {
+/** The rows that are in no set go, but for `keeps`, with the references that they held, and then the files that nobody refers to. */
+function dropRows(db: SqlDriver, keeps: readonly string[]): void {
   db.transaction(() => {
     for (const [table, { blob }] of Object.entries(TABLES_OUT)) {
-      if (!hasTable(db, table)) continue;
+      if (keeps.includes(table) || !hasTable(db, table)) continue;
       if (blob !== undefined)
         db.prepare(
           `UPDATE blobs SET refs = max(0, refs - (SELECT count(*) FROM ${table} WHERE ${blob} = blobs.sha256))
@@ -88,13 +88,13 @@ export function checkCopy(db: SqlDriver): void {
  * Makes a fresh copy fit to leave: what is in no set is overwritten with zeros, the log is folded in, so that the copy is
  * one file, and it is checked and on the disk. Runs in the worker, with a connection of its own.
  */
-export function cleanCopy(path: string): CopyFacts {
+export function cleanCopy(path: string, keeps: readonly string[] = []): CopyFacts {
   const db = openDatabase(path, { waitMs: 0 });
   let facts: CopyFacts;
   try {
     db.exec('PRAGMA journal_mode = DELETE');
     db.exec('PRAGMA secure_delete = ON');
-    dropRows(db);
+    dropRows(db, keeps);
     checkCopy(db);
     facts = readFacts(db);
   } finally {

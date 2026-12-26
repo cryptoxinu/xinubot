@@ -12,7 +12,7 @@ import {
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { ABILITIES, isWatched } from '../model.ts';
-import type { HouseDriver, LocalDialer, SignSource } from '../ports.ts';
+import type { HouseDriver, SignSource } from '../ports.ts';
 import { HouseError } from './fault.ts';
 import { Finder } from './finder.ts';
 import { linesOf } from '../lines.ts';
@@ -26,7 +26,6 @@ const TURN_MS = 3_000;
 
 export interface ProgramOptions {
   stream: Duplex;
-  dialer: LocalDialer;
   signs: SignSource;
   drivers: readonly HouseDriver[];
   clock: Clock;

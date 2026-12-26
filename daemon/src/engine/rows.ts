@@ -36,6 +36,7 @@ export function runOf(r: Row): Run {
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
     ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },
     ...{ bot: String(r['bot']), space: String(r['space']), source: String(r['source']) },
+    origin: r['origin'] as Run['origin'],
     ...{ mode: r['mode'] as Mode, attended: r['attended'] === 1, state: r['state'] as RunState },
     ...{ model: String(r['model']), lane: r['lane'] as Run['lane'] },
     ...{ budgetMicro: Number(r['budget_micro']), spentMicro: Number(r['spent_micro']) },
@@ -97,6 +98,23 @@ export const atReset = (thread: string): string =>
      WHERE e.thread_id = ${thread} AND e.type = 'message.created'
        AND e.seq <= (SELECT max(from_seq) FROM sessions WHERE thread_id = ${thread})
      ORDER BY e.seq DESC LIMIT 1), 0)`;
+
+/**
+ * In SQL: the number of the last event there is. A row keeps it when it is written, so that it is known what came first
+ * whatever the clock showed (CHANGES 1177).
+ */
+export const HEAD = '(SELECT ifnull(max(seq), 0) FROM events)';
+/** In SQL: the number of the event with which a card came, or 0. A message with a higher one came after it. */
+export const shownAt = (thread: string, card: string): string =>
+  `ifnull((SELECT k.seq FROM events k WHERE k.thread_id = ${thread} AND k.type = 'card.created'
+     AND k.payload ->> '$.card.id' = ${card}), 0)`;
+
+/** In SQL: whether this row of `messages` was there before its run began to work, so that all of the run came after it. */
+export const wasThereFirst = (m: string): string =>
+  `NOT EXISTS (SELECT 1 FROM events e JOIN events c ON c.thread_id = e.thread_id AND c.type = 'message.created'
+       AND c.payload ->> '$.message.id' = ${m}.id
+     WHERE e.thread_id = ${m}.thread_id AND e.type = 'run.state' AND e.payload ->> '$.runId' = ${m}.run_id
+       AND e.payload ->> '$.state' = 'running' AND e.seq < c.seq)`;
 
 export const EXPECTED_BACK = 'expected_back_at';
 /** Whose word the present pause is: a device, `host`, or a part of the daemon. */

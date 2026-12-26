@@ -1,5 +1,5 @@
 import { cardRecord } from '../store/index.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, shownAt } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import type { Reminder, Reminders } from '../scheduler/reminders.ts';
@@ -30,30 +30,29 @@ interface Where {
   zone: string;
 }
 
-/** The one that is meant, by the order of R-496. Null for none, and for several: code never picks. */
-export function meant(
-  r: Reader,
-  reminders: Pick<Reminders, 'list'>,
-  ref: ReminderRef,
-  w: Where,
-): Meant | null {
+/** Those that can be meant, by the order of R-496. Of several the owner says which: code never picks. */
+export function meant(r: Reader, reminders: Pick<Reminders, 'list'>, ref: ReminderRef, w: Where): Meant[] {
   const above = isAbove(r, w);
-  if ('card' in ref) return null;
+  if ('card' in ref) return [];
   const all = seen(r, reminders, w);
   if ('last' in ref) {
     const found = all.find(({ s }) => s.bot === above?.id.bot && s.slug === above.id.slug);
-    if (above === null || found === undefined) return null;
-    return { ...found, ...(above.firing === undefined ? {} : { firing: above.firing }) };
+    if (above === null || found === undefined) return [];
+    return [{ ...found, ...(above.firing === undefined ? {} : { firing: above.firing }) }];
   }
   // "The five o'clock one" may be a meeting when nobody speaks of reminders here.
-  if ('at' in ref && above === null) return null;
-  const fits = all.filter(({ reminder }) =>
-    'words' in ref ? hasAll(reminder.text, ref.words) : isAt(reminder.nextAt, ref.at, w.zone),
-  );
-  const [one, ...more] = fits;
-  if (one === undefined || more.length > 0) return null;
-  const isAnswered = above?.id.slug === one.s.slug && above.firing !== undefined;
-  return { ...one, ...(isAnswered ? { firing: above.firing } : {}) };
+  if ('at' in ref && above === null) return [];
+  return all
+    .filter((x) => isNamed(x.reminder, ref, w.zone))
+    .map((x) =>
+      above?.id.slug === x.s.slug && above.firing !== undefined ? { ...x, firing: above.firing } : x,
+    );
+}
+/** Whether these words are about this one. "That" is, as somebody who has it in front of them says it. */
+export function isNamed(reminder: Reminder, ref: ReminderRef, zone: string): boolean {
+  if ('last' in ref) return true;
+  if ('card' in ref) return false;
+  return 'words' in ref ? hasAll(reminder.text, ref.words) : isAt(reminder.nextAt, ref.at, zone);
 }
 
 /** Those of this bot and space, not done, that this device may see. */
@@ -71,15 +70,16 @@ function isAbove(
   r: Reader,
   { threadId, now }: Where,
 ): { id: AutomationId; firing?: Meant['firing'] & object } | null {
-  const row = r.prepare('SELECT * FROM cards WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]);
+  const row = r
+    .prepare('SELECT * FROM cards WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1')
+    .get([threadId]);
   if (row === undefined) return null;
   const at = Number(row['created_at']);
   const spoken = r
     .prepare(
       `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'bot' AND m.run_id IS NOT ?3
-         AND e.seq > ifnull((SELECT k.seq FROM events k WHERE k.thread_id = ?1 AND k.type = 'card.created'
-           AND k.payload ->> '$.card.id' = ?2), 0) LIMIT 1`,
+         AND e.seq > ${shownAt('?1', '?2')} LIMIT 1`,
     )
     .get([threadId, String(row['id']), typeof row['run_id'] === 'string' ? row['run_id'] : '']);
   if (spoken !== undefined) return null;

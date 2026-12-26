@@ -190,7 +190,8 @@ export interface ModelRequest {
   attempts: AttemptGate;
   /**
    * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each
-   * time that happens. Without it the next entry of the chain has its turn. The repeat has a ticket of its own.
+   * time that happens. Without it that is done once, and only when the broken request cost nothing; else the next entry of
+   * the chain has its turn. The repeat has a ticket of its own.
    */
   repeatsBroken?: () => boolean;
 }
@@ -217,6 +218,10 @@ export type ModelEvent =
       detail: string;
       /** When no entry of the chain answered: those that were tried or passed over, in order, then those left out. */
       skipped?: Skipped[];
+      /** The connection to one of them broke after the request had left. */
+      broke?: true;
+      /** Those that got the request, gave no whole answer, and may bill it. None is asked again without the owner. */
+      paid?: ModelRef[];
     };
 
 export interface ModelClient {

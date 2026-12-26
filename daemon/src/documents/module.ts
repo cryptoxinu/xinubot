@@ -19,6 +19,9 @@ import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex } from './index.ts';
 import { documentLinks } from './links.ts';
+import { OnlineEditor } from './online/editor.ts';
+import { ExcelProof } from './online/proof.ts';
+import { Snapshots } from './online/source.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
 
@@ -26,9 +29,20 @@ declare module '../host.ts' {
   interface PortMap {
     workbooks: Workbooks;
     docText: DocText;
+    /** For jobs that change or make files and publish the result themselves (L50). */
+    documentWork: DocumentWork;
     /** Bytes of new and changed documents, for code that publishes them itself. */
     formats: Formats;
   }
+}
+
+/** The process that reads and writes documents, and the keeper of what bots have changed. */
+export interface DocumentWork {
+  work: ParserProcess['work'];
+  /** Whether a bot has changed the file with this digest, so that no old signature may stand beside it (R-548). */
+  isAltered: (tag: string) => boolean;
+  /** Writes checked bytes to a place of the owner, under a new name and with a version to go back to. */
+  editor: DocumentEditor;
 }
 
 /** Who reads what, for the words beside an attachment. */
@@ -84,6 +98,18 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       .finally(() => waiting--);
   }
 
+  /** Beside everything else, as it waits for a service most of the time. Nobody waits for it but the end. */
+  const beside = new Set<Promise<void>>();
+  function besides(h: Host, name: string, job: (signal: AbortSignal) => Promise<void>): void {
+    if (stopping.signal.aborted) return;
+    const mine = job(stopping.signal)
+      .catch((e: unknown) => {
+        if (!stopping.signal.aborted) h.log.error(name, e);
+      })
+      .finally(() => beside.delete(mine));
+    beside.add(mine);
+  }
+
   function saw(h: Host, events: readonly EventRow[]): void {
     for (const e of events) {
       if (e.type !== 'message.created') continue;
@@ -133,30 +159,48 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         isOurFlag: (tag) => journal.isOurFlag(tag),
         onNoAnswer: (why, at) => h.log.info('documents.no_answer', { why, at }),
       });
+      const seen = new Snapshots(h.clock);
       const made = new DocumentReader({
+        ...{ cloud: () => h.optional('cloudFiles'), seen },
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job), parser },
         scans: (tag, at) => h.optional('pictures')?.pageTexts(tag, at) ?? {},
       });
       const editor = new DocumentEditor({
         ...{ files: parts, store: () => h.store, parser, journal, clock: h.clock },
+        cloud: () => h.optional('cloudFiles'),
         workbooksChecked: o.workbooksChecked ?? WORKBOOKS_CHECKED,
+      });
+      const proof = new ExcelProof({
+        ...{ cloud: () => h.optional('cloudFiles'), documents: editor, parser, clock: h.clock },
+      });
+      const online = new OnlineEditor({
+        ...{ cloud: () => h.optional('cloudFiles'), files: parts, clock: h.clock },
+        ...{ parser, journal, seen, stopping: stopping.signal, store: () => h.store, documents: editor },
+        wantsProof: (account) => besides(h, 'documents.excel_proof', (signal) => proof.find(account, signal)),
       });
       reader = made;
       h.provide('workbooks', made);
       h.provide('docText', made);
+      h.provide('documentWork', {
+        work: (files, how) => parser.work(files, how),
+        isAltered: (tag) => journal.isAltered(tag),
+        editor,
+      });
       h.provide('formats', {
         build: (file, how) => editor.build(file, how),
         read: (path, args, ctx) => made.read(path, args, ctx),
         patch: (file, change, signal) => editor.patch(file, change, signal),
       });
       h.extend('toolRegistry', (r) => {
-        r.register(sheetTool({ files: parts, workbooks: made, editor }));
-        r.register(docTool({ files: parts, text: made, editor }));
+        r.register(sheetTool({ files: parts, workbooks: made, editor, online }));
+        r.register(docTool({ files: parts, text: made, editor, online }));
       });
       for (const tool of ['sheet', 'doc']) {
         registerFacts(tool, '*', []);
         registerSubjectRule(tool, '*', null, folderSubjects);
-        registerStoreAccess(tool, (target) => accessIn(parts())(target));
+        registerStoreAccess(tool, (target) =>
+          target['online'] === true ? online.access(target) : accessIn(parts())(target),
+        );
         // An address in a document of the owner may stand in another one. It opens no page.
         registerLinks(tool, documentLinks, { opens: false });
       }
@@ -164,6 +208,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         registerFilePreview(suffix, () => Promise.resolve(null), by);
       registerSystemJob('documents.upkeep', 'every@10m', async () => {
         references.tidy();
+        seen.tidy();
         await editor.tidy();
       });
     },
@@ -174,7 +219,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
     },
     async stop() {
       stopping.abort();
-      await work;
+      await Promise.all([work, ...beside]);
     },
   };
 }

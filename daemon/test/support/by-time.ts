@@ -4,9 +4,10 @@ import ts from 'typescript';
 const COLUMN = /(?:\b(\w+)\s*\.\s*)?\b(id|created_at|ended_at)\b(?!\s*[.(])/g;
 const TABLE =
   /\b(?:FROM|JOIN|UPDATE)\s+(\w+)(?:\s+INDEXED\s+BY\s+\w+)?(?:\s+(?:AS\s+)?(?!(?:WHERE|INNER|JOIN|CROSS|LEFT|ORDER|ON|SET|INDEXED|GROUP|LIMIT|UNION|USING)\b)([a-z]\w*))?/g;
-const isOurs = (table: string): boolean => table === 'messages' || table === 'runs';
+const isOurs = (table: string): boolean =>
+  ['messages', 'runs', 'cards', 'approvals', 'kept_back'].includes(table);
 /** A part of a statement can leave out the tables. These are what they are called wherever such a part is used. */
-const CALLED = new Set(['m', 'r', 'messages', 'runs']);
+const CALLED = new Set(['m', 'r', 'messages', 'runs', 'cards']);
 
 /** What stands between two brackets, and in none that lie in it. The whole statement is one as well. */
 interface Group {
@@ -50,7 +51,7 @@ function isOfOurs(from: Group, table: string | undefined): boolean {
   return table !== undefined && CALLED.has(table);
 }
 
-/** Where a statement takes a message or a run by its time or its id: its order, the first or the last, and what is before. */
+/** Where a statement takes a message, a run or a card by its time or its id: its order, the first or the last, and what is before. */
 export function byTimeInSql(statement: string): string[] {
   const sql = bare(statement);
   const groupAt = groupsOf(sql);
@@ -99,18 +100,56 @@ const COMPARES = new Set([
   ...[ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken],
   ...[ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken],
 ]);
+/**
+ * A time that was first given a name: `const at = run.createdAt`, or `const { createdAt: at } = run`. The nearest
+ * declaration above counts. One that goes through a field, an argument or a function of its own is not seen.
+ */
+function namedTime(name: ts.Identifier): string | null {
+  /** Undefined: it is not declared here. Null: it is, and is no time. */
+  const declaredBy = (d: ts.VariableDeclaration | ts.ParameterDeclaration): string | null | undefined => {
+    if (ts.isIdentifier(d.name)) {
+      if (d.name.text !== name.text) return undefined;
+      const isWithin = d.pos <= name.pos && name.end <= d.end;
+      return d.initializer === undefined || isWithin ? null : timeIn(d.initializer);
+    }
+    for (const x of d.name.elements) {
+      if (ts.isOmittedExpression(x) || x.name.getText() !== name.text) continue;
+      const from = (x.propertyName ?? x.name).getText();
+      return /^(?:created|ended)(?:At|_at)$/.test(from) ? from : null;
+    }
+    return undefined;
+  };
+  for (let at: ts.Node = name.parent; ; at = at.parent) {
+    const here =
+      ts.isBlock(at) || ts.isSourceFile(at) || ts.isCaseOrDefaultClause(at)
+        ? at.statements.flatMap((x) => (ts.isVariableStatement(x) ? x.declarationList.declarations : []))
+        : ts.isFunctionLike(at)
+          ? at.parameters.filter((x) => ts.isParameter(x))
+          : ts.isForStatement(at) || ts.isForOfStatement(at)
+            ? [at.initializer].flatMap((x) =>
+                x !== undefined && ts.isVariableDeclarationList(x) ? x.declarations : [],
+              )
+            : [];
+    for (const d of here) {
+      const found = declaredBy(d);
+      if (found !== undefined) return found;
+    }
+    if (ts.isSourceFile(at)) return null;
+  }
+}
 /** `run.createdAt`, `Number(row['created_at'])`, and the id of what is called a run or a message. */
 function timeIn(e: ts.Expression): string | null {
   if (ts.isCallExpression(e) && e.expression.getText() === 'Number' && e.arguments[0] !== undefined)
     return timeIn(e.arguments[0]);
   if (ts.isElementAccessExpression(e) && ts.isStringLiteral(e.argumentExpression))
     return /^(?:created|ended)_at$/.test(e.argumentExpression.text) ? e.argumentExpression.text : null;
+  if (ts.isIdentifier(e)) return namedTime(e);
   if (!ts.isPropertyAccessExpression(e)) return null;
   if (/^(?:created|ended)At$/.test(e.name.text)) return e.name.text;
   return e.name.text === 'id' && /run|message|msg/i.test(e.expression.getText()) ? 'id' : null;
 }
 
-/** Every place of a file that takes a message or a run by its time or its id, in a statement or in code. */
+/** Every place of a file that takes a message, a run or a card by its time or its id, in a statement or in code. */
 export function byTimeIn(file: string, source: string): string[] {
   const found: string[] = [];
   const visit = (x: ts.Node): void => {

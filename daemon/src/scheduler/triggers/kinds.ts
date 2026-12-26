@@ -145,7 +145,7 @@ export function watchedParts(o: {
       return [{ w, prefix, own, name, source: name === null ? null : findSource(name) }];
     });
   return {
-    firedBy: 'event',
+    firedBy: 'others',
     check: (t, id, { r, a }) => each(id, a, t).forEach((w) => requireSource(r, w)),
     arm(t, s, trigger, a) {
       dropWatched(t, s);
@@ -239,7 +239,10 @@ const wordsOf =
         return `when something changes at ${placed(t.path)}`;
       case 'event_source': {
         const { source: from } = t;
-        if (from.type === 'registered') return `when ${quoted(from.name)} says so`;
+        if (from.type === 'registered') {
+          const own = r === undefined ? undefined : findSource(`registered:${from.name}`)?.describe?.(r, t);
+          return own ?? `when ${quoted(from.name)} says so`;
+        }
         const what = from.type === 'web' ? from.url : placed(from.path);
         return `when ${what} ${SEEN[t.state]}, looked at every ${long(from.everyMinutes)}${matching(t.filter ?? [])}`;
       }

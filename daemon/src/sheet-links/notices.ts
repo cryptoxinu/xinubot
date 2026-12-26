@@ -1,0 +1,33 @@
+import type { NoticeAction } from '@xinu/proto';
+import { noticeThread, putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import { sourceOf } from '../trackers/query.ts';
+import type { Link } from './link.ts';
+
+export const isOpen = (r: Reader, cardId: string): boolean =>
+  r.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([cardId]) !== undefined;
+/** What it says is not true any more. */
+export function resolve(t: Tx, cardId: string | null): void {
+  if (cardId !== null && isOpen(t, cardId)) t.updateCard(cardId, { state: 'resolved', resolvedBy: null });
+}
+
+/** Where the owner asked for the link, while that chat is there, else where notices of its space go. */
+export function tell(
+  t: Tx,
+  { space, collection, threadId }: Pick<Link, 'space' | 'collection' | 'threadId'>,
+  w: { code: string; text: string; actions: NoticeAction[] },
+): string | null {
+  const isThere =
+    threadId !== null &&
+    t
+      .prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL AND private_to IS NULL')
+      .get([threadId]) !== undefined;
+  const at = isThere ? threadId : noticeThread(t, [space]);
+  if (at === null) return null;
+  // The name of a file of the owner stands in it. A purge finds it by its tracker, also when the link is long gone.
+  const privateSources = [sourceOf({ space, slug: collection })];
+  const labels = { ...NONE, spaces: [space], private: true, privateSources };
+  return putNotice(t, { code: w.code, text: w.text, actions: w.actions, labels, threadId: at });
+}

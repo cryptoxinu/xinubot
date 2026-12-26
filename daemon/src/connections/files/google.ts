@@ -1,10 +1,13 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { noSuchFile, unreadable } from './line.ts';
+import { changeSheet, readSheet } from './google-sheets.ts';
+import { type Line, Lost, noSuchFile, unreadable } from './line.ts';
 import {
   type Asked,
   type CloudFile,
   type Drive,
+  type NewFile,
+  type Taking,
   type WhoCanOpen,
   fits,
   isFileId,
@@ -18,10 +21,20 @@ import {
 } from './types.ts';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 /** The beginning of the kinds that exist at Google alone. Folders and pointers to a file are among them. */
 const OWN = 'application/vnd.google-apps.';
 const PEOPLE = 'owners(displayName,emailAddress),sharingUser(displayName,emailAddress)';
-const FACTS = `id,name,mimeType,size,version,headRevisionId,createdTime,modifiedTime,${PEOPLE}`;
+const FACTS = `id,name,mimeType,size,version,headRevisionId,createdTime,modifiedTime,parents,${PEOPLE}`;
+/** Of a text and a deck of its own Google makes a file of Office when it is asked to. */
+const MADE_OF: Readonly<Record<string, { type: string; suffix: string } | undefined>> = {
+  [`${OWN}document`]: {
+    ...{ type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', suffix: '.docx' },
+  },
+  [`${OWN}presentation`]: {
+    ...{ type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', suffix: '.pptx' },
+  },
+};
 /** So many are read when a name has to be looked for in the answer. */
 const WIDE = 100;
 
@@ -56,6 +69,7 @@ function fileOf(o: JsonObject): CloudFile | null {
   if (!isFileId(id) || mediaType === '') return null;
   const [owner, by] = [objectOf(listOf(o['owners'])[0]), objectOf(o['sharingUser'])];
   const sharedBy = personOf(by['displayName'], by['emailAddress']);
+  const folder = textOf(Array.isArray(o['parents']) ? o['parents'][0] : undefined);
   return {
     ...{ fileId: id, name: nameOf(o['name']), mediaType, size: sizeOf(o['size']) },
     // The revision is that of the bytes alone. What exists at Google only has none, and its version counts everything.
@@ -64,6 +78,7 @@ function fileOf(o: JsonObject): CloudFile | null {
     owner: personOf(owner['displayName'], owner['emailAddress']),
     ...(sharedBy === '' ? {} : { sharedBy }),
     nativeSheet: mediaType === `${OWN}spreadsheet`,
+    ...(isFileId(folder) ? { folder } : {}),
   };
 }
 
@@ -77,12 +92,57 @@ export function whoOpens(o: JsonObject): WhoCanOpen {
   return o['ownedByMe'] === true && o['shared'] === false && all.length === 1 ? 'only_owner' : 'unknown';
 }
 
+/** The id that a new file will have, so that a lost answer leaves no doubt which one it is. */
+async function newId(line: Line): Promise<string> {
+  const url = new URL(`${FILES}/generateIds`);
+  for (const [k, v] of Object.entries({ count: '1', space: 'drive' })) url.searchParams.set(k, v);
+  const { ids } = await line.json(url, 'account');
+  const id = textOf(Array.isArray(ids) ? ids[0] : undefined);
+  if (!isFileId(id)) throw unreadable();
+  return id;
+}
+/** Where the bytes of a new file go. Until they are all there, there is no file. */
+async function opened(line: Line, facts: JsonObject, o: NewFile): Promise<URL> {
+  const url = new URL(UPLOAD);
+  for (const [k, v] of Object.entries({ uploadType: 'resumable', supportsAllDrives: 'true', fields: FACTS }))
+    url.searchParams.set(k, v);
+  const { headers } = await line.tells(url, facts, {
+    ...{ about: 'file', isNew: true },
+    headers: { 'x-upload-content-type': o.mediaType, 'x-upload-content-length': String(o.bytes.length) },
+  });
+  const to = URL.parse(headers.location ?? '');
+  if (to?.origin !== url.origin) throw unreadable();
+  return to;
+}
+
+/** The bytes of what Google makes of something that exists there alone. */
+async function exported(
+  line: Line,
+  fileId: string,
+  { type, as }: { type: string; as: string },
+  o: Taking,
+): Promise<void> {
+  try {
+    await line.bytes(address(`/${fileId}/export`, { mimeType: type }), o);
+  } catch (e) {
+    // It is there, for its facts were just read. Google makes nothing that would be larger than ten megabytes.
+    if (e instanceof XinuError && e.code === 'not_found')
+      throw new XinuError('unsupported', `this is too large for Google to make ${as} of it`);
+    throw e;
+  }
+}
+
 /** Google Drive, version 3. */
 export const googleDrive: Drive = {
   id: 'google_files',
   suite: 'google',
   reads: 'the files in your Google Drive',
   scope: 'https://www.googleapis.com/auth/drive.readonly',
+  // The second one opens nothing that is there: with it a file that Xinu Bot makes itself can be put into the drive.
+  writes: {
+    scopes: ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive.file'],
+    asks: 'changes a sheet that others can open',
+  },
 
   meaning(body) {
     const error = objectOf(objectOf(body)['error']);
@@ -125,16 +185,52 @@ export const googleDrive: Drive = {
 
   bytes: (line, fileId, o) => line.bytes(address(`/${fileId}`, { alt: 'media' }), o),
 
-  async asPdf(line, fileId, o) {
-    try {
-      await line.bytes(address(`/${fileId}/export`, { mimeType: PDF }), o);
-    } catch (e) {
-      // It is there, for its facts were just read. Google prints nothing that would be larger than ten megabytes.
-      if (e instanceof XinuError && e.code === 'not_found')
-        throw new XinuError('unsupported', 'this is too large for Google to make a PDF of it');
-      throw e;
+  async own(line, { fileId, mediaType, nativeSheet }, o) {
+    if (nativeSheet) {
+      await readSheet(line, fileId, o);
+      return { form: 'gsheet' };
     }
+    const made = MADE_OF[mediaType];
+    if (made === undefined) return null;
+    await exported(line, fileId, { type: made.type, as: 'a file' }, o);
+    return { suffix: made.suffix };
   },
+
+  change: (line, { fileId }, o) => changeSheet(line, fileId, o),
+
+  async beside(line, { folder }, name) {
+    const url = address('', {
+      q: ['trashed = false', `name = ${quoted(name)}`, `${quoted(folder ?? 'root')} in parents`].join(
+        ' and ',
+      ),
+      ...{ pageSize: '1', includeItemsFromAllDrives: 'true', fields: `files(${FACTS})` },
+    });
+    const body = await line.json(url, 'account');
+    if (!Array.isArray(body['files'])) throw unreadable();
+    const [first] = listOf(body['files']);
+    return first === undefined ? null : fileOf(first);
+  },
+
+  async upload(line, into, o) {
+    const id = await newId(line);
+    const facts = { id, name: o.name, mimeType: o.mediaType };
+    const folder = into === 'own' ? undefined : into.folder;
+    let [to, isBeside]: [URL | null, boolean] = [null, folder !== undefined];
+    if (folder !== undefined)
+      try {
+        to = await opened(line, { ...facts, parents: [folder] }, o);
+      } catch (e) {
+        // The permission is one for files of ours alone, and there are folders that it does not open.
+        if (!(e instanceof XinuError) || (e.code !== 'not_found' && e.code !== 'policy_blocked')) throw e;
+        isBeside = false;
+      }
+    to ??= await opened(line, facts, o);
+    const made = fileOf(await line.puts(to, o.bytes, { type: o.mediaType, mayGo: () => o.mayGo(id) }));
+    if (made?.fileId !== id) throw new Lost();
+    return { file: made, isBeside };
+  },
+
+  asPdf: (line, fileId, o) => exported(line, fileId, { type: PDF, as: 'a PDF' }, o),
 
   async newest(line) {
     const url = address('', {

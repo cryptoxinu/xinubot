@@ -25,7 +25,9 @@ public struct HelperSchema: Sendable {
     let types = root.object("$defs").mapValues(\.fields)
     self.types = types
     func isSigned(_ node: JSONObject) -> Bool {
-      if node["$ref"]?.text == "#/$defs/SignedAuthority" { return true }
+      if ["#/$defs/SignedAuthority", "#/$defs/OwnerSigned"].contains(node["$ref"]?.text) {
+        return true
+      }
       if let ref = node["$ref"]?.text {
         return isSigned(types[String(ref.dropFirst("#/$defs/".count))] ?? [:])
       }

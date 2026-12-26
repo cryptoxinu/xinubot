@@ -7,10 +7,10 @@ import type {
   PickerOption,
   QuestionCard,
 } from '@xinu/proto';
-import { DECLINED } from '../engine/again.ts';
+import { DECLINED, NOT_SENT } from '../engine/again.ts';
 import { putNotice } from '../engine/health.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
-import type { EngineSignals, Run, TakenUp } from '../engine/types.ts';
+import { type Reader, findRun, shownAt } from '../engine/rows.ts';
+import type { EngineSignals, Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer, NoticeAct } from '../gateway/ports.ts';
 import type { ModelFacts } from '../models/facts.ts';
@@ -61,13 +61,6 @@ interface Here {
   runId?: string;
 }
 type Wide = 'thread' | 'bot' | 'space' | 'everyone';
-/** Why the order was not sent again with the model that the owner tapped. */
-const NOT_SENT: Readonly<Record<Extract<TakenUp, { not: string }>['not'], string>> = {
-  gone_on: ' Your order was not sent again, because the talk has gone on since.',
-  unknown: ' Your order was not sent again, because it is not clear whether a step of it took effect.',
-  routine: ' The order was not sent again, because it came from a routine and not from you.',
-  not_owners: ' The order was not sent again, because it did not come from you.',
-};
 /** What a card offers. `wish`: the one that is marked, as the owner has named it. */
 interface Offer {
   role: Role;
@@ -204,10 +197,9 @@ export class ModelTalk {
   ): HandlerAnswer {
     const row = r
       .prepare(
-        `SELECT * FROM cards c WHERE thread_id = ?1 AND id = (SELECT max(id) FROM cards WHERE thread_id = ?1)
+        `SELECT * FROM cards c WHERE thread_id = ?1 AND rowid = (SELECT max(rowid) FROM cards WHERE thread_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM events m WHERE m.thread_id = ?1 AND m.type = 'message.created'
-             AND json_extract(m.payload, '$.message.role') = 'bot' AND m.seq > ifnull((SELECT k.seq FROM events k
-               WHERE k.thread_id = ?1 AND k.type = 'card.created' AND k.payload ->> '$.card.id' = c.id), 0))`,
+             AND json_extract(m.payload, '$.message.role') = 'bot' AND m.seq > ${shownAt('?1', 'c.id')})`,
       )
       .get([here.threadId]);
     const card = row === undefined ? null : cardRecord(row);
@@ -236,7 +228,7 @@ export class ModelTalk {
   #lastOf(r: Reader, threadId: string): string | null {
     const row = r
       .prepare(
-        "SELECT id FROM model_changes WHERE thread_id = ? AND state = 'applied' ORDER BY id DESC LIMIT 1",
+        "SELECT id FROM model_changes WHERE thread_id = ? AND state = 'applied' ORDER BY rowid DESC LIMIT 1",
       )
       .get([threadId]);
     return row === undefined ? null : String(row['id']);
