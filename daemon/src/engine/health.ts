@@ -158,7 +158,7 @@ export const unknownActions = (t: Pick<Tx, 'prepare'>): Action[] =>
   actionsWhere(t, `${OPEN} AND id NOT IN (${TOLD})`);
 /** Those of the time since then whose card says already that nobody knows what became of them. */
 export const toldActions = (t: Pick<Tx, 'prepare'>, since: number): Action[] =>
-  actionsWhere(t, `${OPEN} AND dispatched_at > ? AND id IN (${TOLD})`, [since]);
+  actionsWhere(t, `${OPEN} AND ifnull(dispatched_at, created_at) > ? AND id IN (${TOLD})`, [since]);
 const OPEN = "state = 'unconfirmed' AND json_extract(target, '$.purged') IS NULL";
 const TOLD = `SELECT action_id FROM cards
   WHERE action_id IS NOT NULL AND kind = 'notice' AND json_extract(body, '$.code') = 'outcome_unknown'`;

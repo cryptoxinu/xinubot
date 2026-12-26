@@ -444,11 +444,13 @@ test('trigger.calendar: a circle over two automations that put events in for eac
   await lab.make(watches('one', before(10)));
   await lab.make(watches('two', before(20)));
   await lab.pass(MINUTE);
+  // Its model has nothing for the owner in this lab, so this is how a run ends that did its work.
+  const RAN = 'nothing_to_do';
   /** What the work of this automation has put into the calendar, as its receipt says it. */
   let made = 0;
   const makes = (slug: string, title: string, minutes: number): void => {
     const e = diary.put(title, from + minutes * MINUTE);
-    const by = lab.all(slug).findLast((o) => o.state === 'done') ?? assert.fail(`${slug} has not run`);
+    const by = lab.all(slug).findLast((o) => o.state === RAN) ?? assert.fail(`${slug} has not run`);
     const receipt = { ref: { account: ACCOUNTS.calendar, event: e.id } };
     lab.b.tx((x) => {
       const run = x
@@ -472,11 +474,11 @@ test('trigger.calendar: a circle over two automations that put events in for eac
       .map((o) => o.reason ?? o.state);
   diary.put('first', from + 60 * MINUTE);
   await lab.pass(60 * MINUTE, MINUTE);
-  assert.deepEqual([became('one', 'first'), became('two', 'first')], [['done'], ['done']]);
+  assert.deepEqual([became('one', 'first'), became('two', 'first')], [[RAN], [RAN]]);
   // What the one has made starts the other one, and not itself.
   makes('one', 'second', 120);
   await lab.pass(60 * MINUTE, MINUTE);
-  assert.deepEqual([became('one', 'second'), became('two', 'second')], [['chain'], ['done']]);
+  assert.deepEqual([became('one', 'second'), became('two', 'second')], [['chain'], [RAN]]);
   // What the other one makes of that would lead back to the first.
   makes('two', 'third', 180);
   await lab.pass(60 * MINUTE, MINUTE);

@@ -168,8 +168,7 @@ export class StoredEffects implements Effects {
     let payload: Uint8Array;
     try {
       payload = await payloadOf(e, a);
-      if (spec.precheck !== undefined)
-        await withDeadline(e.clock, spec.timeoutMs, spec.precheck(a), () => late('the check before it'));
+      await this.#precheck(a, spec);
     } catch (error) {
       this.#leave(id, holder, (t) => e.states.supersede(t, id, errorFields(error).error));
       throw error;
@@ -181,7 +180,7 @@ export class StoredEffects implements Effects {
     try {
       reservation = e.store.tx((t) => this.#allow(t, id, holder, spec, fresh));
     } catch (error) {
-      return this.#notCommitted(a, payload, holder, error);
+      return this.#notCommitted(a, spec, payload, holder, error);
     }
     const out = this.#send(a, holder, spec, fn, payload, reservation);
     this.#out.add(out);
@@ -273,8 +272,30 @@ export class StoredEffects implements Effects {
     return answer.id;
   }
 
+  async #precheck(a: Action, spec: EffectSpec): Promise<void> {
+    if (spec.precheck === undefined) return;
+    await withDeadline(this.#e.clock, spec.timeoutMs, spec.precheck(a), () => late('the check before it'));
+  }
+
+  /**
+   * What made the policy stricter since the check can also be what the content itself says, such as who sees a calendar.
+   * Then the same content is no card any more: the action ends as superseded, and is made anew from what is so now.
+   */
+  async #saysWhatWas(a: Action, spec: EffectSpec): Promise<XinuError | null> {
+    try {
+      await this.#precheck(a, spec);
+    } catch (error) {
+      if (error instanceof XinuError && error.code === 'superseded') return error;
+      // Whatever else it is, the owner is asked, and it is checked again before anything goes out.
+      this.#e.log.error('engine.precheck', error, { action: a.id });
+    }
+    return null;
+  }
+
   /** Records why nothing went out (rule 13). Always throws. */
-  async #notCommitted(a: Action, payload: Uint8Array, holder: Holder, error: unknown): Promise<never> {
+  async #notCommitted(
+    ...[a, spec, payload, holder, error]: [Action, EffectSpec, Uint8Array, Holder, unknown]
+  ): Promise<never> {
     const e = this.#e;
     if (error instanceof LeaseLost) throw error;
     if (error instanceof NotDue) throw notDue();
@@ -282,10 +303,19 @@ export class StoredEffects implements Effects {
       this.#leave(a.id, holder, (t) => e.states.supersede(t, a.id, error.by.code));
       throw error.by;
     }
-    if (error instanceof StricterAnswer)
+    if (error instanceof StricterAnswer) {
+      const old = await this.#saysWhatWas(a, spec);
+      if (old !== null) {
+        this.#leave(a.id, holder, (t) => {
+          error.trace?.note(t, a.id);
+          e.states.supersede(t, a.id, old.code);
+        });
+        throw old;
+      }
       return askAgain(e, a, payload, holder, {
         ...{ decision: error.decision, trace: error.trace, reason: 'stricter' },
       });
+    }
     const code = error instanceof XinuError ? error.code : null;
     if (code === 'duplicate_unresolved') {
       const known = error instanceof RefusedNow ? error : null;

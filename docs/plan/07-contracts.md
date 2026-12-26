@@ -867,7 +867,7 @@ interface Tool {
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
                                                                              // required for external effects
-  precheck?(op: string, action: Action): Promise<void>;  // just before an allowed action goes out; throws `superseded`
+  precheck?(op: string, action: Action): Promise<void>;  // just before an allowed action goes out; throws `superseded`, and is asked again when the policy has just become stricter, so that no card repeats what is no longer so
                                                          // when it would not be what was signed (R-633)
   lookup?(op: string, action: Action): Promise<LookedUp>;                    // read-only outcome check. LookedUp:
                                                          // 'applied', 'in_part', 'not_applied', 'unknown', or

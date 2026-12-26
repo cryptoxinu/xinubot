@@ -219,7 +219,13 @@ test('mandate.place: a sheet names a place by what it is, and another one of the
   });
   const call: Call = {
     ...{ tool: 'calendar', operation: 'create', effect: 'external_effect', reach: 'own' },
-    ...{ target: { title: 'Gym' }, account: lab.p.mail, subject: null, risks: [], keepsEarlier: true },
+    ...{
+      target: { title: 'Gym', account: lab.p.mail },
+      account: lab.p.mail,
+      subject: null,
+      risks: [],
+      keepsEarlier: true,
+    },
     payload: new TextEncoder().encode('Gym'),
   };
   const writing = (writes: string[]): Promise<string> =>

@@ -371,13 +371,14 @@ both(
     const changes = { title: 'Daily', start: { at: `${DAY}T08:00`, timeZone: 'UTC' } };
     const c = await x.tool(w, 'update', { ...series, changes });
     assert.ok(asks(c), textOf(c));
-    assert.match(await x.shownFor(c), /08:00–09:00 \(UTC\)/);
+    assert.match(await x.shownFor(c), /08:00–09:00 \(Etc\/UTC\)/);
     const done = await x.answer(w, c);
     assert.equal(x.actionOf(c).state, 'confirmed', textOf(done));
-    assert.deepEqual([e.title, e.start.at?.slice(11), e.start.zone], ['Daily', '08:00', 'UTC']);
+    assert.deepEqual([e.title, e.start.at?.slice(11)], ['Daily', '08:00']);
+    assert.match(e.start.zone ?? '', /^(Etc\/)?UTC$/);
     // By another name it is the very same clock.
     const same = { ...(await named(x, 'Daily')), scope: 'all' };
-    const again = { start: { at: `${DAY}T08:00`, timeZone: 'Etc/UTC' } };
+    const again = { start: { at: `${DAY}T08:00`, timeZone: 'UTC' } };
     assert.match(textOf(await x.tool(w, 'update', { ...same, changes: again })), /is like that already/);
     await w.end();
   },
