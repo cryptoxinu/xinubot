@@ -7,7 +7,16 @@ import { openBytes } from '../../src/backup/seal.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
-import { onNewMac, pairAgain, postTool, rested, resume, says, usedDaemon } from '../support/used-daemon.ts';
+import {
+  onNewMac,
+  onlyOurRelay,
+  pairAgain,
+  postTool,
+  rested,
+  resume,
+  says,
+  usedDaemon,
+} from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const status = async (d: WholeDaemon) =>
@@ -137,6 +146,18 @@ test('restore.epoch_fresh: one set restored twice gives two epochs and two insta
   assert.ok(former.includes(used.d.host.port('identity').publicKey()));
   const back = await pairAgain(second, phone);
   assert.ok(back.snapshots.length === 1);
+});
+
+test('restore.link: a new Mac is found over the free relay too, for ours does not know its new key', async (t) => {
+  const { d: old, disk, key, set } = await usedDaemon(t, { before: onlyOurRelay });
+  const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  const phone = await pairAgain(d, old.phone);
+  const link = await phone.call('GET', '/link');
+  assert.deepEqual([link['choice'], link['rev']], ['auto', 3]);
+  assert.deepEqual(link['relays'], [
+    { kind: 'free', url: 'https://free.example/' },
+    { kind: 'own', url: 'https://relay.example/' },
+  ]);
 });
 
 test('restore.no_ledger_local: without the ledger nothing goes on until every device has said what it knows or is given up', async (t) => {

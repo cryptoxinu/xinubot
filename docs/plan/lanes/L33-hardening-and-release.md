@@ -144,7 +144,7 @@ there, or, as `xinu-place` outside of the app, from its own signature. The job l
 10. **Release workflows.** The two signing jobs run only on the protected tag, after manual approval in the `release`
     environment. `testflight.yml` runs only by manual dispatch on `main` in the `testflight` environment. Neither has a
     schedule. No job names a self-hosted runner. Actions are pinned to a commit. Logs hold no team id, account or path.
-    The release stays a draft until the owner publishes it. The registered-device phone build is made on the owner's Mac
+    The release stays a draft until its last job `offer`, after rule 19 and the owner's approval, publishes it (R-566). The registered-device phone build is made on the owner's Mac
     and never in a workflow.
 11. **Loss walk-through.** The app's "Print" window shows the page `docs/operations/loss-export-retirement.md` with
     `daemon.loss_list` filled in, in the order of L34's checklist, Mac clients included: loss of a phone, a Mac client,

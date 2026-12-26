@@ -59,6 +59,8 @@ public typealias FolderId = String
 
 public typealias DocFileId = String
 
+public typealias DocEditId = String
+
 public typealias RoomId = String
 
 public typealias HouseLinkId = String

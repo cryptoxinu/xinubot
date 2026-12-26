@@ -66,6 +66,8 @@ export type FolderId = string;
 
 export type DocFileId = string;
 
+export type DocEditId = string;
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -4449,6 +4451,7 @@ export interface ReceivedTypes {
   "AccountId": AccountId;
   "FolderId": FolderId;
   "DocFileId": DocFileId;
+  "DocEditId": DocEditId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
   "PartId": PartId;

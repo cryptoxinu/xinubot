@@ -11,6 +11,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unheardIn } from '../ledger/clients.ts';
+import { afterRestore } from '../link/choice.ts';
 import { emptyCache } from '../store/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
@@ -58,6 +59,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     putMeta(t, EXPECTED_BACK, null, at);
     if (j.kind === 'restore') {
       endUndo(t);
+      afterRestore(t, at);
       putMeta(t, 'install_id', newInstallId(), at);
       // Calls to the Xinu Host of the Mac that is gone, and what that Mac had copied.
       putMeta(t, 'host_calls', null, at);

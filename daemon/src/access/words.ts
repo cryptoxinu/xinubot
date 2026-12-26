@@ -6,6 +6,8 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PAPERS =
+  'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -50,6 +52,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.sample': DOCUMENTS,
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
+  'docs.edit': PAPERS,
+  'docs.create': PAPERS,
+  'docs.pdf': PAPERS,
+  'sheets.edit': PAPERS,
+  'sheets.create': PAPERS,
+  'sheets.undo': PAPERS,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
