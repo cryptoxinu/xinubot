@@ -84,6 +84,8 @@ test('view.tap: over the wire it is signed by one device, has one effect, and a 
 
   // A conversation that is private to one device, and a view in it, are not there for any other.
   const mac = await add('mac');
+  const [asked] = g.rows("SELECT id FROM cards WHERE json_extract(body, '$.device.id') = ?", mac.id);
+  await phone.answer(String(asked?.['id']), { action: 'ack' });
   const hidden = g.thread({ privateTo: mac.id });
   const secret = `/views/${textAt(await send('view', { view: BILL }, hidden), 'viewId')}`;
   assert.equal(await codeOf(phone.call('GET', secret)), 'not_found');

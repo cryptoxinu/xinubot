@@ -5,7 +5,6 @@ import type {
   ViewBringBackRequest,
   ViewKeepRequest,
   ViewMovedAnswer,
-  ViewPlaces,
   ViewPlacesRequest,
   ViewRevisionsAnswer,
   ViewsQuery,
@@ -48,7 +47,7 @@ export function mountKept(kept: () => KeptViews): void {
       const { pin, home, widget } = q.body;
       const said = Object.entries({ pin, home, widget }).filter(([, on]) => on !== undefined);
       return ok({
-        view: kept().place(t, visible(t, idOf(q), c), Object.fromEntries(said) as Partial<ViewPlaces>),
+        view: kept().place(t, visible(t, idOf(q), c), Object.fromEntries(said)),
       });
     },
   });
