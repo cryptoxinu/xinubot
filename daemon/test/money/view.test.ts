@@ -58,7 +58,8 @@ test('view.money: what the owner holds is a page that code composes, and once ke
   assert.deepEqual(d.rows('SELECT id FROM views'), [], 'there is nothing to show');
   assert.match(seen(), /there is nothing of the money of the owner yet/);
 
-  assert.equal(await d.ask(thread, 'I hold 30 Wren Foods'), 'succeeded');
+  // More than an entry, which code would write down without the bot.
+  assert.equal(await d.ask(thread, 'I hold 30 Wren Foods, as you may know'), 'succeeded');
   assert.equal(await d.ask(thread, 'What do I hold?'), 'succeeded');
   assert.match(seen(), /"toShow":"send_card\.page/, 'the rows say how the owner sees them');
   const first = await look(d);

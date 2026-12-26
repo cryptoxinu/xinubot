@@ -73,7 +73,7 @@ export class KeptViews {
   keep(t: Tx, view: StoredView, name?: string): KeptView {
     const was = keptOf(t, view.id);
     const others = keptViews(t, { bot: view.bot }).filter((v) => v.id !== view.id);
-    const said = name === undefined ? undefined : t.clean(nameFrom(name));
+    const said = name === undefined ? undefined : t.clean(nameFrom(name), view.threadId);
     if (said !== undefined && others.some((v) => same(v.name, said)))
       throw new XinuError('conflict', 'another view of this bot has this name', { name: said });
     if (was !== null && said === undefined) return was;
