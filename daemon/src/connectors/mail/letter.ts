@@ -138,7 +138,8 @@ function filePart(f: LetterFile): string {
  * `č` as the end of the line. So whatever is made here is of plain letters alone, or nothing goes.
  */
 export function onTheLine(text: string): Buffer {
-  if (!/^(?:[\x20-\x7e]|\r\n)*$/.test(text)) throw new Error('not all of this is plain letters');
+  // One sign that may not be there is looked for: a pattern over the whole gives up at a file of some megabytes.
+  if (/[^\x20-\x7e\r\n]|\r(?!\n)|(?<!\r)\n/.test(text)) throw new Error('not all of this is plain letters');
   return Buffer.from(text, 'latin1');
 }
 

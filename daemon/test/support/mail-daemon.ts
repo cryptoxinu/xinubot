@@ -133,6 +133,15 @@ export async function signIn(
   const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
   assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
 }
+/** What the owner is asked to sign. A switch of a mail account is there once its address is read, a moment after a sign-in. */
+export async function askedOnceRead(phone: WholeDaemon['phone'], items: JsonObject[]): Promise<JsonObject> {
+  for (const end = performance.now() + 30_000; ; await wait(50))
+    try {
+      return await phone.change('POST', '/policy/pending', { items });
+    } catch (e) {
+      if (!/is not read yet/.test(String(e)) || performance.now() > end) throw e;
+    }
+}
 /** The owner signs that mail may leave from this account, or that new mail in it may start work, or takes that back. */
 export async function switchMail(
   { phone }: Pick<WholeDaemon, 'phone'>,
@@ -141,11 +150,7 @@ export async function switchMail(
   isOn = true,
 ): Promise<void> {
   const items = [{ kind: 'thing_setting', key: mailKey(mail, of), value: isOn ? true : null }];
-  const {
-    pendingId = '',
-    diffDigest = '',
-    policyVersion = 0,
-  } = await phone.change(...(['POST', '/policy/pending', { items }] as const));
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(phone, items);
   const authority = phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
   await phone.change('POST', '/policy/confirm', { authority: { ...authority } });
 }

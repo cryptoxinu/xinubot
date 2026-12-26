@@ -207,8 +207,9 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       return refuse(p.refused);
     }
     if ('live' in p) {
+      // Whoever has switched the block off was not asked for it, so what is known of it stays for when they want it.
       const context = {
-        ...without(d.context, 'signature'),
+        ...(d.withSignature ? without(d.context, 'signature') : d.context),
         accountName: p.noted.account.label,
         ...(p.signature === undefined ? {} : { signature: p.signature }),
       };
@@ -265,7 +266,7 @@ function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareA
     ...{ digest: a.digest, expiresAt: a.expiresAt },
     ...{ epoch: a.epoch, policyVersion: a.policyVersion },
     ...{ floor: a.decision.floor || earlier.length > 0, rules: a.decision.rules },
-    ...{ choices, covers, earlier, flags: flagsOf(d).flags },
+    ...{ choices, covers, earlier, ...flagsOf(d) },
     ...restoredWords(d),
     ...warned(d, text),
     ...(grant === undefined ? {} : { grant }),

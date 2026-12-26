@@ -2,6 +2,7 @@ import type { CanSend, JsonObject, MailFrom, MailTarget, Receipt, SendTarget } f
 import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
+import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { typeByEnding } from '../../find/kinds.ts';
@@ -67,14 +68,14 @@ export class MailSender implements Sender {
           const target = a.target as unknown as MailTarget;
           const letter = await beforeIt(() => this.#letter(c, row, target, { key, text }));
           got.letter = letter;
-          // Whatever was approved and looked at before: the last word is the owner's switch.
+          // Whatever was approved and looked at before: the last word is the owner's switch. The poster asks it once more.
           await beforeIt(() => this.#mustBeOn(row.id));
           // The poster says by itself what is proof that nothing went.
           isHanded = true;
           const threadId = target.replyTo?.threadId;
           got.taken = await this.#p.posters[backend].post(
             c,
-            { letter, ...(threadId === undefined ? {} : { threadId }) },
+            { letter, mayGo: () => this.#mustBeOn(row.id), ...(threadId === undefined ? {} : { threadId }) },
             s,
           );
         },
@@ -157,9 +158,12 @@ export class MailSender implements Sender {
       return { row, slot: stateOf(root).inForce, binding: root.binding };
     });
   }
-  #mustBeOn(id: string): void {
-    if (!this.#p.store().readTx((r) => isOn(r, id, 'sends')))
+  mayLeave(r: Reader, a: Pick<Action, 'account'>): void {
+    if (!isOn(r, a.account ?? '', 'sends'))
       throw new XinuError('policy_blocked', 'sending is switched off for this account');
+  }
+  #mustBeOn(account: string): void {
+    this.#p.store().readTx((r) => this.mayLeave(r, { account }));
   }
   #isStopped(id: string): boolean {
     return this.#p.store().readTx((r) => {

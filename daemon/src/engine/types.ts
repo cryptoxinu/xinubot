@@ -17,6 +17,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { RunOrigin } from './origin.ts';
+import type { Reader } from './rows.ts';
 
 export type { DispatchGate };
 
@@ -188,6 +189,11 @@ export interface EffectSpec {
   send?: true;
   /** Reads the live target again. Throws `approval_mismatch`, `host_locked` and the like. */
   precheck?(a: Action): Promise<void>;
+  /**
+   * In the transaction that dispatches it: whether what the owner has set still lets it go. What it throws ends the action
+   * as superseded, with that code.
+   */
+  still?(r: Reader, a: Action): void;
   /** `payload`: the bytes that were approved, checked against the digest. */
   run?(a: Action, key: string, signal: AbortSignal, payload: Uint8Array): Promise<Receipt>;
   /** Reads only. */
