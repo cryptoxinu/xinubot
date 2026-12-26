@@ -287,6 +287,44 @@ test('offer.own_words: a name from a message before still counts, until somethin
   await named.end();
 });
 
+test('offer.own_words: with something from outside in the talk, a kind is enough when no other service has that very kind', async (t) => {
+  // Of these Google alone has mail. Notes has files as Google does, and that says nothing about mail.
+  const x = await start(t, ONE_MAIL);
+  const asked = async (said: string) => {
+    const w = await talk(x, said);
+    x.taint(w, TAINTED);
+    const a = await offer(x, w, 'Google');
+    await w.end();
+    return a['status'];
+  };
+  assert.equal(await asked('Connect my files'), 'ask_the_owner');
+  assert.deepEqual(offers(x), []);
+  assert.equal(await asked('Connect my mail'), 'offered');
+});
+
+test('offer.own_words: what was said before a reset is over, also when it was said in the same moment', async (t) => {
+  const x = await start(t);
+  const thread = x.thread();
+  await (await talk(x, 'I want my Slack in here', { thread })).end();
+  x.tx((tx) => {
+    const { seq } = tx.prepare('SELECT max(seq) AS seq FROM events').get() ?? {};
+    tx.prepare(
+      `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at, from_seq)
+       VALUES ('ses_2', ?1, 2, 'reset', '', '', ?2, '{}', ?2, ?3)`,
+    ).run([thread, x.clock.now(), Number(seq)]);
+    tx.prepare('UPDATE threads SET session_no = 2 WHERE id = ?').run([thread]);
+  });
+  const after = await talk(x, 'What is new today?', { thread });
+  assert.equal((await offer(x, after, 'Slack'))['status'], 'ask_the_owner');
+  await after.end();
+  assert.deepEqual(offers(x), []);
+  // Named again it counts, and so it does a message later.
+  await (await talk(x, 'Slack, please', { thread })).end();
+  const later = await talk(x, 'Yes, go ahead', { thread });
+  assert.equal((await offer(x, later, 'Slack'))['status'], 'offered');
+  await later.end();
+});
+
 test('state.own_space: the answer is what the page shows of the own space, and holds nothing of the other one', async (t) => {
   const x = await start(t);
   await x.connect('google', x.auth.google, sam);

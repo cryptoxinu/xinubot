@@ -1,6 +1,7 @@
 import type { Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
 import { validateView } from '@xinu/proto/validators';
 import { tasksWhere, writeTask } from '../bots/delegation/tasks.ts';
+import { forgetFiles } from '../documents/purge.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
 import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
@@ -70,6 +71,8 @@ export class Rows {
     this.#views();
     this.#tasks();
     this.#taught();
+    this.#edits();
+    this.#files();
     return { seqs, reworded: [...this.#reworded] };
   }
 
@@ -229,6 +232,36 @@ export class Rows {
         this.#t
           .prepare('UPDATE taught SET wish = ? WHERE rowid = ?')
           .run([JSON.stringify(next), Number(x['n'])]);
+    }
+  }
+
+  /** The lines of each change of a document, which Undo says once more. The files themselves are the owner's. */
+  #edits(): void {
+    for (const e of this.#rows(
+      `SELECT id, thread_id, path, diff, state, created_at FROM doc_edits WHERE thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(e['thread_id']), Number(e['created_at']));
+      const [path, lines] = [String(e['path']), parsed(e['diff'])];
+      const diff = swapped(lines, swaps, { whole: 'all' });
+      // Until it is known whether the file was written, only its path can tell.
+      const at = e['state'] === 'staged' ? path : swapped(path, swaps);
+      if (at !== path || !isSame(diff, lines))
+        this.#t
+          .prepare('UPDATE doc_edits SET path = ?, diff = ? WHERE id = ?')
+          .run([at, JSON.stringify(diff), String(e['id'])]);
+    }
+  }
+
+  /** The names of files in the space. One that is found by such a path is forgotten, and known anew when it is read. */
+  #files(): void {
+    for (const f of this.#rows(
+      `SELECT id, thread_id, place, name FROM doc_files WHERE space IN (SELECT space FROM threads WHERE id ${inThreads})`,
+    )) {
+      const [id, place, name] = [String(f['id']), String(f['place']), String(f['name'])];
+      const swaps = this.#reach.at(typeof f['thread_id'] === 'string' ? f['thread_id'] : null, Infinity);
+      const next = swapped(name, swaps);
+      if (swapped(place, swaps) !== place) forgetFiles(this.#t, [id]);
+      else if (next !== name) this.#t.prepare('UPDATE doc_files SET name = ? WHERE id = ?').run([next, id]);
     }
   }
 

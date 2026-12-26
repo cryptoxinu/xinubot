@@ -187,6 +187,8 @@ export async function wholeDaemon(
     signIns?: MoreSignIn[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
     secrets?: Record<string, string>;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
@@ -337,7 +339,13 @@ export async function wholeDaemon(
     entries: [
       ...shipped(
         {
-          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...{
+            dir,
+            redactor,
+            address,
+            connections: { directory: o.directory },
+            ...(web === undefined ? {} : { web }),
+          },
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),

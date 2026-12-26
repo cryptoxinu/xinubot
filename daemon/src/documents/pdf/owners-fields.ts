@@ -325,7 +325,9 @@ export function ownersPlaces(
     const middle = ((a.rect[1] ?? 0) + (a.rect[3] ?? 0)) / 2;
     const isNear = lines.some((l) => middle > l.low && middle < l.high);
     const isOfSigning = (s: string): boolean => SIGNATURE.test(s) || SIGNED.test(s) || isToSign(s);
-    const at = said.find((s) => DATE.test(s) && (isOfSigning(s) || (isNear && !OTHER_DAY.test(s))));
+    // A field that is only named `Date` is another day where any caption of it says so, as `Date of birth`.
+    const isOther = said.some((s) => OTHER_DAY.test(s) && !isOfSigning(s));
+    const at = said.find((s) => DATE.test(s) && (isOfSigning(s) || (isNear && !isOther)));
     if (at !== undefined) found.set(a.name, { part: 'date', at, rect: a.rect, isUnsure: !isOfSigning(at) });
   }
   return found;

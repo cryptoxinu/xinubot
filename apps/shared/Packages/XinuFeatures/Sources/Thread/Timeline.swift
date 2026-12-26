@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -59,7 +60,10 @@ enum Timeline {
       defer { last = side }
       let space = last.map { space(after: $0, before: side) } ?? 0
       // A card belongs to the words above it, whoever said them.
-      if case .card = row { return TimelineItem(row: row, space: min(space, Space.sender)) }
+      if case .card = row {
+        return TimelineItem(
+          row: row, space: Compat.isPhone ? min(space, Space.sender) : max(space, Space.s))
+      }
       return TimelineItem(row: row, space: space)
     }
   }

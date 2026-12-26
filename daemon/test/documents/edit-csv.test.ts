@@ -42,6 +42,12 @@ test('csv.figures: a telephone number, a dash and a negative figure stay as they
     assert.deepEqual(asText, []);
   }
 });
+test('csv.days: a day or a time that there is not is refused', async () => {
+  const days = 'Name,Day\nAnn,2026-01-05\nBen,2026-01-06\n';
+  for (const value of [{ date: '2027-02-29' }, { datetime: '2027-01-05T24:00' }])
+    await refuses(changed(days, { B2: value }), /there is no such day or time/);
+  assert.match((await changed(days, { B2: { date: '2028-02-29' } })).text, /Ann,2028-02-29/);
+});
 test('csv.figures: what a spreadsheet would run is closed off, or refused with what is true of it', async () => {
   const { text, asText } = await changed(PEOPLE, { C2: '- see mail', C3: '+1+cmd' }, { isUntrusted: true });
   assert.equal(text, "Name,Phone,Note\nAnn,+44 20 7946 0000,'- see mail\nBen,+44 20 7946 0001,'+1+cmd\n");
