@@ -144,9 +144,60 @@ test('limit-direction: where code is not sure which way a bound goes, the direct
     op: 'min',
     value: '4',
   });
-  // Words that code does not know as a bound are left to the model, as before.
-  const spanish = { kind: 'limit', field: 'precio', op: 'max', value: '900 EUR' };
-  assert.deepEqual(checkOf('El precio no pase de 900 euros.', spanish), spanish);
+  // Nor does it in a language that code does not read, or for a time alone.
+  const euros = { kind: 'limit', field: 'price', op: 'max', value: '900 EUR' };
+  assert.equal(checkOf('El precio no pase de 900 euros.', { ...euros, field: 'precio' }), undefined);
+  assert.equal(checkOf('The price is never above 900 euros in July.', euros), undefined);
+  assert.equal(checkOf('Always cap the price at 900 euros in July.', euros), undefined);
+  // English words that code does not know as a bound are left to the model, as before.
+  assert.deepEqual(checkOf('Always cap the price at 900 euros.', euros), euros);
+});
+
+test('limit-direction: a limit for a time, an unknown place or some things is none for always and everywhere', () => {
+  for (const words of [
+    'Never above 900 euros in July.',
+    'In summer, never above 900 euros.',
+    'On weekends stay under 200 dollars.',
+    'At most 200 dollars until December.',
+    'Never above 900 euros during the holidays.',
+    'Never above 900 euros on Skylark.',
+    'Never above 900 euros in Paris.',
+    'Flights to Japan at most 900 euros.',
+    'At most 900 euros for business class.',
+    'Never above 900 euros unless it is direct.',
+    'Im Juli nie über 900 Euro.',
+    'Never book above 900 euros in July.',
+    'Only hotels above 4 stars in Paris.',
+  ]) {
+    assert.equal(checkFor(words, []), undefined, words);
+    assert.equal(unclearIn(words, []), null, words);
+  }
+  assert.equal(unclearIn('Hotels above 4 stars in Paris.', []), null);
+  // These narrow nothing.
+  for (const words of [
+    'From now on never above 900 euros.',
+    'Never above 900 euros at any time.',
+    'Never above 900 euros in total.',
+    'In general, at most 900 euros.',
+    'Never pay more than 900 euros for a flight.',
+    'Never above 900 euros at all.',
+    'Always look for an offer under 900 euros.',
+  ])
+    assert.match(shown(checkFor(words, [])) ?? '', /^(?:price|total) max 900 EUR$/u, words);
+});
+
+test('limit-direction: a limit in a language that code does not read is no check', () => {
+  for (const words of [
+    'Nunca más de 900 euros.',
+    'Jamais plus de 900 euros.',
+    'Inte under 900 euros.',
+    'Nooit meer dan 900 euro.',
+    'Mai sopra 900 euro.',
+    'Не дороже 900 евро.',
+    '900ユーロまで。',
+  ])
+    assert.equal(checkFor(words, []), undefined, words);
+  assert.deepEqual(checkFor('Nunca reservar.', []), { kind: 'never_act', act: 'book' });
 });
 
 const PLACES: TaskSource[] = [

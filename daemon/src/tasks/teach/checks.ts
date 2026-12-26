@@ -209,7 +209,36 @@ const inDigits = (words: string): string =>
       BEFORE.test(all.slice(0, at)) || CURRENCY_WORD.test(rest) || UNIT.some(([form]) => form.test(rest));
     return isNumber ? String(COUNT.get(w.toLowerCase())) : w;
   });
+/** A sign of a language that code does not read. Some of its words look like known ones: "inte under 900" is no maximum. */
+const FOREIGN =
+  /(?!\p{Script=Latin})\p{L}|(?<!\p{L})(?:nunca|jamás|siempre|más|menos|hasta|máximo|mínimo|precio|pero|para|jamais|toujours|moins|plus d[eu]|pas|jusqu['’]?\p{L}*|avec|nooit|niet|geen|altijd|minder|meer dan|hoogstens|minstens|onder|boven|inte|ikke|aldrig|aldri|alltid|högst|mindre|endast|não|sempre|preço|até|abaixo|acima|mais de|più|meno|fino|sotto|sopra|prezzo|almeno|massimo|nigdy|najwyżej|więcej|mniej|tylko|asla|en fazla|en az)(?!\p{L})/iu;
+/** The words of those that bound something, for a number that is written as a word. */
+const FOREIGN_BOUND =
+  /(?<!\p{L})(?:(?:más|menos|mais) (?:de|que|do que)|(?:moins|plus) d[eu]|hasta|máximo|mínimo|jusqu['’]?\p{L}*|(?:minder|meer) dan|hoogstens|minstens|onder|boven|högst|mindre (?:än|enn|end)|até|abaixo|acima|(?:più|meno) d\p{L}+|fino a\p{L}*|sotto|sopra|almeno|massimo|najwyżej|(?:więcej|mniej) niż|en fazla|en az|maximum|minimum)(?!\p{L})/iu;
+/** Words by which a rule is known to be English or German. What other languages have too is none of them. */
+const READ = new RegExp(
+  "(?<!\\p{L})(?:the|and|from|with|without|you|your|that|this|these|those|them|they|are|never|always|any|anything|please|too|more|longer|rules?|drop|forget|remove|show|give|tell|again|should|about|skip|leave|include|check|take|will|would|want|need|only|exactly|just|not|\\p{L}+n['’]t|nothing|less|than|first|sort|every|each|when|whenever|if|must|book|find|look|compare|ask|flights?|seats?|windows?|aisle|rooms?|places?|prices?|stops?|nonstop|breakfast|my|by|best|add|also|use|cheap\\p{L}*|" +
+    'der|das|und|oder|nicht|nichts|kein\\p{L}*|nur|immer|nie|niemals|mit|für|ohne|eine\\p{L}*|zeig\\p{L}*|auf|bei|von|genau|wenn|ich|bitte|auch|weglassen|auslassen|entfernen|streichen|' +
+    `${Object.values(SIDES).join('|')})(?!\\p{L})`,
+  'iu',
+);
+/** "No Motel 6" is English. "No pase de 900" is not, so a "no" counts before a name alone. */
+const isRead = (words: string): boolean =>
+  READ.test(inDigits(words)) || /(?<!\p{L})[Nn]o \p{Lu}/u.test(words);
+/** Whether code cannot read a rule: it is in another language, or it has a number and no word that code knows. */
+const isForeign = (words: string): boolean =>
+  FOREIGN.test(words) || (/\p{Nd}/u.test(words) && !isRead(words));
+/** What may be a limit there. Which way it goes, and what it leaves allowed, nobody has read. */
+const foreignBounds = (words: string): Bound[] => {
+  const numbers = [...words.matchAll(/\p{Nd}[\p{Nd}.,]*(?:[ -]?\p{L}+)?/gu)];
+  const word = FOREIGN_BOUND.exec(words);
+  return (numbers.length > 0 || word === null ? numbers : [word]).map((m) => ({
+    ...{ way: 'none', value: '', number: '', isAll: false, isRefused: true, clause: '' },
+    ...{ said: m[0], start: m.index },
+  }));
+};
 function boundsIn(spoken: string): Bound[] {
+  if (isForeign(spoken)) return foreignBounds(spoken);
   const words = inDigits(spoken);
   const amounts = amountsIn(words);
   const counted = amounts.flatMap((a, i): Bound[] => {
@@ -288,6 +317,8 @@ export function boundIn(words: string): { isBounded: boolean; isRefused: boolean
   const bounds = boundsIn(words);
   return { isBounded: bounds.length > 0, isRefused: bounds.some((b) => b.isRefused) };
 }
+/** "Pas plus de 900 euros": whether something is bounded in a language that code does not read. */
+export const isForeignLimit = (words: string): boolean => FOREIGN_BOUND.test(words) && FOREIGN.test(words);
 /** "Drop Rondo, and nothing above 900 euros on Kestrel": the words without the clauses that refuse what a bound says. */
 export const apartFromBounds = (words: string): string =>
   boundIn(words).isRefused
@@ -305,6 +336,32 @@ const isOfPlace = (words: string, sources: readonly TaskSource[]): boolean =>
     return [s.label, name ?? s.label].some((n) => spaced(words).includes(spaced(n)));
   });
 
+/** "From now on", "in total", "at any time": these make a limit no narrower. */
+const WIDE =
+  /(?<!\p{L})(?:from (?:now|here|today) on|(?:in|for) (?:the )?future|going forward|for (?:good|sure|ever)|at all(?: times)?|(?:in|on|at|for) (?:total|general|most|least|all|any|each|every)|in (?:euros?|dollars?|pounds?|francs?)|(?:in|on|at) the (?:price|cost|total|comparison|results?|list|table|end|top)|ab (?:jetzt|sofort)|auf (?:keinen|jeden) fall|im ganzen|insgesamt)(?!\p{L})/giu;
+/** A time, or an exception: "in July", "on weekends", "until December", "unless it is direct". */
+const SOMETIMES =
+  /(?<!\p{L})(?:january|february|march|april|june|july|august|september|october|november|december|januar|februar|märz|juni|juli|oktober|dezember|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|(?:week|work)(?:days?|ends?)|wochenenden?|(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?|summers?|winters?|sommer|holidays?|christmas|easter|weihnachten|ostern|today|tonight|tomorrow|(?:for|right|just) now|currently|heute|morgen|(?:this|next|last|coming) (?:day|week|month|year|time|trip)|until|till|before|after(?! all)|during|while|since|bis(?! zu)|vor|nach|während|seit|unless|except|apart from|other than|außer|without (?:asking|my))(?!\p{L})/iu;
+/** A place, a time or a kind of thing after a small word: "in paris", "on Skylark", "for business class", "to Japan". */
+const SOMEWHERE = [
+  /(?<!\p{L})(?:in|on|at|near|around|im|am|auf|bei)\s+(?:(?:the|my|our|a|an|dem|der|den)\s+)?(?!(?:the|my|our|a|an|dem|der|den)(?!\p{L}))\p{L}/iu,
+  /(?<!\p{L})(?:flights?|trips?|trains?|fly|flying|travel|flüge?|reisen?) (?:to|from|nach|von) \p{L}/iu,
+  /(?<!\p{L})(?:[Tt]o|[Ff]rom|[Vv]ia|[Ww]ith|[Bb]y|[Mm]it|[Vv]on) (?:the )?\p{Lu}/u,
+];
+const FOR =
+  /(?<!\p{L}|(?:ask|asking|look|looking|search|searching) )(?:for|für) ((?:(?:the|my|our|your|a|an|this|these|those|one)\s+)*\p{L}+)/giu;
+/** Whether what a rule bounds holds only at some time, at some place or for some things. No limit can say that. */
+function isNarrow(spoken: string): boolean {
+  const words = spoken.replace(WIDE, ' ');
+  if (SOMETIMES.test(words) || SOMEWHERE.some((form) => form.test(words))) return true;
+  const side = new RegExp(`^(?:${Object.values(SIDES).join('|')}|more|less|fewer|at|up)(?!\\p{L})`, 'iu');
+  return [...inDigits(words).matchAll(FOR)].some(([, what = '']) => !side.test(what) && !PLAIN.test(what));
+}
+
+/** Whether a limit in these words holds always and at each place. One check can say no other. */
+export const holdsAlways = (words: string, sources: readonly TaskSource[]): boolean =>
+  !isOfPlace(words, sources) && !isNarrow(words);
+
 /** A bound that can be read two ways, with the words that say each. `isAll`: the rule says nothing else. */
 export interface Unclear {
   readings: { say: string; check: RuleCheck }[];
@@ -313,8 +370,8 @@ export interface Unclear {
 export function unclearIn(words: string, sources: readonly TaskSource[]): Unclear | null {
   const [bound, ...others] = boundsIn(words);
   if (bound?.field === undefined || bound.way !== 'either' || others.length > 0) return null;
-  // What holds at one place alone, no limit can say.
-  if (isOfPlace(words, sources)) return null;
+  // What holds at one place alone, or now and then, no limit can say.
+  if (!holdsAlways(words, sources)) return null;
   const { field, said, number, isAll } = bound;
   const isBare = /^[\d.,]+$/u.test(said);
   const all = (least: string): string =>
@@ -347,20 +404,45 @@ export function besideCheck({ words, check }: Pick<TaskRule, 'words' | 'check'>)
       ),
   };
 }
+/** The words of a rule with another number in the limit that its check holds. Null: they would not say that limit. */
+export function withLimitOf(old: TaskRule, now: TaskRule, sources: readonly TaskSource[]): string | null {
+  const words = inDigits(old.words);
+  const [was, is] = [old, now].map((r) => boundsIn(r.words).find((b) => isHeld(b, r.check)));
+  if (was === undefined || is === undefined) return null;
+  const next = `${words.slice(0, was.start)}${is.said}${words.slice(was.start + was.said.length)}`;
+  const check = checkFor(next, sources);
+  const isIt = check?.kind === 'limit' && now.check?.kind === 'limit' && check.value === now.check.value;
+  return isIt ? next.replace(/[\s.!]+$/u, '') : null;
+}
+/** "Cap it at 900 euros", "nicht länger als 10 Stunden": amounts that no known word bounds, and that may be limits. */
+function unreadIn(spoken: string, bounds: readonly Bound[], check: RuleCheck | undefined): string[] {
+  if (isForeign(spoken) || CONDITION.test(spoken) || ASK.test(spoken)) return [];
+  const words = inDigits(spoken);
+  return amountsIn(words)
+    .filter((a) => a.currency !== undefined || /(?<!\p{L})(?:als|than)\s+$/iu.test(words.slice(0, a.start)))
+    .filter((a) => !bounds.some((b) => b.start >= a.start && b.start < a.end))
+    .filter((a) => check?.kind !== 'limit' || check.value !== withCurrency(a.value, a))
+    .map((a) => words.slice(a.start, a.end));
+}
 /** The limits that the words of a rule set and that its check does not hold, as they were said. */
 export function openLimits(
   rule: Pick<TaskRule, 'words' | 'check'>,
   sources: readonly TaskSource[],
 ): { limits: string[]; isOfPlace: boolean } {
   const { words, check } = rule;
-  const open = boundsIn(words).filter((b) => {
+  // Code cannot read it. It may be a limit, with its number as a word too, so it is not passed over.
+  if (check === undefined && (isForeign(words) || !isRead(words)))
+    return { limits: [words], isOfPlace: false };
+  const bounds = boundsIn(words);
+  const open = bounds.filter((b) => {
     if (isHeld(b, check)) return false;
     // "Never book above 200 dollars without asking me": they are asked each time, whatever it costs.
     if (ASK.test(b.clause)) return check?.kind !== 'ask_before';
     // "Tell me when it is under 200 dollars" sets none.
     return !CONDITION.test(b.clause);
   });
-  return { limits: open.map((b) => b.said), isOfPlace: isOfPlace(words, sources) };
+  const limits = [...open.map((b) => b.said), ...unreadIn(words, bounds, check)];
+  return { limits, isOfPlace: isOfPlace(words, sources) };
 }
 
 /** The check that the words of a rule stand for, where code is sure of it. Without one the rule holds by its words. */
@@ -376,8 +458,8 @@ export function checkFor(words: string, sources: readonly TaskSource[]): RuleChe
   if (site?.origin !== undefined && NEVER.test(words) && !isRefused)
     return { kind: 'never_site', origin: site.origin };
   const [bound, ...others] = bounds.filter((b) => b.field !== undefined);
-  // One check holds one limit, and for every place: of two, neither stands for the rule.
-  if (bound?.field !== undefined && others.length === 0 && !isOfPlace(words, sources)) {
+  // One check holds one limit, always and for every place: of two, neither stands for the rule.
+  if (bound?.field !== undefined && others.length === 0 && holdsAlways(words, sources)) {
     const { field, way, value } = bound;
     if (way === 'min' || way === 'max') return { kind: 'limit', field, op: way, value };
   }

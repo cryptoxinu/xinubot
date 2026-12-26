@@ -166,6 +166,22 @@ test('a limit at one place leaves the place in the task, and is a rule', () => {
   assert.equal(both?.rules.length, 2);
 });
 
+test('a numbered place is dropped and added as any other, and a limit beside a new place is kept', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const added = after(task, 'Also check Skylark, at most 900 euros.')?.task;
+  assert.equal(labels(added).at(-1), 'Skylark');
+  assert.deepEqual(
+    [added?.rules.at(-1)?.words, added?.rules.at(-1)?.check],
+    ['Also check Skylark, at most 900 euros.', undefined],
+  );
+  const motel = {
+    ...task,
+    sources: [...task.sources, { id: 'm', label: 'Motel 6', route: 'browser' as const }],
+  };
+  for (const words of ['No Motel 6.', 'Drop Motel 6.', 'Not Motel 6 any more.'])
+    assert.deepEqual(labels(after(motel, words)?.task), labels(task), words);
+});
+
 test('a reading that the owner picks takes the place of the words that were not clear', () => {
   const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
   const words = (t: TaskJson | undefined): (string | undefined)[] => (t?.rules ?? []).map((r) => r.words);
@@ -189,7 +205,8 @@ test('what a rule says beside its limit is not lost when that limit is changed',
       const is = after(was, now);
       assert.deepEqual(words(is?.task), ['Never book anything.', old, now]);
       assert.deepEqual(lost(was, is?.task), []);
-      assert.ok(is?.line.endsWith(` This still holds beside it: "${old.slice(0, -1)}".`), is?.line);
+      const says = now === 'Up to $300.' ? 'This is stricter and still stands' : 'This still holds beside it';
+      assert.ok(is?.line.endsWith(` ${says}: "${old.slice(0, -1)}".`), is?.line);
     }
   }
   // Said anew with both of its limits, it takes the place of the old one. More hours are a loss, whatever the price.
