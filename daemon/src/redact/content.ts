@@ -16,6 +16,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'service', 'show'],
   ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known'],
+  ...['device', 'domain', 'every', 'handles', 'pathPrefix', 'purpose', 'warnings'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
 ]);
@@ -34,6 +35,20 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'entity', 'reworded', 'taken'],
+  // Of a sheet: its digests, and what it reaches by the names that code gave. The device signs them as they stand.
+  ...[
+    'digest',
+    'firingId',
+    'forms',
+    'grants',
+    'mandateId',
+    'packages',
+    'pendingId',
+    'reads',
+    'replaces',
+    'secret',
+  ],
+  ...['tools', 'writes'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

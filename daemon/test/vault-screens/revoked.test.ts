@@ -98,7 +98,7 @@ test('revoked.before_work: the ledger ends devices before the vault has begun, a
     // As after a restore: this copy of the database does not know of it yet, and each line is told.
     for (const { id } of [x.phone, mac, x.phone, mac])
       h.store.tx((tx) => {
-        h.port('devices').endAgain(tx, { deviceId: id });
+        h.port('devices').endAgain(tx, { deviceId: id, at: x.g.clock.now() });
         tell(tx, id, ENDED);
         wasTold += 1;
       });
@@ -142,7 +142,8 @@ test('revoked.no_throw: a fault in the vault keeps no device and stops no start,
   assert.equal((await x.open(item?.id ?? ''))['password'], 'quillmast7');
 
   // The same in a start: it goes on, and the owner hears that nobody opens the vault.
-  atStart.run = (h) => h.store.tx((tx) => h.port('devices').endAgain(tx, { deviceId: x.phone.id }));
+  atStart.run = (h) =>
+    h.store.tx((tx) => h.port('devices').endAgain(tx, { deviceId: x.phone.id, at: x.g.clock.now() }));
   await x.g.restart();
   await isOut(x.phone);
   await until(() => said(x).length > 0, 'the word to the owner');
