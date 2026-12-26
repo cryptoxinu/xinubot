@@ -331,14 +331,15 @@ test('tools.days: a day of the owner ends at its midnight, also when the clocks 
   await x.tell(thread, 'Hello there, plan my day.');
   let n = 0;
   for (const [name, day, next] of [
-    ['March', '2026-03-08', '2026-03-09'],
-    ['June', '2026-06-08', '2026-06-09'],
-    ['November', '2026-11-01', '2026-11-02'],
+    ['March', '2027-03-14', '2027-03-15'],
+    ['June', '2027-06-14', '2027-06-15'],
+    ['November', '2027-11-07', '2027-11-08'],
   ] as const) {
     for (const [word, time] of [
       ['evening', `${day}T23:30`],
       ['night', `${next}T00:30`],
     ] as const) {
+      x.clock.set(at(time) - x.clock.now());
       const about = { scope: 'space:work', space: 'work', since: at(time) };
       x.tx((tx) =>
         putFact(tx, {
@@ -346,12 +347,7 @@ test('tools.days: a day of the owner ends at its midnight, also when the clocks 
           ...{ predicate: 'keeper', value: `${name} numbat ${word}` },
         }),
       );
-      const said = x.chat();
-      await x.tell(said, `${name} quokka ${word}`);
-      x.tx((tx) => {
-        tx.prepare('UPDATE messages SET created_at = ? WHERE thread_id = ?').run([about.since, said]);
-        tx.prepare('UPDATE chunks SET created_at = ? WHERE scope = ?').run([about.since, `thread:${said}`]);
-      });
+      await x.tell(x.chat(), `${name} quokka ${word}`);
     }
     const facts = await call(x, thread, 'memory', 'search', { query: `${name} numbat`, asOf: day });
     const known = texts(facts.value['items'], 'text').join();

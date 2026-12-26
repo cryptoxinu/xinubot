@@ -156,7 +156,7 @@ test('disowned.forgot: what a stranger had forgotten is said on the card, and wh
 
 test('disowned.asked: what a stranger asked another bot about, that bot does not know by it', async (t) => {
   const d = await wholeDaemon(t, answers, { background: true });
-  assert.equal(await d.host.need('memory'), 'ready');
+  for (const part of ['bots', 'memory']) assert.equal(await d.host.need(part), 'ready');
   d.store.tx((tx) => {
     putBot(d.host, tx, { slug: 'ada', spaces: ['personal'], soul: 'Ada cooks.\n', at: Date.now() });
   });
