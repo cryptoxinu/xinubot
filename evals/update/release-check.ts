@@ -9,7 +9,7 @@
 import { createReadStream, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import type { ReleaseEntry } from '@xinu/proto';
+import type { ReleaseEntry } from '../../proto/gen/ts/index.ts';
 import { systemClock } from '../../daemon/src/clock.ts';
 import { IMAGE, type Releases, releasesOver } from '../../daemon/src/update/fetch.ts';
 import { type ProvenanceCheck, checkProvenance, claimOf } from '../../daemon/src/update/provenance.ts';

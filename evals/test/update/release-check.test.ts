@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { ReleaseEntry } from '@xinu/proto';
+import type { ReleaseEntry } from '../../../proto/gen/ts/index.ts';
 import { because } from '../../../daemon/src/update/release.ts';
 import { type Asked, type CheckRun, checkRelease } from '../../update/release-check.ts';
 
