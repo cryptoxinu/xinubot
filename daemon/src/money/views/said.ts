@@ -1,4 +1,5 @@
 import type { Json } from '@xinu/proto';
+import { figuresIn } from '../../capture/numbers.ts';
 import { type Decimal, compare, magnitude, multiply, parse } from '../../documents/decimal.ts';
 import { currencyOf } from '../../documents/formats.ts';
 import { numbersIn } from '../../trackers/evidence.ts';
@@ -57,6 +58,8 @@ export class SaidWords {
           return d === null ? [] : [multiply(d, { c: 10n ** BigInt(zeros), e: 0 })];
         });
       }),
+      // What a sentence is read by when no model is asked: "two hundred forty" is one number there (L91c).
+      ...figuresIn(text),
     ].map(magnitude);
     this.#words = new Set(wordsIn(text));
     this.#currencies = new Set([

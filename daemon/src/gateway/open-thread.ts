@@ -30,7 +30,7 @@ export function openThread(
        forked_message, forked_seq, created_at)
      VALUES (?, ?, ?, ?, 1, ?, '[]', ?, ?, ?, ?, ?)`,
   ).run([
-    ...[id, bot, space, t.clean(short), JSON.stringify(labels)],
+    ...[id, bot, space, t.clean(short, from?.threadId ?? null), JSON.stringify(labels)],
     // What only one device may see stays with it, however it goes on.
     ...[from?.privateTo ?? null, from?.threadId ?? null, from?.messageId ?? null, from?.seq ?? null],
     h.clock.now(),

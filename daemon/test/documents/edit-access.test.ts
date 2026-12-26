@@ -60,6 +60,32 @@ test('access.documents: a kept change of a document needs no yes with full acces
     });
 });
 
+test('access.documents: with full access rows go without a question, each is named afterwards, and Undo brings them back', async (t) => {
+  const x = await withAccess(t);
+  const rows = Array.from({ length: 120 }, (_, i): [string, string, number] => [
+    `A-${i}`,
+    i % 2 === 0 ? 'cancelled' : 'open',
+    i + 0.5,
+  ]);
+  const old = oneSheet([['Order', 'State', 'Amount'], ...rows]);
+  x.put('papers/orders.xlsx', old);
+  const table = { sheet: 'Data', range: 'A1:C121', headerRows: 1 };
+  const remove = [{ field: 'State', op: 'eq', value: 'cancelled' }];
+  const c = await alone(x, (w) =>
+    x.edit(w, x.path('orders.xlsx'), { changes: [{ op: 'arrange', table, remove }] }),
+  );
+  const answer = made(c);
+  assert.deepEqual(rules(x, c), ['full_access.own']);
+  assert.deepEqual(answer['counts'], { removed: 60, moved: 0, derived: 0 });
+  assert.deepEqual(
+    (answer['diff'] as { before: string; after: string }[]).map((d) => `${d.before}: ${d.after}`),
+    rows.filter(([, state]) => state === 'cancelled').map((r) => `${r.join(' | ')}: taken out`),
+  );
+  assert.notDeepEqual(x.bytes('orders.xlsx'), old);
+  await x.undo();
+  assert.deepEqual(x.bytes('orders.xlsx'), old);
+});
+
 test('access.documents: a new document that Undo could not take back asks with full access', async (t) => {
   const x = await withAccess(t);
   const { kept } = x.p.port('fileParts');

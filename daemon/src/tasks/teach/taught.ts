@@ -1,5 +1,7 @@
+import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
+import { threadOfMessage } from '../../store/talks.ts';
 import type { Home } from '../schema/types.ts';
 import type { Wish } from './asks.ts';
 
@@ -52,8 +54,18 @@ export function markTaught(
        task = excluded.task, state = excluded.state, card_id = excluded.card_id, wish = excluded.wish`,
   ).run([
     ...[s.messageId, s.start, s.end, s.home, s.task ?? null, s.state, s.card?.id ?? null],
-    ...[s.card === undefined ? null : t.clean(JSON.stringify(s.card.options)), at],
+    ...[s.card === undefined ? null : JSON.stringify(cleaned(t, s.card.options, s.messageId)), at],
   ]);
+}
+/** A button is found by its words, so they are cleaned as those of the card are. */
+function cleaned(t: Tx, options: Record<string, Wish>, messageId: string): JsonObject {
+  const thread = threadOfMessage(t, messageId);
+  return Object.fromEntries(
+    Object.entries(options).map(([words, does]) => [
+      t.clean(words, thread),
+      t.cleanJson(does as unknown as JsonObject, thread),
+    ]),
+  );
 }
 /** The statement that a card asks about, with what each of its buttons does. */
 export function askedBy(r: Reader, cardId: string): (TaughtRow & { options: Record<string, Wish> }) | null {

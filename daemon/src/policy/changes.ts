@@ -340,7 +340,8 @@ export class PolicyChanges {
   #keep(t: Tx, waiting: Waiting, diff: string): PolicyPendingAnswer {
     const id = this.#o.newId('prp');
     const source = canonicalJson(waiting as unknown as Json);
-    if (t.clean(diff) !== diff || t.clean(source) !== source)
+    const thread = 'threadId' in waiting ? (waiting.threadId ?? null) : null;
+    if (t.clean(diff, thread) !== diff || t.clean(source, null) !== source)
       throw new XinuError('invalid_argument', 'a rule holds no secret');
     // What was changed on the disk could have been changed by any program.
     const [origin, tainted] =
