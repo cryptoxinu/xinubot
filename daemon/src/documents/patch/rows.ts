@@ -65,9 +65,9 @@ export function patchRows(
 ): Patched {
   const parts = new Parts(bytes);
   const unsigned = new Unsigned(parts, o.onSigned);
-  if (unsigned.isTaking)
+  if (unsigned.isInSheets)
     throw needsApp(
-      'the file is signed, and a copy of it goes without the signature. First set a cell with `signed`, and then add the rows to that copy',
+      'a signature or its day stands in the cells or is drawn over them, and new rows would move its place. First set a cell with `signed`, and then add the rows to that copy',
     );
   const main = readMain(parts);
   const index = main.known.sheets.indexOf(plan.sheet.toLowerCase());
@@ -133,14 +133,14 @@ export function patchRows(
 
   const manifest: ChangedSpan<SpanKind>[] = [];
   const next = new Map<string, Buffer>();
-  for (const [part, own] of spans) {
+  for (const part of new Set([...spans.keys(), ...unsigned.touched])) {
     const text =
       part === main.part ? main.text : (sheets.find((s) => s?.part === part)?.text ?? parts.text(part));
-    const made = writeSpans(part, text, own);
+    const made = writeSpans(part, text, unsigned.spans(part, spans.get(part) ?? []));
     manifest.push(...made.manifest);
     next.set(part, made.bytes);
   }
-  const made = replaceParts(parts.zip, next, new Set());
+  const made = replaceParts(parts.zip, next, unsigned.parts);
   const { notes, takenOut, isUnsure } = unsigned.done(
     made,
     plan.cells.some((c) => mayName(c.value)),

@@ -205,6 +205,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         ? null
         : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
       const cells = asked(setsOf(change.changes), stated, out?.cells);
+      const gone = out === null ? {} : { gone: out.parts };
       const rows = rowsOf(change.changes);
       if (rows !== null) {
         const books = {
@@ -219,11 +220,11 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         const packages = isText
           ? {}
           : { packages: { old: await Package.open(old.bytes), next: await Package.open(next.bytes) } };
-        return { kind, answer: json(await verifyRows({ ...books, ...packages })) };
+        return { kind, answer: json(await verifyRows({ ...books, ...packages, ...gone })) };
       }
       const verified = await verifyBook({
         ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },
-        ...(out === null ? {} : { gone: out.parts }),
+        ...gone,
       });
       return { kind, answer: json(verified) };
     }

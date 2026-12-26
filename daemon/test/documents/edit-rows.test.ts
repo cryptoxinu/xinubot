@@ -18,7 +18,7 @@ import { type Part, writeZip } from '../fixtures/workbooks/zip.ts';
 import { DEARER, PRICES, editTools, made } from './support/edits.ts';
 import { csv, describe, refuses, tablesIn } from './support/books.ts';
 import { type Added, added, n, partIn } from './support/rows.ts';
-import { withPart } from './support/signed-office.ts';
+import { certificate, partsOf, signedBy, textOf, withPart } from './support/signed-office.ts';
 
 const MONEY = '#,##0.00';
 /** Three goods with a value that a shared formula works out. */
@@ -451,6 +451,23 @@ async function newRow(bytes: Buffer, i: number, at = 0): Promise<AppendRows['row
     }),
   );
 }
+test('rows.signed: with the order of the owner the copy has the new rows and no part of the digital signature', async (t) => {
+  const old = signedBy(PRICES, certificate(t));
+  const rows = [{ Item: 'Milk', Price: n(2) }];
+  await refuses(added(old, 'Data!A1:B4', rows), /This file is signed/, 'conflict');
+  const x = await added(old, 'Data!A1:B4', rows, { onSigned: 'take_out' });
+  assert.equal(await x.at('Data', 'B5'), '=SUM(B2:B4)');
+  assert.doesNotMatch(textOf(partsOf(x.bytes)), /xmlsignature|digital-signature|\.sigs/);
+  assert.deepEqual(x.told.takenOut, ['the file (digital): Ana Example, 2026-03-04']);
+  assert.match(x.told.notes.join(), /has to be signed again by Ana Example/);
+  // A name in a cell for a signature would have to move with the rows.
+  const typed = oneSheet([['Item', 'Price'], ['Tea', 4], [], ['Signature', 'Ana Example']]);
+  const typedRows = added(typed, { sheet: 'Data', range: 'A1:B2', headerRows: 1 }, rows, {
+    onSigned: 'take_out',
+  });
+  await refuses(typedRows, /First set a cell with `signed`/, 'needs_app');
+});
+
 test('rows.files: in every workbook of the edits rows are added and pass the check, or are refused with a reason', async () => {
   const done: string[] = [];
   const not = new Map<string, string>();
