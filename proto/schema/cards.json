@@ -394,10 +394,7 @@
           "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
           "type": "string"
         },
-        "ahead": {
-          "description": "It still works, and ends at this time.",
-          "$ref": "common.json#/$defs/Millis"
-        }
+        "ahead": { "description": "It still works, and ends at this time.", "$ref": "common.json#/$defs/Millis" }
       }
     },
     "ProposalCard": {
