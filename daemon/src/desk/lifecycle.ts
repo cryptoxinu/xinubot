@@ -65,6 +65,11 @@ export interface Refusal {
 export type StartAnswer = { ok: true; attempt: number } | Refusal;
 export type MacState = 'not_configured' | 'off' | 'starting' | 'awake' | 'resting' | 'stopping' | 'failed';
 
+interface Reservation {
+  isKept: boolean;
+  giveBack: () => void;
+}
+
 interface Attempt {
   id: number;
   space: string;
@@ -74,7 +79,7 @@ interface Attempt {
   /** Its process was there. Before that, "there is none" may only mean "not yet". */
   isSeen: boolean;
   credential: MacCredential | null;
-  giveBack: (() => void) | null;
+  place: Reservation | null;
   /** What happens as soon as no act is in flight. */
   leaves: 'rest' | 'end' | null;
   /** It was ready once, so a Pause need not end it. */
@@ -237,9 +242,9 @@ export class MacLife {
    */
   reserveForMaking(space: string, wantedMb: number | null): Promise<StartAnswer> {
     if (this.#now !== null || this.#asking !== null) return Promise.resolve(GOING);
-    const answer = this.#prepare({ space, op: 'create', wantedMb }, (size, giveBack) => {
+    const answer = this.#prepare({ space, op: 'create', wantedMb }, (size, place) => {
       const made = this.#open(this.#newId(), space, 'making', size.memoryMb);
-      made.giveBack = giveBack;
+      made.place = place;
       // Until then nobody can tell a machine that has ended from one that has not begun.
       // A place that nobody took is called off there too, so that no making begins in it later.
       this.#wait(made, READY_MS, () => {
@@ -455,15 +460,15 @@ export class MacLife {
       return Promise.resolve(
         refuse('tool_failed', 'it did not start three times; set it back in Xinu Host at the Mac'),
       );
-    return this.#prepare({ space, op: 'start', wantedMb: null }, (size, giveBack, cut) =>
-      this.#launch(space, size, giveBack, cut),
+    return this.#prepare({ space, op: 'start', wantedMb: null }, (size, place, cut) =>
+      this.#launch(space, size, place, cut),
     );
   }
 
   /** What making and starting have in common: look, take a place, and see whether anything came in between. */
   async #prepare(
     { space, op, wantedMb }: { space: string; op: MacOp; wantedMb: number | null },
-    go: (size: MacSize, giveBack: () => void, cut: () => boolean) => Promise<StartAnswer>,
+    go: (size: MacSize, place: Reservation, cut: () => boolean) => Promise<StartAnswer>,
   ): Promise<StartAnswer> {
     const from = this.#cuts;
     const cut = (): boolean => this.#cuts !== from;
@@ -491,32 +496,27 @@ export class MacLife {
       place.giveBack();
       return this.#cutBy;
     }
-    return go(size, once(place.giveBack), cut);
+    return go(size, { isKept: place.isKept, giveBack: once(place.giveBack) }, cut);
   }
 
-  async #launch(
-    space: string,
-    size: MacSize,
-    giveBack: () => void,
-    cut: () => boolean,
-  ): Promise<StartAnswer> {
+  async #launch(space: string, size: MacSize, place: Reservation, cut: () => boolean): Promise<StartAnswer> {
     const { proxy, machine, log } = this.#p;
     let credential: MacCredential;
     try {
       credential = await proxy.issue(space);
     } catch (error) {
       log.error('desk.proxy', error);
-      giveBack();
+      place.giveBack();
       return refuse('tool_failed', 'the way to the web is not open');
     }
     if (cut()) {
       proxy.revoke(credential.id);
-      giveBack();
+      place.giveBack();
       return this.#cutBy;
     }
     const made = this.#open(this.#newId(), space, 'starting', size.memoryMb);
     made.credential = credential;
-    made.giveBack = giveBack;
+    made.place = place;
     this.#wait(made, READY_MS, () => void this.#tooLate(made));
     try {
       await machine.start({ space, attempt: made.id, size, proxy: credential });
@@ -533,7 +533,7 @@ export class MacLife {
     return cut() ? this.#cutBy : { ok: true, attempt: made.id };
   }
 
-  async #take(op: MacOp, facts: MacFacts): Promise<{ ok: true; giveBack: () => void } | Refusal> {
+  async #take(op: MacOp, facts: MacFacts): Promise<({ ok: true } & Reservation) | Refusal> {
     const size = this.#sizeOn(op, facts);
     const room = size === null ? null : roomFor(op, facts.disk, size);
     if (size === null || room?.kind !== 'fits')
@@ -545,17 +545,19 @@ export class MacLife {
       ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
     };
     const held = this.#place;
-    if (op === 'start' && held?.memoryMb === size.memoryMb) {
+    if (need.isKept && held?.memoryMb === size.memoryMb) {
       if (this.#keeper?.isShort === true) return SHORT;
       const checked = await this.#p.admission.recheck(need);
       if (!checked.ok) return checked;
       if (this.#place !== held) return GOING;
       this.#place = null;
-      return { ok: true, giveBack: held.giveBack };
+      return { ok: true, isKept: true, giveBack: held.giveBack };
     }
     this.letGo();
     const place = await this.#p.admission.take(need);
-    return place.ok ? { ok: true, giveBack: () => place.giveBack() } : refuse(place.code, place.why);
+    return place.ok
+      ? { ok: true, isKept: need.isKept, giveBack: () => place.giveBack() }
+      : refuse(place.code, place.why);
   }
 
   /** Making one takes the smallest, whatever the owner chose for later. */
@@ -571,7 +573,7 @@ export class MacLife {
 
   #open(id: number, space: string, state: Attempt['state'], memoryMb: number): Attempt {
     const made: Attempt = {
-      ...{ id, space, state, memoryMb, isSeen: false, credential: null, giveBack: null },
+      ...{ id, space, state, memoryMb, isSeen: false, credential: null, place: null },
       ...{
         leaves: null,
         hasBeenReady: false,
@@ -726,9 +728,10 @@ export class MacLife {
     of.look?.cancel();
     this.#revoke(of);
     const keeper = this.#keeper;
-    if (of.giveBack !== null && keeper?.memoryMb === of.memoryMb && state !== 'making' && !this.#isClosed)
-      this.#place = { memoryMb: of.memoryMb, giveBack: of.giveBack };
-    else of.giveBack?.();
+    // A spare-hours place cannot be rechecked, even when the new wish is the same size.
+    if (of.place?.isKept && keeper?.memoryMb === of.memoryMb && !this.#isClosed)
+      this.#place = { memoryMb: of.memoryMb, giveBack: of.place.giveBack };
+    else of.place?.giveBack();
     if (state !== 'stopping' && state !== 'making')
       this.#lastFault = of.hasBeenReady ? 'it ended by itself' : 'it ended while it was starting';
     if (state === 'starting' && !of.hasBeenReady) this.#failed();

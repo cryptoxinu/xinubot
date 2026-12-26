@@ -126,7 +126,12 @@ public struct GuestFolder: Sendable {
 
   /// The guest with everything that belongs to it. It gets another name first, so half of one is never taken for one.
   public func delete(removeLogin: (String) throws -> Void = { _ in }) throws {
-    guard exists(root) else { return }
+    var info = stat()
+    guard lstat(path(root), &info) == 0 else {
+      let error = errno
+      if error == ENOENT { return }
+      throw CopyFault.system("lstat", error)
+    }
     let vm = root.deletingLastPathComponent()
     let gone = vm.appending(
       path: Self.gone + root.lastPathComponent, directoryHint: .isDirectory)

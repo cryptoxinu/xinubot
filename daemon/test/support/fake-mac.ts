@@ -144,6 +144,7 @@ export class FakeMac implements MacMachine {
 /** The large parts of this host. */
 export class FakeRoom implements MacAdmission {
   taken = 0;
+  readonly #held = new Set<FakeRoom['needs'][number]>();
   refuses: ErrorCode | null = null;
   readonly needs: {
     memoryBytes: number;
@@ -156,6 +157,8 @@ export class FakeRoom implements MacAdmission {
   freeBytes = Infinity;
 
   recheck(need: FakeRoom['needs'][number]): ReturnType<MacAdmission['recheck']> {
+    if (![...this.#held].some((held) => held.isKept === true && held.memoryBytes === need.memoryBytes))
+      return Promise.resolve({ ok: false, code: 'host_busy', why: 'no kept place of this size' });
     if (need.memoryBytes + 8 * 1024 ** 3 > this.freeBytes)
       return Promise.resolve({ ok: false, code: 'host_busy', why: 'other work needs its memory' });
     return Promise.resolve({ ok: true });
@@ -168,7 +171,14 @@ export class FakeRoom implements MacAdmission {
     if (this.refuses !== null)
       return Promise.resolve({ ok: false, code: this.refuses, why: 'other work needs its memory' });
     this.taken++;
-    return Promise.resolve({ ok: true, giveBack: () => void this.taken-- });
+    this.#held.add(need);
+    return Promise.resolve({
+      ok: true,
+      giveBack: () => {
+        this.#held.delete(need);
+        this.taken--;
+      },
+    });
   }
 }
 

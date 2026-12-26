@@ -35,17 +35,25 @@ public actor GuestHelper {
   private var host: LineChannel?
   private var told: (isSignedIn: Bool, hasDesktop: Bool)?
   private var quiet = 0
-  /// Once in the life of this program. A disk that says one thing and holds another would else keep it busy.
-  private var hasTriedToReplace = false
+  /// All connections share one budget, even if the disk never holds the promised kit.
+  private var replacements = 0
+  private var retry: Task<Void, Never>?
   static let replacementLimit = 6
   static let retryAfter: Double = 5
 
   private func retryReplacement() async {
     // Success exits this process. Only a failed attempt returns.
-    for _ in 1..<Self.replacementLimit {
-      guard (try? await clock.sleep(seconds: Self.retryAfter)) != nil, host != nil else { return }
+    while replacements < Self.replacementLimit {
+      guard (try? await clock.sleep(seconds: Self.retryAfter)) != nil, !Task.isCancelled
+      else { return }
+      replacements += 1
       system.replaceHelper()
     }
+  }
+
+  private func stopRetry() {
+    retry?.cancel()
+    retry = nil
   }
 
   /// `ask` asks the proxy once through the port that all programs here use.
@@ -63,12 +71,16 @@ public actor GuestHelper {
   /// A connection of the host. The newest one counts.
   public func serve(_ end: Int32) async {
     let channel = LineChannel(descriptor: end, longest: GuestWord.longest)
+    stopRetry()
     host?.close(.exit)
     host = channel
     for await line in channel.lines where host === channel {
       if let word = try? JSONDecoder().decode(HostWord.self, from: line) { take(word) }
     }
-    if host === channel { host = nil }
+    if host === channel {
+      stopRetry()
+      host = nil
+    }
   }
 
   /// Says every change at once, and how it stands each minute.
@@ -86,10 +98,12 @@ public actor GuestHelper {
       say()
     }
     if word.way == true { askOnce() }
-    if let kit = word.kit, kit != Self.version, !hasTriedToReplace {
-      hasTriedToReplace = true
-      system.replaceHelper()
-      Task { await retryReplacement() }
+    if let kit = word.kit, kit != Self.version, retry == nil, replacements < Self.replacementLimit {
+      if replacements == 0 {
+        replacements += 1
+        system.replaceHelper()
+      }
+      retry = Task { await retryReplacement() }
     }
     if word.stop == true { system.shutDown() }
   }

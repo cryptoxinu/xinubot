@@ -97,6 +97,23 @@ test('ready.spare: without the setting nothing starts by itself and nothing wait
   assert.deepEqual([orders(x), x.room.taken], [['start', 'stop'], 0]);
 });
 
+test('ready.comes_back: switching to always ready at the same size takes a new place', async () => {
+  const x = lab(null);
+  await begin(x);
+  assert.ok((await x.life.start('work')).ok);
+  await desktop(x);
+  x.wish = FOUR;
+  x.ready.look();
+  assert.deepEqual([x.mac.started, x.room.taken], [1, 1]);
+  x.mac.guest = null;
+  await x.clock.advance(10 * SECOND);
+  assert.equal(x.room.taken, 0);
+  await x.clock.advance(10 * SECOND);
+  assert.deepEqual([x.mac.started, x.room.taken], [2, 1]);
+  assert.deepEqual(x.room.needs.map((need) => need.isKept), [false, true]);
+  await desktop(x);
+});
+
 test('ready.rests: two minutes after the last lease it stands still with no way out, and a lease wakes it', async () => {
   const x = lab();
   await begin(x);

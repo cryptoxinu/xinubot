@@ -269,6 +269,21 @@ extension MachineBench {
     #expect(end.attempt == 4 && end.stage == .failed)
   }
 
+  @Test("a deletion that cannot begin leaves a warning and the password")
+  func deletionBlocked() async throws {
+    let b = try MachineBench()
+    b.around.logins.withLock { $0["personal"] = "kept" }
+    let obstacle = b.guest.root.deletingLastPathComponent().appending(path: ".deleting-personal")
+    try FileManager.default.createDirectory(at: obstacle, withIntermediateDirectories: false)
+    #expect(await code { try await b.keeper.delete() } == .toolFailed)
+    #expect(await b.keeper.details.warning != nil)
+    #expect(b.guest.isMade && b.around.logins.withLock { $0.count } == 1)
+    try FileManager.default.removeItem(at: obstacle)
+    try await b.keeper.delete()
+    #expect(await b.keeper.details.warning == nil)
+    #expect(b.isGone)
+  }
+
   @Test("a password removal failure survives until the next sweep")
   func retryDeletion() async throws {
     let b = try MachineBench()

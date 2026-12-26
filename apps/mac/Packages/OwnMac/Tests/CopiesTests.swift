@@ -174,6 +174,15 @@ import Testing
       FileManager.default.fileExists(atPath: damaged.live.appending(path: GuestFolder.disk).path()))
   }
 
+  @Test func deletionMustBeAbleToInspectTheGuest() throws {
+    let disk = guest.live.appending(path: GuestFolder.disk)
+    let blocked = GuestFolder(root: disk.appending(path: "personal", directoryHint: .isDirectory))
+    #expect(throws: CopyFault.system("lstat", ENOTDIR)) {
+      try blocked.delete { _ in Issue.record("the password must stay") }
+    }
+    #expect(Self.read(guest.live) == "first")
+  }
+
   @Test func aDeletedGuestIsNoneFromTheFirstStepOn() throws {
     struct Cut: Error {}
     let vm = scratch.url.appending(path: "vm")

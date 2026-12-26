@@ -249,6 +249,8 @@ extension MachineKeeper {
     } catch is DeletionFailed {
       cleared = nil
       cleanupPending = guest.files.state == .absent
+      // Only a renamed guest can be swept automatically. Otherwise the owner must retry.
+      if !cleanupPending { warning = "Deletion could not finish. Check the files and password." }
       throw HelperFailure(.toolFailed, "deletion could not finish. Check the files and password")
     } catch {
       throw HelperFailure(.toolFailed, "its files could not be changed")

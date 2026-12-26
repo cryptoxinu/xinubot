@@ -146,6 +146,34 @@ private final class Host: Sendable {
     #expect(system.state.withLock { $0.replaced } == GuestHelper.replacementLimit)
   }
 
+  @Test("replacement resumes after a disconnect with only the remaining attempts")
+  func resumesReplacement() async throws {
+    let ends = pair()
+    let serving = Task { [helper] in await helper.serve(ends.guest) }
+    let first = Host(ends.host)
+    try first.says(HostWord(kit: "other"))
+    await until { [clock] in clock.waits(GuestHelper.retryAfter) }
+    #expect(shutdown(first.end, SHUT_RDWR) == 0)
+    await serving.value
+    #expect(clock.sleepers == 0)
+    clock.advance(GuestHelper.retryAfter)
+    #expect(system.state.withLock { $0.replaced } == 1)
+
+    let next = meets()
+    try next.says(HostWord(kit: "other"))
+    try next.says(HostWord(now: 7))
+    _ = try await next.hears()
+    #expect(system.state.withLock { $0.replaced } == 1)
+    for expected in 2...GuestHelper.replacementLimit {
+      await until { [clock] in clock.waits(GuestHelper.retryAfter) }
+      clock.advance(GuestHelper.retryAfter)
+      await until { [system] in system.state.withLock { $0.replaced } == expected }
+    }
+    try next.says(HostWord(now: 8))
+    _ = try await next.hears()
+    #expect(clock.sleepers == 0)
+  }
+
   @Test("the newest connection counts, and a line that is too long ends one")
   func newest() async throws {
     let old = meets()

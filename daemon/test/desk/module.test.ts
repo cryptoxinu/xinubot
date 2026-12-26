@@ -705,8 +705,11 @@ test('own_mac.failures: three starts in a row that failed are one notice, also w
   const notices = (): number =>
     next.rows("SELECT 1 FROM cards WHERE json_extract(body, '$.code') = 'own_mac_broken'").length;
   assert.equal(notices(), 1);
-  assert.match(String((await row(next))?.['detail']), /Choose Set Back/);
-  assert.equal((await row(next))?.['state'], 'degraded');
+  const health = await row(next);
+  const detail = health?.['detail'];
+  assert.ok(typeof detail === 'string');
+  assert.match(detail, /Choose Set Back/);
+  assert.equal(health?.['state'], 'degraded');
   await assert.rejects(next.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
   assert.equal(notices(), 1);
   // The owner has set it back at the Mac.
