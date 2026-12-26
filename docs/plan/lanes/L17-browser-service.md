@@ -48,7 +48,7 @@ Only these. Do not load the rest of the plan.
 - `spike-results/E3.md`; `03-decisions.md` D14, D15, D16, D21, D33 (GAP-15 to GAP-17)
 - `08-rulings.md` R-020 (steps 1 and 7), R-023, R-042 (profiles), R-060 to R-064, R-082, R-098, R-101, R-110 (a), R-121
 - `07-contracts.md` section 2 rows `leases`, `accounts`, `cards`; section 3 (`lease.changed`, `run.state`, `needs`);
-  section 4 rows `WS /live/{leaseId}`, `POST /cards/{id}/answer`, `POST /accounts`; section 5 (`challenge`, `sign_in`);
+  section 4 rows `POST /cards/{id}/answer`, `POST /accounts`; section 5 (`challenge`, `sign_in`);
   section 6 rows `browser`, `sign_in`; section 7 (`BrowserService`, `Subject`, `DaemonModule`); sections 9, 11 and 12
 - `02-architecture.md` sections 3.3, 8 ("Browser actions", "Addresses"), 10
 - `04-security.md` the ids under "Security requirements"; ST-18, ST-21 to ST-26, ST-47, ST-60, ST-61, ST-84
@@ -64,7 +64,7 @@ Only these. Do not load the rest of the plan.
   actions, screenshots, downloads into quarantine, uploads of approved files.
 - The effect classifier with its labelled set; navigation rules; rungs 5 to 7; the `challenge` card.
 - Empty contexts for public pages; signed-in sites as connections with a check of who it is; Tier 0 sign-in (tool, card,
-  the hold L18a reuses). `WS /live/{leaseId}` and a minimal live view for both apps.
+  the hold L18a reuses). The browser as a source of L54's view.
 
 ## Out of scope
 
@@ -160,19 +160,13 @@ function registerSignInTier(t: SignInTier): void;                            // 
 ```
 
 `outline` has one indented line per element: role, name, state, `[ref=e12]`, a link's address. A tab is a `leases` row
-of kind `tab` whose `resource` is its address; a control session is one of kind `live_view` whose `resource` is the
-tab's lease id. Every change emits `lease.changed`.
+of kind `tab` whose `resource` is its address. Every change emits `lease.changed`.
 
 | Part | Contract |
 |---|---|
 | Site connection | , registered with L36's `registerConnection`: `id: 'site'`, `accountKind: 'site'`, `route: 'browser'`, `signIn: 'live_view'`, with `identity`, `proof` (the name shown and the page's title), `health` (the last result; it never starts Chrome), `stop` (closes its tabs), `revoke` (signs out where a sign-out address is known, then clears the site's cookies) and `removeBy`. The row has the exact `origin_url`, unique per space, `identity_key`, `tier` 0 and `config` `{signInUrl, origins[], identity?: {url, selector}, searchUrl?}`; `origins` are further hosts of the same site. The owner adds it on the Connections screen, or by naming the site: `ensureSite(space, origin, by)` makes the row in the state `needs_sign_in` for a caller that proves the origin came from his own words or from the place of a kept login (R-498; the callers are L89d, L46 and L18a, and the tool registry holds no such operation). A bot cannot. `signInUrl` is stored at his first sign-in. |
 | Module | `browser`, not core. Provides `BrowserService` and `registerSignInTier`; requires the ports of L03, L06, L08 and L16 and the registry of L36a. While it is off, L16's ladder ends at rung 4. |
-| Live view | `mountSocket('/live/{leaseId}', handler)` of L02 (SEC-009). Its messages join `proto/schema/` and are never stored. The screen is `Surface` `live-view`, registered for both apps. |
-
-| Direction | Messages |
-|---|---|
-| To the client | `hello` (`leaseId`, `url`, `width`, `height`, `control`, `focus?`: a rectangle; the client shows that part, and the daemon refuses input outside it); `frame` (`n`, `width`, `height`) followed by one binary JPEG; `control` (`holder`: `agent`, `owner`, `none`; `until`); `closed` (`reason`) |
-| To the daemon | `ack` (`n`); `take_control`; `renew_control`; `release_control`; `done`; `give_up`; `input` (`tap`, `scroll`, `text`, `key`), accepted only while this client holds control |
+| The view | None of this lane's own. The browser is registered with L54's `Computers` as the source `browser` (`07-contracts.md`, sections 13.14 and 13.15); the socket `WS /computer/{id}`, its messages and the screen are L54's |
 
 ## Behaviour
 
@@ -254,14 +248,10 @@ tab's lease id. Every change emits `lease.changed`.
 | 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Expiry gives `expired`, and the row stays `needs_sign_in`. |
 | 33 | `hold` stops screenshots, snapshots, page text and network logging of that tab for every caller; `fill` stops its live view as well. A holder that fails closes the tab. |
 
-### Live view
+### The view
 
-| Rule | |
-|---|---|
-| 34 | It serves one paired phone or Mac at a time, for one leased tab. Frames are sent only after the last was acknowledged, at most 10 a second. Frames, taps and typed text are never stored or logged. |
-| 35 | A control session lasts 15 minutes, can be renewed by the owner, and is separate from the tab lease. While it runs every agent action on that tab is `conflict`. It ends on `release_control`, `done` or time. |
-| 36 | A dropped connection does not hand control back: the session ends at its time unless it reconnects. The lease stands and nothing is submitted. Revoking the device ends it at once. |
-| 37 | The screen shows the frame, the address, the time left and buttons for take, renew and release control, done and give up. It sends no input before control is granted and covers itself when the app leaves the foreground. |
+Rules 34 to 37 are gone and their numbers are not used again. The picture, the owner's control and what ends it are L54's
+rules; what this lane answers as a source stands in the table at the top.
 
 ### Public pages, signed-in sites and Chrome's own updates
 

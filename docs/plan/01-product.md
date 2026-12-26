@@ -990,10 +990,10 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 81 | Import memory from another assistant | Should | Saves re-teaching; Phase 2 | Importers in Arch 7.2, `origin=imported` |
 | 82 | Team memory review | Skip | One owner | None |
 | 83 | Launch coding agents | Later | Not among the stated uses | None yet |
-| 84 | Shopping and checkout | Should | An owner ask. A hard block until lane L43; then a merchant, a maximum and a signature (R-169); Phase 6 | Purchases through an instrument with its own limit; L43c |
+| 84 | Shopping and checkout | Should | An owner ask. A hard block until lane L83; then a merchant, a maximum and a signature (R-325); Phase 4 | Paying with a card of the vault; L83 |
 | 85 | Built-in travel and dining booking | Should | A booking without payment is a form on a site (lane L46). A paid one is a purchase | Trips tracker, `trip` card; L46, L43c |
 | 86 | Bank and broker views | Should | The stock research system needs the account it reports on; views only read | Read-only connections; L43a |
-| 87 | X account actions | Should | One more channel of the owner: posts and replies go through the outbound path as sends to the public | Lane L44; X search stays row 104 |
+| 87 | X account actions | Should | One more channel of the owner: posts and replies go through the outbound path as sends to the public | Lane L44, Phase 5; X search stays row 104 |
 | 88 | Plans, credits and referrals | Skip | No billing (Arch 14) | None |
 | 89 | Usage breakdown | Must | Running out of usage is a main complaint | `usage` by bot, run and automation; money left, the date a limit is reached at this week's pace, credit loaded with each provider, quota and reset time |
 | 90 | Settings | Must | Rules, models and notifications need a screen | Phone settings; files stay editable |
@@ -1025,7 +1025,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | X5 | Same style from every model | Must | Changing the model must not change the voice | One lint for every model, the owner's 30-draft review at two gates, five accepted exemplars before a grant may send; `model.writing` |
 | X6 | Trackers | Must | Pipeline and trips need structured data | `collections`, `records`, tracker views |
 | X7 | Bring your own model, with failover | Must | Owner ask; avoids one vendor's limit | Native lane and fallback chain |
-| X8 | Use of existing model subscriptions | Later | Lowers cost for interactive work; opened in Phase 6 only when a real task has failed without it, and only if spike E2 allows it | Runtime lane, owner-initiated turns only |
+| X8 | Use of existing model subscriptions | Should | Lowers cost for interactive work. Only for turns the owner starts; work by itself runs on a key | L39 for the Claude plan; L32 for the ChatGPT plan |
 | X9 | Local models | Should | Low-cost background work when evals pass | Native lane with a local endpoint |
 | X10 | Local-first, readable data | Must | The owner keeps the data and can fix it | `xinu.db`, Markdown home folder under git |
 | X11 | Rule taint tracking | Must | Hostile mail must not cause actions | Labels, and step 7 of the policy engine |

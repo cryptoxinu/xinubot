@@ -11,7 +11,7 @@ the form R-nnn are rules in `08-rulings.md`. Where this file disagrees with one,
 |---|---|---|---|
 | Builder | Claude Opus 5.6 | Builds one lane or slice at a time from its brief, tests first, on a branch. | Its branch, its own row in the live tracker (1.3), new entries in `CHANGES.md` |
 | Auditor | GPT-6.3 Astra | Reviews the diff of each lane or slice against its brief, the rulings and the security requirements. Runs the gate itself. | Its own findings file, outside the repository, and nothing else |
-| Designer | Claude Fable 5.2 | Owns this plan. Rules on change requests. Records phase gates. Re-plans at phase ends. | The plan documents, the briefs, the rulings in `CHANGES.md`, the phase gate table |
+| Designer | Claude Opus 5.6 | Owns this plan. Rules on change requests. Records phase gates. Re-plans at phase ends. | The plan documents, the briefs, the rulings in `CHANGES.md`, the phase gate table |
 | Owner | the one user of the installation that is being built | Approves pushes and phase gates, supplies accounts and keys, does the checks only a person can do. | Nothing has to be written by hand |
 
 Eight lanes (L09, L13, L18, L19, L20, L25, L28, L38) are built in slices, such as L09a and L09b. A slice is treated as a lane
@@ -56,7 +56,14 @@ its slices.
 
 A check that only a later lane makes possible is listed in that later lane's gate. It is not counted as passed here.
 
-At most three lanes or slices are open at once. Rows that are `open`, `in_audit` or `changes_requested` count.
+**How it runs since 2026-12-23**, by the owner's order. It wins over the steps above and over 1.3 where they differ.
+
+- Many lanes are open at once: as many as the hosted test machines carry and as do not change the same files.
+- A lane branches from `build/next` and is joined there with a merge commit, several at a time once they were tested
+  together. `build/next` goes to `main` in one pull request.
+- One approval of the owner covers the pushes of the whole build. Every check before a push stays.
+- A lane opens when what it needs is merged. It does not wait for the gate of the phase before: what only the owner can
+  check is collected and stays due, and nothing real is connected before the gate that says so.
 
 ### 1.3 Surviving context loss
 
@@ -92,8 +99,7 @@ A cold session decides what to do in this order:
 1. A row that is `changes_requested` or `open` with no session label: claim it, read its brief, run `git status` and
    `git log -5` on its branch, start from the resume commit and carry on from "next step".
 2. A row with a label belongs to another session. Leave it alone unless the owner says that session has ended.
-3. Otherwise, if fewer than three are open, take the first `todo` row whose "Needs" (section 6) are all `done`.
-   A lane opens only after the gate of the phase before it is signed off.
+3. Otherwise take the first `todo` row whose "Needs" (section 6) are all `done`.
 4. If nothing qualifies, tell the owner what is blocked and which item under "Waiting on the owner" would release it.
 
 ### 1.4 Change requests
@@ -202,7 +208,7 @@ pass or fail (R-073, R-092).
 | 2 | Bots that remember and sound right | L35a, L11, L12, L16, L27a, L89a, L13a, L14, L34, L36a, L36d, L20a, L15, L15b, L42a, L53, L42b, L42c, L42e, L19a, L91a, L90a, L45a, L48a, L48b, E21, E15, L80a, L81a, L80b, L81b, L87, L89b, L85b; then E13, L71, L70a, L70b; the house beside them: L92a as soon as L11 is merged, then L92i and L92j | The Mac app beside the phone app. Several bots in Work and Personal with memory and voices, set up in one evening from one screen. One real mail account is read, and drafts for it come out in the right voice for the owner to review. Nothing is sent yet. Reminders in any wording, on time while the host is down, a morning card, and one place that decides for all bots when anything unasked speaks (R-458). The build has proven a full restore on a clean account before any real data, and the owner's own backup set has passed a light test before the first real account is connected (R-118). A bot learns a task from what the owner says, picks it without a command, asks once, holds his rules by code and says what it could not do (R-370 to R-376); its sources are search, fetch, files and the mail that is read. Whatever a bot shows is a card or a page that the apps draw from one kit, on both apps, changed in place: a comparison, a quiz, a decision with sliders, today (R-400 to R-427). **The house, first slice (L92a):** the devices of his home found by listening, tiles in Rooms on the iPhone and the Mac, switching by a tap and by a sentence in the chat, and a new device offered when it appears (R-460 to R-474). |
 | 3 | Channels and schedule | L13b, L27b, L19b, L20b, L24, L21, L21b, L22, L23, L93, L94, L91b, L91c, L91d, L28a, L36b, L37a, L38a, L38b, L38c, L41a, L90b, L41b, L89c, L42d, L50a, L50b, L36c, E20, L45b, L47a, L47b, L45c, L86, L92b, L92c, L92d | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, watched jobs, a wiki the bots keep. What the bots notice by themselves, prepared for one tap, the calendar checked before the day, and tracking by talking (section 28 of the rulings). Skills the bots improve and a new bot made by talking (R-341). Updates from elsewhere with a way back (R-334). Checked work on PDF files by library: pages, searchable scans, blacking out. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. A taught task as a routine or a watch, with a tool of its own, and sources that have an interface (R-383, R-384). Views he keeps, fresh with no model call: a tracker, a trip, a table plan, on the bot and on Home; pages and small apps of a system, with a stock picker on paper (R-427). Automations of the house made by talking, which run as code with no model (L92b); the lock and the garage behind a signed sheet (L92c); the helped way for a device with no direct route (L92d). |
 | 4 | Browser, the view, sign-in and documents | L54, L17, L89d, L18a, L52a, L18b, L52b, L51a, L43a, L46a, L46b, E11, E23, L82a, L89e, L89f, L82b, L83, L92h, E26 | The owner watches a bot work in its browser from the iPhone or the Mac and takes over with one Face ID. A real browser with tab limits and challenge hand-off; sign-in by hand, then with a login the owner picks from Apple Passwords, then kept logins. Letters, reports and contracts from templates, checked page by page. Read-only views of money accounts. The full web ladder of journey S6; journeys S20 to S22. A form on a site filled and sent from one signed sheet (S12). The browser is the bot's first computer (R-221). Spike E11 tries a Mac of the bot's own on the host. A taught task on sites: several at once, his accounts and codes, one comparison whose numbers code copied, and repeats that cost no model request (R-377 to R-382). Spike E23 tries whether a free page of a bot can be closed (R-421). A connector the bot builds for a device nobody supports (L92h). Spike E26 tries whether the phone can pair a new device itself. |
-| 5 | Phone polish and extension | L25a, L25b, L26, L35b, L28b, L25c, L51b, L43b, L60a, L84a, L84b, L89g, L90c, L92e, L92f | The full phone app, voice, and plug-ins. The bot's Mac as a machine: a macOS guest the owner creates, starts and sets back (R-222). **Milestone "Extended"**. A task taught by showing it once in the view (R-385). A kept view as a widget (L25c) and in a window of its own on the Mac (L35b). The free page, only on a yes of E23 (R-426). The house as a widget, in Control Centre and by Siri (L92e), and a new device paired from the phone, only on a yes of E26 (L92f). |
+| 5 | Phone polish and extension | L25a, L25b, L26, L35b, L28b, L25c, L51b, L43b, L60a, L84a, L84b, L89g, L90c, L92e, L92f, L44 | The full phone app, voice, and plug-ins. The bot's Mac as a machine: a macOS guest the owner creates, starts and sets back (R-222). **Milestone "Extended"**. A task taught by showing it once in the view (R-385). A kept view as a widget (L25c) and in a window of its own on the Mac (L35b). The free page, only on a yes of E23 (R-426). The house as a widget, in Control Centre and by Siri (L92e), and a new device paired from the phone, only on a yes of E26 (L92f). |
 | 6 | Reach | E4, L29, L30, L60b, L33, L43c, L70c; on demand L31, E2, L32; L92g; on the owner's word E27 | Desktop control on a second Mac paired as a node, the bot's Mac with its screen and hands in the view (R-223), hardening, the soak. The container tier and the vendor runtimes are each opened only when a real task has failed without them (R-126). A house that is not where the host stands, through a bridge on a node (L92g). |
 
 **The E5 condition.** If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lanes
@@ -454,6 +460,7 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 | L92e | The house: outside the app | M | L92i, L25a | A widget with four tiles, a control in Control Centre, App Intents so that Siri and Shortcuts switch a thing, and the Mac's menu; each goes through the same route as a tap, and on a locked phone a guarded thing asks to unlock first (R-474, point 8). | `house.outside`: a widget tap and a control act inside 1.5 seconds from a cold start; ST-316. |
 | L92f | The house: the phone pairs | M | L92j, E26 | A new Matter device is taken in by the iPhone over Bluetooth with the system's own flow, given the home's network, and handed to the host, which joins as one more controller. No key of the fabric is on the phone. Built only on a yes of E26 and only as its result says; otherwise `dropped` (R-466). | `house.phone_pairs`, on a real phone: each test device from the scan to its tile in at most 60 seconds; the phone holds nothing of a device after the hand-over. |
 | L43b | Money: orders | L | L43a, L41a, L42c | The money sheet and its layout; the gate in place of the hard block; real orders from the owner's exact instruction or from one version of a system after 14 days on its paper book; one currency and one limit over what is lost, held and pending; one order once; fills, the daily comparison, Stop (R-169). A provider spike, a second audit and the owner's go come first. | No request to the service without a sheet; one order for each intent in 100 kills; the limit on loss is never exceeded in any step of any test; day C: 2 asks and the work finished. |
+| L44 | The owner's X account | M | L13b, L16, L36a, L42c | The owner's own X account as a connection: their posts, replies to them and one conversation read through the service's own API; posts and replies through the outbound path as sends to the public (R-159); following and unfollowing under a term; taking back an own post of the last hour. Searching X stays L16's. | One post for each intent over kills at every step; nothing goes out without the text shown or a signed "send" for the public; a text from outside causes no post and no follow; a refused or limited request is told and never repeated blindly. |
 | L60a | The bot's Mac: the machine | M | E11, L03, L06, L08, L16 | `xinu-vm`, our own program on Apple's Virtualization framework: the owner creates one macOS guest at the Mac; checks of count, licence, memory and disk; start for a lease or the owner, stop when idle; the link that ends at the proxy; copies, going back and reset. | A guest is made in at most 45 minutes and starts 10 times in 10 within 30 seconds while the host is locked; 0 routes but the proxy from inside; 0 processes an idle hour later; a start under memory pressure answers `host_busy` and starts nothing. |
 
 ### Phase 6: reach
@@ -472,12 +479,7 @@ If the E5 condition holds, L17 is built in this phase, before L22, L23 and L24.
 
 ### Lanes that follow from R-153 to R-169
 
-L41, L42 and L43 have briefs and rows in the phase tables above. One more is named and gets a brief, a row and an
-audit of the brief before it opens:
-
-| Lane | Phase | Size | Needs | Delivers |
-|---|---|---|---|---|
-| L44, the owner's X account | 5 | M | L13b, L16, L36a, L42c | Posts and replies through the outbound path as sends to the public; follows under a term |
+L41 to L44 have briefs and rows in the phase tables above. The brief of L44 is audited before the lane opens.
 
 **The order after the walk of the owner's journeys (R-341).** L27 was in Phase 5 and L41b in Phase 5 behind L25a and
 L35b; neither needs anything built after Phase 3. L27 is now in Phase 3 after L19a, and L41b in Phase 4 on L41a, L09b
@@ -528,7 +530,7 @@ L92b to L92d are part of the gate
 Order: L42a to L42c open as soon as the lanes of Phase 1 are merged, since every later lane is judged through them.
 Then L19a with reminders and free jobs, then L41 with its stock research example on paper, then L42d with the first
 sends. L43a follows, so that a report can show the real account. L43b opens only after a system has run on paper for
-14 days. L44 and L43c come last. Which tools and permissions of the Mac full access turns on is planned apart, with
+14 days. L44 comes last; L83 has taken the place of L43c. Which tools and permissions of the Mac full access turns on is planned apart, with
 rules from R-190 and lanes from L50. L46, the errands, is another design's lane; it needs L42c, and days B and D are
 its gates.
 
@@ -656,6 +658,7 @@ Phase 5   L25a -> L25b
 
           L25c last (optional)
           L51b (L51a)
+          L13b, L36a, L42c -> L44 (L16 too)
           L60a (E11)
           L90c (L90b, E23)
           L25a -> L92e (L92i too);  E26 -> L92f (L92j too)
@@ -666,8 +669,8 @@ Phase 6   E4 -> L29 -> L30 -> L33 (every lane that is built) -> L70c
           on demand: L31, the container; E2 -> L32; on the owner's word: E27 (L92j)
 ```
 
-At most three lanes or slices are open at once, so audits keep pace and merge conflicts stay small. When more than three
-could start, take them in the order of the rows in `PROGRESS.md`.
+When more lanes could start than the test machines carry, take them in the order of the rows in `PROGRESS.md`. Lanes that
+change the same files go one after another, so that merge conflicts stay small.
 
 ## 8. Risks to the plan
 
