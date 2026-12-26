@@ -91,8 +91,8 @@ export function mailTool(p: MailToolParts): Tool {
     notYet: {
       changes: {
         ...{ kind: 'not_built', lane: 'L20b' },
-        what: 'I cannot send, label or archive mail in this version.',
-        nearest: 'I can find and read the mails, and write a draft of an answer.',
+        what: 'I can read and draft mail. Labels and archiving come with sending.',
+        nearest: 'I can find the mails and write a draft of an answer.',
       },
       no_account: {
         kind: 'needs_you',
