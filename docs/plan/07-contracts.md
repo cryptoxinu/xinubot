@@ -992,8 +992,9 @@ function registerLinkedInput(l: LinkedInput): void;      // also what the bot of
 // `NewLinkedRun.beside` makes it a root of its own. Its message carries the id of this run from the start, so the run at
 // work never finds it unread. `delegation.beside(r, message)` decides it, inside the transaction of the route.
 // `LinkedInput.files(r, runId)`: the files of that message which the guest gets, for this run alone (1182). `heldFile` in
-// tools/files/attachments.ts asks it for whoever reads a file by its digest. `registerTurnHandler(…, { files: true })`: that
-// handler is also asked about a message with files (`hasFile`); all others hear nothing of one.
+// tools/files/attachments.ts asks it for whoever reads a file by its digest; of all others a guest has only those of its
+// own talks (`isForeign`, 1223). `registerTurnHandler(…, { files: true })`: that handler is also asked about a message with
+// files (`hasFile`); all others hear nothing of one.
 // bots/delegation/  For a part that is no tool. Each call belongs to a step and gives the ToolResult of that step.
 interface Delegation {                                   // port `delegation`
   consult: { facts; begin; end; answer };  handoff: { facts; run };

@@ -2181,7 +2181,8 @@ arrives as an attachment, code writes entries for memory search: the file first,
 and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
 spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
 while idle. A run that may not open a file of its space, such as a guest who was not given it (1182), finds nothing of
-its entries either, and they are not counted for it (1203).
+its entries either, and they are not counted for it (1203). For a guest the default is no: it has the files of its own
+talks and those that it was given, and no other, whichever way that one came to somebody else (1223).
 
 **R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
 owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
@@ -8656,8 +8657,8 @@ it is meant.
 2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
    asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
    (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either. For a
-   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none that it
-   was not given (1203).
+   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none but its
+   own and those that it was given (1203, 1223).
 3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
    without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
    finds nothing would leave the owner with nothing.

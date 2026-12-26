@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { type Sent, kitchen, latest, words } from '../support/kitchen.ts';
+import { type Sent, kitchen, latest, shows, words } from '../support/kitchen.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putFact } from '../support/put-bot.ts';
@@ -28,18 +28,6 @@ const reads = (path: string): Turn => ({
 const all = (s: Seen | undefined): string => JSON.stringify(s?.blocks);
 const last = (s: Seen | undefined): string => JSON.stringify(s?.blocks.at(-1));
 
-/** A bot shows a file on a card of this talk. `spaces`: where its contents come from. */
-async function shows(d: WholeDaemon, threadId: string, f: Sent, spaces = ['personal']): Promise<void> {
-  const labels: Labels = { ...NO_LABELS, spaces, private: true };
-  async function* bytes(): AsyncGenerator<Uint8Array> {
-    yield await Promise.resolve(new Uint8Array(f.bytes));
-  }
-  const about = { mediaType: f.mediaType, origin: 'agent', labels, maxBytes: 10_000 } as const;
-  const { sha256: blob } = await d.host.port('blobs').put(bytes(), about);
-  d.store.tx((tx) => {
-    tx.putCard({ kind: 'file', body: { blob, name: f.name }, threadId, createdBy: 'bot', labels });
-  });
-}
 const allergy = (d: WholeDaemon, ...told: string[]): void =>
   d.store.tx((tx) => {
     putFact(tx, {
