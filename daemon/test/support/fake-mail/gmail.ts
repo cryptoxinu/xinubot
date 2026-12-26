@@ -1,6 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
-import { type Mail, type MailBox, type Query, hasFile, json, previewOf, wordsOf } from './box.ts';
+import { type Mail, type MailBox, type Query, hasFile, isNamed, json, previewOf, wordsOf } from './box.ts';
 
 // The Gmail API as its public reference describes it (24 December 2026), for a program that may only read.
 
@@ -18,9 +18,12 @@ const isAway = (m: Mail): boolean => m.folder === 'bin' || m.folder === 'spam';
 const b64 = (data: Uint8Array | string): string => Buffer.from(data).toString('base64url');
 
 /** One question in the search language of Gmail, as far as anybody here asks one. */
-export function finds(q: string, m: Mail): boolean {
-  const parts = [...q.matchAll(/(-)?(?:([a-z]+):)?(?:"([^"]*)"|([^\s"]+))/g)];
-  return parts.every(([, not, op, inQuotes, bare]) => {
+export const finds = (q: string, m: Mail): boolean => each(q, m).every(Boolean);
+/** What each part of a question says of this mail. In `{a b}` one of them is enough. */
+function each(q: string, m: Mail): boolean[] {
+  const parts = [...q.matchAll(/(-)?(?:\{([^{}]*)\}|(?:([a-z]+):)?(?:"([^"]*)"|([^\s"{}]+)))/g)];
+  return parts.map(([, not, either, op, inQuotes, bare]) => {
+    if (either !== undefined) return each(either, m).some(Boolean) !== (not === '-');
     const v = (inQuotes ?? bare ?? '').toLowerCase();
     const is = ((): boolean => {
       switch (op) {
@@ -30,6 +33,8 @@ export function finds(q: string, m: Mail): boolean {
           return [...m.to, ...m.cc].some((x) => x.toLowerCase().includes(v));
         case 'subject':
           return m.subject.toLowerCase().includes(v);
+        case 'filename':
+          return isNamed(m, v);
         case 'after':
           return m.at >= timeOf(v);
         case 'before':

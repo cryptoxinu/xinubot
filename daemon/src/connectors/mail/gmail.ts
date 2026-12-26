@@ -102,7 +102,7 @@ export class Gmail implements MailBackend {
     return this.#heads(c, await this.#ids(c, query, limit));
   }
   async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
-    const ids = await this.#ids(c, { q: queryOf({ ...q, hasAttachment: true }) }, limit);
+    const ids = await this.#ids(c, { q: queryOf({ ...q, hasAttachment: true }, orNamed) }, limit);
     const all = await eachOf(ids, AT_ONCE, (id) => orGone(this.filed(c, id)));
     return all.filter((m) => m !== null);
   }
@@ -306,10 +306,13 @@ const quoted = (s: string): string =>
     .replaceAll(/["\\{}()]/g, ' ')
     .replaceAll(/\s+/g, ' ')
     .trim()}"`;
-export function queryOf(q: MailQuery): string {
+/** In the mail, or in the name of a file of it. */
+const orNamed = (word: string): string => `{${quoted(word)} filename:${quoted(word)}}`;
+/** `wordOf`: how one word of the text is asked for. */
+export function queryOf(q: MailQuery, wordOf = quoted): string {
   const day = (s: string): string => s.replaceAll('-', '/');
   return [
-    ...(q.text === undefined ? [] : wordsOf(q.text).map(quoted)),
+    ...(q.text === undefined ? [] : wordsOf(q.text).map((w) => wordOf(w))),
     ...(q.from === undefined ? [] : [`from:${quoted(q.from)}`]),
     ...(q.to === undefined ? [] : [`to:${quoted(q.to)}`]),
     ...(q.subject === undefined ? [] : [`subject:${quoted(q.subject)}`]),

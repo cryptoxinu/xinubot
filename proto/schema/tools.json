@@ -105,7 +105,7 @@
       "load": "deferred",
       "lane": "L47a",
       "labels": ["per_result", "private"],
-      "operations": { "search": { "effect": "read" } }
+      "operations": { "search": { "effect": "read" }, "hand_over": { "effect": "internal_write" } }
     },
     "session_search": {
       "load": "always",

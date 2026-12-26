@@ -50,7 +50,8 @@ export function ranked<F extends Named>(query: string, all: readonly F[], limit:
   const fits = all
     .map((f) => ({ f, n: score(asked, f) }))
     .filter(({ n }) => n > 0)
-    .sort((a, b) => b.n - a.n || (a.f.name + a.f.operation < b.f.name + b.f.operation ? -1 : 1))
+    // Those of one tool stay in its own order: what comes first is what one begins with.
+    .sort((a, b) => b.n - a.n || (a.f.name === b.f.name ? 0 : a.f.name < b.f.name ? -1 : 1))
     .map(({ f }) => f);
   const taken = new Map<string, number>();
   const isEarly = new Map(

@@ -109,6 +109,9 @@ export const wordsOf = (m: Mail): string =>
   [m.subject, m.text ?? '', (m.html ?? '').replaceAll(/<[^>]*>/g, ' '), m.from, ...m.to, ...m.cc]
     .join('\n')
     .toLowerCase();
+/** Whether a file of it has this in its name. */
+export const isNamed = (m: Mail, part: string): boolean =>
+  m.files.some((f) => f.inline !== true && f.name.toLowerCase().includes(part));
 export const hasFile = (m: Mail): boolean => m.files.some((f) => f.inline !== true);
 export const previewOf = (m: Mail): string =>
   (m.text ?? (m.html ?? '').replaceAll(/<style[\s\S]*?<\/style>|<[^>]*>/g, ' '))

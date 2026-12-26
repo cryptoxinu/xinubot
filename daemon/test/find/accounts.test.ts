@@ -79,6 +79,8 @@ for (const provider of ['google', 'microsoft'] as const satisfies MailProvider[]
     });
     box.sent({ id: 'm-2', subject: 'The lease', at: APRIL + 1, files: [{ name: 'Lease.docx', ...lease }] });
     box.put({ subject: 'The lease', text: 'No file here.', at: APRIL });
+    const promised = { subject: 'Papers', text: 'As promised.', at: APRIL };
+    box.put({ ...promised, files: [{ name: 'Tenancy flat.pdf', ...lease }] });
     box.put({
       subject: 'Lease of old',
       at: Date.UTC(2020, 1, 1),
@@ -118,6 +120,9 @@ for (const provider of ['google', 'microsoft'] as const satisfies MailProvider[]
       if (a.query.get('format') === 'full') assert.doesNotMatch(a.query.get('fields') ?? 'data', /\bdata\b/);
       assert.doesNotMatch(a.query.get('$select') ?? '', /\bbody\b/, 'a text was read');
     }
+
+    const byFile = await inTime(x, source.search(asked(['tenancy', 'flat']), to));
+    assert.deepEqual(names(byFile.hits), ['Tenancy flat.pdf'], 'its mail does not name it');
 
     // Nothing of those days, so the days are let go.
     const never = { ...spring, days: { from: '2019-02-01', to: '2019-02-02' } };

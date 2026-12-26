@@ -364,14 +364,17 @@ const timeOf = (at: number): string => new Date(at).toISOString().replace(/\.\d+
 const CONVERSATION = /^[\w+/=-]{1,500}$/;
 
 /** The search of Microsoft (KQL). Each value stands in quotes, so that no word in it is a command. */
-export function queryOf(q: MailQuery): string {
-  const value = (s: string): string =>
-    `"${s
-      .replaceAll(/["\\*():<>=]/g, ' ')
-      .replaceAll(/\s+/g, ' ')
-      .trim()}"`;
+const value = (s: string): string =>
+  `"${s
+    .replaceAll(/["\\*():<>=]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim()}"`;
+/** In the mail, or in the name of a file of it: Microsoft looks at that only when it is asked to. */
+const orNamed = (word: string): string => `(${value(word)} OR attachment:${value(word)})`;
+/** `wordOf`: how one word of the text is asked for. */
+export function queryOf(q: MailQuery, wordOf = value): string {
   return [
-    ...(q.text === undefined ? [] : wordsOf(q.text).map(value)),
+    ...(q.text === undefined ? [] : wordsOf(q.text).map((w) => wordOf(w))),
     ...(q.from === undefined ? [] : [`from:${value(q.from)}`]),
     ...(q.to === undefined ? [] : [`(to:${value(q.to)} OR cc:${value(q.to)})`]),
     ...(q.subject === undefined ? [] : [`subject:${value(q.subject)}`]),

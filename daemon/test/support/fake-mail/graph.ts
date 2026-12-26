@@ -1,6 +1,16 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
-import { type Mail, type MailBox, type Query, hasFile, json, personIn, previewOf, wordsOf } from './box.ts';
+import {
+  type Mail,
+  type MailBox,
+  type Query,
+  hasFile,
+  isNamed,
+  json,
+  personIn,
+  previewOf,
+  wordsOf,
+} from './box.ts';
 
 // Mail in Microsoft Graph 1.0 as its public reference describes it (24 December 2026), for a program that may only read.
 
@@ -53,6 +63,8 @@ function one(part: string, m: Mail): boolean | null {
       return inAny(m.cc);
     case 'subject':
       return inAny([m.subject]);
+    case 'attachment':
+      return isNamed(m, v);
     case 'category':
       return m.labels.some((l) => l.toLowerCase() === v);
     default:
