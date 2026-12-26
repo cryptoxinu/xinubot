@@ -117,11 +117,11 @@ function openPlain(bytes: Buffer, suffix: string, { today, separator, isExport }
   if (/^\s*<\?xml[^]*(?:schemas-microsoft-com:office|<\?mso-application)/i.test(head))
     throw saveAs('an Office file of the old XML kind');
   if (isHtml(head)) return { doc: openHtml(text.bytes.toString('utf8'), text) };
-  const { mark, share, lines } = shapeOf(text.bytes);
+  const { mark, share, lines, isBelow } = shapeOf(text.bytes);
   const isNamed = TABLES.has(suffix);
   const isMarkup = /^\s*(?:<\?xml|[{[]\s*["{[\]}])/.test(head);
   // An export of a bank can have more lines around its table than in it.
-  const isAlike = share >= 0.5 || isExport === true;
+  const isAlike = share >= 0.5 || isBelow || isExport === true;
   const isTable = isNamed ? mark === null || isAlike : mark !== null && share >= 0.8 && lines > 1;
   return isTable && !isMarkup
     ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab', today) }
