@@ -89,15 +89,17 @@ export function scanPieces(all: readonly Piece[], clean?: Clean): Finding[] {
   }
 }
 
-/** A file as the scanner can read it: a kept installation goes in file by file. `blob` is the id under which git gave it. */
-function filePieces(content: Buffer, at: Piece['at'], blob?: string): Piece[] {
-  const id = blobId(content);
-  const known = blob === undefined || blob === id ? { key: contentKey(id, at.file) } : {};
+/**
+ * A file as the scanner can read it: a kept installation goes in file by file. Its key comes from what was read, not from
+ * what git was asked for, so a content that git could not give is never taken for read.
+ */
+function filePieces(content: Buffer, at: Piece['at']): Piece[] {
+  const key = contentKey(blobId(content), at.file);
   const inside = isKeep(content) ? textsOfKeep(content) : null;
-  if (inside === null) return [{ content, at, ...known }];
+  if (inside === null) return [{ content, at, key }];
   return inside.map((f) => ({
     ...{ content: f.text, at: { ...at, file: `${at.file}!${f.path}` }, lines: false },
-    ...known,
+    key,
   }));
 }
 
@@ -168,7 +170,7 @@ export function scanSecretsInCommits(
   );
   const pieces = [
     ...unread.flatMap((v) =>
-      filePieces(blobs.get(v.blob) ?? Buffer.alloc(0), { file: v.path, commit: v.commit }, v.blob),
+      filePieces(blobs.get(v.blob) ?? Buffer.alloc(0), { file: v.path, commit: v.commit }),
     ),
     ...[...names.values()].map((v) => namePiece(v.path, v.commit)),
     ...messagePieces(commits(repo, revs)),
