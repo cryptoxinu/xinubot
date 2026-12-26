@@ -136,7 +136,7 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
     tx
       .prepare(
         `UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.provider.baseUrl', ?)
-         WHERE label = 'Anthropic'`,
+         WHERE label = 'Claude key'`,
       )
       .run([d.server.baseUrl('anthropic')]),
   );
