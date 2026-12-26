@@ -47,14 +47,16 @@ final class RecordChangesModel {
   }
 
   /// The device key is enough: it takes back what is in a table of the owner's own.
-  func undo(_ rev: Int) async {
+  /// `all`: with every other row that the same change wrote.
+  func undo(_ rev: Int, all: Bool = false) async {
     guard !isBusy else { return }
     isBusy = true
     defer { isBusy = false }
+    var body: JSONObject = ["rev": .integer(Int64(rev))]
+    if all { body["all"] = .bool(true) }
     do {
       _ = try await stage.host.now(
-        Mutation(
-          kind: .other, route: "POST /records/\(record)/undo", body: ["rev": .integer(Int64(rev))]))
+        Mutation(kind: .other, route: "POST /records/\(record)/undo", body: body))
     } catch { stage.problem = Words.problem(error) }
     // Also after a refusal: another device may have been faster.
     await read()

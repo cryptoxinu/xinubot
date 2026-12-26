@@ -129,7 +129,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
-| L94 | A tracker in step with a sheet | todo | | | | | | | | After L24, L19b and L45a. Second gate after L45c; both ways after L45b (R-517) |
+| L94 | A tracker in step with a sheet | building | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. A job looks at the followed files once a minute until the `file` trigger of L19b is there: then `whenASheetChanges` in `daemon/src/sheet-links/starts.ts` hands `look` to the trigger, the job goes, and each link gets its line in the list of automations. Second gate, an online sheet, after L45c; both ways after L45b and E20 (R-517, R-594) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
 | L91c | Tracking by talking | todo | | | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510) |
 | L91d | What is noticed: messages that are not in English | todo | | | | | | | | After L91b. The auditor writes the 240 messages and the builder never sees them (R-516) |
