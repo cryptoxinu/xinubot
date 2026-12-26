@@ -412,7 +412,10 @@ test('access.undo: another thing at the new place is not moved, and what was cha
     const x = await moved(t, 'a.txt', 'b.txt');
     writeFileSync(x.path('b.txt'), 'changed by the owner');
     isFree(await alone(x, (w) => x.write(w, 'b.txt', 'by the bot')));
-    await x.undo({ all: true });
+    // Each run has a notice of its own.
+    const cards = x.notices('files_changed').map((c) => c.id);
+    assert.equal(cards.length, 2);
+    for (const card of cards.toReversed()) await x.undo({ card });
     assert.deepEqual(readdirSync(x.path('')).sort(), ['a.txt', 'site']);
     assert.equal(text(x.path('a.txt')), 'changed by the owner');
   });

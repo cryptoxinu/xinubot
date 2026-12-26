@@ -225,6 +225,7 @@ test('access.copy_beside: a copy that fails takes nothing with it that it has no
       });
       const c = await x.call(w, 'files_write', { op: 'move', from, to });
       assert.equal(c.isError, true, words(c));
+      assert.equal(existsSync(x.ws(w, to)), true, 'what the other call wrote is there');
       assert.equal(text(x.ws(w, to)), 'of the bot');
       assert.deepEqual(
         readdirSync(x.ws(w)).filter((there) => there.startsWith('.')),

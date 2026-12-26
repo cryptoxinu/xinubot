@@ -368,8 +368,9 @@ test('move.one_go: a save under the old name never waits under a hidden one, whe
   let isOver = false;
   // Whatever is there while others have their turn is what a kill at that moment would leave.
   const look = (): void => {
+    if (isOver) return;
     for (const name of readdirSync(root)) if (name.endsWith('.old')) hidden.add(name);
-    if (!isOver) setImmediate(look);
+    setImmediate(look);
   };
   watchFaults((point) => {
     if (point !== 'move_after_name') return;
@@ -377,8 +378,9 @@ test('move.one_go: a save under the old name never waits under a hidden one, whe
     renameSync(`${from}.by the owner`, from);
     look();
   });
-  await assert.rejects(moveTo(from, to), codeIs('outcome_unknown'));
-  isOver = true;
+  await assert.rejects(moveTo(from, to), codeIs('outcome_unknown')).finally(() => {
+    isOver = true;
+  });
   assert.deepEqual([...hidden], []);
   assert.deepEqual(readdirSync(root).sort(), ['a.txt', 'b.txt']);
   assert.equal(readFileSync(from, 'utf8'), 'saved meanwhile');
