@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
-import { CALM } from '../support/calm-mac.ts';
 import { finished } from '../support/finished-run.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -54,11 +53,11 @@ test('daemon.triggers_killed: killed around the look, the daemon that comes next
       await app.state('after', 'pause');
       ends();
       x.phone.drop();
-      const first = await x.asProcess({ ...CALM, XINU_FAULT: `${point}:1` });
+      const first = await x.asProcess({ XINU_FAULT: `${point}:1` });
       // The process may be gone before it has answered.
       await app.enable(ref).catch(() => undefined);
       assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
-      const second = await x.asProcess(CALM);
+      const second = await x.asProcess();
       const end = performance.now() + 60_000;
       while ((await app.one('after')).last?.state !== 'done') {
         assert.ok(performance.now() < end, second.lines().slice(-6).join('\n'));

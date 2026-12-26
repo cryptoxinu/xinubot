@@ -5,7 +5,6 @@ import { type TestContext, test } from 'node:test';
 import type { HookKey } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
-import { CALM } from '../support/calm-mac.ts';
 import { HookCaller } from '../support/hook-caller.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -88,12 +87,12 @@ test('daemon.webhook_killed: killed around the call, the caller sends it again a
     await t.test(point, async (t) => {
       const { x, app, newKey, callerOf } = await start(t);
       x.phone.drop();
-      const first = await x.asProcess({ ...CALM, XINU_FAULT: `${point}:1` });
+      const first = await x.asProcess({ XINU_FAULT: `${point}:1` });
       const parcel = callerOf(await newKey());
       const call = { delivery: 'one' };
       await assert.rejects(parcel.call(call));
       assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
-      const second = await x.asProcess(CALM);
+      const second = await x.asProcess();
       const end = performance.now() + 60_000;
       const again = async (): Promise<number> =>
         (await parcel.call(call).catch(() => ({ status: 0 }))).status;

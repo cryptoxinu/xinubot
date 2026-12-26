@@ -3,7 +3,6 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
-import '../support/calm-mac.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -86,7 +85,7 @@ test('daemon.triggers: "tell me when this drops under 400" is one card, one sign
       name: 'tool_call',
       args: { op: 'call', name: 'schedule', operation: 'create', args: { automation: price } },
     }),
-    says('It waits for your yes.'),
+    says('I look at it each hour.'),
     calls({ name: 'send_card', args: { op: 'text', markdown: 'The lamp costs € 380 now.' } }),
     says('Done.'),
   ]);
@@ -104,11 +103,12 @@ test('daemon.triggers: "tell me when this drops under 400" is one card, one sign
     await until('it has looked', () => lamp()?.['next_at'] !== due);
   };
   costs('450,00');
-  await x.ask(await x.thread(), `Tell me when the price on ${LAMP} drops under 400.`);
-  assert.equal(x.rows("SELECT id FROM proposals WHERE kind = 'automation' AND state = 'open'").length, 1);
-  const { waiting, enabled } = await app.one('lamp');
-  assert.equal(enabled, false);
-  await app.enable(waiting?.ref ?? assert.fail('it waits for one signature'));
+  const said = await x.ask(await x.thread(), `Tell me when the price on ${LAMP} drops under 400.`);
+  assert.equal(said, 'needs_owner', x.lines.slice(-8).join(''));
+  const cards = () => x.rows("SELECT id FROM cards WHERE kind = 'approval'").length;
+  assert.deepEqual([cards(), await app.all(), web.hits('example.com/lamp')], [1, [], 0]);
+  assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
+  assert.deepEqual([cards(), (await app.one('lamp')).enabled], [1, true]);
   await until('the first look', () => typeof lamp()?.['state'] === 'string');
   for (let i = 0; i < 24; i++) await nextLook();
   assert.equal(x.script.seen.length, 2, 'a quiet day asks no model');
