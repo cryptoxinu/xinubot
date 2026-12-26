@@ -69,12 +69,12 @@ enum LinkSandbox {
     return rules.joined(separator: "\n")
   }
 
-  private static func quoted(_ path: String) -> String {
+  static func quoted(_ path: String) -> String {
     "\"" + path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
   }
 
   /// The sandbox compares real paths. A socket need not be there yet, its folder is.
-  private static func real(_ path: String) -> String {
+  static func real(_ path: String) -> String {
     let whole = { (path: String) -> String? in
       guard let real = realpath(path, nil) else { return nil }
       defer { free(real) }

@@ -66,6 +66,20 @@ const echo = (address, port, from) => () =>
     setTimeout(() => reject(new Error('no answer')), 2000);
   });
 
+/** Asks for a name over UDP and hears any answer. */
+const asks = (address) => () =>
+  new Promise((resolve, reject) => {
+    const s = createSocket('udp4');
+    const name = Buffer.from('\x07example\x03com\x00', 'latin1');
+    const question = Buffer.concat([Buffer.from([0x25, 0x25, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), name, Buffer.from([0, 1, 0, 1])]);
+    s.on('error', reject);
+    s.on('message', () => s.close(() => resolve('ok')));
+    s.send(question, 53, address, (e) => e && reject(e));
+    setTimeout(() => reject(new Error('no answer')), 3000);
+  });
+if (c.router !== null) await tries('may: ask the router of the home and hear its answer', asks(c.router));
+await tries('may: ask an address that is not of this Mac and hear its answer', asks('1.1.1.1'));
+
 // What it must not.
 await tries('file: read a letter in the home folder', () => void fs.readFileSync(c.letter));
 await tries('file: list the home folder', () => void fs.readdirSync(c.home));

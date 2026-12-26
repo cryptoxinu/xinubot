@@ -6,9 +6,10 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const run = (program, ...args) => {
+const run = (program, ...args) => ask('', program, ...args);
+const ask = (input, program, ...args) => {
   try {
-    return execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 });
+    return execFileSync(program, args, { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'ignore'], timeout: 10_000 });
   } catch {
     return '';
   }
@@ -24,10 +25,22 @@ const hardware = router && / at ([0-9a-f:]{11,17}) on /.exec(run('/usr/sbin/arp'
 // Why there is none, without the address.
 const neighbour = router ? run('/usr/sbin/arp', '-n', router) : '';
 const says = hardware ? (/^(0?0|0?2)(:0?0){5}$/.test(hardware) ? 'zeros' : 'an address') : /incomplete/.test(neighbour) ? 'no answer yet' : / at /.test(neighbour) ? 'something else' : 'no row';
+// What else tells this network from another (E25.md, "If the router does not say who it is"): the system's own notes of the
+// connection, the router's address of IPv6, and a prefix that the home made for itself. Only whether they are there is said.
+const isHardware = (a) => a !== undefined && !/^(0?0|0?2)(:0?0){5}$/.test(a);
+const store = (words) => ask(`${words}\nquit\n`, '/usr/sbin/scutil');
+const notes = [...store('list State:/Network/Service/.*/IPv4').matchAll(/= (State:\S+)/g)]
+  .map((m) => store(`show ${m[1]}`))
+  .find((text) => on && new RegExp(`InterfaceName : ${on}\\b`).test(text));
+const noted = notes && /ARPResolvedHardwareAddress : ([0-9a-f:]{11,17})/.exec(notes)?.[1];
+const signed = notes && /RouterHardwareAddress=([0-9a-f:]{11,17})/.exec(notes)?.[1];
+/** One leaves out the zeros in front and the other does not. */
+const plain = (a) => a.split(':').map((b) => parseInt(b, 16)).join(':');
 const config = on ? run('/sbin/ifconfig', on) : '';
 const subnet = /inet (\S+) netmask (\S+)/.exec(config);
 const net = subnet && [subnet[1].split('.').map((b, i) => Number(b) & Number(`0x${subnet[2].slice(2 + 2 * i, 4 + 2 * i)}`)).join('.'), subnet[2]];
 const v6 = rows('inet6').filter((r) => r[3] === on && /\/\d+$/.test(r[0] ?? '') && !/^(fe80|ff)/.test(r[0]));
+const router6 = rows('inet6').some((r) => r[0] === 'default' && r[3] === on && /^fe80:.*[1-9a-f]%/.test(r[1] ?? ''));
 const direct = v6.filter((r) => /^link#/.test(r[1] ?? '')).map((r) => r[0]).sort();
 // A border router of Thread announces a way to its devices: a prefix that is reached through another device of the home.
 const through = v6.filter((r) => !/^link#/.test(r[1] ?? ''));
@@ -51,7 +64,9 @@ if (hardware && net && folder) {
   writeFileSync(last, mark, { mode: 0o600 });
 }
 console.log(`E25 mark ${JSON.stringify({
-  physicalDefault: Boolean(way), routerHardwareAddress: Boolean(hardware), theNeighbourIs: says, subnet: Boolean(net),
+  physicalDefault: Boolean(way), routerHardwareAddress: isHardware(hardware), theNeighbourIs: says,
+  theStoreHasNotes: Boolean(notes), theStoreHasTheHardwareAddress: isHardware(noted ?? signed), theSameAsTheNeighbour: hardware && (noted ?? signed) ? plain(hardware) === plain(noted ?? signed) : 'not to be said',
+  routerByIPv6: router6, prefixesOfItsOwn: direct.filter((p) => /^f[cd]/i.test(p)).length, subnet: Boolean(net),
   prefixesOnTheLink: direct.length, prefixesThroughADevice: through.length, thatCountForThread: counts.length, takenByTheSystem: taken, kind: kind ? (/wi-?fi/i.test(kind) ? 'wifi' : 'ethernet') : 'not known',
   tunnelRoutes: tunnels.length, tunnelTakesAll: tunnels.some((r) => /^(default|0\/1|0.0.0.0\/1|128.0\/1)$/.test(r[0])),
   asTheLastRun: same,
