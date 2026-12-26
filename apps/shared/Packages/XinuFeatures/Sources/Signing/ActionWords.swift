@@ -40,9 +40,19 @@ enum ActionWords {
     case ("schedule", "update"): return "Change an automation"
     case ("schedule", "enable"): return "Switch on an automation"
     case ("bot_admin", "create"): return "Create a bot"
+    case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay at a shop"
     case ("computer", "act"): return "Control your Mac"
     default: return other(content)
     }
+  }
+
+  /// What a purchase costs, as the daemon read it from the last page of the shop (L83): "18.40 EUR". Anything that is
+  /// not one plain number and a currency is no sum, and stands among the facts as it is.
+  static func sum(_ target: JSONObject) -> String? {
+    guard case .string(let total)? = target["total"],
+      total.wholeMatch(of: /[0-9][0-9.,]{0,14} [A-Z]{3}/) != nil
+    else { return nil }
+    return total
   }
 
   private static func send(_ target: JSONObject) -> String {
@@ -74,6 +84,25 @@ enum ActionWords {
       return words + "?"
     }
     return words.replacingCharacters(in: article, with: "this") + "?"
+  }
+
+  /// How long the line may be in the window in which the system asks for a face or a finger (L35, rule 22).
+  static let longestPrompt = 80
+
+  /// That line: what is done, and where or to whom. A long place loses its middle, for the end of an address says whose
+  /// it is. All of it stands on the sheet.
+  static func prompt(_ content: ActionContent) -> String {
+    let words = MarkedText.legible(title(content))
+    guard let place = place(content.target)?.words else { return cut(words, longestPrompt) }
+    let room = longestPrompt - words.count - 2
+    guard room >= 12 else { return cut(words, longestPrompt) }
+    return "\(words): \(cut(MarkedText.legible(place), room))"
+  }
+
+  private static func cut(_ words: String, _ most: Int) -> String {
+    guard words.count > most else { return words }
+    let end = (most - 1) / 2
+    return "\(words.prefix(most - 1 - end))…\(words.suffix(end))"
   }
 
   /// What stands on the button that signs it.
@@ -113,6 +142,7 @@ enum ActionWords {
     case ("schedule", "update"): return "Change automation"
     case ("schedule", "enable"): return "Switch on"
     case ("bot_admin", "create"): return "Create bot"
+    case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay once"
     default: return "Do this once"
     }
   }
@@ -128,6 +158,7 @@ enum ActionWords {
     case "reminders": "checklist"
     case "notes": "note.text"
     case "schedule": "repeat"
+    case "buy": "cart"
     case "computer": "display"
     case "browser", "web_fetch", "web_search": "globe"
     default: "bolt"
@@ -182,9 +213,17 @@ enum ActionWords {
     ("origin", "Website"), ("path", "File"), ("from", "From"), ("command", "Command"),
     ("title", "Title"), ("start", "Start"), ("end", "End"), ("attendees", "Guests"),
     ("calendar", "Calendar"), ("location", "Place"), ("list", "List"), ("folder", "Folder"),
+    ("total", "Total"), ("card", "Card"),
     ("label", "Service"), ("host", "Address"), ("signedInAs", "Signed in as"),
     ("listed", "In our list"),
   ]
+
+  /// The fields of an act, without the sum of a purchase: the question and the pill say it. No other act says its total.
+  static func fields(_ content: ActionContent) -> [Field] {
+    let saysSum =
+      (content.tool, content.operation) == ("buy", "checkout") && sum(content.target) != nil
+    return fields(content.target).filter { !saysSum || $0.id != "total" }
+  }
 
   /// Every field of the target, the known ones first and with their names. None is left out.
   static func fields(_ target: JSONObject) -> [Field] {

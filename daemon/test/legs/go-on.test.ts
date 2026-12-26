@@ -157,30 +157,9 @@ test('legs.go_on: each reason not to go on is a wait with one card', async (t) =
     });
     assert.deepEqual(stands(x, id), held('no_progress'));
   });
-  for (const why of ['mandate', 'paused'] as const)
-    await t.test(`its standing order: ${why}`, async (t) => {
-      const x = await legsLab(t, { stepLimit: 3 });
-      x.mandate = { stands: null };
-      const w = await atWork(x, () => queueRun(x, { thread: x.thread(), source: 'webhook' }));
-      assert.equal(x.leg(w.ctx), null, 'while the order stands it goes on');
-      x.mandate = { stands: why };
-      const outcome = x.leg(w.ctx);
-      assert.ok(outcome !== null);
-      const { id } = await w.end(outcome);
-      assert.deepEqual(stands(x, id), held(why, 2));
-      // Nothing that the owner taps here gives an order its force again.
-      assert.deepEqual(bodyOf(x, id).actions, ['stop_here']);
-      x.mandate = { stands: null };
-      const again = await atWork(x, () => x.e.queue.pulse());
-      assert.equal(again.run.id, id);
-      assert.deepEqual(
-        x.holds(id).map((c) => c.state),
-        ['resolved'],
-      );
-    });
 });
 
-test('legs.go_on: work of nobody but the owner has legs', async (t) => {
+test('legs.go_on: work that neither the owner nor a mandate stands behind has no legs', async (t) => {
   const x = await legsLab(t, { stepLimit: 3 });
   const thread = x.thread();
   for (const source of ['webhook', 'automation']) {

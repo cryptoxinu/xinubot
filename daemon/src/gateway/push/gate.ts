@@ -2,7 +2,7 @@ import type { Attention, AttentionChannel, AttentionItem, GateAnswer, PushGate, 
 import { XinuError } from '../../errors.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
-const NEEDS_OWNER = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in']);
+const NEEDS_OWNER = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder']);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
   'approval_flood',
@@ -15,7 +15,8 @@ const SAFETY = new Set([
 const WORTH_KNOWING = new Set([
   ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
-  ...['long_work_waits', 'sandbox_off'],
+  'long_work_waits',
+  ...['sandbox_off', 'held_summary', 'away_report'],
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */

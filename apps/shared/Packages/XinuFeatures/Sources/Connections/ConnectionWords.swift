@@ -97,6 +97,10 @@ enum ConnectionWords {
 
   // MARK: How it is
 
+  static func notAvailable(_ s: String) -> String {
+    "\(s) is not available right now. Nothing was changed."
+  }
+  static let checkedLongAgo = "Checked a while ago. Please look at each tool."
   static let notFinished = "Not finished. Nothing is connected yet."
   static let unreadable =
     "What your Mac wants you to sign does not match its own description. Nothing was signed."
@@ -168,6 +172,9 @@ enum ConnectionWords {
         : "\(s) only accepts that setup for \(x.account). This account needs its own, once."
     case "client_not_accepted": "\(s) did not accept Xinu Bot. Nothing was connected."
     case "not_supported": "\(s) cannot be connected from here yet."
+    case "not_available": notAvailable(s)
+    // Nothing of the owner went there, so there is nothing that could be looked at either.
+    case "issuer_changed" where x.isNew: notAvailable(s)
     case "issuer_changed":
       "\(s) changed where it signs people in. Xinu Bot stopped until you have looked."
     case "server_unreachable" where x.isNew: "\(s) does not answer. Try it again later."

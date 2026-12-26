@@ -149,6 +149,12 @@ export class Flow {
     return (await this.#registrationOf(root, guide)) === undefined ? guide : null;
   }
 
+  /** Whether this program enters itself there: as the service wants it, or since our own document is not as it was. */
+  async #registers({ client }: OAuthRequest): Promise<boolean> {
+    if (client?.kind !== 'metadata_document') return client?.kind === 'dynamic';
+    return client.isOurs === true && !(await this.#p.document.isPublished(client.url));
+  }
+
   async start(accountId: string, o: { redirect: Redirect; use?: Use }, by: By): Promise<OAuthStart> {
     const target = await this.#targetOf(accountId);
     const { root, suite, parts } = target;
@@ -163,9 +169,10 @@ export class Flow {
     const q = this.#requestOf(target, use, accountId);
     const { guide } = await serviceOf(root);
     let registration = await this.#registrationOf(root, guide);
-    if (registration === undefined && q.client?.kind === 'dynamic') {
+    if (registration === undefined && (await this.#registers(q))) {
       const { register: address } = await this.#access.endpointsOf(q);
-      if (address === undefined) throw new ConnectionError('not_supported');
+      if (address === undefined)
+        throw new ConnectionError(q.client?.kind === 'dynamic' ? 'not_supported' : 'client_not_accepted');
       const ways =
         redirect.kind === 'app_scheme' ? [redirect] : LOOPBACK_PORTS.map((port) => ({ ...redirect, port }));
       registration = await register(
@@ -207,8 +214,10 @@ export class Flow {
       try {
         return await this.#choosing.chosen(attempt, pending, q.choice, by);
       } catch (e) {
-        await this.attempts.giveBack(attempt.root, pending);
+        await this.attempts.cameToNothing(attempt, pending);
         throw this.#failed(root.id, attempt, e);
+      } finally {
+        this.attempts.over(attempt);
       }
     }
     const attempt = this.attempts.of(root.id);
@@ -246,6 +255,8 @@ export class Flow {
     } catch (e) {
       this.attempts.drop(attempt);
       throw this.#failed(root.id, attempt, e);
+    } finally {
+      this.attempts.over(attempt);
     }
   }
 
@@ -323,6 +334,8 @@ export class Flow {
           .catch((x: unknown) => this.#p.log().error('connections.entered', x, { account: root.id }));
       const refused = met === 'expired' || met === 'revoked' || met === 'client_not_accepted';
       throw this.#failed(root.id, attempt, refused ? new ConnectionError('key_rejected') : e);
+    } finally {
+      this.attempts.over(attempt);
     }
   }
 
@@ -387,7 +400,7 @@ export class Flow {
       if (claim.kind !== 'clear') return this.attempts.ask(attempt, passed, claim);
       return await this.taking.take(attempt, passed);
     } catch (e) {
-      await this.attempts.giveBack(attempt.root, {
+      await this.attempts.cameToNothing(attempt, {
         ...{ slot, key },
         ...(registration === undefined ? {} : { registration }),
       });
@@ -410,6 +423,8 @@ const ONE_KEY: Entry = { name: 'key', label: 'Key', secret: true };
 const SAYS_NOTHING_OF_THE_KEY: ReadonlySet<ConnectionReason> = new Set([
   ...(['server_unreachable', 'no_server', 'moved', 'bad_answer', 'folder_closed'] as const),
   'turned_away',
+  // Something is to be added to it, such as the server of an address that does not tell it.
+  'key_missing',
   // It wants a sign-in as well, and the values go along with that.
   'setup_incomplete',
 ]);

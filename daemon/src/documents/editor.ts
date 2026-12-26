@@ -7,6 +7,7 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { placeAttachments } from '../tools/files/attachments.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { type Seen, saysKept } from '../tools/files/kept.ts';
 import {
@@ -31,7 +32,7 @@ import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
 import type { DiffLine, SetCells, TextChange } from './edits.ts';
 import { type DocFile, docFile } from './files.ts';
-import type { EditJournal, EditKind, EditState } from './journal.ts';
+import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
 import { DocFault, LOCKED } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
 import { requireOwner } from './order.ts';
@@ -277,6 +278,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
 
   async #make(ask: EditAsk, ctx: ToolContext): Promise<Plan> {
     const p = this.#p.files();
+    // This may be the first that a run does with files, and until then it has no workspace.
+    await placeAttachments(p, ctx);
     const context = p.labels(ctx.threadId);
     if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
     if (ask.op === 'make') {
@@ -324,6 +327,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       stale,
       notUpdated,
       sends,
+      leadsOut,
       asText,
       notFound,
       left,
@@ -337,7 +341,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...{ next: done.made, tag: done.tag, beforeTag, lines },
       labels: joined([context, ...known.map((k) => k.labels)]),
       origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
-      told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes, takenOut }),
+      told: filled({ counts, notUpdated, stale, sends, leadsOut, asText, notFound, left, notes, takenOut }),
       pictures: ((pictures ?? []) as string[]).map((p) => Buffer.from(p, 'base64')),
       ownFlag:
         (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) || journal.isOurFlag(beforeTag),
@@ -390,15 +394,10 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         `this edit made the file ${basename(row.path)} and left every other one as it was, so there is nothing to put back`,
       );
     if (row.state === 'undone') throw new XinuError('conflict', 'this edit is undone already');
+    // What lay in the workspace of another run comes as a copy into this one.
+    const isOfOther = row.runId !== ctx.runId && this.#isOfWorkspace(row);
+    const at = isOfOther ? null : this.#stillOpen(row.path, ctx);
     const next = await this.#earlier(row.earlier ?? row.beforeTag ?? '', ctx);
-    const p = this.#p.files();
-    let at: Resolved | null = null;
-    try {
-      at = writable(p, row.path, ctx.runId);
-    } catch (e) {
-      // The folder is closed, or it lay in the workspace of another run: the version before comes as a copy.
-      if (!(e instanceof XinuError)) throw e;
-    }
     const now = at === null ? null : await present(at.real);
     if (now !== null && now.sha256 === row.beforeTag)
       throw new XinuError('conflict', 'the file holds the version before this edit already');
@@ -425,6 +424,27 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...{ ...draft, kind: 'copy', why: why ?? '' },
       at: this.#copyOf(at, basename(row.path), 'before', ctx),
     });
+  }
+
+  #isOfWorkspace({ path, runId }: EditRow): boolean {
+    try {
+      return this.#p.files().guard.zoneOf(path, runId).zone === 'workspace';
+    } catch (e) {
+      if (e instanceof XinuError) return false; // it lies in a folder of another space
+      throw e;
+    }
+  }
+  /** Undo gives nothing out of a folder that the owner has closed since (as the keeper of plain files, `kept.ts`). */
+  #stillOpen(path: string, ctx: ToolContext): Resolved {
+    try {
+      return writable(this.#p.files(), path, ctx.runId);
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      throw new XinuError(
+        'policy_blocked',
+        `the folder of ${basename(path)} is not open for writing now, so nothing was put back. Tell the owner: once they open it for writing again, this edit can be undone while the version before is kept`,
+      );
+    }
   }
 
   async #earlier(tag: string, ctx: ToolContext): Promise<Buffer> {
@@ -460,8 +480,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const named = join(dirname(asNamed(given, at.real)), basename(at.real));
     const what = await judged(p, { ...plan, named, labels, texts: textsIn(ask) }, ctx);
     const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
-    // The new values would go to a service as soon as somebody opens the file.
-    const isPlain = keeps && what.isPlain && plan.told['sends'] === undefined;
+    const isPlain = keeps && what.isPlain && !reachesOut(plan.told);
     return { keeps, isPlain, starts: what.starts, labels };
   }
 
@@ -715,6 +734,10 @@ const built = ({ made, tag, answer }: Written): Built => ({
     Object.entries(answer).filter(([key]) => key !== 'pictures' && key !== 'isUnsure'),
   ),
 });
+
+/** Whether the new file hands something on, or takes something in, as soon as somebody opens it. */
+export const reachesOut = (told: JsonObject): boolean =>
+  told['sends'] !== undefined || told['leadsOut'] !== undefined;
 
 const notKept = (): XinuError =>
   new XinuError('not_found', 'the version before this edit is not kept any more');

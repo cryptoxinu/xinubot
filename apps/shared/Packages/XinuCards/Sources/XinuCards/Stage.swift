@@ -25,6 +25,9 @@ public protocol StageHost: AnyObject {
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
+  /// What the owner has begun to write on a card, as this device kept it. Nil: nothing.
+  func halfWritten(on card: CardId) async -> JSONObject?
+  func keep(halfWritten words: JSONObject?, on card: CardId) async
   /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
@@ -36,6 +39,8 @@ public protocol StageHost: AnyObject {
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
+  /// What was changed in a row of a tracker, the newest first. `after` gives what is older than that revision.
+  func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer
   /// The newest restore of the Mac, and how much of what this device had seen did not come back with it.
   func restore() async throws -> RestoreView?
   func entriesLost(by restore: RestoreView) -> Int?
@@ -51,6 +56,12 @@ extension Workspace: StageHost {
   public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)
+  }
+  public func halfWritten(on card: CardId) async -> JSONObject? {
+    try? await store.halfWritten(on: card)
+  }
+  public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+    try? await store.keep(halfWritten: words, on: card)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
@@ -99,6 +110,15 @@ public struct LinkPrompt: Identifiable, Equatable {
   public var id: URL { url }
 }
 
+/// What was just done, in one line with a way back. It stands for some seconds where the owner is.
+public struct DoneLine: Identifiable, Equatable, Sendable {
+  public let id = UUID()
+  public let words: String
+  public let undo: Mutation?
+
+  public init(_ words: String, undo: Mutation? = nil) { (self.words, self.undo) = (words, undo) }
+}
+
 /// Runs what an action asks for and holds what lies over the thread: the signing sheet, a screen, a question.
 @MainActor @Observable
 public final class Stage {
@@ -116,8 +136,12 @@ public final class Stage {
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
+  /// A talk that a screen leads to. The frame of the app goes there and takes it.
+  public var talk: ThreadId?
   /// One sentence about an action that failed.
   public var problem: String?
+  /// One line about an action that held at once.
+  public var done: DoneLine?
   /// Cards whose action is on its way right now.
   public private(set) var busy: Set<CardId> = []
 

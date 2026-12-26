@@ -669,7 +669,7 @@ export class NativeRuntime implements AgentRuntime {
     { ref, output, reason, size, passed }: Extract<Answer, { kind: 'answer' }>,
   ): AsyncGenerator<RuntimeEvent, Done | null> {
     const seen = this.#sees(turn, ref);
-    const answered: RuntimeEvent = {
+    const answered: Extract<RuntimeEvent, { type: 'answered' }> = {
       ...{ type: 'answered', ref, seen, passed: [...this.#left(turn, seen), ...passed] },
     };
     // Another model cannot read the thoughts of the one before (rule 12).
@@ -683,7 +683,8 @@ export class NativeRuntime implements AgentRuntime {
     this.#cached = picture < 0 ? end : Math.min(end, picture - 1);
     if (picture >= 0) this.#history = this.#history.map((e) => ({ ...e, seen: true }));
     if (output !== null) this.#history = [...this.#history, output];
-    if (output?.parts.some((p) => p.block.type === 'text') === true) yield { type: 'answer' };
+    if (output?.parts.some((p) => p.block.type === 'text') === true)
+      yield { type: 'answer', ref, passed: answered.passed };
     yield answered;
 
     const calls = callsOf(output);

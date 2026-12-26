@@ -32,6 +32,7 @@ import { accessAt, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
 import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
+import { mandateTool } from './mandate/mandate.ts';
 import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
 import { wishTool } from './wish/index.ts';
 import { wishesIn } from './wish/rows.ts';
@@ -135,9 +136,11 @@ export function coreToolsModule(o: {
 
       const tools = [
         askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
-        filesTool(parts),
-        filesWriteTool(parts),
+        ...[filesTool(parts), filesWriteTool(parts)],
         wishTool({ store: () => h.store, tools: () => h.port('toolRegistry').all() }),
+        mandateTool({
+          ...{ store: () => h.store, mandates: () => h.port('mandates'), labels: () => h.port('labels') },
+        }),
       ];
       mountWishes((t, isShown) => wishesIn(t, h.port('toolRegistry').all(), isShown));
       registerOwnKinds(parts);

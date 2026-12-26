@@ -3,7 +3,6 @@ import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { isNews } from './links.ts';
-import { mandateGate } from './registry.ts';
 import { findRun } from './rows.ts';
 import type { Run, RunPlan, RunPlanner } from './types.ts';
 import { ALL, spent } from './usage.ts';
@@ -12,6 +11,8 @@ import { dayOf, ownerZone } from './zone.ts';
 const SUGGESTED_MICRO = 1_000_000;
 const STRICTEST: readonly Mode[] = ['read_only', 'ask', 'run_everything'];
 export const strictest = (a: Mode, b: Mode): Mode => (STRICTEST.indexOf(a) < STRICTEST.indexOf(b) ? a : b);
+
+const isRoot = (run: Run): boolean => run.link === undefined && run.parentId === undefined;
 
 /** Asks the planner of the agent loop, or plans by itself, and never lets a run have more than those above it. */
 export class Planning {
@@ -30,7 +31,8 @@ export class Planning {
     if (parent !== null) mode = strictest(mode, parent.mode);
     if (run.automation !== undefined) mode = strictest(mode, 'ask');
     if (run.link === undefined || isNews(run))
-      return { ...plan, mode, ...(mandateGate()?.of(t, run) == null ? {} : { inLegs: true }) };
+      // What the owner has signed a mandate for may be long work too (rule 1 of L87).
+      return { ...plan, mode, ...(run.mandate !== undefined && isRoot(run) ? { inLegs: true } : {}) };
     // The mode and the money that it was given when it was made hold, however long ago that was.
     const { budgetMicro } = run;
     return {

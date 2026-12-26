@@ -262,13 +262,21 @@ export type FetchItem =
       requestedUrl: string;
       error: { code: string; message: string; retryable: boolean };
     };
-export type FetchPage = (space: string, url: string, by: 'owner', signal?: AbortSignal) => Promise<FetchItem>;
+/** `maxAgeMs`: how old a kept copy may be at most. */
+export type FetchPage = (
+  space: string,
+  url: string,
+  by: 'owner',
+  signal?: AbortSignal,
+  maxAgeMs?: number,
+) => Promise<FetchItem>;
 
 export const pageForOwner =
   (p: Pick<FetchParts, 'pages' | 'reader' | 'hasBrowser' | 'store'>): FetchPage =>
-  async (space, url, _by, signal = new AbortController().signal) => {
+  async (space, url, _by, signal = new AbortController().signal, maxAgeMs = Infinity) => {
     const reader = p.store().readTx((r) => isLocalOnly(r, space)) ? undefined : p.reader(space);
-    const x = await p.pages.open({ space, url, signal, ...(reader === undefined ? {} : { reader }) });
+    const order = { space, url, signal, maxAgeMs };
+    const x = await p.pages.open({ ...order, ...(reader === undefined ? {} : { reader }) });
     if (x.status === 'not_read')
       return {
         ...{ status: 'not_read', requestedUrl: url, reason: x.reason, browser: p.hasBrowser() },

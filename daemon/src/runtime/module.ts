@@ -19,6 +19,7 @@ import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
 import { planCompactor } from './plan-compaction.ts';
 import { Planner } from './planner.ts';
+import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
@@ -175,6 +176,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         h.port('signals').answerHold(t, card, action, c.deviceId);
         return 'stays';
       });
+      h.provide('firstCost', firstCostOf({ store, pickModels, prices: () => h.port('prices') }));
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },
     work() {

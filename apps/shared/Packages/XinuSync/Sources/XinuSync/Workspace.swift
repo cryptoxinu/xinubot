@@ -47,8 +47,17 @@ public final class Workspace {
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
-  /// False when there is no approval key or when the enrolled face changed.
-  public private(set) var canApprove: Bool
+  /// Whether this device can sign what permits something, and if not, why.
+  public private(set) var approving: Approving
+  public var canApprove: Bool { approving == .yes }
+  /// The owner signed that a Mac with Xinu Host on it may approve, as far as this app has heard it.
+  private(set) var hostMayApprove = false
+  /// While the owner is still asked about this device: where they answer.
+  @ObservationIgnored private var sayFirst: String?
+  /// New devices of which the daemon takes no "It was me" from this one, and why. A "no" it always takes.
+  public private(set) var notByMe: [DeviceId: String] = [:]
+  @ObservationIgnored private let hasHost: @MainActor @Sendable () -> Bool
+  @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
 
@@ -56,9 +65,12 @@ public final class Workspace {
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
+  @ObservationIgnored private let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
   @ObservationIgnored private let buildEnds: Date?
+  /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
+  public let keepsData: Bool
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
@@ -82,6 +94,8 @@ public final class Workspace {
   private var asked: [DeviceId: CardState] = [:]
   func hasAnswered(_ device: DeviceId) -> Bool { asked[device] == .resolved }
   var arrivals: [DeviceId: Millis]
+  /// The last notice that the owner asked for here, by card.
+  public internal(set) var notified: [CardId: CardNotice] = [:]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.
@@ -101,7 +115,8 @@ public final class Workspace {
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void,
-    onLink: @escaping @Sendable (LinkView) async -> Void
+    onLink: @escaping @Sendable (LinkView) async -> Void,
+    hasHost: @escaping @MainActor @Sendable () -> Bool = { false }
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -109,8 +124,10 @@ public final class Workspace {
     self.now = now
     vault = platform.keys
     keys = identity.keys
+    daemonPub = identity.daemonPub
     self.identities = identities
     buildEnds = platform.buildEnds
+    keepsData = platform.mirror.persistent
     showsPreviews = identity.previews == true
     ownNotices = OwnNotices(
       notifier: platform.notifier,
@@ -123,7 +140,8 @@ public final class Workspace {
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
-    canApprove = signers.approval != nil
+    self.hasHost = hasHost
+    approving = Approving(platform.keys, identity.keys, isBarred: hasHost())
     live = LiveTexts()
     news = News()
     house = HouseFeed()
@@ -165,6 +183,7 @@ public final class Workspace {
       }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
+      await engine.whenLive { [weak self] in await self?.lookForHost() }
       // So that one can be taken back later without a connection.
       await engine.whenLive { [weak self] in try? await self?.readPermissions() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
@@ -205,6 +224,7 @@ public final class Workspace {
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
+          hasOneOnItsWay = items.contains { $0.state == .sending }
           if kept != words { kept = words }
           await followTakenBack(items)
         }
@@ -280,15 +300,102 @@ public final class Workspace {
     await engine.start()
   }
   func resumeSync() async {
-    canApprove = (try? vault.signers(keys).approval) != nil
+    lookAtApproving()
     await engine.start()
+    // Off the way of whoever comes back: it asks the daemon.
+    if hasHost() { Task { await lookForHost() } }
     await lookAtPermission()
+  }
+
+  // MARK: The right to approve
+
+  private func lookAtApproving() {
+    let new = Approving(
+      vault, keys, isBarred: hasHost() && !hostMayApprove, sayFirst: sayFirst)
+    if new != approving { approving = new }
+  }
+
+  func heard(of devices: DeviceList) {
+    sayFirst = devices.sayFirst
+    let others = Dictionary(
+      (devices.notByYou ?? []).map { ($0.deviceId, $0.why) }, uniquingKeysWith: { $1 })
+    if others != notByMe { notByMe = others }
+    lookAtApproving()
+  }
+
+  /// Why the daemon would take no OK of this device to this card.
+  public func whyNoOK(_ card: CardRecord) -> String? {
+    guard case .notice(let notice) = card.body, let device = notice.device else { return nil }
+    return notByMe[device.id]
+  }
+
+  /// Xinu Host may have come to this Mac since the app looked last. Then its approval key ends, here and at the daemon,
+  /// unless the owner signed on another device that this Mac may approve all the same (L35, rule 5). Until the daemon has
+  /// said so, nothing can be signed here.
+  public func lookForHost() async {
+    lookAtApproving()
+    guard hasHost(), !isLookingForHost else { return }
+    isLookingForHost = true
+    defer { isLookingForHost = false }
+    guard let policy = try? await policy() else { return }
+    hostMayApprove = policy.letsHostApprove
+    lookAtApproving()
+    guard !hostMayApprove, let keyId = try? vault.approvalKeyId(keys) else { return }
+    do {
+      try await now(
+        Mutation(
+          kind: .other, route: "POST /devices/\(deviceId)/drop-approval",
+          body: ["keyId": .string(keyId), "hostInstalled": .bool(true)]))
+    } catch DaemonError.refused(let body) where body.code == .notFound {
+      // It never counted there.
+    } catch {
+      // It says so again at the next connection, and signs nothing until then.
+      return
+    }
+    try? vault.destroyApproval(keys)
+    lookAtApproving()
+  }
+
+  /// Whether the daemon counts this key as the one by which this device approves.
+  func counts(approvalKey id: String) async -> Bool {
+    guard let answer: DeviceList = try? await load("/devices") else { return false }
+    return answer.devices.first { $0.id == deviceId }?.approvalKeyId == id
+  }
+
+  // MARK: Watched without a touch
+
+  @ObservationIgnored private var watchers: Set<UUID> = []
+  /// The owner looks at something that goes on without their hands, so the app does not close under their eyes.
+  var isWatched: Bool { !watchers.isEmpty }
+  @ObservationIgnored var onWatched: (@MainActor () -> Void)?
+
+  /// For a bot that answers, a live picture and a talk by voice, each by its own id and for as long as it is on screen.
+  public func keepOpen(_ id: UUID, while isOn: Bool) {
+    let before = isWatched
+    if isOn { watchers.insert(id) } else { watchers.remove(id) }
+    if isWatched != before { onWatched?() }
+  }
+
+  @ObservationIgnored private var hasOneOnItsWay = false
+  /// Something is on its way to the daemon at this moment, as a large file.
+  var isSending: Bool { hasOneOnItsWay && link.isLive }
+
+  /// The daemon does not have all that the owner wrote and tapped here, or has begun to write on a card.
+  var hasUnsent: Bool {
+    get async {
+      let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
+      if waiting { return true }
+      if (try? await store.hasHalfWritten()) == true { return true }
+      return (try? await store.threadsWithUnsentText())?.isEmpty == false
+    }
   }
 
   // MARK: Presence
 
   /// The owner touched something, or came back. Without another touch for a while they count as away.
   func touched() async {
+    // The lid is open again.
+    if approving == .resting { lookAtApproving() }
     idling?.cancel()
     idling = Task { [engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
@@ -522,11 +629,13 @@ public final class Workspace {
       blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
   }
 
-  public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
-    let answer = try await now(
-      Mutation(
-        kind: .other, route: "POST /threads",
-        body: ["bot": .string(bot), "space": .string(space)]))
+  /// `from`: it goes on from this message of another thread, with the same bot in the same space.
+  public func newThread(
+    bot: Slug, space: Slug, from message: MessageId? = nil
+  ) async throws -> ThreadRecord {
+    var body: JSONObject = ["bot": .string(bot), "space": .string(space)]
+    if let message { body["from"] = .string(message) }
+    let answer = try await now(Mutation(kind: .other, route: "POST /threads", body: body))
     guard let thread = (Lenient.decode(answer) as ThreadAnswer?)?.thread else {
       throw DaemonError.unreadable
     }
@@ -600,7 +709,7 @@ public final class Workspace {
     guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
       throw WorkspaceError.wrongBytes
     }
-    let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
+    let data = try store.bytes(ofNew: file.url)
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
   }
@@ -633,6 +742,11 @@ public final class Workspace {
   /// What the bots were asked for and no tool can do yet.
   public func wishes() async throws -> WishesAnswer { try await read("/wishes") }
 
+  /// What was changed in a row of a tracker.
+  public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+    try await read("/records/\(record)/history" + (after.map { "?after=\($0)" } ?? ""))
+  }
+
   func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
@@ -643,9 +757,10 @@ public final class Workspace {
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
-    let approval = try vault.signers(keys).approval
-    canApprove = approval != nil
-    guard let approval else { throw WorkspaceError.cannotApprove }
+    lookAtApproving()
+    guard canApprove, let approval = try vault.signers(keys).approval else {
+      throw WorkspaceError.cannotApprove
+    }
     let epoch = try await store.link().epoch
     return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
   }
@@ -667,7 +782,10 @@ public final class Workspace {
     } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
-      canApprove = false
+      approving = .changed
+      throw WorkspaceError.cannotApprove
+    } catch KeyVaultError.sensorResting {
+      approving = .resting
       throw WorkspaceError.cannotApprove
     }
   }
@@ -687,6 +805,7 @@ public final class Workspace {
       "decision": .string(decision.rawValue), "authority": try json(signed.authority),
     ]
     if let grant = signed.grant { body["grant"] = try json(grant) }
+    if let selection = signed.selection { body["selection"] = try json(selection) }
     try await outbox.enqueue(
       Mutation(
         kind: .decision, route: "POST /actions/\(approval.actionId)/decision", body: body,
@@ -711,19 +830,34 @@ public final class Workspace {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    try await sign(
-      body.grants.filter(shown.contains).map(\.body), reason: reason, ifStill: isAsked)
-  }
-
-  /// Permissions as the daemon made them, under one look at the face.
-  public func sign(
-    _ bodies: [GrantBody], reason: String, ifStill isAsked: StillAsked = { true }
-  ) async throws {
+    let bodies = body.grants.filter(shown.contains).map(\.body)
     let grants = try await signing(ifStill: isAsked) {
       try await $0.renew(bodies, reason: reason)
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
+  }
+
+  /// A sheet as the daemon draws it for this wish. It gives nothing until it is signed.
+  public func draw(_ draft: MandateDraft) async throws -> VerifiedOffer {
+    let answer = try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/pending", body: ["draft": try json(draft)]))
+    let offer = try JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer))
+    return try verify(offer)
+  }
+
+  /// The sheets of what a bot may do alone, all of them or none, under one Face ID (L42c, rule 19).
+  public func confirm(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String,
+    ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    let selections = try await signing(ifStill: isAsked) {
+      try await $0.select(sheets, covering: covering, reason: reason)
+    }
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/confirm", body: ["selections": try json(selections)]))
   }
 
   /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
@@ -763,6 +897,29 @@ public final class Workspace {
     return allCount
   }
 
+  /// Lets the Mac in whose code was scanned (L35, rule 3). It is told nothing here: the host calls it, and it knows the
+  /// host by the tag that goes with this.
+  public func letIn(
+    _ code: OfferCode, reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    guard let tag = code.tag(for: daemonPub) else { throw GateError.notOffered }
+    let body = try fill(code.asked, epoch: try await store.link().epoch)
+    let owner = try await signing(ifStill: isAsked) { try await $0.sign(body, reason: reason) }
+    let answer = try await engine.now(
+      Mutation(
+        kind: .other, route: "POST /devices/enrol",
+        body: [
+          "owner": try json(owner), "hostTag": .string(tag), "proof": .string(code.offer.proof),
+        ]), patience: Self.reach)
+    // The owner has just said whose it is.
+    if let new = try? JSONDecoder().decode(EnrolAnswer.self, from: answer) {
+      try? know(new.deviceId)
+    }
+  }
+
+  /// The host calls the new Mac before it answers, and Xinu Host keeps its keys.
+  private static let reach: Duration = .seconds(45)
+
   /// Who signs, when and in which epoch is set at the moment of signing.
   private func fill(_ body: OwnerBody, epoch: Int) throws -> OwnerBody {
     guard case .object(var fields) = try json(body) else { throw DaemonError.unreadable }
@@ -793,7 +950,9 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
-    // Lane L35a sends it, with the tag and the proof of the scanned offer.
+    // It goes with its terms (`confirm`).
+    case .mandate: throw GateError.notOffered
+    // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])

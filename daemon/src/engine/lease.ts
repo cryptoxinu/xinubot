@@ -1,11 +1,11 @@
 import { XinuError, errorFields } from '../errors.ts';
+import { readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import {
   LEG_DEADLINE_MS,
-  LONGEST_MS,
   endOfHold,
   hasAsked,
   isOverdue,
@@ -18,7 +18,7 @@ import {
 import { closeLeg, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
-import { automationGate, linkHooks, mandateGate } from './registry.ts';
+import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -143,15 +143,15 @@ export class Workers {
         : queued.source === 'owner'
           ? DEADLINE_MS.owner
           : DEADLINE_MS.others;
-      const mandate = inLegs ? mandateGate()?.of(t, queued)?.deadlineAt : undefined;
-      const until = mandate === undefined ? now + time : Math.min(mandate, now + LONGEST_MS);
+      // Never past the day on which the mandate behind it ends.
+      const ends = queued.mandate === undefined ? Infinity : readMandate(t, queued.mandate).notAfter;
       if (inLegs) openLeg(t, queued.id, 1, now);
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, lane: plan.lane, budget_micro: plan.budgetMicro },
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
-          deadline_at: Math.min(queued.deadlineAt ?? Infinity, until),
+          deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time, inLegs ? ends : Infinity),
           input_seq: headOf(t),
         },
       });
@@ -374,7 +374,9 @@ export class Workers {
       return null;
     }
     if (run.leg !== undefined) {
-      if (outcome.state === 'out_of_budget') return this.#hold(t, h, run, { ref: 'budget', until: null });
+      // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
+      if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1))
+        return this.#hold(t, h, run, { ref: 'budget', until: null });
       if (outcome.state === 'needs_owner' && outcome.needs === 'limit') return this.#hold(t, h, run, outcome);
     }
     // Of a run below another one it is that one that hears of it.
@@ -733,9 +735,10 @@ function takeInputs(t: Tx, runId: string): InputEvent[] {
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
 }
 
+/** In the order in which the store took them in: an id says what the clock said, and that may have been put back. */
 function takeMessages(t: Tx, run: Run): string[] {
   const ids = t
-    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id")
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n")
     .all([run.threadId])
     .map((r) => String(r['id']));
   t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([

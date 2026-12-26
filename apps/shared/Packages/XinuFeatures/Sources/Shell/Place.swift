@@ -16,6 +16,7 @@ public enum Place: Hashable, Sendable {
   /// The owner's devices at home.
   case rooms
   case you
+  case mandates
   case mac
   case connection
   case ownRelay
@@ -25,7 +26,6 @@ public enum Place: Hashable, Sendable {
   /// What was written in talks that a backup did not have.
   case leftOver
   case setUp
-  case key
   case limits
   case models
   /// Standing permissions, changes of the rules that wait for a signature, and a folder to share.
@@ -87,6 +87,11 @@ struct PhoneShell: View {
           }
           .withoutBars()
         }
+    }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      if path.last != .thread(talk) { go(.thread(talk)) }
     }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
@@ -159,6 +164,7 @@ struct PhoneShell: View {
       case "inbox": return .inbox
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
+      case "mandates": return .mandates
       case "mac": return .mac
       case "connection": return .connection
       case "relay": return .ownRelay
@@ -166,7 +172,6 @@ struct PhoneShell: View {
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
       case "setup": return .setUp
-      case "key": return .key
       case "limits": return .limits
       case "models": return .models
       case "waiting": return .waiting
@@ -186,10 +191,10 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "connection",
-    /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory", "memory.<slug>",
-    /// "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the
-    /// signing sheet. "sign.rules" is that of a change of the rules.
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
+    /// "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder", "kept", "memory",
+    /// "memory.<slug>", "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
+    /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -234,13 +239,13 @@ struct PlaceView: View {
       }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
+    case .mandates: MandatesScreen(stage: stage, bots: roster.faces)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .waiting:

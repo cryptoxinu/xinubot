@@ -1,4 +1,5 @@
 import type { Part } from '../part.ts';
+import { automations } from './automations.ts';
 import { bots } from './bots.ts';
 import { choices } from './choices.ts';
 import { connection } from './connection.ts';
@@ -13,12 +14,13 @@ import { sends } from './sends.ts';
 import { sheets } from './sheets.ts';
 import { skills } from './skills.ts';
 import { tasks } from './tasks.ts';
+import { trackers } from './trackers.ts';
 import { vault } from './vault.ts';
 import { views } from './views.ts';
 
 /** In the order in which they are put. A lane adds its part here with its feature. `sends` leaves something in the middle. */
 export const PARTS: readonly Part[] = [
   ...[bots, skills, rules, choices, memory, tasks, files, sheets, views, vault, connection, house],
-  ...[limits, longWork, schedule],
+  ...[trackers, automations, limits, longWork, schedule],
   sends,
 ];

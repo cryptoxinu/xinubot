@@ -22,6 +22,8 @@
       public var prompts: [String] = []
       /// The approval keys that a change of the enrolled face has ended.
       public var dead: Set<KeyRef> = []
+      /// The lid is closed.
+      public var isResting = false
 
       public mutating func changeFaces() { dead.formUnion(approval.keys) }
     }
@@ -47,7 +49,10 @@
     public func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
       guard biometry != .none else { throw KeyVaultError.noBiometry }
       let key = P256.Signing.PrivateKey()
-      state.withLock { $0.approval[ref] = key }
+      state.withLock {
+        $0.approval[ref] = key
+        $0.dead.remove(ref)
+      }
       return SoftwareApprovalSigner(pair: key, ref: ref, vault: self)
     }
 
@@ -74,12 +79,44 @@
       }
     }
 
+    public func give(_ from: KeyRef, to: KeyRef) throws {
+      try state.withLock {
+        guard let key = $0.device[from] else { throw KeyVaultError.noKeys }
+        $0.device[to] = key
+        $0.approval[to] = $0.approval[from]
+        $0.push[to] = $0.push[from]
+        $0.link[to] = $0.link[from]
+        $0.continuity[to] = $0.continuity[from]
+      }
+    }
+
+    public func approvalState(_ ref: KeyRef) -> ApprovalKeyState {
+      state.withLock {
+        if $0.approval[ref] == nil { return .missing }
+        if $0.dead.contains(ref) { return .changed }
+        return $0.isResting ? .resting : .usable
+      }
+    }
+
+    public func approvalKeyId(_ ref: KeyRef) -> String? {
+      state.withLock { $0.approval[ref] }.map {
+        base64url(Data(SHA256.hash(data: $0.publicKey.x963Representation)))
+      }
+    }
+
+    public func destroyApproval(_ ref: KeyRef) {
+      state.withLock {
+        $0.approval[ref] = nil
+        $0.dead.remove(ref)
+      }
+    }
+
     public func signers(_ ref: KeyRef) throws -> (
       device: any DeviceSigner, approval: (any ApprovalSigner)?
     ) {
       try state.withLock {
         guard let device = $0.device[ref] else { throw KeyVaultError.noKeys }
-        let approval = $0.dead.contains(ref) ? nil : $0.approval[ref]
+        let approval = $0.dead.contains(ref) || $0.isResting ? nil : $0.approval[ref]
         return (
           SoftwareDeviceSigner(pair: device),
           approval.map { SoftwareApprovalSigner(pair: $0, ref: ref, vault: self) }
@@ -139,6 +176,7 @@
         $0.prompts.append(reason)
         defer { $0.nextPrompt = .accept }
         if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
+        if $0.isResting { throw KeyVaultError.sensorResting }
         if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
       }
       let meanwhile = vault.state.withLock { state in

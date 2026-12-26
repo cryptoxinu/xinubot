@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -10,9 +11,13 @@ import XinuVerify
 enum TimelineRow: Equatable, Identifiable {
   /// A pause in the talk: the day, or the hour.
   case moment(Millis)
+  /// The thread goes on from another one: what stands above was said there.
+  case goesOn
   case message(MessageRecord)
   /// What an event says about the message above it.
   case line(MessageId, Int, MessageLine)
+  /// Which model answered, and why, under the last message of its run.
+  case answered(MessageId, AnsweredBy)
   case card(CardRecord)
   /// All parts of long work in one row.
   case work(LongWork)
@@ -24,9 +29,11 @@ enum TimelineRow: Equatable, Identifiable {
   var id: String {
     switch self {
     case .moment(let at): "at \(at)"
+    case .goesOn: "goes on from"
     // The same id before and after the daemon took it, so the bubble stays where it is.
     case .message(let message): message.clientOpId ?? message.id
     case .line(let message, let n, _): "line \(n) \(message)"
+    case .answered(let message, _): "answered \(message)"
     case .card(let card): card.id
     case .work(let work): "work \(work.run)"
     case .waiting(let item): item.id
@@ -58,11 +65,15 @@ enum Timeline {
       if case .line = row {
         return TimelineItem(row: row, space: Space.tight, isOwners: last == .owner)
       }
+      if case .answered = row { return TimelineItem(row: row, space: Space.tight) }
       let side = side(row)
       defer { last = side }
       let space = last.map { space(after: $0, before: side) } ?? 0
       // A card belongs to the words above it, whoever said them.
-      if case .card = row { return TimelineItem(row: row, space: min(space, Space.sender)) }
+      if case .card = row {
+        return TimelineItem(
+          row: row, space: Compat.isPhone ? min(space, Space.sender) : max(space, Space.s))
+      }
       return TimelineItem(row: row, space: space)
     }
   }
@@ -77,7 +88,7 @@ enum Timeline {
 
   static func side(_ row: TimelineRow) -> Side {
     switch row {
-    case .moment, .ended, .line: .app
+    case .moment, .goesOn, .ended, .line, .answered: .app
     case .card, .work: .bot
     case .waiting: .owner
     case .message(let message):
@@ -97,19 +108,23 @@ enum Timeline {
     let named = Set(content.messages.flatMap(cardIds))
     let cards = Dictionary(content.cards.map { ($0.id, $0) }) { $1 }
     var loose = content.cards.filter { !named.contains($0.id) }[...]
+    let going = content.run.flatMap { $0.isActive ? $0.id : nil }
+    let answered = AnsweredLine.shown(in: content.messages, during: going)
     var rows: [TimelineRow] = []
     var last: Millis?
     var works = LongWork.all(in: content)[...]
     // What long work wrote down for itself is no part of the talk. Its row says how far it is.
-    let messages = content.messages.filter { !isCheckpoint($0) }
+    let said = content.all.filter { !isCheckpoint($0) }
     func addWorks(before next: Millis) {
       while let work = works.first, work.startedAt < next {
         rows.append(.work(work))
         works.removeFirst()
       }
     }
-    addWorks(before: messages.first?.createdAt ?? .max)
-    for (index, message) in messages.enumerated() {
+    let mark = goesOn(content) ? content.earlier.filter { !isCheckpoint($0) }.count : nil
+    addWorks(before: said.first?.createdAt ?? .max)
+    for (index, message) in said.enumerated() {
+      if index == mark { rows.append(.goesOn) }
       while let card = loose.first, order(card.id) < order(message.id) {
         rows.append(.card(card))
         loose.removeFirst()
@@ -121,11 +136,13 @@ enum Timeline {
         rows.append(.message(message))
       }
       rows += (lines[message.id] ?? []).enumerated().map { .line(message.id, $0, $1) }
+      if let answered = answered[message.id] { rows.append(.answered(message.id, answered)) }
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
       last = message.createdAt
       // Below the message that it began with, and above the cards that came later.
-      addWorks(before: index + 1 < messages.count ? messages[index + 1].createdAt : .max)
+      addWorks(before: index + 1 < said.count ? said[index + 1].createdAt : .max)
     }
+    if mark == said.count { rows.append(.goesOn) }
     rows += loose.map(TimelineRow.card)
     if let run = content.run, saysEnd(run) { rows.append(.ended(run)) }
     let known = Set(content.messages.compactMap(\.clientOpId))
@@ -138,6 +155,11 @@ enum Timeline {
     message.blocks.contains {
       if case .text(let text) = $0 { text.checkpoint == true } else { false }
     }
+  }
+
+  /// Whether the place where a thread goes on from another one is among what is shown, and not further up.
+  static func goesOn(_ content: ThreadContent) -> Bool {
+    content.thread?.forkedFrom != nil && !(content.more && content.earlier.isEmpty)
   }
 
   private static func saysEnd(_ run: RunStatus) -> Bool {
@@ -171,6 +193,7 @@ enum Timeline {
       state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
+      saidNo: item?.mutation.kind == .denial && item?.lastError == .conflict,
       canApprove: canApprove, now: now)
   }
 }

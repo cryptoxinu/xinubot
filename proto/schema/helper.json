@@ -1117,7 +1117,7 @@
       "examples": ["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"]
     },
     "LinkPlace": {
-      "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).",
+      "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). choice: the owner's, where it is not the automatic one, so that it holds from the first call on.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "relays"],
@@ -1127,7 +1127,8 @@
           "type": "array",
           "maxItems": 4,
           "items": { "$ref": "common.json#/$defs/LinkRelay" }
-        }
+        },
+        "choice": { "$ref": "common.json#/$defs/LinkChoice" }
       }
     },
     "AlarmDevice": {
@@ -1218,6 +1219,15 @@
           "description": "Our relay did not take the list of who may use it.",
           "type": "boolean"
         },
+        "clockOff": {
+          "description": "It did not, because the time in the list is not its own: the clock of this Mac is wrong.",
+          "type": "boolean"
+        },
+        "own": {
+          "description": "The address of our relay that ownOn, ownRefused, clockOff and month are of. The daemon passes over them when it is another by now.",
+          "type": "string",
+          "maxLength": 200
+        },
         "month": { "$ref": "#/$defs/LinkMonth" }
       }
     },
@@ -1237,13 +1247,14 @@
       "properties": { "link": { "$ref": "#/$defs/LinkPlace" } }
     },
     "LinkGone": {
-      "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs.",
+      "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs. Until `until` our relay lets that key in, to hear the word and for nothing else (R-585).",
       "type": "object",
       "additionalProperties": false,
       "required": ["key", "word"],
       "properties": {
         "key": { "$ref": "#/$defs/LinkKey" },
-        "word": { "type": "string", "maxLength": 128 }
+        "word": { "type": "string", "maxLength": 128 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "PairingBeginParams": {
@@ -1488,6 +1499,13 @@
         "keyId": { "type": "string", "maxLength": 128 },
         "hostTag": { "type": "string", "maxLength": 128 }
       }
+    },
+    "PairingAnswerParams": {
+      "description": "What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer"],
+      "properties": { "answer": { "$ref": "routes.json#/$defs/SignedPairing" } }
     },
     "PairingConfirmed": {
       "type": "object",
@@ -2309,6 +2327,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/PairingConfirmParams" },
       "result": { "$ref": "#/$defs/PairingConfirmed" }
+    },
+    "daemon.pairing_answer": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PairingAnswerParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.pairing_offer": {
       "from": "helper",

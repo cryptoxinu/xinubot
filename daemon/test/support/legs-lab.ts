@@ -2,7 +2,6 @@ import type { TestContext } from 'node:test';
 import type { CardRecord, JsonObject } from '@xinu/proto';
 import { LONG_WORK } from '../../src/engine/go-on.ts';
 import { type Leg, legsOf } from '../../src/engine/legs.ts';
-import { type MandateGate, setMandateGate } from '../../src/engine/registry.ts';
 import {
   type LegEnd,
   LegEnded,
@@ -37,8 +36,6 @@ export interface LegsTest extends EngineTest {
   holds(runId: string): CardRecord[];
   /** A button of the one that is open. */
   tap(runId: string, action: 'go_on' | 'stop_here'): void;
-  /** What the standing orders say of a run; null for one with none. */
-  mandate: { deadlineAt?: number; stands: ReturnType<MandateGate['stands']> } | null;
 }
 
 let made = 0;
@@ -47,60 +44,68 @@ export function legsOfRun(ctx: RunContext): NonNullable<RunContext['legs']> {
   return ctx.legs;
 }
 
+/** One tool step; without a digest it is like no other. */
+export function stepIn(ctx: RunContext, argsDigest = `d${++made}`, status: 'done' | 'failed' = 'done'): void {
+  const s = ctx.beginStep({ kind: 'tool', tool: 'x', operation: 'y', argsDigest });
+  ctx.endStep(s.id, { status });
+}
+/** Steps until the leg is over, and what has ended it. */
+export function toEndOf(ctx: RunContext): LegEnd {
+  for (;;)
+    try {
+      stepIn(ctx);
+    } catch (e) {
+      if (e instanceof LegEnded) return e.by;
+      throw e;
+    }
+}
+export function spendIn(ctx: RunContext, amountMicro: number): void {
+  const q = { runId: ctx.run.id, stepId: 'stp_1', attempt: 1, amountMicro, priceVersion: 1 };
+  const got = ctx.budget.reserve(q);
+  if (!got.ok) throw new Error(`refused: ${JSON.stringify(got)}`);
+  ctx.budget.settle(got.id, {
+    ...{ provider: 'p', model: 'm', input: 10, cachedRead: 0, cacheWrite: 0, output: 1, units: {} },
+    ...{ requestBytes: 40, costMicro: amountMicro, estimated: false },
+  });
+}
+/** The checkpoint of the leg that is over. Like no other, unless it is given a digest. */
+export function writeIn(
+  ctx: RunContext,
+  digest = `c${++made}`,
+  line = 'Three of the nine papers are read.',
+): void {
+  legsOfRun(ctx).checkpoint({ digest, line }, () => undefined);
+}
+/** A whole leg, its checkpoint and the way to the next one. */
+export function legIn(
+  ctx: RunContext,
+  { micro = 0, digest, line }: { micro?: number; digest?: string; line?: string } = {},
+): RunOutcome | null {
+  if (micro > 0) spendIn(ctx, micro);
+  toEndOf(ctx);
+  writeIn(ctx, digest, line);
+  return legsOfRun(ctx).next(() => undefined);
+}
 export async function legsLab(t: TestContext, more: Partial<RunPlan> = {}): Promise<LegsTest> {
-  let x: LegsTest | null = null;
-  x = (await engineStart(t, {
+  const y = (await engineStart(t, {
     wire(h) {
       const planner = new Planner({ store: () => h.store, clock: h.clock });
       h.provide('planner', {
         plan: (run) => ({ ...planner.plan(run), ...more }),
         words: (r, id) => planner.words(r, id),
       });
-      setMandateGate({ of: () => x?.mandate ?? null, stands: () => x?.mandate?.stands ?? null });
     },
     prepare: (tx) => {
       enrol(tx, newSigner(DEVICE), { at: 0 });
     },
   })) as LegsTest;
-  const y = x;
   phone(y, 'UTC');
   for (const [key, dollars] of [
     ['day', 100],
     ['month', 1000],
   ] as const)
     y.limit(key, dollars);
-  Object.assign(y, { mandate: null });
-  y.step = (ctx, argsDigest = `d${++made}`, status = 'done') => {
-    const s = ctx.beginStep({ kind: 'tool', tool: 'x', operation: 'y', argsDigest });
-    ctx.endStep(s.id, { status });
-  };
-  y.toEnd = (ctx) => {
-    for (;;)
-      try {
-        y.step(ctx);
-      } catch (e) {
-        if (e instanceof LegEnded) return e.by;
-        throw e;
-      }
-  };
-  y.spend = (ctx, amountMicro) => {
-    const q = { runId: ctx.run.id, stepId: 'stp_1', attempt: 1, amountMicro, priceVersion: 1 };
-    const got = ctx.budget.reserve(q);
-    if (!got.ok) throw new Error(`refused: ${JSON.stringify(got)}`);
-    ctx.budget.settle(got.id, {
-      ...{ provider: 'p', model: 'm', input: 10, cachedRead: 0, cacheWrite: 0, output: 1, units: {} },
-      ...{ requestBytes: 40, costMicro: amountMicro, estimated: false },
-    });
-  };
-  y.write = (ctx, digest = `c${++made}`, line = 'Three of the nine papers are read.') => {
-    legsOfRun(ctx).checkpoint({ digest, line }, () => undefined);
-  };
-  y.leg = (ctx, { micro = 0, digest, line } = {}) => {
-    if (micro > 0) y.spend(ctx, micro);
-    y.toEnd(ctx);
-    y.write(ctx, digest, line);
-    return legsOfRun(ctx).next(() => undefined);
-  };
+  Object.assign(y, { step: stepIn, toEnd: toEndOf, spend: spendIn, write: writeIn, leg: legIn });
   y.legs = (id) => y.store.readTx((r) => legsOf(r, id));
   y.lines = (id) => y.events('run.leg').filter((e) => e['runId'] === id);
   y.holds = (id) =>

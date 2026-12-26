@@ -205,6 +205,9 @@ test('cli.commands: approve, resume and policy are not offered, and a wrong use 
   const { exit, out } = await xinu.run(['--help']);
   assert.equal(exit, 0);
   assert.ok(!/^ {2}(approve|resume|policy)/m.test(out));
+  const steps = readFileSync(join(import.meta.dirname, '../../../relay/README.md'), 'utf8');
+  for (const [, name = ''] of steps.matchAll(/[`']xinu ([a-z]+(?: [a-z]+)?)/g))
+    assert.ok(out.includes(`\n  ${name}`), `the steps of the relay name "xinu ${name}"`);
   const wrong = [
     [],
     ['nothing'],

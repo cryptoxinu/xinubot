@@ -1,6 +1,7 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { takesUp } from '../engine/again.ts';
-import type { ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
+import { automationWork } from '../engine/module.ts';
+import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
@@ -11,6 +12,7 @@ import type { ModelRef } from '../models/types.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
+import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
@@ -31,10 +33,11 @@ import {
   taskOf,
   unread,
 } from './input.ts';
+import { entriesBefore, openingOfFork } from './forked.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
-import { runtimes } from './runtimes.ts';
+import { type MakeRuntime, runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
@@ -80,7 +83,7 @@ export interface WorkerParts extends OpeningParts {
 /** One model of a plan, and the program that runs it. */
 export interface PlanWay {
   ref: ModelRef;
-  make: () => AgentRuntime;
+  make: MakeRuntime;
 }
 
 /** Runs the turns of a run on the runtime of its lane, and shows and stores what comes of them. */
@@ -131,7 +134,7 @@ export class Worker implements RunWorker {
     screen?.end();
     const { checkpoints, labels, sessions } = this.#p;
     const { run } = ctx;
-    const { session, history } = await this.#talk(ctx);
+    const { session, history } = await this.#talk(ctx, null);
     const input = history
       .filter((e) => e.run === run.id && e.role === 'user' && !has(e, 'result'))
       .slice(0, 1);
@@ -155,10 +158,10 @@ export class Worker implements RunWorker {
   }
 
   /** The session in force with its conversation, or one made anew when a purge has taken a part of that. */
-  async #talk(ctx: RunContext): Promise<{ session: Session; history: Entry[] }> {
+  async #talk(ctx: RunContext, work: AutomationWork | null): Promise<{ session: Session; history: Entry[] }> {
     const { contexts } = this.#p;
     const { id } = ctx.run;
-    const session = await this.#session(ctx);
+    const session = await this.#session(ctx, work);
     try {
       return { session, history: await contexts.load(session, id) };
     } catch (e) {
@@ -183,7 +186,8 @@ export class Worker implements RunWorker {
       ?.load(run.id)
       .catch((e: unknown) => log().error('runtime.citations', e));
 
-    let { session, history } = await this.#talk(ctx);
+    const work = this.#p.store().readTx((r) => (run.parentId === undefined ? automationWork(r, run) : null));
+    let { session, history } = await this.#talk(ctx, work);
     if (ctx.resumed?.by === 'crash' && !again) screen?.repair(await contexts.said(run.id));
 
     // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
@@ -195,7 +199,9 @@ export class Worker implements RunWorker {
     }
 
     // Read first: what cannot be read ends the run here, and the progress has a timer that only `finally` stops.
-    const tail = await contexts.tail(run.threadId);
+    const last = await contexts.tail(run.threadId);
+    // The firing before it is no conversation that this one goes on with.
+    const tail = work !== null && last?.runId !== run.id ? null : last;
     const progress = new Progress(clock, log, (line) =>
       ctx.commit((t) =>
         t.append({ type: 'step.progress', threadId: run.threadId, payload: { runId: run.id, ...line } }),
@@ -293,9 +299,10 @@ export class Worker implements RunWorker {
   ): Promise<RunOutcome | { fellBack: ErrorBody }> {
     const { run } = ctx;
     const { executor } = this.#p;
+    const chain = chainFrom(o.way, o.talk.chain);
     const make = o.way?.make ?? runtimes.get(lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
-    const runtime = make();
+    const runtime = make(chain[0]);
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
     const reader = new Inbox(this.#p, ctx, runtime, { tail: o.tail, from: o.session.fromSeq });
@@ -306,7 +313,7 @@ export class Worker implements RunWorker {
       const tools = executor.as({ progress: (summary) => o.progress.tell({ tool: '', summary }) });
       await runtime.start({
         ...{ threadId: run.threadId, sessionId: o.session.id, bot: run.bot, space: run.space },
-        ...{ prefix: o.session.prefix, history: o.history, chain: chainFrom(o.way, o.talk.chain), tools },
+        ...{ prefix: o.session.prefix, history: o.history, chain, tools },
         ...(o.vision.chain.length === 0 ? {} : { vision: o.vision.chain }),
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
@@ -321,13 +328,11 @@ export class Worker implements RunWorker {
           look: () => reader.look(),
           take: (t) => reader.take(t),
         });
-        const end = await this.#show(
-          turn,
-          screen,
-          o.progress,
-          (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
+        const end = await this.#show(turn, screen, o.progress, {
           activity,
-        );
+          answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
+          by: (e) => this.#by(ctx, e, o.talk),
+        });
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
         // (BR8-1: a held model stood ahead of it), the choice bookkeeping would otherwise never learn which model
         // answered, so record it here once the turn has ended well.
@@ -382,15 +387,18 @@ export class Worker implements RunWorker {
     turn: AsyncIterable<RuntimeEvent>,
     screen: Screen | null,
     progress: Progress,
-    answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>,
-    activity: { any: boolean },
+    tell: {
+      activity: { any: boolean };
+      answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
+      by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
+    },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
     for await (const e of turn) {
       switch (e.type) {
         case 'text':
           // Any word reaching the turn means it did visible work, so a later limit cannot be silently restarted (LN-6).
-          if (e.text !== '') activity.any = true;
+          if (e.text !== '') tell.activity.any = true;
           if (screen === null) break;
           progress.heard();
           screen.text(e.index, e.text, e.done, e.held);
@@ -399,14 +407,14 @@ export class Worker implements RunWorker {
           screen?.restart();
           break;
         case 'answer':
-          screen?.end();
+          screen?.end(tell.by(e));
           break;
         case 'answered':
-          await answered(e);
+          await tell.answered(e);
           break;
         case 'tool':
           if (e.phase === 'started') {
-            activity.any = true; // a tool ran: its side effects make a restart on another lane unsafe (LN-6)
+            tell.activity.any = true; // a tool ran: its side effects make a restart on another lane unsafe (LN-6)
             working.set(e.callId, { tool: e.name, summary: e.summary });
             progress.tell({ tool: e.name, summary: e.summary });
           } else {
@@ -423,6 +431,21 @@ export class Worker implements RunWorker {
       }
     }
     throw new XinuError('provider_error', 'the turn had no end');
+  }
+
+  /** What the message keeps of who gave it. An answer never fails for the lack of that. */
+  #by(
+    ctx: RunContext,
+    { ref, passed = [] }: Extract<RuntimeEvent, { type: 'answer' }>,
+    { chain, automatic }: Picked,
+  ): AnsweredBy | undefined {
+    if (ref === undefined) return undefined;
+    try {
+      return this.#p.choice()?.answeredBy({ ref, passed, chain, ...(automatic && { automatic }) });
+    } catch (e) {
+      this.#p.log().error('runtime.answered_by', e, { run: ctx.run.id });
+      return undefined;
+    }
   }
 
   /** It is told or kept when it was not the model that the owner chose. The answer stands, whatever becomes of that. */
@@ -509,7 +532,8 @@ export class Worker implements RunWorker {
 
   // -- Which session
 
-  async #session(ctx: RunContext): Promise<Session> {
+  async #session(ctx: RunContext, work: AutomationWork | null): Promise<Session> {
+    if (work !== null && !this.#hasBegun(ctx.run)) return this.#open(ctx, 'reset', null, work);
     let current: Session | null;
     try {
       current = await this.#p.sessions.current(ctx.run.threadId);
@@ -533,6 +557,11 @@ export class Worker implements RunWorker {
     return at > 0 && session.startedAt <= at;
   }
 
+  #hasBegun({ id }: Run): boolean {
+    const step = 'SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1';
+    return this.#p.store().readTx((r) => r.prepare(step).get([id])) !== undefined;
+  }
+
   /** The owner writes again after a quiet time, and nothing else is under way in the thread. */
   #wasQuiet(run: Run, session: Session): boolean {
     // One that takes an order up again needs all that was done for it.
@@ -554,20 +583,29 @@ export class Worker implements RunWorker {
     });
   }
 
-  async #open(ctx: RunContext, reason: SessionReason, before: Session | null): Promise<Session> {
+  /** `work`: a firing of an automation knows nothing of the one before but what was saved, and has no label of it. */
+  async #open(
+    ctx: RunContext,
+    reason: SessionReason,
+    before: Session | null,
+    work: AutomationWork | null = null,
+  ): Promise<Session> {
     const { sessions, labels } = this.#p;
     const { id: runId, threadId, bot, space } = ctx.run;
     // The blobs of the old one can go at any time before the new one stands.
-    const old = reason === 'new' ? null : await this.#before(ctx.run, before);
+    const old = reason === 'new' || work !== null ? null : await this.#before(ctx.run, before);
     const { prefix, labels: fixed } = await sessions.build(bot, space);
-    const opening = old === null ? null : await openingAfter(this.#p, { threadId, runId, ...old });
+    const opening =
+      old === null
+        ? openingOfFork(this.#p, threadId)
+        : await openingAfter(this.#p, { threadId, runId, ...old });
     const carried = unionLabels(
-      opening === null ? labels.read(threadId).labels : labelsOf(opening.entries),
+      work?.labels ?? (opening === null ? labels.read(threadId).labels : labelsOf(opening.entries)),
       fixed,
     );
     let session: Session | null = null;
     ctx.commit((t) => {
-      if (opening !== null) labels.startSession(t, threadId, carried);
+      if (opening !== null || work !== null) labels.startSession(t, threadId, carried);
       labels.add(t, threadId, fixed, '');
       session = sessions.open(t, {
         ...{ threadId, reason: old?.gone ?? reason, prefix, labels: carried },
@@ -603,7 +641,11 @@ export class Worker implements RunWorker {
     const after = sessions.fromSeq(threadId);
     const since =
       old === null ? {} : { since: { at: old.startedAt, wholeRuns: old.reason !== 'compaction' } };
-    const rows = store().readTx((r) => entriesFromRows(r, { threadId, after, upTo, about, ...since }));
+    const rows = store().readTx((r) => [
+      // What the first session of a talk that goes on from another one had begun with.
+      ...(old === null && after === 0 ? (entriesBefore(r, threadId) ?? []) : []),
+      ...entriesFromRows(r, { threadId, after, upTo, about, ...since }),
+    ]);
     if (old === null) return { entries: rows, earlier: null, about, gone: 'purge' };
     const entries = [...(old.opening?.entries ?? []), ...rows];
     return { entries, earlier: old.opening, about, gone: 'idle' };

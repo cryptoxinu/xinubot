@@ -1,7 +1,17 @@
 import type { CardRecord, Json, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
+import { inForce } from '../policy/mandates/rows.ts';
 import { ceilingOf } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
-import { LIMIT_WORDS, type Refused, dollars, runLimit } from './budget.ts';
+import {
+  CLOCK,
+  LIMIT_WORDS,
+  type Refused,
+  dollars,
+  isUnset,
+  offerMore,
+  runLimit,
+  whyClosed,
+} from './budget.ts';
 import { orderRun, runsOfOrder, takesUp } from './again.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
@@ -9,7 +19,8 @@ import { putNotice } from './health.ts';
 import { closeLeg, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
-import { mandateGate } from './registry.ts';
+import { attendedTime } from './periods.ts';
+import { automationGate } from './registry.ts';
 import { findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import type { End } from './run-end.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
@@ -17,6 +28,7 @@ import { saidLimits } from './said-limits.ts';
 import { type HoldReason, PROVIDER, type ResumedBy, type Run } from './types.ts';
 import { ALL, ofTree, settled, spent } from './usage.ts';
 import type { Wait } from './waits.ts';
+import { noteWrongClock } from './wrong-clock.ts';
 import { dayOf, ownerZone } from './zone.ts';
 
 // How long work goes on, or waits for the owner (L87, rules 4, 5 and 15). All of it is decided from rows, by code.
@@ -26,7 +38,6 @@ type Reader = Pick<Tx, 'prepare'>;
 const HOUR_MS = 60 * 60_000;
 /** What long work has without a word of the owner, and what "Go on" gives it again. */
 export const LEG_DEADLINE_MS = 8 * HOUR_MS;
-export const LONGEST_MS = 24 * HOUR_MS;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
@@ -50,12 +61,18 @@ function needed(r: Reader, run: Run): number {
   return refused?.amountMicro ?? 0;
 }
 
+/** What has become of the mandate and of the automation that a run began under. */
+function orderStands(t: Tx, run: Run, now: number): HoldReason | null {
+  if (run.mandate !== undefined && !inForce(t, run.mandate, attendedTime(t, now))) return 'mandate';
+  const no = run.automation === undefined ? null : (automationGate()?.(t, run) ?? null);
+  return no === null ? null : no === 'removed' || no === 'over' ? 'mandate' : 'paused';
+}
 /**
  * Why a run in legs may not go on; null when it may (rule 4). `asked`: the owner has said that it shall, which counts for
  * one leg more after one that brought nothing, and for nothing else.
  */
-export function whyNot(e: Engine, r: Reader, run: Run, asked: boolean): HoldReason | null {
-  const held = isPaused(r) ? 'paused' : (mandateGate()?.stands(r, run) ?? null);
+export function whyNot(e: Engine, r: Tx, run: Run, asked: boolean): HoldReason | null {
+  const held = isPaused(r) ? 'paused' : orderStands(r, run, e.clock.now());
   if (held !== null) return held;
   if (isOverdue(r, run, e.clock.now())) return 'deadline';
   const legs = legsOf(r, run.id);
@@ -93,7 +110,9 @@ export function takeSaid(e: Engine, t: Tx, run: Run, messageIds: readonly string
     if (own === null) continue;
     const said = saidLimits(own.text, own.at, zone);
     const micro = said.micro === undefined ? undefined : leftOf(t, run, id, said.micro);
-    if (micro !== undefined && !(said.onlyLess === true && micro >= readRun(t, run.id).budgetMicro))
+    // What one run of an automation may cost was agreed with it, so words in its thread only make that less.
+    const onlyLess = said.onlyLess === true || run.automation !== undefined;
+    if (micro !== undefined && !(onlyLess && micro >= readRun(t, run.id).budgetMicro))
       t.prepare('UPDATE runs SET budget_micro = ? WHERE id = ?').run([
         ...[Math.min(micro, mostToday(t, run, now)), run.id],
       ]);
@@ -136,14 +155,14 @@ const ownersOf = (r: Reader, run: Run): string[] =>
   r
     .prepare(
       `SELECT id FROM messages WHERE run_id IN ${runsOfOrder(orderRun('?1'))} AND run_id <= ?1 AND role = 'owner'
-       ORDER BY id`,
+       ORDER BY n`,
     )
     .all([run.id])
     .map((m) => String(m['id']));
 const unreadOf = (r: Reader, run: Run, since = 0): string[] =>
   r
     .prepare(
-      `SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL AND created_at >= ? ORDER BY id`,
+      `SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL AND created_at >= ? ORDER BY n`,
     )
     .all([run.threadId, since])
     .map((m) => String(m['id']));
@@ -223,10 +242,14 @@ const time = (ms: number): string => {
   return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
 };
 
-/** What the owner would sign so that it goes on: whole dollars, with room for two legs like the dearest. */
+/**
+ * What the owner would sign so that it goes on: whole dollars, with room for two legs like the dearest below the mark at
+ * which work of its priority stops.
+ */
 function raised(r: Reader, run: Run, no: Refused): NoticeCard['raise'] {
   if (no.limit !== 'run' && no.limit !== 'day' && no.limit !== 'month') return undefined;
-  const wanted = Math.max(no.spent + 2 * needed(r, run), no.ceiling + DOLLAR);
+  if (no.mark === undefined && whyClosed(no) !== null) return undefined;
+  const wanted = Math.max(((no.spent + 2 * needed(r, run)) * 100) / (no.mark ?? 100), no.ceiling + DOLLAR);
   return {
     ...{ limit: no.limit, ceilingMicro: Math.ceil(wanted / DOLLAR) * DOLLAR },
     ...(no.limit === 'run' ? { runId: run.id } : {}),
@@ -248,7 +271,9 @@ export const dropHold = (t: Tx, runId: string): void => dropCards(t, runId, [LON
 export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | null {
   const no = why === 'budget' ? e.budget.refusal(t, run.id, needed(t, run)) : null;
   dropHold(t, run.id);
-  if (no !== null && no.ceiling === 0 && (no.limit === 'day' || no.limit === 'month')) return null;
+  if (no !== null && isUnset(no)) return null;
+  if (no !== null) offerMore(t, run, no);
+  if (no?.scope === CLOCK) noteWrongClock(t, e.clock.now());
   dropCards(t, run.id, ['budget_reached']);
   const legs = legsOf(t, run.id);
   const began = legs[0]?.startedAt ?? run.createdAt;
@@ -261,7 +286,8 @@ export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | 
     why === 'budget'
       ? no === null
         ? 'There is not enough left for it.'
-        : `${LIMIT_WORDS[no.limit]} has too little left for one more stretch: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
+        : (whyClosed(no) ??
+          `${LIMIT_WORDS[no.limit]} has too little left for one more stretch: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`)
       : WHY[why],
   ].join(' ');
   const goes: NoticeAction[] =

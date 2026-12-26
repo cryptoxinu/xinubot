@@ -11,6 +11,7 @@ import { openText } from './plain/text.ts';
 import { openSlides } from './pptx/read.ts';
 import { type FindArgs, type SampleArgs, find, sample } from './query/look.ts';
 import { runQuery } from './query/run.ts';
+import { type WholeArgs, wholeTable } from './query/whole.ts';
 import { docSigned, isFirstLook, officeSigned } from './reads-signed.ts';
 import type { Given, InputName, Request } from './request.ts';
 import { type Doc, type ReadArgs, readDoc } from './text.ts';
@@ -27,6 +28,8 @@ export type Ask =
   | ({ op: 'sample' } & SampleArgs & Parted)
   | ({ op: 'query'; query: SheetQuery } & Parted)
   | ({ op: 'find' } & FindArgs & Parted)
+  /** Every row of a table, for code. No model is given it. */
+  | ({ op: 'rows' } & WholeArgs & Parted)
   | ({ op: 'read' } & ReadArgs)
   /** Nothing but the entries for the search. */
   | { op: 'index' };
@@ -191,6 +194,8 @@ async function answer(
       return { answer: json(await runQuery(book, tag, ask.query, other)) };
     case 'find':
       return { answer: json(await find(book, ask)) };
+    case 'rows':
+      return { answer: json(await wholeTable(book, ask)) };
     case 'read':
       throw wrong(`this is a ${book.kind} file. Use the tool sheet, which works out its figures`);
   }

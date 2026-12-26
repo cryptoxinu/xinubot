@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { signedServer, signedTool } from '../../src/mcp/rows.ts';
 import type { PolicyChanges } from '../../src/policy/changes.ts';
 import { takeBackRules } from '../../src/policy/disowned.ts';
+import type { StoredMandates } from '../../src/policy/mandates/index.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
 import type { JsonObject } from '@xinu/proto';
 import { confirm, stage } from '../support/policy-changes.ts';
@@ -187,11 +188,12 @@ test('always.not_me: what a stranger signed of a server goes, and an "Always" of
   assert.deepEqual(grants(), ['in_force']);
   // The port shows the lanes less than there is.
   const changes = x.port('policyChanges') as PolicyChanges;
+  const mandates = x.port('mandates') as StoredMandates;
   const notMe = (...devices: string[]) =>
     x.tx((tx) =>
       takeBackRules(
         tx,
-        { audit: x.port('audit'), grants: x.port('grants'), changes },
+        { audit: x.port('audit'), grants: x.port('grants'), changes, mandates },
         { ...{ devices, runs: [], deeds: [] }, by: 'dev_00000000000000000000000009' },
       ),
     );

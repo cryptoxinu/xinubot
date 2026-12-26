@@ -7,6 +7,21 @@ import XinuSecurity
 import XinuStore
 import XinuVerify
 
+/// When the app closes by itself, beside the lock of the system. An iPhone locks itself soon. A Mac can stand open on a
+/// desk, so there the app does not wait for that.
+public struct LockRules: Sendable {
+  /// So long without a touch of the owner. It does not run while the owner looks at something that goes on by itself.
+  let idle: Duration?
+  /// Before the device sleeps, and not some minutes after.
+  let onSleep: Bool
+  /// Whoever has unlocked the device is taken for the owner. The app asks once after its start, and coming back to it
+  /// asks for nothing more: the first touch opens it. An iPhone goes from hand to hand while it is open.
+  let trustsDevice: Bool
+
+  public static let phone = LockRules(idle: nil, onSleep: false, trustsDevice: false)
+  public static let mac = LockRules(idle: .seconds(5 * 60), onSleep: true, trustsDevice: true)
+}
+
 /// The app without its screens: paired or not, locked or open, and what happens at each change. Both apps use it.
 @MainActor @Observable
 public final class Client {
@@ -30,15 +45,27 @@ public final class Client {
   /// The app is not in front, so nothing may show in the app switcher.
   public private(set) var isCovered = false
   public private(set) var pairing: Pairing?
+  /// The other way in: this device shows a code.
+  public private(set) var offering: Offering?
   /// Set after a wipe that the daemon asked for.
   public private(set) var wasRevoked = false
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let transport: Ways
+  @ObservationIgnored private let offers: OfferWays
+  @ObservationIgnored private let locks: LockRules
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
+  /// Ends when nobody touched the app for the time in `locks`.
+  @ObservationIgnored private var idling: Task<Void, Never>?
+  /// Something of the windows can be seen.
+  @ObservationIgnored private var isSeen = true
+  /// The app was open since its start, so the owner was asked.
+  @ObservationIgnored private var wasOpen = false
+  /// Behind the lock, on a Mac that writes nothing to its disk, with what the daemon has not got yet.
+  @ObservationIgnored private var resting: Workspace?
   @ObservationIgnored private var asking = false
   /// The owner ends the pairing here. The word of the Mac that it is over comes back on the way, and is no news then.
   @ObservationIgnored private var isLeaving = false
@@ -57,12 +84,15 @@ public final class Client {
 
   public init(
     platform: Platform, identities: any IdentityStore,
-    transport: @escaping Ways, clock: any Clock<Duration> = ContinuousClock(),
+    transport: @escaping Ways, offers: OfferWays = .none,
+    locks: LockRules = .phone, clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
     self.identities = identities
     self.transport = transport
+    self.offers = offers
+    self.locks = locks
     self.clock = clock
     self.now = now
   }
@@ -100,7 +130,9 @@ public final class Client {
     asking = true
     hasAsked = true
     defer { asking = false }
-    guard await platform.session.authenticateOwner(reason: "Open Xinu Bot") else { return }
+    if !(locks.trustsDevice && wasOpen) {
+      guard await platform.session.authenticateOwner(reason: "Open Xinu Bot") else { return }
+    }
     do { try await openWorkspace() } catch {
       if case .locked = phase { phase = .broken }
     }
@@ -111,11 +143,20 @@ public final class Client {
   }
 
   private func openNow(former: DeviceId?) async throws {
+    if let workspace = resting {
+      resting = nil
+      show(workspace)
+      // It may wait a while before its next try to reach the Mac.
+      if !workspace.link.isLive { await workspace.retry() }
+      await workspace.resumeSync()
+      return await workspace.touched()
+    }
     let record = try identities.load()
     guard let identity = record?.identity, identity.isBound else { throw KeyVaultError.noKeys }
     let transport = way(of: identity)
     let store = try store(of: identity, record)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
+    try await store.dropOldMirror(at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
       transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
@@ -123,15 +164,23 @@ public final class Client {
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
-      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) },
+      hasHost: offers.hasHost)
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
       await workspace.close()
       return
     }
-    leftAt = nil
-    phase = .open(workspace)
+    show(workspace)
     await workspace.open()
+  }
+
+  private func show(_ workspace: Workspace) {
+    leftAt = nil
+    wasOpen = true
+    phase = .open(workspace)
+    workspace.onWatched = { [weak self] in self?.waitForTouch() }
+    waitForTouch()
   }
 
   private func watch(_ earlier: EarlierPairing, by keys: KeyRef) -> EarlierMacWatch? {
@@ -210,10 +259,10 @@ public final class Client {
   /// Returns false when it could not reach the Mac in this time. Then it waits here and goes when the app is opened.
   public func carry(_ mutation: Mutation) async throws -> Bool {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    if case .open(let workspace) = phase { return try await carry(mutation, over: workspace) }
+    if let workspace = present { return try await carry(mutation, over: workspace) }
     var (wasRevoked, isSent) = (false, false)
     try await alone {
-      if case .open(let workspace) = self.phase {
+      if let workspace = self.present {
         isSent = try await self.carry(mutation, over: workspace)
       } else {
         (wasRevoked, isSent) = try await self.carryQuietly(mutation)
@@ -226,7 +275,7 @@ public final class Client {
   private func carry(_ mutation: Mutation, over workspace: Workspace) async throws -> Bool {
     let id = try await workspace.outbox.enqueue(mutation)
     // In front of the owner the app itself shows what waits.
-    guard isAway else { return true }
+    guard isAway || resting === workspace else { return true }
     carrying += 1
     await workspace.resumeForAMoment()
     let isSent = await workspace.sent(id, within: Self.sendLimit)
@@ -271,12 +320,59 @@ public final class Client {
     if let badge = body.badge { await platform.notifier.setBadge(badge) }
   }
 
+  /// The one that is open, or that goes on behind the lock.
+  private var present: Workspace? {
+    if case .open(let workspace) = phase { workspace } else { resting }
+  }
+
   private func closeWorkspace() async {
     guard case .open(let workspace) = phase else { return }
     phase = .locked
     hasAsked = false
-    await workspace.close()
-    platform.mirror.lock()
+    idling?.cancel()
+    // Letting this Mac in would open it, and nobody is at it.
+    if offering?.isFirst == false {
+      offering?.abandon()
+      offering = nil
+    }
+    // The first touch may come at once, and must not find the store half closed.
+    try? await alone {
+      // Nothing of it is on a disk, so what the daemon has not got yet would be gone with it.
+      if !workspace.keepsData, await workspace.hasUnsent {
+        // A wipe may have begun meanwhile.
+        if case .locked = self.phase {
+          self.resting = workspace
+          return await workspace.left()
+        }
+      }
+      await workspace.close()
+      self.platform.mirror.lock()
+    }
+  }
+
+  /// The time begins anew at each touch, and stands still while the owner looks at something that goes on by itself.
+  /// `isLast`: what was on its way when the time was over had one more.
+  private func waitForTouch(isLast: Bool = false) {
+    idling?.cancel()
+    guard let limit = locks.idle, case .open(let workspace) = phase,
+      !(isSeen && workspace.isWatched)
+    else { return }
+    idling = Task { [weak self, weak workspace, clock] in
+      guard (try? await clock.sleep(for: limit)) != nil, !Task.isCancelled else { return }
+      // From here on it closes the app, and that must not end with the wait.
+      self?.idling = nil
+      if !isLast, workspace?.isSending == true {
+        self?.waitForTouch(isLast: true)
+      } else {
+        await self?.closeWorkspace()
+      }
+    }
+  }
+
+  private func windows(areSeen: Bool) {
+    guard areSeen != isSeen else { return }
+    isSeen = areSeen
+    if case .open(let workspace) = phase, workspace.isWatched { waitForTouch() }
   }
 
   func take(_ event: SessionEvent) async {
@@ -287,18 +383,34 @@ public final class Client {
       isCovered = true
       if case .open(let workspace) = phase { await workspace.left() }
     case .input:
+      // It closed by itself on an unlocked Mac, or the owner has just unlocked it.
+      if case .locked = phase, locks.trustsDevice, wasOpen { return await unlock() }
+      waitForTouch()
       if case .open(let workspace) = phase { await workspace.touched() }
     case .sleep:
       isCovered = true
       isAway = true
       leftAt = leftAt ?? now()
       hasAsked = false
-      if case .open(let workspace) = phase, carrying == 0 { await workspace.pauseSync() }
-    case .active, .wake:
+      if locks.onSleep {
+        await closeWorkspace()
+      } else if case .open(let workspace) = phase, carrying == 0 {
+        await workspace.pauseSync()
+      }
+    case .behind:
+      if case .open(let workspace) = phase { await workspace.left() }
+    case .active:
       isAway = false
-      await comeBack()
+      await comeBack(asks: true)
+      isCovered = false
+    case .wake:
+      // The owner may be with another app, or not have unlocked the Mac yet. The question waits until they come here.
+      isAway = false
+      await comeBack(asks: false)
       isCovered = false
     case .locked: await closeWorkspace()
+    case .hidden: windows(areSeen: false)
+    case .seen: windows(areSeen: true)
     case .unlocked: break
     }
   }
@@ -307,15 +419,18 @@ public final class Client {
     if case .open(let workspace) = phase { workspace.isAskingOwner } else { false }
   }
 
-  private func comeBack() async {
+  private func comeBack(asks: Bool) async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     pairing?.woke()
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()
-      await workspace.touched()
-    case .locked where !hasAsked: await unlock()
+      if asks {
+        waitForTouch()
+        await workspace.touched()
+      }
+    case .locked where asks && !hasAsked: await unlock()
     default: break
     }
   }
@@ -334,7 +449,7 @@ public final class Client {
   /// `newKeys`, and the code that is scanned decides what comes of it.
   @discardableResult
   public func beginPairing(_ reason: PairingReason) -> PairingStart {
-    guard pairing == nil else { return .busy }
+    guard pairing == nil, offering == nil else { return .busy }
     var current: Identity?
     var former: FormerMac?
     switch (reason, phase) {
@@ -357,13 +472,90 @@ public final class Client {
     return .begun
   }
 
+  /// A Mac has no camera for a code. It shows its own, and a device that can approve scans that (L35, rule 2). One that
+  /// is paired asks so for a new approval key, or to be let in again.
+  @discardableResult
+  public func beginOffer(name: String) -> PairingStart {
+    guard pairing == nil, offering == nil else { return .busy }
+    var before: PairedBefore?
+    switch phase {
+    case .unpaired: break
+    case .open(let workspace):
+      guard let identity = try? identities.identity() else { return .alreadyPaired }
+      before = self.before(identity, workspace)
+    default: return .alreadyPaired
+    }
+    let offering = Offering(
+      name: name, before: before, vault: platform.keys, ways: offers, clock: clock, now: now,
+      onKeys: { [weak self] in
+        guard let self, self.offering === $0 else { throw PairingFailure.declined }
+        if $0.isFirst { try note(firstKeys: $1) } else { try note($1, isMove: $0.reason.isMove) }
+      },
+      onFailed: { [weak self] in self?.forget($0) },
+      onDone: { [weak self] in try await self?.accept($1, from: $0) })
+    self.offering = offering
+    offering.show()
+    return .begun
+  }
+
+  /// On a live line the daemon knows this Mac, so only the right to approve is asked for anew.
+  private func before(_ identity: Identity, _ workspace: Workspace) -> PairedBefore {
+    var counts: (@MainActor (String) async -> Bool)?
+    if workspace.link.isLive {
+      counts = { [weak workspace] in await workspace?.counts(approvalKey: $0) ?? false }
+    }
+    return PairedBefore(
+      identity: identity, mayApprove: workspace.hostMayApprove, counts: counts,
+      isSuccessor: { [weak self] in
+        await self?.isSuccessor(of: identity, at: $0, $1, by: $2) ?? false
+      })
+  }
+
+  private func isSuccessor(
+    of before: Identity, at place: LinkPlace, _ daemonPub: String, by linkSecret: Data
+  ) async -> Bool {
+    guard let way = transport(.link(place), linkSecret),
+      let secret = try? platform.keys.continuitySecret(before.keys)
+    else { return false }
+    defer { way.close() }
+    return (try? await Daemon.isSuccessor(way, daemonPub: daemonPub, secret: secret)) ?? false
+  }
+
+  public func endOffer() async {
+    guard let ending = offering else { return }
+    await ending.cancel()
+    if offering === ending { offering = nil }
+  }
+
+  private func note(firstKeys keys: KeyRef) throws {
+    switch try identities.load() {
+    case .unpaired, nil: try identities.save(.unpaired(to: keys))
+    case .paired, .refreshing, .moving, .wiping: throw PairingFailure.alreadyPaired
+    }
+  }
+
+  private func accept(_ identity: Identity, from offering: Offering) async throws {
+    let present = try identities.load()
+    guard self.offering === offering, follows(identity, present, offering.reason) else {
+      throw PairingFailure.declined
+    }
+    // What this Mac heard while the code was shown holds.
+    let new = offering.isRenewal ? present?.identity?.with(keys: identity.keys) : nil
+    try await become(new ?? identity, after: present, offering.reason)
+    self.offering = nil
+  }
+
   /// Written down before the first key is made, so that a start after a crash knows what is left over.
   private func willMake(_ keys: KeyRef, for pairing: Pairing) throws {
     guard self.pairing === pairing else { throw PairingFailure.declined }
+    try note(keys, isMove: pairing.reason.isMove)
+  }
+
+  private func note(_ keys: KeyRef, isMove: Bool) throws {
     switch try identities.load() {
     case .unpaired, nil: try identities.save(.unpaired(to: keys))
     case .paired(let identity), .refreshing(let identity, _):
-      guard identity.pairing == keys.pairing || pairing.reason.isMove else {
+      guard identity.pairing == keys.pairing || isMove else {
         throw PairingFailure.alreadyPaired
       }
       try identities.save(.refreshing(identity, to: keys))
@@ -394,20 +586,32 @@ public final class Client {
     guard self.pairing === pairing, follows(identity, present, pairing.reason) else {
       throw PairingFailure.declined
     }
+    try await become(identity, after: present, pairing.reason)
+    self.pairing = nil
+  }
+
+  private func become(
+    _ identity: Identity, after present: PairingRecord?, _ reason: PairingReason
+  ) async throws {
     var identity = identity
-    if pairing.reason == .newKeys, let before = present?.identity {
+    if reason == .newKeys, let before = present?.identity {
       identity.earlier = try? kept(before)
     }
     var former = present?.identity?.deviceId
-    if pairing.reason.isMove, let before = present?.identity {
+    if reason.isMove, let before = present?.identity {
       try identities.save(
-        .moving(from: before, to: identity, isProven: pairing.reason == .afterRestore))
+        .moving(from: before, to: identity, isProven: reason == .afterRestore))
       // A restored daemon knows by `rePair` which device this was, and another one never had it. There is nothing to
       // revoke.
       former = nil
     } else {
       try identities.save(.paired(identity))
     }
+    await begin(identity, former: former)
+  }
+
+  /// The identity counts already. What is left can be done again at the next start.
+  private func begin(_ identity: Identity, former: DeviceId?) async {
     (wasRevoked, isLeaving) = (false, false)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.allKeys)
@@ -415,7 +619,6 @@ public final class Client {
     do { try await openWorkspace(former: former) } catch {
       if isPresent(identity.keys) { phase = .broken }
     }
-    self.pairing = nil
   }
 
   /// Only the keys that the record announced can become the present ones, and only for the same daemon, or for the one
@@ -494,15 +697,17 @@ public final class Client {
       (name, revoked) = (before, revoked || wasRevoked)
     }
     pairing?.abandon()
-    pairing = nil
-    let before = phase
+    offering?.abandon()
+    (pairing, offering) = (nil, nil)
+    let before = present
+    resting = nil
     phase = .removing
     do { try identities.save(.wiping(name, revoked: revoked)) } catch {
       phase = .notRemoved
-      if case .open(let workspace) = before { await workspace.close() }
+      await before?.close()
       return
     }
-    if case .open(let workspace) = before {
+    if let workspace = before {
       // The engine is the caller when the daemon ended the pairing, so it is not waited for then.
       if !revoked { await workspace.pauseSync() }
       // The folder goes below. This empties the store also where that fails.
@@ -527,6 +732,15 @@ public final class Client {
     }
     wasRevoked = revoked && !isLeaving
     phase = .unpaired
+  }
+
+  /// The app on the Mac ends, and with it all that it shows outside its window.
+  public func quit() async {
+    await removeNotices()
+    await closeWorkspace()
+    let before = resting
+    resting = nil
+    await before?.close()
   }
 
   /// Those on the screen and those set for later. A service of the system shows them, and it can stand still: then they

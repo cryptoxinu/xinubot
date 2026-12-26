@@ -12,9 +12,11 @@ import type {
   HealthResult,
   HouseNow,
   Json,
+  JsonObject,
   LinkChoice,
   LinkPlace,
   LinkView,
+  MandateSelection,
   MissedEntry,
   OwnerBody,
   OwnerSigned,
@@ -25,6 +27,7 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
 import type { PauseSwitch } from '../engine/types.ts';
 import type { LinkOwn, LinkSeen } from '../link/choice.ts';
@@ -32,6 +35,7 @@ import type { Device } from './devices.ts';
 import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
+import type { Visibility } from './private.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
 /** The daemon's own key, loaded at the start. */
@@ -94,7 +98,7 @@ export interface LinkList {
   code?: string;
   /** The keys of new Macs whose offers are open: dialled once, for the pairing routes alone, and never let in. */
   offered?: string[];
-  gone?: { key: string; word: string }[];
+  gone?: { key: string; word: string; until?: number }[];
   off?: string;
   own?: LinkOwn;
 }
@@ -159,6 +163,11 @@ export interface PairingService {
   };
   /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
   hostSaidYes(pairingId: string, keyId?: string): Promise<'active' | 'declined'>;
+  /**
+   * What the owner said in the chat app on this Mac, which reaches no route before it is paired: Xinu Host hands it on.
+   * It counts by the signature of the offered key alone. A claim of a code does not come in this way.
+   */
+  answer(signed: SignedPairing): void;
   /** Null: the owner declined. */
   confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
@@ -173,6 +182,8 @@ export interface DecisionPort {
       decision: ApprovalBody['decision'];
       authority: SignedAuthority;
       grant?: SignedAuthority;
+      /** Of `always`: the everyday mandate with the new term (R-162). */
+      selection?: MandateSelection;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -243,7 +254,12 @@ export interface DeviceService {
    */
   endAgain(
     t: Tx,
-    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+    o: {
+      deviceId: string;
+      at: number;
+      notMe?: readonly string[];
+      key?: { id: string; why: 'dropped' | 'replaced' };
+    },
   ): void;
   /**
    * In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. It may hear of the same device
@@ -262,6 +278,8 @@ export interface DeviceService {
    * question. What it said meanwhile is their word from now on.
    */
   onVouched(fn: (t: Tx, deviceId: string) => void): void;
+  /** How many devices of the owner can approve now. */
+  approvers(r: Pick<SqlDriver, 'prepare'>): number;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
@@ -369,7 +387,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'go_on' | 'stop_here',
+  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'go_on' | 'stop_here' | 'run_now',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -398,6 +416,9 @@ export interface OpenStreams {
   askAgain(): void;
 }
 
+/** Those that this device may see. */
+export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -415,6 +436,8 @@ declare module '../host.ts' {
     hostApproval: HostApproval;
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
+    /** What waits for the owner and has no open card: for `GET /inbox`. */
+    inboxItems: InboxItems;
     notify: NotifyPort;
     botList: BotList;
     healthParts: HealthParts;

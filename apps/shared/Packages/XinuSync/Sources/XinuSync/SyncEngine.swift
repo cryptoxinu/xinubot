@@ -535,7 +535,9 @@ public actor SyncEngine {
     let query = before.map { "?before=\($0)&limit=100" } ?? "?limit=100"
     // While it catches up too, which is before it is live.
     let page: RawPage = try await proven(for: .urgent).get("/threads/\(thread)/events\(query)")
-    try await store.backfill(page.read(), of: thread)
+    // A page with nothing in it is the end, whatever it says of more.
+    try await store.backfill(
+      page.read(), of: thread, isWhole: !page.more || page.events.isEmpty)
     return page.more
   }
 
@@ -802,7 +804,7 @@ public actor SyncEngine {
   private func upload(_ blobs: [Sha256], _ lane: Lane) async throws {
     for blob in blobs {
       if let file = store.place(of: blob) {
-        try await proven(for: lane).upload(file.url, size: file.size, digest: blob)
+        try await proven(for: lane).upload(file, digest: blob)
       } else if let data = store.file(blob) {
         _ = try await proven(for: lane).send(
           "POST", "/blobs", data, type: "application/octet-stream")
@@ -857,12 +859,31 @@ public actor SyncEngine {
   func greet(
     over other: any Transport, within limit: Duration, _ clock: any Clock<Duration>
   ) async throws {
-    let asking = Task { [daemon] in try await daemon.over(other).hello() }
+    // It may have been updated since this device last got through.
+    daemon.spoken.max = try await asked(within: limit, clock) { [daemon] in
+      try await daemon.over(other).hello()
+    }
+  }
+
+  /// A question over a way that was greeted a moment ago, for what the present one can no longer say.
+  func read(
+    _ path: String, over other: any Transport, within limit: Duration, _ clock: any Clock<Duration>
+  ) async throws -> Data {
+    try await asked(within: limit, clock) { [daemon] in
+      try await daemon.over(other).send("GET", path)
+    }
+  }
+
+  private func asked<T: Sendable>(
+    within limit: Duration, _ clock: any Clock<Duration>,
+    _ work: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    let asking = Task { try await work() }
     let timer = Task {
       if (try? await clock.sleep(for: limit)) != nil { asking.cancel() }
     }
     defer { timer.cancel() }
-    try await asking.value
+    return try await asking.value
   }
 
   /// One operation over a way that was greeted a moment ago. It needs nothing of the present one, which may be the
@@ -871,8 +892,9 @@ public actor SyncEngine {
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(UUID().uuidString.lowercased())
-    return try await daemon.over(other).send(
-      method, path, Daemon.bytes(body), mutation: true)
+    let daemon = daemon.over(other)
+    return try await daemon.send(
+      method, path, daemon.bytes(body, for: method, path), mutation: true)
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the

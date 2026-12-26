@@ -689,6 +689,36 @@ public enum GrantState: OpenEnum {
   }
 }
 
+public enum MandateState: OpenEnum {
+  case inForce
+  case stopped
+  case ended
+  case suspended
+  case unknown(String)
+
+  public static let known: [Self] = [.inForce, .stopped, .ended, .suspended]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "in_force": self = .inForce
+    case "stopped": self = .stopped
+    case "ended": self = .ended
+    case "suspended": self = .suspended
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .inForce: "in_force"
+    case .stopped: "stopped"
+    case .ended: "ended"
+    case .suspended: "suspended"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public enum TaskState: OpenEnum {
   case open
   case claimed
@@ -890,6 +920,19 @@ public enum CanSend: OpenEnum {
   }
 }
 
+/// The talk that this one goes on from, up to and with that message. `seq`: the event of the message.
+public struct ThreadFork: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var messageId: MessageId
+  public var seq: Int
+
+  public init(threadId: ThreadId, messageId: MessageId, seq: Int) {
+    self.threadId = threadId
+    self.messageId = messageId
+    self.seq = seq
+  }
+}
+
 public struct ThreadRecord: Codable, Sendable, Equatable {
   public var id: ThreadId
   public var bot: Slug
@@ -900,9 +943,10 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
   public var labels: Labels
   public var privateTo: DeviceId?
   public var archivedAt: Millis?
+  public var forkedFrom: ThreadFork?
   public var createdAt: Millis
 
-  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, createdAt: Millis) {
+  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, forkedFrom: ThreadFork? = nil, createdAt: Millis) {
     self.id = id
     self.bot = bot
     self.space = space
@@ -912,11 +956,12 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = labels
     self.privateTo = privateTo
     self.archivedAt = archivedAt
+    self.forkedFrom = forkedFrom
     self.createdAt = createdAt
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, createdAt
+    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, forkedFrom, createdAt
   }
 
   public init(from decoder: any Decoder) throws {
@@ -931,6 +976,7 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = try values.decode(Labels.self, forKey: .labels)
     self.privateTo = try values.decodeIfPresent(DeviceId.self, forKey: .privateTo)
     self.archivedAt = try values.decodeIfPresent(Millis.self, forKey: .archivedAt)
+    self.forkedFrom = try values.decodeIfPresent(ThreadFork.self, forKey: .forkedFrom)
     self.createdAt = try values.decode(Millis.self, forKey: .createdAt)
   }
 }
@@ -946,9 +992,10 @@ public struct MessageRecord: Codable, Sendable, Equatable {
   public var runId: RunId?
   public var origin: Origin
   public var chips: [VaultChip]?
+  public var answeredBy: AnsweredBy?
   public var createdAt: Millis
 
-  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, createdAt: Millis) {
+  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, createdAt: Millis) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -959,6 +1006,7 @@ public struct MessageRecord: Codable, Sendable, Equatable {
     self.runId = runId
     self.origin = origin
     self.chips = chips
+    self.answeredBy = answeredBy
     self.createdAt = createdAt
   }
 
@@ -1017,6 +1065,44 @@ public struct MessageRecord: Codable, Sendable, Equatable {
       case .automation: "automation"
       case .bot: "bot"
       case .system: "system"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Which model Automatic took for an answer, and why, as one quiet line under it (R-563). offer strong_today: the money of today allows only small models, and one tap lifts that until the day ends.
+public struct AnsweredBy: Codable, Sendable, Equatable {
+  public var provider: String
+  public var model: String
+  public var name: String
+  public var line: String
+  public var offer: Offer?
+
+  public init(provider: String, model: String, name: String, line: String, offer: Offer? = nil) {
+    self.provider = provider
+    self.model = model
+    self.name = name
+    self.line = line
+    self.offer = offer
+  }
+
+  public enum Offer: OpenEnum {
+    case strongToday
+    case unknown(String)
+
+    public static let known: [Self] = [.strongToday]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "strong_today": self = .strongToday
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .strongToday: "strong_today"
       case .unknown(let value): value
       }
     }
@@ -1516,7 +1602,7 @@ public struct Roster: Codable, Sendable, Equatable {
   }
 }
 
-/// cause: owner, budget, restore, unread, failures or account:<id>.
+/// cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named.
 public struct AutomationHold: Codable, Sendable, Equatable {
   public var cause: String
   public var since: Millis

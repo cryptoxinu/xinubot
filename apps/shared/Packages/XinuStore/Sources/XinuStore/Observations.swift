@@ -57,6 +57,9 @@ public struct RosterContent: Sendable, Equatable {
 public struct ThreadContent: Sendable, Equatable {
   public var thread: ThreadRecord?
   public var messages: [MessageRecord] = []
+  /// Of a thread that goes on from another one: what was said there up to that point, oldest first. It is there when
+  /// all of the thread's own messages are, and it holds what was said in the threads before that one too.
+  public var earlier: [MessageRecord] = []
   public var cards: [CardRecord] = []
   public var drafts: [DraftChanged] = []
   public var actions: [ActionId: ActionState] = [:]
@@ -70,8 +73,13 @@ public struct ThreadContent: Sendable, Equatable {
   public var lastSeq: Int?
   /// There is more in the mirror than was asked for.
   public var more = false
+  /// The thread whose older events only the daemon has: this one, or one that it goes on from. Nil when all is here.
+  public var older: ThreadId?
 
   public init() {}
+
+  /// All that is shown, oldest first.
+  public var all: [MessageRecord] { earlier + messages }
 }
 
 extension Store {
@@ -82,7 +90,9 @@ extension Store {
   /// The newest of these in the outbox, and nil when there is none, for then it has been taken.
   public func observeWaiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
     stream {
-      try XinuStore.outbox($0, where: "route = ?", [mutation.route]).last { $0.isOne(of: mutation) }
+      try XinuStore.outbox($0, where: "opened(route) = ?", [mutation.route]).last {
+        $0.isOne(of: mutation)
+      }
     }
   }
 
@@ -90,7 +100,11 @@ extension Store {
   public func observeAskedDevices() -> AsyncStream<[DeviceId: CardState]> {
     stream { db in
       let rows: [CardRecord] = try rows(
-        db, "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, 'shownTo') ORDER BY id")
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE kind = 'notice' AND instr(opened(json), 'shownTo')
+        ORDER BY id
+        """)
       return rows.reduce(into: [:]) { all, card in
         if case .notice(let notice) = card.body, let device = notice.device {
           all[device.id] = card.state
@@ -101,7 +115,7 @@ extension Store {
 
   public func observeInbox() -> AsyncStream<InboxChanged?> {
     stream { db in
-      try String.fetchOne(db, sql: "SELECT inbox FROM link").map {
+      try String.fetchOne(db, sql: "SELECT opened(inbox) FROM link").map {
         try decoded(InboxChanged.self, $0)
       }
     }
@@ -118,26 +132,26 @@ extension Store {
       var content = RosterContent()
       // Only this column: the row also has the time of the last ping, and the list would be made anew with each.
       content.isRead = try Bool.fetchOne(db, sql: "SELECT needs_snapshot FROM link") == false
-      content.bots = try rows(db, "SELECT json FROM bots ORDER BY position")
+      content.bots = try rows(db, "SELECT opened(json) FROM bots ORDER BY position")
       if let entry = try XinuStore.state(db, "roster") {
         content.rosterRev = entry.rev
         content.roster =
           (try? decoded(Roster.self, encoded(entry.value))) ?? content.roster
       }
-      let threads: [ThreadRecord] = try rows(db, "SELECT json FROM threads")
+      let threads: [ThreadRecord] = try rows(db, "SELECT opened(json) FROM threads")
       content.threads = try threads.filter { $0.archivedAt == nil }
         .map { try summary($0, db) }
         .sorted { order($0) > order($1) }
       // An archived thread asks for nothing.
       let shown = Set(content.threads.map(\.id))
       content.waiting = try rows(
-        db, "SELECT json FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
+        db, "SELECT opened(json) FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
       )
       .filter { (card: CardRecord) in shown.contains(card.threadId) }
       content.earlier = try rows(
         db,
         """
-        SELECT json FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
+        SELECT opened(json) FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
         AND \(asked) ORDER BY id DESC LIMIT 20
         """
       ).filter { (card: CardRecord) in shown.contains(card.threadId) }
@@ -156,7 +170,19 @@ extension Store {
 
   /// Nil when the card is gone.
   public func observeCard(_ id: CardId) -> AsyncStream<CardRecord?> {
-    stream { db in try rows(db, "SELECT json FROM cards WHERE id = ?", [id]).first }
+    stream { db in try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first }
+  }
+
+  /// Whether a run is still at work and this action of it has not left for the world.
+  public func observeStop(of action: ActionId, run: RunId) -> AsyncStream<Bool> {
+    stream { db in
+      try Bool.fetchOne(
+        db,
+        sql: """
+          SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND state IN ('queued', 'running', 'needs_owner'))
+            AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state NOT IN ('proposed', 'approved'))
+          """, arguments: [run, action]) ?? false
+    }
   }
 
   public func thread(_ id: ThreadId, limit: Int = 200) async throws -> ThreadContent {
@@ -165,7 +191,7 @@ extension Store {
 
   public func card(_ id: CardId) async throws -> CardRecord? {
     try await db.read { db in
-      try rows(db, "SELECT json FROM cards WHERE id = ?", [id]).first
+      try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first
     }
   }
 
@@ -206,7 +232,7 @@ extension Store {
         sql: """
           WITH ids AS (SELECT value FROM json_each(?))
           SELECT id AS ref, thread_id FROM messages WHERE id IN ids
-          UNION SELECT json ->> '$.runId', thread_id FROM messages WHERE json ->> '$.runId' IN ids
+          UNION SELECT run_id, thread_id FROM messages WHERE run_id IN ids
           UNION SELECT id, thread_id FROM runs WHERE id IN ids
           """, arguments: [try encoded(ids)])
       let refs = Set(known.map { $0["ref"] as String })
@@ -327,9 +353,11 @@ private func content(
       .map { try cache.record($0["id"], $0["json"]) }
   }
   var content = ThreadContent()
-  content.thread = try rows("SELECT id, json FROM threads WHERE id = ?", [id]).first
+  content.thread = try rows("SELECT id, opened(json) AS json FROM threads WHERE id = ?", [id]).first
   let messages: [MessageRecord] = try rows(
-    "SELECT id, json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?",
+    """
+    SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?
+    """,
     [id, limit + 1])
   content.more = messages.count > limit
   content.messages = messages.prefix(limit).reversed()
@@ -338,10 +366,10 @@ private func content(
   var page: StatementArguments = [id, from]
   if let card { page += [card] }
   content.cards = try rows(
-    "SELECT id, json FROM cards WHERE \(onPage) ORDER BY position", page)
+    "SELECT id, opened(json) AS json FROM cards WHERE \(onPage) ORDER BY position", page)
   content.drafts = try rows(
     """
-    SELECT id, json FROM drafts
+    SELECT id, opened(json) AS json FROM drafts
     WHERE card_id IN (SELECT id FROM cards WHERE \(onPage))
     """, page)
   let named = content.cards.compactMap(actionId) + content.drafts.compactMap(\.actionId)
@@ -355,35 +383,77 @@ private func content(
   content.run = try run(id, db)
   content.legs = try rows(
     """
-    SELECT 'event ' || seq AS id, json FROM (
+    SELECT 'event ' || seq AS id, opened(json) AS json FROM (
       SELECT seq, json FROM events WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL
       ORDER BY seq DESC LIMIT \(mostLegs)) ORDER BY seq
     """, [id])
   if !notes.isEmpty {
     content.notes = try rows(
       """
-      SELECT 'event ' || seq AS id, json FROM events
+      SELECT 'event ' || seq AS id, opened(json) AS json FROM events
       WHERE thread_id = ? AND json IS NOT NULL AND type IN (SELECT value FROM json_each(?))
-        AND json ->> '$.payload.messageId' IN (SELECT value FROM json_each(?)) ORDER BY seq
+        AND opened(json) ->> '$.payload.messageId' IN (SELECT value FROM json_each(?)) ORDER BY seq
       """, [id, encoded(notes.sorted()), encoded(content.messages.map(\.id))])
   }
   content.lastSeq = try lastSeq(id, db)
+  try goOn(&content, id, room: limit - content.messages.count, db, cache)
   return content
 }
 
 /// Work of a day has a few dozen parts.
 private let mostLegs = 200
 
-/// The kinds of cards that wait for the owner. Everything that counts them counts these.
+/// Puts before a thread what was said in those that it goes on from, as far as there is room and as this device has it.
+/// One before another is looked at only when nothing between the two is missing.
+private func goOn(
+  _ content: inout ThreadContent, _ id: ThreadId, room: Int, _ db: Database, _ cache: ThreadCache
+) throws {
+  var room = room
+  var seen: Set<ThreadId> = [id]
+  var (last, fork) = (id, content.thread?.forkedFrom)
+  while !content.more {
+    guard try isWhole(last, db) else {
+      content.older = last
+      return
+    }
+    guard let from = fork, seen.insert(from.threadId).inserted else { return }
+    let page: [MessageRecord] = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? AND position <= ?
+        ORDER BY position DESC LIMIT ?
+        """, arguments: [from.threadId, position(from.messageId), room + 1]
+    ).map { try cache.record($0["id"], $0["json"]) }
+    content.more = page.count > room
+    content.earlier = Array(page.prefix(room).reversed()) + content.earlier
+    room -= min(room, page.count)
+    last = from.threadId
+    let before: [ThreadRecord] = try rows(
+      db, "SELECT opened(json) FROM threads WHERE id = ?", [last])
+    fork = before.first?.forkedFrom
+  }
+}
+
+/// Whether this device has a thread from its first event on: it saw it begin, or it has read back to the start.
+private func isWhole(_ thread: ThreadId, _ db: Database) throws -> Bool {
+  try Bool.fetchOne(
+    db,
+    sql: "SELECT EXISTS (SELECT 1 FROM history WHERE thread_id = ? AND is_whole)",
+    arguments: [thread]) ?? false
+}
+
 /// What the owner is asked. A list of what was asked before has these.
 private let asked =
-  "kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal')"
+  """
+  kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal', 'mandate',
+    'reminder')
+  """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
 /// what was done and can be taken back, and a digest only when something in it asks.
 private let waits = """
-  (\(asked) OR (kind = 'notice' AND json ->> '$.body.code' != 'files_changed')
+  (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made'))
     OR (kind = 'digest' AND EXISTS (
-      SELECT 1 FROM json_each(json, '$.body.items') WHERE value ->> '$.asksOwner')))
+      SELECT 1 FROM json_each(opened(cards.json), '$.body.items') WHERE value ->> '$.asksOwner')))
   """
 
 private func actionId(_ card: CardRecord) -> ActionId? {
@@ -395,7 +465,7 @@ private func actionId(_ card: CardRecord) -> ActionId? {
 }
 
 /// Not what long work wrote down for itself between two parts.
-private let isSaid = "json ->> '$.blocks[#-1].checkpoint' IS NOT 1"
+private let isSaid = "opened(json) ->> '$.blocks[#-1].checkpoint' IS NOT 1"
 
 /// How far the owner has read, on any device.
 private func readUpTo(_ thread: ThreadId, _ db: Database) throws -> Int? {
@@ -408,7 +478,8 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
   let last: MessageRecord? = try rows(
     db,
     """
-    SELECT json FROM messages WHERE thread_id = ? AND \(isSaid) ORDER BY position DESC LIMIT 1
+    SELECT opened(json) FROM messages WHERE thread_id = ? AND \(isSaid)
+      ORDER BY position DESC LIMIT 1
     """, [thread.id]
   ).first
   let mark = try readUpTo(thread.id, db)
@@ -434,7 +505,10 @@ private func run(_ thread: ThreadId, _ db: Database) throws -> RunStatus? {
   try Row.fetchOne(
     db,
     sql: """
-      SELECT * FROM runs WHERE thread_id = ?
+      SELECT id, state, needs, opened(reason) AS reason, opened(progress) AS progress, until_at,
+        started_at
+      FROM runs
+      WHERE thread_id = ?
       ORDER BY state IN ('running', 'needs_owner') DESC, state = 'queued' DESC, seq DESC LIMIT 1
       """, arguments: [thread]
   ).map(RunStatus.init)
@@ -471,7 +545,7 @@ private func silentEnd(in thread: ThreadId, after seq: Int, _ db: Database) thro
     let words = try Int.fetchOne(
       db,
       sql: """
-        SELECT 1 FROM messages WHERE thread_id = ? AND role = 'bot' AND json ->> '$.runId' = ?
+        SELECT 1 FROM messages WHERE thread_id = ? AND role = 'bot' AND run_id = ?
         ORDER BY position DESC LIMIT 1
         """, arguments: [thread, id])
     if words == nil { return run["seq"] }

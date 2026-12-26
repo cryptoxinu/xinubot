@@ -88,29 +88,22 @@ for (const [what, { stop, ended }] of Object.entries(STOPS))
       });
   });
 
-test('legs.stop: the end of a mandate or of the money at the boundary opens no leg', async (t) => {
-  const table: Record<string, (x: LegsTest) => void> = {
-    mandate: (x) => (x.mandate = { stands: 'mandate' }),
-    budget: (x) => x.limit('day', 1),
-  };
-  for (const [why, change] of Object.entries(table))
-    await t.test(why, async (t) => {
-      const x = await legsLab(t, { stepLimit: 3 });
-      const w = await atWork(x);
-      assert.equal(x.leg(w.ctx, { micro: DOLLAR }), null);
-      x.toEnd(w.ctx);
-      x.write(w.ctx);
-      t.after(() => watchFaults(null));
-      // At the last moment before the transaction that would open it.
-      watchFaults((p) => {
-        if (p !== 'before_leg_commit') return;
-        watchFaults(null);
-        change(x);
-      });
-      const outcome = legsOfRun(w.ctx).next(() => assert.fail('it opened a leg'));
-      assert.deepEqual(outcome, { state: 'needs_owner', needs: 'limit', ref: why, until: null });
-      assert.equal(x.legs(w.run.id).length, 2);
-    });
+test('legs.stop: when the money ends at the boundary, no leg opens', async (t) => {
+  const x = await legsLab(t, { stepLimit: 3 });
+  const w = await atWork(x);
+  assert.equal(x.leg(w.ctx, { micro: DOLLAR }), null);
+  x.toEnd(w.ctx);
+  x.write(w.ctx);
+  t.after(() => watchFaults(null));
+  // At the last moment before the transaction that would open it.
+  watchFaults((p) => {
+    if (p !== 'before_leg_commit') return;
+    watchFaults(null);
+    x.limit('day', 1);
+  });
+  const outcome = legsOfRun(w.ctx).next(() => assert.fail('it opened a leg'));
+  assert.deepEqual(outcome, { state: 'needs_owner', needs: 'limit', ref: 'budget', until: null });
+  assert.equal(x.legs(w.run.id).length, 2);
 });
 
 test('legs.stop: a step that hangs long after the deadline is ended from outside', async (t) => {

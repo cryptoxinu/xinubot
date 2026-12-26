@@ -326,7 +326,15 @@
         "device": { "$ref": "entities.json#/$defs/DeviceRecord" },
         "change": {
           "type": "string",
-          "enum": ["paired", "revoked", "renamed", "approval_key_replaced", "approval_key_dropped"]
+          "enum": [
+            "paired",
+            "revoked",
+            "renamed",
+            "approval_key_replaced",
+            "approval_key_dropped",
+            "vouched"
+          ],
+          "description": "`vouched`: the owner has said that the device is theirs. From now on what it signs counts."
         },
         "proof": { "$ref": "signing.json#/$defs/Proof" },
         "entry": {
@@ -440,6 +448,19 @@
       "additionalProperties": false,
       "properties": {}
     },
+    "MandateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandateId", "bot", "space", "revision", "state", "notAfter"],
+      "properties": {
+        "mandateId": { "$ref": "common.json#/$defs/MandateId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/MandateState" },
+        "notAfter": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "HouseNow": {
       "description": "What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.",
       "type": "object",
@@ -499,6 +520,7 @@
     "approval.requested": { "payload": { "$ref": "#/$defs/ApprovalRequested" } },
     "approval.resolved": { "payload": { "$ref": "#/$defs/ApprovalResolved" } },
     "grant.changed": { "payload": { "$ref": "#/$defs/GrantChanged" } },
+    "mandate.changed": { "payload": { "$ref": "#/$defs/MandateChanged" } },
     "task.changed": { "payload": { "$ref": "#/$defs/TaskChanged" } },
     "usage.recorded": { "payload": { "$ref": "#/$defs/UsageRecorded" } },
     "budget.warning": { "payload": { "$ref": "#/$defs/BudgetNotice" } },

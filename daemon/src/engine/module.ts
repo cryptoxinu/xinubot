@@ -9,6 +9,7 @@ import type { DispatchGate } from '../policy/types.ts';
 import { dataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { registerArchive } from './archive.ts';
+import { cancelMandate } from './cancel.ts';
 import { Engine } from './engine.ts';
 import { defineFaultPoints } from './fault.ts';
 import { intentIn } from './intent.ts';
@@ -40,12 +41,13 @@ export { answerNow } from './word-waits.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
 export {
   type LinkHooks,
+  automationWork,
+  onMandateLimit,
   registerResumeGuard,
   registerSpaceGate,
   registerSystemJob,
   setAutomationGate,
   setLinkHooks,
-  setMandateGate,
 } from './registry.ts';
 export * from './types.ts';
 
@@ -70,6 +72,8 @@ declare module '../host.ts' {
     planner: RunPlanner;
     /** L08. */
     hostProbe: HostProbe;
+    /** What the engine goes by: that of the helper, or its own without one. */
+    hostSample: HostProbe;
   }
 }
 
@@ -129,11 +133,13 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('actionStates', e.states);
       h.provide('signals', e.signals);
       h.provide('budget', e.budget);
+      h.provide('hostSample', { sample: () => e.probe.sample() });
       h.provide('leases', e.leases);
       h.provide('linkedRuns', e.linked);
       h.provide('quotas', e.quotas);
       h.provide('bigPieces', e.pieces);
       h.provide('actionPurge', e.purge);
+      h.extend('mandates', (m) => m.onStop((t, id) => void cancelMandate(e, t, id)));
       registerArchive(() => e);
       h.extend('devices', (d) => d.onDisowned((t, gone) => takeBackRuns(e, t, gone)));
     },

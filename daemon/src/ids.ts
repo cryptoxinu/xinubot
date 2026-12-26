@@ -5,7 +5,7 @@ import type { Clock } from './ports.ts';
 export const ID_PREFIXES = [
   ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
   ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
-  ...(['trn', 'dfl', 'dce', 'itm', 'vw', 'wsh'] as const),
+  ...(['trn', 'dfl', 'dce', 'itm', 'vw', 'wsh', 'mnd'] as const),
   // The house.
   ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;

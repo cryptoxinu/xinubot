@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Run, RunPlan, RunPlanner } from '../engine/types.ts';
+import { automationWork } from '../engine/module.ts';
 import { ALL, spent } from '../engine/usage.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { ModelRef } from '../models/types.ts';
@@ -76,21 +77,27 @@ export class Planner implements RunPlanner {
     const inLegs = run.source === 'owner' && run.link === undefined && run.automation === undefined;
     return {
       ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, inLegs },
-      budgetMicro: this.#budget(inLegs ? LONG * SUGGESTED_MICRO : SUGGESTED_MICRO),
+      budgetMicro: this.#budget(run, inLegs ? LONG * SUGGESTED_MICRO : SUGGESTED_MICRO),
       model: model === undefined ? run.model : `${model.provider}/${model.model}`,
     };
   }
 
-  /** The owner's limit for a run, else the usual one, and never more than is left of the day. */
-  #budget(usual: number): number {
-    return this.#store().readTx((r) =>
-      runCeiling(r, () => {
+  /**
+   * The owner's limit for a run, else the usual one, and never more than is left of the day. An automation says itself
+   * what one of its runs may cost (rule 22), and that takes the place of the usual one.
+   */
+  #budget(run: Run, suggested: number): number {
+    return this.#store().readTx((r) => {
+      const own = automationWork(r, run)?.perRunMicro;
+      const ceiling = runCeiling(r, () => {
+        const usual = own ?? suggested;
         const day = ceilingOf(r, 'day');
         if (day === null) return usual;
         const today = { ...ALL, period: dayOf(this.#clock.now(), ownerZone(r)) };
         return Math.min(usual, Math.max(0, day - spent(r, today)));
-      }),
-    );
+      });
+      return Math.min(own ?? ceiling, ceiling);
+    });
   }
 
   /** A program can write as a `cli` device (R-264), and a device that was disowned was never the owner's. */
