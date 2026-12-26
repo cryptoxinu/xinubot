@@ -61,7 +61,7 @@ export const JOURNEYS: readonly Journey[] = [
   // `mail` alone only reads. The lane that lets a draft go out by mail also brings `mail.archive`.
   {
     ...{ id: 'S10', title: 'Approval while away', owner: 'L20b', phase: 3 },
-    needsTools: ['draft_message', 'mail.archive'],
+    ...{ needsTools: ['draft_message', 'mail.archive'], whole: true },
   },
   // The taps stay within their limits on both apps, and an answer comes with no account connected.
   {
