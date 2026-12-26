@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { DraftCard } from '@xinu/proto';
+import type { AutomationsAnswer, DraftCard } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { app } from '../support/connections-journey.ts';
@@ -113,13 +113,29 @@ for (const way of WAY)
     const begun = (): number => d.rows("SELECT id FROM occurrences WHERE automation = 'each'").length;
     await until('it knows its place', () => looked() !== null);
 
+    /** What its own row says of it, and how many cards there are. */
+    const row = async (): Promise<unknown> => {
+      const { automations } = (await d.phone.call('GET', '/automations')) as unknown as AutomationsAnswer;
+      const { enabled, holds, waits } =
+        automations.find((a) => a.slug === 'each') ?? assert.fail('it is gone');
+      return { enabled, holds, waits };
+    };
+    const cards = (): number => d.rows('SELECT id FROM cards').length;
+    const runs = { enabled: true, holds: [], waits: undefined };
+    assert.deepEqual(await row(), runs);
+    const before = cards();
+
     await switchMail(d, account, 'starts_work', false);
+    const waits = 'Waits: new mail may not start work in this account';
+    assert.deepEqual(await row(), { ...runs, waits });
     box.put({ at: d.host.clock.now(), subject: 'While it is off' });
     await d.waited(MINUTE + 1000);
     await until('it has forgotten its place', () => looked() === null);
+    assert.deepEqual([await row(), cards()], [{ ...runs, waits }, before], 'nobody is told in another way');
     await switchMail(d, account, 'starts_work');
     await d.waited(MINUTE + 1000);
     await until('it knows its place again', () => looked() !== null);
+    assert.deepEqual(await row(), runs);
     const at = looked() ?? 0;
     await d.waited(MINUTE + 1000);
     await until('it has looked for news', () => (looked() ?? 0) > at);
@@ -139,7 +155,9 @@ test('mail.switches: what is signed says what it does, and names a mail account 
     const { diff } = await asked(key, value);
     return typeof diff === 'string' ? diff : assert.fail('it says nothing');
   };
-  assert.match(await said(`mail:${account}:sends`, true), /\(loosens\)[^]*Mail may go out from the account /);
+  const text = await said(`mail:${account}:sends`, true);
+  assert.match(text, /\(loosens\)[^]*Mail may go out from the account /);
+  assert.ok(text.includes(sam.email), text);
   assert.match(await said(`mail:${account}:starts_work`, true), /New mail in the account .* may start/);
   await switchMail(d, account, 'sends');
   const off = await said(`mail:${account}:sends`, null);

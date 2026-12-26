@@ -15,6 +15,7 @@ import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
 import { mail } from './mail.ts';
 import { memory } from './memory.ts';
+import { onlineSheets } from './online-sheets.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
 import { rules } from './rules.ts';
@@ -22,6 +23,7 @@ import { schedule } from './schedule.ts';
 import { sends } from './sends.ts';
 import { sheets } from './sheets.ts';
 import { skills } from './skills.ts';
+import { switches } from './switches.ts';
 import { tasks } from './tasks.ts';
 import { told } from './told.ts';
 import { trackers } from './trackers.ts';
@@ -44,23 +46,12 @@ export const PARTS: readonly Part[] = [
     found,
     pictures,
     sheets,
+    onlineSheets,
     views,
     vault,
     connection,
   ],
-  ...[
-    imports,
-    house,
-    trackers,
-    followed,
-    drafts,
-    automations,
-    reminders,
-    limits,
-    longWork,
-    schedule,
-    mail,
-    errands,
-  ],
+  ...[imports, house, trackers, followed, switches, drafts, automations],
+  ...[reminders, limits, longWork, schedule, mail, errands],
   ...MIDDLE,
 ];

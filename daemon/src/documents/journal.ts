@@ -134,6 +134,10 @@ export class EditJournal {
   madeAs(id: string, fileId: string): void {
     this.#online(id, '$.made.fileId', fileId);
   }
+  /** It has hit something else than it was meant for, so what it knows of the rows before is not what was there. */
+  cannotUndo(id: string): void {
+    this.#online(id, '$.canUndo', false);
+  }
   /** It was seen at the service, all of it but these. */
   seen(id: string, notWritten: readonly string[]): void {
     if (notWritten.length > 0) this.#online(id, '$.notWritten', notWritten);
@@ -253,7 +257,10 @@ export class EditJournal {
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
         t.prepare(
-          "UPDATE doc_edits SET diff = '[]', path = '', labels = '{}', online = NULL WHERE id = ?",
+          // One of a service whose end nobody has seen would else be looked for among the files here.
+          `UPDATE doc_edits SET diff = '[]', path = '', labels = '{}',
+             state = CASE WHEN state = 'staged' AND online IS NOT NULL THEN 'conflict' ELSE state END,
+             online = NULL WHERE id = ?`,
         ).run([id]);
       }
       const gone = t

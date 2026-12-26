@@ -41,7 +41,7 @@ const ON: OnRow[] = [
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
   op('pictures.look', 'look.at', 'by_call', 'L48b'),
-  op('docs.edit', 'doc.edit', 'by_call', 'L45b'),
+  op('docs.edit_online', 'doc.edit', 'by_call', 'L45b'),
   op('docs.create', 'doc.create', 'by_call', 'L45b'),
   op('docs.pdf', 'doc.pdf', 'by_call', 'L45b'),
   op('sheets.edit_online', 'sheet.edit', 'by_call', 'L45c'),

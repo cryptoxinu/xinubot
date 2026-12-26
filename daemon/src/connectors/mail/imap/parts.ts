@@ -26,10 +26,17 @@ function paramsIn(v: Value | undefined): Map<string, string> {
   for (let i = 0; i + 1 < v.length; i += 2) out.set(wordIn(v[i]).toLowerCase(), wordIn(v[i + 1]));
   return out;
 }
-/** A value that may be cut into pieces, `name*0*`, or name its encoding, `name*=utf-8''a%20b` (RFC 2231). */
+/**
+ * A value as it was meant. When a mail has it in two forms, the plain one is for programs that know no other, with a sign in
+ * place of each letter that it cannot hold: `caf_.pdf`.
+ */
 export function paramOf(all: ReadonlyMap<string, string>, name: string): string {
-  const plain = all.get(name);
-  if (plain !== undefined) return decodedWords(plain);
+  const coded = codedOf(all, name);
+  // What cannot be read in its own letters says less than the plain one.
+  return coded === '' || coded.includes('\ufffd') ? decodedWords(all.get(name) ?? coded) : coded;
+}
+/** One that may be cut into pieces, `name*0*`, or name its encoding, `name*=utf-8''a%20b` (RFC 2231). */
+function codedOf(all: ReadonlyMap<string, string>, name: string): string {
   const pieces: { text: string; isCoded: boolean }[] = [];
   const whole = all.get(`${name}*`);
   if (whole !== undefined) pieces.push({ text: whole, isCoded: true });

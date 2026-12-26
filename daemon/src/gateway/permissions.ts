@@ -77,6 +77,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /bots/{slug}/files': 'write',
   'POST /bots/{slug}/archive': 'write',
   'DELETE /bots/{slug}': 'write',
+  'POST /bots/{slug}/shipped/{version}/undo': 'write',
   'GET /home/file': 'read',
   'POST /home/file': 'write',
   'GET /home/history': 'read',
@@ -166,6 +167,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /update/back': 'key',
   'POST /update/again': 'write',
   'DELETE /update/aside/{id}': 'write',
+  'GET /features': 'read',
+  // It only narrows what the bots may do, and gives no right back (R-567).
+  'POST /features/{id}': 'write',
   // Blobs stand with the read routes in the table of L02, uploads included.
   'POST /blobs': 'read',
   'POST /blobs/parts': 'read',

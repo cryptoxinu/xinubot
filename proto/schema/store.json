@@ -1382,6 +1382,26 @@
       },
       "primaryKey": ["bot", "part"]
     },
+    "shipped_updates": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "version": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "mark": "metadata" },
+        "change_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["bot", "version"]
+    },
+    "feature_switches": {
+      "columns": {
+        "feature": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "is_on": { "type": "flag", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["feature", "bot"]
+    },
     "commit_map": {
       "columns": {
         "old_commit": { "type": "text", "mark": "metadata" },

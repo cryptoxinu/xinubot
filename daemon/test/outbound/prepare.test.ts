@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CanSend, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { retarget } from '../../src/voices/retarget.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   type OutboundTest,
@@ -90,6 +92,21 @@ test('prepare.signature: another signature block than the card shows is shown fi
   await x.tap(off, { action: 'signature', rev: 1, on: false });
   await x.send(off, { text: 'And one more thing.' });
   assert.equal(x.service.texts().at(-1), 'And one more thing.');
+});
+
+test('prepare.exact_text: the answer has the very text that is signed and sent, without outer blanks and with the block', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d, { text: `  \n${MINE}\n\n ` });
+  assert.equal(p.text, `${MINE}\n\n${x.channel.block}`);
+  assert.equal(sha256Hex(p.text), p.content.payloadSha256);
+  x.sign(p);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [p.text]);
+  const off = await x.mail({ brief: 'and one more thing' });
+  await x.tap(off, { action: 'signature', rev: 1, on: false });
+  const q = await x.prepare(off, { text: `${MINE}\n` });
+  assert.deepEqual([q.text, sha256Hex(q.text)], [MINE, q.content.payloadSha256]);
 });
 
 const between: Record<string, (x: OutboundTest, id: string) => unknown> = {
@@ -191,6 +208,29 @@ test('prepare.field_order: an answer goes out in whatever order an app writes it
   const f = await x.tap(e, { action: 'edit', rev: e.rev, text: MINE, target });
   await x.send(f, { target });
   assert.deepEqual(x.service.texts(), [`${MINE}\n\n${x.channel.block}`]);
+});
+
+test('prepare.files: a file can be left out or moved, and none goes twice', () => {
+  const file = (name: string): JsonObject => ({ name, sha256: 'a'.repeat(64), size: 1 });
+  const [a, b] = [file('a.txt'), file('b.txt')];
+  const of = (...attachments: JsonObject[]): JsonObject => ({
+    ...{ channel: 'mail', account: 'acc_01JZ0000000000000000000000', to: [MIRA], cc: [], bcc: [] },
+    ...{ subject: 'The plan', attachments },
+  });
+  // The same bytes under two names are two files, and the same file is there as often as the draft has it.
+  for (const [now, wanted] of [
+    [of(a, b), of(b, a)],
+    [of(a, b), of(b)],
+    [of(a, a), of(a, a)],
+    [of(a), of()],
+  ] as const)
+    assert.deepEqual(retarget(now, wanted, undefined), wanted);
+  for (const [now, wanted] of [
+    [of(a), of(a, a)],
+    [of(a, b), of(a, a)],
+    [of(a), of(b)],
+  ] as const)
+    assert.throws(() => retarget(now, wanted, undefined), /added by asking/);
 });
 
 test('edit_during_prepare: a deleted draft keeps nothing of what was typed meanwhile', async (t) => {

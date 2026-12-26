@@ -6,7 +6,8 @@ import { letterOf } from '../refs.ts';
 import { indexOf } from '../tables.ts';
 import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import { changedMeanwhile } from './cells.ts';
+import { changedMeanwhile, checkName } from './cells.ts';
+import { inWords, lostBySort } from './lost.ts';
 import { type Page, type Pages, nameOf, pagesOf } from './spots.ts';
 import type { OnlinePlan, Run, SortStep, Watched } from './steps.ts';
 import {
@@ -14,12 +15,14 @@ import {
   cellsOf,
   checkRows,
   deletesOf,
+  inRows,
   namesOf,
   plain,
   printsOf,
   readersOn,
   taken,
   toldOf,
+  wholesOf,
 } from './structure.ts';
 
 /** More rows than that are not sorted in their place. */
@@ -35,16 +38,22 @@ export async function planArrange(now: Book, base: Book, change: ArrangeRows): P
   const old = [...was.values()].find((p) => p.name === plan.sheet);
   const page = old === undefined ? undefined : pages.get(old.online.id);
   if (old === undefined || page === undefined) throw changedMeanwhile([`the sheet "${plan.sheet}" is gone`]);
+  checkName(old, page);
   const { table, first, last, gone, order } = plan;
   // Somebody may have added a row or changed one: then these are not the rows that were looked at.
-  const all = printsOf(old, first - 1, last + 1);
-  if (printsOf(page, first - 1, last + 1).some((p, i) => p !== all[i]))
+  const rowsOf = (p: Page): string[] => [
+    ...[p.print(first - 1), p.print(last + 1)],
+    ...wholesOf(p, first, last),
+  ];
+  const all = rowsOf(old);
+  if (rowsOf(page).some((p, i) => p !== all[i]))
     throw changedMeanwhile([`${table.id} does not hold what it held`]);
   if (gone.length > MOST_ROWS) throw needsApp(`one edit takes out at most ${MOST_ROWS} rows`);
   if (last - first >= LIMIT_SORTED) throw needsApp(`${table.id} has more than ${LIMIT_SORTED} rows`);
   if (page.grid.merges.some((m) => m.top <= last && m.bottom >= first))
     throw needsApp(`there are merged cells among the rows of ${table.id}`);
   checkRows(page, first, last);
+  if ((change.sort ?? []).length > 0) checkSpills(page, plan);
   const by = keysOf(page, plan, change.sort ?? []);
   checkReaders(now, pages, page, plan, by.length > 0);
 
@@ -55,7 +64,9 @@ export async function planArrange(now: Book, base: Book, change: ArrangeRows): P
   const goes = taken(now, pages, page, runs);
   const cells = cellsOf(page, [{ row: first, count: last - first + 1 }]);
   // Values can be put back where they stood. A formula reads its own row, and so another one than it did.
-  const isKept = canKeep(cells) && runs.length === 0 && !cells.some((c) => c.holds.startsWith('f:'));
+  const lost = by.length === 0 ? [] : lostBySort(page, { top: first, bottom: last, left, right });
+  const isKept =
+    canKeep(cells) && runs.length === 0 && lost.length === 0 && !cells.some((c) => c.holds.startsWith('f:'));
   const canUndo = by.length === 0 ? goes.watched.gone !== undefined : isKept;
   const name = by.length === 0 ? namesOf(runs) : `${letterOf(left)}${first}:${letterOf(right)}${last}`;
   const watched: Watched =
@@ -66,26 +77,65 @@ export async function planArrange(now: Book, base: Book, change: ArrangeRows): P
           before: printsOf(page, first, step.bottom, { left, right }),
           ...(runs.length === 0
             ? {}
-            : { stay: order.flatMap((row) => printsOf(page, row, row, { left, right })) }),
+            : {
+                stay: order
+                  .toSorted((a, b) => a - b)
+                  .flatMap((row) => printsOf(page, row, row, { left, right })),
+              }),
           ...(canUndo ? { cells } : {}),
         };
   const diff = [
     ...linesOf({ ...plan, order: order.toSorted((a, b) => a - b) }),
-    ...(by.length === 0 ? [] : [{ sheet: page.name, ref: name, before: '', after: inWords(plan, by) }]),
+    ...(by.length === 0 ? [] : [{ sheet: page.name, ref: name, before: '', after: orderIn(plan, by) }]),
   ];
   return {
     steps: [...deletesOf(runs, sheetId), ...(by.length === 0 ? [] : [step])],
-    ...{ watched: [watched], diff: diff.slice(0, MOST_LINES), counts: { cells: diff.length } },
+    ...{
+      watched: [...goneOf(page, runs, by.length > 0), watched],
+      diff: diff.slice(0, MOST_LINES),
+      counts: { cells: diff.length },
+    },
     guard: ['arrange', sheetId, gone.map((row) => page.print(row)), by.map((b) => [b.column, b.isDown]), all],
     ...{ ...plain({ pages }), stale: staleAfter(plan), canUndo },
     notes: [
       ...plan.notes,
-      ...(by.length === 0 ? toldOf(goes) : []),
-      ...(canUndo
+      ...(by.length === 0 ? toldOf(goes) : inWords(lost)),
+      ...(canUndo || lost.length > 0
         ? []
         : ['Undo cannot bring the old rows back. The history of versions at the service has them']),
     ],
   };
+}
+
+/** The rows that go, each stretch of them for itself: a service that stops in the middle has taken out some. */
+function goneOf(page: Page, runs: readonly Run[], isSorted: boolean): Watched[] {
+  if (runs.length < 2 && !isSorted) return [];
+  return runs.flatMap(({ row, count }): Watched[] => {
+    const wanted = new Map<string, number>();
+    for (const print of printsOf(page, row, row + count - 1))
+      if (print !== '') wanted.set(print, (wanted.get(print) ?? 0) + 1);
+    const rows = [...wanted.keys()];
+    if (rows.length === 0) return [];
+    return [
+      {
+        ...{
+          is: 'gone',
+          name: `${page.name}!${inRows(row, count)}, to be taken out`,
+          sheetId: page.online.id,
+        },
+        ...{ rows, had: rows.map((r) => page.rowsLike(r).length), wanted: [...wanted.values()] },
+      },
+    ];
+  });
+}
+/** A formula that fills cells beside or below it does so from one row, and an order would tear that apart. */
+function checkSpills(page: Page, { first, last, table }: ArrangePlan): void {
+  page.grid.each({ ...table.range, top: first, bottom: last }, (cell, row, column) => {
+    if (page.online.filled.has(cell))
+      throw needsApp(
+        `the formula of another cell fills ${nameOf(page, row, column)}, so these rows cannot be sorted. Sort what it reads`,
+      );
+  });
 }
 
 const runsOf = (rows: readonly number[]): Run[] => {
@@ -97,7 +147,7 @@ const runsOf = (rows: readonly number[]): Run[] => {
   }
   return out;
 };
-const inWords = ({ table }: ArrangePlan, by: SortStep['by']): string =>
+const orderIn = ({ table }: ArrangePlan, by: SortStep['by']): string =>
   `sorted by ${by
     .map(
       ({ column, isDown }) =>

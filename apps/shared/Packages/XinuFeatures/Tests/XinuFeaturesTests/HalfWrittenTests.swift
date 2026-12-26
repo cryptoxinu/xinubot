@@ -40,6 +40,8 @@ import XinuProtocol
     host.halfWritten[card.id] = ["text": .string("At ni")]
     let answer = OwnAnswer(context())
     answer.words = "No"
+    // What is written goes out by itself, so it is given its turn first.
+    for _ in 0..<10 { await Task.yield() }
     #expect(host.writes == 0, "an empty or new field takes nothing away before it was read")
     await answer.read()
     #expect(answer.words == "No")

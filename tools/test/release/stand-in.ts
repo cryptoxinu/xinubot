@@ -14,6 +14,7 @@ const READ = [
   '.github/workflows/release-mac.yml',
   '.github/workflows/testflight.yml',
   'daemon/src/access/manifests',
+  'daemon/src/features/list.ts',
   'daemon/src/store/migrations',
   'proto/schema',
   'proto/src/wire.ts',

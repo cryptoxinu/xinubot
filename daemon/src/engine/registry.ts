@@ -1,4 +1,4 @@
-import type { ActionState } from '@xinu/proto';
+import type { ActionState, RunState } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
@@ -152,6 +152,30 @@ export function onRunEnd(fn: (t: Tx, runId: string) => void): void {
 }
 export const endHooks = (): ((t: Tx, runId: string) => void)[] =>
   enders.keys().flatMap((k) => enders.get(k) ?? []);
+
+/** How a run is about to end. */
+export interface RunIsOver {
+  state: RunState;
+  reason?: string;
+}
+const overs = new Registry<string, (t: Tx, runId: string, over: RunIsOver) => void>('hook of the last word');
+/**
+ * Runs in the transaction in which a run ends, however it ends, and right before its state says so: what is written here
+ * for the owner stands before the end. One that throws is undone and logged, and the run ends all the same.
+ */
+export function onRunOver(fn: (t: Tx, runId: string, over: RunIsOver) => void): void {
+  overs.add(`${overs.keys().length}`, fn);
+}
+export const overHooks = (): ((t: Tx, runId: string, over: RunIsOver) => void)[] =>
+  overs.keys().flatMap((k) => overs.get(k) ?? []);
+
+const legEnds = new Registry<string, (t: Tx, runId: string) => void>('hook of a leg');
+/** Runs once at the end of each leg after which the run may go on, in its transaction. It must not throw. */
+export function onLegOver(fn: (t: Tx, runId: string) => void): void {
+  legEnds.add(`${legEnds.keys().length}`, fn);
+}
+export const legHooks = (): ((t: Tx, runId: string) => void)[] =>
+  legEnds.keys().flatMap((k) => legEnds.get(k) ?? []);
 
 /** Answers null, or why a run of this automation may not start. */
 export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {}): void {
