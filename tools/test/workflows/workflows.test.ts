@@ -410,9 +410,10 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
   const { changes } = (parsed(MAC) as { jobs: { changes: { steps: { id?: string; run?: string }[] } } }).jobs;
   const run = changes.steps.find((s) => s.id === 'compare')?.run ?? '';
   // Of everything here only this is left out: looks of code, what Linux alone runs, and words, which a test compares
-  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings its script.
+  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings two of its own.
   const NOT_ON_A_MAC = [
     ...[
+      '.lane-own.yml',
       '.lane-try.sh',
       '.gitignore',
       '.prettierignore',
