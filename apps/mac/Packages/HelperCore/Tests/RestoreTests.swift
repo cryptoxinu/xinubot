@@ -19,7 +19,10 @@ import Testing
     try host.add(phone)
     try host.state.change { $0.pendingRevocations = [phone.id] }
     let old = try host.ownPub
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host"] {
+    let written = [
+      "provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host", "host.sign",
+    ]
+    for name in written {
       try host.vault.write(name, Data("x".utf8))
     }
     #expect(host.service.knowsDevices)
@@ -33,7 +36,8 @@ import Testing
     #expect(now.epoch == 7)
     #expect(
       names.filter { !$0.hasPrefix("before.") }
-        == ["backup.key", "provider.a", "site.a.b", "vault.recovery_pub"])
+        == ["backup.key", "host.sign", "provider.a", "site.a.b", "vault.recovery_pub"])
+    #expect(!names.contains("before.host.sign"), "it never leaves this Mac, so it only stays")
     #expect(try host.ownPub != old)
     // The daemon has no name for what lies aside.
     for name in names where name.hasPrefix("before.") { #expect(SecretName(name) == nil) }
@@ -46,9 +50,10 @@ import Testing
     let earlier = KeyBundle(
       ageIdentity: "a", macKey: "b", fingerprint: "c", vaultPoint: "earlier")
     try host.secrets.keepBackupKey(earlier)
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a"] {
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign"] {
       try host.vault.write(name, Data(name.utf8))
     }
+    try host.state.change { $0.returnsUntil = 5 }
     let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)
     _ = try host.service.prepareRestore(bundle)
     #expect(try host.secrets.backupKey() == bundle)
@@ -111,6 +116,7 @@ import Testing
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
+      "lossPagePrinted",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))
@@ -134,8 +140,12 @@ import Testing
   @Test func theReportIsAcceptedByTheOwnerAlone() async throws {
     try host.add(TestDevice("1"))
     try host.vault.write("connector.a", Data("x".utf8))
+    let until = host.clock.millis() + 60_000
+    try host.state.change { $0.returnsUntil = until }
     _ = try host.service.prepareRestore(bundle)
     #expect(names.contains("before.connector.a"))
+    // Nor does a way back that was signed before it speak for its epoch.
+    host.service.noteEpoch(9)
     host.prompts.says { false }
     #expect(try await !host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 7 && !host.service.hasAccepted(epoch: 9))

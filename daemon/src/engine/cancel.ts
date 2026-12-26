@@ -4,7 +4,7 @@ import type { Engine } from './engine.ts';
 import { cancelledBy, markCancelled } from './fence.ts';
 import { endsWith, isBelow, isNews, leftAtWork } from './links.ts';
 import { linkHooks } from './registry.ts';
-import { findRun, isActive, runsWhere } from './rows.ts';
+import { findRun, isActive, isPausedForUpdate, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
 import { stopMessage } from './stop-words.ts';
 import type { Run } from './types.ts';
@@ -23,7 +23,11 @@ export function cancelRun(e: Engine, runId: string, by: string): { ended: Promis
   return { ended: finishStops(e, stopped) };
 }
 
-/** Every run at work or waiting, and what others began, as a pause does. Any other queued one stays where it is. */
+/**
+ * Every run at work or waiting, and what others began, as a pause does. Any other queued one stays where it is. In the
+ * pause of an update only what is at work ends: nobody has stopped the rest. One that waits for the owner goes on with the
+ * answer, one that waits for another run with what became of that, and one that has not begun begins afterwards.
+ */
 export async function cancelActive(e: Engine, by: string): Promise<void> {
   await finishStops(
     e,
@@ -93,10 +97,14 @@ export function cancelMandate(e: Engine, t: Tx, mandateId: string): void {
 
 /** As `cancelActive`, in the caller's transaction. */
 export function cancelAll(e: Engine, t: Tx, by: string): Stopped[] {
-  const begun = e.activeRuns(t).filter((r) => r.state !== 'queued' || isBelow(r));
+  const keeps = isPausedForUpdate(t);
+  const begun = e.activeRuns(t).filter((r) => (keeps ? isAtWork(r) : r.state !== 'queued' || isBelow(r)));
   const all = new Map(begun.flatMap((run) => [...endsWith(t, run), run]).map((r) => [r.id, r]));
   return [...all.values()].map((run) => cancelOne(e, t, run, { state: 'cancelled', reason: by }));
 }
+
+/** The computer that an owner has taken over does not outlive this process, but every other wait lies in the store. */
+const isAtWork = (r: Run): boolean => r.state === 'running' || r.needs === 'owner_takeover';
 
 function cancelOne(e: Engine, t: Tx, run: Run, end: End): Stopped {
   e.queue.forget(run.id);

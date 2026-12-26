@@ -90,6 +90,10 @@
     public func open(_ pairing: PairingId) -> StoreLocation {
       StoreLocation(folder: folder.appending(path: pairing))
     }
+    public func move(_ pairing: PairingId, to other: PairingId) throws {
+      try FileManager.default.give(
+        folder.appending(path: pairing), to: folder.appending(path: other))
+    }
     public func lock() {}
     public func destroy() throws {
       if FileManager.default.fileExists(atPath: folder.path) {

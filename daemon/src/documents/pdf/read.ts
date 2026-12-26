@@ -1,0 +1,254 @@
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { DocFault, LIMITS, broken } from '../limits.ts';
+import { short } from '../answer.ts';
+import { listed, plural } from '../telling.ts';
+import type { Doc, Unit } from '../text.ts';
+import { type Annotation, type Item, type PageFields, withFields } from './fields.ts';
+
+/** The part of `pdfjs-dist` that is used here. It is loaded only for a PDF, as it is large. */
+interface Page {
+  view: number[];
+  userUnit: number;
+  getTextContent(o: { disableNormalization: boolean }): Promise<{ items: (Item | { type: string })[] }>;
+  getAnnotations(o: { intent: 'any' }): Promise<Annotation[]>;
+  cleanup(): boolean;
+}
+interface Bookmark {
+  title: string;
+  dest: string | unknown[] | null;
+  items: Bookmark[];
+}
+interface Pdf {
+  numPages: number;
+  getPage(n: number): Promise<Page>;
+  getOutline(): Promise<Bookmark[] | null>;
+  getDestination(name: string): Promise<unknown[] | null>;
+  getPageIndex(ref: unknown): Promise<number>;
+  isPureXfa: boolean;
+}
+interface Library {
+  getDocument(o: object): { promise: Promise<Pdf> };
+}
+
+/** Drawing is never asked for, and without these two names the library looks for a native module and complains. */
+class Nothing {}
+
+/** How the letters of some scripts are numbered. The folder lies beside the bundle, and in the package else. */
+function charMaps(): string {
+  const beside = join(import.meta.dirname, 'cmaps');
+  if (existsSync(beside)) return `${beside}/`;
+  return `${join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'cmaps')}/`;
+}
+
+async function load(): Promise<Library> {
+  const all = globalThis as Record<string, unknown>;
+  all['DOMMatrix'] ??= Nothing;
+  all['Path2D'] ??= Nothing;
+  all['ImageData'] ??= Nothing;
+  // With the worker in the same process nothing is fetched and no thread is started.
+  // @ts-expect-error The worker has no types. It is only handed on.
+  all['pdfjsWorker'] ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  return await import('pdfjs-dist/legacy/build/pdf.mjs');
+}
+
+const MAX_BOOKMARKS = 500;
+/** Signs that a font shows and that stand for no letter: what is copied out of such a file is no text. */
+const NO_LETTERS = /[\p{Co}\p{Cc}\ufffd]/gu;
+
+/** What the library says of a page of which it could take only a part. It says so to the console and to nobody else. */
+const DAMAGE =
+  /flate|invalid stream|unterminated|ignoring (?:errors|xobject)|unable to decode|decompress|invalid \/pages/i;
+/** Does the work, and says whether the library complained of damage. Nothing reaches the console, where the answer goes. */
+async function heard<T>(work: () => Promise<T>): Promise<{ got: T; isDamaged: boolean }> {
+  const { info, warn } = console;
+  let isDamaged = false;
+  const listen = (...all: unknown[]): void => {
+    isDamaged ||= DAMAGE.test(String(all[0]));
+  };
+  [console.info, console.warn] = [listen, listen];
+  try {
+    return { got: await work(), isDamaged };
+  } finally {
+    [console.info, console.warn] = [info, warn];
+  }
+}
+
+/** The lines of a page. A wide gap in a line, as between the columns of a table, becomes a tab. */
+function linesOf(items: readonly (Item | { type: string })[]): string {
+  let [text, line] = ['', ''];
+  let last: { x: number; y: number; height: number } | null = null;
+  const end = (): void => {
+    if (line.trim() !== '') text += `${line.trimEnd()}\n`;
+    line = '';
+  };
+  for (const item of items) {
+    if (!('str' in item)) continue;
+    const [, , , , x = 0, y = 0] = item.transform;
+    const height: number = item.height || last?.height || 10;
+    if (last !== null && item.str !== '') {
+      const gap = x - last.x;
+      // A blank behind the word before a field ends no line.
+      if (item.str.trim() === '' && gap < 0 && Math.abs(y - last.y) <= height * 0.5 && !item.hasEOL) continue;
+      if (Math.abs(y - last.y) > height * 0.5 || gap < -height * 2) end();
+      else if (gap > height * 1.5 && line !== '') line = `${line.trimEnd()}\t`;
+      else if (gap > height * 0.15 && line !== '' && !/\s$/.test(line) && !/^\s/.test(item.str)) line += ' ';
+    }
+    line += item.str.trim() === '' && item.width > height * 1.5 ? '\t' : item.str;
+    if (item.str !== '') last = { x: x + item.width, y, height };
+    if (item.hasEOL) {
+      end();
+      last = null;
+    }
+    if (text.length > LIMITS.text)
+      throw new DocFault('too_large', 'one page of the file holds more than 1 MB of text');
+  }
+  end();
+  return text.replaceAll(/\t+/g, '\t').trim();
+}
+
+const named = (e: unknown): string => (e instanceof Error ? e.name : '');
+
+export async function openPdf(bytes: Buffer): Promise<Doc> {
+  const library = await load();
+  let pdf: Pdf;
+  let isListDamaged = false;
+  try {
+    const loading = library.getDocument({
+      data: new Uint8Array(bytes),
+      ...{
+        // Everything is said, as damage is only a remark to the library. `heard` listens.
+        verbosity: 5,
+        isEvalSupported: false,
+        disableFontFace: true,
+        useSystemFonts: false,
+        cMapUrl: charMaps(),
+        cMapPacked: true,
+        stopAtErrors: false,
+      },
+      ...{
+        enableXfa: false,
+        useWorkerFetch: false,
+        isOffscreenCanvasSupported: false,
+        disableAutoFetch: true,
+      },
+    });
+    ({ got: pdf, isDamaged: isListDamaged } = await heard(() => loading.promise));
+  } catch (e) {
+    if (named(e) === 'PasswordException')
+      throw new DocFault(
+        'unsupported',
+        'the file is protected with a password. Ask for a copy saved without one',
+      );
+    throw broken('it is no sound PDF');
+  }
+  const read = new Map<number, Unit>();
+  const [garbled, damaged] = [new Set<number>(), new Set<number>()];
+  const fields = new Map<number, PageFields>();
+  const unit = async (i: number): Promise<Unit> => {
+    const known = read.get(i);
+    if (known !== undefined) return known;
+    const at = `page ${i + 1}`;
+    let text = '';
+    try {
+      const { got: page } = await heard(() => pdf.getPage(i + 1));
+      const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
+      if (Math.abs((right - left) * (top - bottom)) * page.userUnit ** 2 > LIMITS.pagePixels)
+        throw new DocFault('too_large', `${at} is larger than ${LIMITS.pagePixels / 1_000_000} megapixels`);
+      const { got: texts, isDamaged } = await heard(() =>
+        page.getTextContent({ disableNormalization: false }),
+      );
+      if (isDamaged) damaged.add(i + 1);
+      const over = await heard(() => page.getAnnotations({ intent: 'any' }));
+      const made = withFields(texts.items, over.got);
+      const { filled, empty, unread, names } = made.fields;
+      if (filled + empty + unread > 0) fields.set(i, made.fields);
+      text = linesOf(made.items);
+      if (filled === 0 && empty > 0 && linesOf(texts.items) === '')
+        text = `[a form with ${plural(empty, 'empty field')}${
+          names.length === 0
+            ? ''
+            : `: ${listed(
+                names.map((n) => short(n, 60)),
+                20,
+              )}`
+        }]`;
+      page.cleanup();
+    } catch (e) {
+      if (e instanceof DocFault) throw e;
+      damaged.add(i + 1);
+    }
+    const dense = text.replaceAll(/\s/g, '');
+    const signs = dense.match(NO_LETTERS)?.length ?? 0;
+    if (signs > 0 && signs * 10 >= dense.length) {
+      garbled.add(i + 1);
+      text = '';
+    }
+    const made = { at, text };
+    read.set(i, made);
+    return made;
+  };
+  const pages = (all: ReadonlySet<number>): string => listed([...all].sort((a, b) => a - b).map(String));
+  const inAll = (of: 'filled' | 'empty' | 'unread'): number =>
+    [...fields.values()].reduce((n, f) => n + f[of], 0);
+  return {
+    ...{ kind: 'pdf', count: pdf.numPages, numbered: 'page', unit, comments: [] },
+    outline: () => bookmarks(pdf),
+    emptyFor: (i) => (damaged.has(i + 1) ? 'damaged' : garbled.has(i + 1) ? 'garbled' : undefined),
+    // Of the pages that were read so far.
+    get doubts() {
+      const unread = inAll('unread');
+      return [
+        ...(pdf.isPureXfa ? ['The file is 1 form of the old kind (XFA). Its fields are not read.'] : []),
+        ...(isListDamaged
+          ? [
+              `The list of pages is damaged. Only ${plural(pdf.numPages, 'page')} can be reached; others may be missing.`,
+            ]
+          : []),
+        ...(damaged.size > 0
+          ? [
+              `${plural(damaged.size, 'page is', 'pages are')} damaged, so the text is missing or not whole: ${pages(damaged)}.`,
+            ]
+          : []),
+        ...(garbled.size > 0
+          ? [
+              `The font of ${plural(garbled.size, 'page')} does not say which letters it shows, so the text cannot be read: ${pages(garbled)}.`,
+            ]
+          : []),
+        ...(unread > 0 ? [`${plural(unread, 'field')} of the form, as a signature, could not be read.`] : []),
+      ];
+    },
+    get notes() {
+      const [filled, empty] = [inAll('filled'), inAll('empty')];
+      return filled + empty === 0
+        ? []
+        : [
+            `The pages read have fields of a form: ${filled} with a value, as [filled in: …], [typed in: …] or [box "name": yes], and ${empty} empty, as [empty].`,
+          ];
+    },
+  };
+}
+
+/** The file's own table of contents, with the page to which each line leads. */
+async function bookmarks(pdf: Pdf): Promise<Unit[]> {
+  const units: Unit[] = [];
+  const add = async (items: readonly Bookmark[], level: number): Promise<void> => {
+    for (const b of items) {
+      if (units.length >= MAX_BOOKMARKS) return;
+      const dest = typeof b.dest === 'string' ? await pdf.getDestination(b.dest) : b.dest;
+      const [ref] = dest ?? [];
+      const n =
+        typeof ref === 'number' ? ref : ref == null ? null : await pdf.getPageIndex(ref).catch(() => null);
+      units.push({ at: n === null ? '?' : `page ${n + 1}`, level: Math.min(level, 9), text: b.title.trim() });
+      await add(b.items, level + 1);
+    }
+  };
+  try {
+    await add((await pdf.getOutline()) ?? [], 1);
+  } catch {
+    // A broken table of contents takes nothing away from the pages.
+    return units;
+  }
+  return units;
+}

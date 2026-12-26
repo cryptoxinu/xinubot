@@ -70,6 +70,8 @@ export function runTests(
     // run begins with an empty one, outside of the folder in which nothing may be left.
     const env: NodeJS.ProcessEnv = {
       ...{ ...process.env, TMPDIR: scratch, NODE_COMPILE_CACHE: join(list, 'compiled') },
+      // An empty database with every migration, which the first test that needs one makes and the others copy.
+      XINU_TEST_DATABASE: join(list, 'ready.db'),
       [FILE_MS]: String(fileMs),
     };
     delete env['NODE_DISABLE_COMPILE_CACHE'];

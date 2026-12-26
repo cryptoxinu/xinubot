@@ -170,7 +170,8 @@ struct TestHost {
     wantsEnclave: Bool = true, posture: [PostureCheck] = [],
     handlers: [String: any NamespaceHandling] = [:],
     admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
-    place: @escaping @Sendable () throws -> LinkPlace? = { nil }
+    place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+    signer: (any HostSigning)? = nil
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
@@ -178,7 +179,8 @@ struct TestHost {
         state: state, secrets: Secrets(vault: vault), mac: mac, sleep: sleep, notices: notices,
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
         posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
-        files: OwnerFiles(accounts: { [] }), admit: admit, place: place))
+        files: OwnerFiles(accounts: { [] }), admit: admit, place: place,
+        signer: signer))
   }
 
   var secrets: Secrets { service.parts.secrets }

@@ -7,6 +7,7 @@
   import XinuSecurity
   import XinuSigning
   import XinuSync
+  import XinuVerify
 
   /// The app on a daemon in its own process, with invented bots and talks. For the simulator, the UI tests and the
   /// screenshots.
@@ -70,13 +71,18 @@
       public static let goesAway = Trouble(rawValue: 512)
       /// The first list never comes, as over a very slow line.
       public static let slowList = Trouble(rawValue: 1024)
+      /// The Mac is gone for good, and the other one was made from its backup.
+      public static let replacedMac = Trouble(rawValue: 2048)
+      /// The other one was made from its backup, and the first still answers.
+      public static let twoMacs = Trouble(rawValue: 4096)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
-        "slow-list": .slowList,
+        "slow-list": .slowList, "replaced-mac": .replacedMac,
+        "two-macs": .twoMacs,
       ]
 
       public init(_ text: String) {
@@ -87,7 +93,7 @@
     }
 
     public let daemon: FakeDaemon
-    /// Only its code is ever seen.
+    /// Knows nothing of this device, unless it was made from the backup of the first.
     public let otherMac = FakeDaemon(host: "other.example.net")
     public let client: Client
     public let vault: SoftwareVault
@@ -96,6 +102,8 @@
     public let links = TestLinks()
     public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
+
+    nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
     public init(
       _ scenario: Scenario = .talks, trouble: Trouble = [],
@@ -111,20 +119,24 @@
         let keys = KeyRef(with: daemon.publicKey)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
-        await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
-        identities.save(
-          .paired(
-            Identity(
-              place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: Self.device,
-              epoch: 1,
-              keys: keys)))
+        await daemon.enrol(
+          Self.device, signPub: signer.publicKey, approvePub: approval.publicKey,
+          secret: base64url(vault.continuitySecret(keys)))
+        var identity = Identity(
+          place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: Self.device,
+          epoch: 1, keys: keys)
+        identity.gaveSecret = true
+        identities.save(.paired(identity))
       }
       client = Client(
         platform: Platform(
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session),
-        identities: identities, transport: { _, _ in daemon.transport }, clock: clock)
+        identities: identities,
+        transport: { [otherMac] place, _ in
+          place == Self.otherPlace ? otherMac.transport : daemon.transport
+        }, clock: clock)
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
@@ -145,7 +157,8 @@
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable =
           trouble.contains(.noInternet)
-          ? .noInternet : trouble.contains(.noWay) ? .unreachable : nil
+          ? .noInternet
+          : trouble.isDisjoint(with: [.noWay, .replacedMac]) ? nil : .unreachable
         daemon.holds = trouble.contains(.slowList) ? "/snapshot" : nil
         if trouble.contains(.oldCode) {
           daemon.refusals["/pair"] = ErrorBody(
@@ -162,6 +175,10 @@
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
+      if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
+        await otherMac.restore(from: daemon.backup)
+        await otherMac.turn { $0.macSaysYes = true }
+      }
     }
   }
 
@@ -172,6 +189,9 @@
     init(inner: any MirrorVault) { self.inner = inner }
     var persistent: Bool { inner.persistent }
     func open(_ pairing: PairingId) throws -> StoreLocation { try inner.open(pairing) }
+    func move(_ pairing: PairingId, to other: PairingId) throws {
+      try inner.move(pairing, to: other)
+    }
     func lock() { inner.lock() }
     func destroy() throws {
       let isFirst = tries.withLock {

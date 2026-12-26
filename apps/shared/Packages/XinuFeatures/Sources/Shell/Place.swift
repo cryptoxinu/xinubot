@@ -17,6 +17,7 @@ public enum Place: Hashable, Sendable {
   case mandates
   case mac
   case device
+  case update
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
 }
@@ -31,6 +32,7 @@ struct PhoneShell: View {
   @State private var showsYou = false
   #if DEBUG
     @Environment(\.opensAtStart) private var opensAtStart
+    @Environment(\.scenePhase) private var scenePhase
   #endif
 
   var body: some View {
@@ -59,7 +61,10 @@ struct PhoneShell: View {
     #if DEBUG
       .task(id: roster.threads.count) {
         if let place = asked { go(place) }
-        await signAtStart()
+      }
+      // Asked for like an owner can: only when the app is in front. The system may lose a sheet that comes earlier.
+      .task(id: SignsAtStart(threads: roster.threads.count, isInFront: scenePhase == .active)) {
+        if scenePhase == .active { await signAtStart() }
       }
     #endif
   }
@@ -81,6 +86,11 @@ struct PhoneShell: View {
       await stage.perform(action.effect, card: card)
     }
 
+    private struct SignsAtStart: Equatable {
+      let threads: Int
+      let isInFront: Bool
+    }
+
     private static func signs(_ name: String) -> Slug? {
       let parts = name.split(separator: ".").map(String.init)
       return parts.count > 1 && parts[0] == "sign" ? parts[1] : nil
@@ -96,6 +106,7 @@ struct PhoneShell: View {
       case "mandates": return .mandates
       case "mac": return .mac
       case "device": return .device
+      case "update": return .update
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
@@ -148,8 +159,9 @@ struct PlaceView: View {
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mandates: MandatesScreen(stage: stage, bots: roster.faces)
-    case .mac: MacPage(workspace: workspace, roster: roster)
+    case .mac: MacPage(workspace: workspace, roster: roster) { go(.update) }
     case .device: DevicePage(workspace: workspace)
+    case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)
     }
   }

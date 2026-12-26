@@ -232,10 +232,9 @@ struct StageLayer: ViewModifier {
       set: { stage.opened = $0?.id })
   }
 
-  /// Hidden while something is signed, and there again after it.
+  /// It comes back when the owner has signed or put the signature away.
   private var surface: Binding<SurfaceRoute?> {
-    Binding(
-      get: { stage.signing == nil ? stage.surface : nil }, set: { stage.surface = $0 })
+    Binding(get: { stage.signing == nil ? stage.surface : nil }, set: { stage.surface = $0 })
   }
 
   private var signing: Binding<SigningItem?> {

@@ -1,7 +1,7 @@
 # Contributing
 
-Xinu Bot is a personal project that is built in the open. Read `docs/plan/README.md` first: it says what is being built,
-in which order, and where each rule comes from.
+Xinu Bot is built in the open by one person. For anything larger than a small repair, please open an issue first, so that
+no work is lost. `docs/plan/README.md` says what is being built, in which order, and where each rule comes from.
 
 ## Set up
 
@@ -37,6 +37,9 @@ machine. Commits need a no-reply author address, such as the one that GitHub giv
 
 ## Pull requests
 
-Branches are named after their lane, such as `lane/L07-policy`. Commit messages are `<type>: <description>`. The checks
-`ci` and `mac` must pass. The Mac jobs start when the pull request is ready for review: as long as it is a draft, `mac`
-stays red. Report a security problem privately through GitHub's security tab, not in an issue.
+- Commit messages are `<type>: <description>`, with one of the types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`,
+  `perf` and `ci`.
+- A change of behaviour comes with a test that fails without it.
+- The checks `ci` and `mac` must pass. For somebody new to the repository they start only after they are approved. The Mac
+  jobs start when the pull request is ready for review: as long as it is a draft, `mac` stays red.
+- Report a security problem privately, as [SECURITY.md](SECURITY.md) says, and not in an issue or a pull request.

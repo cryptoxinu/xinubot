@@ -24,6 +24,9 @@ enum AtRestore {
       case VaultSealer.installationName, EnclaveHostKey.name: self = .mayChange
       // An older count would allow more guesses.
       case VaultGuesses.storeName: self = .stays
+      // The Enclave of this Mac made it and it opens nowhere else, so no earlier host can have it, unlike the key of the
+      // link. The phones know this Mac by it, and nothing of a backup writes over it.
+      case EnclaveHostSigner.name: self = .stays
       // From a device that the owner was still asked about (R-541). No device outlives a restore.
       case _ where name.hasPrefix(Secrets.waiting): self = .ends
       default: return nil

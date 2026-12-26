@@ -344,7 +344,7 @@ state route without opening the app (L09b's notification category `reminder`).
 | 42 | A repeated delivery id returns the first reply and runs nothing. The body is untrusted. The route has a loopback listener of its own that this lane adds (R-351), for programs on the host or behind a way in that the owner runs, and for callers the owner listed. It never comes over the link. |
 | 43 | While paused, sources are not polled and webhooks get 503. A source then continues from its saved position. |
 | 62 | **The key of a hook is made here.** When a `webhook` automation is enabled, code makes 32 random bytes and stores them as `hook.<hook>` through the helper. The answer of the enabling to the device that signed carries the key once, and the card shows it with "Copy" beside the three header names until it is closed. It is in no event, log, prompt or chat. "New key" on the automation makes another, and the old one answers 401 from that moment. The owner invents and types no key. |
-| 63 | **A page the owner asked to have watched is watched** (R-547), whatever its robots file says, at the pace of its automation and within the limits every automation has. Only for a page that a bot proposes to watch by itself does code ask the built `robots(origin, path)`, before the proposal; `disallowed` means it is not proposed. |
+| 63 | **A page the owner asked to have watched is watched** (R-547), at the pace of its automation and within the limits every automation has. Only for a page that a bot proposes to watch by itself does code ask the built `robots(origin, path)`, before the proposal; `disallowed` means it is not proposed. |
 
 ## Files
 

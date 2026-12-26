@@ -1398,7 +1398,7 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   }
 }
 
-/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.
+/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may.
 public struct OwnerFolder: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1412,8 +1412,9 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
   public var space: String
   public var copiedBy: String?
   public var editsCopied: Bool?
+  public var index: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil, index: Bool? = nil) {
     self.v = 1
     self.kind = "folder"
     self.expiresAt = expiresAt
@@ -1426,14 +1427,15 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.space = space
     self.copiedBy = copiedBy
     self.editsCopied = editsCopied
+    self.index = index
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied
+    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied, index
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied", "index"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1457,6 +1459,7 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.copiedBy = try values.decodeIfPresent(String.self, forKey: .copiedBy)
     try decoder.require(self.copiedBy == nil || (self.copiedBy!.utf16.count <= 64), "copiedBy")
     self.editsCopied = try values.decodeIfPresent(Bool.self, forKey: .editsCopied)
+    self.index = try values.decodeIfPresent(Bool.self, forKey: .index)
   }
 
   public enum Access: String, Codable, Sendable, CaseIterable {
@@ -1564,6 +1567,54 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
     try decoder.require(self.commit.utf16.count <= 64, "commit")
     self.digest = try values.decode(String.self, forKey: .digest)
     try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
+/// Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.
+public struct OwnerRollback: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var version: String
+  public var dataFrom: Int?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, dataFrom: Int? = nil) {
+    self.v = 1
+    self.kind = "rollback"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.version = version
+    self.dataFrom = dataFrom
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, dataFrom
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "dataFrom"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "rollback", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.version = try values.decode(String.self, forKey: .version)
+    try decoder.require(self.version.utf16.count <= 64, "version")
+    self.dataFrom = try values.decodeIfPresent(Int.self, forKey: .dataFrom)
+    try decoder.require(self.dataFrom == nil || ((0...9007199254740991).contains(self.dataFrom!)), "dataFrom")
   }
 }
 
@@ -1909,6 +1960,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case folder(OwnerFolder)
   case resolve(OwnerResolve)
   case release(OwnerRelease)
+  case rollback(OwnerRollback)
   case device(OwnerDevice)
   case mandate(MandateBody)
   case houseRemove(OwnerHouseRemove)
@@ -1926,6 +1978,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "folder": self = .folder(try OwnerFolder(from: decoder))
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
     case "release": self = .release(try OwnerRelease(from: decoder))
+    case "rollback": self = .rollback(try OwnerRollback(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
     case "mandate": self = .mandate(try MandateBody(from: decoder))
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
@@ -1945,6 +1998,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .folder(let value): try value.encode(to: encoder)
     case .resolve(let value): try value.encode(to: encoder)
     case .release(let value): try value.encode(to: encoder)
+    case .rollback(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
     case .mandate(let value): try value.encode(to: encoder)
     case .houseRemove(let value): try value.encode(to: encoder)

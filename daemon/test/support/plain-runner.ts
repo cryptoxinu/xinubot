@@ -21,11 +21,17 @@ export const plainRunner: SandboxRunner = {
       });
       const [exitCode] = (await once(child, 'close')) as [number | null];
       const durationMs = performance.now() - began;
-      return { status: 'exited', ...(exitCode === null ? {} : { exitCode }), output, durationMs };
+      return {
+        status: 'exited',
+        ...(exitCode === null ? {} : { exitCode }),
+        output,
+        durationMs,
+        used: { memoryBytes: 0, cpuMs: 0 },
+      };
     } finally {
       closeSync(file);
     }
   },
   isAlive: () => false,
-  abandoned: () => undefined,
+  leave: () => undefined,
 };

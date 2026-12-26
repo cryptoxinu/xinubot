@@ -123,7 +123,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
+      # With Node the tests also join Xinu Host to the real daemon.
       - run: >-
+          TEST_RUNNER_XINU_NODE="$(command -v node)"
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
       # The real listing of Xinu Host feeds the real clearing of the daemon, which deletes what no listed set needs.

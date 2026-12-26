@@ -117,7 +117,7 @@ export class SandboxedScripts implements Scripts {
         ...{ exitCode: result.exitCode ?? null, durationMs: result.durationMs },
       };
     } finally {
-      if (sandbox.isAlive(folder)) sandbox.abandoned(folder);
+      if (sandbox.isAlive(folder)) sandbox.leave(folder);
       else rmSync(folder, { recursive: true, force: true });
     }
   }

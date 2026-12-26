@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SQLite3
 import Synchronization
 import XinuProtocol
 
@@ -175,6 +176,20 @@ extension Store {
     }
   }
 
+  /// Counts from now on what SQLite does, for the test of a long thread.
+  func countSteps() async throws -> StepCount {
+    let count = StepCount()
+    try await db.read { db in
+      sqlite3_progress_handler(
+        db.sqliteConnection, StepCount.each,
+        { count in
+          Unmanaged<StepCount>.fromOpaque(count!).takeUnretainedValue().add()
+          return 0
+        }, Unmanaged.passRetained(count).toOpaque())
+    }
+    return count
+  }
+
   /// Ends quietly when the store closes, as it does when the phone locks.
   private func stream<T: Sendable & Equatable>(
     _ fetch: @escaping @Sendable (Database) throws -> T
@@ -190,6 +205,23 @@ extension Store {
     }
     continuation.onTermination = { _ in task.cancel() }
     return stream
+  }
+}
+
+/// The steps of SQLite's machine. They are the same on every computer, however busy it is. Each statement counts by whole
+/// hundreds.
+final class StepCount: Sendable {
+  static let each: Int32 = 100
+  private let steps = Mutex(0)
+
+  fileprivate func add() { steps.withLock { $0 += Int(Self.each) } }
+
+  /// Those since the last look.
+  func take() -> Int {
+    steps.withLock {
+      defer { $0 = 0 }
+      return $0
+    }
   }
 }
 
