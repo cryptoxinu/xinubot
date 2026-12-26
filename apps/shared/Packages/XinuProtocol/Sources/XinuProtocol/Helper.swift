@@ -651,6 +651,15 @@ public struct UpdateBuildParams: Codable, Sendable, Equatable {
   }
 }
 
+/// A newer release, to be tried on a copy of the data. Its image lies in try/build of the data folder, under its digest.
+public struct UpdateLayParams: Codable, Sendable, Equatable {
+  public var release: ReleaseEntry
+
+  public init(release: ReleaseEntry) {
+    self.release = release
+  }
+}
+
 public struct UpdateBackParams: Codable, Sendable, Equatable {
   public var authority: OwnerSigned
 
@@ -3203,6 +3212,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemUpdateInstall = "system.update.install"
   case systemUpdateBack = "system.update.back"
   case systemUpdateAgain = "system.update.again"
+  case systemUpdateLay = "system.update.lay"
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"

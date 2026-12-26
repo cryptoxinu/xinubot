@@ -22,6 +22,8 @@ export interface TryProgram {
   /** The folder of all that it reads. */
   folder: string;
   runtime?: readonly string[];
+  /** The runtime itself, where it is not that of this daemon. It needs no library beside itself, as each one that ships. */
+  starts?: string;
   /** Only a test on a system without this sandbox gives it. */
   bare?: true;
 }
@@ -29,6 +31,15 @@ export interface TryProgram {
 const own = (): TryProgram => {
   const main = realpathSync(process.argv[1] ?? '');
   return { main, folder: dirname(main) };
+};
+
+/** The program in an app of Xinu Host, as `scripts/build-host.sh` lays it. */
+export const programOf = (app: string): TryProgram => {
+  const folder = join(app, 'Contents', 'Resources', 'daemon');
+  return {
+    ...{ folder, main: join(folder, 'xinud.mjs'), starts: join(folder, 'xinud') },
+    runtime: RUNTIME_OPTIONS,
+  };
 };
 
 const opens = (socket: string): Promise<boolean> =>
@@ -54,10 +65,20 @@ export class TryChild {
     const data = realpathSync(o.data);
     const door = join(realpathSync(dirname(o.door)), basename(o.door));
     this.#socket = join(data, 'run', 'gateway.sock');
-    const runtime = ownRuntime();
+    const runtime = p.starts === undefined ? ownRuntime() : { program: p.starts, libraries: [] };
     const program = realpathSync(runtime.program);
     const options = p.runtime ?? (BUILD_KIND === 'release' ? RUNTIME_OPTIONS : []);
-    const args = [...options, p.main, '--data', data, '--door', door, '--as', o.version, TRY_WORD];
+    const args = [
+      ...options,
+      realpathSync(p.main),
+      '--data',
+      data,
+      '--door',
+      door,
+      '--as',
+      o.version,
+      TRY_WORD,
+    ];
     if (p.bare === true) this.#child = tied(program, args);
     else {
       if (process.platform !== 'darwin')

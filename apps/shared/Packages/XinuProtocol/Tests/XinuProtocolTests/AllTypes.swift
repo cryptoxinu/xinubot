@@ -715,6 +715,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ReleaseEntry": ReleaseEntry.self,
   "UpdateOrderParams": UpdateOrderParams.self,
   "UpdateBuildParams": UpdateBuildParams.self,
+  "UpdateLayParams": UpdateLayParams.self,
   "UpdateBackParams": UpdateBackParams.self,
   "UpdateSeen": UpdateSeen.self,
   "PolicyRule": PolicyRule.self,

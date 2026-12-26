@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { setPriority } from 'node:os';
 import { newKey } from '@xinu/proto/keys';
-import type { TryFault, TryStatus } from '@xinu/proto';
+import type { ReleaseEntry, TryFault, TryStatus } from '@xinu/proto';
 import { WorkerLink } from '../backup/worker-link.ts';
 import { isPaused } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -9,18 +9,24 @@ import type { Host } from '../host.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { dataDir } from '../store/datadir.ts';
 import { freeBytes } from '../update/fetch.ts';
+import { FORGED, type Why, whyOf } from '../update/release.ts';
 import { snapshotSize } from '../update/snapshot.ts';
-import { TryChild, type TryProgram } from './child.ts';
+import { TryChild, type TryProgram, programOf } from './child.ts';
 import { copyForTry, speaksAs } from './copy.ts';
 import { Door, LIMIT_MICRO } from './door.ts';
 import { TryFolder, type TryNote } from './folder.ts';
 import { Way } from './way.ts';
+
+/** The app that Xinu Host lays in the folder of a build. */
+const LAID = 'staged.app';
 
 const GB = 1024 ** 3;
 /** Beside the copy itself this much stays free, or none is made. */
 const ROOM = 5 * GB;
 /** With less than this a try-out goes: the real bots need it more. */
 const LEAST = 2 * GB;
+/** Of a build this lies there for a while: its image twice, and its app, which is not packed. */
+const BUILD_ROOM = 6;
 /** It gives way to everything else on this Mac. */
 const LAST_IN_LINE = 10;
 
@@ -28,8 +34,9 @@ export interface TryOutParts {
   dir: DataDir;
   host: () => Host;
   version: () => string;
-  /** For tests: the program where it is not this one, and the bytes that are free. */
+  /** For tests: the program where it is not this one, that of an app that was laid, and the bytes that are free. */
   program?: TryProgram | undefined;
+  laid?: ((app: string) => TryProgram) | undefined;
   free?: (() => Promise<number>) | undefined;
 }
 interface Running {
@@ -52,7 +59,9 @@ export class TryOut {
   #ends = 0;
   /** So many ends are under way. To everybody else it is gone already. */
   #ending = 0;
-  #making: { model: boolean } | null = null;
+  #making: { model: boolean; version?: string } | null = null;
+  /** Ends the download of a build. */
+  #fetch: AbortController | null = null;
   #fault: TryFault | null = null;
   #last: { cancel(): void } | null = null;
 
@@ -63,7 +72,7 @@ export class TryOut {
 
   status(): TryStatus {
     const limitMicro = LIMIT_MICRO;
-    if (this.#making !== null) return { state: 'making', limitMicro, model: this.#making.model };
+    if (this.#making !== null) return { state: 'making', limitMicro, ...this.#making };
     const note = this.#ending > 0 ? null : this.#folder.note();
     const why = this.#fault === null ? {} : { fault: this.#fault };
     if (note === null) return { state: 'none', limitMicro, ...why };
@@ -76,9 +85,10 @@ export class TryOut {
   }
 
   /** Whether there is room for one now. It throws what the owner is told. */
-  async mayBegin(): Promise<void> {
+  async mayBegin(release?: ReleaseEntry): Promise<void> {
     const { dir } = this.#p;
-    if ((await this.#free()) < ROOM + 2 * snapshotSize(dir.database))
+    const needs = ROOM + 2 * snapshotSize(dir.database) + BUILD_ROOM * (release?.size ?? 0);
+    if ((await this.#free()) < needs)
       throw new XinuError('conflict', 'there is not enough room on this Mac for a try-out', {
         reason: 'no_room',
       });
@@ -87,19 +97,23 @@ export class TryOut {
     return (this.#p.free ?? (() => freeBytes(this.#p.dir.root)))();
   }
 
-  /** Begins one, or goes on with the one that is there, and returns at once. */
-  begin(model: boolean): void {
+  /**
+   * Begins one, or goes on with the one that is there, and returns at once. `version`: that of the release that is
+   * offered, where it is tried before it is installed.
+   */
+  begin(model: boolean, version?: string): void {
     if (this.#making !== null || (this.#now !== null && this.#ending === 0)) return;
     this.#fault = null;
-    const making = { model };
+    const making = { model, ...(version === undefined ? {} : { version }) };
     this.#making = making;
     void this.#inTurn(async (goesOn) => {
       try {
-        const note = this.#folder.note() ?? (await this.#copy(model));
+        const note = this.#folder.note() ?? (await this.#copy(model, version));
         if (goesOn()) await this.#run(note, goesOn);
       } catch (e) {
         await this.#halt();
         if (!goesOn()) return;
+        if (this.#folder.note() === null) this.#folder.remove();
         this.#p.host().log.error('try.begin', e);
         this.#fault = faultOf(e);
       } finally {
@@ -115,7 +129,7 @@ export class TryOut {
     if (
       note !== null &&
       note.endsAt > clock.now() &&
-      note.version === this.#p.version() &&
+      note.by === this.#p.version() &&
       note.epoch === store.head().epoch
     )
       this.begin(note.model);
@@ -125,16 +139,25 @@ export class TryOut {
   /** Every hour: the seven days are over, or the disk is short. */
   async tidy(): Promise<void> {
     const note = this.#folder.note();
-    if (note === null) return;
+    // What Xinu Host still laid there while the daemon ended belongs to nothing.
+    if (note === null) return this.#making === null ? this.#clear() : undefined;
     const isShort = (await this.#free()) < LEAST;
     if (!isShort && note.endsAt > this.#p.host().clock.now()) return;
     await this.end();
     if (isShort) this.#fault = 'no_room';
   }
 
+  #clear(): Promise<void> {
+    return this.#inTurn(() => {
+      if (this.#folder.note() === null) this.#folder.remove();
+      return Promise.resolve();
+    });
+  }
+
   /** Ends it, and nothing of it is there when this resolves. */
   async end(): Promise<void> {
     this.#ends += 1;
+    this.#fetch?.abort();
     this.#ending += 1;
     this.#fault = null;
     this.#making = null;
@@ -150,7 +173,12 @@ export class TryOut {
   /** The daemon ends. The copy stays, and the next start goes on with it. */
   stop(): Promise<void> {
     this.#ends += 1;
-    return this.#inTurn(() => this.#halt());
+    this.#fetch?.abort();
+    const halted = this.#inTurn(() => this.#halt());
+    // While Xinu Host checks a build, which takes minutes, nothing of ours runs.
+    if (this.#fetch === null) return halted;
+    halted.catch(() => undefined);
+    return Promise.resolve();
   }
 
   /** `goesOn`: false once an end was asked for. */
@@ -163,14 +191,31 @@ export class TryOut {
     return step;
   }
 
-  async #copy(model: boolean): Promise<TryNote> {
-    const { dir, host, version } = this.#p;
+  /** The app of the release that is offered, checked. */
+  async #lay(version: string): Promise<void> {
+    const updates = this.#p.host().port('updates');
+    const release = this.#p.host().store.readTx((r) => updates.offered(r, version));
+    const fetching = new AbortController();
+    this.#fetch = fetching;
+    try {
+      await updates.layToTry(release, this.#folder.beginBuild(), fetching.signal);
+      fetching.signal.throwIfAborted();
+    } finally {
+      this.#fetch = null;
+    }
+  }
+
+  async #copy(model: boolean, version?: string): Promise<TryNote> {
+    const { dir, host } = this.#p;
     const h = host();
     const { store, clock } = h;
+    const by = this.#p.version();
+    if (version !== undefined) await this.#lay(version);
     const worker = new WorkerLink();
     try {
       await copyForTry({
-        ...{ root: dir.root, blobs: dir.blobs, store, worker, now: clock.now(), version: version(), model },
+        ...{ root: dir.root, blobs: dir.blobs, store, worker, now: clock.now(), model },
+        ...{ by, version: version ?? by },
         history: (commit) => h.port('homeRepo').exportAt(commit),
       });
     } finally {
@@ -182,10 +227,12 @@ export class TryOut {
   }
 
   async #run(note: TryNote, goesOn: () => boolean): Promise<void> {
-    const { host, version, program } = this.#p;
+    const { host, laid = programOf } = this.#p;
     const h = host();
     const { clock, log, store } = h;
-    const { data, door: path } = this.#folder;
+    const { data, door: path, build } = this.#folder;
+    const { version } = note;
+    const program = version === note.by ? this.#p.program : laid(join(build, LAID));
     const key = newKey();
     speaksAs(dataDir(data).database, key.publicKey);
     const door = new Door({
@@ -205,7 +252,7 @@ export class TryOut {
     await door.listen();
     let child: TryChild;
     try {
-      child = new TryChild({ data, door: path, version: version(), ...(program && { program }) });
+      child = new TryChild({ data, door: path, version, ...(program && { program }) });
     } catch (e) {
       door.close();
       throw e;
@@ -243,8 +290,14 @@ export class TryOut {
 }
 
 const FAULTS: readonly TryFault[] = ['no_room', 'purge_running', 'not_up', 'fell', 'failed'];
+/** What came of a build that was fetched, in the words of an update. */
+const OF_A_BUILD: Partial<Record<Why, TryFault>> = {
+  ...({ not_reached: 'not_reached', no_release: 'not_reached' } as const),
+  ...({ macos_old: 'macos_old', disk_low: 'no_room' } as const),
+};
 const faultOf = (e: unknown): TryFault => {
   const reason = e instanceof XinuError ? e.details?.['reason'] : undefined;
-  if (e instanceof XinuError && e.code === 'disk_low') return 'no_room';
-  return FAULTS.find((f) => f === reason) ?? 'failed';
+  const why = whyOf(e, 'not_placed');
+  if (FORGED.has(why)) return 'not_ours';
+  return OF_A_BUILD[why] ?? FAULTS.find((f) => f === reason) ?? 'failed';
 };

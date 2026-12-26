@@ -24,7 +24,8 @@ async function copied(t: TestContext, d: WholeDaemon): Promise<TryFolder> {
   const worker = new WorkerLink();
   t.after(() => worker.end());
   await copyForTry({
-    ...{ root, blobs: dataDir(root).blobs, store, worker, now: NOW, version: '1.0.0', model: false },
+    ...{ root, blobs: dataDir(root).blobs, store, worker, now: NOW, model: false },
+    ...{ version: '1.0.0', by: '1.0.0' },
     history: (commit) => host.port('homeRepo').exportAt(commit),
   });
   return new TryFolder(root);
@@ -65,7 +66,7 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   const folder = await copied(t, d);
 
   assert.deepEqual(folder.note(), {
-    ...{ v: 1, at: NOW, endsAt: NOW + TRY_MS, version: '1.0.0' },
+    ...{ v: 1, at: NOW, endsAt: NOW + TRY_MS, version: '1.0.0', by: '1.0.0' },
     ...{ epoch: d.store.head().epoch, model: false, spentMicro: 0 },
   });
   assert.deepEqual(readdirSync(folder.data).sort(), ['blobs', 'home', 'xinu.db']);
@@ -109,7 +110,8 @@ test('try.copy: one that came to nothing leaves nothing', async (t) => {
   t.after(() => worker.end());
   await assert.rejects(
     copyForTry({
-      ...{ root: d.root, blobs: dataDir(d.root).blobs, store: d.store, worker, now: NOW, version: '1.0.0' },
+      ...{ root: d.root, blobs: dataDir(d.root).blobs, store: d.store, worker, now: NOW },
+      ...{ version: '1.0.0', by: '1.0.0' },
       history: () => Promise.reject(new Error('no history')),
       model: false,
     }),

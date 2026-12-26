@@ -104,6 +104,11 @@ public protocol Placing: Sendable {
   func failed(_ version: String, _ why: PlaceFault) async throws
 }
 
+/// Lays the app of a release that is only tried (R-569), checked as one that is put in place. It throws a `PlaceFault`.
+public protocol TryLaying: Sendable {
+  func lay(_ release: ReleaseEntry, image: FileHandle) async throws
+}
+
 /// A Mac on which no administrator has installed that program.
 public struct NoPlacer: Placing {
   public init() {}

@@ -1,4 +1,4 @@
-import type { Operation, TryStart, TryStatus } from '@xinu/proto';
+import type { Operation, ReleaseEntry, TryStart, TryStatus } from '@xinu/proto';
 import { registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
@@ -14,7 +14,7 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
   return {
     name: NAME,
     core: false,
-    requires: ['homeRepo', 'purger'],
+    requires: ['homeRepo', 'purger', 'updates'],
     wire(h) {
       tryOut = new TryOut({ ...o, host: () => h });
       h.provide('tryOut', tryOut);
@@ -26,20 +26,30 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
           remove: () => tryOut.end(),
         }),
       );
+      const offered = (version: string): ReleaseEntry =>
+        h.store.readTx((r) => h.port('updates').offered(r, version));
       registerSystemJob('try-tidy', 'every@60m', () => tryOut.tidy());
       mount<RouteInput, TryStatus>('GET /try', {
         handle: () => ({ status: 200, response: tryOut.status() }),
       });
       mount<RouteInput<TryStart>, TryStatus>('POST /try', {
-        prepare: () => (tryOut.status().state === 'none' ? tryOut.mayBegin() : Promise.resolve()),
-        handle(t, { body: { model } }) {
+        async prepare({ body: { version } }) {
+          if (tryOut.status().state !== 'none') return;
+          await tryOut.mayBegin(version === undefined ? undefined : offered(version));
+        },
+        handle(t, { body: { model, version } }) {
           if (stateIn(t)?.state === 'installing')
             throw new XinuError('conflict', 'an update is being put in place', { reason: 'update_running' });
-          const { state, limitMicro } = tryOut.status();
+          const { state, limitMicro, version: its } = tryOut.status();
+          if (state !== 'none' && version !== undefined && version !== its)
+            throw new XinuError('conflict', 'there is a try-out already. Delete it first', {
+              reason: 'try_there',
+            });
           const next = state === 'none' || state === 'stopped' ? 'making' : state;
-          return { status: 200, response: { state: next, limitMicro, model } };
+          const tried = version === undefined ? {} : { version };
+          return { status: 200, response: { state: next, limitMicro, model, ...tried } };
         },
-        after: ({ model = false }) => tryOut.begin(model),
+        after: ({ model = false, version }) => tryOut.begin(model, version),
       });
       mount<RouteInput<Operation>, { deleted: true }>('DELETE /try', {
         handle: () => ({ status: 200, response: { deleted: true } }),

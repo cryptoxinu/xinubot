@@ -211,7 +211,7 @@ export async function wholeDaemon(
     /** What is known of the things outside that end one day, in the place of what this build knows. */
     ages?: () => Known;
     /** The program of a try-out, and what is free on the disk for one. */
-    tries?: Pick<TryOutParts, 'program' | 'free'>;
+    tries?: Pick<TryOutParts, 'program' | 'laid' | 'free'>;
     /** The version of Xinu Host where no update is played. */
     appVersion?: string;
     /** What Xinu Host answers. */

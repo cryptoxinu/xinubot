@@ -2736,16 +2736,17 @@ export interface UpdateUndoAnswer {
   commit?: string;
 }
 
-/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. */
-export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed";
+/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS. */
+export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed" | "not_reached" | "not_ours" | "macos_old";
 
-/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. */
+/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. */
 export interface TryStart {
   clientOpId: ClientOpId;
   model: boolean;
+  version?: string;
 }
 
-/** at to spentMicro: while there is a copy. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
+/** at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
 export interface TryStatus {
   state: "none" | "making" | "on" | "stopped";
   limitMicro: number;
@@ -5081,6 +5082,11 @@ export interface UpdateBuildParams {
   digest: string;
 }
 
+/** A newer release, to be tried on a copy of the data. Its image lies in try/build of the data folder, under its digest. */
+export interface UpdateLayParams {
+  release: ReleaseEntry;
+}
+
 export interface UpdateBackParams {
   authority: OwnerSigned;
 }
@@ -6405,6 +6411,7 @@ export interface HelperParams {
   "system.update.install": UpdateBuildParams;
   "system.update.back": UpdateBackParams;
   "system.update.again": Nothing;
+  "system.update.lay": UpdateLayParams;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -6526,6 +6533,7 @@ export interface HelperResults {
   "system.update.install": Done;
   "system.update.back": Done;
   "system.update.again": Done;
+  "system.update.lay": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;

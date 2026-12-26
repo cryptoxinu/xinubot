@@ -94,11 +94,19 @@ struct Assembly {
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, state: state,
         secrets: secrets, commands: commands, run: run, table: SystemProcesses(), clock: clock))
+    let tryBuild = data.appending(path: "try/build")
+    // A build is checked file by file, which takes minutes.
+    let patient = SystemCommands(patience: 8 * 60)
+    let layer = SystemBuildCheck(team: config.team, bundleId: config.hostId, commands: patient).map
+    {
+      TryBuild(app: bundle.bundleURL, folder: tryBuild, check: $0, commands: patient)
+    }
+    if let layer { Task { await layer.tidy() } }
     let desk = UpdateDesk(
       .init(
         state: state, placer: outside.placer, clock: clock, version: config.version,
         bundleId: config.hostId, repository: config.repository,
-        staging: data.appending(path: "update/staging"),
+        staging: data.appending(path: "update/staging"), tryBuild: tryBuild, layer: layer,
         startsAtLogin: outside.startsAtLogin))
     let service = HelperService(
       .init(

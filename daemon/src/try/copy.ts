@@ -19,8 +19,9 @@ export interface CopyParts {
   history: (commit: string) => Promise<Uint8Array>;
   worker: Pick<WorkerLink, 'do'>;
   now: number;
-  /** The build that will run on it. */
+  /** The build that will run on it, and the one that makes it. */
   version: string;
+  by: string;
   /** Whether its bots may ask a model. */
   model: boolean;
 }
@@ -47,8 +48,8 @@ export async function copyForTry(o: CopyParts): Promise<DataDir> {
     rmSync(pack);
     mkdirSync(to.blobs, { recursive: true, mode: 0o700 });
     for (const { sha256 } of blobs) await cloneFile(join(o.blobs, sha256), join(to.blobs, sha256));
-    const note = { at: o.now, endsAt: o.now + TRY_MS, version: o.version, model: o.model, epoch };
-    folder.write({ v: 1, ...note, spentMicro: 0 });
+    const note = { at: o.now, endsAt: o.now + TRY_MS, version: o.version, by: o.by };
+    folder.write({ v: 1, ...note, epoch, model: o.model, spentMicro: 0 });
     return to;
   } catch (e) {
     folder.remove();

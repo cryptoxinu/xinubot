@@ -292,16 +292,19 @@ public struct UpdateUndoAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself.
+/// no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.
 public enum TryFault: OpenEnum {
   case noRoom
   case purgeRunning
   case notUp
   case fell
   case failed
+  case notReached
+  case notOurs
+  case macosOld
   case unknown(String)
 
-  public static let known: [Self] = [.noRoom, .purgeRunning, .notUp, .fell, .failed]
+  public static let known: [Self] = [.noRoom, .purgeRunning, .notUp, .fell, .failed, .notReached, .notOurs, .macosOld]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -310,6 +313,9 @@ public enum TryFault: OpenEnum {
     case "not_up": self = .notUp
     case "fell": self = .fell
     case "failed": self = .failed
+    case "not_reached": self = .notReached
+    case "not_ours": self = .notOurs
+    case "macos_old": self = .macosOld
     default: self = .unknown(rawValue)
     }
   }
@@ -321,23 +327,28 @@ public enum TryFault: OpenEnum {
     case .notUp: "not_up"
     case .fell: "fell"
     case .failed: "failed"
+    case .notReached: "not_reached"
+    case .notOurs: "not_ours"
+    case .macosOld: "macos_old"
     case .unknown(let value): value
     }
   }
 }
 
-/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit.
+/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs.
 public struct TryStart: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var model: Bool
+  public var version: String?
 
-  public init(clientOpId: ClientOpId, model: Bool) {
+  public init(clientOpId: ClientOpId, model: Bool, version: String? = nil) {
     self.clientOpId = clientOpId
     self.model = model
+    self.version = version
   }
 }
 
-/// at to spentMicro: while there is a copy. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped.
+/// at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped.
 public struct TryStatus: Codable, Sendable, Equatable {
   public var state: State
   public var limitMicro: Int
