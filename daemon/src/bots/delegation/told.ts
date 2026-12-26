@@ -1,7 +1,7 @@
 import type { CardRecord, Labels } from '@xinu/proto';
 import { putNotice } from '../../engine/health.ts';
 import { ACTIVE_STATES } from '../../engine/links.ts';
-import { type Reader, isActive, readRun, runsWhere } from '../../engine/rows.ts';
+import { HEAD, type Reader, isActive, readRun, runsWhere } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { HIDDEN } from '../../memory/tombstones.ts';
@@ -94,8 +94,8 @@ export class Told {
     if (passed.length === 0) return [];
     const since = this.#p.keptBack.since(t, from.threadId, { bot, space });
     const put = t.prepare(
-      `INSERT INTO told_facts (thread_id, bot, space, fact_id, created_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET created_at = excluded.created_at WHERE created_at <= ? RETURNING fact_id`,
+      `INSERT INTO told_facts (thread_id, bot, space, fact_id, created_at, seq) VALUES (?, ?, ?, ?, ?, ${HEAD})
+       ON CONFLICT DO UPDATE SET created_at = excluded.created_at, seq = excluded.seq WHERE seq < ? RETURNING fact_id`,
     );
     return passed.flatMap(({ fact, said }) =>
       put.get([from.threadId, bot, space, fact, this.#p.clock.now(), since]) === undefined ? [] : said,

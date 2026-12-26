@@ -169,6 +169,7 @@ export function fakeRun(over: Partial<Run> = {}): Run {
     bot: 'assistant',
     space: 'home',
     source: 'owner',
+    origin: 'owner',
     mode: 'ask',
     attended: true,
     state: 'running',

@@ -141,6 +141,8 @@ export class Removals {
     );
     if (!isRoot(a)) return this.#gone(id, all, null);
 
+    // Said before anything of it goes: with its account a connector may go that alone knows these words.
+    const said = forgotten(nameOf(a), removeByOf(a));
     let tokens = await newest;
     this.#access.forget(id);
     const { since } = stateOf(a);
@@ -170,7 +172,7 @@ export class Removals {
         continue;
       }
       const isLocal = met === 'local' || met === 'held';
-      return this.#gone(id, all, met === 'ended' || isLocal ? null : forgotten(nameOf(a), removeByOf(a)));
+      return this.#gone(id, all, met === 'ended' || isLocal ? null : said);
     }
   }
 

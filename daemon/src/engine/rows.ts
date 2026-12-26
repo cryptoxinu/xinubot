@@ -36,6 +36,7 @@ export function runOf(r: Row): Run {
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
     ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },
     ...{ bot: String(r['bot']), space: String(r['space']), source: String(r['source']) },
+    origin: r['origin'] as Run['origin'],
     ...{ mode: r['mode'] as Mode, attended: r['attended'] === 1, state: r['state'] as RunState },
     ...{ model: String(r['model']), lane: r['lane'] as Run['lane'] },
     ...{ budgetMicro: Number(r['budget_micro']), spentMicro: Number(r['spent_micro']) },
@@ -98,6 +99,11 @@ export const atReset = (thread: string): string =>
        AND e.seq <= (SELECT max(from_seq) FROM sessions WHERE thread_id = ${thread})
      ORDER BY e.seq DESC LIMIT 1), 0)`;
 
+/**
+ * In SQL: the number of the last event there is. A row keeps it when it is written, so that it is known what came first
+ * whatever the clock showed (CHANGES 1177).
+ */
+export const HEAD = '(SELECT ifnull(max(seq), 0) FROM events)';
 /** In SQL: the number of the event with which a card came, or 0. A message with a higher one came after it. */
 export const shownAt = (thread: string, card: string): string =>
   `ifnull((SELECT k.seq FROM events k WHERE k.thread_id = ${thread} AND k.type = 'card.created'
