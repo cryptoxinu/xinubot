@@ -515,6 +515,13 @@ function checkColumns(b: Extract<Block, { type: 'table' }>, path: string, report
     )
       report.fault(at, 'no_numbers', `the column is of the kind ${c.kind ?? ''} and no cell is a number`);
   }
+  for (const [i, c] of b.columns.entries()) {
+    const twice = c.kind === 'sum' ? c.of?.find((k, at) => c.of?.indexOf(k) !== at) : undefined;
+    if (twice !== undefined)
+      report.lookAt(
+        `${path}.columns[${i}].of names ${JSON.stringify(twice)} twice, and a column is added once.`,
+      );
+  }
   for (const key of b.total ?? [])
     if (!keys.includes(key))
       report.fault(`${path}.total`, 'no_such_field', `there is no column ${JSON.stringify(key)}`);

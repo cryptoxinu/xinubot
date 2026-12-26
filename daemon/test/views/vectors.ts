@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
 import { cardBlocks, cutRows, standing } from '../../src/views/cut.ts';
-import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
+import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
   chosen,
@@ -19,7 +19,7 @@ import {
 import { amountOf, clockOf, momentOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
 import { placesIn } from '../../src/views/order.ts';
 import type { State } from '../../src/views/rows.ts';
-import { bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
+import { TWELVE_TIMES, allBefore, bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
 
 /**
  * The cases that both languages must agree on. The inputs are written here by hand, the answers are what this code
@@ -243,6 +243,12 @@ const LABELS: string[][] = [
     '3/11/2027|11/3/2027',
     '11 3 2027|11 2 2027',
     'KW 53 2026|KW 1 2027',
+    // A year has no week 0 and none after 53, and a number may be longer than one that a computer counts with.
+    'KW 0 2026|KW 1 2026',
+    'KW 54 2026|KW 1 2027',
+    'KW 9223372036854775807 2026|KW 3 2026',
+    'KW 99999999999999999999999 2026|KW 3 2026',
+    '9223372036854775807/3/2026|1/3/2026',
     '2010/11|2011/12',
     '2024/06|2024/05',
   ].map((l) => l.split('|')),
@@ -315,6 +321,183 @@ const TWO = viewOf([
       { id: 'a', cells: { shop: 'Bakery', cost: 11.4, part: 20 }, readAt: '2027-03-10' },
       { id: 'b', cells: { shop: 'Market', part: 30 } },
       { id: 'c', cells: { shop: 'Florist', cost: 300, part: 50 } },
+    ],
+  },
+]);
+
+/** What is not known of a row: each sum says it, and no rule that ranks prefers the row for it. */
+const PARTS = viewOf([
+  ...every('total').map((s) => {
+    const { value, ...rest } = s as { value: { of: object } };
+    return { ...rest, value: { ...value, of: { ...value.of, block: 't' } } };
+  }),
+  { type: 'stat', id: 'best', value: { rule: 'min', of: { block: 't', field: 'total' }, show: 'name' } },
+  {
+    ...{ type: 'stat', id: 'below' },
+    value: { rule: 'count', of: { block: 't' }, where: { field: 'total', atMost: 40 } },
+  },
+  { type: 'stat', id: 'left', value: { rule: 'left', a: 100, b: 't.a.total' } },
+  { type: 'stat', id: 'whole', value: { rule: 'left', a: 100, b: 't.c.total' } },
+  {
+    ...{ type: 'table', id: 't', total: ['fees', 'total'] },
+    columns: [
+      { key: 'name', title: 'Name' },
+      { key: 'at', title: 'Day', kind: 'date' },
+      { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+      { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+      { key: 'tax', title: 'VAT, EUR', kind: 'money', unit: 'EUR' },
+      { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'extra'] },
+      { key: 'extra', title: 'Extra', kind: 'sum', unit: 'EUR', of: ['fees', 'tax'] },
+      { key: 'part', title: 'Part', kind: 'share', of: ['total'] },
+      { key: 'cost', title: 'Cost', kind: 'share', of: ['price'] },
+      { key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'total', good: 'low' }] },
+    ],
+    rows: [
+      { id: 'a', cells: { name: 'a', at: '2027-03-01', price: 10, tax: 2 } },
+      { id: 'b', cells: { name: 'b', at: '2027-03-02', price: 40, fees: 5, tax: 1 } },
+      { id: 'c', cells: { name: 'c', at: '2027-03-03', price: 30, fees: 0, tax: 0 } },
+      { id: 'd', cells: { name: 'd', at: '2027-03-04', price: 5 } },
+      { id: 'e', cells: { name: 'e', at: '2027-03-05', price: 20, fees: '', tax: 'open' } },
+      { id: 'f', isTotal: true, cells: { name: 'Total', price: 105 } },
+    ],
+  },
+  { type: 'chart', id: 'bars', kind: 'bars', rows: 't', by: 'name', series: [{ name: 'T', field: 'total' }] },
+  {
+    ...{ type: 'calendar', id: 'week', kind: 'week', from: '2027-03-01', to: '2027-03-07' },
+    ...{ rows: 't', field: 'total' },
+  },
+]);
+
+const OFFER = [
+  { key: 'name', title: 'Name' },
+  { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+  { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+  { key: 'tax', title: 'VAT, EUR', kind: 'money', unit: 'EUR' },
+  { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees', 'tax'] },
+];
+/** A word is said as it stands: beside what is not known, as yes or no, and cut where it is long. */
+const words = (more: object, columns: object[] = []): View =>
+  viewOf([
+    ...['fees', 'tax', 'total'].map((field) => ({
+      ...{ type: 'stat', id: field },
+      value: { rule: 'sum', of: { block: 't', field } },
+    })),
+    { type: 'stat', id: 'left', value: { rule: 'left', a: 100, b: 't.a.total' } },
+    { type: 'stat', id: 'of_fees', value: { rule: 'left', a: 100, b: 'fees' } },
+    {
+      ...{ type: 'table', id: 't', total: ['fees', 'tax', 'total'], ...more },
+      columns: [...OFFER, ...columns],
+      rows: [
+        { id: 'a', cells: { name: 'a', price: 10, fees: 'included', tax: 2 } },
+        { id: 'b', cells: { name: 'b', price: 40, fees: 5, tax: 1 } },
+        { id: 'c', cells: { name: 'c', price: 30, fees: 'included' } },
+        { id: 'd', cells: { name: 'd', price: 20, fees: true, tax: false } },
+        { id: 'e', cells: { name: 'e', price: 20, fees: ` ${'é😀'.repeat(30)}`, tax: 0 } },
+        { id: 'f', cells: { name: 'f', price: 25, tax: 3 } },
+      ],
+    },
+  ]);
+const TWICE = viewOf([
+  {
+    ...{ type: 'table', id: 't', total: ['total', 'all'] },
+    columns: [
+      ...OFFER.slice(0, 4),
+      { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees', 'price'] },
+      { key: 'all', title: 'All', kind: 'sum', unit: 'EUR', of: ['total', 'tax', 'total', 'tax'] },
+    ],
+    rows: [
+      { cells: { name: 'a', price: 10, fees: 5, tax: 1 } },
+      { cells: { name: 'b', price: 40, tax: 1 } },
+      { cells: { name: 'c', price: 40 } },
+    ],
+  },
+]);
+/** Rules whose filter meets an empty cell, a sum that is not whole, a word and a day that nobody knows. */
+const OPEN = viewOf([
+  ...[
+    { field: 'fees', atLeast: 1 },
+    { field: 'total', atMost: 40 },
+    { field: 'tax', atLeast: 0, atMost: 2 },
+    { field: 'at', atLeast: '2027-03-02' },
+    { field: 'total', atMost: 40, control: 'pick' },
+    { field: 'fees', set: true },
+  ].flatMap((where, i) => [
+    { type: 'stat', id: `count_${i}`, value: { rule: 'count', of: { block: 't' }, where } },
+    ...['sum', 'mean', 'share', 'max'].flatMap((rule) =>
+      ['price', 'total'].map((field) => ({
+        ...{ type: 'stat', id: `${rule}_${field}_${i}` },
+        value: { rule, of: { block: 't', field }, where },
+      })),
+    ),
+    {
+      ...{ type: 'stat', id: `left_${i}` },
+      value: { rule: 'left', a: 500, b: { rule: 'sum', of: { block: 't', field: 'price' }, where } },
+    },
+  ]),
+  { type: 'field', id: 'pick', label: 'Total', value: '45' },
+  {
+    ...{ type: 'table', id: 't' },
+    columns: [...OFFER, { key: 'at', title: 'Day', kind: 'date' }],
+    rows: [
+      { id: 'a', cells: { name: 'a', price: 10, tax: 2, at: '2027-03-01' } },
+      { id: 'b', cells: { name: 'b', price: 40, fees: 5, tax: 0, at: '2027-03-02' } },
+      { id: 'c', cells: { name: 'c', price: 30, fees: 0, tax: 0 } },
+      { id: 'd', cells: { name: 'd', price: 20, fees: 1, tax: 'open', at: 'soon' } },
+      { id: 'e', cells: { name: 'e', fees: 1, tax: 1, at: '2027-03-04' } },
+      { id: 'f', isTotal: true, cells: { name: 'Total', price: 100 } },
+    ],
+  },
+]);
+/** A table that shows only some of its rows, by a sum that is not whole in each. */
+const SHOWN = viewOf([
+  { type: 'stat', id: 'sum', value: { rule: 'sum', of: { block: 't', field: 'price' } } },
+  { type: 'stat', id: 'left', value: { rule: 'left', a: 't.a.total', b: 1 } },
+  {
+    ...{ type: 'table', id: 't', total: ['price', 'total'], where: { field: 'total', atMost: 60 } },
+    columns: OFFER,
+    rows: [
+      { id: 'a', cells: { name: 'a', price: 10, tax: 2 } },
+      { id: 'b', cells: { name: 'b', price: 40, fees: 5, tax: 1 } },
+      { id: 'c', cells: { name: 'c', price: 90, fees: 5, tax: 1 } },
+      { id: 'd', cells: { name: 'd', price: 30, fees: 'included', tax: 0 } },
+    ],
+  },
+]);
+/** What is left of a budget, and what each costs: a total row is none of the rows. */
+const BESIDE_TOTALS = viewOf([
+  ...['bill', 'costs'].flatMap((block) => [
+    {
+      ...{ type: 'stat', id: `left_${block}` },
+      value: { rule: 'left', a: '15000 EUR', b: { rule: 'sum', of: { block, field: 'end' } } },
+    },
+    {
+      ...{ type: 'stat', id: `per_${block}` },
+      value: {
+        ...{ rule: 'per', a: { rule: 'sum', of: { block, field: 'end' } } },
+        b: { rule: 'count', of: { block } },
+      },
+    },
+  ]),
+  {
+    ...{ type: 'list', id: 'bill', unit: 'EUR' },
+    rows: [
+      { title: 'Hotel', end: 900 },
+      { title: 'Ferry', end: 100 },
+      { title: 'Subtotal', end: 1000, isTotal: true },
+      { title: 'Taxi', end: 50 },
+      { title: 'Total', end: 1050, isTotal: true },
+    ],
+  },
+  {
+    ...{ type: 'table', id: 'costs' },
+    columns: [
+      { key: 'what', title: 'What' },
+      { key: 'end', title: 'Cost', kind: 'money', unit: 'EUR' },
+    ],
+    rows: [
+      { cells: { what: 'Hotel', end: 900 } },
+      { cells: { what: 'Ferry', end: 100 } },
+      { isTotal: true, cells: { what: 'Total', end: 1000 } },
     ],
   },
 ]);
@@ -581,6 +764,83 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
     ]),
   },
   {
+    name: 'spans that overlap, touch, lie apart, end before they begin and last for ages',
+    view: viewOf([
+      ...['a', 'b', 'c', 'd', 'e'].flatMap((id) => [
+        { ...stat('nights', { of: { block: id } }), id: `nights-${id}` },
+        { ...stat('days', { of: { block: id } }), id: `days-${id}` },
+      ]),
+      ...[
+        [
+          { at: '2027-03-14', until: '2027-03-18' },
+          { at: '2027-03-12', until: '2027-03-15' },
+          { at: '2027-03-13', until: '2027-03-14' },
+        ],
+        [
+          { at: '2027-03-12', until: '2027-03-15' },
+          { at: '2027-03-15', until: '2027-03-17' },
+          { at: '2027-03-18', until: '2027-03-20' },
+        ],
+        [
+          { at: '2027-03-12', until: '2027-03-11' },
+          { at: '2027-03-20', until: '2027-03-01' },
+        ],
+        [{ at: '2027-03-12' }, { at: '2027-03-12T18:30' }, { at: '2027-03-13', until: '2027-03-13' }, {}],
+        [
+          { at: '1000-01-01', until: '9999-12-31' },
+          { at: '2027-03-12', until: '2027-03-15' },
+        ],
+      ].map((list, i) => ({ ...rows(...list), id: 'abcde'[i] })),
+    ]),
+  },
+  {
+    name: 'what is missing has the name of its column',
+    view: viewOf([
+      ...['cost', 'vat', 'nights', 'fit'].map((field) => ({
+        ...stat('sum', { of: { block: 'table', field } }),
+        id: field,
+      })),
+      ...[
+        { id: 'left', a: 2040, b: { rule: 'sum', of: { block: 'table', field: 'cost' } } },
+        { id: 'left_of_plan', a: 'plan', b: 'cost' },
+        { id: 'either', a: 'cost', b: 'vat' },
+        { id: 'cell', a: 'table.B.cost', b: 'cost' },
+      ].map(({ id, a, b }) => ({ type: 'stat', id, value: { rule: 'left', a, b } })),
+      { type: 'slider', id: 'plan', label: 'Plan', min: 0, max: 900, value: 600 },
+      stat('sum', {}, 'end'),
+      {
+        type: 'table',
+        id: 'table',
+        columns: [
+          { key: 'shop', title: 'Shop' },
+          { key: 'cost', title: 'Cost, EUR', kind: 'money', unit: 'EUR' },
+          { key: 'vat', title: 'VAT (19%)', kind: 'money', unit: 'EUR' },
+          { key: 'nights', title: 'Nights Away', kind: 'number' },
+          { key: 'fit', title: 'Fit', kind: 'number' },
+        ],
+        rows: [
+          { cells: { shop: 'A', cost: 3, vat: 1, nights: 2, fit: 3 } },
+          { cells: { shop: 'B', vat: 1, fit: 3 } },
+          { cells: { shop: 'C', cost: 5, fit: 1 } },
+        ],
+      },
+      rows({ end: 900 }, {}, { end: 40 }),
+    ]),
+  },
+  { name: 'a part of a row that is not known', view: PARTS },
+  { name: 'sums of one column twelve times', view: TWELVE_TIMES },
+  { name: 'sums of all sums before them', view: allBefore(5) },
+  { name: 'a column that a sum names twice', view: TWICE },
+  { name: 'a word where a sum needs a number', view: words({ sort: '-total' }) },
+  { name: 'a word where a sum needs a number, and no order', view: words({}) },
+  {
+    name: 'a word where a sum needs a number, and a score',
+    view: words({}, [{ key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'total', good: 'low' }] }]),
+  },
+  { name: 'rows that a filter cannot judge', view: OPEN },
+  { name: 'what a table shows of sums that are not whole', view: SHOWN },
+  { name: 'left and per beside total rows', view: BESIDE_TOTALS },
+  {
     name: 'filters',
     view: viewOf([
       stat('count', { where: { field: 'n', atLeast: 5 } }),
@@ -714,6 +974,39 @@ const BILL = viewOf([
     ],
   },
 ]);
+/** Fewer rows than a card has room for, and more totals. */
+const NET = viewOf([
+  {
+    ...{ type: 'list', id: 'bill', unit: 'EUR' },
+    rows: [
+      { id: 'a', title: 'Work', end: 900 },
+      ...['Net', 'VAT', 'Tip', 'Total'].map((title, i) => ({
+        id: `t${i}`,
+        title,
+        end: 900 + i,
+        isTotal: true,
+      })),
+    ],
+  },
+]);
+/** Offers of which nobody knows all: they stand below the whole ones, and no range on a card holds their numbers. */
+const OFFERS = derive(
+  viewOf([
+    {
+      ...{ type: 'table', id: 'bill' },
+      columns: [
+        { key: 'name', title: 'Name' },
+        { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+        { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+        { key: 'end', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees'] },
+      ],
+      rows: [60, 140, 90, 210, 30, 120].map((price, i) => ({
+        id: `r${i}`,
+        cells: { name: `Offer ${i}`, price, ...(i % 4 === 0 ? {} : { fees: 5 }) },
+      })),
+    },
+  ]),
+).view;
 const STANDING: State[] = [
   {},
   { 'bill:sort': '-end' },
@@ -767,7 +1060,21 @@ export function buildVectors(): JsonObject {
       const out = derive(view, state, today);
       const stats = out.view.blocks.filter((b) => b.type === 'stat');
       const said = stats.map((b) => [b.id, sayValue(b.value, b.unit)]);
-      const missing = stats.flatMap((b) => (sayMissing(b.value) === '' ? [] : [[b.id, sayMissing(b.value)]]));
+      const missing = stats.flatMap((b) => {
+        const said = sayMissing(b.value, out.view);
+        return said === '' ? [] : [[b.id, said]];
+      });
+      // What each sum inside a row lacks, by "block.row.column".
+      const lacks = out.view.blocks.flatMap((b) =>
+        b.type !== 'table'
+          ? []
+          : b.rows.flatMap((r, i) =>
+              b.columns.flatMap((c) => {
+                const said = sayLack(b, r.cells, c.key);
+                return said === '' ? [] : [[`${b.id}.${i}.${c.key}`, said]];
+              }),
+            ),
+      );
       return {
         name,
         view: json(view),
@@ -777,6 +1084,7 @@ export function buildVectors(): JsonObject {
         faults: json(out.faults),
         said: Object.fromEntries(said) as JsonObject,
         missing: Object.fromEntries(missing) as JsonObject,
+        lacks: Object.fromEntries(lacks) as JsonObject,
       };
     }),
     sorts: SORTS.map(({ rows: list, by }) => ({ rows: list, by, is: sorted(list, by) })),
@@ -833,15 +1141,15 @@ export function buildVectors(): JsonObject {
       seed,
       is: tapped(fixture(view).view, state, op, seed),
     })),
-    totals: {
-      view: json(BILL),
+    totals: [BILL, NET, OFFERS].map((view) => ({
+      view: json(view),
       cases: STANDING.map((state) => {
-        const [block] = BILL.blocks;
+        const [block] = view.blocks;
         if (block === undefined) throw new Error('no block');
-        const rowIndexes = standing(BILL, block, state).map((r) => r.index);
-        return { state, rows: rowIndexes, groups: json(cutRows(BILL, block, { state })) };
+        const rowIndexes = standing(view, block, state).map((r) => r.index);
+        return { state, rows: rowIndexes, groups: json(cutRows(view, block, { state })) };
       }),
-    },
+    })),
     cards: CARDS.map(({ view: start, state = {}, now }) => {
       const view = derive(fixture(start).view, state).view;
       const blocks = cardBlocks(view, state);

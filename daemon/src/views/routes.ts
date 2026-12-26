@@ -16,7 +16,7 @@ import type { CallContext } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { isObject } from './form.ts';
-import { shown } from './compose.ts';
+import { shown, withoutSteps } from './compose.ts';
 import { fallbackOf } from './fallback.ts';
 import { nameOf, rowsIn } from './one-row.ts';
 import { type State, textOf } from './rows.ts';
@@ -54,7 +54,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       const view = visible(t, params['id'] ?? '', c);
       const at = readRevision(t, view.id, query.rev ?? view.rev);
       if (at === null) return hidden('revision');
-      const now = shown(at.whole);
+      const now = withoutSteps(shown(at.whole));
       const state = keptState(t, now);
       const byBot = at.by === 'bot' && at.rev === view.rev && at.rev > 1;
       return {

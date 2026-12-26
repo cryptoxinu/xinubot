@@ -360,3 +360,12 @@ test('view.tap: a key typed into a field reaches no model, no log and no row', a
       assert.ok(!String(row['v']).includes(canary), table);
   assert.match(JSON.stringify((await lab.get(id))['state']), /use .* here/);
 });
+
+test('view.tap: an app gets no act that nobody could take', async (t) => {
+  const lab = await shownView(t);
+  const { view } = (await lab.get(lab.id)) as unknown as { view: { actions: { id: string }[] } };
+  assert.deepEqual(
+    view.actions.map((a) => a.id),
+    ['send', 'reset'],
+  );
+});

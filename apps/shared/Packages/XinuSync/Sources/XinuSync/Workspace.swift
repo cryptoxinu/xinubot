@@ -554,6 +554,16 @@ public final class Workspace {
     return data
   }
 
+  /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
+  /// times without a connection.
+  public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
+    let answer: ViewAnswer = try await engine.daemon.get(
+      "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+    guard answer.view.id == id else { throw DaemonError.unreadable }
+    try? await store.keepView(answer.view, of: thread)
+    return answer
+  }
+
   /// Which build runs at the Mac, what is there, and how an update goes.
   public func updateStatus() async throws -> UpdateStatus { try await read("/update") }
 
