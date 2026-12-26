@@ -109,7 +109,8 @@ class Talk {
       this.#have = this.#have.slice(end + 1);
       const [, code, more, text = ''] = /^(\d{3})(?:([ -])(.*))?$/.exec(line) ?? [];
       // Every line of one answer has the same number. What does not is no answer at all.
-      if (code === undefined || (first !== null && first !== code) || lines.length >= MOST_LINES) throw broke();
+      if (code === undefined || (first !== null && first !== code) || lines.length >= MOST_LINES)
+        throw broke();
       first = code;
       lines.push(text);
       if (more !== '-') return { code: Number(code), lines };

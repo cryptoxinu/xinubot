@@ -128,10 +128,9 @@ export const microsoftDrive: Drive = {
     await line.bytes(at, o, { bare: true });
   },
 
-  async change(line, file, { book, ...o }) {
-    if (!isInExcel(file) || book === undefined)
-      throw new XinuError('unsupported', 'this file is not changed in its place');
-    await changeWorkbook(line, file.fileId, { ...o, book });
+  async change(line, file, o) {
+    if (!isInExcel(file)) throw new XinuError('unsupported', 'this file is not changed in its place');
+    await changeWorkbook(line, file.fileId, o);
   },
 
   async beside(line, file, name) {

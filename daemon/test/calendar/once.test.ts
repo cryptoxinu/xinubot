@@ -267,7 +267,18 @@ async function settled(x: CalendarTest, after: string): Promise<void> {
 test('calendar.write_once, the daemon is stopped at a hundred moments that nobody chose', async (t) => {
   const x = await calendarStart(t);
   mayMake(x, await x.link('google', sam));
-  // The same moments each time, so that a red test can be looked at again.
+  const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  // How long one takes that nothing stops. A daemon that has just started reads more, so it is one of those.
+  let whole = 0;
+  for (let n = 0; n < 2; n += 1) {
+    await x.restart();
+    x.book(sam).entries.length = 0;
+    const w = await x.atWork();
+    const made = x.begin(w, 'create', gym);
+    for (whole = 0; count(x) === 0 && whole < 100_000; whole += 1) await turn();
+    assert.equal(count(x), 1, 'one that nothing stops is made');
+    await inTime(x, made);
+  }
   let seed = 20270115;
   const upTo = (most: number): number => {
     seed = (seed * 48271) % 2147483647;
@@ -276,10 +287,11 @@ test('calendar.write_once, the daemon is stopped at a hundred moments that nobod
   const made: number[] = [];
   for (let n = 0; n < 100; n += 1) {
     x.book(sam).entries.length = 0;
-    const turns = upTo(60);
+    // As often before the service has heard of it as after.
+    const turns = upTo(2 * whole);
     const w = await x.atWork();
     void x.begin(w, 'create', gym).catch(() => undefined);
-    for (let turn = 0; turn < turns; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    for (let m = 0; m < turns; m += 1) await turn();
     await x.restart();
     await settled(x, `a stop after ${turns} turns (${n})`);
     assert.ok(count(x) <= 1, `${count(x)} events after ${turns} turns (${n})`);

@@ -202,14 +202,17 @@ test('flow.waits: what waits for one part goes on with that part, and not with a
   const run = { id: `run_${'0'.repeat(26)}`, threadId: `thr_${'0'.repeat(26)}`, inputSeq: 0 } as Run;
   const ends = (): unknown[] =>
     [mail, calendar, v.id].map((ref = '') =>
-      x.read((r) => waitEnd({ clock: x.clock } as Engine, r, run, { needs: 'sign_in', ref, until: null })),
+      x.read((r) =>
+        waitEnd({ clock: x.clock } as unknown as Engine, r, run, { needs: 'sign_in', ref, until: null }),
+      ),
     );
   assert.deepEqual(ends(), ['answer', 'answer', 'answer']);
   // The calendar may not do what somebody wants of it. That is nothing to the mail.
   x.port('connections').reportFailure(calendar ?? '', 'more_access_needed');
   assert.deepEqual(ends(), ['answer', null, 'answer']);
-  // The sign-in as a whole is over, whichever part found it out.
-  x.port('connections').reportFailure(calendar ?? '', 'expired');
+  // The sign-in as a whole is over.
+  x.auth.google.end(sam);
+  await assert.rejects(x.check(v.id));
   assert.deepEqual(ends(), [null, null, null]);
   await x.signIn(v.id, x.auth.google, sam);
   assert.deepEqual([ends()[0], ends()[2]], ['answer', 'answer']);

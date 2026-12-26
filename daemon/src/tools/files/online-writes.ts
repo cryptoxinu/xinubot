@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { reachesOut } from '../../documents/editor.ts';
+import { isInExcel } from '../../connections/files/excel.ts';
 import { writtenBy } from '../../connections/files/steps.ts';
 import type { PlannedCopy } from '../../documents/online/beside.ts';
 import {
@@ -44,7 +45,7 @@ const WHO: Record<PlannedInPlace['who'], string> = {
   unknown: 'Nobody can say here who else can open it.',
 };
 function wordsOf({ file, plan, who, undoes }: PlannedInPlace): string {
-  const isInFile = plan.book !== undefined;
+  const isInFile = isInExcel(file.file);
   const what = isInFile ? 'workbook' : 'sheet';
   return onCard([
     `${undoes === undefined ? `Change this ${what}` : `Take back an edit of this ${what}`}: ${file.name} (${file.account.label})`,
@@ -55,7 +56,7 @@ function wordsOf({ file, plan, who, undoes }: PlannedInPlace): string {
     ...listed(plan.stale, 'Typed numbers that may not fit any more:'),
     ...listed(plan.notes, 'Note:'),
     '',
-    `Right before the change the ${what} is read again, and where somebody has changed one of these places nothing is done. What somebody types there in the second in which it goes out is replaced.`,
+    `Right before the change the ${what} is read again, and where somebody has changed one of these places nothing is done. What somebody types there in the second in which it goes out is replaced. Where somebody puts a row in or takes one out in that very second, the change comes into the row beside; the answer names such a row and what it held, and undo cannot bring that back.`,
     plan.canUndo
       ? 'Undo puts back what stood there. The history of versions at the service has it, too.'
       : `Undo cannot take this back. The history of versions at the service has the ${what} as it was.`,
@@ -63,8 +64,9 @@ function wordsOf({ file, plan, who, undoes }: PlannedInPlace): string {
 }
 
 const WHO_OF_COPY: Record<PlannedCopy['who'], string> = {
-  only_owner: 'Nobody but you can open the old one.',
-  shared: 'Other people can open the old one. Whoever can open its folder can open the new one, too.',
+  only_owner: 'Nobody but you can open the old one or its folder, and so the new one.',
+  shared:
+    'Other people can open the old one or its folder. Whoever can open the folder can open the new one, too.',
   unknown: 'Nobody can say here who else can open its folder, and with it the new one.',
 };
 function wordsOfCopy({ file, copy, who, why }: PlannedCopy, ask: OnlineEditAsk): string {

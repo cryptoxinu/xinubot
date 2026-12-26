@@ -210,7 +210,8 @@ export class StoredAddresses implements AddressRecord {
     } catch (e) {
       // What was purged is gone for the model too, and nobody can answer to it any more.
       if (e instanceof XinuError && e.code === 'not_found') return [];
-      const what = 'what was read here before cannot be read now, and it says where answers may go. Try again';
+      const what =
+        'what was read here before cannot be read now, and it says where answers may go. Try again';
       throw Object.assign(new XinuError('tool_failed', what), { cause: e });
     }
   }

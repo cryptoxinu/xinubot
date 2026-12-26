@@ -57,27 +57,36 @@ test('voice.known: a reader whom only a text from outside has named stays one, w
   assert.deepEqual(await outside(), [false, id]);
 });
 
+const said = { said: 'Ask Nora for the plan.' };
+const old = { kind: 'email', value: OLD, had: ['acc_x/1'] };
+const nora = (x: VoicesTest, handles: object[]): string =>
+  x.person({ name: 'Nora Lind', handles: handles as unknown as string[], audience: 'colleague' });
+
 test('voice.retired: an address that the card of somebody has no more is not taken, however lately it was used', async (t) => {
   const x = await voicesStart(t);
   x.writes(PLAN);
-  const said = { said: 'Ask Nora for the plan.' };
-  const kept = (handles: object[]): string =>
-    x.person({ name: 'Nora Lind', handles: handles as unknown as string[], audience: 'colleague' });
-  const old = { kind: 'email', value: OLD, had: ['acc_x/1'] };
   // The last mail went there, and the card has changed since.
   await x.draft(mail([{ handle: OLD }]), { said: `Ask ${OLD} for the plan.` });
-  const id = kept([old, { kind: 'email', value: NEW, from: ['acc_x/1'] }]);
+  const id = nora(x, [old, { kind: 'email', value: NEW, from: ['acc_x/1'] }]);
   const d = await x.draft(mail([{ entity: 'Nora' }]), said);
   assert.deepEqual(
     d.context.recipients.map((p) => [p.handle, p.entity]),
     [[NEW, id]],
   );
-  // With nothing else left the owner is shown it, and told what is wrong with it.
-  x.tx((r) => r.prepare('UPDATE entities SET handles = ? WHERE id = ?').run([JSON.stringify([old]), id]));
-  for (const entity of ['Nora', id]) await assert.rejects(x.call(mail([{ entity }]), said), entity);
-  const cards = x.openCards('question');
-  assert.ok(cards.length > 0);
-  for (const c of cards)
-    assert.match(JSON.stringify(c.body), /Nora Lind \(nora@lind\.example, no longer in your address book\)/);
-  assert.equal(x.drafts().length, 2);
 });
+
+for (const by of ['name', 'id'])
+  test(`voice.retired: with no other address left the owner is asked, for whoever is given by their ${by}`, async (t) => {
+    const x = await voicesStart(t);
+    x.writes(PLAN);
+    const id = nora(x, [old]);
+    // The run waits for the owner, so it does not end.
+    await assert.rejects(x.call(mail([{ entity: by === 'id' ? id : 'Nora' }]), said));
+    const cards = x.openCards('question');
+    assert.equal(cards.length, 1);
+    assert.match(
+      JSON.stringify(cards[0]?.body),
+      /Nora Lind \(nora@lind\.example, no longer in your address book\)/,
+    );
+    assert.deepEqual(x.drafts(), []);
+  });

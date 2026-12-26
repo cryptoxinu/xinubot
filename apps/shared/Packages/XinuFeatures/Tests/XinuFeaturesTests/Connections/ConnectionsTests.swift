@@ -372,6 +372,33 @@ private final class HeldClock: Clock {
     #expect(PartTrouble.all(flow).isEmpty)
   }
 
+  /// "Allow" brings back what a part could do. That bots may change files is a choice of its own.
+  @Test func allowingNeverLetsBotsEdit() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    scene.demo.connections.turn { state in
+      for at in state.rows.indices {
+        guard let last = state.rows[at].parts?.indices.last else { continue }
+        state.rows[at].parts?[last].edits = .off
+        state.rows[at].parts?[last].words = "working"
+      }
+    }
+    await scene.model.load()
+    let part = try #require(flow.row?.parts?.last?.id)
+    func uses() async -> [Bool] {
+      await scene.asked("/\(part)/oauth/start").map {
+        String(decoding: $0.body, as: UTF8.self).contains("read_write")
+      }
+    }
+    await flow.allow(part)
+    #expect(await uses() == [false])
+    // The owner wants it, the service says no, and the owner tries that once more.
+    await flow.letEdit(part, true)
+    await flow.allow(part)
+    #expect(await uses() == [false, true, true])
+  }
+
   @Test func aGuardLetsNothingBegin() async throws {
     let scene = try await ConnectionsScene()
     scene.demo.connections.turn { $0.guardReason = "restore_not_proven" }

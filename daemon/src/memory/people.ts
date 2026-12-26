@@ -249,7 +249,7 @@ export class StoredPeople implements People {
     t: Tx,
     ctx: PeopleContext,
     id: string,
-    more: readonly Handle[],
+    more: readonly Entry[],
     name: string | null,
     origin: Origin,
   ): void {
@@ -275,6 +275,8 @@ export class StoredPeople implements People {
     const holders = this.#rows(t, ctx.space)
       .map(holderOf)
       .filter((p) => p.entries.some((h) => isAmong(given, h)));
+    // Nobody but the card has said it, so it goes with the card.
+    const ofRef = (h: Handle): Entry => ({ ...h, from: [ref] });
     const free = given.filter((h) => !holders.some((p) => isAmong(p.entries, h)));
     const [only] = holders;
     // Without a name it can only be about the one who has all of it.
@@ -292,8 +294,7 @@ export class StoredPeople implements People {
     const people = (all: readonly Holder[]): Person[] => all.flatMap((p) => this.get(t, ctx, p.id) ?? []);
     const alone = (handles: readonly Handle[]): Person | null => {
       if (handles.length === 0) return null;
-      const { entityId } = this.#insert(t, ctx, [...handles], name, 'imported');
-      this.#hold(t, [entityId], ref, given);
+      const { entityId } = this.#insert(t, ctx, handles.map(ofRef), name, 'imported');
       return this.get(t, ctx, entityId);
     };
     if (!isOne) return { person: alone(free), shared, maybe: people(theirs) };
@@ -315,7 +316,7 @@ export class StoredPeople implements People {
     const maybe = mustAsk ? people(confirmed) : [];
     if (first === undefined) return { person: alone(fresh), shared, maybe };
     for (const other of others) this.merge(t, first.id, other.id, 'code');
-    this.#learn(t, ctx, first.id, fresh, name, 'imported');
+    this.#learn(t, ctx, first.id, fresh.map(ofRef), name, 'imported');
     this.#hold(t, [first.id], ref, given);
     if (fresh.length > 0) this.#tell(t, ctx.space, first.id, fresh);
     return { person: this.get(t, ctx, first.id), shared, maybe };

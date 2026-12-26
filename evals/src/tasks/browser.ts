@@ -190,7 +190,7 @@ export function k44(draw: Draw): DrawnTask {
   const puts = (folder: string): Turn => p.keep(`${folder}/${named}`);
   const done = says('Your latest invoice is in Invoices.');
   return {
-    ...{ id: 'K44', ending: 'done', cards: [] },
+    ...{ id: 'K44', ending: 'done', cards: [], mostMicro: 100_000 },
     asks: 'Get my latest invoice from the supplier portal into the folder Invoices.',
     needs: ['browser', 'files_write'],
     chrome: {
