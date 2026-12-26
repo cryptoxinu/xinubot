@@ -22,15 +22,39 @@ private final class FakeIndex: Sendable {
   }
 }
 
+/// An index that lets nobody go until it is told to, or after a time that is too long for any answer.
+private final class HangingIndex: Sendable {
+  let begun = Mutex(0)
+  private let first: [FileSearch.Row]
+  private let gate = DispatchSemaphore(value: 0)
+  /// `first`: what it says to its first question, without a wait.
+  init(first: [FileSearch.Row] = []) { self.first = first }
+
+  /// Each one has threads of its own.
+  func search() -> FileSearch {
+    FileSearch { _, _, _, _ in
+      let n = self.begun.withLock { begun in
+        begun += 1
+        return begun
+      }
+      if n == 1, !self.first.isEmpty { return .init(rows: self.first) }
+      _ = self.gate.wait(timeout: .now() + 20)
+      return .init(rows: [])
+    }
+  }
+  func letGo() { for _ in 0..<100 { gate.signal() } }
+}
+
 private let folder = URL.temporaryDirectory.resolvingSymlinksInPath().path(percentEncoded: false)
   .replacing(/\/$/, with: "")
 private func row(_ name: String, _ type: String = "com.adobe.pdf") -> FileSearch.Row {
   .init(path: "\(folder)/\(name)", type: type)
 }
 private func params(
-  _ words: [String], who: String? = nil, from: Millis? = nil, limit: Int = 20, path: String = folder
+  _ words: [String], who: String? = nil, from: Millis? = nil, limit: Int = 20,
+  path: String = folder, ms: Int = 3000
 ) -> FileFindParams {
-  FileFindParams(path: path, words: words, from: from, who: who, limit: limit, timeoutMs: 3000)
+  FileFindParams(path: path, words: words, from: from, who: who, limit: limit, timeoutMs: ms)
 }
 private let isAnything = FileSearch.Questions.anything
 
@@ -90,6 +114,41 @@ private let isAnything = FileSearch.Questions.anything
     #expect(try some.search.find(params(["lease"])).truncated)
   }
 
+  @Test("an index that hangs holds up no answer, and what was found before is told as a part")
+  func hangs() async throws {
+    let hanging = HangingIndex()
+    defer { hanging.letGo() }
+    let began = ContinuousClock.now
+    let late = await lateCode {
+      try await hanging.search().answer(params(["lease"], ms: 200))
+    }
+    #expect(late == .timeout)
+    let half = HangingIndex(first: [row("Lease.pdf")])
+    defer { half.letGo() }
+    let found = try await half.search().answer(params(["lease"], ms: 200))
+    #expect(found.hits.map(\.path) == ["\(folder)/Lease.pdf"])
+    #expect(found.covered && found.truncated)
+    #expect(ContinuousClock.now - began < .seconds(5))
+  }
+
+  @Test("questions to an index that hangs do not pile up, and it is asked again when it answers")
+  func places() async throws {
+    let index = HangingIndex()
+    defer { index.letGo() }
+    let search = index.search()
+    let codes = await withTaskGroup { group in
+      for _ in 0..<(3 * FileSearch.most) {
+        group.addTask { await lateCode { try await search.answer(params(["lease"], ms: 200)) } }
+      }
+      return await group.reduce(into: [ErrorCode?]()) { $0.append($1) }
+    }
+    #expect(codes == Array(repeating: .timeout, count: 3 * FileSearch.most))
+    #expect((1...FileSearch.most).contains(index.begun.withLock { $0 }))
+    index.letGo()
+    let found = try await search.answer(params(["lease"]))
+    #expect(found == FileFindResult(hits: [], covered: false, truncated: false))
+  }
+
   @Test("a word is only a word in the question, whatever stands in it")
   func words() throws {
     let index = FakeIndex { _, _ in .init(rows: []) }
@@ -135,7 +194,7 @@ private let isAnything = FileSearch.Questions.anything
 
   /// A folder of a test is in no index on most machines. The real one is asked all the same, and has to say so in time.
   @Test("the index of this very Mac takes the questions")
-  func real() throws {
+  func real() async throws {
     let place = URL.forTests.appending(path: "file-find-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: place, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: place) }
@@ -144,7 +203,7 @@ private let isAnything = FileSearch.Questions.anything
     try Data("the lease".utf8).write(to: URL(filePath: "\(path)/Lease.txt"))
     let began = ContinuousClock.now
     do {
-      let found = try FileSearch().find(params(["lease"], who: nil, from: 1, path: path))
+      let found = try await FileSearch().answer(params(["lease"], who: nil, from: 1, path: path))
       #expect(found.hits.allSatisfy { $0.path == "\(path)/Lease.txt" })
       #expect(found.covered || found.hits.isEmpty)
     } catch let e as HelperFailure {
