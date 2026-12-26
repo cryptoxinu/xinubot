@@ -35,6 +35,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.show.kind.site': 'This goes to a site, and you want to see that first.',
   'full_access.asks.not_kept': 'This cannot be undone.',
   'full_access.asks.starts': 'Something could start this file by itself.',
+  'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
@@ -76,6 +77,9 @@ function toolIn(r: Reader, tool: string): string {
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
 
+/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
+const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends']);
+
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
   // That others can read the place is never left out, whatever else asks.
@@ -87,6 +91,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
       ...shared,
     ];
   const first =
+    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
