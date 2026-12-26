@@ -19,7 +19,14 @@ export interface FakeMac {
   groups: Record<string, string>;
   freeGb: number;
   fileVault: boolean;
-  signedIn: boolean;
+  /** Whoever runs the script. */
+  me: { admin: boolean; token: boolean };
+  /** The account of the bot. `hidden`: only root learns it, from launchd. `unknown`: launchd does not say, not even to root. */
+  signedIn: false | 'seen' | 'hidden' | 'unknown';
+  /** One of the two passwords for the right to unlock the disk is a wrong one. */
+  wrongPassword?: boolean;
+  /** Time Machine does not keep what it is told to leave out. */
+  copies?: boolean;
   /** Numbers of users for whom something runs. */
   running: number[];
   /** `all`: Remote Login is on for every user. `some`: a group says who may. */
@@ -48,7 +55,7 @@ const of = (id) => mac.volumes.find((v) => v.uuid === id);
 const user = mac.users[(a[2] ?? '').replace('/Users/', '')];
 if (name === 'chown') end(0);
 if (name === 'id') {
-  if (a[1] === undefined) end(0, a[0] === '-un' ? 'admin' : '501');
+  if (a[1] === undefined) end(0, { '-un': 'admin', '-u': '501', '-Gn': 'staff' + (mac.me.admin ? ' admin' : '') }[a[0]]);
   end(0, mac.users[a[1]].admin ? 'staff admin' : 'everyone');
 }
 if (name === 'sharing') {
@@ -83,10 +90,12 @@ if (name === 'dsmemberutil') end(0, 'user is ' + (mac.ssh === 'some and the bot'
 if (name === 'tmutil') {
   if (a[0] === 'isexcluded')
     end(0, a.slice(1).map((p) => (mac.excluded.includes(p) ? '[Excluded]  ' : '[Included]  ') + p).join('\\n'));
-  mac.excluded = mac.excluded.filter((p) => p !== a.at(-1)).concat(a[0] === 'addexclusion' ? [a.at(-1)] : []);
+  const adds = a[0] === 'addexclusion' && !mac.copies;
+  mac.excluded = mac.excluded.filter((p) => p !== a.at(-1)).concat(adds ? [a.at(-1)] : []);
   save();
 }
 if (name === 'pgrep') {
+  if (a.at(-1) === 'loginwindow') end(mac.signedIn === 'seen' && a[1] === '-u' && Number(a[2]) > 20000 ? 0 : 1);
   const known = a.includes('-x') ? [] : mac.running.filter((n) => String(n) === a.at(-1));
   end(known.length > 0 ? 0 : 1, a[0] === '-q' ? '' : '99 something');
 }
@@ -98,12 +107,18 @@ if (name === 'fdesetup') end(mac.fileVault ? 0 : 1, String(mac.fileVault));
 if (name === 'sysadminctl') {
   const who = a[1];
   if (a[0] === '-secureTokenStatus') {
-    process.stderr.write('Secure token is ' + (mac.users[who].token ? 'ENABLED' : 'DISABLED'));
+    process.stderr.write('Secure token is ' + ((who === 'admin' ? mac.me : mac.users[who]).token ? 'ENABLED' : 'DISABLED'));
     end(0);
+  }
+  // Only this gives the right, and only to one who is there. A wrong password shows in what it says and not in its answer.
+  if (a[0] === '-secureTokenOn') {
+    if (mac.wrongPassword) process.stderr.write('Operation is not permitted without secure token unlock.');
+    else mac.users[who].token = mac.me.token && a.join(' ').endsWith('-password - -adminUser admin -adminPassword -');
+    save();
   }
   if (a[0] === '-addUser') {
     const uid = Number(a[a.indexOf('-UID') + 1]);
-    mac.users[who] = { uid, guid: '${OURS}', token: a.includes('-adminUser') };
+    mac.users[who] = { uid, guid: '${OURS}', token: false };
     mkdirSync(users + '/' + who);
     const group = String(Object.keys(mac.groups).length).padStart(36, 'B');
     mac.shares[a[3] + "'s Public Folder"] = { path: users + '/' + who + '/Public', group };
@@ -124,7 +139,8 @@ if (name === 'launchctl') {
   const known = mac.jobs.includes(label);
   if (a[0] === 'print') {
     if (target === 'system/com.openssh.sshd') end(mac.ssh === 'off' ? 113 : 0);
-    if (target.startsWith('gui/')) end(mac.signedIn ? 0 : 113);
+    // Nobody but root learns this about another user.
+    if (target.startsWith('gui/')) end(!process.env.AS_ROOT || mac.signedIn === 'unknown' ? 125 : mac.signedIn ? 0 : 113);
     end(known ? 0 : 113);
   }
   // What came from elsewhere than launchd runs on.
@@ -206,7 +222,7 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
   const root = scratchDir(t);
   const at = (...p: string[]) => join(root, ...p);
   const folders = [
-    ...['scripts', 'bin', 'tmp', 'Applications', 'Users'],
+    ...['scripts', 'bin', 'tmp', 'Applications', 'Users', 'var/at/tabs', 'var/at/jobs', 'var/mail'],
     ...['Library/LaunchDaemons', 'Library/Application Support'],
   ];
   for (const d of folders) mkdirSync(at(d), { recursive: true });
@@ -218,7 +234,7 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
   const empty: FakeMac = {
     ...{ users: {}, volumes: [], open: {}, jobs: [], excluded: [], running: [] },
     ...{ shares: {}, groups: {} },
-    ...{ freeGb: 300, fileVault: true, signedIn: false, ssh: 'some' },
+    ...{ freeGb: 300, fileVault: true, signedIn: false, ssh: 'some', me: { admin: true, token: true } },
   };
   write({ ...empty, ...o });
   const program = (path: string, text: string) => {
@@ -232,6 +248,8 @@ export function homeLab(t: TestContext, o: Partial<FakeMac> = {}) {
     SUDO: program(
       at('bin/sudo'),
       `[ ! -e '${at('refused')}' ] || exit 1
+# What keeps the password known while the app comes runs beside the steps, and is none of them.
+[ "$1" != -n ] || exit 0
 tr '\\n' ' ' <<< "$*" >> '${at('sudo.log')}'
 echo >> '${at('sudo.log')}'
 nr=$(grep -c '' '${at('sudo.log')}')
@@ -240,13 +258,14 @@ if [ "$(cat '${at('cut')}')" = "$nr" ]; then
   kill -9 $PPID
   exit 1
 fi
-[ "$1" != -u ] || shift 2
-case "$1" in -v | -k) exit 0 ;; esac
+if [ "$1" = -u ]; then shift 2; else export AS_ROOT=1; fi
+case "$1" in -p | -k) exit 0 ;; esac
 exec "$@"`,
     ),
     LIBRARY: at('Library'),
     APPLICATIONS: at('Applications'),
     USERS: at('Users'),
+    VAR: at('var'),
   };
   const tools = {
     ...{ DISKUTIL: 'diskutil', SYSADMINCTL: 'sysadminctl', FDESETUP: 'fdesetup' },
@@ -269,6 +288,7 @@ exec "$@"`,
   program(
     at('scripts/install-mac.sh'),
     `# --account <name>, --remove <account>
+if [ "$1" = --dry-run ]; then exec '${at('scripts/verify-release.sh')}' "$2"; fi
 echo "$*" >> '${at('install.log')}'
 if [ "$1" = --remove ]; then exec rm '${at('Library/LaunchDaemons')}/org.example.place.'"$2".plist; fi
 mkdir -p '${at('Applications/Xinu Host.app/Contents')}'
@@ -286,6 +306,7 @@ touch '${at('Library/LaunchDaemons')}/org.example.place.'"$(sed -n 's/^uid.//p' 
     .replace(/^ROOT=.*$/m, `ROOT=${String(process.getuid?.())}`)
     // Nothing here needs time.
     .replaceAll(/sleep [12]$/gm, 'true')
+    .replace('sleep 50', 'sleep 1')
     .replace('[ "$n" -le 30 ]', '[ "$n" -le 2 ]')
     .replace('[ "$n" -le 40 ]', '[ "$n" -le 1 ]');
   writeFileSync(at('scripts/home-setup.sh'), script, { mode: 0o755 });

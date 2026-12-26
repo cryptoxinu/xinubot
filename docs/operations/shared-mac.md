@@ -27,8 +27,11 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
   than 100. Work that needs its screen waits then and goes on by itself; you have nothing to do.
 - **Accounts.** Xinu Bot runs in a standard account, outside of the group "staff" that macOS puts other users in. Its own home
   folder and its volume are closed to everybody but an administrator. The home folders of the others have to be closed to it:
-  the setup looks, and before it installs the app it stops and names each one that Xinu Bot could enter, with the line that
-  closes it. That line shuts out Xinu Bot and nobody else. What other programs keep outside of home folders and leave open to
+  the setup looks and changes nothing about them. A folder that every user may enter it names before anything else, with the line
+  that closes it (`chmod o-x`): that shuts out every account that is not in "staff", so also Xinu Bot, and guests of File Sharing.
+  Whatever else lets Xinu Bot in it finds before it installs the app, with a line that shuts out Xinu Bot alone. The account's
+  own group is "everyone", so a file that it makes outside of its home folder and its volume, such as in `/Users/Shared`, is
+  open to every user. What other programs keep outside of home folders and leave open to
   every user of the Mac, Xinu Bot could read as well.
 - **From afar.** Xinu Bot's account must not be able to sign in by SSH. The setup stops while Remote Login is open to every
   user, and changes nothing about it. macOS offers a folder "Public" of every new user to others on the network when File
@@ -42,17 +45,28 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 ## Set it up
 
 In your administrator account, at the Mac, download the release and look who made it, as `set-up-once.md` says under "The
-steps". What you start here gets your administrator password. Then:
+steps". What you start here gets your administrator password. Terminal needs "Full Disk Access" for it, as step 1 there says.
+Then:
 
 ```
 bash kit/scripts/home-setup.sh --dry-run Xinu-Host.dmg
 bash kit/scripts/home-setup.sh Xinu-Host.dmg
 ```
 
-The first line shows every step and changes nothing. The second makes:
+The first line shows every step and changes nothing. The second first looks at everything that could stop it and names all of it
+at once, before you type a password. Then it asks for four, one after the other, and says before each of them which one it is:
 
-1. a standard account, `xinubot`. macOS asks for a new password for it and for yours; keep the new one in your password
-   manager. If there is a user with that name already, take another one with `--account`;
+| | The question | What you type |
+|---|---|---|
+| 1 | `Your own password, the one of <your name>:` | your own |
+| 2 | `User password:` | a **new** one, which you make up for Xinu Bot. Take a long one and keep it in your password manager: at the start of this Mac it opens the whole disk |
+| 3 | `Enter password for <your name> :` | your own once more |
+| 4 | `Enter password for Xinu Bot :` | the new one once more |
+
+If you mistyped one of them, it says so, and the next run asks for that part again. It makes:
+
+1. a standard account, `xinubot`, that can unlock this Mac after a restart. If there is a user with that name already, take
+   another one with `--account`;
 2. an encrypted volume for its data, with a key that only root can read, and where there is room a second one with the same key
    for the bot's own computer;
 3. a small job that opens them when the Mac starts, and ends. This keeps the data from anyone who takes the Mac away while it is
@@ -76,10 +90,13 @@ Sign Xinu Bot's account out. Open the installer again with the same look at who 
 bash kit/scripts/home-setup.sh --remove
 ```
 
-Everything that was made stands in `/Library/Application Support/XinuHome/xinubot/installed.txt`. The command takes away what
-is on that list and nothing else. First it looks for each thing by an identity that nothing else has. If one is missing, is there
-twice or is not the one that was made, or if the list was changed, it stops, changes nothing and says what it found. Then it
+The account, the volumes, their key and job, and the app stand in `/Library/Application Support/XinuHome/xinubot/installed.txt`.
+The command takes them away, with what puts later versions of the app in place, and the timetables and the mail of that account.
+First it looks for each thing by an identity that nothing else has. If one is there twice or is not the one that was made, or if
+the list was changed, it stops, changes nothing and says what it found. If a volume is not on this Mac any more, it says that its
+key would go, and goes on if you want: a volume on another disk cannot be read without that key. Then it
 names what will be gone, with what lies in the home folder, and asks you to type the name of the account. Any other answer
 changes nothing. The key goes last, when the volumes are seen to be gone.
 
-A line `chmod +a` that closed another home folder stays there. It does no harm; `chmod -a` with the same words takes it back.
+**What stays:** the reader (2.7 GB in `/Library/Application Support/Xinu Bot/models`), because every Xinu Bot of this Mac shares it.
+The command says so at the end, with the line that takes it away. A line `chmod +a` that closed another home folder stays there. It does no harm; `chmod -a` with the same words takes it back.
