@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { systemClock } from '../../src/clock.ts';
 import { developerTools, jobEnvironment } from '../../src/tools/shell/developer.ts';
@@ -34,12 +34,29 @@ test('recheck.a_survivor_ends_no_other_job', ON_MAC, async (t) => {
 
 /** A second survivor shows itself while the look for the first one is under way. That look must not open the shell. */
 test('recheck.a_survivor_during_a_look', ON_MAC, async (t) => {
+  const { x, b, open } = await survivorDuringALook(t, []);
+  for (let n = 0; n < 200 && !(await open()); n++) await wait(100);
+  assert.ok((await open()) && existsSync(x.ws(b, 'ready')));
+});
+
+/** That look found a hole in the sandbox. The next one, which would find none, must not open the shell either. */
+test('recheck.a_hole_stays_one', ON_MAC, async (t) => {
+  const { x, open } = await survivorDuringALook(t, ['write']);
+  const isOff = (): boolean =>
+    x.p.cards('notice').some((c) => c.state === 'open' && c.body['code'] === 'sandbox_off');
+  for (let n = 0; n < 200 && !isOff() && !(await open()); n++) await wait(100);
+  await wait(1000);
+  assert.ok(isOff() && !(await open()));
+});
+
+/** The look under way answers `found`, and each later one that all is well. */
+async function survivorDuringALook(t: TestContext, found: string[]) {
   const beside = ownerRoot(t);
   const bad = join(beside, 'bad');
-  let meanwhile = (): Promise<unknown> => Promise.resolve();
+  let meanwhile = (): Promise<string[]> => Promise.resolve([]);
   const x = await coreTools(t, {
     ...{ againMs: 500, keeper: [BAD_KEEPER, beside] as const },
-    canary: () => meanwhile().then(() => []),
+    canary: () => meanwhile(),
   });
   const [a, b] = [await x.p.atWork(), await x.p.atWork()];
   const open = (): Promise<boolean> => x.p.port('sandbox').available();
@@ -50,11 +67,12 @@ test('recheck.a_survivor_during_a_look', ON_MAC, async (t) => {
   for (let n = 0; n < 200 && !existsSync(x.ws(b, 'ready')); n++) await wait(50);
   const looked = Promise.withResolvers<void>();
   meanwhile = async () => {
-    meanwhile = () => Promise.resolve();
+    meanwhile = () => Promise.resolve([]);
     writeFileSync(bad, 'end');
     writeFileSync(x.ws(b, 'go'), '');
     await second;
     looked.resolve();
+    return found;
   };
   await x.call(a, 'shell', { op: 'run', command: 'sleep 25 & echo started' });
   rmSync(bad);
@@ -63,9 +81,8 @@ test('recheck.a_survivor_during_a_look', ON_MAC, async (t) => {
   assert.equal(await open(), false);
   assert.ok(existsSync(join(x.p.f.dir.root, 'workspaces', `${b.run.id}.held`)));
   rmSync(bad);
-  for (let n = 0; n < 200 && !(await open()); n++) await wait(100);
-  assert.ok((await open()) && existsSync(x.ws(b, 'ready')));
-});
+  return { x, b, open };
+}
 
 /** The owner has read it and put it away. As long as it is the same survivor, that was the one notice. */
 test('recheck.one_notice_for_one_survivor', ON_MAC, async (t) => {

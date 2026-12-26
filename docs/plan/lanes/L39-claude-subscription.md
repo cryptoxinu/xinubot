@@ -18,8 +18,8 @@ subscription limits, not a metered key, with no surprise bill. The engine is Cla
 Claude Agent SDK (or `claude -p`); every built-in tool, setting source, hook, memory file and plug-in of Claude Code is
 off, Xinu's own 18 tools reach it through one in-process MCP server, and every tool call passes Xinu's policy engine and
 audit - the same rules as the native lane. It sits behind the existing `AgentRuntime` interface, as the run's `runtime`
-lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is to give a bot what the owner's server
-proxy gave their earlier assistants; the parity table below states, row by row, what is proven by a test against the
+lane (L03's `runs.lane`), so nothing downstream is re-architected. The aim is that a bot on this lane can do
+what one on the native lane can; the parity table below states, row by row, what is proven by a test against the
 real adapter or engine, what is only partial, and what is not yet reached, plus the rows a conservative Xinu rule or the
 vendor's terms leave out. It is not all done: the lane is wired to the real loop, executor, policy and budget only when
 L05/L06 are merged (Part 2).
@@ -289,7 +289,7 @@ stays inside the 7,000-token cap (R-072); a desktop cap does not apply (no vendo
 
 ## The parity table (what is proven, and what is not yet)
 
-What the owner's server proxy gave a bot, each row with how L39 is meant to meet it and the honest state after the
+What a bot needs from this lane, each row with how L39 is meant to meet it and the honest state after the
 round-A rewrite (L39-A11). A row is **met at the adapter boundary** only where a test drives the real `ClaudePlanRuntime`
 adapter and engine seams (the real loop, the one executor, the budget, the step store and the session), with the vendor
 transport scripted through `test/support/fake-subscription-transport.ts`. That is stronger than Part 1's option-boundary
@@ -299,7 +299,7 @@ stay with L05/L03/L06 and the round-B trace. The six spike calls C1-C6 (`docs/pl
 CLI observations of Claude Code itself; **they are not executions of this adapter** and do not prove a row. "What the
 owner would notice" says what still does not work for them.
 
-| # | What the proxy gave | State | Evidence, and what the owner would notice |
+| # | What a bot needs | State | Evidence, and what the owner would notice |
 |---|---|---|---|
 | 1 | A local endpoint always up under launchd | **Met through the whole daemon (vendor scripted); no socket by design** | The runtime is reached in-process (no socket, rule 14); `resolve-models` selects its chain, and the planner now picks the lane from a `plan_login` profile. `test/runtime/claude-plan/whole-daemon.test.ts` drives the real gateway→planner→worker→executor→store with only the vendor program scripted: `audit N1` proves a plan-login bot runs on the `runtime` lane, and `harness: a plain turn …` proves a full owner-message→reply trace. Owner: a `claude-plan` bot answers; a *live* vendor reply is still owner/live-only (Part 7). |
 | 2 | Any Claude model by name, switchable per bot | **Met at the adapter+route boundary** | `lockdown`/`runtime` carry the model string into the options, and the L40 round trip is now reachable: `POST /models/choice` writes a choice (`routes.test`) and `resolve-models.test` proves the chosen chain replaces the bot's on outcome `ok` and falls back otherwise. Owner: can change a bot's model through the Models surface; the live reply is row 1. |

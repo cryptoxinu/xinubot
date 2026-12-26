@@ -197,30 +197,38 @@ import XinuProtocol
     #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
   }
 
-  /// Ten thousand messages. The limit is generous: it is there for a mistake of the order, not for a slow machine.
+  /// Ten thousand messages. A page, a new message and the list of the bots cost what they cost with a short thread. That
+  /// is counted and not timed, for a time says more of the machine than of the thread.
   @Test func aLongThreadOpensAndChangesQuickly() async throws {
     let words = String(repeating: "A talk that went on for a long time. ", count: 8)
     try await store.apply((1...10_000).map { said($0, "\($0) \(words)") })
-    let clock = ContinuousClock()
-    let cache = ThreadCache()
+    let steps = try await store.countSteps()
+    try await store.apply([said(10_001)])
+    #expect(steps.take() < 5_000)
 
+    var roster = store.observeRoster().makeAsyncIterator()
+    #expect(await roster.next()?.threads.first?.unread == true)
+    #expect(steps.take() < 5_000)
+
+    let cache = ThreadCache()
     var pages = store.observeThread(thread, limit: 60, cache: cache).makeAsyncIterator()
-    let start = clock.now
     let first = try #require(await pages.next())
-    #expect(clock.now - start < .seconds(3))
+    #expect(steps.take() < 5_000)
     #expect(first.messages.count == 60 && first.more)
     #expect(cache.decodes.withLock { $0 } == 62)
 
     // All of it is open, and one more message comes.
     var all = store.observeThread(thread, limit: 20_000, cache: cache).makeAsyncIterator()
-    #expect(await all.next()?.messages.count == 10_000)
+    #expect(await all.next()?.messages.count == 10_001)
+    let whole = steps.take()
+    #expect(whole > 10_000)
     let known = cache.decodes.withLock { $0 }
-    #expect(known == 10_001)
-    let before = clock.now
-    try await store.apply([said(10_001)])
+    #expect(known == 10_002)
+    try await store.apply([said(10_002)])
     var latest = await all.next()
-    while let page = latest, page.messages.count < 10_001 { latest = await all.next() }
-    #expect(clock.now - before < .seconds(5))
+    while let page = latest, page.messages.count < 10_002 { latest = await all.next() }
+    // The whole thread is read once more, and beside it a page and a message.
+    #expect(steps.take() < whole + 10_000)
     #expect(cache.decodes.withLock { $0 } == known + 1)
   }
 

@@ -1,3 +1,4 @@
+import type { RouteId } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
@@ -32,6 +33,8 @@ import { Sync } from './sync.ts';
 export function gatewayModule(o: {
   listener: Listener;
   release: boolean;
+  /** The routes that answer now, and what every other one says. */
+  only?: { routes: ReadonlySet<RouteId>; why: () => Error };
   recognise?: IntakeOptions['recognise'];
 }): DaemonModule {
   let host: Host;
@@ -97,8 +100,9 @@ export function gatewayModule(o: {
       tellStatus(o.listener.port);
       devices.watchLate();
       devices.sendHostCalls();
-      // The reader takes its time, and nothing waits for it.
-      late.resume().catch((e: unknown) => host.log.error('vault.late', e));
+      // The reader takes its time, and nothing waits for it. In the copy of a daemon that waits nothing is taken away, as
+      // the line of it in the ledger would end the way back from an update.
+      if (o.only === undefined) late.resume().catch((e: unknown) => host.log.error('vault.late', e));
     } catch (e) {
       await stop();
       throw e;
@@ -164,6 +168,7 @@ export function gatewayModule(o: {
         ...{ host: h, devices, newcomers, offers, owners, ownerSigned, pairing, presence },
         ...{ intake, words, files, late },
         sync: new Sync({ host: h, owners }),
+        only: o.only ?? null,
       };
 
       host.provide('fileWords', files);

@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { Json, RouteId } from '@xinu/proto';
 import type { FileWords } from '../bots/file-words.ts';
 import type { Host } from '../host.ts';
 import type { LateWords } from './late-words.ts';
@@ -30,6 +30,8 @@ export interface Parts {
   words: OwnerWords;
   files: FileWords;
   sync: Sync;
+  /** While an unfinished update waits for the owner: the routes that answer (L86). Every other one says so. */
+  only: { routes: ReadonlySet<RouteId>; why: () => Error } | null;
 }
 
 /** What exists once the daemon serves. */

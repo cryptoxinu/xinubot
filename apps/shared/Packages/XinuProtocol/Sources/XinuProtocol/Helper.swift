@@ -522,6 +522,126 @@ public struct DeviceEnrolParams: Codable, Sendable, Equatable {
   }
 }
 
+/// Xinu Host in release.json. sha256 is that of the disk image.
+public struct ReleaseEntry: Codable, Sendable, Equatable {
+  public var bundleId: String
+  public var version: String
+  public var build: Int
+  public var commit: String
+  public var sha256: String
+  public var size: Int
+  public var minMacos: String
+  public var schemaVersion: Int?
+  public var notes: String?
+
+  public init(bundleId: String, version: String, build: Int, commit: String, sha256: String, size: Int, minMacos: String, schemaVersion: Int? = nil, notes: String? = nil) {
+    self.bundleId = bundleId
+    self.version = version
+    self.build = build
+    self.commit = commit
+    self.sha256 = sha256
+    self.size = size
+    self.minMacos = minMacos
+    self.schemaVersion = schemaVersion
+    self.notes = notes
+  }
+}
+
+/// The owner's word for one build, as it comes in. It counts for this digest, for a day and one install.
+public struct UpdateOrderParams: Codable, Sendable, Equatable {
+  public var authority: OwnerSigned
+  public var release: ReleaseEntry
+
+  public init(authority: OwnerSigned, release: ReleaseEntry) {
+    self.authority = authority
+    self.release = release
+  }
+}
+
+/// The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest.
+public struct UpdateBuildParams: Codable, Sendable, Equatable {
+  public var digest: String
+
+  public init(digest: String) {
+    self.digest = digest
+  }
+}
+
+public struct UpdateBackParams: Codable, Sendable, Equatable {
+  public var authority: OwnerSigned
+
+  public init(authority: OwnerSigned) {
+    self.authority = authority
+  }
+}
+
+/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.
+public struct UpdateSeen: Codable, Sendable, Equatable {
+  public var state: State
+  public var updater: Bool
+  public var updaterVersion: String?
+  public var repository: String
+  public var from: String?
+  public var to: String?
+  public var reason: String?
+  public var previous: String?
+  public var again: String?
+
+  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil, again: String? = nil) {
+    self.state = state
+    self.updater = updater
+    self.updaterVersion = updaterVersion
+    self.repository = repository
+    self.from = from
+    self.to = to
+    self.reason = reason
+    self.previous = previous
+    self.again = again
+  }
+
+  public enum State: OpenEnum {
+    case none
+    case staged
+    case placing
+    case watching
+    case good
+    case returned
+    case rescue
+    case back
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .staged, .placing, .watching, .good, .returned, .rescue, .back]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "staged": self = .staged
+      case "placing": self = .placing
+      case "watching": self = .watching
+      case "good": self = .good
+      case "returned": self = .returned
+      case "rescue": self = .rescue
+      case "back": self = .back
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .staged: "staged"
+      case .placing: "placing"
+      case .watching: "watching"
+      case .good: "good"
+      case .returned: "returned"
+      case .rescue: "rescue"
+      case .back: "back"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told.
 public struct PolicyRule: Codable, Sendable, Equatable {
   public var kind: Kind
@@ -2438,6 +2558,12 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"
   case systemDeviceEnrol = "system.device_enrol"
+  case systemUpdateState = "system.update.state"
+  case systemUpdateOrder = "system.update.order"
+  case systemUpdateVerify = "system.update.verify"
+  case systemUpdateInstall = "system.update.install"
+  case systemUpdateBack = "system.update.back"
+  case systemUpdateAgain = "system.update.again"
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"

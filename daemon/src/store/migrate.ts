@@ -29,9 +29,28 @@ export function shippedMigrations(dir = join(import.meta.dirname, 'migrations'))
   return found;
 }
 
+/** The highest number that this program ships. It is no count: a number may be missing. */
+export const newestSchema = (): number => Math.max(0, ...shippedMigrations().map((m) => m.version));
+
 const digest = (m: Migration): string => createHash('sha256').update(m.sql).digest('hex');
 
 const RECORD = 'migration:';
+
+const recordOf = (row: Record<string, unknown>): [number, string] => [
+  Number(String(row['key']).slice(RECORD.length)),
+  String(row['value']),
+];
+/** What the database has had: the number of each migration, and its digest. */
+const recordsOf = (db: SqlDriver): Map<number, string> =>
+  new Map(
+    db
+      .prepare('SELECT key, value FROM meta WHERE key LIKE ?')
+      .all([`${RECORD}%`])
+      .map(recordOf),
+  );
+/** A database that has had a migration of a newer program, of whatever number, is not for this one. */
+export const knowsAll = (db: SqlDriver, migrations: readonly Migration[] = shippedMigrations()): boolean =>
+  [...recordsOf(db).keys()].every((n) => migrations.some((m) => m.version === n));
 
 /**
  * Runs every migration that the database has not had, in their order. A changed migration or a newer database stops the
@@ -47,11 +66,7 @@ export function migrate(
   if (!hasMeta && db.prepare('SELECT 1 FROM sqlite_schema').get() !== undefined) {
     throw new XinuError('conflict', 'the database was not made by Xinu Bot');
   }
-  const had = new Map<number, string>();
-  if (hasMeta) {
-    for (const row of db.prepare('SELECT key, value FROM meta WHERE key LIKE ?').all([`${RECORD}%`]))
-      had.set(Number(String(row['key']).slice(RECORD.length)), String(row['value']));
-  }
+  const had = hasMeta ? recordsOf(db) : new Map<number, string>();
   for (const [version, was] of had) {
     const m = migrations.find((x) => x.version === version);
     if (m === undefined)

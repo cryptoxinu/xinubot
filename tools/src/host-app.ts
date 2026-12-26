@@ -46,25 +46,31 @@ const run = (program: string, args: string[]): string => execFileSync(program, a
 export interface Identity {
   team: string;
   prefix: string;
+  /** Where releases lie on GitHub, as owner/name. Empty: the app looks for none. */
+  repository: string;
 }
 
 export function readIdentity(file = join(ROOT, 'apps/mac/Config/Identity.local.xcconfig')): Identity {
   const text = readFileSync(file, 'utf8');
   const value = (name: string): string =>
-    new RegExp(`^${name}\\s*=\\s*([\\w.-]+)\\s*$`, 'm').exec(text)?.[1] ?? '';
-  const identity = { team: value('XINU_TEAM'), prefix: value('XINU_PREFIX') };
+    new RegExp(`^${name}\\s*=\\s*([\\w./-]+)\\s*$`, 'm').exec(text)?.[1] ?? '';
+  const identity = {
+    ...{ team: value('XINU_TEAM'), prefix: value('XINU_PREFIX') },
+    repository: value('XINU_REPOSITORY'),
+  };
   if (identity.team === '' || identity.prefix === '')
     throw new Error('XINU_TEAM and XINU_PREFIX are missing');
   return identity;
 }
 
-/** The names in `Identity.xcconfig` that follow from these two. The build leaves places for them, and signing fills them. */
-function names({ team, prefix }: Identity): Record<string, string> {
+/** The names in `Identity.xcconfig` that follow from these. The build leaves places for them, and signing fills them. */
+function names({ team, prefix, repository }: Identity): Record<string, string> {
   const group = `${team}.${prefix}`;
   return {
     ...{ XINU_TEAM: team, XINU_PREFIX: prefix, XINU_GROUP: group, XINU_OFFER_SERVICE: `${group}.offer` },
     ...{ XINU_HOST_ID: `${prefix}.host`, XINU_DAEMON_ID: `${prefix}.daemon` },
     ...{ XINU_CLIENT_ID: `${prefix}.client`, XINU_AGENT_LABEL: `${prefix}.host.agent` },
+    ...{ XINU_PLACE_ID: `${prefix}.place`, XINU_REPOSITORY: repository },
   };
 }
 
@@ -147,6 +153,7 @@ export function signApp(
     );
     writeManifest(app);
     sign(join(app, 'Contents/MacOS/xinu-stop'), `${o.prefix}.stop`);
+    sign(join(app, 'Contents/MacOS/xinu-place'), `${o.prefix}.place`);
     sign(join(app, 'Contents/MacOS/xinu-link'), `${o.prefix}.link`);
     sign(app, `${o.prefix}.host`, o.profile === undefined ? undefined : 'XinuHost.entitlements');
     run('/usr/bin/codesign', ['--verify', '--strict', '--deep', app]);
@@ -195,7 +202,7 @@ async function parts(): Promise<Parts> {
 
 /** Who a try-out is signed by: nobody. `scripts/trial-sign.sh` makes the certificate and throws it away. */
 export const TRIAL = {
-  ...{ team: 'TRIAL', prefix: 'dev.example.xinubot', certificate: 'Xinu Trial' },
+  ...{ team: 'TRIAL', prefix: 'dev.example.xinubot', repository: '', certificate: 'Xinu Trial' },
   ...{ timestamp: false, trial: true },
 };
 
