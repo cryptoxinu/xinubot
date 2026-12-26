@@ -82638,7 +82638,7 @@ return errors === 0;
 }
 
 const checkConnectionPart = validate2081;
-const schema680 = {"type":"object","additionalProperties":false,"required":["id","service","name","words","paused"],"properties":{"id":{"type":"string"},"service":{"type":"string"},"name":{"type":"string"},"words":{"type":"string"},"paused":{"type":"boolean"},"reason":{"type":"string"}}};
+const schema680 = {"type":"object","additionalProperties":false,"required":["id","service","name","words","paused"],"properties":{"id":{"type":"string"},"service":{"type":"string"},"name":{"type":"string"},"words":{"type":"string"},"paused":{"type":"boolean"},"reason":{"type":"string"},"edits":{"type":"string","enum":["on","off"]}}};
 
 function validate2081(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -82653,7 +82653,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "id") || (key0 === "service")) || (key0 === "name")) || (key0 === "words")) || (key0 === "paused")) || (key0 === "reason"))){
+if(!(((((((key0 === "id") || (key0 === "service")) || (key0 === "name")) || (key0 === "words")) || (key0 === "paused")) || (key0 === "reason")) || (key0 === "edits"))){
 validate2081.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -82730,6 +82730,24 @@ var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.edits !== undefined){
+let data6 = data.edits;
+const _errs14 = errors;
+if(typeof data6 !== "string"){
+validate2081.errors = [{instancePath:instancePath+"/edits",schemaPath:"#/properties/edits/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data6 === "on") || (data6 === "off"))){
+validate2081.errors = [{instancePath:instancePath+"/edits",schemaPath:"#/properties/edits/enum",keyword:"enum",params:{allowedValues: schema680.properties.edits.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

@@ -86,6 +86,7 @@ class Texts {
   readonly units = new Map<string, number>();
   readonly orders: Record<DateOrder, number> = { dmy: 0, mdy: 0, ymd: 0 };
   #sameDay = 0;
+  #points = 0;
   withTime = 0;
   readonly years: Record<DateOrder, Years> = { dmy: new Years(), mdy: new Years(), ymd: new Years() };
   /** Of the years with two digits those that are still to come. */
@@ -138,6 +139,7 @@ class Texts {
   }
   #day(d: DateText): void {
     this.days++;
+    if (d.hasPoints === true) this.#points++;
     this.zones.add(d.zone);
     if (d.time !== '') this.withTime++;
     for (const o of ORDERS) {
@@ -160,12 +162,16 @@ class Texts {
     if (point > 0) return '.';
     return comma > 0 ? ',' : this.#either > 0 ? null : '.';
   }
-  /** The one order in which every date is a day. */
-  get order(): DateOrder | null {
+  /**
+   * The one order in which every date is a day. `hasCommas`: the amounts beside them have a comma before the fraction, and
+   * whoever writes those and puts points into a day (`31.01.24`, `05.02.2024`) begins it with the day.
+   */
+  order(hasCommas: () => boolean): DateOrder | null {
     if (this.zones.size > 1) return null;
     if (this.#sameDay === this.days) return 'ymd';
     const whole = ORDERS.filter((o) => this.orders[o] === this.days);
-    return whole.length === 1 ? (whole[0] ?? null) : null;
+    if (whole.length === 1) return whole[0] ?? null;
+    return whole.includes('dmy') && this.#points === this.days && hasCommas() ? 'dmy' : null;
   }
 }
 
@@ -236,6 +242,8 @@ export function inspect(o: {
   cells: (call: (cell: number) => void) => void;
   isText: boolean;
   today: string;
+  /** Whether amounts beside it are written with a comma before the fraction. Asked only where the days leave it open. */
+  hasCommas?: () => boolean;
   stated?: Reading | undefined;
 }): Column {
   const { grid, column, name, stated } = o;
@@ -262,7 +270,7 @@ export function inspect(o: {
     units.set(unit, (units.get(unit) ?? 0) + 1);
   });
 
-  const { rule, note } = ruleOf(texts, typed, all, long, stated);
+  const { rule, note } = ruleOf(texts, typed, all, long, { stated, hasCommas: o.hasCommas ?? (() => false) });
   const value = (cell: number): Value => {
     const v = grid.value(cell);
     return rule === null ? v : byRule(v, rule);
@@ -326,7 +334,7 @@ function ruleOf(
   typed: Tally,
   all: number,
   long: number,
-  stated: Reading | undefined,
+  { stated, hasCommas }: { stated: Reading | undefined; hasCommas: () => boolean },
 ): { rule: TextRule; note?: ColumnNote } {
   if (stated?.dates !== undefined) return { rule: { order: stated.dates } };
   if (stated?.decimal !== undefined) return { rule: { decimal: stated.decimal } };
@@ -334,7 +342,7 @@ function ruleOf(
   const reaches = (n: number): boolean => n > 0 && n >= HALF * all;
   // Dates first: a day such as 05.04.2026 is no number, and a number is no day in two parts.
   if (reaches(texts.days + typed.date + typed.datetime) && texts.days > 0) {
-    const { order } = texts;
+    const order = texts.order(hasCommas);
     return order === null ? { rule: null, note: 'ambiguous_date' } : { rule: { order } };
   }
   // Each a month with its year, so no amounts, and their order is not that of numbers.
