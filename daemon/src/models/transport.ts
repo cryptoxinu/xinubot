@@ -19,16 +19,22 @@ const BROKEN = new Set([
   ...['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_SOCKET'],
 ]);
 
-/** The code of a failed connection, wherever `fetch` has put it. */
-export function connectionCode(e: unknown): string | null {
+/** What a failed connection says about itself, wherever `fetch` has put it. */
+function brokenOff(e: unknown): { code: string; during: unknown } | null {
   for (let at = e, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) {
-    const code = (at as { code?: unknown }).code;
-    if (typeof code === 'string') return code;
-    if (at instanceof AggregateError) return connectionCode(at.errors[0]);
+    const { code, syscall } = at as { code?: unknown; syscall?: unknown };
+    if (typeof code === 'string') return { code, during: syscall };
+    if (at instanceof AggregateError) return brokenOff(at.errors[0]);
   }
   return null;
 }
-const neverArrived = (e: unknown): boolean => NEVER_ARRIVED.has(connectionCode(e) ?? '');
+export const connectionCode = (e: unknown): string | null => brokenOff(e)?.code ?? null;
+
+/** The system gives up in vain on an address with the code it also has for an answer that stays away. */
+function neverArrived(e: unknown): boolean {
+  const { code, during } = brokenOff(e) ?? { code: '', during: null };
+  return NEVER_ARRIVED.has(code) || (code === 'ETIMEDOUT' && during === 'connect');
+}
 
 function durationMs(text: string): number | null {
   const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/g)];

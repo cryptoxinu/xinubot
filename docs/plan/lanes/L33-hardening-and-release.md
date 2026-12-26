@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 6 |
 | Size | M |
-| Needs | every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
+| Needs | every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it. L60 does not count while its trial is open or the host has no room for its volume (R-561) |
 | Unblocks | the Phase 6 gate and the owner's final sign-off |
 | Branch | `lane/L33-hardening-and-release` |
 

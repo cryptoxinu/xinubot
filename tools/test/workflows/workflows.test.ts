@@ -748,6 +748,10 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.ok(step('host', 'pnpm --filter @xinu/cli test -- stop.elsewhere'));
   const source = readFileSync(join(ROOT, 'cli/test/cli/stop-program.test.ts'), 'utf8');
   assert.equal(source.match(/'stop\.elsewhere: [^']+',\s*\{ skip \}/g)?.length, 2);
+  // A Swift package that no project lists has its tests run by a step of its own, or by nobody.
+  assert.ok(
+    step('host', 'swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"'),
+  );
   // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
   const long = step('daemon', 'pnpm test:area composition-long');
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');

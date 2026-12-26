@@ -2883,7 +2883,7 @@ kept without being told to, against 45 as first planned, with 0.5 questions for 
 ## 22. The bot's own computer
 
 The owner asked that a bot have a real computer of its own, which the owner opens at any moment, watches and takes
-over, and leaned towards a virtual Mac. Rules R-220 to R-226 say which computer that is, how it lives, where its picture
+over, and leaned towards a virtual Mac. Rules R-220 to R-226 and R-586 say which computer that is, how it lives, where its picture
 comes from and where the owner's input goes. The screen in the apps and the rules of taking over are R-197 to R-199;
 one installation for each person is R-260. Where one of those is named here, its final text decides. The evidence is in
 D70 to D72. These rules replace the guest tier of R-126 and of D31; the container tier stays as it was.
@@ -2898,7 +2898,8 @@ D70 to D72. These rules replace the guest tier of R-126 and of D31; the containe
 3. A task goes to the browser when a browser can do it. It goes to the Mac only when the tool named the Mac, or the
    job's route is an app's window (R-190). Code decides; a prompt does not.
 4. A computer that is asleep, missing or refused is said so in plain words with its reason. A request for one kind is
-   never carried out on the other, on the host's own desktop or on the owner's Mac.
+   never carried out on the other, on the host's own desktop or on the owner's Mac. Bank and mail alone go to the browser
+   by themselves (R-586, point 14).
 5. The Linux container (L31) has no screen and is on no list. The owner's own Mac is a node the bot may use while the
    owner allows it (R-191); it is not a bot's computer.
 
@@ -2924,7 +2925,8 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
    or holds control. Known advertising hosts are blocked, with a switch for each site. While that switch is on, or the
    list is missing or broken, one tab is open and not three (spike E3).
 
-**R-222. The bot's Mac: one guest, our own code, awake only for work.**
+**R-222. The bot's Mac: one guest, our own code, awake only for work.** Points 3, 4, 5 and 7 are its way for spare hours. R-586 adds
+the way "always ready", with a second size.
 
 1. The guest is run by `xinu-vm`, a program inside Xinu Host that calls Apple's Virtualization framework and nothing
    that Apple does not document. No third-party virtual machine tool is shipped or started.
@@ -2932,32 +2934,36 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
    Before that the owner confirms Apple's licence terms once, with the sentence of D72 shown and the date kept. Creating
    takes one download of Apple's restore image and about ten minutes of the owner's attention for the two grants that
    only a person may click inside the guest. It serves the one space the owner names.
-3. **Its size follows the host:** under 24 GB of memory no guest is offered; from 24 GB, 4 GB and 2 cores; from 32 GB,
-   8 GB and 4 cores. One guest may be awake at a time, two on a host of 64 GB or more. The disk is 60 GB at most and
-   grows as it fills.
-4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
-   host's memory pressure is normal and the memory the system reports as available is at least the guest's size plus
-   6 GB, and 30 GB of disk are free. Otherwise the answer is `host_busy` or `disk_low`, the run waits as `needs_owner`,
-   and nothing is started. There is no override. By the capacity measurement of 2026-12-23 a guest is also the one
+3. **One size:** under 24 GB of memory in the host no guest is offered; from there on 4 GB and 2 cores. 3 GB is under the
+   minimum that Apple states for the image, and 8 GB finds no room beside other work (E11). One guest for an installation. The
+   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills.
+4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a
+   lease on it, or when the owner opens it. It asks for
+   4.5 GB, which is what E11 measured with `xinu-vm` and some room; with the 8 GB beside it (R-560, point 2) it starts from
+   12.5 GB free. Otherwise the answer is `host_busy` or `disk_low`, and nothing is started. There is no
+   override. By the capacity measurement of 2026-12-23 a guest is also the one
    heavy job of the whole host: it does not start while another heavy job runs, for anybody, and it never runs while
    a second installation on the host is in use (R-246, points 7 and 9, whose text decides). Then the answer is
    `host_busy` too, and a guest that is awake shuts
    down: at once when it is idle, otherwise when the act in flight has ended, and its run waits.
 5. **It shuts down** 10 minutes after the last lease and the last viewer have gone, at once when the pressure leaves
    normal while it is idle, and on pause and stop. Shut down, it holds no memory and no process. From the tap to the
-   first picture: at most 30 seconds. A guest at work is never stopped for memory; it is the new start that waits.
-6. **Saved state is not used** in this version: saving failed on the host in the one session it could be tried from, and
-   a cold start took 14 seconds. E11 tries it in the right session; if it holds, a later change may use it.
-7. **Budgets,** measured on the host by script: resident memory at most the guest's size plus 2 GB; at most 5 percent
-   of one core over an idle ten minutes; 0 guest processes one idle hour after the last use.
+   first picture: at most 60 seconds. At `tight` a guest at work goes after the act in flight (R-560, point 3).
+6. **Saved state is not used.** Saving asks the Keychain for a new key, which macOS refuses while the host is locked, from the
+   right session too (E11).
+7. **Budgets,** measured on the host by script: memory (the footprint of `xinu-vm` and of the framework's process together) at
+   most the guest's size plus 0.5 GB; at most 10 percent of one core over an idle ten minutes; 0 guest processes one idle
+   hour after the last use.
 8. After a restart of the host the guest stays off until someone needs it. If the host stopped while the guest worked,
    the guest's disk is as after a power cut, an act in flight is `unconfirmed`, and nothing is repeated.
 
 **R-223. What goes into the bot's Mac and what comes out.**
 
 1. **The network.** The guest has no route to the host's services, the local network or the internet. Its programs
-   reach the web through the daemon's filtering proxy alone, with a credential made for that start (SEC-075). A program
-   in the guest that ignores the proxy reaches nothing.
+   reach the web through the daemon's filtering proxy alone, with a credential made for that start (SEC-075). `xinu-vm` adds
+   the credential on the host; it never enters the guest. The only link is the framework's socket device. The network card
+   beside it answers nothing, and is there because macOS lets no app ask a proxy without one. A program in the guest that
+   ignores the proxy reaches nothing.
 2. **Nothing shared.** No shared folder, clipboard, sound, camera, microphone or USB device. Each is checked at every
    start, and a guest in which one is on does not start.
 3. **No key.** No provider key, connector token, stored password, approval key or session of the owner enters the
@@ -2967,9 +2973,10 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 5. **Files** go in and come out through the daemon only, as blobs, into and out of one folder of the guest. A file that
    goes in is shown by name and digest as an upload is (L17). A file that comes out is `untrusted`, lands in
    `quarantine/`, and is opened on the host by nothing.
-6. **Its hands.** Inside the guest runs Xinu Host as a node with the role `vm`: `desktop.*`, the picture, the input and
-   the file folder, and no other namespace. It never receives the event stream. All it returns is `untrusted`. The
-   judge of control (R-199) is the daemon's gate, on the host, never in the guest.
+6. **Its hands.** Inside the guest runs a helper of ours that answers over the link for `desktop.*` and the file folder, and for
+   nothing else. It is no node (R-586, point 15). The picture and the input are the host's. It
+   never receives the event stream. All it returns is `untrusted`. The judge of control (R-199) is the daemon's gate, on the
+   host, never in the guest.
 7. **Sound** is not sent to any device in this version, from either kind of computer.
 
 **R-224. Count and separation.** Machines are counted for everybody on the host, and one person's computer is out of
@@ -2990,30 +2997,155 @@ reach of another's.
 
 **R-225. Going back, clearing and keeping it current.**
 
-1. **Copies.** `xinu-vm` keeps the state at the end of set-up, a copy taken before the first act of each run in the
-   Mac, which replaces the one of the run before, and at most two that the owner named. A copy shares its unchanged
-   blocks with the disk and is taken in under 5 seconds while the guest stands still.
+1. **Copies.** `xinu-vm` keeps the state at the end of set-up (`setup`) and, once runs work in the guest (L60b), the state
+   before the run (`before_run`), which replaces the one before. All copies together may hold 8 GB beyond the disk. Above that
+   `before_run` goes first; if it is still too much, no start happens, the answer is `disk_low`, and the page at the Mac offers
+   to make the guest anew. Copies under a name of the owner's come later.
 2. **Going back** to a copy is the owner's act at the Mac, in Xinu Host, after local authentication, with the guest
    off: the door through which the guest was made. The page names what is lost: everything in the guest since that
    copy, sign-ins included. No route, tool or node can do it.
 3. **A broken guest** (it does not reach a desktop in 180 seconds, three times) is reported with "Reset", which goes
    back to the state after set-up. Nothing resets by itself.
-4. **Purge** cannot search an image: the card offers to clear the whole Mac of that space, with every copy (R-042).
+4. **Purge** cannot search the disk of a guest. The card says so in one line, and that the guest with all its copies can be
+   deleted at the Mac, in Xinu Host. A purge neither waits for that nor claims it.
 5. **Backups** leave the guest out (SEC-122). After a restore of the host the owner creates it again.
-6. **Updates** of macOS in the guest are the owner's act, in the guest, through the view. Health says so when the
-   guest is 60 days behind, and when the host is older than the guest, which Apple does not support.
+6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
+   and the way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
+   room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
+   inside it has to be proven.
 
 **R-226. Order of building.**
 
 1. Spike E11 runs on the host, with the owner's go-ahead, before lane L60 is opened. It is not part of the Phase 0
-   gate.
+   gate. For L60a, Q1 to Q5, Q10 at 4 GB and Q13 have to be answered; the picture and the input (Q6 to Q8) are the gate of
+   L60b. A moving page at 12 pictures a second is enough there, if a click is seen within 250 ms at the 95th percentile and a
+   still desktop sends none. The figures of E11 are of a trial; the budgets of R-222 hold once the product has met them on the
+   host, measured with the daemon's own look at the memory.
 2. The `browser` source is part of L17 and ships with it in Phase 4, together with the view (L54). Both may start
    as soon as L05, L06 and L07 are merged.
-3. Lane L60 is not "on demand": the owner asked for it. L60a, the machine, is built in Phase 5 after E11. L60b, its
-   screen and hands, needs L29 and L30 and is built in Phase 6 after them.
-4. Lane L31 is the container tier alone and stays on demand (R-126).
+3. Lane L60 is not "on demand": the owner asked for it. L60a, the machine, is built in Phase 5 after E11. L60b has two
+   parts. The view, picture and input of the owner alone, needs L60a and L54. The bot's hands need the part of L29 for the guest as well, and not L30 (R-586, point 15).
+4. Lane L31 is the container tier alone and stays on demand (R-126), for a host without a guest that is always ready (R-586).
 5. If E11 fails on the picture, the input or the network, L60 is `blocked` with that reason, the owner is told that a
    second Mac is the way to a Mac of the bot's own, and nothing weaker takes the guest's place.
+
+**R-586. The bot's Mac is kept ready, gets a shell, and its hands wait for no second Mac.** A bot's Mac
+that is used a lot has to be ready, must not crash and must do what the computer of a hosted bot does, and other work on the
+host may give up memory for it. This amends R-222 (points 3, 4, 5 and 7), R-226 (points 3 and 4), R-560 (points 2 and 3) and R-126.
+Points 1 to 9 and 16 are L60a, 10 to 13 are L60c, 15 is E4, L29 and L60b. Of 14 the refusal at the proxy is L60a, the way to the other
+browser L60b.
+
+1. **Two ways to run it.** `mac:<space>:always_ready` is a setting that the owner signs, with the size in it. On: the guest starts
+   with the bot and stays. Off, which is the default: "spare hours", all of R-222 as it stands. Nothing changes the way or the size
+   by itself, and the page at the Mac says before the choice what it holds of this Mac's memory all the time. **The owner's set-up
+   shows "always ready" as already chosen, with the largest size that fits for good,** and it is signed with the rest of that
+   sitting. What fits is read, not asked: in 95 of 100 looks of the last hour the daemon saw the size's limit and 7 GB free, and what
+   the guest holds already counts as free. That is 11.5 GB for the size of 4 GB and 15.5 for 8. A size for which point 9 is not
+   measured is not proposed. Where none fits, the set-up proposes spare hours.
+2. **Two sizes, both for always ready.** 4 GB and 2 cores, which hold 4.5 GB at most, is the smallest, and the only one for spare
+   hours. 8 GB and 4 cores, which hold 8.5 GB, is offered from 32 GB of memory in the host. **From 4 to 8 or back** is the same
+   setting signed once more and one restart of the guest, at once when it is idle, else after the run. Disk, apps, files and sign-ins
+   stay, and nothing is made anew. If the larger size finds no room at that restart, the guest comes back in the size it had and the
+   page says so; the larger one is tried again in the quiet hour.
+3. **The place is held.** The first start needs what any start needs, 8 GB beside the limit: 12.5 GB free for the size of 4 GB,
+   16.5 for 8. Without that the daemon asks again each minute and the view says `host_busy`. From then on `bigPieces` counts the
+   whole limit for as long as the setting is on, also while the guest rests or restarts, so no other part of ours takes it. That
+   binds only ourselves: macOS reserves nothing, so whoever owns the other work on the host makes the room first. A reading model may
+   run beside a guest that is always ready, if it finds its own room, and goes before it. Such a guest is not the host's one heavy
+   job (R-222, point 4): no index run and no backup would ever get its turn. It runs at nice 5, and what is checked is the process
+   that does the work, which is Apple's and no child of ours.
+4. **Rest.** 2 minutes after the last lease, viewer and shell job the guest stands still: relay closed, credential taken back,
+   processors halted. It then costs memory and no processor time, and nothing in it runs unseen. A lease or the owner's tap wakes it.
+5. **Waking,** in this order: the processors go on; the guest's helper sets the clock from the host; the relay opens with a new
+   credential; the guest is `ready`. The guest has no time server, so its helper sets the clock at each start and wake and every 10
+   minutes while awake. Until the clock is right no program has a way out, as certificates and sign-ins are judged by it.
+   Connections from before the rest are gone, and apps make new ones. Site sign-ins lie on the guest's disk and outlive a rest; one
+   that the site itself has ended is the owner's to renew (SEC-048).
+   **No way of ours between daemon, `xinu-vm` and guest takes a port of the host.** The channel is a pair of sockets, the guest's link
+   is the socket device, and `xinu-vm` reaches the proxy over a Unix socket in the data folder that only this account can open. On
+   some Macs local connections hang whenever macOS gives them a number out of a certain stretch, and a second try gets the next
+   number of the same stretch. Where a port cannot be avoided, connecting ends after one second, and the one new try takes a number
+   far from the first.
+6. **The quiet hour.** Once a day, at an hour that the owner can move (04:00), the guest is awake for 20 minutes without a way out,
+   so that macOS does its housekeeping. Once a week it is shut down in order and started again in that hour. Neither happens with
+   a lease, a viewer or a shell job, and the restart only with 8 GB free beside the guest's limit. A restart that was put off for 14 days
+   is a line in Health.
+7. **If it ends by itself** it is started again after 10 seconds, 1 minute and 5 minutes. The third failure in an hour is the
+   state `failed` of R-225, point 3. An act in flight is `unconfirmed`, as ever, and is not repeated. A wake without a word from the
+   helper within 10 seconds counts as such an end. After a restart of the host it comes back with the bot, once somebody has signed in.
+8. **When memory runs short.** At `tight` nothing large starts, an idle guest rests at once, and one at work rests after the act in
+   flight; its run waits (R-560, point 7) and goes on after one minute without the sign. A rest gives nothing back by itself: it
+   stops the guest from taking more and lets macOS compress it. At `short` the browser, the reading model and the embedder go; the
+   guest is shut down only when `short` has lasted 5 minutes after that. A full disk (R-560, point 6) and a second installation
+   that comes into use (R-246, point 9) still shut it down. The owner's Pause halts it, and it stays halted without a way out until
+   the owner goes on; Stop ends it (SEC-127, SEC-128).
+9. **What has to be measured first.** macOS may compress or swap out a guest that rests, and we know of no documented call that
+   forbids it. After one hour of rest beside the host's usual work, the wake to `ready` may take 5 seconds at the 95th percentile.
+   If it takes longer, a guest that is always ready does not rest: it stays awake with its relay closed, which cost 7 percent of a
+   core at 4 GB. The same run reads the footprint and the clock. Each size is measured for itself: 4 GB always ready for 24 hours; for
+   8 GB the footprint in a short run is enough to begin with, and its own day comes before it is proposed.
+   **The change of size is proved once, from 4 to 8 GB and back:** the seconds from the signature to a working screen, at most 120,
+   and what survived, with an app open and a page signed in to a test site of ours. An hour without room for 8 GB proves it with 5.
+10. **A shell inside** (L60c). `shell.run` takes the environment `mac`. The command runs in the guest under a second account of its
+    own: no administrator, no password, no session on the screen, a home of mode 0700 that stays from one job to the next, and out of
+    the group that the desktop's account is in. The guest's helper starts it with that account's rights and L07's sandbox profile
+    around it: two walls, not one. It accepts such a call only over the link, from `xinu-vm`. The bot installs tools into that home;
+    what needs an administrator is the owner's to do. A program with a window belongs to the hands.
+11. **Its limits.** The run holds the lease `vm:<space>`, so no other run is inside. All cores but one at a lower priority, half of
+    the guest's memory together (2 or 4 GB), 256 processes, 10 GB of disk, and the time and output limits of L07. The helper counts, since macOS has no hard
+    limit for the memory of an account. At the end, at a Pause and before a rest every process of that account is gone. Inputs go in
+    as copies named by digest; what comes out is `untrusted` and lands in quarantine (R-223, point 5).
+    **No job waits for a keyboard:** it has no terminal and its input is closed, so a program that asks, or a quotation mark that is
+    missing, ends with an error at once. **One environment** for every job, however it is started, so each finds the same programs; for
+    one that is missing the result says in a sentence how the bot may get it: into its own home, or from the owner where it takes an
+    administrator. **Nothing ends without a word.** What a command leaves running is ended with it, and the result names it. A server
+    is started as one that stays: it keeps the guest awake and lives until the bot ends it or the run is over. If anything else ends
+    it, a limit, a Pause, a restart or a fault of its own, the bot is told at its next step which it was and why.
+12. **Its way out is its own.** No network unless the action names the hosts. Those get a relay port and a credential of their own,
+    and the desktop's port refuses every account but the desktop's: a port on the loopback is open to each program in the guest
+    otherwise, and the desktop may reach every public address. The helper asks the system who holds the other end.
+13. **Foreign code runs there and L31 falls away where a guest is always ready.** `environment: mac` takes the place of
+    `container` for untrusted code, for the executable parts of plug-ins and for imported scripts, with the rules of L31 on labels,
+    asking, digests and "never anywhere else". The copy `before_run` is taken before the first foreign program of a run. Without
+    such a guest the answer stays `sandbox_unavailable`. L31 stays on demand for a host that can have no guest. **What this gives up:**
+    a container is thrown away after each command, a guest is not. A program that breaks out of both walls finds the guest's desktop
+    and the site sign-ins in it, until the owner sets it back. Point 14 keeps the worst of it out.
+14. **Bank and mail never live in the guest.** This is the bot's rule and no request to the owner. A task that needs such a sign-in
+    goes to the everyday browser on the host by itself, also when it began in the Mac: the one exception to R-220, point 4, and one
+    plain line says it ("Your bank opens in the everyday browser, not in the bot's Mac."). Code decides which places these are: a
+    shipped list of mail services, their account pages and banks; each place of a bank item in the vault; each bank or mail account
+    that is connected; and what the owner adds. **It is held at the proxy,** which refuses these names to the guest's two clients, so
+    no browser or program inside can sign in there or keep a session, whatever it is told. "Sign in with" such a mail account does
+    not work in the guest either, so a site that takes nothing else goes to the everyday browser by itself too, with the same line.
+    A bank that is on none of the four is not known as one: that is left over.
+15. **Hands without a second Mac.** The guest is no node: one guest hangs on one link that the host made, so it needs no pairing, no
+    device row and nothing of L30. E11's way gives picture and input without a click. The hands need what a picture does not say: the
+    app and window in front, whether a secure field has the focus, and the elements of a window with role, label, value and place,
+    for the references and for the fields on a card. That is one permission, Accessibility, given once by the owner's click inside the
+    guest at set-up; Screen Recording is not needed. Nobody sits at the guest, so nothing has to work behind another window. **E4 runs
+    in a guest that is thrown away afterwards,** and gains a third candidate: a small reader of our own for the elements, with the
+    input given by the host. The checks, the journal and the judge of control stay on the host (R-223, point 6).
+16. **When the memory inside gets short.** 4 GB carried four apps and two pages in E11 without any swap. With more, macOS inside
+    compresses and then writes to its own swap on the guest's disk: it gets slower and goes on, and no app is ended for it by us. The
+    guest's helper reads the pressure level and the swap inside each minute while awake. **Short** is a level that is not normal for
+    5 minutes, or 2 GB of swap. Then no new shell job starts in the guest until it is over, one that runs ends as usual, and the bot
+    closes the apps that it opened itself and no longer needs, never one of the owner's and never one with unsaved work. Health has a
+    row "The bot's Mac is short of memory". Swap over 2 GB at the end of the day brings the clean restart into the next quiet hour.
+    On the third short day in a week the owner gets one sentence, at most once a month: "The bot's Mac needs more memory for what you
+    use it for", with the setting "8 GB" beside it, ready to sign. Where 8 GB does not fit for good, the sentence says that this Mac
+    has no room for it now, and offers no button. If less than 3 GB of the guest's own disk are free, Health says that instead, as
+    more memory would not help.
+17. **The order.** L60a, then the view of L60b as soon as L54 is there; E4 in the guest; the part of L29 that the guest needs; the
+    hands of L60b; L60c. L30 comes after and holds none of them up. The view takes the guest as its second source: a guest at rest is
+    `asleep`, and a tap wakes it.
+
+Tests: `machine.kept_places` (each of the four sources is refused to both clients and open to the browser on the host; the line is
+shown once), `setup.proposes_ready` (the largest size that fits in 95 looks of 100, not in 94; none that is not measured; what
+the guest holds counts as free), `ready.size` (4 to 8 and back keeps the disk; no room brings the old size back), `relay.no_port` (a page loads while every local port is refused), `ready.short_inside` and `ready.*` (starts
+with the bot, holds its place, rests and wakes in order, no way out before the clock, the quiet hour, three ends, `tight` and
+`short`, Pause) with a simulated guest and clock (L60a); `shell.guest_*` (with `no_keyboard`, `one_path`,
+`missing_program`, `left_running` and `server_stays`), `relay.by_account` and L31's hostile
+programs inside the guest (L60c); points 9 and 15 on the host.
 
 ## 23. The vault
 
@@ -7044,7 +7176,8 @@ R-155, R-163 (8) and R-269 for files.
 3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
    A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
    that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays. That it is safe
-   elsewhere is known by its bytes, and not by the name that it had. **A folder that the owner opened by itself stays where
+   elsewhere is known by its bytes, and not by the name that it had; a file that the owner saved anew under that name counts
+   as well (R-588). **A folder that the owner opened by itself stays where
    it is**, so what it lies in is neither moved nor put into the Trash.
 4. **What the bot read.** Text from the folders that the owner opened, and the output of its own command that had no
    network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
@@ -7642,6 +7775,12 @@ same watch with a tool asks.
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
 
+**R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
+daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no
+rescue when its workspace is cleaned, and no notice comes each time that a file was saved which a bot had looked at. A folder
+or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
+`access.rescue_newer`.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
@@ -7719,7 +7858,7 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
    `host_busy` or `disk_low`, or a function to call at the end.
 2. **"Free" is free memory with the file cache.** A part starts when the system calls its memory normal and the part's whole
    limit fits with 8 GB beside it (a bot's Mac, a reading model) or 7 GB (the browser, the embedder). What started less than 2
-   minutes ago counts with its whole limit. A bot's Mac and a reading model never run together.
+   minutes ago counts with its whole limit. A bot's Mac and a reading model never run together, unless the Mac is always ready (R-586, point 3).
 3. **The system's own sign comes too late to be the only one:** it said "normal" on a host where 8 GB were being pressed out
    of everybody. So the daemon looks each minute, and every 10 seconds while a large part is up, and knows three levels
    (contracts, section 11). `tight`: a bot's Mac goes, at once when idle, otherwise after the act in flight; nothing large and
@@ -7733,9 +7872,11 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
    disk are decimal here and in the setup: 1 GB is 1,000,000,000 bytes. Sizes of memory are in units of 1,024 MB.
 7. **A bot's Mac that cannot start is no fault of the task and no question to the owner.** This replaces "the run waits as
    `needs_owner`" in R-222, point 4. The run does all that needs no screen, says in one line what waits and why, and goes on by
-   itself when there is room. It never fails for that, and the owner has nothing to press. The line names no time that nobody knows.
+   itself when there is room. It never fails for that, and the owner has nothing to press. The line names no time that nobody
+   knows. This comes with the first run that can ask for the Mac (L60b); until then only the owner's tap does, and it is
+   answered at once.
 
-Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60a).
+Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60b).
 
 **R-561. The data volume opens at the start of the Mac, until E14 has run.** R-260 wants its secret in the Keychain of Xinu
 Host alone. Whether a signed app can open the volume that way is what E14 has to show, and until then this holds:

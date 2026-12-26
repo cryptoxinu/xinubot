@@ -1,5 +1,5 @@
 import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
-import { cp, rm } from 'node:fs/promises';
+import { cp } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError, diskError } from '../../errors.ts';
@@ -10,7 +10,7 @@ import { folded } from '../paths/sensitive.ts';
 import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
-import { requireNoStop } from './copy-tree.ts';
+import { removeTree, requireNoStop } from './copy-tree.ts';
 import { readWhole, sha256 } from './hash.ts';
 import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
@@ -33,6 +33,7 @@ import {
 } from './parts.ts';
 import { isBesideBuild } from './plain-document.ts';
 import { textOf } from './read.ts';
+import { temporaryFor } from './safe-write.ts';
 import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
 import { digestOf, requireSame, treeDigest } from './tree.ts';
 
@@ -299,10 +300,12 @@ async function takeCopy(
   const files: { path: string; sha256: string }[] = [];
   for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
   p.workspaces.take(ctx.runId, files);
+  // Something else can have come to stand at the new place, and only what this copy has made may go again.
+  const beside = temporaryFor(m.to.real);
   try {
     requireOpen(hold);
     // A link in it could lead anywhere.
-    await cp(m.from.real, m.to.real, {
+    await cp(m.from.real, beside, {
       ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
       ...{
         mode: constants.COPYFILE_FICLONE,
@@ -311,8 +314,9 @@ async function takeCopy(
     });
     // Closed meanwhile: what was copied by then goes, too.
     requireOpen(hold);
+    await moveTo(beside, m.to.real);
   } catch (e) {
-    await rm(m.to.real, { recursive: true, force: true });
+    await removeTree(beside);
     throw diskError(e);
   }
   const links = thingsUnder(m.from.real).length - files.length;
