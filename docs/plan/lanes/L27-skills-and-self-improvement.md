@@ -309,6 +309,33 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `pnpm check` | Local and pull request | exit 0 |
 | Owner, at the phase gate | Local | creates one bot by interview, approves one skill edit, reverts another |
 
+## The live run of the kept set
+Written on 2026-12-26, before any run. It says whether a real model finds a skill that the owner asks for in other words, from
+the list in the prompt and the hint beside the message (entries 938 and 1036). **Nothing paid runs before the desk says so.**
+
+| What | How |
+|---|---|
+| The set | 101 everyday sentences, 90 wishes for 30 skills of the owner, 60 sentences that only sound like one, 49 wishes for the skills that ship. The seven for `learn-loop` are left out, since that skill is off, so 293 are asked, each once and in a conversation of its own. Whoever built the finder and the list has never read them |
+| Where it is | In the secret `XINU_SKILLS_SET` of the environment `live`; at 22.6 KB it fits into one. It is put there from the file: `gh secret set XINU_SKILLS_SET --env live < <file>`. A run prints counts, also when it fails, and keeps no file |
+| Start | `gh workflow run live.yml --ref main -f suite=skills-set -f cap_dollars=5`, by hand. It asks each provider whose key is there |
+| Price | About 2.20 dollars at Anthropic and 1.26 at OpenAI, so 3.46 for the two, while the cache holds. Each request is reckoned at its worst price before it leaves, and none leaves that could pass the cap, which is 5 dollars at most. A run that would need more by the estimate sends nothing |
+
+**Good enough** is, for each provider that is asked:
+
+| Part | Passes from | Counted as |
+|---|---|---|
+| Wishes for the owner's skills | 72 of 90 (80 %) | found: the right skill is the first that the model loads |
+| Wishes for ours | 34 of 42 (80 %) | found |
+| Everyday sentences | 91 of 101 (90 %) | quiet: the model loads no skill |
+| Sentences that only sound like a skill | 54 of 60 (90 %) | quiet |
+
+1. Each part counts alone, and a good one does not make up for a bad one. Quiet goes before found: when only a found part
+   misses, the list stays as it is and is worked on; when a quiet part misses, that is repaired first.
+2. A run that broke off, at the cap or at the provider, has measured nothing, whatever its counts say.
+3. The new list is asked first, once. It is not asked again for a better number, and nothing is fitted to the set.
+4. Only when a part misses does a second run follow, with `-f room=390`, the room that the list had before, and at about
+   the same price. It says whether the longer list is the reason. It takes a new word of the desk.
+
 ## Security requirements
 | Id | How |
 |---|---|

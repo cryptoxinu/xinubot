@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
@@ -63,16 +63,32 @@ const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
   /^Foxit.*\.pfb$|^LICENSE_FOXIT$/.test(name),
 );
 
+/** What drives Chrome. It finds its own files by their place on the disk, so it stays a package beside the bundle. */
+const PLAYWRIGHT = 'playwright-core';
+const playwright = dirname(fromDaemon.resolve(`${PLAYWRIGHT}/package.json`));
+/** Its installers, its viewer and its types: nobody here uses them. */
+const LEFT_OUT = new Set(['bin', 'cli.js', 'index.d.ts', 'types', 'lib/vite', 'lib/xdg-open']);
+
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
 
+const LANE = '.github/workflows/lane.yml';
+/** A trial on GitHub's machines is a commit with a workflow of its own, and keeps the real one here meanwhile. */
+const KEPT_LANE = '.lane-own.yml';
+
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
-function currentCommit(): string {
+export function commitAt(root: string): string {
   try {
     const git = (...args: string[]) =>
-      execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return git('status', '--porcelain') === '' ? git('rev-parse', 'HEAD') : 'uncommitted';
+      execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    // That the trial has put the real workflow back is no change of ours: this very move and nothing beside it.
+    const isPutBack = (): boolean =>
+      git('ls-files', '--others', '--exclude-standard') === '' &&
+      git('diff', '--name-only', 'HEAD') === `${LANE}\n${KEPT_LANE}` &&
+      !existsSync(join(root, KEPT_LANE)) &&
+      git('hash-object', LANE) === git('rev-parse', `HEAD:${KEPT_LANE}`);
+    return git('status', '--porcelain') === '' || isPutBack() ? git('rev-parse', 'HEAD') : 'uncommitted';
   } catch {
     return 'uncommitted';
   }
@@ -83,7 +99,7 @@ export async function buildBundles(o: {
   outDir: string;
   programs?: readonly Program[];
 }): Promise<void> {
-  const commit = currentCommit();
+  const commit = commitAt(ROOT);
   const built = await Promise.all(
     (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
@@ -96,8 +112,8 @@ export async function buildBundles(o: {
         logLevel: 'warning',
         metafile: true,
         banner: { js: REQUIRE },
-        // Only for drawing pages of a PDF, which nobody does here.
-        external: ['@napi-rs/canvas'],
+        // The first is only for drawing pages of a PDF, which nobody does here.
+        external: ['@napi-rs/canvas', PLAYWRIGHT],
         // What the owner runs has no named places where a test stops the process, and no simulated house.
         dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
@@ -108,6 +124,7 @@ export async function buildBundles(o: {
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
+    { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
     { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
     ...FOXIT.map((name) => ({
       from: join(PDFJS, 'standard_fonts', name),
@@ -118,7 +135,7 @@ export async function buildBundles(o: {
   for (const { from, name } of files) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, filter: (path) => !LEFT_OUT.has(relative(playwright, path)) });
   }
   const licences = join(o.outDir, 'licences');
   rmSync(licences, { recursive: true, force: true });

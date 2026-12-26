@@ -103,8 +103,29 @@ test('runtime.setup: from the phone alone the program is put in place, somebody 
   assert.equal(askedOf(root).at(-1), `auth logout ${id}`);
   assert.equal(existsSync(join(root, id)), false);
 
+  // Who has signed out, or gave up at the page, has ordered nothing: the next pins are fetched for nobody.
+  const update = async (version: string): Promise<void> => {
+    await d.stop();
+    pins = { ...pins, version };
+    d = await wholeDaemon(t, [], { root: d.root, swap });
+    await d.host.need('claude-plan');
+  };
+  const atThePage = async (): Promise<string> => {
+    let { state: s } = await act(d, id, 'start');
+    for (let i = 0; i < 100 && s === 'getting_ready'; i++)
+      s = (await signInsOf(d)).find((x) => x.id === id)?.state ?? assert.fail('it is gone');
+    return s;
+  };
+  await update('1.0.2');
+  assert.deepEqual([await stepOf(d.phone), fetched], ['not_installed', 6]);
+  assert.equal(await atThePage(), 'waiting');
+  assert.equal(fetched, 9);
+  await act(d, id, 'cancel');
+  await update('1.0.3');
+  assert.deepEqual([await stepOf(d.phone), fetched], ['not_installed', 9]);
+
   // Taken away while its page is open, nothing of it goes on.
-  assert.equal((await act(d, id, 'start')).state, 'waiting');
+  assert.equal(await atThePage(), 'waiting');
   await d.phone.change('DELETE', `/models/sign-ins/${id}`, {});
   await until('its folder is gone', () => !existsSync(join(root, id)));
   assert.deepEqual(

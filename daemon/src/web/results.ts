@@ -15,7 +15,8 @@ export const webResult = (facts: JsonObject, texts: readonly string[] = []): Too
 });
 
 const isObject = (x: Json): x is JsonObject => typeof x === 'object' && x !== null && !Array.isArray(x);
-const factsIn = (r: Pick<StoredResult, 'content'>): JsonObject => {
+/** The first block of `webResult`, as it was stored. */
+export const factsIn = (r: Pick<StoredResult, 'content'>): JsonObject => {
   const [first] = r.content;
   if (first?.type !== 'text') return {};
   try {
@@ -28,10 +29,17 @@ const factsIn = (r: Pick<StoredResult, 'content'>): JsonObject => {
 const rows = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v : []).filter(isObject);
 const textIn = (o: JsonObject, k: string): string => (typeof o[k] === 'string' ? o[k] : '');
 
-/** The sources that a call of one of the two tools has given, with their marks. */
+/** The browser puts it first into the text of the page, which begins with a mark of our own. */
+const titleOfPage = (b: StoredResult['content'][number] | undefined): string =>
+  b?.type === 'text' ? (/^\[page [0-9a-f]+: [^\n]*\]\ntitle: (.*)/.exec(b.text)?.[1] ?? '') : '';
+
+/** The sources that a call of a tool of the web has given, with their marks. The browser gives one page at a time. */
 export function citedIn(r: Pick<StoredResult, 'content'>, retrievedAt: number): Citation[] {
   const f = factsIn(r);
-  return [...rows(f['results']), ...rows(f['posts']), ...rows(f['pages'])].flatMap((x) => {
+  const all = ['results', 'posts', 'pages', 'sources'].flatMap((k) => rows(f[k]));
+  const seen =
+    textIn(f, 'source') === '' ? [] : [{ ...f, ref: textIn(f, 'source'), title: titleOfPage(r.content[1]) }];
+  return [...all, ...seen].flatMap((x) => {
     const [ref, url] = [textIn(x, 'ref'), textIn(x, 'url')];
     const title = textIn(x, 'title') || textIn(x, 'author');
     return ref === '' || url === '' ? [] : [{ ref, url, title, retrievedAt }];

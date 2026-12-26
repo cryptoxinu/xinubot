@@ -161,7 +161,12 @@ export class SystemJobs {
         );
         if (failures === 0) e.health.report(t, `job.${name}`, 'ok');
         else if (failures >= FAILURES_TOLD)
-          e.health.report(t, `job.${name}`, 'degraded', 'it failed three times');
+          e.health.report(
+            t,
+            `job.${name}`,
+            'degraded',
+            'It failed three times in a row, and is tried again.',
+          );
       });
     } catch (error) {
       e.log.error('engine.job', error, { job: name });

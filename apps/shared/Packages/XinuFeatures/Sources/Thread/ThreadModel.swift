@@ -31,20 +31,10 @@ public final class ThreadModel {
   /// The limit that what is shown was read with. A further page waits until the last one is there.
   private var shownLimit = ThreadModel.page
 
-  // The composer.
-  var text = "" {
-    didSet { if text != oldValue, !isTakingOver { changed() } }
-  }
-  private(set) var ranges: [TextSpan] = []
-  private(set) var attachments: [AttachmentBlock] = []
-  private(set) var other: UnsentText?
-  var problem: String?
-  /// The task that is being changed. Its name goes in front of what is sent.
-  private(set) var about: String?
-  /// Grows each time the field should be ready to write in.
+  /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
+  let composer: ComposerState
+  /// Grows each time the field of this screen should be ready to write in.
   private(set) var calls = 0
-  /// Files that are being read and copied. The message waits for them.
-  private var attaching = 0
 
   /// The card that the owner opened. It is here however much was said after it.
   @ObservationIgnored private let card: CardId?
@@ -52,17 +42,19 @@ public final class ThreadModel {
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
   @ObservationIgnored private var limitChanged: AsyncStream<Void>.Continuation?
-  @ObservationIgnored private var isTakingOver = false
   @ObservationIgnored private var seen: Set<CardId> = []
 
   public init(
-    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil
+    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil,
+    reach: Int = 0
   ) {
     self.id = id
     self.card = card
     self.workspace = workspace
     self.catalog = catalog ?? Catalog([])
-    readComposer = { try await workspace.store.composer(id) }
+    composer = ComposerState.of(id, in: workspace)
+    // Whoever comes back to an older row has it at once, with a page more for what was said since.
+    if reach > 0 { (limit, shownLimit) = (reach + Self.page, reach + Self.page) }
   }
 
   // MARK: Following the store
@@ -70,7 +62,7 @@ public final class ThreadModel {
   /// Runs while the thread is on screen.
   func follow() async {
     await withTaskGroup { group in
-      group.addTask { await self.followComposer() }
+      group.addTask { await self.composer.follow() }
       group.addTask { await self.followContent() }
     }
   }
@@ -131,97 +123,6 @@ public final class ThreadModel {
     cards.last { card in
       if case .notice(let notice) = card.body { notice.isAboutModels } else { false }
     }?.id
-  }
-
-  private func followComposer() async {
-    await hydrate()
-    for await _ in workspace.store.observeComposer(id) {
-      guard await takeStored() else { return }
-    }
-  }
-
-  /// A change that was announced may be older than the last key. What the store holds now decides. Returns false when
-  /// the store is closed.
-  @discardableResult
-  private func takeStored() async -> Bool {
-    var composer: ComposerText
-    var known: Int
-    repeat {
-      known = saves
-      guard let answer = try? await readComposer() else { return false }
-      composer = answer
-      // A key that came and was saved while this was read is newer than the answer, which would take it away again.
-    } while known != saves && !isBehind
-    other = composer.other
-    // While keys are on their way to the store it is behind the field. The last of them looks again.
-    guard !isBehind else {
-      hasNews = true
-      return true
-    }
-    let typed = UnsentText(text: text, ranges: ranges, attachments: attachments)
-    // What is typed here is newer than its own echo. Only another device's text or a sent one comes in.
-    if !composer.dirty, composer.text != typed { show(composer.text) }
-    return true
-  }
-
-  /// What was typed here before comes back into the field first. Whoever was faster than that has both texts.
-  private func hydrate() async {
-    guard !isHydrated, let stored = try? await workspace.store.composer(id), !isHydrated else {
-      return
-    }
-    isHydrated = true
-    other = stored.other
-    if text.isEmpty, attachments.isEmpty { return show(stored.text) }
-    showFirst(stored.text)
-  }
-
-  /// Puts earlier words before what is in the field.
-  private func showFirst(_ earlier: UnsentText) {
-    show(
-      earlier.followed(by: UnsentText(text: text, ranges: ranges, attachments: attachments)))
-    changed()
-  }
-  /// Until then nothing is saved, for it would take the place of what is stored.
-  @ObservationIgnored private var isHydrated = false
-
-  /// Keystrokes and sent messages on their way to the store.
-  @ObservationIgnored private var saving = 0
-  @ObservationIgnored private var saves = 0
-  /// A test holds the answer back.
-  @ObservationIgnored var readComposer: () async throws -> ComposerText
-  @ObservationIgnored private var lastSave: Task<Void, any Error>?
-  private var isBehind: Bool { saving > 0 }
-  /// The store told of a change while it was behind.
-  @ObservationIgnored private var hasNews = false
-
-  /// One after the other, so the store sees a tap on Send between the keys before and after it.
-  @discardableResult
-  private func save(
-    _ work: @escaping @MainActor (Workspace) async throws -> Void
-  ) -> Task<Void, any Error> {
-    saving += 1
-    saves += 1
-    let task = Task { [workspace, lastSave] in
-      defer {
-        saving -= 1
-        if hasNews, !isBehind {
-          hasNews = false
-          Task { await takeStored() }
-        }
-      }
-      _ = await lastSave?.result
-      try await work(workspace)
-    }
-    lastSave = task
-    return task
-  }
-
-  private func show(_ unsent: UnsentText) {
-    isTakingOver = true
-    text = unsent.text
-    isTakingOver = false
-    ranges = unsent.ranges
-    attachments = unsent.attachments
   }
 
   /// Another page of what was said before: from this device, then from the daemon.
@@ -304,127 +205,21 @@ public final class ThreadModel {
     do {
       return try await workspace.newThread(bot: thread.bot, space: thread.space, from: message).id
     } catch DaemonError.refused(let body) where body.code == .conflict {
-      problem = "Your bot has not read this message yet. Try again in a moment."
-    } catch { problem = Words.problem(error) }
+      composer.problem = "Your bot has not read this message yet. Try again in a moment."
+    } catch { composer.problem = Words.problem(error) }
     return nil
   }
 
-  // MARK: Typing
-
-  func edited(_ change: TextChange) { ranges = Composition.apply(change, to: ranges) }
-
-  private func changed() {
-    problem = nil
-    guard isHydrated else { return }
-    let unsent = UnsentText(text: text, ranges: ranges, attachments: attachments)
-    save { [id] in await $0.ownerState.type(unsent, in: id) }
-  }
-
-  func quote(_ words: String) {
-    let lead = text.isEmpty ? "" : "\n"
-    let start = text.utf16.count + lead.utf16.count
-    let quoted = "“\(words)”"
-    ranges.append(TextSpan(start: start, end: start + quoted.utf16.count, kind: .quoted))
-    text += lead + quoted + "\n"
-  }
-
-  /// What a screen left for the field. What is written there already stays.
+  /// What a screen left for the field.
   func take(_ wish: Wish) {
-    about = wish.about
-    if !wish.words.isEmpty, !text.hasPrefix(wish.words) {
-      ranges = Composition.moved(ranges, by: wish.words)
-      text = wish.words + text
-    }
+    composer.take(wish)
     calls += 1
-  }
-  func dropAbout() { about = nil }
-
-  func attach(_ data: Data, name: String, mediaType: String) async {
-    await attach { [workspace] in
-      try await workspace.attach(data, name: name, mediaType: mediaType)
-    }
-  }
-
-  func attach(contentsOf url: URL, mediaType: String) async {
-    await attach { [workspace] in
-      do {
-        return try await workspace.attach(
-          contentsOf: url, name: url.lastPathComponent, mediaType: mediaType)
-      } catch is CocoaError { throw UnreadableFile() }
-    }
-  }
-
-  private struct UnreadableFile: Error {}
-
-  private func attach(_ file: () async throws -> AttachmentBlock) async {
-    attaching += 1
-    defer { attaching -= 1 }
-    do {
-      attachments.append(try await file())
-      changed()
-    } catch is UnreadableFile { problem = "This file cannot be read." } catch {
-      problem = Words.problem(error)
-    }
-  }
-
-  func remove(_ attachment: AttachmentBlock) {
-    attachments.removeAll { $0 == attachment }
-    changed()
-  }
-
-  func settle(useOther: Bool) {
-    let taken = other
-    other = nil
-    if useOther, let taken { show(taken) }
-    Task { await workspace.ownerState.settle(id, useOther: useOther) }
-  }
-
-  var canSend: Bool { attaching == 0 && hasWords }
-  /// Stop stands alone only while there is nothing to send.
-  var offersSend: Bool { !canStop || hasWords || attaching > 0 }
-
-  private var hasWords: Bool {
-    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
-  }
-
-  /// The blocks of what is typed, or nil when there is nothing.
-  private func blocks() -> [MessageBlock]? {
-    guard canSend else { return nil }
-    let (typed, typedSpans) = Composition.trimmed(text, ranges)
-    let (words, spans) = Composition.addressed(typed, typedSpans, to: about)
-    var blocks: [MessageBlock] = attachments.map(MessageBlock.attachment)
-    if !words.isEmpty {
-      blocks.append(
-        .text(TextBlock(text: words, inputKind: .typed, ranges: spans.isEmpty ? nil : spans)))
-    }
-    return blocks
-  }
-
-  /// Whether it is kept to be sent.
-  @discardableResult
-  func send(to thread: ThreadId? = nil) async -> Bool {
-    let seen = text
-    await hydrate()
-    // Words from before came into the field just now. The owner has not seen them with these.
-    guard text == seen, let blocks = blocks() else { return false }
-    let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
-    let task = about
-    about = nil
-    show(UnsentText(text: "", ranges: [], attachments: []))
-    do {
-      try await save { [id] in
-        try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
-      }.value
-      return true
-    } catch {
-      showFirst(kept)
-      about = task
-      problem = Words.problem(error)
-      return false
-    }
   }
 
   // MARK: The run
+
+  /// Stop stands alone only while there is nothing to send.
+  var offersSend: Bool { !canStop || composer.holdsSend }
 
   /// Known to run now, or to have run when the link was last there. Without one Stop waits in the outbox.
   var canStop: Bool { content.run?.isActive == true }
@@ -436,7 +231,7 @@ public final class ThreadModel {
   func stop() async {
     guard let run = content.run, run.isActive else { return }
     do { try await workspace.cancel(run: run.id, in: id) } catch {
-      problem = Words.problem(error)
+      composer.problem = Words.problem(error)
     }
   }
 
@@ -479,17 +274,16 @@ public final class ThreadModel {
     guard !isAsking, let thread = content.thread else { return nil }
     isAsking = true
     defer { isAsking = false }
-    var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
-    let meant = canSend ? typed : nil
+    let meant = composer.canSend ? composer.typed : nil
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
-      if let meant, canSend, typed == meant {
+      if let meant, composer.canSend, composer.typed == meant {
         // Where it could not be sent it is in the field again, and so is the reason.
-        guard await send(to: new.id) else { return nil }
+        guard await composer.send(to: new.id) else { return nil }
       }
       return new.id
     } catch {
-      problem = Words.problem(error)
+      composer.problem = Words.problem(error)
       return nil
     }
   }

@@ -111,6 +111,50 @@ import XinuSync
     #expect(desk.spot == nil && desk.isPlain && desk.isAsOpened)
   }
 
+  /// A card that was opened whole lies beside the talk. A link for it names the talk, which comes first.
+  @Test func aCardOpensBesideItsTalk() async throws {
+    let desk = try await desk()
+    let talk = desk.spot
+    desk.togglePanel(Desk.computer)
+    desk.fill(true)
+    desk.open(card: "crd_1", in: nil)
+    #expect(desk.spot == talk && desk.panel?.surface == Stage.cardSurface)
+    #expect(desk.panel?.parameters == ["id": "crd_1"] && !desk.isFull)
+    #expect(desk.plan(for: Size.Mac.chat).panel == Size.panelWide)
+    desk.rest()
+    #expect(desk.panel?.parameters["id"] == "crd_1", "it is there again after the lock")
+    desk.open(card: "crd_2", in: "thr_other")
+    #expect(desk.spot == .thread("thr_other"))
+    #expect(desk.panel?.parameters == ["id": "crd_2", "thread": "thr_other"])
+    desk.isSigning = true
+    desk.open(card: "crd_3", in: "thr_third")
+    #expect(desk.spot == .thread("thr_other") && desk.panel?.parameters["id"] == "crd_2")
+  }
+
+  /// Where a talk was read is kept behind the lock, and no pairing learns it from the one before.
+  @Test func whereATalkWasReadIsKeptUntilThePairingEnds() async throws {
+    let desk = try await desk()
+    let place = ReadingPlace(row: "msg_1", top: -40, reach: 9)
+    desk.reading["thr_1"] = place
+    desk.open("mara")
+    desk.rest()
+    #expect(desk.reading == ["thr_1": place])
+    desk.forget()
+    #expect(desk.reading.isEmpty)
+  }
+
+  /// The first row that reaches into the window, however far above it that one begins.
+  @Test func thePlaceInATalkIsItsFirstRowInView() {
+    let items = (1...4).map { TimelineItem(row: .moment($0), space: 0) }
+    let rows = RowsInView()
+    #expect(rows.place(in: items) == nil)
+    rows.spans = [
+      items[0].id: .init(top: -900, bottom: -700), items[1].id: .init(top: -700, bottom: 200),
+      items[2].id: .init(top: 200, bottom: 300),
+    ]
+    #expect(rows.place(in: items) == ReadingPlace(row: items[1].id, top: -700, reach: 3))
+  }
+
   @Test func aScreenSaysItselfWhereItLies() async throws {
     let desk = try await desk()
     #expect(desk.take(SurfaceRoute(surface: "beside", parameters: [:])))

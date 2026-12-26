@@ -17,6 +17,7 @@ const NAMES = {
   phone: { name: 'Xinu Bot Phone', platform: 'IOS', end: 'phone' },
   notices: { name: 'Xinu Bot Notices', platform: 'IOS', end: 'phone.notices' },
   host: { name: 'Xinu Host', platform: 'MAC_OS', end: 'host' },
+  client: { name: 'Xinu Bot Mac', platform: 'MAC_OS', end: 'client' },
 } as const;
 type Name = keyof typeof NAMES;
 
@@ -329,6 +330,7 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   const [phone, host, app] = [await phoneSigner(), await hostSigner(), await record()];
   const left = await testers(apple, app);
   const store = { type: 'IOS_APP_STORE', signer: phone };
+  const direct = { type: 'MAC_APP_DIRECT', signer: host };
   const papers = {
     phone: await profile(o, apple, {
       ...store,
@@ -337,9 +339,8 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
       needs: TIME_SENSITIVE,
     }),
     notices: await profile(o, apple, { ...store, name: NAMES.notices.name, id: ids.notices }),
-    host: await profile(o, apple, {
-      ...{ name: NAMES.host.name, type: 'MAC_APP_DIRECT', id: ids.host, signer: host },
-    }),
+    host: await profile(o, apple, { ...direct, name: NAMES.host.name, id: ids.host }),
+    client: await profile(o, apple, { ...direct, name: NAMES.client.name, id: ids.client }),
   };
   const [team, other] = [teamOf(phone.certificate), teamOf(host.certificate)];
   if (team === '' || team !== other) throw new Error('The two certificates do not name one team');
@@ -368,7 +369,7 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
     release: {
       ...both,
       ...{ XINU_DEVELOPER_ID: mac.file, XINU_DEVELOPER_ID_PASSWORD: mac.password },
-      XINU_HOST_PROFILE: papers.host,
+      ...{ XINU_HOST_PROFILE: papers.host, XINU_CLIENT_PROFILE: papers.client },
       ...{ XINU_NOTARY_KEY: pem, XINU_NOTARY_KEY_ID: id, XINU_NOTARY_ISSUER: issuer },
     },
   };

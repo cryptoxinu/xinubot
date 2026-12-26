@@ -115,15 +115,16 @@ function build(h: Host, dir: DataDir) {
 
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
+  const bots = new Bots(() => h.optional('botList'));
   const approvals: Approvals = new Approvals({
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
+    botName: (t, bot) => bots.nameOf(t, bot),
     mandates: () => mandates,
   });
   const checks = { clock, audit, log, labels, ...where };
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
   });
-  const bots = new Bots(() => h.optional('botList'));
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },
   });
@@ -288,7 +289,7 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => {
       const broken = [...new Set(brokenItems(t).map(nameOf))];
       const more = broken.length > MOST_NAMED ? ` and ${broken.length - MOST_NAMED} more` : '';
-      const detail = `these do not count, as they are not signed as they stand or a newer change was signed: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
+      const detail = `These do not count, as they are not signed as they stand or a newer change was signed: ${broken.slice(0, MOST_NAMED).join(', ')}${more}.`;
       if (broken.length === 0) health.report(t, 'policy', 'ok');
       else health.report(t, 'policy', 'degraded', detail);
     });
@@ -343,7 +344,11 @@ function build(h: Host, dir: DataDir) {
       for (const id of open('audit_broken')) t.updateCard(id, { state: 'superseded' });
       t.append({
         type: 'health.changed',
-        payload: { component: 'audit', state: 'broken', detail: 'the audit log is not whole' },
+        payload: {
+          component: 'audit',
+          state: 'broken',
+          detail: 'The record of what Xinu Bot did was changed after it was written.',
+        },
       });
       if (open('audit_changed').length > 0) return;
       putNotice(t, {

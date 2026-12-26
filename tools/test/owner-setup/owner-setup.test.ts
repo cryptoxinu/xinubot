@@ -19,8 +19,8 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
   await sitting(x.outside);
 
   const { secrets } = x.github;
-  // Every secret that a workflow with an environment reads, but the two model keys that are not used now, and the
-  // orders that nobody has seen: without them that eval takes its open list.
+  // Every secret that a workflow with an environment reads, but the two model keys that are not used now, the wishes
+  // that the desk keeps, and the orders that nobody has seen: without them that eval takes its open list.
   const read = ['live', 'testflight', 'release-mac'].flatMap((file) => {
     const text = readFileSync(join(ROOT, '.github', 'workflows', `${file}.yml`), 'utf8');
     return [...text.matchAll(/secrets\.(XINU_\w+)/g)].map((m) => `${file.replace('-mac', '')}/${m[1]}`);
@@ -29,12 +29,21 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
   assert.deepEqual(missing, [
     'live/XINU_LIVE_GOOGLE_KEY',
     'live/XINU_LIVE_AMBIENT_KEY',
+    'live/XINU_SKILLS_SET',
     'live/XINU_TOLD_ORDERS',
   ]);
-  assert.equal(secrets.size, 3 + 10 + 9);
+  assert.equal(secrets.size, 3 + 10 + 10);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);
   assert.equal(secrets.get('live/XINU_SENTINEL'), secrets.get('release/XINU_SENTINEL'));
   assert.deepEqual([secrets.get('release/XINU_TEAM'), secrets.get('testflight/XINU_PREFIX')], [TEAM, PREFIX]);
+  // Both apps for the Mac have a profile of their own, by the one certificate, and neither asks the owner for a tick.
+  const direct = x.apple.of('profiles').filter((p) => p.attributes['profileType'] === 'MAC_APP_DIRECT');
+  assert.deepEqual(
+    direct.map((p) => String(p.attributes['name']).replace(/ \w+$/, '')),
+    ['Xinu Host', 'Xinu Bot Mac'],
+  );
+  assert.deepEqual(direct[0]?.relationships?.['certificates'], direct[1]?.relationships?.['certificates']);
+  assert.notEqual(secrets.get('release/XINU_HOST_PROFILE'), secrets.get('release/XINU_CLIENT_PROFILE'));
   assert.equal(secrets.get('testflight/XINU_STORE_KEY_ID'), 'UPLOAD0002', 'never the key that may do all');
 
   // The certificate and its key come out of the file with the password that lies beside it.
@@ -101,7 +110,7 @@ test('owner-setup: a name that is taken stops it before anything is made', async
   const y = await lab(t);
   y.apple.add('bundleIds', { identifier: `${PREFIX}.phone.other`, name: 'Another App' });
   await sitting(y.outside);
-  assert.equal(y.apple.of('bundleIds').length, 4);
+  assert.equal(y.apple.of('bundleIds').length, 5);
   assert.throws(() => prefixOf('some one/x'), /cannot be a name/);
 });
 
@@ -139,7 +148,7 @@ test('owner-setup: started again it goes on, and makes nothing twice', async (t)
   await sitting(x.outside);
   assert.deepEqual(
     [before, x.apple.of('certificates').length, x.apple.of('bundleIds').length, x.github.rulesets.length],
-    [2, 2, 3, 2],
+    [2, 2, 4, 2],
   );
   assert.equal(x.person.made.length, 2, 'nor is a key asked for again');
 });

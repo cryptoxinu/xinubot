@@ -4,6 +4,7 @@
  * reads, so that the next message goes to the owner's next model and not to a vendor that has just said no.
  */
 import type { Breakers } from '../../models/breakers.ts';
+import { forgetRefusals, refuseInPlan } from '../../models/plan-refusals.ts';
 import type { PlanProfile } from '../../models/profiles.ts';
 import type { PlanRuntime } from '../../models/types.ts';
 import type { Clock } from '../../ports.ts';
@@ -27,11 +28,13 @@ export interface PlanHolds {
    */
   signInOk(p: PlanSignInKey, heard?: number): boolean;
   /**
-   * Holds the sign-in for the turn at hand and records the time of the lapse, so that the hold is not undone by the
-   * breaker's own timer a minute later: from then on `signedBilling` reads the login as not plan-safe until the owner
-   * signs a plan-only statement anew. It survives a restart (LN-23, LN-4).
+   * Records the time of the lapse: from then on `signedBilling` reads the login as not plan-safe until the owner signs
+   * a plan-only statement anew. It survives a restart (LN-23, LN-4). It is no limit, so no time is named at which the
+   * plan would be back, and nothing else that draws on the same limit is held.
    */
-  billingLapsed(p: PlanSignInKey, why: string): void;
+  billingLapsed(p: PlanSignInKey): void;
+  /** The vendor has refused this model to the plan. The others of the plan stay as they are. */
+  modelRefused(profile: string, model: string): void;
   /** Everything that holds a sign-in back, once its login is gone. */
   forget(profile: string): void;
   limitedUntil(p: PlanSignInKey): number | null;
@@ -61,11 +64,13 @@ export function planHolds(o: {
       breakers.clear(of(p), new Map([['sign_in', heard ?? now]]));
       return heard === undefined || heard === now;
     },
-    billingLapsed: (p, why) => {
-      breakers.trip(of(p), 'limit', why);
-      store().tx((t) => lapseBilling(t, p.profile, clock.now()));
+    billingLapsed: (p) => store().tx((t) => lapseBilling(t, p.profile, clock.now())),
+    modelRefused: (profile, model) =>
+      store().tx((t) => refuseInPlan(t, { profile, model, now: clock.now() })),
+    forget: (profile) => {
+      breakers.forget(profile);
+      store().tx((t) => forgetRefusals(t, profile));
     },
-    forget: (profile) => breakers.forget(profile),
     limitedUntil: (p) => breakers.limited(of(p)),
     signInLostSince: (p) => breakers.signInLostSince(of(p)),
   };

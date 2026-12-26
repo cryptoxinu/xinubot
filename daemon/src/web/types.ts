@@ -71,6 +71,8 @@ export interface Rung {
   offers(q: Question): boolean | Skip | Promise<boolean | Skip>;
   /** Calls `leaving` right before the request leaves: from then on it counts as a try. It throws when none is left. */
   attempt(q: Question, leaving: () => void): Promise<Found>;
+  /** The account of the owner's that it would ask as. What it finds is private then, and kept for nobody else. */
+  accountFor?(q: Question): string | null;
 }
 export interface Answer {
   found: Found;
@@ -78,6 +80,8 @@ export interface Answer {
   cached: boolean;
   tries: Try[];
   retrievedAt: number;
+  /** It was found where the owner is signed in with this account. */
+  account?: string;
 }
 export interface Ladder {
   /** L17 registers rungs 5 to 7. */

@@ -18,6 +18,12 @@
     "values": ["8db3910d1bf8a549", "e1bf92542b227512"]
   },
   {
+    "rule": "home-path",
+    "path": "apps/mac-client/Tests/RightPlaceTests.swift",
+    "reason": "An invented path outside the Applications folder, which the app must refuse",
+    "values": ["ffe27392eb3e6ac8"]
+  },
+  {
     "rule": "phone",
     "path": "daemon/test/support/engine-start.ts",
     "reason": "An invented number for a pretend recipient, in old commits only; the file has none any more",

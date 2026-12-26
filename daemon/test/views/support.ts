@@ -2,7 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
 import type { CheckContext } from '../../src/views/check.ts';
-import { OFFERED } from '../../src/views/form.ts';
+import { OFFERED, nodeOf } from '../../src/views/form.ts';
+import type { SourceRows } from '../../src/views/source-query.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 
@@ -64,7 +65,20 @@ export function viewOf(blocks: object[], more: object = {}): View {
 export const read = (name: string): Json => JSON.parse(readFileSync(join(ROOT, name), 'utf8')) as Json;
 export const pathOf = (name: string): string => join(ROOT, name);
 
-const SOURCES: readonly string[] = ['reminders', 'calendar', 'tracker', 'today', 'task', 'system', 'state'];
+const SOURCES = nodeOf('Source').properties?.['name']?.enum ?? [];
+
+/** A source with these rows, whose rows a tap may change. A title and an end stand in a list, the rest are cells. */
+export function sourceOf(rows: readonly Record<string, Json>[], holds = ['title', 'end']): SourceRows {
+  return {
+    ...{ holds: holds as SourceRows['holds'], writes: true },
+    fields: [...new Set(rows.flatMap((r) => Object.keys(r).filter((k) => k !== 'id' && !holds.includes(k))))],
+    rows: rows.map((r) => ({
+      title: '',
+      ...Object.fromEntries(Object.entries(r).filter(([k]) => k === 'id' || holds.includes(k))),
+      cells: Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'id' && !holds.includes(k))),
+    })) as unknown as SourceRows['rows'],
+  };
+}
 
 /** What stands around a check in these tests: every kind is drawn and every source is there, with no rows of its own. */
 export function context(more: Partial<CheckContext> = {}): CheckContext {
@@ -73,7 +87,7 @@ export function context(more: Partial<CheckContext> = {}): CheckContext {
     ...{ now: 1_804_757_880_000, today: '2027-03-11', zone: 'UTC', untrusted: false, last: false },
     drawn: new Set([...OFFERED, 'left_out']),
     picture: () => true,
-    rows: ({ name }) => (SOURCES.includes(name) ? [] : null),
+    rows: ({ name }) => (SOURCES.includes(name) ? sourceOf([]) : null),
     ...more,
   };
 }

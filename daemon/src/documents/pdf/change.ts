@@ -22,10 +22,10 @@ import { takeOutWays } from './by-itself.ts';
 import type { StatedSpan } from '../verify.ts';
 import { type Calculated, workOut } from './calculate.ts';
 import { givenTo, seenFor, shownAs } from './held.ts';
-import { leaveOut } from './leave-out.ts';
+import { hasOlder, leaveOut } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import type { OwnersPart } from './owners-fields.ts';
-import type { FormAround } from './read.ts';
+import { type FormAround, valuesIn } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
 import { type Signatures, holds, signaturesIn } from './signatures.ts';
 import {
@@ -72,7 +72,7 @@ const MOST_NAMES = 40;
  */
 function staysWhole(l: Library, pdf: PDFDocument, bytes: Buffer, s: Signatures): boolean {
   // A form that is described twice would show its fields empty in Adobe's programs, which look at the older one (XFA).
-  if (pdf.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) === true) return false;
+  if (hasOlder(l, pdf)) return false;
   if (s.isOpened) return false;
   const { certified } = s;
   if (certified === null) return true;
@@ -110,7 +110,7 @@ export async function fillPdf(
   const near = daysLeft(l, pdf, around, standing);
   // Behind the old bytes the old signature would still be in the file.
   const isAdded = isWhole && standing.length === 0;
-  const hasOlder = !isAdded && setsInXfa(l, pdf);
+  const isSetByOlder = !isAdded && setsInXfa(l, pdf);
   const without: string[] = [];
   if (!isAdded) {
     pdf = await loaded(l, bytes, false);
@@ -122,7 +122,7 @@ export async function fillPdf(
     const now = signaturesIn(l, pdf, bytes);
     if (word !== 'blank') takeOut(l, pdf, standingIn(l, pdf, now, around));
     without.push(...takeOutWays(l, pdf));
-    leaveOut(l, pdf, now);
+    leaveOut(l, pdf, now, hasOlder(l, pdf) ? await valuesIn(bytes) : new Map());
   }
   const form = pdf.getForm();
   const known = form.getFields().map((f) => f.getName());
@@ -240,7 +240,7 @@ export async function fillPdf(
     keep(name, 'Ff');
     fields.push({ name, before, after: await hold(name, value, shown) });
   }
-  notes.push(...saysOf(calculated, hasOlder));
+  notes.push(...saysOf(calculated, isSetByOlder));
   const told = {
     ...{ fields, notes, named: [...calculated.not.keys()], apart: calculated.apart },
     ...{ takenOut: outOf(standing, around.beside), doubts },
@@ -282,7 +282,7 @@ const named = (names: readonly string[]): string =>
     .map((n) => `"${short(n, 80)}"`)
     .join(', ')}${names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : ''}`;
 /** What became of the fields that the form works out itself. */
-function saysOf({ worked, not, set: given, apart, mayReach }: Calculated, hasOlder: boolean): string[] {
+function saysOf({ worked, not, set: given, apart, mayReach }: Calculated, isSetByOlder: boolean): string[] {
   const reasons = new Map<string, string[]>();
   for (const [name, why] of not) reasons.set(why, [...(reasons.get(why) ?? []), name]);
   return [
@@ -304,7 +304,7 @@ function saysOf({ worked, not, set: given, apart, mayReach }: Calculated, hasOld
     ...(mayReach
       ? ['The form has scripts that may set other fields. None was run, so look at its totals.']
       : []),
-    ...(hasOlder
+    ...(isSetByOlder
       ? [
           'The form had scripts that set or check fields in Adobe\u2019s programs. They are not in the copy, so look at its totals.',
         ]

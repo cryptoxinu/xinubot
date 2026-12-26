@@ -89,8 +89,8 @@ test('remind.tool: from the owner’s own words, with one line that has Undo, no
     schedule('remind', { text: 'Call your mom', at: '20m' }),
     says('I will.'),
   ]);
-  // Said so that code does not read it as a reminder: this is about the tool of the model.
-  const words = 'My mom waits for a call from me, and in 20 minutes I should hear from you about it.';
+  // Of two sentences code makes no reminder: this is about the tool of the model.
+  const words = 'Good morning! Remind me in 20 minutes to call my mom.';
   assert.equal(await x.ask(thread, words), 'succeeded', logOf(x));
   const [made] = x.rows("SELECT * FROM automations WHERE substr(slug, 1, 2) = 'r-'");
   assert.deepEqual([made?.['provenance'], made?.['enabled']], ['user', 1]);

@@ -217,6 +217,10 @@ export const fromOwner = (e: Entry): boolean => e.parts.some(isOwners);
 export const beginsRun = (e: Entry): boolean =>
   e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'tapped', 'task', 'volatile'));
 
+const NO_ASK: ReadonlySet<PartKind> = new Set(['result', 'volatile', 'rules']);
+/** An entry that says something new, and not only what calls came to or what stands beside every message. */
+export const isAsk = (e: Entry): boolean => e.role === 'user' && e.parts.some((p) => !NO_ASK.has(p.kind));
+
 /** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
 const REFUSED: ReadonlySet<PartKind> = new Set([
   ...([

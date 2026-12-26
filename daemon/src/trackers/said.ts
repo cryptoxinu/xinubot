@@ -24,6 +24,12 @@ export function saidOn(r: Reader, messageId: string, space: string): string | nu
   return letters(own) === letters(words) ? String(row['device_id']) : null;
 }
 
+/** What the owner typed or spoke in this message, and nothing that another hand wrote in it. */
+export function wordsOf(r: Reader, messageId: string): string {
+  const row = r.prepare("SELECT blocks FROM messages WHERE id = ? AND role = 'owner'").get([messageId]);
+  return row === undefined ? '' : ownWords(JSON.parse(String(row['blocks'])) as MessageBlock[]);
+}
+
 /** The messages of the owner that this run answers, the newest last. A run below another one has none. */
 export function askedBy(
   r: Reader,

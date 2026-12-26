@@ -19,9 +19,9 @@ export const STAND_IN = /\[vault: (?=[^\][\n]{0,400}\])/g;
 const NO_LINK = String.raw`(?:reset|sign-in) link hidden\]`;
 /** What a value in an assignment looks like: up to a quote, a blank or the end. A placeholder is no value. */
 const VALUE = String.raw`(?!\\{0,3}["']?\[(?:removed: |${NO_LINK}))(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
-const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
-const SECRET_WORD = String.raw`(?:api[_ -]?key|access[_ -]?key(?:[_ -]?id)?|secret(?:[_ -]?(?:access[_ -]?)?key)?|client[_ -]?secret|private[_ -]?key|signing[_ -]?key|encryption[_ -]?key)`;
-const TOKEN_WORD = String.raw`(?:(?:access|refresh|auth|bearer|session|id|bot|api|user)[_ -]?token|token)`;
+export const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
+export const SECRET_WORD = String.raw`(?:api[_ -]?key|access[_ -]?key(?:[_ -]?id)?|secret(?:[_ -]?(?:access[_ -]?)?key)?|client[_ -]?secret|private[_ -]?key|signing[_ -]?key|encryption[_ -]?key)`;
+export const TOKEN_WORD = String.raw`(?:(?:access|refresh|auth|bearer|session|id|bot|api|user)[_ -]?token|token)`;
 /** "Email the password to pat@example.org": who gets it. */
 const TO_ADDRESS = /\sto\s+[\w.+-]+@[\w-]+(?:\.[\w-]+)+[.,;:!?)]*$/i;
 const QUOTE = String.raw`\\{0,3}["']?`;
@@ -286,6 +286,22 @@ export const PATTERNS: readonly Pattern[] = [
 
   ...CODE_PATTERNS,
 ];
+
+/** All that an `accept` calls and reads, so that a verdict can say by which rules it was reached (`pictures/secrets.ts`). */
+export const PATTERN_PARTS = {
+  ...{
+    hasDigitOrSign,
+    isNoPhrase,
+    looksRandom,
+    isPhrase,
+    isOpaque,
+    isMixed,
+    NO_VALUE,
+    isValue,
+    ABOUT_A_VALUE,
+  },
+  ...{ isCall, isReference, isPassword, UUID, CARD_WORD, isCard, OTHER_TOKEN, TO_ADDRESS },
+};
 
 interface SecretName {
   name: RegExp;

@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { systemClock } from '../../../daemon/src/clock.ts';
+import { XinuError } from '../../../daemon/src/errors.ts';
 import type { Logger } from '../../../daemon/src/log.ts';
 import { Meanings } from '../../../daemon/src/memory/embed/meanings.ts';
 import { OneQuestion } from '../../../daemon/src/memory/embed/one-question.ts';
@@ -22,6 +23,10 @@ import { type Similar, nearness, textsOf } from '../../../daemon/src/skills/simi
 import { ROOT, isMain } from '../../../tools/src/lib.ts';
 import { realEmbedder } from '../../memory/embedder.ts';
 import { fetchEmbedder } from './fetch-embedder.ts';
+
+/** What an error is, without its message. */
+export const kindOf = (e: unknown): string =>
+  e instanceof XinuError ? e.code : e instanceof Error ? e.name : 'an unexpected error';
 
 /** A sentence, and the skill that is meant, or null when none is. */
 export type Meant = readonly [say: string, want: string | null];
@@ -167,7 +172,9 @@ const row = (r: Result): string =>
 /** The part of memory that answers, over the program itself, with all that these skills say. */
 export async function ready(embedder: Embedder, parts: readonly Part[]): Promise<Meanings> {
   const question = new OneQuestion({ clock: systemClock, embedder: () => embedder });
-  const log = (): Logger => ({ error: (_: string, e: unknown) => console.error(e) }) as unknown as Logger;
+  // The kind of the error alone: its message could quote a sentence of a kept set.
+  const log = (): Logger =>
+    ({ error: (what: string, e: unknown) => console.error(what, kindOf(e)) }) as unknown as Logger;
   const similar = new Meanings({ clock: systemClock, log, embedder: () => embedder, question });
   similar.know([...new Set(parts.flatMap((p) => textsOf(p.skills)))], {
     soon: false,

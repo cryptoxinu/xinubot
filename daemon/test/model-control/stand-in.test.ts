@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Eyes } from '../pictures/support/eyes.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import {
   BEHIND,
@@ -17,8 +18,8 @@ import {
 
 const HOUR_MS = 60 * 60_000;
 
-async function picture(d: WholeDaemon, id: string): Promise<string> {
-  const file = new TextEncoder().encode('the pixels of a whiteboard');
+async function picture(d: WholeDaemon, id: string, eyes: Eyes): Promise<string> {
+  const file = new Uint8Array(eyes.picture({ text: 'PLAN', coverage: 3 }).bytes);
   const { sha256 } = await d.phone.call('POST', '/blobs', file);
   const about = { name: 'board.png', mediaType: 'image/png', size: file.length, inputKind: 'attached' };
   const { runId } = await d.phone.send(id, 'What is this?', {
@@ -31,9 +32,11 @@ async function picture(d: WholeDaemon, id: string): Promise<string> {
 }
 
 test('stand_in: a picture that the model of the talk cannot see is answered by one that can, with a line', async (t) => {
-  const d = await twoModels(t, [says('other', 'A plan.'), says('fake')], [{ ...BEHIND, capabilities: SEES }]);
+  const eyes = new Eyes();
+  const turns = [says('other', 'A plan.'), says('fake')];
+  const d = await twoModels(t, turns, [{ ...BEHIND, capabilities: SEES }], eyes);
   const id = await d.thread();
-  assert.equal(await picture(d, id), 'succeeded', d.lines.slice(-4).join(''));
+  assert.equal(await picture(d, id, eyes), 'succeeded', d.lines.slice(-4).join(''));
   assert.deepEqual(lines(d, id), ['second answers here, because main cannot see pictures.']);
   await d.ask(id, 'And now?');
   assert.equal(lines(d, id).length, 1);
@@ -41,12 +44,13 @@ test('stand_in: a picture that the model of the talk cannot see is answered by o
 });
 
 test('stand_in: the model that was chosen for pictures answers to them, and was meant to', async (t) => {
-  const d = await twoModels(t, [says('other', 'A plan.')], [{ ...SECOND, capabilities: SEES }]);
+  const eyes = new Eyes();
+  const d = await twoModels(t, [says('other', 'A plan.')], [{ ...SECOND, capabilities: SEES }], eyes);
   const id = await d.thread();
   const vision = { role: 'vision', choice: fixed(second), keepPerBot: false };
   const { id: change = '', digest = '' } = await d.phone.change('POST', '/models/everyone/preview', vision);
   await d.phone.change('POST', '/models/everyone/apply', { id: change, digest });
-  assert.equal(await picture(d, id), 'succeeded', d.lines.slice(-4).join(''));
+  assert.equal(await picture(d, id, eyes), 'succeeded', d.lines.slice(-4).join(''));
   assert.deepEqual(lines(d, id), []);
   d.script.check();
 });

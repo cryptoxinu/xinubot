@@ -2,6 +2,7 @@ import type { LeaseRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
+import { findRun, isActive } from './rows.ts';
 import type { Lease, LeaseKind, ResourceLeases } from './types.ts';
 
 const RETRY_MS = 60_000;
@@ -20,6 +21,8 @@ export class Leases implements ResourceLeases {
   #begun = false;
   /** How long each lease lives without a touch. After a restart it is not known, and `touch` keeps what is left. */
   readonly #ttl = new Map<string, number>();
+  /** The places of those that wait for room. A restart ends the waiting, so no row holds them. */
+  readonly #places = new Map<string, number>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -71,6 +74,34 @@ export class Leases implements ResourceLeases {
     this.#arm();
   }
 
+  unpin(id: string, ttlMs: number): void {
+    this.#e.store.tx((t) => {
+      const row = t.prepare('SELECT run_id FROM leases WHERE id = ?').get([id]);
+      if (row === undefined) return;
+      const run = row['run_id'] === null ? null : findRun(t, String(row['run_id']));
+      const now = this.#e.clock.now();
+      const until = run !== null && !isActive(run.state) ? now : now + ttlMs;
+      t.prepare('UPDATE leases SET pinned = 0, expires_at = ? WHERE id = ?').run([until, id]);
+      this.#announce(t, id);
+    });
+    this.#ttl.set(id, ttlMs);
+    this.#arm();
+  }
+
+  note(id: string, o: { resource?: string; place?: number | null }): void {
+    this.#e.store.tx((t) => {
+      const row = t.prepare('SELECT resource FROM leases WHERE id = ?').get([id]);
+      if (row === undefined) return;
+      const place = o.place === undefined ? this.#places.get(id) : (o.place ?? undefined);
+      const resource = o.resource ?? String(row['resource']);
+      if (place === this.#places.get(id) && resource === row['resource']) return;
+      if (place === undefined) this.#places.delete(id);
+      else this.#places.set(id, place);
+      t.prepare('UPDATE leases SET resource = ? WHERE id = ?').run([resource, id]);
+      this.#announce(t, id);
+    });
+  }
+
   /** The caller has closed the thing itself. */
   release(id: string): void {
     this.#e.store.tx((t) => this.#remove(t, id));
@@ -80,7 +111,8 @@ export class Leases implements ResourceLeases {
   #announce(t: Tx, id: string): Lease {
     const row = t.prepare('SELECT * FROM leases WHERE id = ?').get([id]);
     if (row === undefined) throw new XinuError('not_found', 'no such lease');
-    const lease = leaseOf(row);
+    const place = this.#places.get(id);
+    const lease = { ...leaseOf(row), ...(place === undefined ? {} : { place }) };
     t.append({ type: 'lease.changed', payload: { lease } });
     return lease;
   }
@@ -88,6 +120,7 @@ export class Leases implements ResourceLeases {
   #remove(t: Tx, id: string): void {
     const row = t.prepare('SELECT * FROM leases WHERE id = ?').get([id]);
     this.#ttl.delete(id);
+    this.#places.delete(id);
     if (row === undefined) return;
     t.prepare('DELETE FROM leases WHERE id = ?').run([id]);
     t.append({ type: 'lease.changed', payload: { lease: { ...leaseOf(row), expiresAt: 0 } } });

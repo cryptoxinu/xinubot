@@ -17,7 +17,6 @@ export interface ReadArgs {
 const DEFAULT_LINES = 400;
 /** A longer result would be cut in its middle, where nobody sees which lines are missing. */
 const MAX_CHARS = 14_000;
-const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 
 /** A long result, or an attachment, by the digest that a message named it with. */
 export const isDigest = (path: string): boolean => /^[0-9a-f]{64}$/.test(path);
@@ -64,17 +63,12 @@ async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Byt
 
 async function picture(f: Bytes & { mediaType: string }, ctx: ToolContext): Promise<ToolResult> {
   const { name, data, known, mediaType } = f;
-  if (data.byteLength > MAX_PICTURE_BYTES)
-    throw new XinuError(
-      'invalid_argument',
-      `${name} has ${data.byteLength} bytes; a picture may have ${MAX_PICTURE_BYTES}. Make a smaller copy with a command first`,
-    );
   // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
   const stream = (async function* () {
     yield data;
   })();
   const { sha256: blob, size } = await ctx.blobs.put(stream, {
-    ...{ maxBytes: MAX_PICTURE_BYTES, mediaType },
+    ...{ maxBytes: MAX_READ_BYTES, mediaType },
     ...known,
   });
   return {

@@ -302,6 +302,7 @@
         if let part { rooms?.open(part.id) }
       case "sidebar": toggleSidebar()
       case "sign": signFirst()
+      case "card": openCard()
       default: togglePanel(layer)
       }
     }

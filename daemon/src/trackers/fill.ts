@@ -50,12 +50,28 @@ export function mapped(
   };
 }
 
+/** One line of a list as the values of a row. */
+export interface ListRow {
+  line: number;
+  key: Values;
+  values: Values;
+  /** Cells that hold no value of their field. */
+  emptied: number;
+}
+export interface List {
+  rows: ListRow[];
+  /** Lines without a usable key, and the totals of the table. */
+  leftOut: number;
+}
+
 export interface Filled {
   /** New rows. */
   written: number;
   changed: number;
   /** The same as they were. */
   unchanged: number;
+  /** Of these, those where something newer stands. */
+  older: number;
   /** Rows without a usable key, a key for the second time, and the totals of the table. */
   leftOut: number;
   /** Cells that hold no value of their field. */
@@ -65,14 +81,39 @@ export interface Filled {
 
 const isSure = (cell: WholeCell): boolean => cell.status === 'ok' || cell.status === 'cached';
 
-/** Writes every row of a table as one change. No value here has passed through a model. */
+/** What the cells of a table give to the fields that its columns go into. */
+export function listOf(c: Collection, table: WholeTable, fields: readonly (FieldDef | null)[]): List {
+  const { key: keyFields } = c.schema;
+  if (!fields.some((f) => f !== null && keyFields.includes(f.name)))
+    refuse('columns', `need one for ${keyFields.join(' or ')}, which tells the rows apart`);
+  const out: List = { rows: [], leftOut: table.leftOut };
+  for (const { line, cells } of table.rows) {
+    const [key, values]: [Values, Values] = [{}, {}];
+    let isUsable = true;
+    let emptied = 0;
+    fields.forEach((f, i) => {
+      const cell = cells[i];
+      if (f === null || cell === undefined) return;
+      const v = isSure(cell) ? fromCell(f, cell) : undefined;
+      const isKey = keyFields.includes(f.name);
+      if (v === undefined && isKey) isUsable = false;
+      else if (v === undefined) emptied++;
+      // An empty cell gives nothing, so it clears nothing.
+      else if (v !== null) (isKey ? key : values)[f.name] = v;
+    });
+    if (isUsable) out.rows.push({ line, key, values, emptied });
+    else out.leftOut++;
+  }
+  return out;
+}
+
+/** Writes every row of a list as one change. No value here has passed through a model. */
 export function fillRows(
   t: Tx,
   store: RecordStore,
   c: Collection,
   w: {
-    table: WholeTable;
-    fields: readonly (FieldDef | null)[];
+    list: List;
     /** The digest of the file. */
     tag: string;
     /** The owner gave the file with the message that asked for it. */
@@ -86,34 +127,23 @@ export function fillRows(
   },
 ): Filled {
   const { key: keyFields, protected: guarded } = c.schema;
-  if (!w.fields.some((f) => f !== null && keyFields.includes(f.name)))
-    refuse('columns', `need one for ${keyFields.join(' or ')}, which tells the rows apart`);
   const keys = new Keys(t, c);
   const seen = new Set<string>();
   const out: Filled = {
     written: 0,
     changed: 0,
     unchanged: 0,
-    leftOut: w.table.leftOut,
+    older: 0,
+    leftOut: w.list.leftOut,
     emptied: 0,
     asks: [],
   };
-  for (const { line, cells } of w.table.rows) {
-    const [key, values]: [Values, Values] = [{}, {}];
-    let isUsable = true;
-    let emptied = 0;
-    w.fields.forEach((f, i) => {
-      const cell = cells[i];
-      if (f === null || cell === undefined) return;
-      const v = isSure(cell) ? fromCell(f, cell) : undefined;
-      const isKey = keyFields.includes(f.name);
-      if (v === undefined && isKey) isUsable = false;
-      else if (v === undefined) emptied++;
-      // An empty cell gives nothing, so it clears nothing.
-      else if (v !== null) (isKey ? key : values)[f.name] = v;
-    });
+  for (const row of w.list.rows) {
+    const { line, key } = row;
+    const values = { ...row.values };
+    let { emptied } = row;
     const name = keys.of(key);
-    if (!isUsable || keyFields.every((k) => isEmpty(key[k])) || seen.has(name)) {
+    if (keyFields.every((k) => isEmpty(key[k])) || seen.has(name)) {
       out.leftOut++;
       continue;
     }
@@ -132,17 +162,18 @@ export function fillRows(
       ...guarded.filter((f) => f in values || f in key).map((field) => ({ ...from, field })),
     ];
     try {
-      const { record } = store.write(
+      const { record, older } = store.write(
         t,
         {
           ...{ space: c.space, collection: c.slug, key, values, evidence, runId: w.runId },
           ...{ origin: w.given ? 'imported' : 'untrusted', labels: w.labels, changeId: w.changeId },
         },
-        { keys, asks: out.asks, given: w.given },
+        { keys, asks: out.asks, given: w.given, isList: true },
       );
       if (record.change === 'added') out.written++;
       else if (record.change === 'changed') out.changed++;
       else out.unchanged++;
+      if (older === true) out.older++;
       out.emptied += emptied;
     } catch (e) {
       // One line that cannot be written stops none of the others. Whoever may not write at all is told so.

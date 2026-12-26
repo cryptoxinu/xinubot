@@ -55,13 +55,17 @@ const THIS_MAC = new Set([
   'apple_notes',
 ]);
 
-/** What the daemon itself knows: accounts, a suite once without its parts, and the devices that are paired. */
+/**
+ * What the daemon itself knows: accounts, a suite once without its parts, and the devices that are paired. A site
+ * without an address is a public service, where nothing has to be ended.
+ */
 export function ownLosses(store: Store): LossItem[] {
   return store.readTx((r) => {
     const accounts = r
       .prepare(
         `SELECT kind, label, json_extract(config, '$.provider.keyName') AS key FROM accounts
-         WHERE state <> 'removing' AND json_extract(config, '$.connection.suite') IS NULL ORDER BY id`,
+         WHERE state <> 'removing' AND json_extract(config, '$.connection.suite') IS NULL
+           AND NOT (kind = 'site' AND origin_url IS NULL) ORDER BY id`,
       )
       .all()
       .filter((a) => !THIS_MAC.has(String(a['kind'])))

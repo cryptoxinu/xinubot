@@ -30,6 +30,7 @@ import { XinuError, diskError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import { type RouteInput, routes } from '../routes.ts';
+import { PART_TYPE } from '../store/blob-rows.ts';
 import type { OpAnswer, Tx } from '../store/index.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
 import {
@@ -50,7 +51,7 @@ import { successorProofs } from './continuity.ts';
 import type { Device } from './devices.ts';
 import { type HttpError, bare, httpError } from './errors.ts';
 import { Failures } from './failures.ts';
-import { Files, UNKNOWN_TYPE, mediaTypeOf, noteUpload } from './files.ts';
+import { Files, UNKNOWN_TYPE, eraseAll, mediaTypeOf, noteUpload, partsTooMany } from './files.ts';
 import { daemonKeyHash, hexDigest, signAnswer, signText } from './identity.ts';
 import { epochOf } from './meta.ts';
 import { Nonces, isNonce } from './nonces.ts';
@@ -435,7 +436,7 @@ export class GatewayServer {
   async #serve(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
     const { match, claims, device } = caller;
     const { id, route, params } = match;
-    if (id === 'POST /blobs') {
+    if (id === 'POST /blobs' || id === 'POST /blobs/parts') {
       this.#fits(req.socket);
       return this.#upload(req, res, caller);
     }
@@ -656,6 +657,7 @@ export class GatewayServer {
 
   async #upload(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
     const { claims, device, match } = caller;
+    const isPart = match.id === 'POST /blobs/parts';
     checkLength(req, MAX_BLOB_BYTES);
     if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
     this.#continue(req, res);
@@ -664,7 +666,7 @@ export class GatewayServer {
     const { store, clock } = this.#h;
     const { sha256, size } = await this.#h.port('blobs').put(readBody(req, this.#h.clock, limits), {
       // Kept with the upload. The row is shared with whoever else has the same bytes.
-      mediaType: UNKNOWN_TYPE,
+      mediaType: isPart ? PART_TYPE : UNKNOWN_TYPE,
       origin: 'owner',
       // The owner chose the file but did not write what is in it (R-022).
       labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
@@ -674,7 +676,8 @@ export class GatewayServer {
     this.#ask(match.id, device);
     store.tx((t) => {
       this.#stillIn(t, caller);
-      noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() });
+      noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now(), isPart });
+      if (isPart) eraseAll(this.#h.port('blobs'), t, partsTooMany(t, device.id));
     });
     this.#send(res, 201, { sha256, size }, claims.nonce);
   }

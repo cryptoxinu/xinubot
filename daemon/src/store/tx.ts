@@ -82,7 +82,7 @@ export function deepFreeze<T>(v: T): T {
 }
 
 /** Every place that holds text goes through here on its way to the disk. */
-export const cleaned = (o: Open, v: Json, whose: Whose = {}): Json =>
+export const cleaned = (o: Open, v: Json, whose: Whose): Json =>
   o.redactor.redactJson(v, 'store', whose).value;
 
 export function unionLabels(a: Labels, b: Labels): Labels {

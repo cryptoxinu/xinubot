@@ -1,5 +1,6 @@
 /** The Claude plan at the owner's page of the sign-ins (R-563, R-579). */
 import { type PlanDoor, maskedAddress } from '../../models/plan-door.ts';
+import { forgetRefusals } from '../../models/plan-refusals.ts';
 import { needsSignIn, signedInAgain } from '../../models/profiles.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
@@ -74,6 +75,7 @@ export function signedInAs(
     const isOther = before !== null && !isSame && !(wasThere && before.email === undefined);
     if (isOther) lapseBilling(t, profile, now);
     signedInAgain(t, profile);
+    forgetRefusals(t, profile);
     closeSignInCards(t, profile);
     rememberAccount(t, profile, isOther ? who : { ...before, ...who }, now);
   });

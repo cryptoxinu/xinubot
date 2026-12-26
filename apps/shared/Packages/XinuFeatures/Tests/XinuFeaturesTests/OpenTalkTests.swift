@@ -47,11 +47,11 @@ import XinuSync
       await demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" }
     }
     let second = Task { await model.askInNewThread() }
-    model.text = "Half a sent"
+    model.composer.text = "Half a sent"
     await demo.daemon.letGo()
     let other = try #require(await tap.value)
     #expect(await second.value == nil, "one tap was on its way")
-    #expect(model.text == "Half a sent")
+    #expect(model.composer.text == "Half a sent")
     #expect(try await workspace.store.outbox().isEmpty)
     #expect(await demo.daemon.threads.count == before + 1)
     #expect(await !demo.daemon.messages.contains { $0.threadId == other })
@@ -64,10 +64,10 @@ import XinuSync
     defer { follow.cancel() }
     try await eventually("loaded") { model.content.thread != nil }
     let long = String(repeating: "a", count: Workspace.largestMessage)
-    model.text = long
+    model.composer.text = long
     #expect(await model.askInNewThread() == nil)
-    #expect(model.text == long)
-    #expect(model.problem == Words.tooLong(Workspace.largestMessage))
+    #expect(model.composer.text == long)
+    #expect(model.composer.problem == Words.tooLong(Workspace.largestMessage))
   }
 
   // MARK: Seen

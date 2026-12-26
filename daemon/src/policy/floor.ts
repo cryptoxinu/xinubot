@@ -7,6 +7,12 @@ import type { AccessAnswer } from './kinds.ts';
 import { floorRules } from './registries.ts';
 import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
+import type { Risk } from './types.ts';
+
+/** Hard blocks, and `unclassified_control`, which is a tightener. A name nobody knows is a floor. */
+const ELSEWHERE: ReadonlySet<string> = new Set([
+  ...(['purchase', 'sign', 'password_change', 'unclassified_control'] satisfies Risk[]),
+]);
 
 export interface Floor {
   /** Empty: the action is not on the floor. */
@@ -41,8 +47,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
 
   if (settingOf(t, { bot: run.bot, space: run.space, tool: a.tool, operation: a.operation }) === 'always_ask')
     add('always_ask');
-  // `purchase` is a hard block and `unclassified_control` a tightener; a name nobody knows is a floor.
-  for (const risk of a.risks) if (risk !== 'purchase' && risk !== 'unclassified_control') add(risk);
+  for (const risk of a.risks) if (!ELSEWHERE.has(risk)) add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
   // One move of up to 20 goes unasked with full access, so a hundred small ones a day are the most (R-163).

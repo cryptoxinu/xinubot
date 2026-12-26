@@ -280,6 +280,10 @@ jobs:
         uses: ./.github/actions/pictures
         with:
           part: mac-client
+      # The release as it is built for signing, without anything that only a debug build may hold. Last, so that the
+      # pictures are safe when it is slow.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: scripts/build-client.sh "$RUNNER_TEMP/client"
 
   # All of its tests would take nearly an hour on one Mac, and half of them came within five minutes of the end of a job. In thirds
   # the whole suite also ends sooner, though each part sets up a Mac of its own.

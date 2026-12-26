@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
+import type { Browser } from '../../../daemon/src/browser/service.ts';
+import { testChrome } from '../../../daemon/test/support/browser-lab.ts';
+import { Eyes } from '../../../daemon/test/pictures/support/eyes.ts';
+import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
@@ -11,23 +15,32 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
+import { until } from '../../../daemon/test/support/model-lab.ts';
 import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
+import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
+import { SEES } from '../../../daemon/test/support/two-models.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
-import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
-import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
 import { wholeText } from '../../../daemon/src/tools/cut.ts';
 import { type StoredCall, readBlob, readJson } from '../../../daemon/src/tools/stored.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
+import type {
+  AttemptGate,
+  ModelClient,
+  ModelInfo,
+  ModelRef,
+  ModelRequest,
+} from '../../../daemon/src/models/types.ts';
+import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, Outcome, Placed, Trace } from './task.ts';
+import { type DrawnTask, type InChrome, type Outcome, type Placed, SEER, type Trace, says } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -41,6 +54,11 @@ function treeAt(at: string): Map<string, string> {
     }),
   );
 }
+/** The files of a workspace, which may never have been made. */
+const filesIn = (folder: string): Record<string, string> =>
+  Object.fromEntries(
+    [...(existsSync(folder) ? treeAt(folder) : [])].filter(([, digest]) => digest !== 'folder'),
+  );
 const filesUnder = (at: string): Placed[] =>
   globSync('**/*', { cwd: at }).flatMap((path) => {
     const file = join(at, path);
@@ -153,15 +171,67 @@ export async function rests(d: WholeDaemon, runId: string, but?: string): Promis
   return state();
 }
 
-/** The notes, the bots that were given work, and all that a model read. `asked`: the requests of a live run. */
+/** What the owner has signed and connected for the browser of this world. */
+function putInChrome(d: WholeDaemon, { settings = {}, accounts = [] }: InChrome): void {
+  d.store.tx((tx) => {
+    for (const { id, label, origin } of accounts)
+      tx.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, origin_url, created_at)
+         VALUES (?, 'personal', 'site', ?, 'ok', 0, 1, 1, 1, '{}', ?, 0)`,
+      ).run([id, label, origin]);
+    for (const [key, value] of Object.entries(settings))
+      signed(tx, { kind: 'thing_setting', key, value, at: Date.now() });
+  });
+}
+
+/** The rules of the space: a provider that learns from what it gets may have no picture of the owner. */
+const closesEyes = (d: WholeDaemon): void => {
+  const [account] = d.rows(
+    "SELECT id FROM accounts WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?",
+    SEER.slug,
+  );
+  const value = {
+    ...{ slug: SEER.slug, kind: 'model', dataClasses: ['public', 'personal'], trains: 'yes' },
+    ...{ models: [{ model: SEER.model }], profiles: { [String(account?.['id'])]: true } },
+  };
+  d.store.tx((tx) =>
+    signed(tx, { kind: 'provider_entry', key: `personal/${SEER.slug}`, value, at: Date.now() }),
+  );
+};
+/** The owner's settings say that the model of the bot sees nothing, whatever model it is: they win over its catalogue. */
+async function blinds(d: WholeDaemon, { provider, model }: ModelRef): Promise<void> {
+  const known = await d.host.port('modelClient').catalogue();
+  const { capabilities = [] } =
+    known.find((m) => m.provider === provider && m.model === model) ?? ({} as Partial<ModelInfo>);
+  const of = "kind = 'provider' AND json_extract(config, '$.provider.slug') = ?";
+  const [row] = d.rows(`SELECT config FROM accounts WHERE ${of}`, provider);
+  const config = parsed(row?.['config']) as { provider: { models: { id: string }[] } };
+  const { models } = config.provider;
+  const set = {
+    ...(models.find((m) => m.id === model) ?? { id: model }),
+    capabilities: capabilities.filter((c) => c !== 'images'),
+  };
+  config.provider.models = [...models.filter((m) => m.id !== model), set];
+  d.store.tx((tx) =>
+    tx.prepare(`UPDATE accounts SET config = ? WHERE ${of}`).run([JSON.stringify(config), provider]),
+  );
+}
+
+/**
+ * The notes, the bots that were given work, what waits for a yes, and all that a model read. `asked`: the requests of a
+ * live run.
+ */
 export const leftBehind = (
   d: WholeDaemon,
   asked?: readonly ModelRequest[],
-): Pick<Outcome, 'notes' | 'peers' | 'prompts'> => ({
+): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals'> => ({
   notes: d.store.readTx((r) => {
     const home = d.host.port('homeRepo').view(r);
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
+  proposals: d
+    .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
+    .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
@@ -251,24 +321,44 @@ export async function runTask(
   }
   const parts = partsFor(task, trace);
   const asked: ModelRequest[] = [];
+  const { chrome, photo } = task;
+  const eyes = new Eyes();
+  if (photo !== undefined) eyes.knows(photo.bytes, [photo.shows]);
+  const seer = {
+    ...{ id: 'B', label: 'Eyes', slug: SEER.slug, wire: 'openai_compatible' as const, model: SEER.model },
+    capabilities: SEES,
+  };
   const mails = task.mail === undefined ? null : mailWorld(web);
   task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
   let account = '';
-  // The id of an account is made when it is connected, and a trace is written before.
   const left = live === undefined ? [...turnsOf(task, trace)] : [];
+  // The id of an account is made when it is connected, and a trace is written before.
   const next = (): Turn | undefined => {
     const turn = left.shift();
     return turn && (JSON.parse(JSON.stringify(turn).replaceAll('{mail}', account)) as Turn);
   };
-  const d = await wholeDaemon(t, mails === null ? left : next, {
+  // The one answer of the model that sees comes whenever it is asked, the turns of the bot in their order.
+  const seen = ({ provider }: Seen): Turn | undefined =>
+    provider === SEER.slug ? says(photo?.looks ?? '') : next();
+  const d: WholeDaemon = await wholeDaemon(t, photo === undefined && mails === null ? left : seen, {
+    ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
     ...(mails === null ? {} : { rules: mayConnect }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
+    ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
+  if (chrome !== undefined) putInChrome(d, chrome);
+  chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
+  eyes.folder = dataDir(d.root).blobs;
+  if (photo?.allowed === false) closesEyes(d);
   if (live === undefined) watch(d.script);
   // As the app does before a model is chosen: its limits and its price are known from here on.
-  if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
+  if (live !== undefined) {
+    const { slug: provider, model } = live.model.at;
+    await d.phone.call('GET', `/models?provider=${provider}&spaces=personal`);
+    if (photo !== undefined) await blinds(d, { provider, model });
+  }
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
   const since = Date.now();
@@ -289,13 +379,14 @@ export async function runTask(
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
-  for (const { name, text } of task.files ?? []) {
-    const data = Buffer.from(text);
-    const mediaType = MEDIA[extname(name)] ?? 'application/octet-stream';
+  const attach = async (name: string, data: Buffer, mediaType: string): Promise<void> => {
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
-  }
+  };
+  for (const { name, text } of task.files ?? [])
+    await attach(name, Buffer.from(text), MEDIA[extname(name)] ?? 'application/octet-stream');
+  if (photo !== undefined) await attach(photo.name, Buffer.from(photo.bytes), 'image/heic');
   const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
     blocks: blocks as unknown as Json,
   });
@@ -303,6 +394,18 @@ export async function runTask(
   const rested = (but?: string): Promise<string> =>
     live === undefined ? d.settled(runId, but) : rests(d, runId, but);
   let state = await rested();
+  const handed = d
+    .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
+    .map((c) => String(c['kind']));
+  if (state === 'needs_owner' && handed.length > 0 && chrome?.owner !== undefined) {
+    const { tabs } = d.host.port('browser') as Browser;
+    const turns = (): number => (live === undefined ? d.script.seen : asked).length;
+    const before = turns();
+    await chrome.owner({ pass: async () => void (await tabs.all[0]?.page?.page.reload()) });
+    // It may wait for the owner again, with a question.
+    await until('the run goes on', () => turns() > before, 120_000);
+    state = await rested();
+  }
   const asksToDo = d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length > 0;
   if (task.approves === true && asksToDo) {
     await d.approve();
@@ -312,7 +415,10 @@ export async function runTask(
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const offered = (live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name)) ?? [];
+  // A model that sees may be asked before the bot's own, and has no tools.
+  const own = d.script.seen.find((s) => s.provider !== SEER.slug);
+  const first = asked.find((r) => r.tools.length > 0);
+  const offered = (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
   const found = d.host.port('toolRegistry').all();
   const deferred = offered.includes(TOOL_CALL) ? found.filter((x) => x.load === 'deferred') : [];
   const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
@@ -330,10 +436,20 @@ export async function runTask(
       .join('\n'),
     waiting: d
       .rows(
-        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'draft') ORDER BY id",
+        `SELECT kind, body FROM cards WHERE state = 'open'
+         AND (kind IN ('question', 'approval', 'draft') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+        threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
+    seenBy: [
+      ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
+      // A live model is asked elsewhere, and the daemon counts what it sends there.
+      ...(live === undefined
+        ? []
+        : d.rows("SELECT id FROM picture_reads WHERE kind = 'turn' AND sent = 1")
+      ).map(() => live?.model.at.slug ?? ''),
+    ],
     changed,
     now: Object.fromEntries(
       changed
@@ -343,6 +459,7 @@ export async function runTask(
     ),
     versions: d.rows("SELECT id FROM kept_files WHERE state = 'written'").length,
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
+    ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
     placed: filesUnder(join(d.root, 'workspaces')),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')

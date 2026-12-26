@@ -1,7 +1,7 @@
 import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import type { ModelClient, ModelInfo, ModelRef } from '../models/types.ts';
 import { HANDOVER_MAX_CHARS, handoverWouldCut } from './claude-plan/handover.ts';
-import type { NoteOf } from './pictures.ts';
+import type { NoteHere } from './pictures.ts';
 import { type CompactionParts, Compactor } from './compaction.ts';
 import { type Entry, tokensOf } from './history.ts';
 import { type ContextLimits, contextLimits } from './limits.ts';
@@ -27,7 +27,7 @@ function infoOf(known: readonly ModelInfo[], ref: ModelRef): ModelInfo | undefin
 export function needsPlanCompaction(
   history: readonly Entry[],
   limits: Pick<ContextLimits, 'betweenTurns'>,
-  o: { now: number; maxChars: number; noteOf: NoteOf },
+  o: { now: number; maxChars: number; noteOf: NoteHere },
 ): boolean {
   return tokensOf(history) > limits.betweenTurns || handoverWouldCut(history, o);
 }
@@ -68,7 +68,7 @@ export function planCompactor(
       const want = needsPlanCompaction(history, limits, {
         now: p.clock.now(),
         maxChars: HANDOVER_MAX_CHARS,
-        noteOf: p.noteOf,
+        noteOf: (blob) => p.noteOf(blob, run.threadId),
       });
       if (!want) return null;
       return await compactor.compact({

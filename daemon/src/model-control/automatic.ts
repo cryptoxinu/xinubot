@@ -106,11 +106,31 @@ function wanted(f: Facts): { strength: Strength; cause: Cause } {
   }
 }
 /** A wish of a bot, and never more than the run that hands the part on may have. */
-function partOf({ wish = 'middle', above, isTainted }: Facts): Strength {
-  const asked = weaker(wish, 'strong');
-  if (above === undefined) return asked;
-  const most = isTainted ? weaker(above.mayHave, above.strength) : above.mayHave;
-  return weaker(isTainted ? weaker(asked, 'middle') : asked, most);
+function partOf(f: Facts): Strength {
+  const asked = weaker(f.wish ?? 'middle', 'strong');
+  return weaker(f.isTainted ? weaker(asked, 'middle') : asked, mostOf(f) ?? asked);
+}
+/** The strongest that a part of the work may have. Null: nothing above it says one. */
+const mostOf = ({ kind, above, isTainted }: Facts): Strength | null => {
+  if (kind !== 'part' || above === undefined) return null;
+  return isTainted ? weaker(above.mayHave, above.strength) : above.mayHave;
+};
+/** Those of `all` that a part of the work may have. */
+function forPart(f: Facts, all: readonly Candidate[]): readonly Candidate[] {
+  const { above } = f;
+  const most = mostOf(f);
+  if (above === undefined || most === null) return all;
+  // A plan has no price to compare with, so there the strength has to do.
+  const fits = (c: Candidate): boolean =>
+    above.price === null ? !isAbove(c.strength, above.strength) : !isDearer(c.price, above.price);
+  const may = f.isTainted ? all.filter(fits) : all;
+  const open = may.filter((c) => c.out === null);
+  const home = open.filter((c) => c.vendor === above.vendor);
+  // Text from outside stays with its company, also when nothing there is as small as it should be.
+  const asked = f.isTainted && home.length > 0 ? home : open;
+  const isWithin = (c: Candidate): boolean => !isAbove(c.strength, most);
+  // A stronger one answers or stands in only where nothing else can.
+  return asked.some(isWithin) ? may.filter(isWithin) : may;
 }
 
 /** The strengths to look for, in order: the one that is meant, then the next lower ones, then the next higher. */
@@ -140,65 +160,68 @@ function vendorsOf(f: Facts, all: readonly Candidate[], first: string | null): s
   return [...there.filter(usable), ...there.filter((v) => !usable(v))];
 }
 
+/** The model for this strength, or one step down when it would take too much of what is left. */
+function affordable(
+  f: Facts,
+  from: readonly Candidate[],
+  strength: Strength,
+): { chosen: Candidate; strength: Strength; isLess: boolean } | null {
+  const chosen = pick(from, strength);
+  if (chosen === undefined) return null;
+  const isTooMuch =
+    f.leftMicro !== null &&
+    costOf(chosen.price, f.last?.tokens ?? USUAL.input) > f.leftMicro * SHARE &&
+    isAbove(chosen.strength, 'small');
+  const lower = isTooMuch ? pick(from, down(chosen.strength)) : undefined;
+  return lower !== undefined && isAbove(chosen.strength, lower.strength)
+    ? { chosen: lower, strength: lower.strength, isLess: true }
+    : { chosen, strength, isLess: false };
+}
+/** Those of one company that can answer now, or all of it when none can. */
+const askedOf = (all: readonly Candidate[], vendor: string | undefined): readonly Candidate[] => {
+  const own = all.filter((c) => c.vendor === vendor);
+  const open = own.filter((c) => c.out === null);
+  return open.length > 0 ? open : own;
+};
+
 /**
  * Which models answer, in order, and why (R-563). It looks at nothing but what it is given, and asks no model. `all`
  * holds only what Automatic may take, the preferred of a strength first; `first`: the company that the owner puts first.
  */
 export function decide(f: Facts, all: readonly Candidate[], first: string | null): Decision | null {
   const ask = wanted(f);
-  let { strength } = ask;
-  let { cause } = ask;
-  let money: Decision['money'];
-
-  let pool = all;
-  if (f.isCareful) {
-    const cheap = all.filter((c) => c.isPlan || c.strength === 'small');
-    // With nothing small to be had the signed limits alone hold, or the bot would be silent long before them.
-    if (cheap.length > 0) pool = cheap;
-  }
-  if (f.kind === 'part' && f.isTainted && f.above !== undefined) {
-    const { above } = f;
-    // A plan has no price to compare with, so there the strength has to do.
-    pool = pool.filter((c) =>
-      above.price === null ? !isAbove(c.strength, above.strength) : !isDearer(c.price, above.price),
-    );
-  }
+  const allowed = forPart(f, all);
+  const cheap = f.isCareful
+    ? forPart(
+        f,
+        all.filter((c) => c.isPlan || c.strength === 'small'),
+      )
+    : [];
+  // With nothing small to be had the signed limits alone hold, or the bot would be silent long before them.
+  const pool = cheap.length > 0 ? cheap : allowed;
   // What holds text from outside does not go to another company, but where its own cannot answer now.
   const [vendor, ...others] = vendorsOf(f, pool, first);
   if (vendor === undefined) return null;
   const own = pool.filter((c) => c.vendor === vendor);
-  const open = own.filter((c) => c.out === null);
-  const from = open.length > 0 ? open : own;
-
-  const tokens = f.last?.tokens ?? USUAL.input;
-  let chosen = pick(from, strength);
-  if (chosen === undefined) return null;
-  if (
-    f.leftMicro !== null &&
-    costOf(chosen.price, tokens) > f.leftMicro * SHARE &&
-    isAbove(chosen.strength, 'small')
-  ) {
-    const lower = pick(from, down(chosen.strength));
-    if (lower !== undefined && isAbove(chosen.strength, lower.strength)) {
-      money = 'left';
-      strength = lower.strength;
-      chosen = lower;
-    }
+  const from = askedOf(pool, vendor);
+  const found = affordable(f, from, ask.strength);
+  if (found === null) return null;
+  let { chosen } = found;
+  let { cause } = ask;
+  let money: Decision['money'] = found.isLess ? 'left' : undefined;
+  if (pool !== allowed) {
+    // Who would have answered but for the amount of the day; that can be another company.
+    const [free] = vendorsOf(f, allowed, first);
+    const other = affordable(f, askedOf(allowed, free), ask.strength)?.chosen;
+    if (other?.out === null && isAbove(other.strength, chosen.strength)) money = 'careful';
   }
-  if (f.isCareful && pool !== all) {
-    const free = pick(
-      all.filter((c) => c.vendor === vendor && c.out === null),
-      ask.strength,
-    );
-    if (free !== undefined && isAbove(free.strength, chosen.strength)) money = 'careful';
-  }
-  const warm = staysWarm(f, from, chosen, tokens);
+  const warm = staysWarm(f, from, chosen, f.last?.tokens ?? USUAL.input);
   if (warm !== null && money === undefined) {
     chosen = warm;
     cause = 'stays';
   }
 
-  const meant = pick(own, strength);
+  const meant = pick(own, found.strength);
   const isOut = meant !== undefined && meant.out !== null && !sameRef(meant.ref, chosen.ref);
   const gone = isOut ? meant : vendorOut(f, pool, first, vendor);
   return {

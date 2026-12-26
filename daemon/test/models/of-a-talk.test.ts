@@ -110,7 +110,7 @@ test('requests.of_a_talk: all that is cleaned for a provider is cleaned as the w
       const args = argsAt(text, m.index + m[0].length - 1);
       if (!/'provider'|\bPLACE\b/.test(args)) continue;
       seen.add(file);
-      if (!/\bthread\b|\bwhose\b/.test(args)) without.push(file);
+      if (!/\bthread\b(?!: null)|\bwhose\b/.test(args)) without.push(file);
     }
   }
   for (const file of ['models/outbound.ts', 'runtime/claude-plan/runtime.ts', 'tools/web/search-tool.ts'])

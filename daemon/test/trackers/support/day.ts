@@ -3,7 +3,6 @@ import type { TestContext } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { trackersModule } from '../../../src/trackers/module.ts';
-import { shippedTemplates } from '../../../src/trackers/templates.ts';
 import type { Template } from '../../../src/trackers/types.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
 import { sends, watch } from '../../documents/support/talk.ts';
@@ -11,7 +10,7 @@ import { onOneDisk } from '../../support/open-folder.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { typed } from '../../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
-import { PIPELINE } from './lab.ts';
+import { PIPELINE, withShipped } from './lab.ts';
 
 export interface TrackerDay extends WholeDaemon {
   /** A tracker as the owner edits it. */
@@ -47,7 +46,7 @@ export async function trackerDay(
       m.name === 'documents'
         ? documentsModule({ folder, sandbox: new PlainRunner() })
         : m.name === 'trackers'
-          ? trackersModule({ templates: [...shippedTemplates(), ...templates] })
+          ? trackersModule({ templates: withShipped(templates) })
           : onOneDisk(m, folder),
   })) as TrackerDay;
   watch(d.script);

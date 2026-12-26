@@ -6,6 +6,8 @@ import { format, parse, scaled } from '../decimal.ts';
 import type { DateOrder } from '../types.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import type { Placed } from '../fit.ts';
+import type { RowsPlan } from '../append.ts';
+import { refOf } from '../refs.ts';
 
 /** A text file with one sign for each unit of its encoding, so that a place in the text is a place in the file. */
 interface Units {
@@ -227,6 +229,68 @@ function numberFor(
   return as === 'brackets' ? `(${written})` : as === 'last' ? `${written}${last || '-'}` : `-${written}`;
 }
 
+const fieldOf = (text: string, mark: string, isQuoted: boolean): string =>
+  isQuoted || text.includes(mark) || /["\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+const noSign = (ref: string): never => {
+  throw new DocFault(
+    'unsupported',
+    `${ref}: the encoding of this file has no sign for a letter of the new text`,
+  );
+};
+
+/** Writes new lines behind the last one of a table, each value as the last line writes it. */
+export function appendCsv(
+  bytes: Buffer,
+  book: Book,
+  plan: RowsPlan,
+  o: { formulasAsText: boolean },
+): {
+  bytes: Buffer;
+  manifest: { part: string; was: [number, number]; now: [number, number]; kind: 'row' }[];
+  asText: string[];
+  notes: string[];
+} {
+  const units = unitsOf(bytes);
+  const { mark, skip } = book.fields ?? { mark: ',', skip: 0 };
+  const { table, last, count, sheet } = plan;
+  const line = fieldsIn(units.text, skip, mark, new Set([last])).get(last);
+  const [first, final] = [line?.[0], line?.at(-1)];
+  if (line === undefined || first === undefined || final === undefined)
+    throw needsApp(`the file holds no line ${last}`);
+  // The end of this line, or of the one above where the file ends without one.
+  const end = (at: number): string => /^(?:\r\n|\r|\n)/.exec(units.text.slice(at, at + 2))?.[0] ?? '';
+  const above = /(?:\r\n|\r|\n)$/.exec(units.text.slice(Math.max(0, first.from - 2), first.from))?.[0];
+  const lineEnd = end(final.to) || (above ?? '\n');
+  const [asText, notes]: [string[], string[]] = [[], []];
+  let text = '';
+  for (let row = last + 1; row <= last + count; row++) {
+    const given = plan.cells.filter((c) => c.row === row);
+    const width = Math.max(line.length, ...given.map((c) => c.column));
+    const fields = Array.from({ length: width }, (_, i) => {
+      const cell = given.find((c) => c.column === i + 1);
+      if (cell === undefined) return '';
+      const ref = refOf(row, cell.column);
+      const like: Placed = {
+        ...{ cell: { sheet, ref, value: cell.value }, grid: table.grid, row: last, column: cell.column },
+        ...{ table, holds: table.column(cell.column - plan.left) },
+      };
+      const said = textFor(like, o.formulasAsText, notes);
+      if (said !== cell.value && typeof cell.value === 'string') asText.push(`${sheet}!${ref}`);
+      const made = fieldOf(said, mark, line[i]?.isQuoted === true);
+      return units.write(made) === null ? noSign(ref) : made;
+    });
+    text += lineEnd + fields.join(mark);
+  }
+  const made = units.write(text) ?? noSign(refOf(last + 1, plan.left));
+  const at = units.skip + final.to * units.size;
+  return {
+    bytes: Buffer.concat([bytes.subarray(0, at), made, bytes.subarray(at)]),
+    manifest: [{ part: '', was: [at, at], now: [at, at + made.length], kind: 'row' }],
+    asText,
+    notes: [...new Set(notes)],
+  };
+}
+
 /** Writes values into the fields of a text file. Everything else stays: encoding, quotes, marks and line ends. */
 export function patchCsv(
   bytes: Buffer,
@@ -258,13 +322,7 @@ export function patchCsv(
     const text = textFor(p, o.formulasAsText, notes);
     if (text !== p.cell.value && typeof p.cell.value === 'string')
       asText.push(`${p.cell.sheet}!${p.cell.ref}`);
-    const needsQuotes = field.isQuoted || text.includes(mark) || /["\r\n]|^\s|\s$/.test(text);
-    const made = units.write(needsQuotes ? `"${text.replaceAll('"', '""')}"` : text);
-    if (made === null)
-      throw new DocFault(
-        'unsupported',
-        `${p.cell.ref}: the encoding of this file has no sign for a letter of the new text`,
-      );
+    const made = units.write(fieldOf(text, mark, field.isQuoted)) ?? noSign(p.cell.ref);
     const [from, to] = [field.from, field.to].map((n) => units.skip + n * units.size) as [number, number];
     push(bytes.subarray(at, from));
     manifest.push({ part: '', was: [from, to], now: [size, size + made.length], kind: 'cell' });

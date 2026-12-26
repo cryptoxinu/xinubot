@@ -4,6 +4,7 @@ import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
+import XinuStore
 
 @testable import XinuSync
 

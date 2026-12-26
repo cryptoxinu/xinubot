@@ -129,6 +129,18 @@ import Testing
     tool.waitUntilExit()
     #expect(tool.terminationStatus == 2)
   }
+
+  @Test func theMediaToolIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-media")
+    tool.arguments = ["--help"]
+    tool.standardInput = FileHandle.nullDevice
+    tool.standardOutput = FileHandle.nullDevice
+    tool.standardError = FileHandle.nullDevice
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus != 0)
+  }
 }
 
 @Suite("app") @MainActor struct AppTests {
@@ -179,8 +191,8 @@ import Testing
     #expect(told.last == "Xinu Bot is not running.")
     // Nothing was read before the window opens.
     #expect(assembly.guide.lines.isEmpty)
-    // The vault is built and has no switch. Of those with a switch only the backup is built yet, so there are its row and
-    // those that the app itself needs. Opening reads their states and asks nothing.
+    // The vault and the reading of pictures are built and have no switch. Of those with a switch only the backup is built
+    // yet, so there are its row and those that the app itself needs. Opening reads their states and asks nothing.
     await assembly.guide.open()
     #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
     #expect(assembly.guide.lines.last?.isOn == false)

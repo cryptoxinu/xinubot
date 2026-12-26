@@ -1,0 +1,60 @@
+import Darwin
+import Foundation
+import MediaWork
+
+// xinu-media: one step with one picture or PDF, from its input to its output: a line of JSON, then the bytes of a JPEG.
+// A file can be made to break whoever opens it, and Xinu Host holds the keys, so Xinu Host never opens one itself.
+// `copy` and `draw` open what came from outside, in a sandbox that has nothing but the two ends. `read` and
+// `skim` find the words, with care or quickly; the reader of the system works in no such sandbox, so it is only ever
+// given what `draw` has made, and takes a JPEG alone.
+
+/// Frameworks print what they like, so the answer has an end of its own.
+let answer = FileHandle(fileDescriptor: dup(1))
+_ = dup2(Darwin.open("/dev/null", O_WRONLY), 1)
+
+struct Said: Encodable {
+  var code: String?
+  var message: String?
+  var width: Int?
+  var height: Int?
+  var takenAt: String?
+  var pages: Int?
+  var text: String?
+  var confidence: Int?
+  var coverage: Int?
+}
+func say(_ said: Said, _ bytes: Data = Data()) throws {
+  try answer.write(contentsOf: JSONEncoder().encode(said) + Data([10]) + bytes)
+}
+
+let arguments = CommandLine.arguments.dropFirst()
+let page = arguments.dropFirst().first.flatMap { Int($0) }
+do {
+  // Seconds of the processor. Whatever takes more was made to.
+  var room = rlimit(rlim_cur: 60, rlim_max: 60)
+  setrlimit(RLIMIT_CPU, &room)
+  let data = try FileHandle.standardInput.readToEnd() ?? Data()
+  switch arguments.first {
+  case "copy", "draw":
+    let forWords = arguments.first == "draw"
+    let drawn = try MediaWork.open(
+      data, page: page, for: forWords ? .words : .model)
+    try say(
+      Said(
+        width: drawn.image.width, height: drawn.image.height, takenAt: drawn.takenAt,
+        pages: drawn.pages),
+      jpeg(
+        drawn.image, quality: forWords ? MediaLimits.readingQuality : MediaLimits.quality))
+  case "read", "skim":
+    let found = try words(in: openOwn(data), quick: arguments.first == "skim")
+    try say(
+      Said(text: found.text, confidence: found.confidence, coverage: found.coverage))
+  default: exit(2)
+  }
+} catch let fault as MediaFault {
+  try? say(Said(code: fault.code.rawValue, message: fault.message))
+} catch {
+  // Xinu Host reads nothing from here. It is for whoever runs the tool by hand.
+  try? FileHandle.standardError.write(contentsOf: Data("xinu-media: \(error)\n".utf8))
+  exit(1)
+}

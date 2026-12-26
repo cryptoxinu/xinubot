@@ -1,5 +1,4 @@
 import Look
-import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import XinuCards
@@ -9,8 +8,11 @@ import XinuSync
 
 /// Where the owner writes. The field, the files that go with it, and one button that sends or stops.
 struct Composer: View {
-  @Bindable var model: ThreadModel
+  let model: ThreadModel
+  @Bindable var composer: ComposerState
   let botName: String
+  /// Files that fell onto the talk.
+  @Binding var dropped: [URL]
   /// Files that fell onto the talk.
   @Binding var dropped: [URL]
   /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
@@ -19,27 +21,35 @@ struct Composer: View {
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
   @State private var sent = 0
-  @State private var picksPhotos = false
-  @State private var picksFiles = false
-  @State private var photos: [PhotosPickerItem] = []
+  @State private var isUnderDrop = false
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if let other = model.other { offer(other) }
+      if let other = composer.other { offer(other) }
       TimelineView(.periodic(from: .now, by: 5)) { context in
         if model.offersNewThread(at: context.date) { newThread }
       }
       .fixedSize(horizontal: false, vertical: true)
-      if let about = model.about { subject(about) }
-      if let problem = model.problem {
+      if let about = composer.about { subject(about) }
+      if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
+      if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
+      if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
+      if let place = composer.placeNote {
+        note(Text(place), id: "composer.place")
+      } else if composer.attachments.indices.contains(where: composer.goesWithNotes) {
+        note(Text(AttachmentTile.withNotes), id: "composer.notes")
+      }
+      if let late = composer.readings.first(where: { $0.state == .late }) {
+        note(Self.late(isPhoto: late.isPhoto), id: "composer.late_note")
+      }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          add
+          AddMenu(composer: composer)
           field
         }
       }
@@ -49,24 +59,16 @@ struct Composer: View {
     .padding(.bottom, gap)
     .frame(maxWidth: Size.column + 2 * Space.xl)
     .frame(maxWidth: .infinity)
-    .photosPicker(
-      isPresented: $picksPhotos, selection: $photos, maxSelectionCount: 10, matching: .images
-    )
-    .fileImporter(
-      isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true
-    ) { result in
-      if case .success(let urls) = result { urls.forEach(take) }
+    .onDrop(of: [.item], isTargeted: $isUnderDrop) { dropped in
+      let files = dropped.filter(\.isFile)
+      take(files)
+      return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
     .onChange(of: dropped) { _, urls in
       guard !urls.isEmpty else { return }
       dropped = []
-      urls.forEach(take)
-    }
-    .onChange(of: photos) { _, items in
-      guard !items.isEmpty else { return }
-      photos = []
-      Task { for item in items { await take(item) } }
+      take(urls.map { PickedItem(url: $0) })
     }
   }
 
@@ -79,29 +81,37 @@ struct Composer: View {
 
   // MARK: Parts
 
-  private var add: some View {
-    Menu {
-      Button("Photo", systemImage: "photo") { picksPhotos = true }
-      Button("File", systemImage: "doc") { picksFiles = true }
-    } label: {
-      RoundLabel("Add", "plus", side: Size.field)
-    }
-    .menuIndicator(.hidden).buttonStyle(.plain).help("Add a photo or a file")
-    .accessibilityIdentifier("composer.add")
+  /// Something about the files that the owner should know before Send.
+  private func note(_ words: Text, id: String) -> some View {
+    words.font(Letters.small).foregroundStyle(Tint.text2).accessibilityIdentifier(id)
+  }
+
+  static func lost(_ count: Int) -> Text {
+    count == 1
+      ? Text("1 file was not added. Pick it again.")
+      : Text("\(count) files were not added. Pick them again.")
+  }
+
+  private static func late(isPhoto: Bool) -> Text {
+    isPhoto
+      ? Text("A photo is not here yet. It may still be in iCloud. You can send without it.")
+      : Text("A file is not here yet. You can send without it.")
   }
 
   private var field: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if !model.attachments.isEmpty { files }
+      if !composer.attachments.isEmpty || !composer.readings.isEmpty {
+        AttachmentRow(composer: composer)
+      }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, label: String(localized: "Ask \(botName)"),
+          text: $composer.text, label: String(localized: "Ask \(botName)"),
           maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
-          onChange: model.edited, onSubmit: send, onFiles: { $0.forEach(take) }
+          onChange: composer.edited, onSubmit: send, onFiles: take
         )
         .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
-          if model.text.isEmpty {
+          if composer.text.isEmpty {
             Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
@@ -112,14 +122,21 @@ struct Composer: View {
       }
     }
     .padding(.leading, Compat.isPhone ? Corner.menu : Space.card)
-    .padding(.trailing, (Size.field - Size.fieldButton) / 2)
+    .padding(.trailing, rim)
     .floating(.field)
+    .outlined(.field, isUnderDrop)
+  }
+
+  /// Between the round buttons and the edge of the field.
+  private var rim: CGFloat {
+    textSize.isAccessibilitySize
+      ? (Size.fieldLargest - Size.fieldButtonLargest) / 2 : (Size.field - Size.fieldButton) / 2
   }
 
   /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
   private var actions: some View {
     // The circles are smaller than what a finger hits, and that must not touch either.
-    HStack(spacing: Size.field - Size.fieldButton + Space.m) {
+    HStack(spacing: Space.m + 2 * rim) {
       if model.canStop {
         button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
@@ -127,10 +144,10 @@ struct Composer: View {
         .keyboardShortcut(".", modifiers: .command).help("Stop")
       }
       if model.offersSend {
-        button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
+        button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
       }
     }
-    .padding(.bottom, (Size.field - Size.fieldButton) / 2)
+    .padding(.bottom, rim)
   }
 
   private func button(
@@ -141,30 +158,6 @@ struct Composer: View {
       .buttonStyle(.plain)
       .disabled(!isReady)
       .accessibilityIdentifier(id)
-  }
-
-  private var files: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: Space.s) {
-        ForEach(model.attachments, id: \.blob) { file in
-          HStack(spacing: Space.xs) {
-            Image(systemName: ShownFile(file).isPicture ? "photo" : "doc.text").foregroundStyle(
-              Tint.ink
-            )
-            .accessibilityHidden(true)
-            Text(file.name).font(Letters.small).lineLimit(1).truncationMode(.middle)
-            Button("Remove \(file.name)", systemImage: "xmark.circle.fill") { model.remove(file) }
-              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
-              .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
-          }
-          .padding(.leading, Space.m)
-          .background(Tint.fillSoft, in: .capsule)
-          .frame(maxWidth: Size.tableColumn)
-        }
-      }
-    }
-    .scrollIndicators(.hidden)
-    .padding(.top, Space.m)
   }
 
   private var newThread: some View {
@@ -184,7 +177,7 @@ struct Composer: View {
       Text(TaskWords.changes(title)).font(Letters.second.medium).foregroundStyle(Tint.ink)
         .lineLimit(1)
         .accessibilityIdentifier("composer.about")
-      Button("Leave it as it is", systemImage: "xmark.circle.fill") { model.dropAbout() }
+      Button("Leave it as it is", systemImage: "xmark.circle.fill") { composer.dropAbout() }
         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
         .frame(minWidth: Size.target, minHeight: Size.target)
         .accessibilityIdentifier("composer.about.drop")
@@ -198,9 +191,9 @@ struct Composer: View {
       Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
       Text(Composition.offered(other)).font(Letters.second).lineLimit(3)
       HStack(spacing: Space.s) {
-        WordButton("Use this", .ink, id: "composer.other.use") { model.settle(useOther: true) }
+        WordButton("Use this", .ink, id: "composer.other.use") { composer.settle(useOther: true) }
         WordButton("Keep mine", id: "composer.other.keep") {
-          model.settle(useOther: false)
+          composer.settle(useOther: false)
         }
       }
     }
@@ -212,25 +205,17 @@ struct Composer: View {
   // MARK: Acting
 
   private func send() {
-    guard model.canSend else { return }
+    guard composer.canSend else { return }
     sent += 1
     didSend()
-    Task { await model.send() }
+    Task { await composer.send() }
   }
 
-  private func take(_ item: PhotosPickerItem) async {
-    guard let data = try? await item.loadTransferable(type: Data.self) else {
-      model.problem = "This photo cannot be read."
-      return
-    }
-    let type = item.supportedContentTypes.first ?? .jpeg
-    await model.attach(
-      data, name: "Photo.\(type.preferredFilenameExtension ?? "jpg")",
-      mediaType: type.preferredMIMEType ?? "image/jpeg")
-  }
+  /// Pasted or dropped.
+  private func take(_ providers: [NSItemProvider]) { take(providers.map { PickedItem($0) }) }
 
-  private func take(_ url: URL) {
-    let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-    Task { await model.attach(contentsOf: url, mediaType: type ?? "application/octet-stream") }
+  private func take(_ items: [PickedItem]) {
+    guard !items.isEmpty else { return }
+    Task { await composer.take(items) }
   }
 }

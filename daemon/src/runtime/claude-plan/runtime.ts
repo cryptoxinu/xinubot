@@ -15,25 +15,28 @@
  *    boundary (rule 11); a limit ends the turn rather than offering a second login of the same vendor (standing ruling).
  */
 import { mkdir, rm } from 'node:fs/promises';
-import type { ErrorBody, Labels } from '@xinu/proto';
+import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
-import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
+import { modelName } from '../../models/names.ts';
+import { NOT_IN_PLAN } from '../../models/plan-door.ts';
+import type { ContextPolicy, ModelRef, Skipped, TokenUsage } from '../../models/types.ts';
+import type { PicturePlace, Pictures } from '../../pictures/types.ts';
 import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
 import type { JsonBlob } from '../../tools/stored.ts';
-import type { DeclinedBy, EndReason, StoredStep, Tail } from '../context.ts';
+import { type DeclinedBy, type EndReason, type StoredStep, type Tail, isAnswered } from '../context.ts';
 import { doneSince, turnedDown, turnsDown, wishIn } from '../declined.ts';
 import { Curtain, type Held, type HeldSteps, REFUSED, heldStep } from '../held.ts';
 import {
   type Entry,
   type Part,
   bare,
-  beginsRun,
-  isOwners,
+  isAsk,
   joined,
   labelsOf,
   part,
@@ -46,13 +49,15 @@ import { refOf } from '../../tools/outcome.ts';
 import type { Resumed } from '../../tools/types.ts';
 import { readTo } from '../input.ts';
 import type { Judging } from '../judging.ts';
+import type { PictureReader } from '../picture-reader.ts';
+import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
-import type { NoteOf } from '../pictures.ts';
 import { signedOut } from '../plan-logins.ts';
+import { type PlanPicture, type ReadForPlan, picturesFor, readForPlan } from '../plan-pictures.ts';
 import type { Ready } from './install.ts';
 import { lockdown } from './lockdown.ts';
 import { buildUserMessage } from './message.ts';
@@ -92,6 +97,8 @@ export interface StepStore {
   takeBack: HeldSteps['takeBack'];
   /** This conversation's newest step, so a restart can see whether this run's last step already answered (EN-18). */
   tail(threadId: string): Promise<Tail | null>;
+  /** How many inputs of this run no answer has ended yet, the newest of them behind the last answer that did. */
+  open(runId: string): Promise<number>;
 }
 
 export interface RuntimeDeps {
@@ -122,10 +129,12 @@ export interface RuntimeDeps {
   workDir: (threadId: string) => string;
   /** Whether this profile's provider may train on what it is sent (R-114); `unknown` is treated as yes. */
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
-  /** Reads an image blob's bytes as base64 for the SDK; absent, or null, means the picture cannot be passed (N12). */
-  image?: ((blob: string, mediaType: string) => Promise<{ base64: string } | null>) | undefined;
-  /** The note that stands for a picture in the handover, so it survives across children (LN-19). Absent: "(a picture)". */
-  noteOf?: NoteOf | undefined;
+  /** L48: the copies that this model may see, and the note of every other picture. Without it nobody reads pictures. */
+  pictures: () => Pictures | null;
+  /** Has another model look at pictures, for an owner who chose one for them (BR8-36) or a model that sees none. */
+  look: PictureReader['look'];
+  /** Whether this model of the plan can be shown a picture. One of which nothing is known cannot. */
+  sees: (ref: ModelRef) => boolean;
   /** Reports a reached plan limit to the L04 breaker, so the next message is held back, not sent to a fresh child (N9). */
   reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
@@ -142,9 +151,11 @@ export interface RuntimeDeps {
   /**
    * Reports that the login's billing is no longer the plan alone — a frame showed paid overage on, bought credits are
    * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
-   * next model instead (LN-4). Default: a breaker trip, the same lever as a limit.
+   * next model instead (LN-4). Default: the time of the lapse is recorded.
    */
   reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
+  /** Reports that the vendor has no such model for this plan, so that the next message goes to another one. */
+  reportModelRefused?: ((profile: string, model: string) => void) | undefined;
   /**
    * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and reads it back. A new run uses a
    * fresh runtime object, so comparing only the in-memory account catches a login swap within one run but not between
@@ -201,23 +212,28 @@ function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
 }
 
 /**
- * Carries this run's last, still-unanswered owner message out of the handover record and into the live prompt (EN-18).
- * `live` holds the owner's own parts of that message (their words, a file, a described picture) — the question the model
- * must answer now; `record` is the rest of the history, including the tool calls that ran, which stays a record not to
- * act on again. Null when no such owner message of this run is found, so the caller falls back to the plain path.
+ * Carries what this run has asked and not answered out of the handover record and into the live prompt (EN-18, CHANGES
+ * 1032): its last `open` inputs, whole and in their order, as they went out the first time. `record` is the rest of the
+ * history, including the tool calls that ran, which stays a record not to act on again. Null when there is none of them.
  */
-function splitLastAsk(history: readonly Entry[], runId: string): { record: Entry[]; live: Entry[] } | null {
-  const at = history.findLastIndex((e) => e.run === runId && beginsRun(e));
-  if (at < 0) return null;
-  const ask = history[at];
-  if (ask === undefined) return null;
-  const live = ask.parts.filter(isOwners);
-  if (live.length === 0) return null;
-  const record = history
-    .map((e, i) => (i === at ? { ...e, parts: e.parts.filter((p) => !isOwners(p)) } : e))
-    .filter((e) => e.parts.length > 0);
-  return { record, live: [{ ...ask, parts: live }] };
+function splitAsked(
+  history: readonly Entry[],
+  runId: string,
+  open: number,
+): { record: Entry[]; live: Entry[] } | null {
+  const asks = open === 0 ? [] : history.filter((e) => e.run === runId && isAsk(e)).slice(-open);
+  if (asks.length === 0) return null;
+  const isLive = (e: Entry): boolean => asks.includes(e);
+  return {
+    record: history.flatMap((e) => (isLive(e) ? only(e, isResult) : [e])),
+    live: asks.flatMap((e) => only(e, (p) => !isResult(p))),
+  };
 }
+const isResult = (p: Part): boolean => p.kind === 'result';
+const only = (e: Entry, which: (p: Part) => boolean): Entry[] => {
+  const parts = e.parts.filter(which);
+  return parts.length === 0 ? [] : [{ ...e, parts }];
+};
 
 /** What one turn carries while it runs. */
 interface Turn {
@@ -229,6 +245,10 @@ interface Turn {
   ref: ModelRef;
   /** The assistant text streamed so far, kept so the step's output is stored and a kill can restart it. */
   said: string;
+  /** The pictures that went out with it. */
+  shown: string[];
+  /** Set when it saw pictures that the owner meant another model to look at: who was passed over, and why. */
+  instead: Skipped[] | null;
   /** Of it, what came since the last call: what the model says to the order in the end. */
   last: string;
   /** Keeps back what may be the beginning of a refusal. */
@@ -316,7 +336,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   constructor(deps: RuntimeDeps) {
     // What a child still says of a sign-in that is gone would hold it back, or name its owner, once more.
     const { signal } = this.#left;
-    const { rememberAccount, reportBillingLapsed } = deps;
+    const { rememberAccount, reportBillingLapsed, reportModelRefused } = deps;
     this.#deps = {
       ...deps,
       reportLimit: (p, resetsAt) => {
@@ -327,6 +347,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       },
       reportBillingLapsed: (p, why) => {
         if (!signal.aborted) reportBillingLapsed?.(p, why);
+      },
+      reportModelRefused: (profile, model) => {
+        if (!signal.aborted) reportModelRefused?.(profile, model);
       },
       rememberAccount: (profile, account) => {
         if (!signal.aborted) rememberAccount?.(profile, account);
@@ -533,37 +556,46 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
 
-    // A restart may re-drive this run with nothing new and no approved action pending (the owner sent nothing, and no
-    // waiting call resumed). Then look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
+    // This may not be the run's first turn: it goes on after a restart, or as a call that waited has news. A new child
+    // knows nothing of either, so look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
     //   - it ENDED cleanly (`reason === 'end'`): the answer is already stored, and `screen.repair` re-delivers it on a
-    //     crash, so finish without opening a child or asking again — the owner must not be answered twice. A refusal
-    //     that was looked at and kept (`refused`) is such an answer too; one that nobody has judged yet has no reason.
-    //   - it did not end: the owner's message sits in that step, which the handover would otherwise render as a record
-    //     line that says "do not act on it". Carry the owner's parts of it out of the record into this turn's prompt
-    //     ONCE, as the live question after the record (the tool calls that ran stay in the record). The message is
-    //     never re-stored (the continuation step's own input stays empty), so a crash before the answer promotes the
-    //     SAME step again, never a second copy — the owner's words live only in the step that first held them.
+    //     crash, so with nothing new finish without opening a child or asking again — the owner must not be answered twice.
+    //     A refusal that was looked at and kept (`refused`) is such an answer too; one that nobody has judged yet has no
+    //     reason.
+    //   - it did not end: what the owner asked sits in that step, and in those before it that did not end either. The
+    //     handover would otherwise render it as a record line that says "do not act on it". Carry it out of the record
+    //     into this turn's prompt ONCE, after the record and before what is new (the tool calls that ran stay in the
+    //     record). It is never re-stored (the continuation step holds only what is new), so a crash before the answer
+    //     promotes the SAME steps again, never a second copy — the owner's words live only in the step that first held
+    //     them. Neither something new nor the end of an approved call stands in its place: that lost the question, or
+    //     what was left of it (CHANGES 1032).
     // The test is whether the step ended, not whether its `output` holds anything: `#persistProgress` writes the tool
     // calls of an unfinished turn into `output` with `ref: null` and no reason, so a crash after the first tool call
     // leaves a non-null `output` on a step that never answered — ending on `output !== null` would wrongly finish the
     // run and leave the owner with no answer (OWN-1). This mirrors the native lane, which resumes a turn whose last
     // step has no `ref` set (native.ts #follow).
     let promotion: { record: Entry[]; live: Entry[] } | null = null;
-    if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
-      const tail = await this.#deps.contexts.tail(this.#here().spec.threadId);
-      if (tail !== null && tail.runId === ctx.run.id) {
-        if (tail.step.reason === 'end' || tail.step.reason === 'refused') {
-          yield { type: 'done', reason: 'end' };
-          return;
-        }
-        promotion = splitLastAsk(this.#here().spec.history, ctx.run.id);
+    const tail = await this.#deps.contexts.tail(spec.threadId);
+    if (tail !== null && tail.runId === ctx.run.id) {
+      if (!isAnswered(tail.step))
+        promotion = splitAsked(spec.history, ctx.run.id, await this.#deps.contexts.open(ctx.run.id));
+      else if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
+        yield { type: 'done', reason: 'end' };
+        return;
       }
     }
+
+    // Before a child is opened, which would only wait, and before the step is kept, so that its tools stand right behind it.
+    const read = await this.#readByOthers(
+      [...(promotion?.live ?? []), ...joined(input.input, this.#steered)],
+      ctx,
+      signal,
+    );
 
     const { handover, fresh } = await this.#ensureSession(ctx, signal, promotion?.record ?? null);
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves. On a promotion
-    // the step's own input stays empty — the promoted owner words are pushed below but not re-stored (EN-18).
+    // the step's own input is what is new alone — the promoted words are pushed below but not re-stored (EN-18).
     const turn = this.#begin(input, ctx, resumed);
     this.#current = turn;
     // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
@@ -596,18 +628,31 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       // The real program emits nothing until this first message, so push, then read and check the init frame it then
       // sends, holding all text and tool calls back until the full check passes (LN-2). A reused session is verified.
-      session.push(
-        await buildUserMessage(
-          { redactor: this.#deps.redactor, log: this.#deps.log, image: this.#deps.image },
-          {
-            handover,
-            input: promotion?.live ?? turn.step.input,
-            resumed,
-            runId: ctx.run.id,
-            thread: ctx.run.threadId,
-          },
-        ),
+      const open = promotion?.live ?? [];
+      const seen = await this.#picturesOf(turn, [...open, ...turn.step.input], read.told, signal);
+      const isSeen = (blob: string): boolean => seen.has(blob);
+      const message = await buildUserMessage(
+        {
+          ...{ redactor: this.#deps.redactor, log: this.#deps.log },
+          image: (blob) => Promise.resolve(seen.get(blob) ?? null),
+        },
+        {
+          ...{ handover, resumed, runId: ctx.run.id, thread: ctx.run.threadId },
+          ...{ open: this.#noted(open, isSeen), input: this.#noted(turn.step.input, isSeen) },
+        },
       );
+      const held = this.#heldBack(ctx, signal);
+      if (held !== null) {
+        this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
+        // It does not know what was not sent, so the next turn hands the conversation over anew.
+        await this.#closeSession();
+        yield held;
+        return;
+      }
+      session.push(message);
+      turn.shown = [...seen.keys()];
+      if (seen.size > 0) turn.instead = read.passed;
+      this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
       if (fresh) {
         const failed = await this.#becomeReady(signal);
         if (failed !== null) {
@@ -618,7 +663,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
       }
       this.#armIdle();
-      yield* this.#drain(turn, signal);
+      for await (const e of this.#drain(turn, signal)) {
+        // The owner reads in a line that the plan looked at what another model was meant to.
+        if (e.type === 'done' && e.reason === 'end' && turn.instead !== null)
+          yield { type: 'answered', ref: turn.ref, seen: true, passed: turn.instead };
+        yield e;
+      }
     } finally {
       signal.removeEventListener('abort', onAbort);
       this.#clearIdle();
@@ -662,6 +712,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // The child is asked to stop; if it has not closed within the grace window, close it from here (N8, ruling 7).
     this.#armGrace();
     this.#queue.finish();
+  }
+
+  /** Pictures take a while to read, in which the owner may have said stop or changed what this provider may get. */
+  #heldBack(ctx: RunContext, signal: AbortSignal): Extract<RuntimeEvent, { type: 'done' }> | null {
+    if (signal.aborted) return { type: 'done', reason: 'interrupted' };
+    const decision = admit(this.#factsFor(ctx), this.#deps.admit);
+    if (decision.ok) return null;
+    return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
   }
 
   #resetTurn(): void {
@@ -761,7 +819,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       handover: buildHandover(recordHistory ?? spec.history, {
         now: this.#deps.clock.now(),
         maxChars: this.#deps.handoverMaxChars ?? HANDOVER_MAX_CHARS,
-        ...(this.#deps.noteOf === undefined ? {} : { noteOf: this.#deps.noteOf }),
+        noteOf: this.#noteOf,
       }),
       fresh: true,
     };
@@ -1052,7 +1110,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // arguments never reaches a saved step (BR8-3). What the program is sent is already redacted on the way out, and
     // tool results are cleaned where they are recorded, so what is left here is the model's own text -- parity with the
     // native lane (answer.ts redactJson(.., 'store')).
-    const args = this.#deps.redactor.redactJson(report.args, 'store').value;
+    const whose = { thread: this.#here().spec.threadId, inMemory: true } as const;
+    // Under their own name, so that every field of them is looked at (`WHOLE`).
+    const { value } = this.#deps.redactor.redactJson({ args: report.args }, 'store', whose);
+    const { args } = value as { args: Json };
     this.#toolParts.push(
       part('bot', { type: 'tool_call', id: report.callId, name: report.name, args }, labels),
     );
@@ -1256,6 +1317,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       );
     } else if (err === 'billing_error') {
       this.#lapseBilling(plan.profile, 'the model reported a billing error');
+    } else if (err === 'model_not_found') {
+      this.#breakNow(this.#notInPlan());
     } else if (err === 'rate_limit') {
       // A rate-limit error carried on the frame is a reached limit, like a 429 or a "rejected" frame: the turn ends as a
       // limit, the sign-in is held and the next model answers (LN-33). Arm the short wait so that if the stream then
@@ -1279,6 +1342,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #breakNow(error: ErrorBody): void {
     this.#broken = true;
     this.#queue.push({ type: 'done', reason: 'error', error });
+  }
+
+  /** The vendor has no such model for this plan. The form is that of a limit, so that the next model answers now. */
+  #notInPlan(): ErrorBody {
+    const { plan } = this.#here();
+    this.#deps.reportModelRefused?.(plan.profile, plan.model);
+    return bodyOf(
+      'provider_quota',
+      `${modelName(plan.model)} is ${NOT_IN_PLAN}, so it is passed over for now`,
+      {
+        ownText: true,
+      },
+    );
   }
 
   #here2ref(): ModelRef {
@@ -1355,6 +1431,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // The program may call a refusal an error of the request. It is an answer, and `#drain` has it judged.
     if (this.#isRefused && this.#signInError === null) return { type: 'done', reason: 'end' };
+    // The program asks one address alone, so what is not found there is the model.
+    if (r?.is_error === true && r.api_error_status === 404 && this.#signInError === null)
+      return { type: 'done', reason: 'error', error: this.#notInPlan() };
     // A sign-in error carried on an assistant frame ends the turn as a lost sign-in even when the result has no HTTP
     // status (LN-7); otherwise the HTTP status of the failed request decides the code.
     if (r?.is_error === true || this.#signInError !== null) {
@@ -1427,6 +1506,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       labels: k.labels,
       ref,
       ...{ said: '', last: '', curtain: new Curtain() },
+      shown: [],
+      instead: null,
       usage: null,
       cost: 0,
     };
@@ -1605,6 +1686,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // The model has answered, whatever it said.
     this.#settleSignIn(turn, false);
     if (it === 'stands') {
+      this.#tellOf(
+        turn,
+        this.#deps.redactor.redact(turn.said, 'store', { thread: turn.ctx.run.threadId }).text,
+      );
       yield { type: 'answer', ref: turn.ref };
       yield { type: 'done', reason: 'end' };
       return;
@@ -1705,7 +1790,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const toolParts = this.#toolParts;
     // Store redaction on the answer text before it is recorded (BR8-3), on the whole accumulated string so a secret
     // split across two deltas is still caught. The tool-call arguments were cleaned as each tool finished.
-    const said = this.#deps.redactor.redact(turn.said, 'store').text;
+    const said = this.#deps.redactor.redact(turn.said, 'store', { thread: ctx.run.threadId }).text;
     const words = status === 'done' && said.trim() !== '' ? [textPart('bot', said, labels)] : [];
     const [at, run] = [this.#deps.clock.now(), ctx.run.id];
     const entryOf = (parts: Part[]): Entry | null =>
@@ -1728,6 +1813,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       if (!(e instanceof LeaseLost)) throw e;
       return null;
     }
+    // One that waits has not answered, and who goes on is a new child, which has to see them itself. What may be a
+    // refusal says nothing of them until it was judged.
+    if (output !== null && reason !== 'tool_calls' && hold === undefined) this.#tellOf(turn, said);
     if (output !== null) this.#history.push(output);
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
@@ -1742,4 +1830,62 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (hold === undefined) return null;
     return heldStep(this.#deps, ctx, { ...hold, stepId, blob: blob.sha256, step: open, whole });
   }
+
+  /** What the model said is kept with the pictures that it has seen. */
+  #tellOf(turn: Turn, text: string): void {
+    for (const blob of turn.shown)
+      this.#deps.pictures()?.described(blob, placeOf(turn.ctx), { state: 'shown', text, by: turn.ref });
+  }
+
+  /** Has other models look at new pictures, where the owner chose one for them or the plan's model sees none. */
+  async #readByOthers(asked: readonly Entry[], ctx: RunContext, signal: AbortSignal): Promise<ReadForPlan> {
+    const pictures = this.#deps.pictures();
+    if (pictures === null) return { passed: null, told: new Set() };
+    const { labels } = this.#deps.labels.read(ctx.run.threadId);
+    const answering = this.#here2ref();
+    return readForPlan(
+      { pictures, look: this.#deps.look },
+      {
+        ...{ ctx, sessionId: this.#here().spec.sessionId, place: placeOf(ctx), entries: asked, signal },
+        ...{ answering, sees: this.#deps.sees(answering) },
+        policy: contextPolicy(unionLabels(labels, labelsOf(asked)), ctx.run.space),
+      },
+    );
+  }
+
+  /** What the owner attached may be nothing for this provider, which was admitted before it was known. */
+  async #picturesOf(
+    turn: Turn,
+    asked: readonly Entry[],
+    told: ReadonlySet<string>,
+    signal: AbortSignal,
+  ): Promise<Map<string, PlanPicture>> {
+    const { log } = this.#deps;
+    const pictures = this.#deps.pictures();
+    const { ctx } = turn;
+    if (pictures === null || !admit(this.#factsFor(ctx), this.#deps.admit).ok) return new Map();
+    const all = picturesIn(asked);
+    if (this.#deps.sees(turn.ref)) return picturesFor({ pictures, log }, all, placeOf(ctx), signal);
+    // One that came while the others were looked at stands there as its words, and `look` looks at it.
+    for (const { blob } of all)
+      if (!told.has(blob)) pictures.described(blob, placeOf(ctx), { state: 'words' });
+    return new Map();
+  }
+
+  /** What is known of a picture in this conversation, which stands for it wherever it is not shown. */
+  readonly #noteOf = (blob: string): string | undefined => {
+    const { log, redactor, pictures } = this.#deps;
+    return noteReader({ log: () => log, redactor: () => redactor, pictures })(
+      blob,
+      this.#here().spec.threadId,
+    );
+  };
+
+  /** Entries with the note of each picture that is not shown. */
+  #noted(entries: readonly Entry[], isShown: (blob: string) => boolean): Entry[] {
+    return readAs(entries, isShown, this.#deps.pictures() === null ? null : this.#noteOf);
+  }
 }
+const placeOf = ({ run }: RunContext): PicturePlace => ({
+  ...{ threadId: run.threadId, space: run.space, runId: run.id },
+});
