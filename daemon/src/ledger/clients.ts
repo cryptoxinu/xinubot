@@ -117,5 +117,7 @@ export class Clients {
 
 /** A restore revokes every device, so whoever was heard before it is heard again. */
 export const hearAgain = (t: Tx, now: number): void => putMeta(t, MERGED, null, now);
+/** Whom this database still waits for, by its own word alone. */
+export const unheardIn = (r: Reader): string[] => stillAwaited(r, () => false, mergedIn(r));
 const mergedIn = (r: Reader): string[] => JSON.parse(metaOf(r, MERGED) ?? '[]') as string[];
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);

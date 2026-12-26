@@ -53,14 +53,15 @@ export function newMac(
 }
 
 /** Step 3 of a start on a new Mac, as the daemon does it. */
-export async function step3(mac: NewMac, o: { free?: number } = {}): Promise<void> {
+export async function step3(mac: NewMac, o: { free?: number | (() => number) } = {}): Promise<void> {
   const helper = new FakeHelper({ fixtures: {}, secrets: mac.secrets, backup: mac.backup });
   const log = createLogger({ write: () => undefined, clock: systemClock, redactor: new PatternRedactor() });
   const { client } = await connectHelper({ transport: helper.transport, clock: systemClock, log });
   openDataDir(mac.root);
   try {
     const { free } = o;
-    await placeRestore(client, mac.root, free === undefined ? {} : { free: () => Promise.resolve(free) });
+    const now = typeof free === 'number' ? () => free : free;
+    await placeRestore(client, mac.root, now === undefined ? {} : { free: () => Promise.resolve(now()) });
   } finally {
     client.close();
   }

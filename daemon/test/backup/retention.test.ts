@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { trouble } from '../../src/backup/destination.ts';
 import {
   type KnownSet,
   type PurgeLine,
@@ -10,9 +11,9 @@ import {
   keptByAge,
   toRemove,
 } from '../../src/backup/retention.ts';
-import { inOrder, readSetName, setName } from '../../src/backup/set.ts';
+import { blobName, inOrder, readSetName, setName } from '../../src/backup/set.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
-import { backupLab, plainFiles } from '../support/backup-lab.ts';
+import { type BackupLab, backupLab, plainFiles } from '../support/backup-lab.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOON = Date.UTC(2027, 0, 4, 12); // a Monday
@@ -197,6 +198,119 @@ test('prune.new_set_first: with no new set the last one outlives its day and goe
   const [last] = lab.sets();
   await lab.runner.keep(String(last), false);
   assert.deepEqual(lab.sets(), [], 'also the last one');
+});
+
+test('prune.new_set_first: the mark on the disk counts, also when the Mac was stopped before it knew of it', async (t) => {
+  const lab = await backupLab(t);
+  await lab.say('the words that go');
+  const { set: kept } = await lab.runner.run('nightly');
+  lab.purge('tmb_1');
+  const index = join(lab.dir.root, 'backup-index.json');
+  const before = readFileSync(index);
+  await lab.runner.keep(kept, true);
+  writeFileSync(index, before);
+  lab.restart();
+  await lab.clock.advance(8 * DAY);
+  await lab.runner.run('nightly');
+  assert.ok(lab.sets().includes(kept));
+  assert.deepEqual(
+    lab.runner.sets().map((s) => s.kept),
+    [['tmb_1'], null],
+  );
+
+  // A second purge, and the disk does not say whether the owner has kept it again: nothing goes on a guess.
+  lab.purge('tmb_2');
+  await lab.clock.advance(8 * DAY);
+  lab.to.beforeGet = (name) => {
+    if (name.endsWith('kept.age')) throw trouble('destination_unreadable');
+  };
+  await assert.rejects(lab.runner.run('nightly'), reasonIs('destination_unreadable'));
+  assert.ok(lab.sets().includes(kept));
+  lab.to.beforeGet = null;
+  await lab.runner.run('nightly');
+  assert.ok(!lab.sets().includes(kept), 'the mark names the first purge alone');
+});
+
+test('sets.stale: a purge that keeps the older sets marks them once, and a later one asks again', async (t) => {
+  const lab = await backupLab(t);
+  await lab.say('the words that go');
+  const { set: older } = await lab.runner.run('nightly');
+  lab.to.present = false;
+  lab.purge('tmb_1', { keep: true });
+  assert.deepEqual(lab.runner.olderSets(), { count: 0, deleteBy: null, waitsForNewSet: false });
+  await assert.rejects(lab.runner.run('nightly'), reasonIs('destination_missing'));
+  lab.restart();
+  lab.to.present = true;
+  await lab.clock.advance(8 * DAY);
+  const { set: fresh } = await lab.runner.run('nightly');
+  assert.deepEqual(lab.sets(), [older, fresh]);
+  // Outside the count of the days, like one that the owner kept by hand, and known from the disk alone.
+  rmSync(join(lab.dir.root, 'backup-index.json'));
+  lab.restart();
+  await lab.runner.run('nightly');
+  assert.deepEqual(
+    lab.runner.sets().map((s) => s.kept),
+    [['tmb_1'], null],
+  );
+
+  // On this set the owner thinks again, and the purge does not mark it a second time.
+  await lab.runner.keep(older, false);
+  await lab.runner.run('nightly');
+  assert.ok(!lab.sets().includes(older));
+
+  const [next = ''] = lab.sets();
+  await lab.clock.advance(1000);
+  lab.purge('tmb_2', { keep: true });
+  await lab.clock.advance(DAY);
+  await lab.runner.run('nightly');
+  lab.purge('tmb_3');
+  assert.ok(lab.runner.stale().some((s) => s.name === next && s.kept !== null));
+  await lab.clock.advance(8 * DAY);
+  await lab.runner.run('nightly');
+  assert.ok(!lab.sets().includes(next));
+});
+
+/** The sealed files that lie there, and those that the sets there name. */
+async function storedAndNamed(lab: BackupLab): Promise<[string[], string[]]> {
+  const named = new Set<string>();
+  for (const name of lab.sets())
+    for (const b of (await lab.open(name)).manifest.blobs) named.add(blobName(b.stored));
+  return [(await lab.to.folder.list('blobs/')).map((f) => f.name).sort(), [...named].sort()];
+}
+
+test('sets.stale: a file that was sent for a set which was never finished goes with the next good one', async (t) => {
+  const lab = await backupLab(t);
+  await lab.say('a picture that stays', 2000);
+  const picture = String(await lab.say('a picture that goes', 3000));
+  watchFaults(async (p) => {
+    if (p !== 'before_db_put') return;
+    watchFaults(null);
+    lab.purge('tmb_1');
+    lab.store.tx((tx) => lab.blobs.dropRef(tx, picture));
+    await lab.runner.stop();
+  });
+  await assert.rejects(lab.runner.run('nightly'), reasonIs('stopped'));
+  await lab.runner.idle();
+  assert.equal((await storedAndNamed(lab))[0].length, 2, 'both were sent');
+  lab.restart();
+  await lab.runner.run('nightly');
+  const [stored, named] = await storedAndNamed(lab);
+  assert.equal(named.length, 1);
+  assert.deepEqual(stored, named);
+});
+
+test('sets.stale: what only a set named that somebody took off the disk goes too', async (t) => {
+  const lab = await backupLab(t);
+  await lab.say('a picture that stays', 2000);
+  const picture = String(await lab.say('a picture that goes', 3000));
+  const { set: first } = await lab.runner.run('nightly');
+  lab.store.tx((tx) => lab.blobs.dropRef(tx, picture));
+  rmSync(join(lab.to.root, 'sets', first), { recursive: true });
+  await lab.clock.advance(DAY);
+  await lab.runner.run('nightly');
+  const [stored, named] = await storedAndNamed(lab);
+  assert.equal(named.length, 1);
+  assert.deepEqual(stored, named);
 });
 
 test('sets.stale: a blob goes with the last set that names it, and not while a manifest cannot be read', async (t) => {
