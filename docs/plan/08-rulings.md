@@ -7309,8 +7309,9 @@ time it was taken in time, and the first one, the answer and the fact that memor
 
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
-   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
-   one.
+   events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
+   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
+   of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
