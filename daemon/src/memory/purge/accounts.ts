@@ -74,7 +74,7 @@ const CAME: Readonly<Record<string, string>> = {
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
-  ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records'],
+  ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
