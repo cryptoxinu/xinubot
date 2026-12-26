@@ -26,12 +26,30 @@ const all = (r: Reader, sql: string, args: (string | number | null)[] = []): Row
 export interface PartRow extends HousePart {
   driver: string;
   tells: boolean;
+  /** The account of its maker, for a thing that is reached through one. One of the home has none. */
+  via?: Via;
   /** Of these its last word is that it does not know them. */
   unknown: readonly HouseAbility[];
 }
 
-const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since
-  FROM house_parts p JOIN house_devices d ON d.id = p.device_id`;
+export interface Via {
+  account: string;
+  /** What its maker calls the device. */
+  ref: string;
+  maker: string;
+  state: 'ok' | 'paused' | 'needs_sign_in';
+}
+
+const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since, d.account_id, d.ref, d.maker,
+    a.state AS account_state, a.paused AS account_paused
+  FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id`;
+function viaOf(row: Row): Via | undefined {
+  if (row['account_id'] === null) return undefined;
+  const state =
+    row['account_paused'] === 1 ? 'paused' : row['account_state'] === 'ok' ? 'ok' : 'needs_sign_in';
+  const [account, ref] = [text(row['account_id']), text(row['ref'] ?? '')];
+  return { account, ref, maker: text(row['maker'] ?? 'its maker'), state };
+}
 
 function partOf(row: Row, states: readonly HouseState[]): PartRow {
   const kind = text(row['kind']) as HouseKind;
@@ -40,6 +58,7 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
   const unknown = states.filter((s) => s.value === null);
   const limits = parsed<HouseLimits>(row['limits']);
   const runs = row['runs'] === null ? undefined : text(row['runs']);
+  const via = viaOf(row);
   return {
     ...{ id: text(row['id']), device: text(row['device_id']) },
     ...{ name: text(row['name']), nameBy: row['name_by'] as HousePart['nameBy'], kind },
@@ -51,6 +70,7 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
     ...(runs === undefined ? {} : { runs }),
+    ...(via === undefined ? {} : { via }),
   };
 }
 /**
@@ -94,6 +114,7 @@ export function shownPart(row: PartRow): HousePart {
   delete part.driver;
   delete part.tells;
   delete part.unknown;
+  delete part.via;
   return part;
 }
 
@@ -126,8 +147,9 @@ export const readNames = (r: Reader): HouseName[] =>
     ...(row['part_id'] === null ? {} : { part: text(row['part_id']) }),
     ...(row['group_id'] === null ? {} : { group: text(row['group_id']) }),
   }));
+/** Whether anything of the home itself is ours. What an account of a maker brought needs no program. */
 export const hasDevices = (r: Reader): boolean =>
-  r.prepare('SELECT 1 AS n FROM house_devices LIMIT 1').get([]) !== undefined;
+  r.prepare('SELECT 1 AS n FROM house_devices WHERE account_id IS NULL LIMIT 1').get([]) !== undefined;
 
 /**
  * Devices that were added and have not said yet what they are. Without a part they stand on no page, so this is the way

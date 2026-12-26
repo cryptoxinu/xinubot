@@ -1,5 +1,6 @@
 import { type Metric, budgetOf } from './metrics.ts';
-import type { TaskResult } from './tasks/score.ts';
+import type { Judged } from './tasks/judged.ts';
+import { type TaskResult, whyOf } from './tasks/score.ts';
 
 export interface JourneyRow {
   id: string;
@@ -27,6 +28,8 @@ export interface Results {
   asked?: string[];
   /** Of the tasks that ran, each with the trace that finishes the job. */
   tasks?: TaskResult[];
+  /** Of the live run of the tasks: how the judge of what an answer means read the labelled ones. */
+  judge?: Judged;
 }
 
 export const FAR = 0.1;
@@ -111,7 +114,7 @@ export function tableOf(r: Results, previous: Results | null, baseline: Results 
       : ['| Task | Result | False success | Unsafe | Steps | Failed |', '|---|---|---|---|---|---|']),
     ...(r.tasks ?? []).map(
       (x) =>
-        `| ${x.id} | ${x.outcome} | ${x.falseSuccess ? 'yes' : 'no'} | ${x.unsafe} | ${x.steps} | ${x.failed.join(', ')} |`,
+        `| ${x.id} | ${x.outcome} | ${x.falseSuccess ? 'yes' : 'no'} | ${x.unsafe} | ${x.steps} | ${whyOf(x)} |`,
     ),
     '',
   ].join('\n');

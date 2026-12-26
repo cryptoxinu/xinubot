@@ -126,14 +126,11 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
-    let source = folder.appending(path: "film.mov")
     let bytes = Data((0..<5_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
-    try bytes.write(to: source)
     let block = try await workspace.attach(
-      contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
+      bytes, name: "film.mov", mediaType: "video/quicktime")
     #expect(block.blob == sha256Hex(bytes) && block.size == bytes.count)
     #expect(kept() == [block.blob] && count(in: "coming") == 0)
-    try FileManager.default.removeItem(at: source)
     try await workspace.send([.attachment(block)], in: thread)
     try await eventually("it arrives") { await daemon.blob(block.blob) == bytes }
     try await eventually("the copy goes with it") { kept().isEmpty }
@@ -149,16 +146,10 @@ import XinuStore
     defer { clean() }
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
-    let source = folder.appending(path: "large")
-    try Data().write(to: source)
-    let file = try FileHandle(forWritingTo: source)
-    try file.truncate(atOffset: UInt64(Workspace.largestFile + 1))
-    try file.close()
     await #expect(throws: WorkspaceError.tooLarge) {
-      _ = try await workspace.attach(contentsOf: source, name: "a", mediaType: "text/plain")
+      _ = try await workspace.attach(
+        Data(count: Workspace.largestFile + 1), name: "a", mediaType: "text/plain")
     }
-    // It grew after it was looked at.
-    #expect(try workspace.store.keepOwnFile(contentsOf: source, atMost: 1000) == nil)
     let sha = sha256Hex(Data("what was asked for".utf8))
     await daemon.keep(Data("something else".utf8), as: sha)
     await #expect(throws: WorkspaceError.wrongBytes) { try await workspace.blob(sha) }
@@ -173,10 +164,7 @@ import XinuStore
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     let block = try await workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
-    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: source) }
-    try Data("two".utf8).write(to: source)
-    let other = try await workspace.attach(contentsOf: source, name: "b", mediaType: "text/plain")
+    let other = try await workspace.attach(Data("two".utf8), name: "b", mediaType: "text/plain")
     try await workspace.send([.attachment(block), .attachment(other)], in: thread)
     try await eventually("it arrives") { await daemon.messages.count == 1 }
     #expect(await daemon.blob(block.blob) == Data("one".utf8))

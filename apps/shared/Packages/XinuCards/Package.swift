@@ -26,9 +26,17 @@ let package = Package(
     // Draws every card of a module and looks for the colour of the mark on it. Empty in a release build.
     .target(
       name: "XinuCardsTesting",
-      dependencies: ["XinuCards", "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync"],
+      dependencies: [
+        "XinuCards", "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync",
+        .product(name: "XinuPlatform", package: "XinuPlatform"),
+      ],
       path: "Testing"),
     .testTarget(
-      name: "XinuCardsTests", dependencies: ["XinuCards", "XinuCardsTesting", "XinuSeal"]),
+      name: "XinuCardsTests",
+      dependencies: [
+        "XinuCards", "XinuCardsTesting", "XinuSeal",
+        .product(name: "XinuCompat", package: "XinuPlatform"),
+        .product(name: "XinuPlatform", package: "XinuPlatform"),
+      ]),
   ],
   swiftLanguageModes: [.v6])

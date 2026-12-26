@@ -9,6 +9,8 @@ import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
+import { keptSetLoad } from '../../live/skills/set.ts';
+import { MEANINGS } from '../../src/tasks/meanings.ts';
 import { LIVE, capOf, estimate, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
@@ -75,13 +77,17 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
   assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 2, String(one?.dollars));
-  assert.equal(tasksLoad().cheap?.requests, Object.keys(TASKS).length, 'each answer may be looked at');
+  // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
+  const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
+  assert.equal(tasksLoad().cheap?.requests, looks);
   assert.deepEqual(Object.keys(LIVE).sort(), [
     'cache-share',
+    'lookups',
     'memory',
     'models',
     'prefix',
     'skills',
+    'skills-set',
     'style',
     'task-picks',
     'task-routes',
@@ -91,6 +97,10 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   ]);
   const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
   assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
+  // The kept set, at each provider alone, and at the two whose keys the owner has.
+  const kept = estimate(await keptSetLoad());
+  const [first, second] = kept.map((e) => e.dollars ?? 9);
+  assert.ok((first ?? 9) > 1 && (first ?? 9) + (second ?? 9) < 5, JSON.stringify(kept));
   // The orders of L42e, and the cheap model that judges them.
   const [told] = estimate(toldLoad());
   assert.ok((told?.dollars ?? 9) > 0.5 && (told?.dollars ?? 9) < 5, String(told?.dollars));

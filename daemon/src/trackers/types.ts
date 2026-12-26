@@ -53,6 +53,10 @@ export interface Template extends Schema {
   slug: string;
   /** The words that say what it is for. */
   when: string[];
+  /** What a bot has to know before it writes a row. */
+  about?: string;
+  /** The part of the daemon that checks its rows. */
+  keptBy?: string;
 }
 export interface Collection {
   space: string;
@@ -115,6 +119,8 @@ export interface WriteResult {
   proposals: string[];
   /** The fields that nothing in the source speaks for. */
   empty: string[];
+  /** What stands is newer, so nothing was written. */
+  older?: true;
 }
 
 /** One write of one row. `writeRecord` is the only way to a row. */

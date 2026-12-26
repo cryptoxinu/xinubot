@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuReminders
 import XinuRooms
 import XinuSync
 
@@ -179,6 +180,7 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .modifier(HoldsReminders(workspace))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
@@ -299,7 +301,10 @@ struct StageLayer: ViewModifier {
 
   private var opened: Binding<OpenedItem?> {
     Binding(
-      get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
+      // The window of the Mac has it beside the talk.
+      get: {
+        Compat.isPhone && stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil
+      },
       set: { stage.open($0?.id) })
   }
 
@@ -307,12 +312,13 @@ struct StageLayer: ViewModifier {
     Binding(get: { stage.signing }, set: { if $0 == nil { stage.endSigning() } })
   }
 
-  /// It comes back when the owner has signed or put the signature away. A screen that has its place in the window of the
-  /// Mac is no sheet, not even for a moment.
+  /// It comes back when the owner has signed or put the signature away, and on the phone when they have closed the card
+  /// that lies over it: of two sheets at once the system shows only the first. A screen that has its place in the
+  /// window of the Mac is no sheet, not even for a moment.
   private var surface: Binding<SurfaceRoute?> {
     Binding(
       get: {
-        guard stage.signing == nil else { return nil }
+        guard stage.signing == nil, !Compat.isPhone || stage.opened == nil else { return nil }
         return stage.surface.flatMap {
           let hasPlace = !Compat.isPhone && stage.catalog.place(of: $0.surface) != .sheet
           return hasPlace ? nil : $0
@@ -344,54 +350,97 @@ struct LinkQuestion: View {
 
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
+  enum Place { case sheet, page, panel }
+
   let id: CardId
   /// Where a link says that it is. Its older events are read when the card is not here.
   var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
-  var isPage = false
+  var place = Place.sheet
   let close: () -> Void
   @State private var model: ThreadModel?
-  @State private var isGone = false
+  @State private var search = Search.on
+  /// Each look for the card, the first one too.
+  @State private var looks = 0
+
+  private enum Search { case on, gone, notYet }
 
   var body: some View {
     Group {
-      if let model, let card = model.content.cards.first(where: { $0.id == id }) {
-        CardScreen(
-          CardFrame(
-            card: card, status: model.status(of: card, now: workspace.now()),
-            bot: roster.face(of: card.threadId), stage: stage,
-            labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
-            fullScreen: true),
-          kind: Words.kind(card.kind), isPage: isPage, close: close)
-      } else if isGone || model?.isLoaded == true {
-        VStack {
-          Hero(
-            .app, state: .idle, title: Text("This item is no longer here"),
-            line: Text("It was answered, or it ran out."))
+      if place == .panel {
+        CardPanelFrame(
+          bot: roster.face(of: card?.threadId ?? thread ?? ""),
+          kind: card.map { Words.kind($0.kind) }
+        ) {
+          if let model, let card, let whole {
+            whole.modifier(Seen(cards: [card], model: model, isWhole: true))
+          } else {
+            noCard
+          }
         }
-        .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+      } else if let model, let card, let whole {
+        CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close)
+          .modifier(Seen(cards: [card], model: model, isWhole: true))
       } else {
-        ProgressView()
+        noCard
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        if !isPage { close() }
+        if place == .sheet { close() }
         stage.follow(url)
         return .handled
       }
     )
-    .task {
-      guard let card = await workspace.find(id, in: thread) else {
-        isGone = true
-        return
+    .task(id: looks) {
+      search = .on
+      switch await workspace.find(id, in: thread) {
+      case .here(let card):
+        let model = ThreadModel(card.threadId, workspace: workspace, card: id)
+        self.model = model
+        await model.follow()
+      case .gone: search = .gone
+      case .notYet: search = .notYet
       }
-      let model = ThreadModel(card.threadId, workspace: workspace, card: id)
-      self.model = model
-      await model.follow()
+    }
+    .onChange(of: workspace.link.isLive) { _, isLive in
+      if isLive, search == .notYet { looks += 1 }
+    }
+  }
+
+  private var card: CardRecord? { model?.content.cards.first { $0.id == id } }
+
+  private var whole: CardFrame? {
+    guard let model, let card else { return nil }
+    return CardFrame(
+      card: card, status: model.status(of: card, now: workspace.now()),
+      bot: roster.face(of: card.threadId), stage: stage, labels: model.content.thread?.labels,
+      thisDevice: workspace.deviceId, fullScreen: true)
+  }
+
+  @ViewBuilder private var noCard: some View {
+    if search == .gone || model?.isLoaded == true {
+      VStack {
+        Hero(
+          .app, state: .idle, title: Text("This item is no longer here"),
+          line: Text("It was answered, or it ran out."))
+      }
+      .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+    } else if search == .notYet {
+      VStack(spacing: Space.l) {
+        Hero(
+          .app, state: .idle, title: Text("Not found yet"),
+          line: workspace.link.isLive
+            ? Text("It may be further back in its talk.")
+            : Text("Your Mac cannot be reached. This item shows up when it is back."))
+        Pill("Look again", id: "card.look_again") { looks += 1 }
+      }
+      .frame(maxHeight: .infinity)
+    } else {
+      ProgressView().frame(maxWidth: .infinity)
     }
   }
 }

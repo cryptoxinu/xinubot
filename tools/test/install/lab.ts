@@ -106,7 +106,14 @@ tail -c "+$((there + 1))" '${at('the-reader')}' >> "$out"`,
   );
   program(
     'df',
-    `[ "$(cat '${at('bad')}' 2>/dev/null)" = full ] || exec /bin/df "$@"
+    `if [ -f '${at('free')}' ]; then
+  # Two disks, or one: that of macOS, and that of the account.
+  read -r macos account < '${at('free')}'
+  case "\${@: -1}" in *Caches*) [ -z "$account" ] || { macos=$account; two=2; } ;; esac
+  printf 'Filesystem 1024-blocks Used Available\\n/dev/disk%s 9 8 %s\\n' "\${two-}" "$macos"
+  exit
+fi
+[ "$(cat '${at('bad')}' 2>/dev/null)" = full ] || exec /bin/df "$@"
 printf 'Filesystem 1024-blocks Used Available\\n/dev/disk 9 8 1\\n'`,
   );
   // Nothing of a test becomes a job of this Mac.

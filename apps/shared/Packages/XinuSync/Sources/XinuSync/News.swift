@@ -10,6 +10,8 @@ public final class News {
   /// Permissions, and changes that wait for a signature.
   public private(set) var rules = 0
   public private(set) var devices = 0
+  /// Reminders and other work that begins by itself.
+  public private(set) var automations = 0
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -19,6 +21,7 @@ public final class News {
       case .healthChanged: health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .grantChanged, .proposalCreated, .proposalResolved, .homeChanged: rules += 1
+      case .automationChanged: automations += 1
       case .deviceChanged:
         devices += 1
         onDevices?()

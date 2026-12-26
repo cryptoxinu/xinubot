@@ -6,7 +6,7 @@ import type { Row, SqlDriver } from './driver.ts';
 import { checkItem, fitting } from './events.ts';
 import { type Open, type OwnerStateRow, cleaned, deepFreeze, fail, isObject, json, num, text } from './tx.ts';
 
-const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
+const KEY = /^(?:roster|dayparts|(?:read|unsent):thr_[0-9A-Z]{26})$/;
 
 export const MAX_TEXT = 100_000;
 const MAX_FILES = 100;

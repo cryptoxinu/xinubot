@@ -72,6 +72,7 @@ public struct ComposerButton: View {
 
   private let act: Act
   private let isReady: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(_ act: Act, isReady: Bool = true) {
     self.act = act
@@ -79,7 +80,11 @@ public struct ComposerButton: View {
   }
 
   public var body: some View {
-    Circle().fill(isReady ? Tint.ink : Tint.fill)
+    let isLarge = textSize.isAccessibilitySize
+    let side = isLarge ? Size.fieldButtonLargest : Size.fieldButton
+    // The circle is smaller than what a finger hits.
+    let touch = isLarge ? Size.fieldLargest : Size.field
+    return Circle().fill(isReady ? Tint.ink : Tint.fill)
       .overlay {
         Group {
           switch act {
@@ -92,9 +97,9 @@ public struct ComposerButton: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(isReady ? Tint.onInk : Tint.ink)
       }
-      .frame(width: Size.fieldButton, height: Size.fieldButton)
-      .frame(width: Size.field, height: Size.field).contentShape(.circle)
-      .padding(-(Size.field - Size.fieldButton) / 2)
+      .frame(width: side, height: side)
+      .frame(width: touch, height: touch).contentShape(.circle)
+      .padding(-(touch - side) / 2)
   }
 
   private static let square: CGFloat = Compat.isPhone ? 13 : 11

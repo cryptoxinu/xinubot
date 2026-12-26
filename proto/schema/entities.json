@@ -473,7 +473,12 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "resource": { "type": "string" },
         "pinned": { "type": "boolean" },
-        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "place": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Of a tab that waits for room: its place in the line, 1 is next. Without it the thing is there."
+        }
       }
     },
     "ProposalRecord": {

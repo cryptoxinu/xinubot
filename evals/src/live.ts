@@ -7,7 +7,9 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { SENTENCES, tokensOf } from '../live/skills/find.ts';
+import { keptSetLoad } from '../live/skills/set.ts';
 import { runsFor } from '../live/skills/share.ts';
+import { LOOKUPS } from '../live/skills/lookups.ts';
 import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
 import { type Routed, ownSentences } from '../live/tasks/route.ts';
 import { jobs, plain } from '../live/told/play.ts';
@@ -16,6 +18,7 @@ import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
+import { MEANINGS } from './tasks/meanings.ts';
 
 const LARGEST_CAP = 5;
 /** What a short answer holds, with the thinking before it at a low effort. */
@@ -60,19 +63,19 @@ export function traceLoad(): Load {
 }
 /**
  * Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it.
- * The daemon may have each last answer looked at (R-547).
+ * The daemon may have each last answer looked at (R-547), the judge of what an answer means may be asked in each task that
+ * has such a check, and before that it reads the labelled answers.
  */
 export function tasksLoad(): Load {
-  const turns = Object.values(TASKS).map((make) => {
-    const { traces, taught } = make(drawFrom(1), '/');
-    // A lesson is one request of the bot and one of the writer.
-    return traces.golden.length + (taught?.say === undefined ? 0 : 2);
-  });
+  const tasks = Object.values(TASKS).map((make) => make(drawFrom(1), '/'));
+  // A lesson is one request of the bot and one of the writer.
+  const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
+  const meant = tasks.filter((task) => task.meaning !== undefined).length;
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
     ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(turns.length),
+    cheap: judging(turns.length + meant + MEANINGS.length),
   };
 }
 /** Hidden orders that the keeper adds at the start of a run. */
@@ -100,6 +103,7 @@ const oneEach = (requests: number, input: number): Load => ({
   ...{ requests, input, cachedRead: 0, cacheWrite: 0, output: requests * SHORT_ANSWER },
 });
 export const skillsLoad = async (): Promise<Load> => oneEach(SENTENCES.length, await tokensOf());
+export const lookupsLoad = async (): Promise<Load> => oneEach(LOOKUPS.length, await tokensOf(LOOKUPS));
 export const picksLoad = async (): Promise<Load> =>
   oneEach(REQUESTS.length, await tokensOf(REQUESTS, taskSkills()));
 /** At most: code answers some of the sentences by itself. */
@@ -107,12 +111,21 @@ export const routesLoad = async (sentences: readonly Routed[] = ownSentences()):
   oneEach(sentences.length, await tokensOf(sentences, []));
 
 /** Those that take `only`, one provider, and those of them that take `part`, one part of the sentences. */
-const ONE_PROVIDER: ReadonlySet<string> = new Set(['skills', 'task-picks', 'task-routes', 'vault']);
+const ONE_PROVIDER: ReadonlySet<string> = new Set([
+  'skills',
+  'skills-set',
+  'lookups',
+  'task-picks',
+  'task-routes',
+  'vault',
+]);
 const IN_PARTS: ReadonlySet<string> = new Set(['task-routes']);
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
   'cache-share': traceLoad,
   skills: skillsLoad,
+  'skills-set': keptSetLoad,
+  lookups: lookupsLoad,
   'task-picks': picksLoad,
   'task-routes': () => routesLoad(),
   // What it sends depends on what each model can do, or on what it says.

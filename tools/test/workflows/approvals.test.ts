@@ -6,8 +6,14 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
 
+interface Job {
+  environment?: string;
+  needs?: string | string[];
+  permissions?: Record<string, string>;
+  steps: { run?: string; env?: Record<string, string> }[];
+}
 interface Flow {
-  jobs: Record<string, { environment?: string; steps: { run?: string; env?: Record<string, string> }[] }>;
+  jobs: Record<string, Job>;
 }
 
 for (const [file, room, signs] of [
@@ -36,3 +42,20 @@ for (const [file, room, signs] of [
       assert.match(said, new RegExp(`^::error::the environment "${room}" has no secrets\\n$`));
     }
   });
+
+test('approvals: a Mac is offered nothing before the checks have passed and the owner has said so', () => {
+  const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8')) as Flow;
+  // Nothing else makes a draft public, and it stands in a room of its own.
+  const publishing = Object.entries(jobs).filter(([, job]) => /--draft=false/.test(JSON.stringify(job)));
+  assert.deepEqual(
+    publishing.map(([id, job]) => [id, job.environment, job.needs]),
+    [['offer', 'offer', ['publish', 'release_check']]],
+  );
+  assert.deepEqual(
+    Object.keys(jobs).filter((id) => jobs[id]?.environment === 'offer'),
+    ['offer'],
+  );
+  const checked = jobs['release_check'];
+  assert.deepEqual([checked?.environment, checked?.needs], [undefined, 'host_app']);
+  assert.ok(checked?.steps.at(-1)?.run?.startsWith('node evals/update/release-check.ts '));
+});

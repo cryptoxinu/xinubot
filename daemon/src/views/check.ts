@@ -15,7 +15,8 @@ import { withRowIds } from './row-ids.ts';
 import { type LeftOut, NO_TITLE, Salvage } from './salvage.ts';
 import { checkSliders } from './readers.ts';
 import { type Fault, type Mend, Report, type Typed, blockOf, isQuestion } from './report.ts';
-import { type Row, isWorked, omit, rowsOf, unfiltered } from './rows.ts';
+import type { SourceAnswer } from './read-sources.ts';
+import { isWorked, omit, rowsOf, unfiltered } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
 import { checkUnits, workedAt } from './sums.ts';
 import { withTotalRows } from './total-rows.ts';
@@ -34,8 +35,8 @@ export interface CheckContext {
   zone: string;
   /** Made in a run that read outside text. */
   untrusted: boolean;
-  /** The rows of a source, or null where no lane has registered it. */
-  rows(source: { name: string; query?: JsonObject | undefined }): readonly Row[] | null;
+  /** What a source of the view gave: its rows, why this bot does not get them, or null where no lane has it yet. */
+  rows(source: { id: string; name: string }): SourceAnswer;
   /** Whether this is a picture that the conversation of the view shows (R-415). */
   picture(blob: string): boolean;
   /** Of a change: the parts that stand left out, which stay as they are. */
@@ -46,6 +47,8 @@ export interface CheckContext {
   last: boolean;
   /** Of a change: the figures that code worked out before, which are none of the bot's. */
   stood?: ReadonlyMap<string, Json>;
+  /** Of a change: the blocks that it leaves alone, as they were drawn. */
+  untouched?: ReadonlyMap<string, Block>;
   /** Whether the bot was asked this before, and sent the view as it was. */
   asked?: (question: Fault) => boolean;
 }

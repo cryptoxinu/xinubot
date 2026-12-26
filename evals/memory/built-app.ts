@@ -4,7 +4,7 @@
  *
  *   node evals/memory/built-app.ts <app>
  *
- * It passes when 45 of the 50 direct questions find their row within ten and 34 of the 40 paraphrases within six, the
+ * It passes when 45 of the 50 direct questions find their row within ten and 37 of the 40 paraphrases within six, the
  * bars of the lane, and when the same daemon without its embedder misses the second bar and says so in Health. The model
  * that answers is a script; what it was given to read is what counts.
  */
@@ -42,7 +42,7 @@ const VECTORS_MS = 10 * 60_000;
 const ROUND_MS = 2_000;
 /** The embedder sleeps five minutes after its last use. */
 const AWAKE_MS = 4 * 60_000;
-export const BARS = { direct: { least: 45, within: 10 }, near: { least: 34, within: 6 } };
+export const BARS = { direct: { least: 45, within: 10 }, near: { least: 37, within: 6 } };
 
 /** Where the runtime and the files of the daemon are. */
 export interface Built {

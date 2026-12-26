@@ -113,14 +113,32 @@ test('migration.automatic: messages and runs of before are as they were, and not
       `INSERT INTO messages (id, thread_id, role, source, blocks, origin, created_at)
        VALUES (?, ?, 'bot', 'bot', '[]', 'agent', 1)`,
     ).run(`msg_${'0'.repeat(26)}`, thread);
-    return all(db, 'messages');
+    const run = `run_${'0'.repeat(26)}`;
+    db.prepare(
+      `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, state_reason,
+         model, lane, deadline_at, budget_micro, spent_micro, generation, created_at, input_seq, inputs, step_limit,
+         stand_ins, link, link_step, link_tools, tier, request_ref, answers, ended_at)
+       VALUES (?1, ?1, 'run_above', ?2, 'main', 'work', 'bot', 'ask', 0, 'succeeded', 'why', 'some/model', 'native', 7,
+         1000, 20, 3, 5, 4, '["in"]', 9, '["other"]', 'spawn', 'stp_1', '["web"]', 'primary', 'req', 'call', 8)`,
+    ).run(run, thread);
+    return { messages: all(db, 'messages'), runs: all(db, 'runs') };
   });
   const made = tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) });
   made.raw((db) => {
     assert.deepEqual(
       all(db, 'messages'),
-      before.map((m) => ({ ...(m as object), answered_by: null })),
+      before.messages.map((m) => ({ ...(m as object), answered_by: null })),
     );
+    assert.equal(before.runs.length, 1);
+    assert.deepEqual(
+      all(db, 'runs'),
+      before.runs.map((r) => ({ ...(r as object), strength: null })),
+      'a run of before asked for nothing special',
+    );
+    const wish = (strength: string | null): unknown =>
+      db.prepare('UPDATE runs SET strength = ?').run(strength);
+    for (const good of ['strong', null]) wish(good);
+    for (const bad of ['top', 'small', '']) assert.throws(() => wish(bad), /CHECK/, bad);
     assert.deepEqual(all(db, 'model_bounds'), []);
     assert.throws(() => db.exec("UPDATE messages SET answered_by = 'no json'"), /CHECK/);
     const put = (id: number): void =>

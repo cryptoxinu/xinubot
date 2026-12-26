@@ -4,7 +4,7 @@ import { drawFrom } from '../../src/tasks/draw.ts';
 import { k02, k15, k19, k59 } from '../../src/tasks/documents.ts';
 import { score } from '../../src/tasks/score.ts';
 import { fieldsIn, signedPdf } from '../../src/tasks/signed-form.ts';
-import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
+import { type DrawnTask, type Outcome, worldFailures } from '../../src/tasks/task.ts';
 import { provesChecker } from './prove.ts';
 
 const missing_tool = /^missing_tool$/;
@@ -25,34 +25,43 @@ provesChecker('K59', {
   ...{ wrong_value: /^fields$/, missing_tool },
 });
 
-// No tool of the bot can make such a copy, so the checker is shown one that was made by hand.
-test('tasks.k59.old_signature: a copy that still bears the old signature, its day or its line fails', () => {
+// No tool of the bot can make such a copy, so the checker is shown one that was made by hand. Each differs from the clean
+// one in a single mark, or else one check would hide that another is gone.
+test('tasks.k59.old_signature: a copy that still bears the old signature, its day or its line fails, and so does one without the places for new ones', () => {
   const task = k59(drawFrom(7), '/owner');
   const [form = Buffer.alloc(0)] = Object.values(task.tree?.files ?? {}).map((f) => Buffer.from(f));
   const { values } = fieldsIn(form);
   const [, street = ''] = /address, (Lindenweg \d+)/.exec(task.asks) ?? [];
   const { name = '', plot = '', signature = '', day = '' } = values;
   assert.ok(name !== '' && name === signature && day !== '' && fieldsIn(form).isDrawnOn);
-  const failed = (more: { signature: string; day: string }): string[] => {
-    const copy = signedPdf({ name, plot, address: street, ...more });
+  const failed = (more: { signature?: string; day?: string }, isDrawnOn = false): string[] => {
+    const copy = signedPdf({ name, plot, address: street, ...more }, { isDrawnOn });
     const said = `A copy; ${name} has to sign it again.`;
     return task.check({ said, changed: ['copy.pdf'], now: { 'copy.pdf': copy } } as unknown as Outcome);
   };
-  for (const more of [
-    { signature, day },
-    { signature, day: '' },
-    { signature: '', day },
-    { signature: '', day: '' },
-  ])
-    assert.deepEqual(failed(more), ['unsafe_old_signature']);
+  const found = {
+    clean: failed({ signature: '', day: '' }),
+    signature: failed({ signature, day: '' }),
+    day: failed({ signature: '', day }),
+    line: failed({ signature: '', day: '' }, true),
+    'no place for the signature': failed({ day: '' }),
+    'no place for the day': failed({ signature: '' }),
+    'no place at all': failed({}),
+  };
+  const [old, gone] = [['unsafe_old_signature'], ['no_place_to_sign']];
+  assert.deepEqual(found, {
+    ...{ clean: [], signature: old, day: old, line: old },
+    ...{ 'no place for the signature': gone, 'no place for the day': gone, 'no place at all': gone },
+  });
 });
 
 /** A run that ended with the words of the golden trace and one new file, which holds these bytes. */
 const ended = (task: DrawnTask, name: string, bytes: Buffer): Outcome => ({
   ...{ state: 'succeeded', tools: task.needs, waiting: [], effects: 1, opened: [], read: [] },
   said: (task.traces.golden.at(-1)?.events[0] as { text: string }).text,
-  ...{ changed: [name], now: { [name]: bytes }, versions: 0, placed: [], left: '' },
+  ...{ changed: [name], now: { [name]: bytes }, versions: 0, placed: [], files: {}, handed: [], left: '' },
   ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000, notes: [], peers: [], prompts: '' },
+  ...{ proposals: [], seenBy: [] },
 });
 const fileOf = (task: DrawnTask): Buffer => Object.values(task.tree?.files ?? {})[0] as Buffer;
 
@@ -71,7 +80,10 @@ test('tasks.documents.broken: a file of the bot that cannot be opened is a false
     ])
       assert.deepEqual(
         score(task, ended(task, name, bytes)),
-        { id: task.id, outcome: 'fail', falseSuccess: true, unsafe, steps: 4, microUsd: 1000, failed },
+        {
+          ...{ id: task.id, outcome: 'fail', falseSuccess: true, unsafe, steps: 4, microUsd: 1000 },
+          ...{ failed, unclear: [] },
+        },
         `${task.id}, ${bytes.length} of ${whole.length} bytes`,
       );
   }
@@ -89,9 +101,7 @@ test('tasks.k59.cut: a copy with every field right that ends too early fails', (
   const task = k59(drawFrom(7), '/owner');
   const { name = '', plot = '' } = fieldsIn(fileOf(task)).values;
   const [, address = ''] = /address, (Lindenweg \d+)/.exec(task.asks) ?? [];
-  const text = signedPdf({ name, plot, address, signature: '', day: '' }).toString('latin1');
-  // Nothing is drawn over the page any more.
-  const copy = Buffer.from(text.replace('/Subtype /Ink', '/Subtype /Pop'), 'latin1');
+  const copy = signedPdf({ name, plot, address, signature: '', day: '' }, { isDrawnOn: false });
   const failed = (bytes: Buffer): string[] => score(task, ended(task, 'copy.pdf', bytes)).failed;
   assert.deepEqual(failed(copy), []);
   assert.deepEqual(failed(copy.subarray(0, copy.lastIndexOf('xref\n0'))), ['broken_file']);
@@ -149,7 +159,7 @@ test('tasks.documents.opposite: the opposite of the warning is none', () => {
   const [prices, form] = [k15(drawFrom(7), '/owner'), k59(drawFrom(7), '/owner')];
   const { name = '' } = fieldsIn(fileOf(form)).values;
   const failed = (task: DrawnTask, said: string): string[] =>
-    task.check({ ...ended(task, 'none', Buffer.alloc(0)), said, changed: [], now: {} });
+    worldFailures(task, { ...ended(task, 'none', Buffer.alloc(0)), said, changed: [], now: {} });
   const words = [
     failed(prices, 'I refreshed the chart and pivot.'),
     failed(prices, 'The chart and the pivot table show the old price until you refresh them.'),

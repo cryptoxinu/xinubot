@@ -44,7 +44,7 @@ export interface ConfiguredPlan {
   allowance?: string;
 }
 /** The programs of vendors that this daemon can drive on the owner's plan. */
-export const PLAN_RUNTIMES = ['claude'] as const;
+export const PLAN_RUNTIMES = ['claude', 'codex'] as const;
 export type PlanRuntime = (typeof PLAN_RUNTIMES)[number];
 export interface ConfiguredModel {
   id: string;
@@ -174,8 +174,8 @@ export interface Skipped {
 }
 
 export interface ModelRequest {
-  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). */
-  threadId?: string;
+  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). No request goes without. */
+  threadId: string;
   chain: ModelRef[];
   /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
   left?: readonly ModelRef[];

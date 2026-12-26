@@ -1,4 +1,6 @@
+import type { Host } from '../../../daemon/src/host.ts';
 import { registerModelCard } from '../../../daemon/src/model-control/for-bots.ts';
+import { browserTool } from '../../../daemon/src/tools/browser/browser-tool.ts';
 import { askOwnerTool } from '../../../daemon/src/tools/cards/ask-owner.ts';
 import { registerOwnKinds } from '../../../daemon/src/tools/cards/own-kinds.ts';
 import { sendCardTool } from '../../../daemon/src/tools/cards/send-card.ts';
@@ -10,6 +12,7 @@ import { memoryTool } from '../../../daemon/src/tools/memory/index.ts';
 import { Tools } from '../../../daemon/src/tools/registry.ts';
 import { toolSearch } from '../../../daemon/src/tools/search.ts';
 import { sessionSearch } from '../../../daemon/src/tools/session-search/index.ts';
+import { signInTool } from '../../../daemon/src/tools/sign-in/sign-in-tool.ts';
 import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { spawnTaskTool } from '../../../daemon/src/tools/spawn-task/index.ts';
@@ -36,7 +39,7 @@ type Json = Tool['operations'][string]['schema'][string];
 function sendCard(): Tool {
   registeringAs('model-control', () => registerModelCard(unused()));
   registeringAs('core-tools', () => registerOwnKinds(unused()));
-  registeringAs('views', () => void viewsModule().wire(unused()));
+  registeringAs('views', () => void viewsModule().wire(unused<Host>({ provide: () => undefined })));
   return sendCardTool();
 }
 
@@ -54,36 +57,18 @@ const built: readonly Tool[] = [
   sessionSearch(unused<Parameters<typeof sessionSearch>[0]>({ store: unused() })),
   searchTool(unused()),
   fetchTool(unused()),
+  browserTool(unused<Parameters<typeof browserTool>[0]>({ browser: unused() })),
+  signInTool(unused<Parameters<typeof signInTool>[0]>({ browser: unused() })),
   taskTool(unused()),
   consultBotTool(unused),
   spawnTaskTool(unused),
 ];
 
-const text = (description?: string): Json => ({
-  type: 'string',
-  ...(description === undefined ? {} : { description }),
-});
 /**
  * The tools of lanes that are not built yet, by the operations of the contract (07, section 6). Whoever builds one takes
  * its row out here and puts the real one above; `skills.live_tools` fails when one of a name is there twice or missing.
  */
-const PLANNED: Record<string, { about: string; operations: Record<string, Record<string, Json>> }> = {
-  browser: {
-    about: 'Use a page that needs clicks or a sign-in: open it, look at it, act on it.',
-    operations: {
-      open: { url: text() },
-      snapshot: {},
-      screenshot: {},
-      act: { ref: text(), action: text(), value: text() },
-      download: { ref: text() },
-      close: {},
-    },
-  },
-  sign_in: {
-    about: 'Have the owner signed in to a site in the browser. You never see the password.',
-    operations: { sign_in: { account: text() } },
-  },
-};
+const PLANNED: Record<string, { about: string; operations: Record<string, Record<string, Json>> }> = {};
 const planned: readonly Tool[] = Object.entries(PLANNED).map(([name, { about, operations }]) => ({
   ...{ name, description: about, load: 'always' as const },
   operations: Object.fromEntries(

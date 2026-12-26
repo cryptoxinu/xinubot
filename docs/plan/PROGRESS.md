@@ -177,8 +177,8 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
-| E28 | A provider that only reads, for money | todo | | | | | | n/a | | Needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
-| L43a | Money: views | todo | | | | | | | | After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
+| E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
+| L43a | Money: views | open | | t3/money-rows | | | | | | Rows from the owner's words and from export files (parts 1 and 2 of its brief) are built; the view waits for L90b, sentences without a model for L91c, systems for L41a. After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here. A sign-in goes the one way of R-499; "Book this" on a row of a comparison starts here (R-502) |
 | L82a | The vault: the release, the card, a page, the log; scrubbing | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |
@@ -189,7 +189,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | todo | | | | | | n/a | | On a real iPhone and a real Mac, after L90a; decides whether L90c is built (R-426) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
-| E26 | The phone as the one that pairs | todo | | | | | | n/a | | On a real iPhone with two Matter test devices and a border router, after L92j; decides whether L92f is built |
+| E26 | The phone as the one that pairs | open | | | | | Read on paper, not measured: `spike-results/E26.md` | n/a | | On paper no reason to drop L92f. The sitting of 45 minutes on a real iPhone, with two Matter test devices and a border router, after L92j, decides whether it is built: `spikes/E26/README.md` |
 
 ## Phase 5: phone polish and extension
 
@@ -217,8 +217,9 @@ Ends with the milestone "Extended".
 
 ## Phase 6: reach
 
-E4 must be `done` before L29. L31, E2 and L32 are on demand: each stays `todo` until the owner names a real task that
-failed without it, and becomes `dropped` at the phase gate if none was named.
+E4 must be `done` before L29. L31 is on demand, and so are E2 and L32 for every vendor but Codex: each stays `todo`
+until the owner names a real task that failed without it, and becomes `dropped` at the phase gate if none was named. The
+Codex part of E2 and L32 was opened on 2026-12-25 at the owner's request (R-565).
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -232,9 +233,9 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |
 | L70c | Hosted installation: the release lane's part | todo | | | | | | | | After L33 |
 | L31 | The container for untrusted code | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The bot's Mac is L60 |
-| E2 | Runtime lane | open | | t3/openai-plan | | | | n/a | | Taken over by L32 for OpenAI's program, opened on 2026-12-25 at the owner's request: its answer comes with that lane. Any other vendor stays on demand |
+| E2 | Runtime lane | open | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex only, opened 2026-12-25 at the owner's request (R-565); without a login. Other vendors on demand |
 | E27 | Apple Home through a helper on the host | todo | | | | | | n/a | | Only on the owner's word, after he has read what it costs: his Apple Account signed in at the host. Not before L92j |
-| L32 | Runtime lane build | open | | t3/openai-plan | | | | | | OpenAI's program on the owner's ChatGPT plan, built on L39's parts. Any other vendor stays on demand |
+| L32 | Runtime lane build | open | | t3/openai-plan | | | | | | Codex only (R-565): built on L39's parts, tested with a stand-in and the real program without a login. Open: the first real sign-in and talk with the owner present. Other vendors on demand |
 
 ## Phase gates
 

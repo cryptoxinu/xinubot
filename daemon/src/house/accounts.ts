@@ -1,0 +1,239 @@
+import type { Requests } from '@xinu/proto/house';
+import { ConnectionError, reasonOf } from '../connections/oauth.ts';
+import { registerConnectGuard, registerConnectionSource } from '../connections/registry.ts';
+import { findRow, stateOf } from '../connections/rows.ts';
+import type { Connections } from '../connections/service.ts';
+import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../connections/types.ts';
+import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { Description } from './describe/check.ts';
+import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
+import { MAKERS, makerNamed } from './makers/index.ts';
+import type { PartRow } from './rows.ts';
+import { goesThrough, needsSignIn, onHold } from './words.ts';
+
+/** Accounts of makers, each a row of Connections (rule 68). A service of this kind is `house_maker.<slug>`. */
+export const HOUSE_MAKER = 'house_maker';
+/** The house is a matter of the owner's own life, and so are the accounts of its makers. */
+const SPACE = 'personal';
+/** An account is asked for what its things are this often at most, however many screens open. */
+const AGAIN_MS = 60_000;
+/** One answer holds all of its things, so it may take longer than that of one lamp. */
+const LIST_MS = 10_000;
+
+export const driverOf = (d: Description): string => `described.${d.slug}`;
+export function descriptionOf(a: Pick<Account, 'kind' | 'connection'>): Description | undefined {
+  const service = a.connection?.service ?? '';
+  return a.kind === HOUSE_MAKER ? makerNamed(service.slice(HOUSE_MAKER.length + 1)) : undefined;
+}
+
+export interface AccountsOptions {
+  connections: () => Connections;
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+  /** In one transaction: what an account has and what each of it is, as it was asked at `began`. */
+  took: (t: Tx, a: Account, d: Description, things: readonly Thing[], began: number) => void;
+  /** Nothing of this account is known now. */
+  silent: (t: Tx, account: string) => void;
+  gone: (t: Tx, account: string) => void;
+  /** Whether it goes on is another now. */
+  other: () => void;
+}
+
+/** The things of the house that are reached through the account of their maker (R-467, point 5). */
+export class Accounts {
+  readonly #o: AccountsOptions;
+  readonly #looking = new Map<string, Promise<void>>();
+  readonly #looked = new Map<string, number>();
+
+  constructor(o: AccountsOptions) {
+    this.#o = o;
+  }
+
+  /** In `wire`. A maker appears in Connections with the others, and has no screen of its own (R-098). */
+  register(): void {
+    const all = MAKERS.map((d) => this.#descriptor(d));
+    registerConnectionSource(HOUSE_MAKER, {
+      list: () => all,
+      get: (a) => all.find((d) => d.id === a.connection?.service) ?? null,
+    });
+    registerConnectGuard(HOUSE_MAKER, (space, { id }) =>
+      id.startsWith(`${HOUSE_MAKER}.`) && space !== SPACE ? 'not_supported' : null,
+    );
+  }
+
+  #descriptor(d: Description): ConnectionDescriptor {
+    const list = (c: Credentials): Promise<Thing[]> => this.#list(d, c);
+    return {
+      ...{ id: `${HOUSE_MAKER}.${d.slug}`, name: d.name, group: 'other', accountKind: HOUSE_MAKER },
+      ...{ route: 'built_in', signIn: 'key', can: d.can, removeBy: d.key.removeBy },
+      entries: [{ name: KEY, label: d.key.label, secret: true }],
+      ...(d.key.page === undefined ? {} : { keyPage: d.key.page }),
+      // A maker's interface seldom says whose account it is. What it has says enough to who looks at it.
+      identity: () => Promise.resolve(null),
+      async proof(_a, c) {
+        const things = await list(c);
+        const [first] = things;
+        const more = things.length - 1;
+        const item = first === undefined ? 'Nothing in it yet' : first.name;
+        return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
+      },
+      async health(_a, c): Promise<ConnectionReason | null> {
+        try {
+          await list(c);
+          return null;
+        } catch (e) {
+          const reason = reasonOf(e);
+          if (reason === null) throw e;
+          return reason;
+        }
+      },
+      catchUp: (a) => this.look(a.id),
+      stop: () => {
+        this.#o.other();
+        return Promise.resolve();
+      },
+      forget: (a) => {
+        this.#looked.delete(a.id);
+        this.#o.store().tx((t) => this.#o.gone(t, a.id));
+        return Promise.resolve();
+      },
+      note: goesThrough(d.name),
+    };
+  }
+
+  #list(d: Description, c: Credentials, signal = c.signal): Promise<Thing[]> {
+    const { connections, clock } = this.#o;
+    return within(clock, LIST_MS, signal, (s) =>
+      thingsOf(d, { ask: (q) => connections().ask(q), c, signal: s }),
+    );
+  }
+
+  /**
+   * Asks an account once for all of its things, and sets the rows of the house by its answer. Whoever asks meanwhile gets
+   * the same answer. Throws when the account does not work; who called says so to Connections.
+   */
+  look(id: string): Promise<void> {
+    const under = this.#looking.get(id);
+    if (under !== undefined) return under;
+    const run = this.#look(id).finally(() => this.#looking.delete(id));
+    this.#looking.set(id, run);
+    return run;
+  }
+  async #look(id: string): Promise<void> {
+    const { clock, connections, store } = this.#o;
+    const d = this.#descriptionOf(id);
+    const [began, at] = [clock.now(), clock.elapsed()];
+    this.#looked.set(id, at);
+    try {
+      const things = await connections().use(id, SPACE, (c, signal) => this.#list(d, c, signal));
+      store().tx((t) => {
+        const a = findRow(t, id);
+        // It was paused or taken away while the maker answered. Then nobody wants to know.
+        if (a !== null && !a.paused && a.state !== 'removing') this.#o.took(t, a, d, things, began);
+      });
+      connections().noteSync(id);
+    } catch (e) {
+      if (reasonOf(e) !== null) store().tx((t) => this.#o.silent(t, id));
+      throw e;
+    }
+  }
+  #descriptionOf(id: string): Description {
+    const a = this.#o.store().readTx((r) => findRow(r, id));
+    const d = a === null ? undefined : descriptionOf(a);
+    if (d === undefined) throw new XinuError('not_found', 'no such account of a maker');
+    return d;
+  }
+
+  /** Rule 21: a screen opens that shows things of these accounts whose last word is old. */
+  refresh(ids: Iterable<string>): void {
+    for (const id of new Set(ids)) {
+      const last = this.#looked.get(id);
+      if (last !== undefined && this.#o.clock.elapsed() - last < AGAIN_MS) continue;
+      this.#met(id, () => this.look(id)).catch(() => undefined);
+    }
+  }
+  /** The owner asks for one thing: all of its account comes with it. */
+  async read(account: string): Promise<void> {
+    await this.#met(account, () => this.look(account));
+  }
+
+  async act(
+    { account, ref }: NonNullable<PartRow['via']>,
+    m: Requests['act']['params'],
+  ): Promise<{ at: number } & Done> {
+    const { clock, connections } = this.#o;
+    const d = this.#descriptionOf(account);
+    const { ability, value, quiet = false } = m;
+    const done = await this.#met(account, () =>
+      connections().use(account, SPACE, (c, signal) =>
+        within(clock, m.deadlineMs, signal, (s) =>
+          doneAt(d, { ask: (q) => connections().ask(q), c, signal: s }, { ref, ability, value, quiet }),
+        ),
+      ),
+    );
+    // It has taken it and has not said what the thing is now, so it is asked once.
+    if (done.result === 'sent') this.#met(account, () => this.look(account)).catch(() => undefined);
+    return { ...done, at: clock.now() };
+  }
+
+  /**
+   * What an account met goes to Connections, which alone says what becomes of it (rule 19 of L36), and to who asked in the
+   * words of the house.
+   */
+  async #met<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const slot = this.#o.store().readTx((r) => {
+      const a = findRow(r, id);
+      return a === null ? undefined : stateOf(a).inForce;
+    });
+    try {
+      return await fn();
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason === null) {
+        if (!(e instanceof XinuError)) this.#o.log().error('house.account', e, { account: id });
+        throw e;
+      }
+      const isEnded = e instanceof XinuError && e.code === 'paused';
+      if (!isEnded) this.#o.connections().reportFailure(id, reason, 'house', slot);
+      const isKey = reason === 'expired';
+      throw new XinuError(isEnded || isKey ? 'house_refused' : 'house_no_answer', `the maker: ${reason}`);
+    }
+  }
+}
+
+/** Why nothing can be asked of a thing now, in one sentence. Null: it goes on. */
+export function whyStopped({ via }: Pick<PartRow, 'via'>): string | null {
+  if (via === undefined || via.state === 'ok') return null;
+  return via.state === 'paused' ? onHold(via.maker) : needsSignIn(via.maker);
+}
+
+/** The accounts of makers that are there, also those without a thing. */
+export const makerAccounts = (r: Reader): string[] =>
+  r
+    .prepare("SELECT id FROM accounts WHERE kind = ? AND state <> 'removing' ORDER BY id")
+    .all([HOUSE_MAKER])
+    .map((row) => String(row['id']));
+
+/** Ends the work after `ms`, or with `signal`. */
+async function within<T>(
+  clock: Clock,
+  ms: number,
+  signal: AbortSignal | undefined,
+  fn: (s: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const late = new AbortController();
+  const timer = clock.setTimer(ms, () => late.abort());
+  try {
+    return await fn(signal === undefined ? late.signal : AbortSignal.any([signal, late.signal]));
+  } catch (e) {
+    if (late.signal.aborted) throw new ConnectionError('server_unreachable');
+    throw e;
+  } finally {
+    timer.cancel();
+  }
+}

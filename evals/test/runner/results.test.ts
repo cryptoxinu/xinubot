@@ -95,7 +95,8 @@ const allGood = (phase: number): Taken[] => {
   const due = BUDGETS.filter((b) => b.gate !== null && b.phase <= phase && b.missing === undefined);
   const all = Object.fromEntries(due.map((b) => [b.id, b.gate?.value ?? 0]));
   const tasks = MANIFEST.filter((r) => r.due <= phase).map(({ id }): TaskResult => ({
-    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [] },
+    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1 },
+    ...{ failed: [], unclear: [] },
   }));
   return (['ci', 'host', 'live'] as const).map((place) => ({ place, results: { ...results(all), tasks } }));
 };
@@ -364,7 +365,7 @@ test('day.cost, day.gaps: a part over its share and a ratio over 1.5 fail, and a
     ['pass', 'fail'],
   );
   assert.deepEqual(
-    [4964, 4965].map((v) => statusOf('prefix.whole_daemon', v)),
+    [5447, 5448].map((v) => statusOf('prefix.whole_daemon', v)),
     ['pass', 'fail'],
   );
   assert.deepEqual([statusOf('cost.day_chat'), statusOf('cost.day')], ['not_measured', 'not_measured']);

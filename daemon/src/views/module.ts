@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import * as validators from '@xinu/proto/validators';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerCardKind } from '../tools/core-tools.ts';
+import { codeViews } from './from-code.ts';
 import { viewOperations } from './operations.ts';
+import { registerOwnSources } from './own-sources.ts';
 import { answerView, mountViews } from './routes.ts';
 import { ViewRows } from './store.ts';
 
@@ -21,6 +23,8 @@ export function viewsModule(): DaemonModule {
         rows: () => (rows ??= new ViewRows({ clock: h.clock, blobs: () => h.port('blobs') })),
       };
       mountViews(p);
+      h.provide('codeViews', codeViews(p));
+      registerOwnSources();
       const { view, ...more } = viewOperations(p);
       const card = { kind: 'view', check: validators.validateViewCard, answered: answerView(p) } as const;
       registerCardKind('view', { ...view, card });

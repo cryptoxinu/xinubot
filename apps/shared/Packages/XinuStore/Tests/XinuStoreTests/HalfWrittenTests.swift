@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import XinuPlatform
 import XinuProtocol
 
 @testable import XinuStore
