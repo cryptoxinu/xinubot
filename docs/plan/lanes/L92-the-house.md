@@ -597,10 +597,11 @@ when it is proposed. An automation's run that nobody attends reaches the lock by
 
 **Table D (L92d).** `house.helped` (integration); `house.describe.check` (unit; ST-311); `house.steps.page_orders`
 (integration; ST-317).
-`daemon.house_helped` (whole daemon): the daemon as `modules.ts` starts it, with a simulated plug of a made-up maker
-that wants a key. "I have a plug of that maker" is answered from `makers.json` by code; the steps come one card at a
-time; the key is typed on the secure form; the tile appears and shows "Try it" until his first act was confirmed. A
-canary in the key is in no message, log, event or model request.
+`daemon.house_helped` (whole daemon): the daemon as `modules.ts` starts it, with a made-up LIFX that wants a key.
+"I have a LIFX lamp" is answered from `makers.json` by code; the key is typed on the secure form; the tile appears and
+shows "Try it" until his first act was confirmed. A canary in the key is in no message, log, event or model request.
+With the simulated house, "I have a Hue lamp" brings its steps one card at a time, and what the lamp says itself nobody
+has to say.
 `daemon.house_maker` (whole daemon, with a maker that answers as its public documents say): with his key on the secure
 form his lamps are tiles, move from the phone and by a sentence with no model request, are read when a screen opens and
 not before, and go with the account; a pause and a key that counts no more stop a tap before it goes out; a daemon that

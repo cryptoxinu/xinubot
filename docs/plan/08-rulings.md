@@ -7966,6 +7966,16 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 
 *Tests:* `rows.file`, `days.*`, `lots.*` and what follows them in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
+**R-601. An answer to another address than the sender's always asks.** A mail can say in `Reply-To` that it wants its answers
+at an address that did not write it. That is how a mailing program works, and also how somebody gets an answer that was meant
+for another person.
+
+1. A standing permission never sends such an answer. It becomes a card with the warning, every time.
+2. The warning says which address, and whether this draft goes there. It follows the people on the card.
+3. A bot does not choose that address. The owner names it in the request, or puts it on the card.
+
+Tests: `drafts.answers_elsewhere`, `grantMaySend`.
+
 **R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
 link (L94, parts 1 and 2) had to settle:
 
