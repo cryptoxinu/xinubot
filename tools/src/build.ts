@@ -27,6 +27,7 @@ export const PROGRAMS: readonly Program[] = [
 /** All of them lie in one folder beside the bundle, so no two may have the same name. */
 export const FILES = [
   ['daemon/src/store', 'migrations'],
+  ['daemon/src/access', 'manifests'],
   ['daemon/src/memory', 'predicates.yaml'],
   ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],

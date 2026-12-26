@@ -14,6 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
+import { until } from '../support/scripted-client.ts';
 import { ENCLAVE, Shelf, UpdateMac } from '../support/update-lab.ts';
 
 /** What lies in the data folder, by name and content, without what a start writes for itself. */
@@ -25,9 +26,6 @@ async function paired(t: TestContext): Promise<UpdateMac> {
   const mac = new UpdateMac(t, await Shelf.open(t));
   await mac.up();
   await mac.pair();
-  // The list of who may come in is of the last good start.
-  await mac.down();
-  await mac.up();
   await mac.known();
   await mac.down();
   return mac;
@@ -44,7 +42,7 @@ const row = async (mac: UpdateMac): Promise<string | undefined> => {
 
 test('R-542: with a database that nobody can read it still answers the owner, says why, and touches nothing', async (t) => {
   const mac = await paired(t);
-  for (const name of Object.keys(dataOf(mac))) rmSync(join(mac.root, name));
+  loseData(mac);
   writeFileSync(join(mac.root, 'xinu.db'), 'this is no database '.repeat(1000));
   const before = dataOf(mac);
   await assert.rejects(mac.up(), /did not come up/);
@@ -103,10 +101,73 @@ test('R-542: a device that was removed does not come in through an older list', 
   await mac.daemon.helper.call('daemon.device_revoke', { deviceId: mac.phone.id });
   await mac.down();
   // The database is gone, and only the list from before the removal is left. The ledger knows better.
-  for (const name of Object.keys(dataOf(mac))) rmSync(join(mac.root, name));
+  loseData(mac);
   copyFileSync(old, door);
   await mac.inRescue();
   await assert.rejects(mac.status());
+  await mac.down();
+});
+
+/** The database is gone, and with it all that only it knew. */
+const loseData = (mac: UpdateMac): void => {
+  for (const name of Object.keys(dataOf(mac))) rmSync(join(mac.root, name));
+};
+
+test('R-542: the list follows each pairing and each removal at once', async (t) => {
+  const mac = new UpdateMac(t, await Shelf.open(t));
+  await mac.up();
+  await mac.pair();
+  await mac.down();
+  const data = new Map(Object.keys(dataOf(mac)).map((n) => [n, readFileSync(join(mac.root, n))]));
+  const giveBack = (): void => {
+    loseData(mac);
+    for (const [name, bytes] of data) writeFileSync(join(mac.root, name), bytes, { mode: 0o600 });
+  };
+  loseData(mac);
+  await mac.inRescue();
+  assert.equal((await mac.status()).state?.state, 'rescue', 'it paired a moment ago');
+  await mac.down();
+
+  giveBack();
+  await mac.up();
+  await mac.daemon.helper.call('daemon.device_revoke', { deviceId: mac.phone.id });
+  await mac.down();
+  // The ledger would keep it out as well, so it goes too.
+  loseData(mac);
+  rmSync(join(mac.root, 'ledger'), { recursive: true });
+  await mac.inRescue();
+  await assert.rejects(mac.status(), 'it was removed a moment ago');
+  await mac.down();
+});
+
+test('R-542: a device that took the place of another is on the list at once, and the other is not', async (t) => {
+  const mac = await paired(t);
+  const { phone } = mac;
+  const former = phone.id;
+  restore(mac);
+  await mac.up();
+  phone.approve = newKey();
+  const { qr } = await mac.daemon.helper.call('daemon.pairing_begin', {});
+  await phone.pair(qr, { ...ENCLAVE, rePair: { deviceId: former, epoch: phone.epoch } });
+  await mac.down();
+  const door = readFileSync(join(mac.root, 'run', 'door.json'), 'utf8');
+  assert.deepEqual([door.includes(phone.id), door.includes(former)], [true, false]);
+  loseData(mac);
+  await mac.inRescue();
+  assert.equal((await mac.status()).state?.state, 'rescue');
+  await mac.down();
+});
+
+test('R-542: a list that cannot be written keeps nobody from pairing', async (t) => {
+  const mac = new UpdateMac(t, await Shelf.open(t));
+  await mac.up();
+  const door = join(mac.root, 'run', 'door.json');
+  await until(() => existsSync(door), 'the list of the start');
+  rmSync(door);
+  mkdirSync(join(door, 'in the way'), { recursive: true });
+  await mac.pair();
+  await mac.phone.snapshot();
+  assert.ok(mac.daemon.lines().some((l) => l.includes('"update.door"')));
   await mac.down();
 });
 
@@ -134,13 +195,18 @@ function restore(mac: UpdateMac): void {
   mac.change("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'epoch'");
 }
 
+/** The copy from before an update, which stays beside the data for the way back. */
+function leaveCopy(mac: UpdateMac, database: Buffer): void {
+  const copy = join(mac.root, 'previous', 'snapshot');
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, 'xinu.db'), database, { mode: 0o600 });
+}
+
 test('R-542: after a restore no older list lets in the devices from before it', async (t) => {
   const mac = await paired(t);
   const secret = await gives(mac);
   assert.ok(!readFileSync(join(mac.root, 'run', 'door.json'), 'utf8').includes(secret));
-  const copy = join(mac.root, 'previous', 'snapshot');
-  mkdirSync(copy, { recursive: true });
-  copyFileSync(join(mac.root, 'xinu.db'), join(copy, 'xinu.db'));
+  leaveCopy(mac, readFileSync(join(mac.root, 'xinu.db')));
   await mac.inRescue();
   assert.equal((await mac.status()).state?.state, 'rescue', 'the control');
   await mac.down();
@@ -154,7 +220,7 @@ test('R-542: after a restore no older list lets in the devices from before it', 
   const [epoch] = mac.rows("SELECT value FROM meta WHERE key = 'epoch'");
   const report = { kind: 'restore', epoch: Number(epoch), checks: [] };
   writeFileSync(join(mac.root, 'restore', 'report.json'), JSON.stringify(report));
-  for (const name of Object.keys(dataOf(mac))) rmSync(join(mac.root, name));
+  loseData(mac);
   await mac.inRescue();
   await assert.rejects(mac.status());
   await mac.down();
@@ -171,6 +237,7 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
     phone.approve = newKey();
     return (await mac.daemon.helper.call('daemon.pairing_begin', {})).qr;
   };
+  const before = readFileSync(join(mac.root, 'xinu.db'));
   restore(mac);
 
   // The daemon falls while the digits are compared: nobody is paired, and it says why nothing goes on.
@@ -185,6 +252,8 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
   );
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   await mac.down();
+  // The copy from before the update still knows it, and that trust has ended.
+  leaveCopy(mac, before);
   await mac.inRescue();
   await assert.rejects(mac.status());
   const nonce = phone.nonce();
@@ -194,6 +263,7 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
   ])
     assert.equal((a.body['details'] as { reason?: string }).reason, 'update_waits');
   await mac.down();
+  rmSync(join(mac.root, 'previous'), { recursive: true });
 
   // It falls after both have said yes. The phone comes in, and that is not yet its first word to the daemon.
   await mac.up();

@@ -7,9 +7,13 @@ export type ToTrash = (real: string, signal: AbortSignal) => Promise<void>;
 
 const PROGRAM = '/usr/bin/trash';
 
-/** `program`: for tests, which must not fill anybody's Trash. */
+/** The Trash of whoever runs this. Only `main.ts` may name it, so that no test comes to it by leaving something out. */
+export const ownersTrash = (): ToTrash => macTrash(PROGRAM);
+/** Where there are no files of the owner, as in the test of a backup. */
+export const noTrash: ToTrash = () => Promise.reject(new XinuError('unsupported', 'there is no Trash here'));
+
 export const macTrash =
-  (program = PROGRAM): ToTrash =>
+  (program: string): ToTrash =>
   (real, signal) =>
     new Promise((resolve, reject) => {
       // The path is absolute, so it can be no option.

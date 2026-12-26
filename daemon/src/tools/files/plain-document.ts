@@ -13,13 +13,13 @@ const NEW = new Set(['.log', '.srt', '.vtt', '.bib']);
 /** Too, but only from the owner's own words: a page can load, and a program can read data as its settings. */
 const NEW_OF_THE_OWNER = new Set(['.html', '.htm', '.json', '.jsonl', '.ndjson']);
 /** Data by its ending, settings by its name. */
-const SETTINGS =
+export const SETTINGS =
   /^(?:package|package-lock|composer|deno|manifest|mcp|settings|config|launch|tasks|extensions|devcontainer|firebase|vercel|nest-cli|angular|project|global|hooks|plugin|nx|turbo|keybindings|wrangler|[jt]sconfig|.*[-_.](?:config|settings|rc|manifest|schema))(?:\..*)?\.jsonl?$/;
 
 /** The name of a file or folder that an agent takes its orders from, also with a word in it, as `CLAUDE.local.md`. */
-const ORDERS =
+export const ORDERS =
   /^(?:agents?|claude|codex|copilot-instructions|conventions|crush|gemini|heartbeat|memory|qwen|skills?|soul|warp)(?:\..*)?$|\.(?:agent|chatmode|instructions|mode|prompt|rules?)$/;
-const ORDER_FOLDERS =
+export const ORDER_FOLDERS =
   /^(?:agents?|chatmodes|claude|codex|commands|gemini|hooks|instructions|plugins|prompts|qwen|rules|skills?|steering)$/;
 /** Text files whose lines a build runs, or whose lines name what is installed. So are those in a folder of that name. */
 const BUILD_WORD = 'requirements?|reqs?|constraints?|packages?|dependencies|deps';
@@ -38,7 +38,7 @@ const INSTALLED = new Set([
 ]);
 
 /** With one of these in it, a folder is built, and any text in it may be read by the build. */
-const BUILDS = [
+export const BUILDS = [
   ...['pyproject.toml', 'setup.py', 'setup.cfg', 'Pipfile', 'tox.ini', 'noxfile.py', 'environment.yml'],
   ...[
     'CMakeLists.txt',

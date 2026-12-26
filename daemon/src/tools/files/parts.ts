@@ -1,6 +1,8 @@
-import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import { isAbsolute, normalize } from 'node:path';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Workspace } from '../../engine/workspace.ts';
+import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
@@ -9,6 +11,7 @@ import type { PathGuard, Resolved } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
 import type { DiskOf } from './local-volume.ts';
+import type { OutsideFiles } from './outside.ts';
 import type { PlaceOf } from './place.ts';
 import type { ToTrash } from './trash.ts';
 
@@ -29,6 +32,7 @@ export interface FileParts {
   diskOf: DiskOf;
   /** Whether a service or other people have what lies there. */
   placeOf: PlaceOf;
+  outside: OutsideFiles;
 }
 /** The run that a call belongs to. */
 export type InRun = Pick<ToolContext, 'runId' | 'threadId'>;
@@ -60,7 +64,14 @@ export function nameOf({ real, inWorkspace }: Resolved): string {
   return inWorkspace.startsWith('files/') ? inWorkspace.slice('files/'.length) : `../${inWorkspace}`;
 }
 
-export type Known = { origin: Origin; labels: Labels };
+/**
+ * The path as it was named, where that leads through a link: an editor finds a file by the name of its own folder,
+ * whatever stands behind that.
+ */
+export const asNamed = (input: string, real: string): string =>
+  isAbsolute(input) ? normalize(input).replace(/(.)\/+$/, '$1') : real;
+
+export type Known = KnownFile;
 
 /** The labels of whatever comes out of a folder of the owner, or from anywhere else on the Mac (rule 6). */
 export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
@@ -70,23 +81,32 @@ export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
   privateSources: [at.folderId === undefined ? 'host-files' : `folder:${at.folderId}`],
 });
 
-/** Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). */
+/**
+ * Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). A file
+ * on the Mac is what it is: that the owner has sent the same bytes once says nothing of who put them there (R-583).
+ */
 export function knownOf(p: FileParts, at: Resolved, digest: string, runId: string): Known {
-  if (at.inWorkspace !== undefined) {
-    const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
-    // It was changed between the two looks, so nothing is known of what was read.
-    if (sha256 === digest) return { origin, labels };
-    return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
-  }
-  const row = p
-    .store()
-    .readTx((r) =>
-      r.prepare("SELECT origin FROM blobs WHERE sha256 = ? AND origin IN ('owner', 'system')").get([digest]),
-    );
-  const labels = labelsOutside(at);
-  return row === undefined
-    ? { origin: 'untrusted', labels }
-    : { origin: row['origin'] as Origin, labels: { ...labels, untrusted: false } };
+  if (at.inWorkspace === undefined) return { origin: 'untrusted', labels: labelsOutside(at) };
+  const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
+  // It was changed between the two looks, so nothing is known of what was read.
+  if (sha256 === digest) return { origin, labels };
+  return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
+}
+
+/** The same, and whether it is text from outside as far as acts on the owner's own files go (R-535). */
+export async function knownAt(p: FileParts, at: Resolved, digest: string, runId: string): Promise<Known> {
+  const known = knownOf(p, at, digest, runId);
+  return { ...known, labels: await ownIn(p, at, known.labels, { paths: [at.real], digests: [digest] }) };
+}
+/** Says of what was read in a folder that the owner opened that it is the owner's own, unless any of it came from outside. */
+export async function ownIn(
+  p: FileParts,
+  at: Pick<Resolved, 'folderId'>,
+  labels: Labels,
+  read: { paths: readonly string[]; digests?: readonly string[] },
+): Promise<Labels> {
+  if (at.folderId === undefined || !labels.untrusted) return labels;
+  return (await p.outside.anyOf(read.paths, read.digests)) ? labels : { ...labels, ownFiles: true };
 }
 
 export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);

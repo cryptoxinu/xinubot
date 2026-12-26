@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { Package } from '../../../src/documents/package.ts';
+import type { Host } from '../../../src/host.ts';
 import { sha256 } from '../../../src/tools/files/hash.ts';
 import type { VolumeReader } from '../../../src/tools/files/local-volume.ts';
 import type { Publication } from '../../../src/tools/files/safe-write.ts';
@@ -65,6 +66,7 @@ export async function editTools(
     place?: () => HelperPlace;
     volumes?: VolumeReader;
     workbooksChecked?: boolean;
+    wire?: (h: Host) => void;
   } = {},
 ): Promise<Edits> {
   const { meanwhile = {}, workbooksChecked = true } = o;
@@ -73,6 +75,7 @@ export async function editTools(
   const x = await papers(t, {
     canary: () => Promise.resolve([]),
     ...(o.volumes === undefined ? {} : { volumes: o.volumes }),
+    ...(o.wire === undefined ? {} : { wire: o.wire }),
     helper: hostOfFiles({
       'system.file_publish': (p: Publication) => {
         meanwhile.before?.(p);

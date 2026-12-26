@@ -7,17 +7,15 @@ import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
-import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
-import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
-import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED } from '../usage.ts';
@@ -62,7 +60,7 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   return (m: DaemonModule, root: string): DaemonModule => {
     const module =
       m.name === 'core-tools'
-        ? coreToolsModule({ folder: root, volumes: oneDisk() })
+        ? onOneDisk(m, root)
         : m.name === 'documents' && ON_MAC.skip
           ? documentsModule({ folder: root, sandbox: new PlainRunner() })
           : entry({ module: m }).module;

@@ -55,11 +55,12 @@ enum LinkSandbox {
       "(allow network-inbound (local ip))",
       // Other programs of this Mac listen only for this Mac, and trust whoever comes. The refusal counts only where the
       // two kinds of address are allowed by name: after a plain `(remote ip)` the system passes over it.
-      // One form still gets through: `::ffff:0.0.0.0`, which leads to 127.0.0.1. `(deny … (local ip "localhost:*"))`
-      // stops it and every datagram with it, and without IPv6 the direct way is lost. That is decided with the real
-      // library (L88, second part).
+      // `::ffff:0.0.0.0` leads to 127.0.0.1 too, and only the address of this side shows it: the third rule. It speaks of
+      // connections alone, since it would stop every datagram over IPv6 and with them the direct way. What that leaves
+      // is measured with the real library (L88, second part).
       "(allow network-outbound (remote ip4 \"*:*\") (remote ip6 \"*:*\"))",
       "(deny network-outbound (remote ip4 \"localhost:*\") (remote ip6 \"localhost:*\"))",
+      "(deny network-outbound (local tcp \"localhost:*\"))",
       "(allow network-outbound \(each("literal", ["/private/var/run/mDNSResponder"] + sockets)))",
     ]
     if let loopback {

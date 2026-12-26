@@ -4,13 +4,11 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
-import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { calls, seen, then, watch } from '../../../daemon/test/documents/support/talk.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
-import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
-import { openFolder } from '../../../daemon/test/support/open-folder.ts';
+import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
@@ -77,7 +75,7 @@ async function started(t: TestContext, turns: (folder: string, cloud: string) =>
             ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}),
           })
         : m.name === 'core-tools'
-          ? coreToolsModule({ folder: data, volumes: oneDisk() })
+          ? onOneDisk(m, data)
           : m,
   });
   watch(d.script);

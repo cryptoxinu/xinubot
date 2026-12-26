@@ -242,17 +242,17 @@ export async function settle(
       return { kept: 'in its place' };
     }
   }
-  const name = nameBeside(real);
+  const name = nameBeside(real, 'saved');
   renameSync(temporary, name);
   return { kept: name };
 }
 
 /** `plan (saved 2).md`: a name that nothing has. */
-function nameBeside(real: string): string {
+export function nameBeside(real: string, word: 'saved' | 'new'): string {
   const kind = extname(real);
   const stem = join(dirname(real), basename(real, kind));
   for (let n = 1; ; n += 1) {
-    const name = `${stem} (saved${n === 1 ? '' : ` ${n}`})${kind}`;
+    const name = `${stem} (${word}${n === 1 ? '' : ` ${n}`})${kind}`;
     if (lstatSync(name, { throwIfNoEntry: false }) === undefined) return name;
   }
 }

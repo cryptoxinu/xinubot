@@ -95,7 +95,7 @@ public final class LinkTransport: Transport {
     guard request.body.count > LinkLimits.piece else {
       return try await exchange(request, to: nil)
     }
-    await turns.take()
+    try await turns.take()
     defer { turns.give() }
     try Task.checkCancellation()
     return try await exchange(request, to: nil)
@@ -413,6 +413,8 @@ final class LinkLine: Sendable {
     let relays = place.relays.filter { $0.kind == .own || $0.kind == .free }
     let first = Once<Result<Way, any Error>>()
     let failures = Mutex<[any Error]>([])
+    // Whoever waited for its turn while the line was closed asks only now.
+    guard !now.withLock({ $0.isClosed }) else { throw LinkError.cut }
     guard !relays.isEmpty else { throw LinkError.noAnswer }
     for relay in relays {
       Task {

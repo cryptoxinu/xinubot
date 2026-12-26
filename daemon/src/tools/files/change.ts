@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
@@ -9,10 +11,12 @@ import { addsOnlyGiven } from './given-addresses.ts';
 import { sha256 } from './hash.ts';
 import { isPage, withoutOutward } from './outward.ts';
 import { saysKept } from './kept.ts';
-import { type FileParts, bytes, facts, joined, nameOf, writable } from './parts.ts';
+import { type FileParts, asNamed, bytes, facts, joined, nameOf, writable } from './parts.ts';
+import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
-import { isWholeThere } from './unasked-document.ts';
+import { type Starts, startsOf, strictest } from './starts.ts';
+import { isFromOutside } from '../labels.ts';
 import { present, replaceFile, requireUnchanged } from './safe-write.ts';
 
 export interface WriteArgs {
@@ -41,6 +45,9 @@ export interface Change {
   /** In a folder of the owner: what stands there, and whether it is kept when this is written (L42a rule 7). */
   before: { data: Uint8Array; sha256: string } | null;
   isKept: boolean;
+  /** Whether it is kept of a document that anybody may change unasked on day one (R-155). */
+  isPlain: boolean;
+  starts: Starts | undefined;
 }
 
 export async function planChange(
@@ -69,54 +76,64 @@ export async function planChange(
       ? withoutOutward(made.text)
       : { text: made.text, removed: 0 };
   const next = bytes(cleaned.text);
-  const isKept = await canBeKept(p, { at, now, next, labels, ctx });
+  const kept = await keptOf(p, { at, named: asNamed(args.path, at.real), now, next, labels, ctx });
   return {
     ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next), removed: cleaned.removed },
     ...('replacements' in made ? { replacements: made.replacements } : {}),
     diff:
       now !== null && before === null ? 'It replaces a file that is no text.' : diffOf(before, cleaned.text),
-    ...{ before: now, isKept },
+    ...{ before: now, ...kept },
     // A stranger's file stays one, whatever part of it is edited.
     record: { labels, origin: 'edits' in args && was?.origin === 'untrusted' ? 'untrusted' : 'agent' },
   };
 }
 
-/** Whether this change of a file of the owner can be taken back, so that nobody has to be asked (rule 7). */
-async function canBeKept(
+const ANY_EXECUTE = 0o111;
+/** Whether this change of a file of the owner can be taken back, and what the file is (rule 7, R-535). */
+async function keptOf(
   p: FileParts,
   c: {
     at: Resolved;
+    named: string;
     now: { data: Uint8Array; mode: number } | null;
     next: Uint8Array;
     labels: Labels;
     ctx: ToolContext;
   },
-): Promise<boolean> {
+): Promise<Pick<Change, 'isKept' | 'isPlain' | 'starts'>> {
   const { at, now, next, ctx } = c;
   const { untrusted } = c.labels;
   const folder = p.folders.list(ctx.space).find((f) => f.id === at.folderId);
-  if (at.zone !== 'folder_write' || folder === undefined) return false;
-  const there = await isWholeThere(p, at.real);
-  if (there === null) return false;
-  const before = now === null ? null : { data: now.data, ...there };
-  const besideBuild = isBesideBuild(at.real);
-  if (
-    !isPlainDocument({ path: at.real, before, next, untrusted, besideBuild }) ||
-    !p.kept.hasRoomFor(now?.data.length ?? 0)
-  )
-    return false;
-  if (!untrusted || !c.labels.private) return true;
+  if (at.zone !== 'folder_write' || folder === undefined)
+    return { isKept: false, isPlain: false, starts: undefined };
+  const isSimple = WITHOUT_MODES.has((await p.diskOf(at.real).catch(() => null)) ?? '');
+  // On such a disk tags and rules lie in a file beside it, and they cannot go along in one step.
+  const loses = isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`));
+  const isExecutable = !isSimple && now !== null && (now.mode & ANY_EXECUTE) !== 0;
+  const before = now === null ? null : { data: now.data, isExecutable };
+  // An editor or an agent finds it by the name that the bot gave, too, when that leads there through a link.
+  const written = [...new Set([at.real, c.named])].map((path) => ({
+    ...{ path, before, next, besideBuild: isBesideBuild(path) },
+  }));
+  const isKept = !loses && p.kept.hasRoomFor(now?.data.length ?? 0);
+  const starts = strictest(written.map(startsOf));
+  if (!isKept || starts === 'itself' || !written.every((w) => isPlainDocument({ ...w, untrusted })))
+    return { isKept, isPlain: false, starts };
+  if (!untrusted || !c.labels.private) return { isKept, isPlain: true, starts };
   // Words of the owner can hide in an address that somebody else made the bot put together.
   const [was, is] = [now?.data, next].map((data) => new TextDecoder().decode(data));
   const isTable = isTableAt(at.real);
-  return addsOnlyGiven(was ?? '', is ?? '', { given: await p.addresses(ctx.threadId), isTable });
+  const given = await p.addresses(ctx.threadId);
+  const isPlain = addsOnlyGiven(was ?? '', is ?? '', { given, isTable });
+  // Then it is no longer a document that is only read, for whoever has read something from outside.
+  return { isKept, isPlain, starts: isPlain ? starts : (starts ?? 'later') };
 }
 
 export const targetOfChange = (p: FileParts, c: Change, space: string): JsonObject => {
   const folder = p.folders.list(space).find((f) => f.id === c.at.folderId);
   return {
     ...{ path: c.at.real, folderId: c.at.folderId ?? '', relPath: relativeTo(folder?.path, c.at.real) },
-    ...{ oldSha256: c.old, newSha256: c.sha256, keepsEarlier: c.isKept },
+    ...{ oldSha256: c.old, newSha256: c.sha256, keepsEarlier: c.isKept, plain: c.isPlain },
   };
 };
 const relativeTo = (root: string | undefined, real: string): string =>
@@ -140,16 +157,18 @@ export async function makeChange(
       `${args.path} is not what it was when this was allowed. Read it again; nothing was changed`,
     );
   // It may have read a stranger's text since, or the file may have become a program.
-  if (saysKept(allowed) && !c.isKept)
+  if ((saysKept(allowed) && !c.isKept) || (allowed?.['plain'] === true && !c.isPlain))
     throw new XinuError(
       'conflict',
-      `${args.path} was allowed because it can be taken back, which does not hold for it any more. Try again; nothing was changed`,
+      `${args.path} is not what it was when this was allowed. Try again; nothing was changed`,
     );
   p.room();
   if (c.at.inWorkspace !== undefined)
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
   const { real: path, folderId } = c.at;
   const own = { runId: ctx.runId, path, old: c.before, next: c.next };
+  if (folderId !== undefined && isFromOutside(c.record.labels))
+    p.outside.note([{ path, folderId, sha256: c.sha256 }]);
   // What the owner said yes to is kept as well, for a yes can be a mistake. It is the one change that goes on without room.
   const isChanged = c.old !== c.sha256;
   const replaced = isChanged && c.at.inWorkspace === undefined ? c.before : null;

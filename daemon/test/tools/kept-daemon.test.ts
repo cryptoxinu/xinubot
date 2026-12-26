@@ -24,10 +24,10 @@ const notices = (d: WholeDaemon, code: string) =>
   );
 const approvals = (d: WholeDaemon) =>
   d.rows("SELECT state, body FROM cards WHERE kind = 'approval' ORDER BY id");
-const undoes = async (d: WholeDaemon): Promise<void> => {
+const undoes = async (d: WholeDaemon, times = 1): Promise<void> => {
   const id = String(notices(d, 'files_changed').at(-1)?.['id']);
   await d.phone.change('POST', `/cards/${id}/answer`, { answer: { action: 'undo' } });
-  await until('the file is put back', () => notices(d, 'files_put_back').length > 0);
+  await until('the file is put back', () => notices(d, 'files_put_back').length >= times);
 };
 function plan(t: TestContext) {
   const folder = join(ownerRoot(t), 'papers');
@@ -179,15 +179,16 @@ test('kept.daemon_undo_killed: a daemon that dies as it puts a file back goes on
 
 /** Free on a Mac alone: only there the daemon can find out that a disk is its own. */
 test(
-  'kept.daemon: a message changes a document unasked, a script waits for the yes, and Undo puts the document back',
+  'kept.daemon: a message changes a document unasked, a script waits for the yes, and Undo puts back both',
   ON_MAC,
   async (t) => {
     const { folder, change, text } = plan(t);
     const script = join(folder, 'tidy.sh');
+    writeFileSync(script, 'echo before\n');
     const d = await wholeDaemon(t, [
       writes(change),
       says('It is done.'),
-      writes({ path: script, content: 'echo tidy\n' }),
+      writes({ path: script, content: 'echo tidy\n', expectedSha256: sha256(Buffer.from('echo before\n')) }),
       says('The script is there.'),
     ]);
     assert.equal(await d.host.need('core-tools'), 'ready');
@@ -197,11 +198,14 @@ test(
     assert.deepEqual([text(), approvals(d)], ['new\n', []]);
 
     assert.equal(await d.ask(thread, 'Make me a script that tidies up.'), 'needs_owner');
-    assert.deepEqual([existsSync(script), approvals(d).length], [false, 1]);
+    assert.deepEqual([readFileSync(script, 'utf8'), approvals(d).length], ['echo before\n', 1]);
     assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
     assert.equal(readFileSync(script, 'utf8'), 'echo tidy\n');
 
+    // The last run first, also when the owner said yes to it.
     await undoes(d);
+    assert.deepEqual([readFileSync(script, 'utf8'), text()], ['echo before\n', 'new\n']);
+    await undoes(d, 2);
     assert.equal(text(), 'old\n');
     d.script.check();
   },
