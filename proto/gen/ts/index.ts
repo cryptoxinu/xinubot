@@ -1173,6 +1173,7 @@ export interface VaultHint {
   user?: string;
   brand?: string;
   ending?: string;
+  doubtful?: boolean;
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -4361,6 +4362,7 @@ export interface VaultEnvelope {
   kind: VaultKind;
   fields: VaultFieldName[];
   sealed: string;
+  held?: boolean;
   owner?: VaultWrap;
 }
 
@@ -4372,12 +4374,14 @@ export interface VaultKnown {
   named: boolean;
 }
 
-/** `said`: the owner's own words that the item stands for, to put back to the character. */
+/** `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own. */
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
   fields: VaultField[];
   said: string[];
+  elsewhere?: string[][];
+  held?: boolean;
   known: VaultKnown[];
 }
 
@@ -4396,16 +4400,29 @@ export interface VaultSealed {
   envelope?: VaultEnvelope;
   hostWrap?: VaultWrap;
   said: string;
+  elsewhere?: string[];
 }
 
 export interface VaultSealResult {
   items: VaultSealed[];
 }
 
-/** Works for 10 minutes after the seal, once, from a key the helper holds in memory. */
+/** The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared. */
+export interface VaultSealMoreParams {
+  item: ItemId;
+  version: number;
+  elsewhere: string[][];
+}
+
+export interface VaultSealMoreResult {
+  elsewhere: string[];
+}
+
+/** Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac. */
 export interface VaultPutBackParams {
   op: ClientOpId;
   envelope: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said: string;
 }
 
@@ -4916,6 +4933,7 @@ export interface HelperParams {
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
   "vault.seal": VaultSealParams;
+  "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
   "vault.settle": VaultSettleParams;
@@ -5017,6 +5035,7 @@ export interface HelperResults {
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
   "vault.seal": VaultSealResult;
+  "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
   "vault.settle": VaultSettleResult;

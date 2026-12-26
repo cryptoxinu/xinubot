@@ -500,7 +500,7 @@ export class Worker implements RunWorker {
     const { labels = UNKNOWN, ...given } = await sources().volatile({ runId: run.id, input });
     // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
     return volatileTexts({ now, ...given }).map(({ kind, text }) =>
-      textPart(kind, redactor().redact(text, 'store').text, labels),
+      textPart(kind, redactor().redact(text, 'store', { thread: run.threadId }).text, labels),
     );
   }
 }

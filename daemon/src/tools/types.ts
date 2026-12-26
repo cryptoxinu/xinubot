@@ -47,6 +47,8 @@ export interface Operation {
   waits?: true;
   /** Refused to the model. */
   engineOnly?: true;
+  /** Its arguments hold a value for the vault: no digest of them is kept. */
+  holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */

@@ -655,6 +655,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "VaultSealParams": VaultSealParams.self,
   "VaultSealed": VaultSealed.self,
   "VaultSealResult": VaultSealResult.self,
+  "VaultSealMoreParams": VaultSealMoreParams.self,
+  "VaultSealMoreResult": VaultSealMoreResult.self,
   "VaultPutBackParams": VaultPutBackParams.self,
   "VaultPutBackResult": VaultPutBackResult.self,
   "VaultForgetParams": VaultForgetParams.self,
