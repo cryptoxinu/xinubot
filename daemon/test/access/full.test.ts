@@ -155,6 +155,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'media'));
       return answer(other({ operation: 'copy_as_is', target: { path: '/pictures' } }));
     },
+    // Nor the logins of the sheet: only the owner's signature for that one page gives one out.
+    async cred({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'cred'));
+      return answer(other({ operation: 'release_for_fill', target: { path: '/sign-in' } }));
+    },
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),

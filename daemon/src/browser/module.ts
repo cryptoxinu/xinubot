@@ -35,6 +35,8 @@ import { versionBehind } from './version-age.ts';
 declare module '../host.ts' {
   interface PortMap {
     browser: BrowserService;
+    /** The same with the holds and the dark of a sign-in. Only the module that types a login in asks for it (L18a). */
+    signInBrowser: Browser;
   }
 }
 
@@ -97,6 +99,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       });
       browser = made;
       h.provide('browser', made);
+      h.provide('signInBrowser', made);
       h.provide('browserComputers', browserComputers({ browser: made, clock, spaces: () => spacesIn(h) }));
 
       h.extend('leases', (l) => {
@@ -180,7 +183,7 @@ function answered(browser: Browser, card: CardRecord, answer: Json): 'final' | '
     throw new XinuError('invalid_argument', 'this card takes "done_at_mac" and "give_up"');
   const tab = browser.challenges.ofCard(card.id);
   if (tab === null) throw new XinuError('conflict', 'the page of this card is gone');
-  queueMicrotask(() => void browser.challenges.look(tab, { asked: true }));
+  queueMicrotask(() => void browser.challenges.look(tab, { asked: 'owner' }));
   return 'stays';
 }
 
