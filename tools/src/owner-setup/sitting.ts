@@ -4,7 +4,8 @@ import { Apple, AppleAway, AppleRefused, type Item } from './apple.ts';
 import { GitHub, type Rooms } from './github.ts';
 import { KEPT_AS } from './kept.ts';
 import { KEYS, Keys } from './keys.ts';
-import { type Outside, appears } from './outside.ts';
+import { modelKey, MODELS, readKept } from './models.ts';
+import { type Outside, appears, wait } from './outside.ts';
 import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
 
 const TIME_SENSITIVE = 'com.apple.developer.usernotifications.time-sensitive';
@@ -69,11 +70,17 @@ async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
     await add('USERNOTIFICATIONS_TIMESENSITIVE');
   } catch (e) {
     if (!(e instanceof AppleRefused || e instanceof AppleAway)) throw e;
-    o.open({ page: `${PORTAL}/identifiers/bundleId/edit/${phone.id}` });
-    o.say('  By hand, for Apple lets no program do it: on the page that opened tick "Time Sensitive');
-    o.say('  Notifications", then press Save.');
-    await o.ask('  Press Return when it is saved. ');
+    o.say('  By hand, for Apple lets no program do it:');
+    await tick(o, phone);
   }
+}
+
+async function tick(o: Outside, phone: Item): Promise<void> {
+  o.open({ page: `${PORTAL}/identifiers/bundleId/edit/${phone.id}` });
+  o.say(
+    '  On the page that opened tick "Time Sensitive Notifications", then press Save, and Confirm if asked.',
+  );
+  await o.ask('  Press Return when it is saved. ');
 }
 
 interface Certificate {
@@ -184,35 +191,79 @@ async function appRecord(o: Outside, apple: Apple, prefix: string): Promise<() =
   return () => appears(o, 'The app "Xinu Bot"', look);
 }
 
-/** The paper that ties a name to a certificate, as base64. */
+/** How often a person is asked for the same tick before a new profile has to show whether it is there. */
+const TICKS = 3;
+/** So many of one name are left at Apple before somebody has to look why. */
+const PROFILES = 9;
+const content = (p: Item): string => text(p.attributes['profileContent']);
+const isWhole = (p: Item): boolean => p.attributes['profileState'] !== 'INVALID' && content(p) !== '';
+
+/**
+ * The paper that ties a name to a certificate, as base64. None can be taken away here, so none is made that would be of
+ * no use: when a name at Apple gets another ability, Apple calls its profiles invalid. One that is valid and lacks the
+ * tick therefore says that the tick is still missing.
+ */
 async function profile(
+  o: Outside,
   apple: Apple,
   p: { name: string; type: string; id: Item; signer: Signer; needs?: string },
 ): Promise<string> {
   const base = `${p.name} ${text(p.signer.item.attributes['serialNumber']).slice(-8) || p.signer.item.id}`;
-  for (let n = 1; n < 10; n++) {
-    const name = n === 1 ? base : `${base} ${n}`;
-    const old = (await apple.list('profiles', { name })).find((x) => x.attributes['name'] === name);
-    const made =
-      old ??
-      (await apple.create(
-        'profiles',
-        { name, profileType: p.type },
-        { bundleId: p.id, certificates: [p.signer.item] },
-      ));
-    const content = text(made.attributes['profileContent']);
-    const isAble = p.needs === undefined || Buffer.from(content, 'base64').includes(p.needs);
-    const isWhole = made.attributes['profileState'] !== 'INVALID' && content !== '';
-    if (isWhole && isAble) return content;
-    // One from before a change stays as it is, and the next one gets another name.
-    if (old === undefined)
-      throw new Error(
-        isWhole
-          ? `"${p.name}" lacks "Time Sensitive Notifications": tick it at Apple, then start again`
-          : `Apple made a profile for "${p.name}" that is not valid. Start again in some minutes`,
-      );
+  const nameOf = (n: number): string => (n === 1 ? base : `${base} ${n}`);
+  const called = async (n: number): Promise<Item | undefined> =>
+    (await apple.list('profiles', { name: nameOf(n) })).find((x) => x.attributes['name'] === nameOf(n));
+  const isGood = (x: Item): boolean =>
+    isWhole(x) && (p.needs === undefined || Buffer.from(content(x), 'base64').includes(p.needs));
+
+  let n = 0;
+  let last: Item | undefined;
+  for (let next = await called(1); next !== undefined; next = await called(n + 1)) {
+    if (isGood(next)) return content(next);
+    [last, n] = [next, n + 1];
   }
-  throw new Error(`There are too many profiles called "${base}"`);
+  for (let isSure = true; n < PROFILES;) {
+    if (last !== undefined && isWhole(last)) isSure = await ticked(o, p, async () => called(n));
+    n++;
+    last = await apple.create(
+      'profiles',
+      { name: nameOf(n), profileType: p.type },
+      { bundleId: p.id, certificates: [p.signer.item] },
+    );
+    if (!isWhole(last))
+      last = await wait(
+        o,
+        async () => {
+          const now = await called(n);
+          return now !== undefined && isWhole(now) ? now : undefined;
+        },
+        { most: 60_000 },
+      );
+    if (last === undefined)
+      throw new Error(`Apple made a profile for "${p.name}" that is not valid. Start again in some minutes`);
+    if (isGood(last)) return content(last);
+    if (!isSure)
+      throw new Error(`"${p.name}" lacks "Time Sensitive Notifications": tick it at Apple, then start again`);
+  }
+  throw new Error(`There are too many profiles called "${base}". Nothing is broken; tell us`);
+}
+
+/** Asks for the tick until Apple calls the profile from before it invalid. False: Apple never did. */
+async function ticked(
+  o: Outside,
+  p: { name: string; id: Item },
+  before: () => Promise<Item | undefined>,
+): Promise<boolean> {
+  const isPast = async (): Promise<true | undefined> => {
+    const now = await before();
+    return now === undefined || !isWhole(now) ? true : undefined;
+  };
+  if ((await isPast()) === true) return true;
+  for (let asked = 0; asked < TICKS; asked++) {
+    o.say(`  At Apple "${p.name}" still lacks the tick.`);
+    await tick(o, p.id);
+    if ((await wait(o, isPast, { most: 30_000 })) === true) return true;
+  }
+  return false;
 }
 
 /** The group that gets each build by itself, with the holder of the account in it. Else what is left to do by hand. */
@@ -239,45 +290,6 @@ async function testers(apple: Apple, app: Item): Promise<string | undefined> {
   }
 }
 
-const MODELS = [
-  { name: 'XINU_LIVE_ANTHROPIC_KEY', company: 'Anthropic', at: 'anthropic' },
-  { name: 'XINU_LIVE_OPENAI_KEY', company: 'OpenAI', at: 'openai' },
-] as const;
-/** What a company answers to a key: its number, or 0 when nothing came back. Asking for the models costs nothing. */
-async function answerTo(o: Outside, at: 'anthropic' | 'openai', key: string): Promise<number> {
-  if (!/^[\x21-\x7e]{20,}$/.test(key)) return 401;
-  const headers: Record<string, string> =
-    at === 'anthropic'
-      ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
-      : { authorization: `Bearer ${key}` };
-  return fetch(`${o.at[at]}/v1/models`, { headers, signal: AbortSignal.timeout(30_000) }).then(
-    (r) => r.status,
-    () => 0,
-  );
-}
-/** The keys for the tests with real models. */
-async function modelKeys(o: Outside): Promise<Record<string, string>> {
-  const keys: Record<string, string> = {};
-  for (const m of MODELS)
-    while (keys[m.name] === undefined) {
-      const key = (
-        await o.hidden(`  ${m.company}, the key "xinu-live-tests" (paste; it is not shown): `)
-      ).trim();
-      let status = await answerTo(o, m.at, key);
-      while (status === 0 || status === 429 || status >= 500) {
-        await o.ask(
-          `  ${m.company} does not answer now (${status}). Press Return to try the same key again. `,
-        );
-        status = await answerTo(o, m.at, key);
-      }
-      if (status === 200) {
-        keys[m.name] = key;
-        o.say(`  ${m.company}: it knows the key. Whether there is credit shows in the first test`);
-      } else o.say(`  ${m.company} refuses this key (${status}). Once more:`);
-    }
-  return keys;
-}
-
 /** Everything at Apple, and the keys of the models: what the rooms of GitHub get. */
 async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   o.say('2 of 6  Two keys of App Store Connect, one after the other');
@@ -295,9 +307,14 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   const left = await testers(apple, app);
   const store = { type: 'IOS_APP_STORE', signer: phone };
   const papers = {
-    phone: await profile(apple, { ...store, name: NAMES.phone.name, id: ids.phone, needs: TIME_SENSITIVE }),
-    notices: await profile(apple, { ...store, name: NAMES.notices.name, id: ids.notices }),
-    host: await profile(apple, {
+    phone: await profile(o, apple, {
+      ...store,
+      name: NAMES.phone.name,
+      id: ids.phone,
+      needs: TIME_SENSITIVE,
+    }),
+    notices: await profile(o, apple, { ...store, name: NAMES.notices.name, id: ids.notices }),
+    host: await profile(o, apple, {
       ...{ name: NAMES.host.name, type: 'MAC_APP_DIRECT', id: ids.host, signer: host },
     }),
   };
@@ -308,7 +325,8 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   if (left !== undefined) o.say(`  Left for the day of the first phone build: ${left}.`);
 
   o.say('5 of 6  The keys of the two model companies');
-  const models = await modelKeys(o);
+  const models: Record<string, string> = {};
+  for (const m of MODELS) models[m.name] = (await modelKey(o, m, { mayStay: false })) ?? '';
   const { pem, id, issuer } = upload;
   const both = { XINU_TEAM: team, XINU_PREFIX: prefix, XINU_SENTINEL: randomBytes(32).toString('hex') };
   return {
@@ -326,14 +344,6 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
       ...{ XINU_NOTARY_KEY: pem, XINU_NOTARY_KEY_ID: id, XINU_NOTARY_ISSUER: issuer },
     },
   };
-}
-
-/** Reads what is kept as the owner will need it later: with the question of macOS. */
-function readKept(o: Outside): Rooms {
-  o.say(
-    `  macOS asks for the password of this Mac to open "${KEPT_AS}". Choose "Allow", not "Always Allow".`,
-  );
-  return JSON.parse(o.keep.read()) as Rooms;
 }
 
 /**
@@ -396,6 +406,7 @@ export async function move(o: Outside): Promise<void> {
   const answer = await o.ask('  Has a run gone well in each room? Then type delete. Return keeps the copy: ');
   if (answer.trim().toLowerCase() === 'delete') {
     o.keep.drop();
+    if (o.newer.has()) o.newer.drop();
     o.say('Done. The copy is deleted.');
   } else o.say('Done. The copy stays. Start the same line again when the runs have gone well.');
 }

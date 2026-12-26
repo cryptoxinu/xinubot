@@ -14,15 +14,18 @@ export const REQUEST = /developer-id[^/]*\.certSigningRequest$/;
 
 /** A person who does what they are asked for, with two older key files in Downloads that are for something else. */
 export async function lab(t: TestContext) {
-  const [apple, github, keep, dir] = [
+  const [apple, github, keep, newer, dir] = [
     await AppleStandIn.start(t),
     new GitHubStandIn(),
     new KeepStandIn(),
+    new KeepStandIn(),
     scratchDir(t),
   ];
+  /** The keys that the companies take. */
+  const known = new Set(Object.values(MODEL_KEYS));
   const companies = createServer((q, a) => {
     const key = q.headers['x-api-key'] ?? q.headers.authorization?.slice(7);
-    a.writeHead(Object.values(MODEL_KEYS).includes(String(key)) ? 200 : 401).end('{}');
+    a.writeHead(known.has(String(key)) ? 200 : 401).end('{}');
   });
   await new Promise<void>((go) => companies.listen(0, '127.0.0.1', go));
   t.after(() => companies.close());
@@ -42,6 +45,10 @@ export async function lab(t: TestContext) {
     choices: [] as Choice[],
     /** The answers to "does it stand beside it on the page?" */
     looks: [] as string[],
+    /** Whether they save the tick, each time they are asked for it. */
+    ticks: [] as boolean[],
+    /** The keys of the models that they paste, by company. An empty one is only Return. */
+    pastes: { ...MODEL_KEYS } as Record<string, string>,
     makesApp: true,
     revokes: true,
     /** The keys they made, in their order. */
@@ -76,13 +83,15 @@ export async function lab(t: TestContext) {
   };
 
   const outside: Outside = {
-    ...{ gh: github.gh, repository: 'someone/thebot', keep, downloads, folder: join(dir, 'setup') },
+    ...{ gh: github.gh, repository: 'someone/thebot', keep, newer, downloads, folder: join(dir, 'setup') },
     say: (line) => void said.push(line),
     ask: (q) => {
       if (q.includes('Issuer ID')) return Promise.resolve(` ${ISSUER}\n`);
+      if (q.includes('when it is saved') && person.ticks.shift() === true)
+        apple.tick('USERNOTIFICATIONS_TIMESENSITIVE');
       return Promise.resolve(q.includes('on the page?') ? (person.looks.shift() ?? '') : '');
     },
-    hidden: (q) => Promise.resolve(q.includes('Anthropic') ? MODEL_KEYS.Anthropic : MODEL_KEYS.OpenAI),
+    hidden: (q) => Promise.resolve(person.pastes[q.includes('Anthropic') ? 'Anthropic' : 'OpenAI'] ?? ''),
     open: (what) => void opened.push('page' in what ? what.page : what.file),
     sleep: () => {
       act();
@@ -91,7 +100,7 @@ export async function lab(t: TestContext) {
     leaveOut: (path) => void leftOut.push(path),
     at: { apple: apple.url, anthropic: at, openai: at },
   };
-  return { apple, github, keep, outside, person, said, opened, leftOut, fileOf };
+  return { apple, github, keep, newer, known, outside, person, said, opened, leftOut, fileOf };
 }
 
 /** As it is expected of Apple today. */

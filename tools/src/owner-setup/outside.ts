@@ -8,6 +8,8 @@ export interface Outside {
   /** The repository to set up, as `owner/name`. */
   repository: string;
   keep: Keep;
+  /** Keys of the models that came after the sitting. The large copy is never written again: nobody has another. */
+  newer: Keep;
   say(line: string): void;
   /** What is typed is shown. */
   ask(question: string): Promise<string>;

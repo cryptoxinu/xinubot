@@ -1,6 +1,6 @@
 #!/bin/bash
-# owner-setup.sh <commit> [move] <owner/name>: starts tools/src/owner-setup as it was at that commit, for the person whose
-# accounts at Apple and GitHub are used. It is read from the same commit, so that what runs is what was audited, whatever
+# owner-setup.sh <commit> [move|models] <owner/name>: starts tools/src/owner-setup as it was at that commit, for the person
+# whose accounts at Apple and GitHub are used. It is read from the same commit, so that what runs is what was audited, whatever
 # the folder holds today:
 #
 #   bash <(git show <commit>:scripts/owner-setup.sh) <commit> <owner/name>

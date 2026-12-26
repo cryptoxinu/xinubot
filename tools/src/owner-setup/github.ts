@@ -181,6 +181,10 @@ export class GitHub {
     return new Map(all.map((s) => [s.name, s.updatedAt]));
   }
 
+  has(room: string, name: string): boolean {
+    return this.#secretsOf(room).has(name);
+  }
+
   /**
    * Puts every secret into its room, and looks whether GitHub has each of them from just now. It shows no value to
    * anybody, so that is all that can be seen from outside; the first run in a room uses them.

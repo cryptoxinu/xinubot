@@ -84,6 +84,8 @@ export class AppleStandIn {
   away = 0;
   /** The abilities that a person has ticked on the page. */
   ticked: string[] = [];
+  /** Apple does not call the profiles of a name invalid when it gets another ability. */
+  isForgetful = false;
   isUnsigned = false;
   url = '';
 
@@ -123,6 +125,12 @@ export class AppleStandIn {
     return this.add('certificates', {
       ...{ certificateType: 'whatever Apple calls it', certificateContent: content, serialNumber: serial },
     });
+  }
+
+  /** What a person ticks and saves on the page of a name. As Apple's help has it, its profiles end with that. */
+  tick(ability: string): void {
+    this.ticked.push(ability);
+    if (!this.isForgetful) for (const p of this.of('profiles')) p.attributes['profileState'] = 'INVALID';
   }
 
   #who(q: IncomingMessage): boolean | null {

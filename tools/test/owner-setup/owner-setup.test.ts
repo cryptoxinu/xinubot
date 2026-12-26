@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { RULESETS } from '../../src/owner-setup/github.ts';
+import { models } from '../../src/owner-setup/models.ts';
 import { move, prefixOf, sitting } from '../../src/owner-setup/sitting.ts';
 import { scratchDir } from '../helpers.ts';
 import { MODEL_KEYS, PREFIX, REQUEST, lab, strict } from './lab.ts';
@@ -325,4 +326,90 @@ test('owner-setup: moving puts the same into another repository, and deletes the
   x.keep.keep('{}');
   await assert.rejects(move({ ...outside, gh: open.gh }), /not locked/);
   assert.equal(x.keep.asked, 4);
+});
+
+test('owner-setup: a tick that is missing is asked for again, and leaves one profile more at the most', async (t) => {
+  /** The profiles of the phone app that are left at Apple. */
+  const left = (x: Awaited<ReturnType<typeof lab>>): number =>
+    x.apple.of('profiles').filter((p) => String(p.attributes['name']).startsWith('Xinu Bot Phone')).length;
+  const x = await lab(t);
+  x.apple.refuses = strict;
+  // Pressed Return without saving, three times.
+  x.person.ticks = [false, false, false, true];
+  await sitting(x.outside);
+  assert.equal(left(x), 2, 'the one that showed it, and the good one');
+  const profile = Buffer.from(x.github.secrets.get('testflight/XINU_PHONE_PROFILE') ?? '', 'base64');
+  assert.match(profile.toString(), / 2 com\.apple\.developer\.usernotifications\.time-sensitive$/);
+
+  // Who never saves it leaves no row of them, also not by starting again.
+  const y = await lab(t);
+  y.apple.refuses = strict;
+  await assert.rejects(sitting(y.outside), /lacks "Time Sensitive Notifications"/);
+  assert.equal(left(y), 2);
+  y.person.ticks = [true];
+  await sitting(y.outside);
+  assert.equal(left(y), 3);
+
+  // Should Apple not call the older one invalid, a new one still finds the tick.
+  const z = await lab(t);
+  z.apple.refuses = strict;
+  z.apple.isForgetful = true;
+  z.person.ticks = [false, true];
+  await sitting(z.outside);
+  assert.equal(left(z), 2);
+});
+
+test('owner-setup: another model key takes the place of the first, here and after the move', async (t) => {
+  const x = await lab(t);
+  const live = (company: string, github = x.github) => github.secrets.get(`live/XINU_LIVE_${company}_KEY`);
+  await assert.rejects(models(x.outside), /has no keys yet/);
+  await sitting(x.outside);
+  const [secrets, asked, kept] = [new Map(x.github.secrets), x.keep.asked, x.keep.text];
+
+  // Return alone changes nothing, and macOS is not asked.
+  x.person.pastes = {};
+  await models(x.outside);
+  assert.deepEqual([x.github.secrets, x.keep.asked, x.newer.has()], [secrets, asked, false]);
+
+  // GitHub loses it on the first try. The company does not show it again, so the next start hands in what was kept.
+  const fresh = 'sk-ant-invented-111111';
+  x.known.add(fresh);
+  x.person.pastes = { Anthropic: fresh };
+  x.github.loses = 'XINU_LIVE_ANTHROPIC_KEY';
+  x.github.secrets.delete('live/XINU_LIVE_ANTHROPIC_KEY');
+  await assert.rejects(models(x.outside), /does not have XINU_LIVE_ANTHROPIC_KEY/);
+  x.github.loses = undefined;
+  x.person.pastes = {};
+  await models(x.outside);
+  assert.deepEqual([live('ANTHROPIC'), live('OPENAI')], [fresh, MODEL_KEYS.OpenAI]);
+  // One for the other company does not push the first out.
+  const second = 'sk-invented-1111111111';
+  x.known.add(second);
+  x.person.pastes = { OpenAI: second };
+  await models(x.outside);
+  assert.equal(x.keep.text, kept, 'the copy that nobody has twice is never written again');
+  assert.equal(x.keep.asked, asked);
+  assert.match(x.said.join('\n'), /At OpenAI, delete the older key "xinu-live-tests"/);
+  const words = [...x.said, ...x.github.calls.flat()].join('\n');
+  assert.ok(![fresh, second].some((v) => words.includes(v)), 'no value is shown or stands in an argument');
+
+  const next = new GitHubStandIn('Someone/new');
+  const outside = { ...x.outside, gh: next.gh, repository: 'Someone/new' };
+  await move({ ...outside, ask: () => Promise.resolve('delete') });
+  assert.deepEqual([live('ANTHROPIC', next), live('OPENAI', next)], [fresh, second]);
+  assert.equal(next.secrets.size, 22);
+  assert.deepEqual([x.keep.has(), x.newer.has()], [false, false]);
+
+  // Without a copy only GitHub gets it.
+  x.person.pastes = { Anthropic: MODEL_KEYS.Anthropic };
+  await models(outside);
+  assert.deepEqual([live('ANTHROPIC', next), live('OPENAI', next)], [MODEL_KEYS.Anthropic, second]);
+  assert.equal(x.newer.has(), false);
+});
+
+test('owner-setup: a model key waits for the end of the setup', async (t) => {
+  const x = await lab(t);
+  x.github.loses = 'XINU_TEAM';
+  await assert.rejects(sitting(x.outside), /does not have XINU_TEAM/);
+  await assert.rejects(models(x.outside), /is not finished/);
 });

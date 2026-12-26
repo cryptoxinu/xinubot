@@ -53,8 +53,15 @@ test(
     assert.equal(kept.read(), text);
     assert.throws(() => kept.keep('another'), /is in the keychain already/);
     assert.ok(security('dump-keychain', chain).split(`"svce"<blob>="${KEPT_AS}"`).length > 5);
+    // The newer model keys lie beside it, and neither takes anything from the other.
+    const newer = new Keychain(chain, { asks: false, name: `${KEPT_AS}, newer model keys` });
+    assert.equal(newer.has(), false);
+    newer.keep('a newer key');
+    assert.equal(kept.read(), text);
     kept.drop();
     assert.equal(kept.has(), false);
+    assert.equal(newer.read(), 'a newer key');
+    newer.drop();
     assert.ok(!security('dump-keychain', chain).includes(KEPT_AS));
     assert.throws(() => new Keychain('a"b', { asks: false }), /cannot be used/);
   },

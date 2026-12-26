@@ -29,11 +29,13 @@ const TAG = 16;
 export class Keychain implements Keep {
   readonly #chain: string;
   readonly #asks: boolean;
+  readonly #name: string;
   /** Only a test, with a keychain of its own, has nobody to ask. */
-  constructor(chain: string, { asks }: { asks: boolean }) {
+  constructor(chain: string, { asks, name = KEPT_AS }: { asks: boolean; name?: string }) {
     if (/["\\\n]/.test(chain)) throw new Error('This path of a keychain cannot be used');
     this.#chain = chain;
     this.#asks = asks;
+    this.#name = name;
   }
 
   has(): boolean {
@@ -41,7 +43,7 @@ export class Keychain implements Keep {
   }
 
   keep(text: string): void {
-    if (this.has()) throw new Error(`"${KEPT_AS}" is in the keychain already`);
+    if (this.has()) throw new Error(`"${this.#name}" is in the keychain already`);
     // Parts that a try left behind which did not come to its end.
     this.drop();
     const [key, iv] = [randomBytes(32), randomBytes(IV)];
@@ -60,7 +62,7 @@ export class Keychain implements Keep {
     const key = Buffer.from(this.#find('key', ['-w'])?.trim() ?? '', 'hex');
     const sealed = Buffer.from(this.#parts(), 'base64');
     if (key.length !== 32 || sealed.length < IV + TAG)
-      throw new Error(`"${KEPT_AS}" is not whole in the keychain`);
+      throw new Error(`"${this.#name}" is not whole in the keychain`);
     const open = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, IV));
     open.setAuthTag(sealed.subarray(IV, IV + TAG));
     return gunzipSync(Buffer.concat([open.update(sealed.subarray(IV + TAG)), open.final()])).toString('utf8');
@@ -71,13 +73,13 @@ export class Keychain implements Keep {
     const names = ['key'];
     for (let i = 0; this.#find(partName(i), []) !== undefined; i++) names.push(partName(i));
     for (const name of names.filter((n) => this.#find(n, []) !== undefined))
-      execFileSync(SECURITY, ['delete-generic-password', '-s', KEPT_AS, '-a', name, this.#chain], {
+      execFileSync(SECURITY, ['delete-generic-password', '-s', this.#name, '-a', name, this.#chain], {
         stdio: 'pipe',
       });
   }
 
   #line(account: string, value: string, access: string): string {
-    const names = `-s "${KEPT_AS}" -a "${account}" -j "${COMMENT}"`;
+    const names = `-s "${this.#name}" -a "${account}" -j "${COMMENT}"`;
     return `add-generic-password ${names} ${access}-w ${value} "${this.#chain}"`;
   }
 
@@ -95,12 +97,12 @@ export class Keychain implements Keep {
     try {
       return execFileSync(
         SECURITY,
-        ['find-generic-password', '-s', KEPT_AS, '-a', account, ...how, this.#chain],
+        ['find-generic-password', '-s', this.#name, '-a', account, ...how, this.#chain],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
       );
     } catch (e) {
       if ((e as { status?: unknown }).status === NOT_FOUND) return undefined;
-      throw new Error(`macOS did not open "${KEPT_AS}" in the keychain. Start again and choose "Allow"`, {
+      throw new Error(`macOS did not open "${this.#name}" in the keychain. Start again and choose "Allow"`, {
         cause: e,
       });
     }
