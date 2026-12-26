@@ -487,6 +487,25 @@ test('daemon.house_own: what was read before an act was taken does not say that 
   assert.equal(x.lamp().untried, true);
 });
 
+for (const [how, answer] of [
+  ['failed', { type: 'application/json', body: JSON.stringify({ done: false }) }],
+  ['got no answer', { status: 503, body: '' }],
+] as const)
+  test(`daemon.house_own: an act that ${how} is no trial, also when the thing is so later by another hand`, async (t) => {
+    const x = await connected(t);
+    const { d, web, things } = x;
+    web.set('api.example.com/v1/things/l1', () => answer);
+    assert.equal(await x.tap('on'), 'no_answer');
+    // Now somebody switches it on at the wall.
+    if (things[0] !== undefined) things[0].on = true;
+    d.later(61_000);
+    await view(d);
+    const power = (): unknown => x.lamp().state.find((s) => s.ability === 'power')?.value;
+    await until('it is seen to be on', () => power() === 'on');
+    assert.equal(x.lamp().untried, true);
+    assert.equal(await x.byBot('off'), 'refused');
+  });
+
 test('daemon.house_own: after an act that was only taken the maker is looked at anew, also when a look is under way', async (t) => {
   const x = await connected(t, [], SAYS_NOTHING);
   const { d, web, things } = x;

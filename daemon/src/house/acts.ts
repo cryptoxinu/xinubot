@@ -264,6 +264,8 @@ export class Acts {
     const isOlder = (p: Pending): boolean => p.heardAt === undefined || since < p.heardAt;
     const own = this.#pending.get(key(part, ability));
     if (own !== undefined) return isOlder(own);
+    const late = this.#late.get(key(part, ability));
+    if (late?.heardAt !== undefined && since < late.heardAt) return true;
     const others = [...this.#pending.values()].filter((p) => p.part === part);
     if (others.length > 0) return others.some(isOlder);
     return (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
@@ -383,9 +385,14 @@ export class Acts {
       return;
     for (const id of noteTried(t, part.via.account, this.#o.clock.now())) this.#changed(t, id);
   }
-  /** What a thing says by itself shows that an act was done only when it was seen to be something else before. */
+  /**
+   * What is read of a thing shows that an act was done only when its maker had taken it, and when the thing was seen to be
+   * something else before. After an act that failed or that nobody answered it was another hand.
+   */
   #isDoneBy(p: Pending): boolean {
-    return p.before !== undefined && !isWhatWasAsked(p.ability, p.value, p.before.value);
+    return (
+      p.heardAt !== undefined && p.before !== undefined && !isWhatWasAsked(p.ability, p.value, p.before.value)
+    );
   }
   #endIn(t: Tx, p: Pending, result: End): void {
     p.timer.cancel();

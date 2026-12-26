@@ -491,7 +491,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     device at home asks `xinu-near` with the key of that device (R-631).
 71. **The first act is his.** A paired described device shows "Try it" until one act of his was confirmed. For an account
     of a maker that act counts for all that the account has at that moment. What comes later is tried by itself. An act
-    that only the next look shows to be done counts too, when the thing was seen to be something else before (CHANGES 1222).
+    that only the next look shows to be done counts too, when its maker had taken it and the thing was seen to be something
+    else before (CHANGES 1222). One that failed or that nobody answered never does, whatever is read later (CHANGES 1221).
 72. **Unofficial.** A row marked `unofficial` is never taken by itself, and never for a lock, an alarm or a
     camera. The bot says one bubble in his language as R-467 has it ("Halden lets no other app in. I could sign
     in with your Halden account, but Halden may block that.") with "Leave it" as the main button and "Use my
