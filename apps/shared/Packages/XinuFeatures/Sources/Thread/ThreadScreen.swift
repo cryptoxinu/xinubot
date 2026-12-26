@@ -91,6 +91,7 @@ public struct ThreadScreen: View {
         for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
       )
       .task { await model.follow() }
+      .staysOpen(workspace, while: model.isAnswering)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.wish, initial: true) { _, wish in
         guard let wish, wish.bot == bot.slug else { return }

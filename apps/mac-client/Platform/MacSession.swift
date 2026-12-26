@@ -18,6 +18,7 @@ final class MacSession: SessionGuard {
     lock: NotificationCenter = DistributedNotificationCenter.default(),
     app: NotificationCenter = .default,
     isInFront: @escaping @Sendable () -> Bool = MacSession.isInFront,
+    isSeen: @escaping @Sendable () -> Bool = MacSession.isSeen,
     input: @MainActor (@escaping @Sendable () -> Void) -> Void = MacSession.watchInput
   ) {
     let (events, continuation) = AsyncStream<SessionEvent>.makeStream()
@@ -47,9 +48,14 @@ final class MacSession: SessionGuard {
         }
       }
     }
-    watching = names.map { center, name, event in
-      (center, center.addObserver(forName: name, object: nil, queue: nil) { _ in say(event) })
-    }
+    let sight = app.addObserver(
+      forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: nil
+    ) { _ in say(isSeen() ? .seen : .hidden) }
+    watching =
+      [(app, sight)]
+      + names.map { center, name, event in
+        (center, center.addObserver(forName: name, object: nil, queue: nil) { _ in say(event) })
+      }
     let last = Mutex(Date.distantPast)
     input {
       let isNew = last.withLock { last in
@@ -69,6 +75,12 @@ final class MacSession: SessionGuard {
     Thread.isMainThread && MainActor.assumeIsolated { NSApplication.shared.isActive }
   }
 
+  /// Some part of a window can be seen: not all are put away or lie whole under the windows of others.
+  private static let isSeen: @Sendable () -> Bool = {
+    Thread.isMainThread
+      && MainActor.assumeIsolated { NSApplication.shared.occlusionState.contains(.visible) }
+  }
+
   /// What the owner does in the windows of this app, and in no other. It stays for as long as the app runs.
   @MainActor private static func watchInput(_ touched: @escaping @Sendable () -> Void) {
     let kinds: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel]
@@ -82,7 +94,8 @@ final class MacSession: SessionGuard {
   func authenticateOwner(reason: String) async -> Bool {
     let context = LAContext()
     guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return false }
-    return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason))
-      ?? false
+    let isOwner = try? await context.evaluatePolicy(
+      .deviceOwnerAuthentication, localizedReason: SystemPrompt.afterName(reason))
+    return isOwner ?? false
   }
 }
