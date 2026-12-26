@@ -30,9 +30,9 @@ interface MoneyLab extends TrackerLab {
 }
 async function moneyLab(t: TestContext): Promise<MoneyLab> {
   const x = (await trackerLab(t, { modules: [moneyModule()] })) as MoneyLab;
-  x.thread = x.chat();
+  x.talk = x.chat();
   x.tries = async (text, c) => {
-    const [said] = await x.does(x.thread, text, c);
+    const [said] = await x.does(x.talk, text, c);
     assert.ok(said);
     return said.isError ? said.text : said.value['older'] === undefined ? 'ok' : 'older';
   };
@@ -181,6 +181,18 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
   assert.throws(() => write({}), codeIs('policy_blocked'));
 });
 
+test('rows.once: a payment that is written again out of the same message is no second one, a day later either', async (t) => {
+  const x = await moneyLab(t);
+  await x.tell(x.talk, 'Paid 24.50 euros for lunch');
+  const lunch = { collection: 'money-transactions', values: { amount: eur(2_450), text: 'lunch' } };
+  await x.use(x.talk, 'upsert', lunch);
+  const held = x.held('money-transactions');
+  assert.equal(held[0]?.['date'], x.today());
+  x.clock.set(DAY);
+  await x.use(x.talk, 'upsert', lunch);
+  assert.deepEqual(x.held('money-transactions'), held);
+});
+
 test('rows.currency: without a currency in the words or in the rows the bot has to ask', async (t) => {
   const x = await moneyLab(t);
   const c = hold(LARKWING, { quantity: 40, cost: eur(3_100) });
@@ -249,7 +261,7 @@ test('rows.age: the newest day stands, and an old figure is told with its day', 
   assert.ok(row);
   assert.deepEqual([row.data['quantity'], row.rev], [40, 1]);
   const told = async (): Promise<unknown> =>
-    (await x.use(x.thread, 'query', { collection: 'holdings' })).value.records?.[0]?.['old'];
+    (await x.use(x.talk, 'query', { collection: 'holdings' })).value.records?.[0]?.['old'];
   assert.equal(await told(), undefined);
   await x.away(31 * DAY);
   assert.match(String(await told()), new RegExp(`^as of ${textOf(row.data['as_of'])}, 31 days ago`));

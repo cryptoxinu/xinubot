@@ -7867,7 +7867,7 @@ or a link at that name does not count: it says nothing about the file, so the co
 its numbers and names stand in the owner's message. Building it (L43a, part 1) needed an answer to what that means:
 
 1. **The words that count** are those that the owner typed or spoke in the messages that the run answers, and for a row
-   that code reads out of a sentence, those of this sentence. A run that answers nobody writes nothing here
+   that code reads out of a sentence, those of the message that it stands in. A run that answers nobody writes nothing here
    (`policy_blocked`, `not_said`), and neither does a system (`reads_only`).
 2. **What has to stand there:** every quantity and amount, the name of the account and of the instrument, and the remark. A
    number said as "12.4k", "three thousand" or "2 Mio" is that number. What a write leaves as it was is not looked at
@@ -7879,8 +7879,8 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
    (`which_row`). A row that had only a part of its name gets the rest and does not become two.
 5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
    neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
-6. **A payment has a mark** made of its message, account, day, amount and remark, so that a run that writes it again after a
-   crash writes nothing new.
+6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
+   it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
    reads it.
 8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.

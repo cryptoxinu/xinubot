@@ -128,15 +128,12 @@ export class MoneyRows implements Keeper {
     const words = new SaidWords(message.words);
     const { source, ...values } = w.values;
     void source;
+    const rows = liveRows(r, c).map((x) => x.data);
     const found =
       w.now !== null
         ? { key: w.key, row: w.now, more: {} }
         : c.slug === TRANSACTIONS
-          ? transactionMeant(
-              liveRows(r, c).map((x) => x.data),
-              w.key,
-              values,
-            )
+          ? transactionMeant(rows, w.key, values)
           : this.#named(r, c, { ...w.key, ...only(values, c.schema.key) }, words);
     const { key, row, more } = found;
     const rest = { ...without(values, Object.keys(key)), ...more };
@@ -159,11 +156,11 @@ export class MoneyRows implements Keeper {
     if (isEmpty(out['amount'])) refuse('amount', 'has to be there: what was paid, less than zero, or got');
     const { account } = key;
     if (!isEmpty(account) && !words.names(textOf(account))) throw unsaid('account');
-    const all: Values = { ...out, date: out['date'] ?? today };
-    return {
-      key: { ...key, ref: refOf('said', message.id, { ...all, ...key }) },
-      values: this.#with(c, all, { source: 'owner' }),
-    };
+    // The day that code adds is no part of the mark, and the same payment written again after midnight keeps its own.
+    const ref = refOf('said', message.id, { ...out, ...key });
+    const isThere = rows.some((x) => sameKey(x['ref'], ref));
+    const date = isEmpty(out['date']) && !isThere ? { date: today } : {};
+    return { key: { ...key, ref }, values: this.#with(c, { ...out, ...date }, { source: 'owner' }) };
   }
 
   #named(r: Reader, c: Collection, given: Values, words: SaidWords): Found {
