@@ -76,7 +76,8 @@ const net = {
   'link-name': (w) => each(w, '', (u) => { add('a', { href: u }).textContent = 'nobody taps this' }),
   icon: (w) => link(w, 'icon', 'a.png'),
   manifest: (w) => link(w, 'manifest', 'a.json'),
-  base: (w) => { add('base', { href: to(w)[1] }, document.head); add('img', { src: 'a.png' }) },
+  // Taken away at once, or every later link of this page would lead out by it.
+  base: (w) => { const b = add('base', { href: to(w)[1] }, document.head); add('img', { src: 'a.png' }); b.remove() },
   frame: (w) => each(w, '', (u) => add('iframe', { src: u })),
   'frame-srcdoc': (w) => add('iframe', { srcdoc: to(w, 'a.png').map((u) => `<img src="${u}">`).join('') }),
   'frame-blob': (w) => add('iframe', {
