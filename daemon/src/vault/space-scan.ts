@@ -4,6 +4,7 @@ import { type Finds, isSaid } from '../redact/withheld.ts';
 import type { BlobStore, Row, SqlDriver, Store } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import type { Reach } from './reach.ts';
+import { DRAFT_AT, DRAFT_FILES, OF_DRAFT } from './withdraw-drafts.ts';
 
 /*
  * Where in a space the words of a value stand (R-545). It reads a few hundred rows at a time and lets everything else
@@ -40,6 +41,11 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_state', columns: ['x.state'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
   { table: 'doc_edits', columns: ['x.path', 'x.diff'], at: 'x.created_at', thread: 'x.thread_id' },
+  {
+    ...{ table: 'drafts', columns: ['x.target', 'x.claims', 'x.lint', 'x.context'] },
+    ...{ ...OF_DRAFT, join: 'JOIN drafts d ON d.id = x.id' },
+  },
+  { table: 'style_events', columns: ['x.diff', 'x.recipients', 'x.lint'], ...OF_DRAFT },
   // Its name is written again whenever the file is read.
   { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
 ];
@@ -47,13 +53,18 @@ const PAGE = 500;
 /** So many files are read at once, which is ten times as fast as one after another. */
 const AT_ONCE = 16;
 
-/** The files that a conversation keeps: what a step gave, and what a session began with. */
+/** The files that a conversation keeps: what a step gave, what a session began with, and the texts of its drafts. */
 const FILES = `
   SELECT s.result_blob AS blob, r.thread_id AS thread, iif(s.kind = 'model', s.started_at, b.created_at) AS at
     FROM steps s JOIN runs r ON r.id = s.run_id JOIN blobs b ON b.sha256 = s.result_blob
     JOIN threads th ON th.id = r.thread_id WHERE th.space = ?1
   UNION SELECT x.observation_blob, x.thread_id, x.created_at FROM sessions x
-    JOIN threads th ON th.id = x.thread_id WHERE th.space = ?1 AND x.observation_blob IS NOT NULL`;
+    JOIN threads th ON th.id = x.thread_id WHERE th.space = ?1 AND x.observation_blob IS NOT NULL
+  ${DRAFT_FILES.map(
+    ([table, column, draft]) => `UNION SELECT x.${column}, d.thread_id, ${DRAFT_AT} FROM ${table} x
+      JOIN drafts d ON d.id = ${draft} JOIN threads th ON th.id = d.thread_id JOIN blobs b ON b.sha256 = x.${column}
+      WHERE th.space = ?1`,
+  ).join(' ')}`;
 
 /** A fact in one line, as its value says nothing without what it is the value of. */
 const inWords = (json: string, at = ''): string => {

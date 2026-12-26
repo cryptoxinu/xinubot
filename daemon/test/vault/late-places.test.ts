@@ -9,7 +9,7 @@ import { inventory } from '../support/canary.ts';
  * stands in one of these three lists, so a new table cannot be forgotten: whoever adds one says here what becomes of it.
  */
 
-/** Looked through and written anew by `vault/withdraw.ts`, `withdraw-rows.ts` and `space-scan.ts`, or purged with its row. */
+/** Looked through and written anew by `vault/withdraw*.ts` and `space-scan.ts`, or purged with its row. */
 const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   threads: ['title'],
   events: ['payload'],
@@ -32,6 +32,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   proposals: ['target', 'diff', 'source', 'change'],
   memory_audit: ['target', 'before', 'after'],
   recall_log: ['query', 'items'],
+  drafts: ['target', 'text_blob', 'claims', 'lint', 'context'],
+  style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -62,8 +64,6 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   sessions: ['prefix_blob'],
   denials: ['reason'],
   proposals: ['diff_blob'],
-  drafts: ['target', 'text_blob', 'claims', 'lint', 'context'],
-  style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
   leases: ['resource'],
   grants: ['subject', 'body', 'errand'],
   mandates: ['purpose', 'source', 'reach', 'body'],
@@ -130,7 +130,7 @@ test('late.places: every column with content is in one list of what becomes of a
 });
 
 test('late.places: the code of the late catch names each table of the first list', () => {
-  const code = ['withdraw.ts', 'withdraw-rows.ts', 'space-scan.ts']
+  const code = ['withdraw.ts', 'withdraw-rows.ts', 'withdraw-drafts.ts', 'space-scan.ts']
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))
     .join('\n');
   // The unsent words of the owner have a door of their own in the store, and so have the tasks.

@@ -7,6 +7,8 @@ import { threadUpdated } from '../runtime/session.ts';
 import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
 import { type Source, sourceId } from './items.ts';
 import type { Reach } from './reach.ts';
+import { rewriteDrafts } from './withdraw-drafts.ts';
+import { inThreads, isObject, isSame, parsed } from './withdraw-values.ts';
 
 /** Where the words stood, and what else of it is no more. */
 interface Changed {
@@ -22,11 +24,6 @@ interface RowsOf {
   since: number;
 }
 
-export const inThreads = 'IN (SELECT value FROM json_each(?1))';
-export const isObject = (v: Json | undefined): v is JsonObject =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-export const parsed = (v: unknown): Json => JSON.parse(String(v)) as Json;
-export const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
 /** On the card of an approval that is no more. */
 const WHY = 'Not done: a part of it went into your vault. Ask again if you still want it.';
@@ -71,6 +68,7 @@ export class Rows {
     this.#views();
     this.#tasks();
     this.#taught();
+    rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
     this.#files();
     return { seqs, reworded: [...this.#reworded] };

@@ -14,7 +14,9 @@ import { heldBy, readBlob } from '../tools/stored.ts';
 import { type Source, sourceId } from './items.ts';
 import { Reach } from './reach.ts';
 import { type Stands, leftIn, textOf, whereItStands } from './space-scan.ts';
-import { Rows, inThreads, isObject, isSame, parsed } from './withdraw-rows.ts';
+import { DRAFT_AT, DRAFT_FILES } from './withdraw-drafts.ts';
+import { Rows } from './withdraw-rows.ts';
+import { inThreads, isObject, isSame, parsed } from './withdraw-values.ts';
 
 /*
  * A value that stood in plain words for a while goes out of everything that was made of them (R-312, step 5; SEC-101;
@@ -44,8 +46,8 @@ export interface Words {
   others: readonly Source[];
 }
 interface Blob {
-  table: 'steps' | 'sessions';
-  column: 'result_blob' | 'observation_blob';
+  table: 'steps' | 'sessions' | (typeof DRAFT_FILES)[number][0];
+  column: 'result_blob' | 'observation_blob' | (typeof DRAFT_FILES)[number][1];
   id: string;
   sha256: string;
   /** What stands in it was known then: an answer of a model when it began, a result when it was written. */
@@ -55,6 +57,8 @@ interface Blob {
   written: number;
   /** Of a tool: when it was called. A call that waits for the owner is older than what they said meanwhile. */
   called?: number;
+  /** A text by itself, and what sends it. */
+  draft?: { action: string | null };
 }
 interface NewBlob extends Blob {
   data: Uint8Array;
@@ -144,7 +148,7 @@ const again = (): XinuError =>
 /** The conversation went on while the withdrawal was worked out, so it is to be worked out anew. */
 export const isLate = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'withdraw';
 
-/** The blobs of a conversation since a time: its steps, and what its session began with. */
+/** The blobs of a conversation since a time: its steps, what its session began with, and the texts of its drafts. */
 function blobsIn(r: Reader, threads: readonly string[], since: number): Blob[] {
   const list = JSON.stringify(threads);
   const steps = r
@@ -169,7 +173,25 @@ function blobsIn(r: Reader, threads: readonly string[], since: number): Blob[] {
       ...{ threadId: String(x['thread']), written: Number(x['written']) },
       ...{ at: Number(x['at']), ...(typeof x['called'] === 'number' ? { called: x['called'] } : {}) },
     });
-  return [...steps.map(of('steps', 'result_blob')), ...sessions.map(of('sessions', 'observation_blob'))];
+  const drafts = DRAFT_FILES.flatMap(([table, column, draft]) =>
+    r
+      .prepare(
+        `SELECT x.id, d.thread_id AS thread, d.action_id AS action, b.created_at AS written, x.${column} AS blob,
+           ${DRAFT_AT} AS at
+         FROM ${table} x JOIN drafts d ON d.id = ${draft} JOIN blobs b ON b.sha256 = x.${column}
+         WHERE d.thread_id ${inThreads} AND ${DRAFT_AT} >= ?2 ORDER BY x.id`,
+      )
+      .all([list, since])
+      .map((x): Blob => ({
+        ...of(table, column)(x),
+        draft: { action: typeof x['action'] === 'string' ? x['action'] : null },
+      })),
+  );
+  return [
+    ...steps.map(of('steps', 'result_blob')),
+    ...sessions.map(of('sessions', 'observation_blob')),
+    ...drafts,
+  ];
 }
 /** Files that nothing names. One that the owner has sent up and not put into a message yet is theirs, whoever had it first. */
 const leftSince = (r: Reader, since: number): string[] =>
@@ -208,7 +230,7 @@ const threadsOf = (r: Reader, space: string): string[] =>
     .prepare('SELECT id FROM threads WHERE space = ?')
     .all([space])
     .map((x) => String(x['id']));
-const keyOf = (b: Blob): string => `${b.table}:${b.id}`;
+const keyOf = (b: Blob): string => `${b.table}.${b.column}:${b.id}`;
 const seenOf = (blobs: readonly Blob[], actions: readonly Row[]): Map<string, string> =>
   new Map([
     ...blobs.map((b) => [keyOf(b), b.sha256] as const),
@@ -395,7 +417,7 @@ export class Withdrawals {
     w.waits = { actions, steps };
     for (const b of own) {
       const least = reach.least(b.threadId);
-      const isWaiting = steps.has(b.id);
+      const isWaiting = steps.has(b.id) || actions.has(b.draft?.action ?? '');
       const change = await this.#changed(b, isWaiting ? least : reach.at(b.threadId, b.at), {
         was: o.was,
         call: isWaiting ? least : reach.at(b.threadId, b.called ?? b.at),
@@ -430,6 +452,11 @@ export class Withdrawals {
     };
     const text = await textOf(blobs(), b.sha256);
     if (text === null) return null;
+    if (b.draft !== undefined) {
+      const clean = swapped(text, swaps);
+      if (clean === text) return null;
+      return { ...b, data: new TextEncoder().encode(clean), about: aboutOf(b.sha256), wholes: [] };
+    }
     const value = parsed(text);
     let next = swapped(value, swaps, { owner: inTheirs(swaps, was) });
     if (isObject(next) && isObject(value) && isObject(value['call']))
