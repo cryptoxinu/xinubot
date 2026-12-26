@@ -17,7 +17,7 @@ import { library, loaded } from './pdf/library.ts';
 import { pagesFrom, pagesIn, pagesOf } from './pdf/pages.ts';
 import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
 import { type PagesAsk, checkGone, withoutSigned } from './pdf/signed-pages.ts';
-import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
+import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
 import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
 import { type Given, type InputName, type Request, SOURCES } from './request.ts';
 import type { OwnersWord } from './signed.ts';
@@ -59,7 +59,7 @@ export interface Take {
 export type Work =
   | { is: 'write'; change: Change }
   | { is: 'check'; change: Change }
-  /** The text of each page as this reader has it, and which of them it has drawn words for. */
+  /** The text of each page as this reader has it. Every job on a file begins with it, so it takes no encrypted file. */
   | { is: 'texts' };
 
 /** What the writer states of its work. Whoever checks it believes nothing of it. */
@@ -93,8 +93,11 @@ export async function carryOut(
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
     return { bytes, given, today };
   };
-  if (work.is === 'texts')
-    return { kind: 'pdf', answer: json(await textsOf(docOf(await opened(read('input'))))) };
+  if (work.is === 'texts') {
+    const input = read('input');
+    await requirePlain(input.bytes);
+    return { kind: 'pdf', answer: json(await textsOf(docOf(await opened(input)))) };
+  }
   if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
   const done = await write(work.change, read);
   if ((done.made?.length ?? 0) > LIMITS.madeBytes)

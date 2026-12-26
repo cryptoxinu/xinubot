@@ -60,6 +60,7 @@ interface Pdf {
   getOutline(): Promise<Bookmark[] | null>;
   getDestination(name: string): Promise<unknown[] | null>;
   getPageIndex(ref: unknown): Promise<number>;
+  getMetadata(): Promise<{ info: { EncryptFilterName?: string | null } }>;
   isPureXfa: boolean;
   /** Lets go of what several pages have shown. */
   cleanup(): Promise<unknown>;
@@ -207,6 +208,24 @@ async function opened(
         'the file is protected with a password. Ask for a copy saved without one',
       );
     throw broken('it is no sound PDF');
+  }
+}
+
+/**
+ * Refuses a file that is encrypted, also one that opens without a password: whoever made it has set what may be done with
+ * it, and a new file would hold its pages without that.
+ */
+export async function requirePlain(bytes: Buffer): Promise<void> {
+  const { got: pdf, end } = await opened(bytes);
+  try {
+    const { info } = (await heard(() => pdf.getMetadata())).got;
+    if (info.EncryptFilterName != null)
+      throw new DocFault(
+        'unsupported',
+        'the file is encrypted, and jobs on files take none that is. Ask for a copy saved without protection',
+      );
+  } finally {
+    await end();
   }
 }
 

@@ -52,3 +52,9 @@ export const scanPdf = (pages: readonly (number | string)[], turn = 0): Promise<
       page.setRotation(l.degrees(turn));
     }
   });
+/** The same, encrypted. Without a password it opens for everybody, and only its maker may change what may be done with it. */
+export async function encrypted(bytes: Buffer, userPassword = ''): Promise<Buffer> {
+  const pdf = await (await library()).PDFDocument.load(bytes, { updateMetadata: false });
+  pdf.encrypt({ userPassword, ownerPassword: 'of its maker', permissions: { modifying: false } });
+  return Buffer.from(await pdf.save({ useObjectStreams: false }));
+}

@@ -21,7 +21,7 @@ import { asks } from '../documents/support/hands.ts';
 import { signedForm, signer } from '../documents/support/signed.ts';
 import { line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
-import { scanPdf, textPdf } from './support/pdfs.ts';
+import { encrypted, scanPdf, textPdf } from './support/pdfs.ts';
 
 const PAGES = (...take: JsonObject[]): JsonObject => ({ kind: 'pdf.pages', take });
 const FIRST = { input: 1, pages: '1' };
@@ -378,6 +378,34 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
         );
       }
   nothingOut(x, before);
+});
+
+test('an encrypted file is refused by every kind, with a password and without', async (t) => {
+  const x = await jobLab(t);
+  const w = await x.p.atWork();
+  const plain = await textPdf(['one']);
+  const [open, locked] = [await encrypted(plain), await encrypted(plain, 'secret')];
+  // It opens for everybody, so nothing but the look at the encryption keeps it out.
+  assert.deepEqual(await textsOf(open), ['one']);
+  const kinds: [JsonObject, (bytes: Buffer) => Buffer[]][] = [
+    [PAGES(FIRST), (bytes) => [bytes]],
+    [{ kind: 'pdf.ocr', languages: ['en'] }, (bytes) => [bytes]],
+    [{ kind: 'pdf.to_images', pages: '1', maxEdge: 640 }, (bytes) => [bytes]],
+    [{ kind: 'pdf.compare' }, (bytes) => [plain, bytes]],
+  ];
+  for (const [options, files] of kinds)
+    for (const [bytes, why] of [
+      [open, /encrypted/],
+      [locked, /password/],
+    ] as const) {
+      const c = await x.job(w, files(bytes), options);
+      assert.match(words(c), why, String(options['kind']));
+    }
+  assert.deepEqual(
+    x.rows().map((row) => row['state']),
+    Array.from({ length: 8 }, () => 'failed'),
+  );
+  assert.deepEqual(x.shown(), []);
 });
 
 test('check.other_process: writer and checker are processes of their own, and bytes changed after the check stay in', async (t) => {
