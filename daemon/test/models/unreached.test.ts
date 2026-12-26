@@ -40,6 +40,10 @@ test('unreached.once: a connection that never came about, between two good answe
     assert.ok(broken === null && typeof paid === 'number' && paid > 0 && more.length === 0, code);
     assert.equal(events.filter((e) => e.type === 'usage').length, 1, code);
     assert.equal(textOf(await lab.ask({ chain: [ONE] })), 'third');
+    assert.ok(
+      lab.f.lines.some((l) => l.includes('models.unreached') && l.includes(code)),
+      `the log says ${code}`,
+    );
   }
   assert.equal(waits(lab), 0);
   lab.script.check();
@@ -104,7 +108,8 @@ test('unreached.away: a vendor that is really away cools as before, from the sec
     'one wait, and two tries before and after',
   );
   for (const minutes of [1, 2, 4, 8, 15, 15]) {
-    await lab.clock.advance(minutes * 60_000 - 5_001);
+    // Longer than anybody waits for, whichever moment of that wait the rest began at.
+    await lab.clock.advance(minutes * 60_000 - 5_100);
     const before = bills().length;
     const e = errorOf(await lab.ask({ chain: [ONE] }));
     assert.deepEqual(
@@ -112,7 +117,7 @@ test('unreached.away: a vendor that is really away cools as before, from the sec
       ['provider_capacity', before, 'cooling'],
       `${minutes}`,
     );
-    await lab.clock.advance(5_001);
+    await lab.clock.advance(5_100);
     assert.equal(errorOf(await lab.ask({ chain: [ONE] }))?.code, 'provider_capacity');
     assert.equal(bills().length, before + 2, `${minutes}`);
   }

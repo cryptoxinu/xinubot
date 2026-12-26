@@ -528,13 +528,15 @@ export class FallbackClient implements ModelClient {
       const { code, message } = transport.misplaced;
       return { code, cools: null, detail: message, misplaced: true };
     }
-    if (transport.unreachable)
+    if (transport.unreachable) {
+      this.#o.log().info('models.unreached', { provider: p.provider, code: connectionCode(e) });
       return {
         code: 'provider_capacity',
         cools: 'vendor',
         unreached: true,
         detail: `${p.socket ?? new URL(p.baseUrl).host} cannot be reached`,
       };
+    }
     // The message of a library can quote the request, so only the kind and the code are logged.
     const kind = e instanceof Error ? e.name : 'unknown';
     this.#o.log().info('models.stream_error', { provider: p.provider, kind, code: connectionCode(e) });
