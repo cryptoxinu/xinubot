@@ -56,6 +56,8 @@ export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]):
     refused++;
     throw new XinuError('house_refused', 'this address is not in the home');
   };
+  /** matter.js names the interface as `HouseNetwork` called it. There is one only, so this is its real name. */
+  const named = (address: string): string => address.replace(/%home$/, `%${place.interface}`);
   const own = [place.v4, place.v6].filter(
     (a): a is string => a !== null && families.includes(readAddress(a)?.family ?? 4),
   );
@@ -104,8 +106,9 @@ export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]):
         if (to === 'home') {
           await bound(socket, { port, address: at, exclusive: true });
           return wrap(socket, family, (given = { address: '', port: 0 }) => {
-            check(given.address, given.port, family);
-            return given;
+            const address = named(given.address);
+            check(address, given.port, family);
+            return { address, port: given.port };
           });
         }
         const group = GROUPS[to];
@@ -118,8 +121,9 @@ export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]):
         socket.setMulticastLoopback(true);
         return wrap(socket, family, (given) => {
           if (given !== undefined) {
-            check(given.address, given.port, family);
-            return given;
+            const address = named(given.address);
+            check(address, given.port, family);
+            return { address, port: given.port };
           }
           return { address: family === 4 ? group[4] : `${group[6]}%${place.interface}`, port: group.port };
         });

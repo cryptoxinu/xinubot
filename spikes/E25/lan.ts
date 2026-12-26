@@ -35,7 +35,7 @@ await build({
 const dir = join(root, 'house');
 mkdirSync(dir, { mode: 0o700 });
 
-lamps = spawn(process.execPath, [join(root, 'lan-devices.mjs'), values.families], {
+lamps = spawn(process.execPath, [join(root, 'lan-devices.mjs')], {
   stdio: ['pipe', 'pipe', 'inherit'],
 });
 const codes: string[] = [];

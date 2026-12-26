@@ -93,6 +93,8 @@ async function busy(r: Running, ms: number): Promise<object> {
     if (lamp !== undefined) going.push(act(r, lamp, took, ends));
     await pause(Math.max(0, from + (i + 1) * 100 - performance.now()));
   }
+  // Killed meanwhile, it has nothing to measure any more.
+  if (r.child.signalCode !== null) return Promise.all(going).then(() => ({}));
   const share = ((usageOf(r.pid).cpu - was.cpu) / (performance.now() - from)) * 100;
   await Promise.all(going);
   return {
