@@ -7783,6 +7783,41 @@ rescue when its workspace is cleaned, and no notice comes each time that a file 
 or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
 `access.rescue_newer`.
 
+**R-590. Weather, places and opening hours come from two public services that ask for no account.** The terms were read on
+25 December 2026.
+
+1. **The weather: Open-Meteo.** Free without a key for use that is not commercial, up to 10,000 requests a day, data under
+   CC BY 4.0 with a link. One request gives the hours, the days, the rain and the time zone of the place, and the same maker
+   finds towns by name. Weighed and not taken: **MET Norway**, as free, but it asks each program for an address of
+   whoever runs it, and has neither time zones nor a search for towns; and the **US National Weather Service**, for one
+   country only. Whoever makes a commercial product of this program needs a plan of Open-Meteo or another row.
+2. **Places: the public Nominatim of OpenStreetMap.** It knows names, kinds, addresses and opening hours. Its rules are
+   kept in code: at most one request in 1.1 seconds from this Mac, every answer kept (fresh for a day, at most a week), no
+   suggestions while somebody types, no areas read in rows, the program named by its name alone, the source named on each
+   card. Weighed and not taken: the public **Overpass** server, whose operators ask programs not to build on it, and
+   **Photon**, which gives no opening hours. The policy (https://operations.osmfoundation.org/policies/nominatim/) wants
+   programs able to leave the service: each is one row of `origins.json` behind one reader, and an update changes it.
+3. **One tap each, and a switch.** The first question asks the owner, on one card together with the place when that is
+   missing too. The yes is a row under Connections, `Weather` or `Places`, that can be paused and removed. A yes from the
+   command line does not count, and a run that nobody attends does not ask. Under the signed choice of full access the row
+   is turned on without a question. This takes the place of the policy item `weather.source`. Such a row holds no account of
+   the owner, so the guard of the backup lets it pass and the setup does not count it.
+4. **What leaves.** For the weather a town, a postcode or a place rounded to a tenth of a degree, never a street. For
+   places what is looked for, and near what; the area around it has its middle rounded to a hundredth of a degree. A
+   text with a secret, an e-mail address or a telephone number is refused. Nothing of a space set to "This Mac only" leaves.
+5. **Worked out in code, and never guessed.** Whether it will be wet, and whether a place is open, is decided by code. Hours
+   are read by a strict part of the grammar; what is not understood as a whole is shown as it is written. They count by the
+   clock of the place, from its country and state; where two clocks are possible only what is true by both is said. On
+   25 December and 1 January nothing is called open unless its hours name holidays. Hours that are missing are
+   read on the place's own page with `web_fetch`, or said to be unknown. No package for time zones by map was added: the one
+   that fits is under CC0-1.0, which is not on the list of licences.
+6. **Honest about age.** A forecast is fresh for 30 minutes. When the service is silent the last one counts for 6 hours, and
+   the answer says how old it is.
+7. **Units** follow the owner's word, which is kept with the switch, else the time zone of the phone.
+
+Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
+`lookups.live_set`.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one

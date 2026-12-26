@@ -1878,9 +1878,12 @@ Names that wait for their lane, as the rest of this section. Sections 13.19 and 
 | L91b | card | `find` | `{findId, kind, title, why, from[], named_by, prepared[], choices[] (at most 2), more[]}`; created by `engine`; owner actions: the choices, `not_right`, `less`, `open_source` |
 | L91b | tool | `finds` | read: `list`, `why`. internal_write: `act`, with a choice that prepares or closes; no operation creates a find |
 | L91b | run | `runs.kind = 'prepare'` | The closed tool list of R-434; origin `find` on every draft it makes |
-| L91b | policy items | `prepare.day`, `prepare.ahead`, `travel.eta`, `weather.source`, `reminders.lists` | 300,000 micro-dollars; 4; `always` or `not_now`; the same; the names of the lists of Apple's app he chose |
+| L91b | policy items | `prepare.day`, `prepare.ahead`, `travel.eta`, `reminders.lists` | 300,000 micro-dollars; 4; `always` or `not_now`; the names of the lists of Apple's app he chose |
 | L91b | helper | `maps.eta(from, to, at)` | The system's map service; answers minutes or `unknown`. No other caller |
-| L91b | file | `daemon/src/sources/origins.json` | The row `forecast` (L16) |
+| W36, built | file | `daemon/src/sources/origins.json` | The rows `forecast` and `towns` (Open-Meteo) and `places` (OpenStreetMap's Nominatim), R-590. Field types `text` and `box`, and `fixed`: what stands in the query of every request |
+| W36, built | tools | `weather.forecast`, `places.find`, both deferred | read, `returnsUntrusted`, sink `listed_search`. `{place?, usual?, day?, days?, units?}` and `{name?, kind?, near?, nearMe?, at?, units?}`. The answer has facts worked out in code, `sources[]` with a `ref`, `minutesOld`, and a card of the kind `view` when somebody attends |
+| W36, built | ports | `forecast`: `isOn()`, `at(place, {space, signal, maxAgeMs?})`, `towns(name, …)`; `openServices`: `state(r, id)`, `turnOn(t, id, by?)`, `kept`, `keep`; `codeViews`: `show(view, ctx, {asOf, untrusted})`; `webCache` | `forecast` is the one way to the weather for the tool, for L91a and for L91b. `openServices` keeps the switch of a service without an account as a row of `accounts` with the kind `site` and no address; it takes the place of a policy item `weather.source` |
+| L25c | port | `ownerPlace`: `now({runId, threadId, signal})` gives `{lat, lon}` or null | Declared in `daemon/src/lookups/parts.ts` and provided by nobody yet. Null, or nobody: the owner is asked for the place in words |
 | L91b | files | `daemon/src/finders/words/<language>.json` | The word lists of R-432, reviewed like code |
 | L91c | tracker schema | `capture[]`, `ends?`, `private?` | At most 5 patterns: `{words[], slots[{field, type, unit?}]}`. `ends`: `{on}` \| `{goal: {field, op, value}}` \| `{silence: true}` |
 | L91c | device | `PictureText` in the shared packages | Text read from a picture on the device, sent with it as `untrusted` |
