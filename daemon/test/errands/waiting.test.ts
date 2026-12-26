@@ -146,6 +146,31 @@ test('errand.purge: a form that is forgotten leaves none of its words, and the s
   );
 });
 
+test('errand.offer: nothing is there to sign once an answer is taken out, or the form is forgotten', async (t) => {
+  const d = await formDay(t, ONE);
+  const thread = await d.thread();
+  await d.ask(thread, asksFor(ONE));
+  const id = await fillsForm(d, thread);
+  assert.equal((await offers(d.phone)).length, 1);
+  const sheet = formCard(d, thread);
+  const { rev, lines } = sheet.body.record ?? assert.fail('there is no sheet');
+  const name = lines.find((l) => l.label === 'Full name') ?? assert.fail('the name has no line');
+  const takesOut = { kind: 'edit', rev, values: [{ field: name.field, blank: true }] };
+  await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer: takesOut });
+  assert.equal(formCard(d, thread).body.offer, undefined);
+  assert.deepEqual(await offers(d.phone), []);
+
+  const again = formCard(d, thread).body.record?.rev ?? 0;
+  const puts = { kind: 'edit', rev: again, values: [{ field: name.field, text: 'Robin Lark' }] };
+  await d.phone.change('POST', `/cards/${sheet.id}/answer`, { answer: puts });
+  assert.equal((await offers(d.phone)).length, 1);
+  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND thread_id = ?", thread);
+  await purges(d.phone, String(message?.['id']));
+  await d.host.port('purger').idle();
+  assert.equal(formState(d, id), 'closed');
+  assert.deepEqual(await offers(d.phone), []);
+});
+
 test('errand.lapsed: a sheet whose time is over is not signed, and nothing of it is typed', async (t) => {
   const d = await formDay(t, ONE);
   const thread = await d.thread();

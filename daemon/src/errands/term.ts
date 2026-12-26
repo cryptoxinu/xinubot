@@ -46,6 +46,11 @@ export function endTerms(p: ErrandParts, t: Tx, record: ErrandRecord | undefined
   for (const id of grantsOf(t, digestOfRecord(record))) p.grants().revoke(t, id, reason);
 }
 
+/** Takes the offer of a sheet back, so that nobody is asked to sign for a form that goes no further. */
+export function endOffer(p: ErrandParts, t: Tx, { pendingId }: Errand): void {
+  if (pendingId !== undefined) p.mandates().withdraw(t, pendingId);
+}
+
 const isWaiting = (r: Reader, pendingId: string): boolean =>
   r.prepare("SELECT 1 AS n FROM mandate_drafts WHERE id = ? AND state = 'open'").get([pendingId]) !==
   undefined;

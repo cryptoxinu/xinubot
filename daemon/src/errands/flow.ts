@@ -23,7 +23,7 @@ import {
   releasesOf,
   stepsGone,
 } from './store.ts';
-import { endTerms, hasTerm, isSigned, stageTerms } from './term.ts';
+import { endOffer, endTerms, hasTerm, isSigned, stageTerms } from './term.ts';
 import type { Errand, ErrandPatch, Release } from './types.ts';
 import { OVER } from './types.ts';
 import type { TakesOut } from './withdraw.ts';
@@ -88,6 +88,7 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   );
   // An unanswered question leaves nothing to sign, and a sheet of before is not signed for this one.
   const pendingId = made.isReady ? stageTerms(p, t, next, record) : undefined;
+  if (pendingId === undefined) endOffer(p, t, was);
   return set(p, t, readErrand(t, was.id), 'waiting_owner', was.plan.signed === undefined ? 'sheet' : 'more', {
     pendingId,
   });
@@ -163,7 +164,8 @@ export function end(
   o: { state: ErrandState; step: ErrandStep; more?: ErrandPatch },
 ): Errand {
   endTerms(p, t, e.plan.signed, 'the errand is over');
-  const next = set(p, t, e, o.state, o.step, o.more ?? {});
+  endOffer(p, t, e);
+  const next = set(p, t, e, o.state, o.step, { ...o.more, pendingId: undefined });
   // The owner goes on in this page, or the bot does once it has a new signature.
   if (o.state !== 'handed_over' && o.state !== 'refused_by_site') letGo(p, e);
   return next;
@@ -347,19 +349,14 @@ export const takesOut =
     // A press that is on its way finds its terms gone, and keeps the end that the engine learns of.
     if (OVER.has(e.state) || e.state === 'interrupted' || e.state === 'pressed')
       return void drawCard(p, t, e);
-    wake(
-      p,
-      t,
-      end(p, t, e, { state: 'closed', step: 'closed', more: { pendingId: undefined } }),
-      'discarded',
-    );
+    wake(p, t, end(p, t, e, { state: 'closed', step: 'closed' }), 'discarded');
   };
 /** The time that its sheet gives it is over. */
 export const isLapsed = (p: ErrandParts, e: Errand): boolean => e.plan.limit.until <= p.clock.now();
 export const expire = (p: ErrandParts, t: Tx, e: Errand): Errand =>
   end(p, t, e, {
     ...{ state: 'interrupted', step: 'interrupted' },
-    more: { pendingId: undefined, outcome: { said: 'nobody signed it before its time was over' } },
+    more: { outcome: { said: 'nobody signed it before its time was over' } },
   });
 /**
  * Something else was signed since, so the offer on an open card is not the one that a signature would fit any more. One
