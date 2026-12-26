@@ -31,11 +31,11 @@ struct TodayAct: Equatable {
         return nil
       }
       key = .reminder(route: mutation.route, firing: word("firingId"))
-      ends = state != .edit
+      ends = state != .edit && state != .change
       switch state {
       case .done: words = "Done"
       case .snooze: words = Self.later(word("until"))
-      case .edit: words = "Changed"
+      case .edit, .change: words = "Changed"
       case .remove: words = "Removed"
       case .undo, .unknown: return nil
       }

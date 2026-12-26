@@ -357,6 +357,13 @@ private final class Reads: Sendable {
     }
     let less = try #require(TodayAct(TodayAct.attention(.less, "crd_1")))
     #expect(TodayAct.keys(of: row).contains(less.key) && !less.ends)
+    // One that was changed goes on, so its row stays.
+    let change = try #require(
+      TodayAct(
+        ReminderModule.said(
+          .change, until: nil, route: "POST /reminders/poppy/r-1/state", firing: "f",
+          thread: "thr_1", card: "crd_1")))
+    #expect(change.words == "Changed" && !change.ends)
     // One that has not come yet has no firing, and an answer to another firing is none to it.
     var coming = row
     coming.on?.firingId = nil
