@@ -94,8 +94,14 @@ export const hooksOf = (r: Reader, id: AutomationId): { hook: string; hasKey: bo
       const own = keyedBy(r, hook);
       return { hook, hasKey: own !== null && isSame(own, id) };
     });
+/** One that is held counts, as its caller is told to come later. One that is switched off keeps its row and its key. */
 export const hasHooks = (r: Reader): boolean =>
-  r.prepare("SELECT 1 FROM watches WHERE source LIKE 'webhook:%' LIMIT 1").get([]) !== undefined;
+  r
+    .prepare(
+      `SELECT 1 FROM watches w JOIN automations a ON a.bot = w.bot AND a.slug = w.automation
+       WHERE w.source LIKE 'webhook:%' AND a.enabled = 1 LIMIT 1`,
+    )
+    .get([]) !== undefined;
 
 /** Nobody looks for a call: it comes. Its row says who is called, and one name belongs to one automation. */
 export const hookSource: TriggerSource<Hook> = {

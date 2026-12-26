@@ -74,7 +74,7 @@ export class ArchiveNotices {
     const row = t
       .prepare(
         `SELECT id FROM cards WHERE run_id = ? AND kind = 'notice' AND state = 'open'
-           AND json_extract(body, '$.code') = ? ORDER BY id DESC LIMIT 1`,
+           AND json_extract(body, '$.code') = ? ORDER BY rowid DESC LIMIT 1`,
       )
       .get([a.runId, MAIL_ARCHIVED]);
     const open = row === undefined ? null : String(row['id']);
