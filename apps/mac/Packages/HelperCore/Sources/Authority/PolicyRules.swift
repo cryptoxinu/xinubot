@@ -35,7 +35,8 @@ public struct PolicyRules: Sendable {
       closed: ones.sorted { $0.key < $1.key }.map { name, one in
         let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
         return ClosedThing(
-          kind: .init(rawValue: String(parts[0])), key: String(parts[1]), value: one.value)
+          kind: .init(rawValue: String(parts[0])), key: String(parts[1]), value: one.value,
+          path: one.path)
       },
       grants: state.revokedGrants.sorted(),
       keys: state.keys.filter { $0.value.state == .retired }.keys.sorted(),
@@ -44,93 +45,124 @@ public struct PolicyRules: Sendable {
 
   /// Checks the signature with the keys of this Mac, and remembers the rule when it is the newest.
   public func seen(_ rule: PolicyRule, now: Date) throws -> PolicyVerdict.Verdict {
+    try state.change { Self.see(rule, &$0, now) }
+  }
+
+  /// Many in their order and in one step, for each step is a write of its own. One that says neither or both is refused.
+  public func told(_ all: [ToldRule], now: Date) throws -> [PolicyVerdict.Verdict] {
     try state.change { state in
-      guard let own = state.epoch, let signed = Self.signed(rule, state), signed.epoch >= own,
-        signed.epoch <= max(own, Int(now.timeIntervalSince1970) + Self.epochSkew),
-        Self.isInRange(rule, signed, state, now)
-      else { return .refused }
-      let name = "\(rule.kind.rawValue) \(rule.key)"
-      if rule.kind == .denial {
-        state.closedOnes?[name] = nil
-        return .current
+      var said: [PolicyVerdict.Verdict] = []
+      for one in all {
+        switch (one.seen, one.closed) {
+        case (let rule?, nil): said.append(Self.see(rule, &state, now))
+        case (nil, let what?): said.append(Self.close(what, &state, now))
+        default: said.append(.refused)
+        }
       }
-      let before = state.policyRules?[name]
-      if let before, before.digest == signed.digest {
-        return before.closed == nil ? .current : .old
-      }
-      // What a bot had that is gone comes from the rule of the whole bot as well.
-      let bot = rule.key.prefix { $0 != "." }
-      let gone = rule.kind == .botPermission ? state.policyRules?["bot_permission \(bot).*"] : nil
-      let all = [before, gone].compactMap(\.self)
-      let limit = now.millis - AuthorityVerifier.margin
-      let isNamed = all.contains { rule in
-        rule.begun?[signed.digest].map { rule.closed != nil || $0 > limit } ?? false
-      }
-      guard !isNamed, all.allSatisfy({ signed.epoch >= $0.epoch }) else { return .old }
-      let same = all.filter { $0.epoch == signed.epoch }
-      let top = same.map(\.top).max() ?? 0
-      let isNewer = signed.revision.map { $0 > top } ?? (signed.expiresAt > limit)
-      guard same.isEmpty || isNewer else { return .old }
-      let earlier = Self.numbers(rule.earlier, of: rule.kind == .limit, state, now, signed.epoch)
-      let floor = earlier?.epoch == signed.epoch ? earlier?.revision ?? 0 : 0
-      let kept = (before?.begun ?? [:]).filter { $0.value > limit }
-      var begun = Self.named(kept, rule.earlier?.bodies ?? [], &state, now)
-      if signed.revision == nil { begun[signed.digest] = signed.expiresAt }
-      state.policyRules = state.policyRules ?? [:]
-      state.policyRules?[name] = .init(
-        epoch: signed.epoch, revision: signed.revision ?? max(top, floor),
-        digest: signed.digest, removed: rule.value == .null, begun: begun.isEmpty ? nil : begun)
+      return said
+    }
+  }
+
+  private static func see(
+    _ rule: PolicyRule, _ state: inout HelperState, _ now: Date
+  ) -> PolicyVerdict.Verdict {
+    guard let own = state.epoch, let signed = Self.signed(rule, state), signed.epoch >= own,
+      signed.epoch <= max(own, Int(now.timeIntervalSince1970) + Self.epochSkew),
+      Self.isInRange(rule, signed, state, now)
+    else { return .refused }
+    let name = "\(rule.kind.rawValue) \(rule.key)"
+    if rule.kind == .denial {
+      state.closedOnes?[name] = nil
       return .current
     }
+    let before = state.policyRules?[name]
+    if let before, before.digest == signed.digest {
+      return before.closed == nil ? .current : .old
+    }
+    // What a bot had that is gone comes from the rule of the whole bot as well.
+    let bot = rule.key.prefix { $0 != "." }
+    let gone = rule.kind == .botPermission ? state.policyRules?["bot_permission \(bot).*"] : nil
+    let all = [before, gone].compactMap(\.self)
+    let limit = now.millis - AuthorityVerifier.margin
+    let isNamed = all.contains { rule in
+      rule.begun?[signed.digest].map { rule.closed != nil || $0 > limit } ?? false
+    }
+    guard !isNamed, all.allSatisfy({ signed.epoch >= $0.epoch }) else { return .old }
+    let same = all.filter { $0.epoch == signed.epoch }
+    let top = same.map(\.top).max() ?? 0
+    let isNewer = signed.revision.map { $0 > top } ?? (signed.expiresAt > limit)
+    guard same.isEmpty || isNewer else { return .old }
+    let earlier = Self.numbers(rule.earlier, of: rule.kind == .limit, state, now, signed.epoch)
+    let floor = earlier?.epoch == signed.epoch ? earlier?.revision ?? 0 : 0
+    let kept = (before?.begun ?? [:]).filter { $0.value > limit }
+    var begun = Self.named(kept, rule.earlier?.bodies ?? [], &state, now)
+    if signed.revision == nil { begun[signed.digest] = signed.expiresAt }
+    state.policyRules = state.policyRules ?? [:]
+    state.policyRules?[name] = .init(
+      epoch: signed.epoch, revision: signed.revision ?? max(top, floor),
+      digest: signed.digest, removed: rule.value == .null, begun: begun.isEmpty ? nil : begun)
+    return .current
   }
 
   /// Takes away what the owner took away without a signature. Nothing here can open anything, so it asks for none. It can
   /// be told late, as when there was no room for it. What the owner has signed after it stays.
   public func closed(_ p: PolicyClosed, now: Date) throws -> PolicyVerdict.Verdict {
-    try state.change { state in
-      let name = "\(p.kind.rawValue) \(p.key)"
-      if p.kind == .folder || p.kind == .denial {
-        var ones = state.closedOnes ?? [:]
-        if ones[name] != nil { return .current }
-        guard ones.count < Self.mostClosed, p.kind == .folder || p.value != nil
-        else { return .refused }
-        ones[name] = .init(at: now.millis, value: p.kind == .denial ? p.value : nil)
-        state.closedOnes = ones
-        state.policyRules = state.policyRules ?? [:]
+    try state.change { Self.close(p, &$0, now) }
+  }
+
+  private static func close(
+    _ p: PolicyClosed, _ state: inout HelperState, _ now: Date
+  ) -> PolicyVerdict.Verdict {
+    let name = "\(p.kind.rawValue) \(p.key)"
+    if p.kind == .folder || p.kind == .denial {
+      var ones = state.closedOnes ?? [:]
+      if let one = ones[name] {
+        // An earlier version told it without its path.
+        if p.kind == .folder, one.path == nil, let path = p.path {
+          state.closedOnes?[name]?.path = path
+        }
         return .current
       }
+      guard ones.count < Self.mostClosed, p.kind == .folder || p.value != nil
+      else { return .refused }
+      let isFolder = p.kind == .folder
+      ones[name] = .init(
+        at: now.millis, value: isFolder ? nil : p.value, path: isFolder ? p.path : nil)
+      state.closedOnes = ones
       state.policyRules = state.policyRules ?? [:]
-      let isBot = p.kind == .botPermission && p.key.utf8.suffix(2).elementsEqual(".*".utf8)
-      if isBot {
-        // All of a bot at once, so that nobody can take away a single one that holds the bot back.
-        let bot = Array(name.dropLast(1).utf8)
-        for (name, rule) in state.policyRules ?? [:]
-        where !rule.removed && name.utf8.starts(with: bot) && !Self.isAfter(rule, p.earlier) {
-          state.policyRules?[name]?.closed = .bot
-        }
-        if p.earlier == nil { return .current }
-      }
-      let before = state.policyRules?[name]
-      let unsigned = state.policyRules?.values.count { $0.digest.isEmpty } ?? 0
-      guard before != nil || unsigned < Self.mostClosed else { return .refused }
-      let begun = Self.named(before?.begun ?? [:], p.earlier?.bodies ?? [], &state, now)
-      var rule = before ?? .init(epoch: state.epoch ?? 0, revision: 0, digest: "", removed: false)
-      if !Self.isAfter(rule, p.earlier) {
-        rule.closed = rule.closed ?? (isBot ? .bot : .rule)
-        rule.removed = isBot
-      }
-      rule.begun = begun.isEmpty ? nil : begun
-      if let earlier = Self.numbers(p.earlier, of: p.kind == .limit, state, now),
-        earlier.epoch >= rule.epoch
-      {
-        if earlier.epoch > rule.epoch {
-          (rule.epoch, rule.revision, rule.floor) = (earlier.epoch, 0, nil)
-        }
-        rule.floor = max(rule.floor ?? 0, earlier.revision)
-      }
-      state.policyRules?[name] = rule
       return .current
     }
+    state.policyRules = state.policyRules ?? [:]
+    let isBot = p.kind == .botPermission && p.key.utf8.suffix(2).elementsEqual(".*".utf8)
+    if isBot {
+      // All of a bot at once, so that nobody can take away a single one that holds the bot back.
+      let bot = Array(name.dropLast(1).utf8)
+      for (name, rule) in state.policyRules ?? [:]
+      where !rule.removed && name.utf8.starts(with: bot) && !Self.isAfter(rule, p.earlier) {
+        state.policyRules?[name]?.closed = .bot
+      }
+      if p.earlier == nil { return .current }
+    }
+    let before = state.policyRules?[name]
+    let unsigned = state.policyRules?.values.count { $0.digest.isEmpty } ?? 0
+    guard before != nil || unsigned < Self.mostClosed else { return .refused }
+    let begun = Self.named(before?.begun ?? [:], p.earlier?.bodies ?? [], &state, now)
+    var rule = before ?? .init(epoch: state.epoch ?? 0, revision: 0, digest: "", removed: false)
+    if !Self.isAfter(rule, p.earlier) {
+      rule.closed = rule.closed ?? (isBot ? .bot : .rule)
+      rule.removed = isBot
+    }
+    rule.begun = begun.isEmpty ? nil : begun
+    if let earlier = Self.numbers(p.earlier, of: p.kind == .limit, state, now),
+      earlier.epoch >= rule.epoch
+    {
+      if earlier.epoch > rule.epoch {
+        (rule.epoch, rule.revision, rule.floor) = (earlier.epoch, 0, nil)
+      }
+      rule.floor = max(rule.floor ?? 0, earlier.revision)
+    }
+    state.policyRules?[name] = rule
+    return .current
   }
 
   /// Whether the owner signed this rule after all that the daemon says was signed `earlier`. A body without a version has

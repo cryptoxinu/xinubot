@@ -2116,6 +2116,29 @@
         "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
       }
     },
+    "DeviceWorkAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work"],
+      "properties": { "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } } }
+    },
+    "DeviceWork": {
+      "description": "A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "title": { "type": "string" }
+      }
+    },
+    "DeviceStopAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stopped"],
+      "properties": { "stopped": { "type": "integer", "minimum": 0 } }
+    },
     "WhoseDevice": {
       "type": "object",
       "additionalProperties": false,
@@ -2497,6 +2520,12 @@
       "response": { "x-json": true }
     },
     "POST /grants/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /folders/{id}/close": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
@@ -3009,6 +3038,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/RevokeRequest" },
       "response": { "x-json": true }
+    },
+    "GET /devices/{id}/work": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/DeviceWorkAnswer" }
+    },
+    "POST /devices/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/DeviceStopAnswer" }
     },
     "POST /devices/{id}/drop-approval": {
       "auth": "device",

@@ -109,6 +109,11 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/devices/${other.id}/drop-approval`, { keyId: other.approve?.keyId ?? '' }, other];
     },
     'POST /devices/{id}/revoke': async () => [`/devices/${(await add('cli')).id}/revoke`, {}],
+    'POST /devices/{id}/stop': async () => {
+      const gone = await add('cli');
+      await phone.change('POST', `/devices/${gone.id}/revoke`);
+      return [`/devices/${gone.id}/stop`, {}];
+    },
     'POST /vault/save': () =>
       Promise.resolve(['/vault/save', { message: { threadId: g.thread(), ...text('under the blue pot') } }]),
     'POST /vault/items/{id}/put-back': async () => {

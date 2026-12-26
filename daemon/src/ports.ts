@@ -61,6 +61,11 @@ export interface EngineControl {
   underWay(runId: string): boolean;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
+  /**
+   * Stops these runs in the caller's transaction, and what the devices wrote that no run has read yet. It says how many
+   * runs that were.
+   */
+  stopRunsOf(t: Tx, o: { devices: readonly string[]; runs: readonly string[]; by: string }): number;
   /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
   pause(by: string, expectedBackAt?: number): Promise<void>;
   resume(by: string): Promise<void>;

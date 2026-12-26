@@ -41,6 +41,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
   'POST /grants/{id}/revoke': 'named',
+  // Nothing of it could be put back: to open a folder again takes the owner's signature.
+  'POST /folders/{id}/close': 'refused',
   'POST /limits/raise': 'refused',
   'POST /policy/pending': 'back',
   'POST /policy/pending/{id}/decline': 'named',
@@ -82,6 +84,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/enrol': 'back',
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
   'POST /devices/{id}/revoke': 'own',
+  'POST /devices/{id}/stop': 'own',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
