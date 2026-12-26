@@ -27,6 +27,8 @@ packages:
     path: Packages/Placer
   Backup:
     path: Packages/Backup
+  Docs:
+    path: Packages/Docs
   LinkProgram:
     path: Tools/xinu-link
 targets:
@@ -47,6 +49,7 @@ targets:
         product: PermissionGuide
       - package: Placer
       - package: Backup
+      - package: Docs
       - package: XinuProtocol
         products: [XinuProtocol, XinuWords]
       - target: XinuPlace
@@ -55,6 +58,11 @@ targets:
         copy:
           destination: executables
       - target: XinuStop
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuDocs
         embed: true
         codeSign: true
         copy:
@@ -124,6 +132,21 @@ targets:
         PRODUCT_NAME: xinu-link
         PRODUCT_MODULE_NAME: XinuLinkTool
         ENABLE_HARDENED_RUNTIME: YES
+  # Opens the files of a job for Xinu Host, which never opens one itself.
+  XinuDocs:
+    type: tool
+    platform: macOS
+    sources: [Packages/Docs/Tool]
+    dependencies:
+      - package: Docs
+        product: DocsWork
+      - package: XinuProtocol
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).docs
+        PRODUCT_NAME: xinu-docs
+        PRODUCT_MODULE_NAME: XinuDocs
+        ENABLE_HARDENED_RUNTIME: YES
   XinuHostTests:
     type: bundle.unit-test
     platform: macOS
@@ -151,5 +174,6 @@ schemes:
         - package: Permissions/PermissionGuideTests
         - package: Placer/PlacerTests
         - package: Backup/BackupTests
+        - package: Docs/DocsTests
         - package: LinkProgram/LinkProgramTests
         - package: XinuProtocol/XinuProtocolTests

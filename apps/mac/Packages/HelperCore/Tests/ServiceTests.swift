@@ -506,6 +506,19 @@ private func isAnswer(_ line: Data) -> Bool {
     await wire.close()
   }
 
+  @Test func theWorkOnFilesNeedsNoSwitch() async throws {
+    let reached = Mutex<[String]>([])
+    let host = try TestHost(handlers: [
+      "docs": Spy { m, _ in reached.withLock { $0.append(m.rawValue) } }
+    ])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    _ = try await wire.call(
+      "docs.cancel", .object(["jobId": .string("fjb_01JV0000000000000000000000")]))
+    #expect(reached.withLock { $0 } == ["docs.cancel"])
+    await wire.close()
+  }
+
   @Test func aScriptInATextStaysText() async throws {
     let seen = Mutex<JSONValue?>(nil)
     let host = try TestHost(

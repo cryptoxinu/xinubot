@@ -1,9 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { inflateRaw } from 'node:zlib';
 import type { Area } from '../documents/pdf/words.ts';
 import { XinuError } from '../errors.ts';
+import { readIn } from './folder.ts';
 
 /** A page as it was drawn: three bytes for each dot, the first row at the top, packed as plain deflate. */
 export interface Drawn {
@@ -49,7 +48,7 @@ export async function isSame(a: Drawn, b: Drawn, apart: readonly Area[] = []): P
 
 /** What a step has drawn, in the order in which it was asked for. */
 export async function drawnIn(folder: string, count: number): Promise<Drawn[]> {
-  const sizes = JSON.parse(await readFile(join(folder, 'sizes.json'), 'utf8')) as [number, number][];
+  const sizes = JSON.parse((await readIn(folder, 'sizes.json')).toString('utf8')) as [number, number][];
   const isOne = (s: unknown): boolean =>
     Array.isArray(s) &&
     s.length === 2 &&
@@ -57,9 +56,7 @@ export async function drawnIn(folder: string, count: number): Promise<Drawn[]> {
     s[0] * s[1] <= MOST_DOTS;
   if (!Array.isArray(sizes) || sizes.length !== count || !sizes.every(isOne))
     throw new XinuError('tool_failed', 'the pictures of the pages have another form');
-  return Promise.all(
-    sizes.map(async (size, i) => ({ size, bytes: await readFile(join(folder, `p-${i + 1}.raw`)) })),
-  );
+  return Promise.all(sizes.map(async (size, i) => ({ size, bytes: await readIn(folder, `p-${i + 1}.raw`) })));
 }
 
 /** Width and height of a PNG by its first part. Null: it is none. */

@@ -1,9 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { WordsLine, WordsOnPage } from '../../documents/pdf/words.ts';
 import { XinuError } from '../../errors.ts';
 import { checkOcr } from '../checks/ocr.ts';
 import { dense, macPages } from '../checks/reading.ts';
+import { readIn } from '../folder.ts';
 import { type JobWork, type Made, counting } from '../types.ts';
 import { stem } from './pages.ts';
 
@@ -83,7 +82,7 @@ async function recognised(
     ...{ op: 'ocr', files: bare.map((_, i) => `${step}/p-${i + 1}.png`) },
     ...(languages === undefined ? {} : { languages }),
   });
-  const lines = JSON.parse(await readFile(join(read, 'words.json'), 'utf8')) as unknown;
+  const lines = JSON.parse((await readIn(read, 'words.json')).toString('utf8')) as unknown;
   const isWhole =
     Array.isArray(lines) &&
     lines.length === bare.length &&

@@ -129,6 +129,15 @@ import Testing
     tool.waitUntilExit()
     #expect(tool.terminationStatus == 2)
   }
+
+  @Test func theToolForFilesIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-docs")
+    tool.arguments = ["--help"]
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus == 2)
+  }
 }
 
 @Suite("app") @MainActor struct AppTests {
@@ -179,8 +188,8 @@ import Testing
     #expect(told.last == "Xinu Bot is not running.")
     // Nothing was read before the window opens.
     #expect(assembly.guide.lines.isEmpty)
-    // The vault is built and has no switch. Of those with a switch only the backup is built yet, so there are its row and
-    // those that the app itself needs. Opening reads their states and asks nothing.
+    // The vault and the work on files are built and have no switch. Of those with a switch only the backup is built yet,
+    // so there are its row and those that the app itself needs. Opening reads their states and asks nothing.
     await assembly.guide.open()
     #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
     #expect(assembly.guide.lines.last?.isOn == false)

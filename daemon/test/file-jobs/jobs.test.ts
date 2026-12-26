@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -402,6 +402,37 @@ test('check.other_process: writer and checker are processes of their own, and by
   const c = await x.job(w, [file], PAGES(FIRST));
   assert.deepEqual([answerOf(c)['state'], failedIn(c)], ['declined', [SAME_BYTES]]);
   assert.deepEqual([x.shown().length, x.blobs()], [cards, before]);
+});
+
+test('a link that a worker has left in the place of a file is not followed', async (t) => {
+  const x = await jobLab(t);
+  const w = await x.p.atWork();
+  x.desk.words = () => [line('Harbour')];
+  const file = await scanPdf([1]);
+  const images = { kind: 'pdf.to_images', pages: '1', maxEdge: 640 };
+  const jobs: [name: string, options: JsonObject][] = [
+    ['p-1.png', images],
+    ['sizes.json', PAGES({ input: 1, pages: '1' })],
+    ['p-1.raw', PAGES({ input: 1, pages: '1' })],
+    ['read.json', { kind: 'pdf.ocr' }],
+    ['words.json', { kind: 'pdf.ocr' }],
+  ];
+  for (const [name, options] of jobs) {
+    const before = x.blobs();
+    x.desk.after = (_, folder) => {
+      // What it leads to is the very file, so nothing but the link can be the reason.
+      if (!existsSync(join(folder, name))) return;
+      const away = join(x.desk.root, `away-${name}`);
+      renameSync(join(folder, name), away);
+      symlinkSync(away, join(folder, name));
+    };
+    const answer = answerOf(await x.job(w, [file], options));
+    assert.ok(
+      ['failed', 'declined'].includes(String(answer['state'])),
+      `${name}: ${String(answer['state'])}`,
+    );
+    nothingOut(x, before);
+  }
 });
 
 test('publish.once: a crash at each step between the check and the end leaves the checked file or nothing', async (t) => {

@@ -1,6 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { XinuError } from '../../errors.ts';
+import { readIn } from '../folder.ts';
 import type { JobWork, Says } from '../types.ts';
 
 /** A page as the framework of the Mac reads it. */
@@ -19,7 +18,7 @@ const isPage = (v: unknown): v is MacPage => {
 /** Every page of a file of the job, by the second reader. */
 export async function macPages(job: Pick<JobWork, 'docs'>, file: string, says: Says): Promise<MacPage[]> {
   const folder = await job.docs(says, { op: 'read', files: [file] });
-  const { pages } = JSON.parse(await readFile(join(folder, 'read.json'), 'utf8')) as { pages?: unknown };
+  const { pages } = JSON.parse((await readIn(folder, 'read.json')).toString('utf8')) as { pages?: unknown };
   if (!Array.isArray(pages) || !pages.every(isPage))
     throw new XinuError('tool_failed', 'the Mac read the file in another form');
   return pages;

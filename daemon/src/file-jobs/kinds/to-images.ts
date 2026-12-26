@@ -1,8 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { pagesIn } from '../../documents/pdf/pages.ts';
 import { XinuError } from '../../errors.ts';
-import { sha256Of } from '../folder.ts';
+import { readIn, sha256Of } from '../folder.ts';
 import { MOST_PICTURES } from '../options.ts';
 import { pngSize } from '../picture.ts';
 import { macPages, named } from '../checks/reading.ts';
@@ -31,7 +29,7 @@ export async function toImages(job: JobWork<'pdf.to_images'>): Promise<Made> {
   const wrong: number[] = [];
   for (const [i, n] of wanted.entries()) {
     const file = `${step}/p-${i + 1}.png`;
-    const bytes = await readFile(join(job.folder, file)).catch(() => null);
+    const bytes = await readIn(job.folder, file).catch(() => null);
     if (bytes === null) continue;
     const [size, page] = [pngSize(bytes), sizes[n]];
     const scale = maxEdge / Math.max(page?.width ?? 0, page?.height ?? 0);

@@ -1,6 +1,7 @@
 import AppKit
 import Backup
 import DaemonHost
+import Docs
 import Foundation
 import HelperCore
 import PermissionGuide
@@ -83,6 +84,9 @@ struct Assembly {
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [
       "backup": BackupNamespace(memory: outside.place, data: data),
+      "docs": DocsDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
+        clock: clock),
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
