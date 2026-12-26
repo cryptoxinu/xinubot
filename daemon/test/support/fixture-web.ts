@@ -57,6 +57,8 @@ const SERVICES = [
 ];
 /** Where releases lie, and where a download is sent on to. */
 export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com'];
+/** Where packages come from, and only for the daemon itself (`package-web.ts`). */
+const PACKAGE_HOSTS = ['registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org'];
 /** Where the sign-ins of the big providers are (`fake-auth`). */
 const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
@@ -76,7 +78,10 @@ export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
-    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS, ...MAKERS, ...OPEN_SERVICES]
+    const names = [
+      ...[...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...PACKAGE_HOSTS, ...SIGN_INS, ...MAKERS],
+      ...OPEN_SERVICES,
+    ]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
       .concat(',IP:127.0.0.1');
@@ -111,6 +116,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ]),
     ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
     ...RELEASE_HOSTS,
+    ...PACKAGE_HOSTS,
     ...SIGN_INS,
     ...MAKERS,
     ...OPEN_SERVICES,

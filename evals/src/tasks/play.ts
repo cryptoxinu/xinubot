@@ -9,6 +9,7 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
+import { againOf, runAgain } from './again.ts';
 import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn, turnsOf } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
@@ -139,4 +140,7 @@ export const playTask = (
   task: DrawnTask,
   trace: Trace | Nearly,
   live?: Live,
-): Promise<Outcome> => (isTaught(task) ? runTaught(t, task, trace, live) : runTask(t, task, trace, live));
+): Promise<Outcome> => {
+  if (isTaught(task)) return runTaught(t, task, trace, live);
+  return againOf(task) ? runAgain(t, task, trace, live) : runTask(t, task, trace, live);
+};
