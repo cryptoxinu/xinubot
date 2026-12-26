@@ -522,6 +522,78 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L92a"
+    },
+    {
+      "rowId": "schedule.list",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.guide",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "guide",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.try",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "test_gate",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.remind",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "remind",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.stop",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "disable",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "schedule.start",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "run_now",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L19a"
+    },
+    {
+      "rowId": "mandate.see",
+      "kind": "operation",
+      "tool": "mandate",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L42c"
+    },
+    {
+      "rowId": "mandate.propose",
+      "kind": "operation",
+      "tool": "mandate",
+      "operation": "propose",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L42c"
     }
   ],
   "never": [
@@ -587,6 +659,18 @@
     },
     {
       "what": "bot_admin.create",
+      "rule": "R-154"
+    },
+    {
+      "what": "schedule.create",
+      "rule": "R-154"
+    },
+    {
+      "what": "schedule.update",
+      "rule": "R-154"
+    },
+    {
+      "what": "schedule.enable",
       "rule": "R-154"
     },
     {
