@@ -354,7 +354,7 @@
           "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waiting + asked + accessPending + (try sharesPending),
+          "pending": waitingChanges + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
         all["folders"] =
@@ -371,7 +371,7 @@
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 
-    private var waiting: [[String: Any]] {
+    private var waitingChanges: [[String: Any]] {
       settings.waiting.map {
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
