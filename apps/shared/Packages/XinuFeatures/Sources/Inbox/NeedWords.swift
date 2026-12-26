@@ -17,6 +17,11 @@ enum NeedWords {
     }
   }
 
+  /// The words name where an act goes or which site asks. That is never cut: by it the owner decides whom to trust.
+  static func namesPlace(_ card: CardRecord) -> Bool {
+    [CardKind.approval, .challenge].map(\.rawValue).contains(card.kind)
+  }
+
   private static func approval(_ card: CardRecord) -> VerifiedApproval? {
     guard let model = try? ApprovalModule.model(card) else { return nil }
     return try? model.check.get()

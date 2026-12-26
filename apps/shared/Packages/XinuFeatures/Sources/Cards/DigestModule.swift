@@ -231,6 +231,7 @@ private struct DigestRow: View {
   let answer: (DigestAction) -> Void
 
   private static let linesInTalk = 3
+  @Environment(\.dynamicTypeSize) private var textSize
 
   private var sender: String? { item.sender.flatMap { $0.isEmpty ? nil : $0 } }
   private var title: String { item.title.isEmpty ? "No title" : item.title }
@@ -261,7 +262,9 @@ private struct DigestRow: View {
         .foregroundStyle(item.isDone ? Tint.text2 : Tint.ink)
       if !item.summary.isEmpty, isWhole || !item.isDone {
         Text(address: MarkedText.attributed(item.summary)).font(Letters.second)
-          .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : Self.linesInTalk)
+          .foregroundStyle(Tint.text2)
+          // The last line can say what was not read, and large letters leave no room for it in so few.
+          .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : Self.linesInTalk)
       }
       if item.isDone {
         NoteLine(symbol: "checkmark", text: Text("Done"))

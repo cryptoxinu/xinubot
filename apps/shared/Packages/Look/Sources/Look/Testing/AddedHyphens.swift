@@ -5,9 +5,10 @@
   /// a hyphen from one that belongs to it.
   @MainActor public enum AddedHyphens {
     public struct Found: Equatable {
-      /// How many texts were looked at, and in how many of them a hyphen was added.
+      /// How many texts were looked at, in how many of them a hyphen was added, and how many are cut and end in dots.
       public var texts = 0
       public var hyphens = 0
+      public var cut = 0
     }
 
     private final class Box {
@@ -61,7 +62,8 @@
         let lines = layout.map { Set($0.flatMap(\.characterIndices)) }
         return zip(lines, lines.dropFirst()).contains { !$0.isDisjoint(with: $1) }
       }
-      return Found(texts: layouts.count, hyphens: hyphens)
+      return Found(
+        texts: layouts.count, hyphens: hyphens, cut: layouts.count(where: \.isTruncated))
     }
   }
 #endif

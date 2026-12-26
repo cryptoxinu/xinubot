@@ -239,8 +239,20 @@ import Testing
     #expect(
       marked("Google,  sam@acc.example. Look at 3.5 or @sam.smith")
         == "Google,  sam@|acc|.example. Look at 3.5 or @sam.smith")
-    #expect(marked("Look at acc.example.") == "Look at acc.example.")
     #expect(marked("") == "")
+  }
+
+  @Test func theNameOfASiteHasPlacesForANewLine() {
+    let marked = { (words: String) in
+      String(AddressBreaks.marked(AttributedString(words)).characters)
+        .replacing("\u{200B}", with: "|")
+    }
+    #expect(marked("Look at (acc.example).") == "Look at (acc|.example).")
+    #expect(
+      marked("https://time-table.example/day/2") == "https://|time-|table|.example/|day/|2")
+    for words in ["3.5 or 1.2.10", "e.g. this", "and/or", "well-known", "Wait...", "12.30h/a"] {
+      #expect(marked(words) == words)
+    }
   }
 
   /// A letter that was marked as a false one stays marked, and none beside it is.

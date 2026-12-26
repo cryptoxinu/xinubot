@@ -260,7 +260,7 @@ struct SignInParts {
   @ViewBuilder private func questions(_ signIn: ModelSignIn) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       AnswerRow(
-        Text(verbatim: Self.trainingAsk(signIn)).exactly(),
+        Text(address: Self.trainingAsk(signIn)),
         line: Text(verbatim: underTraining(signIn)).exactly(),
         isPicked: flow.doesNotTrain, id: "sign_in.trains"
       ) { flow.doesNotTrain.toggle() }

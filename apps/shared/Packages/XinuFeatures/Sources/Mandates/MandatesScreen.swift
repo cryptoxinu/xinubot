@@ -177,7 +177,7 @@ struct MandatesScreen: View {
       VStack(alignment: .leading, spacing: 0) {
         ForEach(mandate.terms, id: \.grant.grantId) { term in
           HStack(spacing: Space.s) {
-            Text(MarkedText.attributed(MandateWords.term(term))).exactly().font(Letters.second)
+            Text(address: MarkedText.attributed(MandateWords.term(term))).font(Letters.second)
               .frame(maxWidth: .infinity, alignment: .leading)
             RoundButton(
               "Take it off", "xmark", place: .bare, id: "mandates.remove.\(term.grant.grantId)"

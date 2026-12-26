@@ -196,5 +196,36 @@
         expectNone(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)
       }
     }
+
+    /// By the name of a site the owner decides whom to trust, so it never ends in dots. Neither does what a card says of
+    /// the things that came in, whose last line can be what was not read.
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5]) func noNameOfASiteIsCut(
+      size: DynamicTypeSize
+    ) {
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      let bot = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+      let status = CardStatus(state: .open, now: samples.now)
+      let site = "bookings.\(Self.host)"
+      let check = CardRecord.Body.challenge(
+        ChallengeCard(
+          leaseId: "lse_1", site: site, reason: "It asks for a person",
+          pinnedUntil: samples.at(minutes: 9)))
+      func expectWhole(_ view: some View, _ what: String) {
+        let found = AddedHyphens.look(at: view.padding(.horizontal, 20), size: size)
+        #expect(found.texts > 0, "\(what): nothing was drawn")
+        #expect(found.cut == 0, "\(what)")
+      }
+      for body in [signIn, check] {
+        let card = samples.card(body)
+        expectWhole(NeedText(card: card), "the question of \(card.kind)")
+        expectWhole(PassedNeed(card: card, bot: bot) {}, "\(card.kind), put off")
+        expectWhole(EarlierNeed(card: card, bot: bot, now: samples.now) {}, "\(card.kind), earlier")
+        expectWhole(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)
+      }
+      let digest = samples.card(samples.digest())
+      expectWhole(CardFrame(card: digest, status: status, bot: bot, stage: stage), digest.kind)
+      let long = Text(verbatim: site + site + site).lineLimit(1)
+      #expect(AddedHyphens.look(at: long, size: size).cut == 1, "a text that is cut is not found")
+    }
   }
 #endif

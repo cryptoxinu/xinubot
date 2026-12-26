@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Where a mail address may go on in the next line: after "@" and before a dot. Without these places the system breaks it
-/// at any letter, and half a word reads as another address.
+/// Where the address of a person or a site may go on in the next line: before a dot, and after "@", a slash or a
+/// hyphen. Without these places the system breaks it at any letter, and half a word reads as another address.
 enum AddressBreaks {
   /// It has no width, and allows a new line where it stands.
   static let mark: Character = "\u{200B}"
@@ -19,7 +19,7 @@ enum AddressBreaks {
 
   /// Before which of its letters a new line may begin.
   static func places(in words: String) -> [Int] {
-    guard words.contains("@") else { return [] }
+    guard words.contains(where: { $0 == "@" || $0 == "." }) else { return [] }
     var places: [Int] = []
     var (rest, start) = (words[...], 0)
     while let first = rest.first {
@@ -32,14 +32,30 @@ enum AddressBreaks {
   }
 
   private static func isAddress(_ word: Substring) -> Bool {
-    word.firstIndex(of: "@").map { $0 != word.startIndex } == true
+    word.firstIndex(of: "@").map { $0 != word.startIndex } ?? isSite(word)
   }
+
+  /// "timetable.example", also with "https://" before it and a path behind it. The end of the name begins with a letter
+  /// and has more of them, which "3.5" and "e.g." have not. A name of a file looks the same and may break the same way.
+  private static func isSite(_ word: Substring) -> Bool {
+    let bare = word.trimmingPrefix { !isPart($0) }
+    let start = bare.firstRange(of: "://")?.upperBound ?? bare.startIndex
+    var name = bare[start...].prefix { isPart($0) || $0 == "." || $0 == "-" }
+    while name.last == "." || name.last == "-" { name.removeLast() }
+    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count > 1, parts.allSatisfy({ !$0.isEmpty }), let end = parts.last else {
+      return false
+    }
+    return end.count > 1 && end.first?.isLetter == true
+  }
+
+  private static func isPart(_ letter: Character) -> Bool { letter.isLetter || letter.isNumber }
 
   private static func parts(of word: [Character]) -> [Int] {
     word.indices.dropLast().compactMap { index -> Int? in
-      guard word[index + 1].isLetter || word[index + 1].isNumber else { return nil }
+      guard isPart(word[index + 1]) else { return nil }
       return switch word[index] {
-      case "@": index + 1
+      case "@", "/", "-": index + 1
       case "." where index > 0: index
       default: nil
       }
@@ -48,7 +64,8 @@ enum AddressBreaks {
 }
 
 extension Text {
-  /// `exactly()` these words, in which a mail address may stand. What VoiceOver reads holds none of the marks.
+  /// `exactly()` these words, in which the address of a person or a site may stand. What VoiceOver reads holds none of
+  /// the marks.
   public init(address words: String) { self.init(address: AttributedString(words)) }
 
   /// The same for words of which some have a look of their own.

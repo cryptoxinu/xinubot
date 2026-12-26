@@ -115,7 +115,6 @@ private struct ApprovalRow: View {
       .accessibilityAddTraits(.isHeader)
     if let place = ActionWords.place(content.target) {
       Text(address: MarkedText.attributed(place.words)).font(Letters.message.medium)
-        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
     }
     if let words = ActionWords.excerpt(approval.payloadText) {
       HStack(spacing: Space.m) {
@@ -170,10 +169,8 @@ public enum GrantRenewalModule: CardModule {
         NoteLine(
           symbol: "clock.arrow.circlepath",
           text: Text(
-            MarkedText.attributed(
-              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))"))
-        )
-        .exactly()
+            address: MarkedText.attributed(
+              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))")))
       }
     }
   }

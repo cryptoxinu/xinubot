@@ -44,16 +44,19 @@ public struct ActRow<Words: View>: View {
 public struct ListRow<Picture: View, End: View>: View {
   private let title: Text
   private let line: Text?
+  private let isWhole: Bool
   private let picture: Picture
   private let end: End
   @Environment(\.dynamicTypeSize) private var textSize
 
+  /// `isWhole`: an address stands in the title, so it takes as many lines as it needs.
   public init(
-    _ title: Text, line: Text? = nil, @ViewBuilder picture: () -> Picture,
+    _ title: Text, line: Text? = nil, isWhole: Bool = false, @ViewBuilder picture: () -> Picture,
     @ViewBuilder end: () -> End = { EmptyView() }
   ) {
     self.title = title
     self.line = line
+    self.isWhole = isWhole
     self.picture = picture()
     self.end = end()
   }
@@ -64,7 +67,7 @@ public struct ListRow<Picture: View, End: View>: View {
       Abreast(alignment: .center, spacing: Space.card) {
         VStack(alignment: .leading, spacing: 0) {
           title.font(Letters.message.medium).foregroundStyle(Tint.ink)
-            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+            .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : 1)
           if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
