@@ -81,6 +81,8 @@ test('remind.clock: after a clock that ran a year ahead each one comes at its ow
 
 test('clock.ahead: work of every hour goes on after a clock that ran ahead for a while', async (t) => {
   const lab = await schedulerLab(t);
+  // The notice needs a thread to stand in.
+  lab.b.thread();
   await lab.make(automation({ trigger: every('0 * * * *') }));
   lab.b.clock.set(30 * DAY);
   await lab.pass(5 * MINUTE, MINUTE);
