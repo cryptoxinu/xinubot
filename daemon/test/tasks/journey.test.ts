@@ -90,7 +90,7 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
   assert.equal(await d.ask(thread, 'Trip search to Lisbon, 12 to 19 March.'), 'needs_owner');
   assert.match(
     asked[0] ?? '',
-    /The owner asks for "Trip search"[^]*place: Lisbon \(from: message\)\ndates: 12 to 19 March/,
+    /A task that the owner taught you: "Trip search" \(trip-search\)[^]*place: Lisbon \(from: message\)\ndates: 12 to 19 March/,
   );
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
   assert.equal((JSON.parse(String(card?.['body'])) as ApprovalCard).payload, 'Lisbon, 640 euros');
@@ -132,6 +132,37 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
   assert.equal(d.chats().length - used, 3 * 2);
   assert.equal(d.writers().length, 1);
   noFault(d);
+});
+
+test('tasks.named: a message that names a task brings what was taught of it, and no word that it is asked for', async (t) => {
+  let asked = '';
+  const d = await day(t, {
+    chat: decidesBy(
+      () => null,
+      (seen) => {
+        asked = seen.blocks.map((b) => b.text ?? '').join('\n');
+        return says('Fine.');
+      },
+    ),
+  });
+  await tell(d, await d.thread(), TEACHES);
+  for (const words of [
+    "Don't run Trip search today.",
+    'What is Trip search?',
+    'Trip search to Lisbon, 12 to 19 March.',
+  ]) {
+    asked = '';
+    await tell(d, await d.thread(), words);
+    assert.match(asked, /A task that the owner taught you: "Trip search" \(trip-search\)/, words);
+    assert.match(
+      asked,
+      /When it only speaks of it, or says that it is not wanted now, [^\n]*do not run it/,
+      words,
+    );
+    assert.doesNotMatch(asked, /The owner asks for/, words);
+    if (!words.includes('Lisbon'))
+      assert.match(asked, /Still missing: place, dates\. When you do the task, /, words);
+  }
 });
 
 test('tasks.routes: the phone reads the list and the note, takes a line out, takes back, brings back and removes', async (t) => {

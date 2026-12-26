@@ -19,12 +19,15 @@ function flat(s: string, max = 300): string {
   return line.length <= max ? line : line.slice(0, line.lastIndexOf(' ', max)).slice(0, max);
 }
 
-/** The task that a run works on, as it stands beside the message: the owner's rules whole, the steps as short as it takes. */
+/**
+ * The task that a message names or a run works on, as it stands beside the message: the owner's rules whole, the steps
+ * as short as it takes. Whether it is asked for, only the message says.
+ */
 export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>, most: number): string {
   const { rules, steps } = task;
   const text = (words: number, shown: number): string =>
     [
-      `The owner asks for "${task.title}" (${task.name}), which they taught you. Do it as they said.`,
+      `A task that the owner taught you: "${task.title}" (${task.name}). When their message asks for it, do it as they said. When it only speaks of it, or says that it is not wanted now, answer that and do not run it.`,
       ...(task.sources.length === 0
         ? []
         : [`Where: ${task.sources.map((s) => flat(s.label, 80)).join('; ')}`]),
@@ -43,7 +46,7 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
       ...(run.missing.length === 0
         ? []
         : [
-            `Still missing: ${run.missing.join(', ')}. Take what the message says of it. Otherwise ask for all of it in one question with ask_owner; there is no second one.`,
+            `Still missing: ${run.missing.join(', ')}. When you do the task, take what the message says of it. Otherwise ask for all of it in one question with ask_owner; there is no second one.`,
           ]),
     ].join('\n');
   for (const words of [40, 12, 6, 0]) {

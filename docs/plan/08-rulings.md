@@ -584,9 +584,9 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,760: tools 3,200 (pins included), harness rules
-810 (750 until CHANGES 674), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
-index 150, space index 100. The 240 between is the only allowance for tokenizer differences. Editors enforce the
+**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,790: tools 3,200 (pins included), harness rules
+840 (750 until CHANGES 674), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+index 150, space index 100. The 210 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
