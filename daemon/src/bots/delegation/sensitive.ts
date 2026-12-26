@@ -120,6 +120,9 @@ export class Telling {
         return { fact: fact.id, said: (said.length === 0 ? [o.parts] : said).map((s) => s.trim()) };
       });
   }
+  /** Whether the one knows anything that the other has not been told. */
+  knowsMore = (r: Reader, from: Who, to: Who): boolean => keptFrom(r, from, to).length > 0;
+
   /** The owner has asked for just this to be passed on as it is. For a fact whose bots they have named that is no yes. */
   asWished(r: Reader, o: Omit<Saying<string>, 'textOf'>): Whole {
     const kept = keptFrom(r, o.from, o.to);

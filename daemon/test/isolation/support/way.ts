@@ -14,8 +14,8 @@ const { searchParams } = new URL(import.meta.url);
 const site = Number(searchParams.get('port'));
 const address = searchParams.get('address') ?? '';
 const apple = Number(searchParams.get('apple'));
-/** Google as the mail of an owner meets it: where access is given and renewed, and where the mail is. */
-const SERVICES = ['oauth2.googleapis.com', 'gmail.googleapis.com'];
+/** Google as an owner's account meets it: where access is given and renewed, and where the mail, the files and the sheets are. */
+const SERVICES = ['oauth2', 'gmail', 'www', 'sheets'].map((name) => `${name}.googleapis.com`);
 /** A server beside the site: its name, its public address and port, and the port on this Mac behind which it stands. */
 type Beside = [name: string, address: string, port: number, here: number];
 const beside = JSON.parse(searchParams.get('beside') ?? '[]') as Beside[];

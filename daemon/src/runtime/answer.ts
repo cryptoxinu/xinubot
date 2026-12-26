@@ -3,6 +3,7 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { type Budget, LeaseLost, type RunContext } from '../engine/types.ts';
 import { errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import type { Lost } from '../models/errors.ts';
 import type {
   AllowedChain,
   ContentBlock,
@@ -76,6 +77,10 @@ export type Answer =
       hadOutput: boolean;
       /** Every entry of the chain was tried or passed over. */
       nobody?: true;
+      /** A request to one of them had left and has no whole answer. */
+      lost?: Lost;
+      /** Those that may bill the request though none of its answer counts. */
+      paid?: ModelRef[];
       estimate: number;
     };
 
@@ -164,13 +169,17 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   };
   const failed = (
     error: ErrorBody,
-    o: { ref?: ModelRef; hadOutput?: boolean; nobody?: true } = {},
+    o: Partial<
+      Pick<Extract<Answer, { kind: 'failed' }>, 'ref' | 'hadOutput' | 'nobody' | 'lost' | 'paid'>
+    > = {},
   ): Answer => {
     close('failed');
     return {
       ...{ kind: 'failed', error, hadOutput: o.hadOutput === true, estimate },
       ...(o.ref === undefined ? {} : { ref: o.ref }),
       ...(o.nobody === undefined ? {} : { nobody: o.nobody }),
+      ...(o.lost === undefined ? {} : { lost: o.lost }),
+      ...(o.paid === undefined ? {} : { paid: o.paid }),
     };
   };
 
@@ -213,10 +222,15 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         yield { type: 'usage', ref, usage, costMicro };
       } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
       else {
-        const { code, detail, retryable, hadOutput, ref, skipped } = e;
+        const { code, detail, retryable, hadOutput, ref, skipped, lost, paid } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
         const nobody = skipped === undefined ? {} : { nobody: true as const };
-        const o = { hadOutput, ...(ref === undefined ? {} : { ref }), ...nobody };
+        const o = {
+          ...{ hadOutput, ...nobody },
+          ...(ref === undefined ? {} : { ref }),
+          ...(lost === undefined ? {} : { lost }),
+          ...(paid === undefined ? {} : { paid }),
+        };
         return failed(body(code, detail, retryable, limit), o);
       }
     }

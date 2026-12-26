@@ -491,6 +491,21 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
+export interface OwnerSiteFill {
+  v: 1;
+  kind: "site_fill";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  address: string;
+  attempt: string;
+  token: string;
+  keep: boolean;
+}
+
 /** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
 export interface OwnerLinkRelay {
   v: 1;
@@ -642,7 +657,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1504,7 +1519,7 @@ export interface Receipt {
   at: Millis;
 }
 
-export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only";
+export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off";
 
 /** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
 export interface ThreadFork {
@@ -1542,6 +1557,8 @@ export interface MessageRecord {
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
   guest?: Slug;
+  asked?: MessageId;
+  beside?: boolean;
   createdAt: Millis;
 }
 
@@ -3076,6 +3093,7 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+  beside?: boolean;
 }
 
 export interface ViewQuery {
@@ -4742,6 +4760,43 @@ export interface VaultSaveAnswer {
   runId?: RunId;
 }
 
+/** The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now. */
+export interface StageRequest {
+  clientOpId: ClientOpId;
+  card: CardId;
+  from: "sheet" | "view" | "code";
+}
+
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+export interface StageAnswer {
+  stageId: string;
+  attempt: string;
+  address: string;
+  isNew: boolean;
+  fields: string[];
+  until: Millis;
+}
+
+/** One field of a login, for one stage. It is stored nowhere. */
+export interface StageFieldRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own. */
+export interface StageFieldAnswer {
+  token?: string;
+  result?: FillAnswer;
+}
+
+/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+export interface FillAnswer {
+  ok: boolean;
+  why?: string;
+  words: string;
+  kept?: boolean;
+}
+
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
   clientOpId: ClientOpId;
@@ -5419,13 +5474,63 @@ export interface PolicyKnown {
   devices: string[];
 }
 
-export interface CredentialEntry {
-  accountId: AccountId;
-  fields: string[];
+/** A name that the helper makes at random for one stage. */
+export type StageId = string;
+
+export type LoginField = "username" | "password" | "code";
+
+/** A login on its way from one device of the owner to one page: in the memory of the helper for 120 seconds, and nowhere else. `from`: the sheet, the masked field of the view, or a code for a sign-in that is under way. */
+export interface StageBeginParams {
+  deviceId: DeviceId;
+  account: AccountId;
+  space: Slug;
+  address: string;
+  attempt: string;
+  from: "sheet" | "view" | "code";
+  fields: LoginField[];
 }
 
-export interface CredentialList {
-  accounts: CredentialEntry[];
+export interface StageBegun {
+  stageId: StageId;
+}
+
+export interface StageName {
+  stageId: StageId;
+}
+
+/** At most 1024 bytes. */
+export interface StagePutParams {
+  stageId: StageId;
+  field: LoginField;
+  value: string;
+}
+
+/** Random, and good for this stage alone. It says nothing about a value. After it the stage takes nothing more. */
+export interface StageSealed {
+  token: Base64Url32;
+}
+
+/** The owner's `site_fill`. For the code of a sign-in it is the one that has just released the password. */
+export interface StageReleaseParams {
+  stageId: StageId;
+  authority: OwnerSigned;
+}
+
+export interface StageReleased {
+  fields: StageValue[];
+}
+
+export interface StageValue {
+  name: LoginField;
+  value: string;
+}
+
+/** Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer. */
+export interface StageKeepParams {
+  stageId: StageId;
+  op: string;
+  item: ItemId;
+  known?: VaultKnown;
 }
 
 /** payload is base64 of the bytes that content.payloadSha256 covers (R-016). */
@@ -5433,12 +5538,6 @@ export interface SignedParams {
   content: ActionContent;
   payload: string;
   authority: SignedAuthority;
-}
-
-export interface FillResult {
-  username: string;
-  secret: string;
-  origin: string;
 }
 
 export interface CodeMatch {
@@ -6591,6 +6690,10 @@ export const ROUTES = {
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
+  "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -6653,10 +6756,13 @@ export interface HelperParams {
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
   "vault.settle": VaultSettleParams;
-  "cred.account_list": Nothing;
-  "cred.release_for_fill": SignedParams;
+  "cred.stage_begin": StageBeginParams;
+  "cred.stage_put": StagePutParams;
+  "cred.stage_seal": StageName;
+  "cred.release_for_fill": StageReleaseParams;
+  "cred.stage_keep": StageKeepParams;
+  "cred.stage_drop": StageName;
   "cred.otp_latest": CodeParams;
-  "cred.vault_sync": Nothing;
   "apple.messages.search": TextSearchParams;
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
@@ -6779,10 +6885,13 @@ export interface HelperResults {
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
   "vault.settle": VaultSettleResult;
-  "cred.account_list": CredentialList;
-  "cred.release_for_fill": FillResult;
+  "cred.stage_begin": StageBegun;
+  "cred.stage_put": Done;
+  "cred.stage_seal": StageSealed;
+  "cred.release_for_fill": StageReleased;
+  "cred.stage_keep": VaultSealed;
+  "cred.stage_drop": Done;
   "cred.otp_latest": CodeResult;
-  "cred.vault_sync": Json;
   "apple.messages.search": TextMessages;
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
