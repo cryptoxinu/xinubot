@@ -26,7 +26,7 @@ export interface GateOutput {
   context?: string;
   /** At most 64 KB. */
   state?: Json;
-  /** Of what it has read, for a check of ours that looks into a mailbox or a chat. */
+  /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
   labels?: Labels;
 }
 export interface JobInput extends GateInput {

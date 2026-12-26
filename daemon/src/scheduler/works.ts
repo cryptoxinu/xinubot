@@ -145,11 +145,8 @@ async function answerOf(
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
       ...checkState(found.state),
-      ...(isScript(gate)
-        ? { labels: madeFrom(gate, input) }
-        : found.labels === undefined
-          ? {}
-          : { labels: found.labels }),
+      // A check of ours that does not say what its words are is taken for one that has read a stranger's.
+      labels: isScript(gate) ? madeFrom(gate, input) : (found.labels ?? FROM_OUTSIDE),
       ...(a.brief === true ? { sections: await askSections(p) } : {}),
     };
   }

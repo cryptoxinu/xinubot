@@ -67,9 +67,12 @@ export function registerBriefGate(p: Parts): void {
       p.store().readTx((r) => gatheredIn(p, r).filter((g) => g.s.space === space).length),
       (await askSections(p, [space])).found.flatMap((x) => x.items).length,
     ];
-    if (items + more === 0) return { wake: false };
+    if (items + more === 0) return { wake: false, labels: NONE };
     // Numbers only: what was gathered stays with who gathered it (rule 45).
-    return { wake: true, context: `Gathered for the card since the last one: ${items + more}.` };
+    return {
+      ...{ wake: true, labels: NONE },
+      context: `Gathered for the card since the last one: ${items + more}.`,
+    };
   });
 }
 
