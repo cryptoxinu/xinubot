@@ -221,6 +221,29 @@ test('R-542: what lies aside goes with a folder that nobody may open, and what m
   assert.doesNotMatch(words(false), /ada/);
 });
 
+test('R-542: the owner hears in the chat what of the data aside could not be deleted, and deletes it once more', async (t) => {
+  const d = await wholeDaemon(t, []);
+  await d.host.need('bots');
+  await d.thread();
+  const folder = asideOf(d.root, '7');
+  const closed = join(folder, 'house', 'closed');
+  writeAside(d.root, { v: 1, id: '7', from: '2.0.0', added: {}, size: 9 });
+  mkdirSync(closed, { recursive: true });
+  writeFileSync(join(closed, 'a'), 'text');
+  const told = (): string =>
+    d
+      .rows("SELECT body FROM cards WHERE body LIKE '%update_aside_left%'")
+      .map((row) => String(row['body']))
+      .join();
+  const isOurs = ofAnother(t, closed);
+  await d.phone.change('DELETE', '/update/aside/7');
+  assert.match(told(), /no right to delete house\/closed\./);
+  assert.equal(asidesIn(d.root).length, 1, 'it stays on the page');
+  isOurs();
+  await d.phone.change('DELETE', '/update/aside/7');
+  assert.equal(existsSync(folder), false);
+});
+
 test('R-542: a purge in the very moment in which an update ends still takes the copy with it', async (t) => {
   const d = await wholeDaemon(t, []);
   const { root } = d;
