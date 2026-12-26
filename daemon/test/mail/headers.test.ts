@@ -76,7 +76,10 @@ test('headers.words: names and subjects in other letters, and nothing in them th
   assert.equal(subjectOf('100% =?=?='), '100% =?=?=');
   assert.equal(nameOf('Da\u200bna\u202e \r\n Reed'), 'Dana Reed');
   assert.equal(nameOf(' \u200b '), null);
-  assert.equal(subjectOf('x'.repeat(5000)).length, 1000);
+  assert.equal(subjectOf('x'.repeat(5000)).length, 2000);
+  // As it was typed, and one that was folded on its way has no space more.
+  assert.equal(subjectOf('The  key,   again'), 'The  key,   again');
+  assert.equal(subjectOf('The\r\n key'), 'The key');
   assert.equal(decodedAs(Buffer.from('caf\xe9', 'latin1'), 'utf-7'), 'café');
 });
 

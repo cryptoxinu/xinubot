@@ -3,7 +3,7 @@ import { XinuError } from '../../errors.ts';
 import { retryAfter } from '../../web/http.ts';
 import { type Block, addressOf, areasOf, partsOf, refOf } from './blocks.ts';
 import { alike, typed } from './formulas.ts';
-import { type Line, Lost, notTaken, unreadable } from './line.ts';
+import { type Line, Lost, type Moment, notTaken, unreadable } from './line.ts';
 import { ANY_FORMULA, type Holds, type InBook, type RowHolds, type Step } from './steps.ts';
 import { type CloudFile, listOf, objectOf, textOf } from './types.ts';
 
@@ -99,7 +99,7 @@ async function checkRows(
   line: Line,
   rows: readonly RowHolds[],
   sheetOf: (id: number) => { url: string },
-  headers: Record<string, string>,
+  { headers, moment }: { headers: Record<string, string>; moment: Moment },
 ): Promise<void> {
   const areas = areasOf(rows);
   if (areas.length === 0) return;
@@ -111,7 +111,7 @@ async function checkRows(
         url: `${sheetOf(a.sheetId).url}/range(address='${addressOf(a)}')?$select=values,formulas`,
       })),
     },
-    { about: 'file', maxBytes: 8 * MB },
+    { about: 'file', maxBytes: 8 * MB, moment },
   );
   const answers = new Map(listOf(said['responses']).map((r) => [textOf(r['id']), r]));
   for (const [i, a] of areas.entries()) {
@@ -178,8 +178,8 @@ export async function changeWorkbook(
   );
   const headers = { [SESSION]: textOf(body['id']) };
   try {
-    await checkRows(line, book.rows, sheetOf, headers);
-    const goes = line.fresh(mayGo);
+    const moment = line.moment(book.rows);
+    await checkRows(line, book.rows, sheetOf, { headers, moment });
     const said = await line.send(
       new URL(`${GRAPH}/$batch`),
       {
@@ -188,7 +188,7 @@ export async function changeWorkbook(
           ...(i === 0 ? {} : { dependsOn: [String(i)] }),
         })),
       },
-      { about: 'file', mayGo: goes },
+      { about: 'file', mayGo: moment.within(mayGo) },
     );
     checkAnswers(line, said, requests.length);
   } finally {

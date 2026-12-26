@@ -565,11 +565,12 @@ test('executor.under_way: a send that is still out, or still looked up, is told 
 
 test('executor.under_way: a run that goes on after a crash looks first, and is told what came of its send', async (t) => {
   for (const [mode, says, state] of [
-    ['ok', /^done: read_back$/, 'confirmed'],
-    ['refuse', /it was not done/, 'failed'],
+    ['applied', /^done: read_back$/, 'confirmed'],
+    ['in_part', /^only a part of it is there: .* tell the owner what is missing$/, 'confirmed'],
+    ['not_applied', /it was not done/, 'failed'],
   ] as const) {
     // It takes its time, so the run is there before the answer.
-    const lookup: Tool['lookup'] = () => rest(40).then(() => (mode === 'ok' ? 'applied' : 'not_applied'));
+    const lookup: Tool['lookup'] = () => rest(40).then(() => mode);
     const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'external_effect' } }, { lookup })]);
     const w = await atWork(x);
     await x.call(w.ctx, 'desk', { op: 'go' });

@@ -105,7 +105,7 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
                 },
                 signal ?? new AbortController().signal,
               ),
-            turn: (id, signal) => turns.next(id, signal),
+            turn: (id, signal, tells) => turns.next(id, signal, tells),
             quiet: (id, ms) => turns.quiet(id, ms),
             reportFailure: () => undefined,
             noteSync: () => undefined,

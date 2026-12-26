@@ -75,6 +75,7 @@ const ON: OnRow[] = [
   op('mail.archive', 'mail.archive', 'external_effect', 'L20b'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
+  op('skills.close', 'skill.close', 'internal_write', 'L89b'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
   op('skills.show', 'skill_admin.show', 'read', 'L12'),
   op('skills.propose', 'skill_admin.propose', 'internal_write', 'L12'),

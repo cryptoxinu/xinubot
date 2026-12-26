@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { sam } from '../../support/fake-auth/profiles.ts';
 import { MailBox } from '../../support/fake-mail/box.ts';
 import { startImap } from '../../support/fake-mail/imap.ts';
@@ -176,6 +176,18 @@ async function isOver(w: World, waits: string): Promise<void> {
   await assert.rejects(taps, /expired/);
 }
 
+/** Both went out in the later build, and the older data cannot know it. So the same words to the same person ask again. */
+async function asksAgain(w: World, old: string, asks: string): Promise<void> {
+  await w.ask(await w.thread(), asks);
+  const { draftId, rev, target } = newest(w).body;
+  const { text } = cardOf(w, old).body;
+  const said = (await w.d.phone.change('POST', `/drafts/${draftId}/prepare`, {
+    ...{ rev, text, target: target as unknown as JsonObject },
+  })) as unknown as PrepareAnswer;
+  assert.match(JSON.stringify(said.rules), /dup\.unresolved/, 'it would go a second time without a word');
+  assert.ok(said.earlier.length > 0, 'what may have gone before is not named');
+}
+
 /** Mail: a draft that waits, one that was sent, one that has its yes and waits, somebody known from the Sent folder, and how the owner writes to them. */
 export const mail: Part = {
   ...{ name: 'mail', letter: 'e' },
@@ -256,6 +268,19 @@ export const mail: Part = {
     // The same password still opens the mailbox.
     await opens(w, account);
   },
+  /** What has the yes of the owner goes out in the later build, and so does the draft. The older data has both as waiting. */
+  async between(w, found) {
+    const { account, card, waits } = found as Found;
+    const { d } = w;
+    await mailbox(w.t, w.web, d.host.clock.now());
+    await opens(w, account);
+    if (waits === undefined) return {};
+    await goesNow(w, waits);
+    await tapSend(d, cardOf(w, card).body);
+    await d.waited(UNDONE_MS);
+    await until('the mail to Dana has gone', () => cardOf(w, card).body.state === 'sent');
+    return { went: [waits, card] };
+  },
   /** The password was in the Keychain of the Mac that is gone. The draft may have gone out since the data was kept. */
   async returns(w, found, way) {
     const { account, card, gone, waits } = found as Found;
@@ -268,5 +293,9 @@ export const mail: Part = {
     if (gone !== undefined) await isSent(w, gone);
     if (waits !== undefined) await isOver(w, waits);
     await opens(w, account);
+    if (waits === undefined || (found['between'] as JsonObject | undefined)?.['went'] === undefined) return;
+    await w.sign({ kind: 'thing_setting', key: `mail:${account}:sends`, value: true });
+    await asksAgain(w, waits, WAITS.asks);
+    await asksAgain(w, card, FIRST.asks);
   },
 };

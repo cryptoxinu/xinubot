@@ -7399,12 +7399,26 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+    **What the owner changed by hand in `home/` and has not answered waits for their answer again,** also what nobody had looked
+    at yet: `home/` is looked at before the copy is made, and the copy takes such changes along. After the way back they stand
+    beside the history as a commit made by hand, so the next look asks. No file is written over. Where the older data has other
+    lines than the change was made on, only the lines of the owner are asked for, or the whole text when both changed the same.
+    A file of `home/rules/` is in no history. The one with an edit comes along when the older data has the rules that it was
+    made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
+    notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
-    aside. What the older build cannot count in a newer database is left out, never shown as none.
+    aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
+    copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
+    messages went, with the day and with those of which it is not certain, and to look in what was sent before anything is
+    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, it says that alone.
+    `daemon/src/update/went.ts` counts.
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
     never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
-    then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
+    then goes for good (R-545). A part on trial that was switched off since is off again, for all bots or for the one, and
+    when that cannot be read every part on trial is off, as one tap brings it back. An automation that was switched off,
+    removed or paused since, or held as the work of a strange device, stays off or held, also after the signature that lets
+    the automations go on. The part that owns the kind does it, and is asked each hour until it is done, as a device
     can be out of reach. What could not be read in the newer data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
@@ -8837,29 +8851,39 @@ under another one. Adds to R-105 and R-601.
 5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
    that backup was made. The owner reads so, and a draft that waited in the backup says it too, on its card and in the answer of
    prepare, also after it was opened again and changed, until it goes (`mayHaveGone`). A second one with the same purpose or the same text is held as an earlier copy,
-   without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   without a limit of time. That holds after a way back to the copy from before an update as well, and for a draft that had no
+   yes in the older data: it names itself, or the new one with the same words to the same people, as an earlier copy
+   (`earlier`, by the id of the draft, `dup.unresolved`), the owner's signature has to name it (`despite`), and no permission
+   covers it. What the card said of a try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
    only when it names the whole address. What was read is every answer of a tool in this talk, those of its sub-agents too, and
-   a long one is searched whole. When that cannot be looked up, nobody writes a new mail. Two addresses are the same by one
+   a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
+   lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
+   at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
    rule everywhere (`voices/addresses.ts`).
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
-   the app shows. Sending is asked for in prepare, right before the dispatch and once more before the mail is handed over, so
-   a yes of earlier does not go either. Work by new mail is asked for when an automation is saved, at each look and right
-   before the work begins; mail that comes while it is off never starts any. A restore ends both. What was dispatched can
+   the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
+   more when the line to the service stands and before the first byte of the mail (over SMTP after `DATA`), so a yes of earlier
+   does not go either. From that byte on the rules for a receipt and for "not known" hold, whatever is switched. Work by new mail is asked for when an automation is saved, at each look and right
+   before the work begins; mail that comes while it is off never starts any. The place in the mailbox and all that was found
+   belong to one switching on, so this holds as well when it goes off and on again between two looks, over a restart, and while
+   the service is still being asked. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
-   both end without a signature as in a restore, and a card says so (`mail_switched_off`).
+   both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
+   address was read under the present sign-in (`conflict`; asking for it has it read again), and no sheet names an address from
+   an earlier one. Switching off always works.
 9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
    a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
    for a mail server with anything else in it goes nowhere.
 
 *Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
-`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
 
 ## 37. Signing in without the bot seeing it

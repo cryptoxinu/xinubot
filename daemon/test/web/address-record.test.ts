@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
@@ -6,7 +8,8 @@ import type { AtWork } from '../support/engine-start.ts';
 import { policyStart } from '../support/policy-start.ts';
 import { NO_LABELS, typed } from '../support/temp-store.ts';
 import type { AddressFacts } from '../../src/policy/types.ts';
-import type { BlobStore } from '../../src/store/index.ts';
+import { dataDir } from '../../src/store/datadir.ts';
+import { type BlobStore, openOf } from '../../src/store/index.ts';
 import { jsonBlob } from '../../src/tools/stored.ts';
 import { StoredAddresses, differing, registerLinks } from '../../src/web/address-record.ts';
 
@@ -153,6 +156,67 @@ test('address_record.answers: a long result counts whole, and one that cannot be
   await assert.rejects(answers(), /cannot be read now/);
   isDown = false;
   assert.deepEqual([...(await answers())], ['dana@post.example', 'kim@post.example', 'ann@post.example']);
+});
+
+test('address_record.answers: what is lost or broken is not the same as none, and what was purged is', async (t) => {
+  const { p, record, read } = await lab(t);
+  const blobs = p.f.host!.port('blobs');
+  const store = p.f.store!;
+  const w = await p.atWork();
+  const { sha256 } = store.tx((tx) =>
+    blobs.putIn(tx, Buffer.from('dana@post.example kim@post.example'), {
+      ...{ mediaType: 'text/plain', origin: 'untrusted' as const, labels: NO_LABELS },
+    }),
+  );
+  read(w, 'letters', 'dana@post.example', { full: sha256 });
+  const answers = async () => [...(await record().answers(w.run.threadId))];
+  const both = ['dana@post.example', 'kim@post.example'];
+  assert.deepEqual(await answers(), both);
+
+  const [step] = store.readTx((r) =>
+    r.prepare("SELECT result_blob AS sha FROM steps WHERE tool = 'letters'").all(),
+  );
+  const folder = dataDir(p.f.dir.root).blobs;
+  for (const sha of [String(step?.['sha']), sha256]) {
+    const file = readdirSync(folder, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith(sha));
+    assert.ok(file !== undefined, 'the file is somewhere else');
+    const path = join(folder, file);
+    renameSync(path, `${path}.away`);
+    await assert.rejects(answers(), /cannot be read now/, sha === sha256 ? 'the whole result' : 'the step');
+    renameSync(`${path}.away`, path);
+    assert.deepEqual(await answers(), both, 'it is there again');
+  }
+
+  // A purge takes the row as well, and leaves a mark in the step when that itself is purged.
+  store.tx((tx) => openOf(tx).db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([sha256]));
+  assert.deepEqual(await answers(), []);
+  read(w, 'letters', 'ann@post.example');
+  assert.deepEqual(await answers(), ['ann@post.example']);
+  store.tx((tx) => tx.prepare("UPDATE steps SET result_blob = 'purged:x' WHERE tool = 'letters'").run());
+  assert.deepEqual(await answers(), []);
+});
+
+test('address_record.answers: more than can be looked through is not the same as none', async (t) => {
+  const { p, record, read } = await lab(t);
+  const w = await p.atWork();
+  read(w, 'letters', 'dana@post.example');
+  await p.clock.advance(1);
+  read(w, 'letters', 'kim@post.example');
+  const answers = async () => [...(await record().answers(w.run.threadId))].toSorted();
+  // The newest again and again, so that the oldest is the last of 2000, and then one too many.
+  const more = (from: number, count: number): void =>
+    p.f.store!.tx((tx) => {
+      const [newest] = tx.prepare('SELECT * FROM steps ORDER BY started_at DESC, id DESC LIMIT 1').all();
+      const row = newest ?? assert.fail('there is no step');
+      const names = Object.keys(row);
+      const one = tx.prepare(`INSERT INTO steps (${names.join()}) VALUES (${names.map(() => '?').join()})`);
+      for (let n = from; n < from + count; n += 1)
+        one.run(Object.values({ ...row, id: `stp_${String(n).padStart(26, '0')}`, n: 1000 + n }));
+    });
+  more(0, 1998);
+  assert.deepEqual(await answers(), ['dana@post.example', 'kim@post.example']);
+  more(1998, 1);
+  await assert.rejects(answers(), /too much was read in this chat .* Do this in a new chat/);
 });
 
 test('address_record.cases: pasted text and a file are sources of their own', async (t) => {
