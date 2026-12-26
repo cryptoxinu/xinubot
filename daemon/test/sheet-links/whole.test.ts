@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { putNotice } from '../../src/engine/health.ts';
 import { dropLink } from '../../src/sheet-links/link.ts';
 import { tell } from '../../src/sheet-links/notices.ts';
-import { DEVICE } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 import { type Cell, HEAD, PLACE, type SheetLab, sheetLab, told as hears } from './support.ts';
 
 const list = (stage: string, firms = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir']): Cell[][] => [
@@ -117,10 +118,16 @@ for (const how of ['with a row', 'with the tracker, long after the link', 'from 
     const [kinds, events] = named(x);
     assert.deepEqual(kinds, KINDS);
     assert.ok(events > 0);
+    // Such a notice does not say of which tracker it is.
     if (how === 'from an older build')
-      x.tx((tx) =>
-        tx.prepare("UPDATE cards SET labels = json_set(labels, '$.privateSources', json('[]'))").run([]),
-      );
+      x.tx((tx) => {
+        for (const code of KINDS) {
+          const text = `Pipeline says something of pipeline.csv: ${code}.`;
+          const labels = { ...NO_LABELS, spaces: ['work'], private: true };
+          const id = putNotice(tx, { code, text, actions: ['ack'], labels, threadId: x.talk });
+          tx.updateCard(id, { state: 'resolved', resolvedBy: null });
+        }
+      });
     // The other tracker of the space keeps what was said of it.
     const other = x.tx((tx) =>
       tell(
