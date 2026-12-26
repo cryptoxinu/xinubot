@@ -93,12 +93,11 @@ both(
     book.put({ title: 'Dentist', start: at('08:00') });
     const target = await named(x, before, 'Dentist');
     await before.end();
-    for (const [n, [title, op, args]] of (
-      [
-        ['Gym', 'create', gym],
-        ['Doctor', 'update', { ...target, changes: { title: 'Doctor' } }],
-      ] as const
-    ).entries()) {
+    const earlier: string[] = [];
+    for (const [title, op, args] of [
+      ['Gym', 'create', gym],
+      ['Doctor', 'update', { ...target, changes: { title: 'Doctor' } }],
+    ] as const) {
       // A run ends when nobody knows what became of its work, so each has its own.
       const w = await x.atWork();
       let isWritten = false;
@@ -117,7 +116,10 @@ both(
       assert.equal(x.actionOf(c).state, 'unconfirmed', textOf(c));
       assert.match(textOf(c), /nobody knows whether it was done/);
       assert.doesNotMatch(textOf(c), /Nothing was changed/);
-      assert.deepEqual([live(x, title).length, open(x)], [1, n + 1]);
+      assert.deepEqual([live(x, title).length, open(x)], [1, 1]);
+      // The one before could be read once its run was over: it is known now, and its card is closed.
+      assert.ok(earlier.every((id) => x.action(id).state === 'confirmed'));
+      earlier.push(x.actionOf(c).id);
       await w.end();
     }
   },
