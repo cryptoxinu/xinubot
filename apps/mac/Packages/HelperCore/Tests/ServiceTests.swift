@@ -86,7 +86,8 @@ private struct Spy: NamespaceHandling {
 @Suite("house.host") struct HouseHostTests {
   @Test func theDaemonIsToldOfTheNetworkAndTheHouseNeedsNoSwitch() async throws {
     let mark = NetworkMark(mark: String(repeating: "m", count: 43), link: .wifi, since: 5)
-    let (calls, now) = (Mutex<[HelperMethod]>([]), Mutex<NetworkMark?>(nil))
+    let calls = Mutex<[HelperMethod]>([])
+    let now = Mutex<NetworkMark?>(nil)
     let host = try TestHost(
       handlers: ["house": Spy { method, _ in calls.withLock { $0.append(method) } }],
       network: { now.withLock { $0 } })

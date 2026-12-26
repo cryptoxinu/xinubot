@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import HelperCore
 import XinuProtocol
+import XinuSigning
 
 /// What tells one network from another, and how one leaves it. The daemon gets a hash of it, and `waysOut` goes to
 /// `xinu-house` alone, which refuses these addresses. None of it is ever written to a log.

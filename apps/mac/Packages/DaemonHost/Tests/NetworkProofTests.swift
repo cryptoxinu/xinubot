@@ -89,9 +89,10 @@ private let bare = changed {
 
   @Test func noKindOfProofPassesForAnother() {
     let text = "fe80::51a7:9c3e:204d:8b16"
-    let marks = [
+    let proofs: [NetworkProof] = [
       .hardware(text), .address(text), .ownNetworks([], router: text), .connection(text),
-    ].map { (proof: NetworkProof) in
+    ]
+    let marks = proofs.map { proof in
       NetworkWatch.mark(of: home.facts(proof, since: .now), key: key)
     }
     #expect(Set(marks).count == 4)

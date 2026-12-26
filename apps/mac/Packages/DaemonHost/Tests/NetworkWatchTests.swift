@@ -53,7 +53,8 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
   }
 
   @Test func theDaemonHearsOfAnotherNetworkWithinFiveSecondsAndOfTheSameOneNotAgain() async throws {
-    let (network, clock, told) = (Network(), TestClock(), Mutex<[String?]>([]))
+    let (network, clock) = (Network(), TestClock())
+    let told = Mutex<[String?]>([])
     let isThere = Mutex(false)
     let watch = NetworkWatch(network, key: { [key] in key }, clock: clock)
     network.now.withLock { $0 = home }
@@ -88,7 +89,8 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
   }
 
   @Test func theWaysOutAreToldAtOnceAndAtEachChange() async throws {
-    let (network, clock, told) = (Network(), TestClock(), Mutex<[[String]?]>([]))
+    let (network, clock) = (Network(), TestClock())
+    let told = Mutex<[[String]?]>([])
     let watch = NetworkWatch(network, key: { [key] in key }, clock: clock)
     network.now.withLock { $0 = home }
     await watch.leaves { ways in told.withLock { $0.append(ways) } }
@@ -109,7 +111,8 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
   }
 
   @Test func aDaemonThatDidNotAnswerIsToldAgain() async throws {
-    let (network, clock, tries) = (Network(), TestClock(), Mutex(0))
+    let (network, clock) = (Network(), TestClock())
+    let tries = Mutex(0)
     network.now.withLock { $0 = home }
     let watch = NetworkWatch(network, key: { [key] in key }, clock: clock)
     await watch.begin { _ in
