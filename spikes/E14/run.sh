@@ -96,7 +96,15 @@ args() {
   wait $watch && ok "seen by this account: $(cat "$W/looked")" || no "a hit: $(cut -c1-120 "$W/hits" | head -3)"
   wait $root && ok "seen by root: $(cat "$W/root-looked")" || no "a hit for root: $(sudo cut -c1-120 "$W/root-hits" | head -3)"
   sudo rm -f "$W/root-hits"
-  is "the log of the Mac does not have it" 0 "$(sudo log show --last 3m --info --debug 2> /dev/null | grep -cF "$(cat "$W/key")")"
+  # Another secret goes into the log on purpose: only a search that finds that one says something about ours.
+  local plant; plant=$(openssl rand -hex 32)
+  logger "$NAME $plant"
+  sleep 3
+  # shellcheck disable=SC2024 # the file is this account's
+  sudo log show --last 3m --info --debug > "$W/log" 2> /dev/null
+  [ "$(grep -cF "$plant" "$W/log")" -gt 0 ] && ok "a secret planted in the log is found" || no "the search of the log finds nothing"
+  is "the log of the Mac does not have ours" 0 "$(grep -cF "$(cat "$W/key")" "$W/log")"
+  rm -f "$W/log"
   opened || no "it did not open"
 }
 
