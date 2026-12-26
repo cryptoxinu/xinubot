@@ -271,11 +271,16 @@ test('purge.view: a screen goes with its card or its shown revision, with every 
         tx.prepare("INSERT INTO view_revs VALUES (?, ?, ?, 'bot', 'quokkatown', 1)").run([id, rev, body]);
       }
       tx.prepare('INSERT INTO view_state VALUES (?, \'{"a":"quokkatown"}\', 2, 1)').run([id]);
+      // The owner keeps it, and its bot has learnt from it.
+      tx.prepare("UPDATE views SET kept_at = 1, name = 'My quokkatown' WHERE id = ?").run([id]);
+      tx.prepare(
+        "INSERT INTO view_examples VALUES (?, 'primary', 'msg_1', 'the hut at quokkatown', 1, 1)",
+      ).run([id]);
       return { card: at, sha: sha256 };
     });
     await purge(x, [way === 'crd_' ? card : way === 'vw_' ? id : `vwr:${id}:2`]);
     assert.deepEqual(
-      columnsWith(x).filter((c) => /^(?:views|view_revs|view_state|cards)\./.test(c)),
+      columnsWith(x).filter((c) => /^(?:views|view_revs|view_state|view_examples|cards)\./.test(c)),
       [],
       way,
     );
@@ -284,7 +289,11 @@ test('purge.view: a screen goes with its card or its shown revision, with every 
       0,
       way,
     );
-    assert.equal(x.count('SELECT count(*) FROM views WHERE removed_at IS NULL'), 0, way);
+    assert.equal(
+      x.count('SELECT count(*) FROM views WHERE removed_at IS NULL OR kept_at IS NOT NULL'),
+      0,
+      way,
+    );
     assert.equal(x.count('SELECT count(*) FROM blobs WHERE sha256 = ? AND refs > 0', sha), 0, way);
   }
 });

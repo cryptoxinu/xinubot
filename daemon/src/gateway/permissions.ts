@@ -37,9 +37,17 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /cards/{id}/notify': 'write',
   'POST /cards/{id}/seen': 'talk',
   'POST /drafts/{id}/prepare': 'write',
+  'GET /views': 'read',
   'GET /views/{id}': 'read',
+  'GET /views/{id}/revs': 'read',
   // It starts a run with nothing typed, so a command line is not let through.
   'POST /views/{id}/act': 'write',
+  'POST /views/{id}/keep': 'write',
+  'POST /views/{id}/places': 'write',
+  'POST /views/{id}/bring-back': 'write',
+  'POST /views/{id}/simpler': 'write',
+  'DELETE /views/{id}': 'write',
+  'POST /views/{id}/restore': 'write',
   // A deny needs no key; any other decision does, and the gateway looks for it in the body.
   'POST /actions/{id}/decision': 'less',
   'POST /actions/{id}/resolve': 'key',

@@ -101,11 +101,17 @@ const wordsOf = (text: string): string[] =>
     .filter((w) => !SMALL.has(w))
     .map((w) => (w.length > 4 ? w.replace(/(?:ings?|ed|es|e|s)$/, '') : w.replace(/s$/, '')));
 
+const OWN_FIRST = 1000;
 const kindsIn = (e: Example): string[] =>
   (e.view['blocks'] as JsonObject[]).flatMap((b) => (typeof b['type'] === 'string' ? [b['type']] : []));
 
-/** The two examples that have most in common with a wish and the blocks named. */
-export function nearestTwo(words: string, blocks: readonly string[], all: readonly Example[]): Example[] {
+/** The two examples that have most in common with a wish and the blocks named. Of the first `own` any word is enough. */
+export function nearestTwo<E extends Example>(
+  words: string,
+  blocks: readonly string[],
+  all: readonly E[],
+  own = 0,
+): E[] {
   const asked = new Set(wordsOf(words));
   const score = (e: Example): number => {
     const wish = new Set(wordsOf(e.wish));
@@ -115,7 +121,7 @@ export function nearestTwo(words: string, blocks: readonly string[], all: readon
     return said + blocks.filter((b) => kinds.includes(b)).length;
   };
   return all
-    .map((e) => ({ e, n: score(e) }))
+    .map((e, i) => ({ e, n: score(e) + (i < own && score(e) > 0 ? OWN_FIRST : 0) }))
     .sort((a, b) => b.n - a.n)
     .slice(0, 2)
     .map(({ e }) => e);
@@ -139,26 +145,33 @@ export const guideText = (guide: string, drawn: ReadonlySet<string> = DRAWN): st
 /** At most so many blocks with all their fields in one answer. */
 const MOST_BLOCKS = 4;
 
-/** The answer to `help`: the guide without words, else the fields of the blocks named in them and two examples. */
-export function help(
+/**
+ * The answer to `help`: the guide without words, else the fields of the blocks named in them and two examples. `own`:
+ * what the bot has learnt, which stands before what is shipped; `used` has those of them that are in the answer.
+ */
+export function helpWith<E extends Example>(
   guide: string,
   o: { words?: string; blocks?: readonly string[] },
-  drawn: ReadonlySet<string> = DRAWN,
-): string {
+  { drawn = DRAWN, own = [] }: { drawn?: ReadonlySet<string>; own?: readonly E[] } = {},
+): { text: string; used: E[] } {
   const words = o.words ?? '';
   const known = OFFERED.filter((k) => drawn.has(k));
   const said = (words.toLowerCase().match(/[a-z]+/g) ?? []).map((w) => w.replace(/s$/, ''));
   const named = known.filter((k) => o.blocks?.includes(k) === true || said.includes(k.replace(/s$/, '')));
-  if (words.trim() === '' && named.length === 0) return guideText(guide, drawn);
+  if (words.trim() === '' && named.length === 0) return { text: guideText(guide, drawn), used: [] };
   const sources = asksOfSources(words) ? [SOURCE_HELP] : [];
   // The text of the sources has its own example.
-  if (sources.length > 0 && named.length === 0) return SOURCE_HELP;
+  if (sources.length > 0 && named.length === 0) return { text: SOURCE_HELP, used: [] };
   const shown = named.slice(0, MOST_BLOCKS);
   const more = named.slice(MOST_BLOCKS);
-  return [
+  const near = nearestTwo<E | Example>(words, named, [...own, ...offered(drawn)], own.length);
+  const text = [
     ...sources,
     ...(shown.length === 0 ? [] : [schemaText(schemaNames(shown))]),
     ...(more.length === 0 ? [] : [`Ask again for ${more.join(', ')}.`]),
-    ...nearestTwo(words, named, offered(drawn)).map(exampleText),
+    ...near.map(exampleText),
   ].join('\n\n');
+  return { text, used: own.filter((e) => near.includes(e)) };
 }
+export const help = (guide: string, o: { words?: string; blocks?: readonly string[] }): string =>
+  helpWith(guide, o).text;

@@ -8206,3 +8206,23 @@ end of the time, another account).
 
 *Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
 the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
+
+**R-600. What it means to keep a view.** Completes R-417 to R-419.
+
+1. **The name is the owner's.** A kept view is called as its title was, or as the owner says, and keeps that name when its
+   bot gives the view another title. No two kept views of a bot have one name, so that "Open Headaches" means one.
+2. **A kept view is its bot's in every conversation of its space.** The bot finds it by its name (`help` with "kept", then
+   `change`), reads it and changes it, and the card stays where it was made. Any other view is reached only from its own
+   conversation. What only one device sees is read in no other conversation, and from there no view is changed that others
+   see. The labels of the view go into the conversation that reads it, and those of the conversation into the view.
+3. **"Remove" is not "forget".** For 30 days it comes back whole, with its versions and places. A purge leaves nothing to
+   bring back.
+4. **"Simpler" loses nothing.** All blocks stay in the view and a page shows fewer of them. A change by the bot leaves it
+   simple; an earlier version brings the whole back.
+5. **What a bot learns** is the wish, in the owner's words, and the form of the view as it stands. A view that was made from
+   text from outside, or in a conversation of one device, teaches nothing. An example goes with its view, with the message
+   of the wish and with the bot, and it is read only in the space of the view.
+6. **A device in question** (R-530) can neither keep nor remove a view, nor bring back or simplify one.
+
+*Tests:* `view.keep`, `view.versions`, `view.simpler`, `view.learn`, `view.tap` (over the wire), `purge.view`, and the kept
+installation, which has one kept view after a restart and after a restore.

@@ -172,7 +172,8 @@ export interface ToolResult {
 export interface BotCards {
   /** `also`: what the content of the card brings with it, beside what the conversation has read. */
   create(kind: CardKind, body: CardBody, also?: Labels): string;
-  update(id: string, body: CardBody, also?: Labels): void;
+  /** `elsewhere`: the caller has seen to it that a card of another conversation is this bot's to change. */
+  update(id: string, body: CardBody, also?: Labels, o?: { elsewhere: boolean }): void;
 }
 /** A body, or what makes one inside the transaction of the card, together with rows of its own. */
 export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);

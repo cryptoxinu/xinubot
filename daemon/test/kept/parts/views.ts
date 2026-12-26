@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { JsonObject, View } from '@xinu/proto';
+import type { JsonObject, KeptView, View } from '@xinu/proto';
 import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
@@ -43,13 +43,23 @@ export const views: Part = {
     const [card] = w.d.rows("SELECT body FROM cards WHERE kind = 'view'");
     const { viewId: id } = JSON.parse(String(card?.['body'])) as { viewId: string };
     await taps(w, id);
-    return { id };
+    await w.d.phone.change('POST', `/views/${id}/keep`, { name: 'My March' });
+    await w.d.phone.change('POST', `/views/${id}/places`, { home: true });
+    return { id, name: 'My March' };
   },
-  async tries(w, { id }) {
+  async tries(w, { id, name }) {
     const { d } = w;
     const { view } = (await d.phone.call('GET', `/views/${id as string}`)) as unknown as { view: View };
     const [sum] = view.blocks;
     assert.equal(sum?.type === 'stat' && typeof sum.value === 'object' && sum.value.result, 41);
+    // One that was made before anything could be kept has no name.
+    if (name !== undefined) {
+      const { views: kept } = (await d.phone.call('GET', '/views')) as unknown as { views: KeptView[] };
+      const mine = kept.find((v) => v.id === id);
+      assert.deepEqual([mine?.name, mine?.places.home], [name, true]);
+      const { revisions } = await d.phone.call('GET', `/views/${id as string}/revs`);
+      assert.equal((revisions as unknown[]).length, 1);
+    }
     await taps(w, id as string);
   },
 };

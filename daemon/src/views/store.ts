@@ -25,6 +25,7 @@ export interface StoredView {
   whole: View;
   labels: Labels;
   untrusted: boolean;
+  keptAt: number | null;
 }
 export interface Revision {
   rev: number;
@@ -52,6 +53,7 @@ export function readView(r: Reader, id: string): StoredView | null {
     ...{ id, bot: String(row['bot']), space: String(row['space']), threadId: String(row['thread_id']) },
     ...{ cardId: String(row['card_id']), rev: Number(row['rev']), whole: json(row, 'body') as View },
     ...{ labels: json(row, 'labels') as Labels, untrusted: row['origin'] === 'untrusted' },
+    keptAt: row['kept_at'] === null ? null : Number(row['kept_at']),
   };
 }
 
@@ -126,7 +128,7 @@ export class ViewRows {
       ...[before.untrusted || w.untrusted ? 'untrusted' : 'trusted', whole.id],
     ]);
     this.#revision(t, whole, { ...w, change: w.change ?? line });
-    this.#prune(t, whole);
+    this.prune(t, whole.id, whole.rev - KEPT_REVISIONS);
     const payload = { viewId: whole.id, rev: whole.rev, blocks };
     t.append({ type: 'view.changed', threadId: before.threadId, payload });
   }
@@ -138,14 +140,19 @@ export class ViewRows {
     ).run([whole.id, whole.rev, JSON.stringify(whole), by, change, this.#clock.now()]);
   }
 
-  #prune(t: Tx, whole: View): void {
-    const old = t
-      .prepare('SELECT rev, body FROM view_revs WHERE view_id = ? AND rev <= ?')
-      .all([whole.id, whole.rev - KEPT_REVISIONS]);
+  /** Takes the revisions up to this one away, and lets their files go. */
+  prune(t: Tx, id: string, upTo: number): void {
+    const old = t.prepare('SELECT rev, body FROM view_revs WHERE view_id = ? AND rev <= ?').all([id, upTo]);
     for (const row of old) {
       for (const sha of filesOf(json(row, 'body') as View)) this.#blobs().dropRef(t, sha);
-      t.prepare('DELETE FROM view_revs WHERE view_id = ? AND rev = ?').run([whole.id, row['rev'] ?? 0]);
+      t.prepare('DELETE FROM view_revs WHERE view_id = ? AND rev = ?').run([id, row['rev'] ?? 0]);
     }
+  }
+
+  /** With its revisions, what stood in its controls and what was learnt from it. */
+  delete(t: Tx, id: string): void {
+    this.prune(t, id, Number.MAX_SAFE_INTEGER);
+    t.prepare('DELETE FROM views WHERE id = ?').run([id]);
   }
 
   saveState(t: Tx, view: { id: string; rev: number }, state: JsonObject): void {

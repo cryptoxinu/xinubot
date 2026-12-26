@@ -74,11 +74,12 @@ export function botCards(o: {
       o.made?.(id);
       return id;
     },
-    update(id, body, also) {
+    update(id, body, also, { elsewhere } = { elsewhere: false }) {
       o.commit((t) => {
         const row = t.prepare('SELECT kind, thread_id, created_by FROM cards WHERE id = ?').get([id]);
-        // The card of another thread, or of the engine, is as good as none.
-        if (row === undefined || row['thread_id'] !== o.threadId || row['created_by'] !== 'bot')
+        // The card of another thread is as good as none unless its module says so, and one of the engine always.
+        const isMine = elsewhere || row?.['thread_id'] === o.threadId;
+        if (row === undefined || !isMine || row['created_by'] !== 'bot')
           throw new XinuError('not_found', 'this thread has no such card');
         const labels = labelled(also);
         const m = made(t, body, labels);

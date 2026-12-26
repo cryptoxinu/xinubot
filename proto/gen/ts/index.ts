@@ -1371,7 +1371,31 @@ export interface View {
   blocks: Block[];
   actions?: Action[];
   sources?: Source[];
+  simple?: boolean;
   fixed?: FixedNote[];
+}
+
+/** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
+export interface KeptView {
+  id: ViewId;
+  bot: Slug;
+  space: Slug;
+  threadId: ThreadId;
+  cardId: CardId;
+  name: string;
+  title: string;
+  rev: number;
+  keptAt: Millis;
+  changedAt: Millis;
+  places: ViewPlaces;
+  removedAt?: Millis;
+}
+
+/** pin: at the top of the talk with its bot. home: a tile on Home. widget: outside the app. */
+export interface ViewPlaces {
+  pin: boolean;
+  home: boolean;
+  widget: boolean;
 }
 
 /** Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two. */
@@ -2095,6 +2119,12 @@ export interface ViewChanged {
   viewId: ViewId;
   rev: number;
   blocks: BlockId[];
+}
+
+/** A view is kept, has another name or place, or is brought back. Without `view` it is kept no more. */
+export interface ViewKept {
+  viewId: ViewId;
+  view?: KeptView;
 }
 
 export interface PausedOrResumed {
@@ -2901,6 +2931,58 @@ export interface ViewAnswer {
 export interface ViewLastChange {
   at: Millis;
   line: string;
+}
+
+export interface ViewsQuery {
+  bot?: Slug;
+  removed?: boolean;
+}
+
+/** The one that was changed last stands first. */
+export interface KeptViewsAnswer {
+  views: KeptView[];
+}
+
+export interface KeptViewAnswer {
+  view: KeptView;
+}
+
+/** Keeps a view, or gives a kept one another name. Without `name` it has the title of the view. */
+export interface ViewKeepRequest {
+  clientOpId: ClientOpId;
+  name?: string;
+}
+
+/** Where a kept view stands beside the list of its bot. A place that is not named stays as it is. */
+export interface ViewPlacesRequest {
+  clientOpId: ClientOpId;
+  pin?: boolean;
+  home?: boolean;
+  widget?: boolean;
+}
+
+/** The newest first. */
+export interface ViewRevisionsAnswer {
+  rev: number;
+  revisions: ViewRevision[];
+}
+
+/** line: what was new in it, made by code. The oldest that is there may have none. */
+export interface ViewRevision {
+  rev: number;
+  at: Millis;
+  by: "bot" | "owner" | "code";
+  line: string;
+}
+
+export interface ViewBringBackRequest {
+  clientOpId: ClientOpId;
+  rev: number;
+}
+
+/** The revision that stands now. */
+export interface ViewMovedAnswer {
+  rev: number;
 }
 
 /** A tap whose action is a step or a question. A change of the view itself never leaves the app. */
@@ -5784,6 +5866,7 @@ export type EventFrame =
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
+  | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "update.state"; payload: UpdateState })
@@ -5858,6 +5941,7 @@ export interface EventPayloads {
   "automation.changed": AutomationChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
+  "view.kept": ViewKept;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
   "update.state": UpdateState;
@@ -5876,7 +5960,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -5924,6 +6008,14 @@ export const ROUTES = {
   "POST /cards/{id}/seen": {"method":"POST","path":"/cards/{id}/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /views/{id}": {"method":"GET","path":"/views/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /views/{id}/act": {"method":"POST","path":"/views/{id}/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /views": {"method":"GET","path":"/views","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /views/{id}/revs": {"method":"GET","path":"/views/{id}/revs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /views/{id}/keep": {"method":"POST","path":"/views/{id}/keep","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /views/{id}/places": {"method":"POST","path":"/views/{id}/places","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /views/{id}/bring-back": {"method":"POST","path":"/views/{id}/bring-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /views/{id}/simpler": {"method":"POST","path":"/views/{id}/simpler","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /views/{id}": {"method":"DELETE","path":"/views/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /views/{id}/restore": {"method":"POST","path":"/views/{id}/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /drafts/{id}/prepare": {"method":"POST","path":"/drafts/{id}/prepare","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant","mandate"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},

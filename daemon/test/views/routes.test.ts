@@ -89,6 +89,24 @@ test('view.tap: over the wire it is signed by one device, has one effect, and a 
   assert.equal(await codeOf(phone.call('GET', secret)), 'not_found');
   assert.equal(await codeOf(phone.change('POST', `${secret}/act`, tap)), 'not_found');
   assert.equal(((await mac.call('GET', secret))['view'] as JsonObject)['rev'], 1);
+
+  // Nor when it is kept, or was.
+  await mac.change('POST', `${secret}/keep`, { name: 'Only here' });
+  const kept = async (d: typeof phone, query = ''): Promise<number> =>
+    ((await d.call('GET', `/views${query}`))['views'] as unknown[]).length;
+  assert.deepEqual([await kept(mac), await kept(phone)], [1, 0]);
+  for (const [method, end] of [
+    ['POST', '/keep'],
+    ['POST', '/places'],
+    ['POST', '/simpler'],
+    ['DELETE', ''],
+  ] as const)
+    assert.equal(await codeOf(phone.change(method, `${secret}${end}`, {})), 'not_found', end);
+  assert.equal(await codeOf(phone.call('GET', `${secret}/revs`)), 'not_found');
+  await mac.change('DELETE', secret, {});
+  assert.deepEqual([await kept(mac, '?removed=true'), await kept(phone, '?removed=true')], [1, 0]);
+  assert.equal(await codeOf(phone.change('POST', `${secret}/restore`, {})), 'not_found');
+  assert.equal(await codeOf(cli.change('POST', `${path}/keep`, {})), 'policy_blocked');
 });
 
 test('view.change: the owner takes a change back, and the bot is told before it changes on', async (t) => {
@@ -118,7 +136,12 @@ test('view.change: the owner takes a change back, and the bot is told before it 
 
   assert.equal(((await change(2))['faults'] as JsonObject[])[0]?.['code'], 'stale');
   assert.equal((await change(3))['rev'], 4);
-  assert.equal(await codeOf(phone.answer(card, { action: 'keep' })), 'unsupported');
+  await phone.answer(card, { action: 'keep', name: 'Dinner' });
+  const { views } = await phone.call('GET', '/views');
+  assert.deepEqual(
+    (views as JsonObject[]).map((v) => [v['id'], v['name']]),
+    [[id, 'Dinner']],
+  );
   assert.equal(await codeOf(phone.answer(card, 'yes')), 'invalid_argument');
 });
 

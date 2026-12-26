@@ -8,7 +8,11 @@
       "type": "string",
       "maxLength": 40
     },
-    "RowId": { "description": "The name of a row. It stands once in the whole view.", "type": "string", "maxLength": 60 },
+    "RowId": {
+      "description": "The name of a row. It stands once in the whole view.",
+      "type": "string",
+      "maxLength": 60
+    },
     "Scalar": {
       "description": "What a cell of a row holds.",
       "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "number" }, { "type": "boolean" }]
@@ -1095,6 +1099,10 @@
         "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "maxItems": 40 },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "maxItems": 24 },
         "sources": { "type": "array", "items": { "$ref": "#/$defs/Source" }, "maxItems": 8 },
+        "simple": {
+          "description": "Set by code when the owner wants it simpler: a page shows what the card shows, and the rest behind one pill.",
+          "type": "boolean"
+        },
         "fixed": { "type": "array", "items": { "$ref": "#/$defs/FixedNote" }, "maxItems": 8 }
       }
     }

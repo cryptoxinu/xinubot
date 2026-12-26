@@ -2,6 +2,49 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "entities.json",
   "$defs": {
+    "KeptView": {
+      "description": "A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "bot",
+        "space",
+        "threadId",
+        "cardId",
+        "name",
+        "title",
+        "rev",
+        "keptAt",
+        "changedAt",
+        "places"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ViewId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "name": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 80 },
+        "rev": { "type": "integer", "minimum": 1 },
+        "keptAt": { "$ref": "common.json#/$defs/Millis" },
+        "changedAt": { "$ref": "common.json#/$defs/Millis" },
+        "places": { "$ref": "#/$defs/ViewPlaces" },
+        "removedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ViewPlaces": {
+      "description": "pin: at the top of the talk with its bot. home: a tile on Home. widget: outside the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pin", "home", "widget"],
+      "properties": {
+        "pin": { "type": "boolean" },
+        "home": { "type": "boolean" },
+        "widget": { "type": "boolean" }
+      }
+    },
     "TextRange": {
       "description": "Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two.",
       "type": "object",
@@ -80,7 +123,10 @@
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
         "inputKind": { "const": "attached" },
-        "lost": { "type": "boolean", "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)." }
+        "lost": {
+          "type": "boolean",
+          "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."
+        }
       }
     },
     "CardBlock": {
@@ -109,7 +155,17 @@
         "type": { "const": "receipt" },
         "change": {
           "type": "string",
-          "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule", "replaced", "offered", "kept_own"]
+          "enum": [
+            "learnt",
+            "changed",
+            "picked_up",
+            "undone",
+            "removed",
+            "rule",
+            "replaced",
+            "offered",
+            "kept_own"
+          ]
         },
         "version": { "type": "string", "maxLength": 64 },
         "item": { "$ref": "common.json#/$defs/ItemId" },
@@ -304,7 +360,11 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
-        "chips": { "description": "One for each item that a range of the blocks names.", "type": "array", "items": { "$ref": "#/$defs/VaultChip" } },
+        "chips": {
+          "description": "One for each item that a range of the blocks names.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/VaultChip" }
+        },
         "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }

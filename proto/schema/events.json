@@ -402,6 +402,16 @@
         "blocks": { "type": "array", "items": { "$ref": "views.json#/$defs/BlockId" } }
       }
     },
+    "ViewKept": {
+      "description": "A view is kept, has another name or place, or is brought back. Without `view` it is kept no more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "view": { "$ref": "entities.json#/$defs/KeptView" }
+      }
+    },
     "PausedOrResumed": {
       "type": "object",
       "additionalProperties": false,
@@ -514,6 +524,7 @@
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
+    "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },

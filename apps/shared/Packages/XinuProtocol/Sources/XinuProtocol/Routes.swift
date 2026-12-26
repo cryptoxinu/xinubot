@@ -763,6 +763,131 @@ public struct ViewLastChange: Codable, Sendable, Equatable {
   }
 }
 
+public struct ViewsQuery: Codable, Sendable, Equatable {
+  public var bot: Slug?
+  public var removed: Bool?
+
+  public init(bot: Slug? = nil, removed: Bool? = nil) {
+    self.bot = bot
+    self.removed = removed
+  }
+}
+
+/// The one that was changed last stands first.
+public struct KeptViewsAnswer: Codable, Sendable, Equatable {
+  public var views: [KeptView]
+
+  public init(views: [KeptView]) {
+    self.views = views
+  }
+}
+
+public struct KeptViewAnswer: Codable, Sendable, Equatable {
+  public var view: KeptView
+
+  public init(view: KeptView) {
+    self.view = view
+  }
+}
+
+/// Keeps a view, or gives a kept one another name. Without `name` it has the title of the view.
+public struct ViewKeepRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String?
+
+  public init(clientOpId: ClientOpId, name: String? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+  }
+}
+
+/// Where a kept view stands beside the list of its bot. A place that is not named stays as it is.
+public struct ViewPlacesRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var pin: Bool?
+  public var home: Bool?
+  public var widget: Bool?
+
+  public init(clientOpId: ClientOpId, pin: Bool? = nil, home: Bool? = nil, widget: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.pin = pin
+    self.home = home
+    self.widget = widget
+  }
+}
+
+/// The newest first.
+public struct ViewRevisionsAnswer: Codable, Sendable, Equatable {
+  public var rev: Int
+  public var revisions: [ViewRevision]
+
+  public init(rev: Int, revisions: [ViewRevision]) {
+    self.rev = rev
+    self.revisions = revisions
+  }
+}
+
+/// line: what was new in it, made by code. The oldest that is there may have none.
+public struct ViewRevision: Codable, Sendable, Equatable {
+  public var rev: Int
+  public var at: Millis
+  public var by: By
+  public var line: String
+
+  public init(rev: Int, at: Millis, by: By, line: String) {
+    self.rev = rev
+    self.at = at
+    self.by = by
+    self.line = line
+  }
+
+  public enum By: OpenEnum {
+    case bot
+    case owner
+    case code
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .owner, .code]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "owner": self = .owner
+      case "code": self = .code
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .owner: "owner"
+      case .code: "code"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ViewBringBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, rev: Int) {
+    self.clientOpId = clientOpId
+    self.rev = rev
+  }
+}
+
+/// The revision that stands now.
+public struct ViewMovedAnswer: Codable, Sendable, Equatable {
+  public var rev: Int
+
+  public init(rev: Int) {
+    self.rev = rev
+  }
+}
+
 /// A tap whose action is a step or a question. A change of the view itself never leaves the app.
 public struct ViewActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -6034,6 +6159,14 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/cards/{id}/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/views/{id}/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/views", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/views/{id}/revs", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/views/{id}/keep", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/views/{id}/places", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/views/{id}/bring-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/views/{id}/simpler", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/views/{id}/restore", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant", "mandate"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),

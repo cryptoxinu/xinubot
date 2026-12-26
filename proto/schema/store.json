@@ -1593,6 +1593,17 @@
       },
       "primaryKey": ["view_id"]
     },
+    "view_examples": {
+      "columns": {
+        "view_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "message_id": { "type": "text", "mark": "metadata" },
+        "wish": { "type": "text", "mark": "content" },
+        "worth": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["view_id"]
+    },
     "record_history": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

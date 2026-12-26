@@ -22,15 +22,8 @@ import { fallbackOf } from './fallback.ts';
 import { nameOf, rowsIn } from './one-row.ts';
 import { type State, textOf } from './rows.ts';
 import { controlsOf, stateFrom, withoutCardParts } from './state.ts';
-import {
-  type StoredView,
-  type ViewRows,
-  askedAsPage,
-  cardOf,
-  readRevision,
-  readState,
-  readView,
-} from './store.ts';
+import type { KeptViews } from './keep.ts';
+import { type StoredView, type ViewRows, readRevision, readState, readView } from './store.ts';
 import { shortened } from './words.ts';
 
 /** What an app does with a view: it reads one, and it brings a tap that asks the bot (rules 18, 19 and 21). */
@@ -41,7 +34,7 @@ const HOUR = 3_600_000;
 type Reader = Pick<Tx, 'prepare'>;
 type Acted = ViewActAnswer & { threadId: string };
 
-function visible(r: Reader, id: string, c: CallContext): StoredView {
+export function visible(r: Reader, id: string, c: CallContext): StoredView {
   const view = readView(r, id);
   if (view === null || !new Visibility(r, c.deviceId).thread(view.threadId)) return hidden('view');
   return view;
@@ -187,24 +180,25 @@ const waits = (r: Reader, threadId: string): boolean =>
     )
     .get([threadId]) !== undefined;
 
-/** "Undo" under a card that the bot has changed: the revision before it is the newest again, by the owner. */
-export function answerView(p: { rows: () => ViewRows }): CardAnswer {
+/** "Keep" under a card, and "Undo" when the bot has changed it: the revision before is the newest again, by the owner. */
+export function answerView(kept: () => KeptViews): CardAnswer {
   return (t, card, answer) => {
     if (card.kind !== 'view' || !isObject(answer) || typeof answer['action'] !== 'string')
       throw new XinuError('invalid_argument', 'the answer does not fit the card');
     const view = readView(t, card.body.viewId);
     if (view === null) return hidden('view');
-    // Keeping comes with L90b.
+    if (answer['action'] === 'keep') {
+      const { name } = answer;
+      kept().keep(t, view, typeof name === 'string' ? name : undefined);
+      return 'stays';
+    }
     if (answer['action'] !== 'undo_change')
       throw new XinuError('unsupported', 'no part of this version does this yet');
     const last = readRevision(t, view.id, view.rev);
     const before = readRevision(t, view.id, view.rev - 1);
     if (answer['rev'] !== view.rev || last?.by !== 'bot' || before === null)
       throw new XinuError('conflict', 'there is no change to undo', { rev: view.rev });
-    const whole = { ...before.whole, rev: view.rev + 1 };
-    t.updateCard(card.id, cardOf(whole, askedAsPage(card.body, view.whole)));
-    const { labels, untrusted } = view;
-    p.rows().next(t, view, whole, { by: 'owner', labels, untrusted });
+    kept().next(t, view, before.whole);
     return 'stays';
   };
 }

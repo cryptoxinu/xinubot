@@ -196,8 +196,15 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
     at: 'x.created_at',
     goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
-    remove: `UPDATE views SET title = '', body = '{}', name = NULL, removed_at = coalesce(removed_at, :now)
-             WHERE id = :key`,
+    remove: `UPDATE views SET title = '', body = '{}', name = NULL, kept_at = NULL,
+               removed_at = coalesce(removed_at, :now) WHERE id = :key`,
+  },
+  // What a bot has learnt from one that was kept: the words of the wish go with their message too.
+  {
+    ...{ name: 'view_examples.wish', table: 'view_examples', kind: 'view', ids: 'vwe:', key: 'x.view_id' },
+    at: 'x.created_at',
+    goes: `SELECT 'vwe:' || view_id AS ref FROM view_examples WHERE view_id IN ${REFS} OR message_id IN ${REFS}`,
+    remove: 'DELETE FROM view_examples WHERE view_id = :key',
   },
   {
     ...{ name: 'view_revs.body view_revs.change', table: 'view_revs', kind: 'view', ids: 'vwr:' },

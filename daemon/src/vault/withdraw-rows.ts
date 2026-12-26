@@ -318,4 +318,5 @@ const VIEW_TEXTS = [
   ['view_revs', 'body', true, 'created_at', THREAD, OF_VIEW],
   ['view_revs', 'change', false, 'created_at', THREAD, OF_VIEW],
   ['view_state', 'state', true, 'created_at', THREAD, OF_VIEW],
+  ['view_examples', 'wish', false, 'created_at', THREAD, OF_VIEW],
 ] as const;

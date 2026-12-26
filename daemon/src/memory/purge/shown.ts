@@ -39,6 +39,7 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
     "SELECT thread_id AS id FROM views WHERE id = substr(?, 5, instr(substr(?1, 5), ':') - 1)",
   ],
   'vws:': ['threadId', 'SELECT thread_id AS id FROM views WHERE id = substr(?, 5)'],
+  'vwe:': ['threadId', 'SELECT thread_id AS id FROM views WHERE id = substr(?, 5)'],
 };
 /** Whole rows, whose JSON names the thread or the run. */
 const HOLDS: Readonly<Record<string, string>> = {

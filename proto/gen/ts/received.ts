@@ -806,7 +806,31 @@ export interface View {
   blocks: Block[];
   actions?: Action[];
   sources?: Source[];
+  simple?: boolean;
   fixed?: FixedNote[];
+}
+
+/** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
+export interface KeptView {
+  id: ViewId;
+  bot: Slug;
+  space: Slug;
+  threadId: ThreadId;
+  cardId: CardId;
+  name: string;
+  title: string;
+  rev: number;
+  keptAt: Millis;
+  changedAt: Millis;
+  places: ViewPlaces;
+  removedAt?: Millis;
+}
+
+/** pin: at the top of the talk with its bot. home: a tile on Home. widget: outside the app. */
+export interface ViewPlaces {
+  pin: boolean;
+  home: boolean;
+  widget: boolean;
 }
 
 /** Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two. */
@@ -1530,6 +1554,12 @@ export interface ViewChanged {
   viewId: ViewId;
   rev: number;
   blocks: BlockId[];
+}
+
+/** A view is kept, has another name or place, or is brought back. Without `view` it is kept no more. */
+export interface ViewKept {
+  viewId: ViewId;
+  view?: KeptView;
 }
 
 export interface PausedOrResumed {
@@ -2336,6 +2366,58 @@ export interface ViewAnswer {
 export interface ViewLastChange {
   at: Millis;
   line: string;
+}
+
+export interface ViewsQuery {
+  bot?: Slug;
+  removed?: boolean;
+}
+
+/** The one that was changed last stands first. */
+export interface KeptViewsAnswer {
+  views: KeptView[];
+}
+
+export interface KeptViewAnswer {
+  view: KeptView;
+}
+
+/** Keeps a view, or gives a kept one another name. Without `name` it has the title of the view. */
+export interface ViewKeepRequest {
+  clientOpId: ClientOpId;
+  name?: string;
+}
+
+/** Where a kept view stands beside the list of its bot. A place that is not named stays as it is. */
+export interface ViewPlacesRequest {
+  clientOpId: ClientOpId;
+  pin?: boolean;
+  home?: boolean;
+  widget?: boolean;
+}
+
+/** The newest first. */
+export interface ViewRevisionsAnswer {
+  rev: number;
+  revisions: ViewRevision[];
+}
+
+/** line: what was new in it, made by code. The oldest that is there may have none. */
+export interface ViewRevision {
+  rev: number;
+  at: Millis;
+  by: "bot" | "owner" | "code" | "unknown";
+  line: string;
+}
+
+export interface ViewBringBackRequest {
+  clientOpId: ClientOpId;
+  rev: number;
+}
+
+/** The revision that stands now. */
+export interface ViewMovedAnswer {
+  rev: number;
 }
 
 /** A tap whose action is a step or a question. A change of the view itself never leaves the app. */
@@ -5219,6 +5301,7 @@ export type EventFrame =
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
+  | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "update.state"; payload: UpdateState })
@@ -5442,6 +5525,8 @@ export interface ReceivedTypes {
   "Source": Source;
   "FixedNote": FixedNote;
   "View": View;
+  "KeptView": KeptView;
+  "ViewPlaces": ViewPlaces;
   "TextRange": TextRange;
   "VaultKind": VaultKind;
   "VaultHint": VaultHint;
@@ -5543,6 +5628,7 @@ export interface ReceivedTypes {
   "VaultChanged": VaultChanged;
   "VaultRemoved": VaultRemoved;
   "ViewChanged": ViewChanged;
+  "ViewKept": ViewKept;
   "PausedOrResumed": PausedOrResumed;
   "Withheld": Withheld;
   "MandateChanged": MandateChanged;
@@ -5655,6 +5741,15 @@ export interface ReceivedTypes {
   "ViewQuery": ViewQuery;
   "ViewAnswer": ViewAnswer;
   "ViewLastChange": ViewLastChange;
+  "ViewsQuery": ViewsQuery;
+  "KeptViewsAnswer": KeptViewsAnswer;
+  "KeptViewAnswer": KeptViewAnswer;
+  "ViewKeepRequest": ViewKeepRequest;
+  "ViewPlacesRequest": ViewPlacesRequest;
+  "ViewRevisionsAnswer": ViewRevisionsAnswer;
+  "ViewRevision": ViewRevision;
+  "ViewBringBackRequest": ViewBringBackRequest;
+  "ViewMovedAnswer": ViewMovedAnswer;
   "ViewActRequest": ViewActRequest;
   "ViewActAnswer": ViewActAnswer;
   "ViewHeld": ViewHeld;

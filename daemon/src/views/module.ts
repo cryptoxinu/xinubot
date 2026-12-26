@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as validators from '@xinu/proto/validators';
+import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerCardKind } from '../tools/core-tools.ts';
 import { viewOperations } from './operations.ts';
 import { registerOwnSources } from './own-sources.ts';
+import { KeptViews } from './keep.ts';
+import { mountKept } from './kept-routes.ts';
 import { answerView, mountViews } from './routes.ts';
 import { ViewRows } from './store.ts';
 
@@ -21,10 +24,19 @@ export function viewsModule(): DaemonModule {
         ...{ guide, host: () => h },
         rows: () => (rows ??= new ViewRows({ clock: h.clock, blobs: () => h.port('blobs') })),
       };
+      const kept = new KeptViews({ clock: h.clock, rows: p.rows });
       mountViews(p);
+      mountKept(() => kept);
+      registerSystemJob('views.sweep', 'daily@04:35', () =>
+        Promise.try(() => kept.sweep((fn) => h.store.tx(fn))),
+      );
       registerOwnSources();
       const { view, ...more } = viewOperations(p);
-      const card = { kind: 'view', check: validators.validateViewCard, answered: answerView(p) } as const;
+      const card = {
+        kind: 'view',
+        check: validators.validateViewCard,
+        answered: answerView(() => kept),
+      } as const;
       registerCardKind('view', { ...view, card });
       for (const [op, kind] of Object.entries(more)) registerCardKind(op, kind);
     },
