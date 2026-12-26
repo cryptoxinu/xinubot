@@ -16,7 +16,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   ...{ drafts: NO_CHANNEL, entities: NO_CHANNEL, style_events: NO_CHANNEL },
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   telegram_messages: LATER,
-  ...{ collections: LATER, records: LATER, record_history: LATER },
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',

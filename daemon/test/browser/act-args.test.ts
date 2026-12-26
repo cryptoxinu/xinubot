@@ -1,3 +1,4 @@
+import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toolTokens } from '../../src/prompt/estimate.ts';

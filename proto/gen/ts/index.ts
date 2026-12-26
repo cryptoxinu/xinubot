@@ -2038,7 +2038,7 @@ export interface LinkChanged {
 
 export interface DeviceChanged {
   device: DeviceRecord;
-  change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped";
+  change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "vouched";
   proof?: Proof;
   entry?: ClientEntry;
 }
@@ -2174,7 +2174,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "answers_elsewhere";
 
 export interface RecipientName {
   handle: string;
@@ -2389,6 +2389,7 @@ export interface ProposalCard {
   diff: string;
   diffBlob?: Sha256;
   contradicts?: string;
+  known?: string;
   oneLine?: string;
   recordId?: RecordId;
   items?: ProposalItem[];
@@ -3075,7 +3076,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -4334,6 +4335,13 @@ export interface SecretRequest {
 
 export interface DevicesAnswer {
   devices: DeviceRecord[];
+  sayFirst?: string;
+  notByYou?: NotByYou[];
+}
+
+export interface NotByYou {
+  deviceId: DeviceId;
+  why: string;
 }
 
 export interface EnrolRequest {

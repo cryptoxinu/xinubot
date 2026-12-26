@@ -105,7 +105,8 @@ export function isPrivateHost(name: string): boolean {
   const family = isIP(host);
   if (family === 4) return networks.ipv4.check(host, 'ipv4');
   if (family === 6) return networks.ipv6.check(host, 'ipv6');
-  return !host.includes('.') || PRIVATE_NAMES.test(host);
+  // A name with an empty part is none of the public ones.
+  return !host.includes('.') || host.split('.').includes('') || PRIVATE_NAMES.test(host);
 }
 
 /** `strict`: this is where the action goes, so an address that cannot be read or is of another kind is blocked too. */
@@ -126,7 +127,7 @@ function addressBlock(text: string, strict: boolean): string | null {
 }
 
 export function isControlSite(url: URL): boolean {
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
   const path = posix.normalize(decoded(url.pathname)).toLowerCase();
   for (const site of CONTROL_SITES) {
     if (host !== site.host && !host.endsWith(`.${site.host}`)) continue;
