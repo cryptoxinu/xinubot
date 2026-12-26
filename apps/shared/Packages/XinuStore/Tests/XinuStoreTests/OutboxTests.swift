@@ -131,7 +131,8 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
   }
 
   /// A run can be stopped before its act has left, and not after.
-  @Test func anActCanBeStoppedUntilItLeaves() async throws {
+  /// It waits for each word, so without an end one that never comes would hold up all other tests.
+  @Test(.timeLimit(.minutes(1))) func anActCanBeStoppedUntilItLeaves() async throws {
     var can = store.observeStop(of: "act_1", run: "run_1").makeAsyncIterator()
     #expect(await can.next() == false)
     _ = try await store.apply([
