@@ -63,15 +63,15 @@ function rewriteEntries({ t, clock }: Parts, picture: string, swaps: readonly Sw
     .all([picture]);
   t.prepare(DROP_ENTRIES).run([picture]);
   for (const c of old) {
-    const { n: _, ...rest } = c;
-    const all = {
-      ...{ ...rest, id: newId('chk') },
+    const values = {
+      ...{ ...c, id: newId('chk') },
       ...{ heading: swapped(String(c['heading']), swaps), text: swapped(String(c['text']), swaps) },
     };
-    const names = Object.keys(all);
-    t.prepare(`INSERT INTO chunks (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(
-      Object.values(all),
-    );
+    // Its number is another one too.
+    const all = Object.entries(values).filter(([name]) => name !== 'n');
+    t.prepare(
+      `INSERT INTO chunks (${all.map(([name]) => name).join(', ')}) VALUES (${all.map(() => '?').join(', ')})`,
+    ).run(all.map(([, value]) => value));
   }
 }
 

@@ -6,7 +6,7 @@ import { openOf } from '../../src/store/index.ts';
 import { answers, pictureDaemon } from '../pictures/support/whole.ts';
 import { finds } from '../support/spellings.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { everywhere, items, says } from './catch-lab.ts';
+import { everywhere, items, says, textsOf } from './catch-lab.ts';
 
 /*
  * R-545 for what a space knows beside its conversations: the words that were read in a picture, what a model said of it,
@@ -53,6 +53,12 @@ test('a picture loses it in its words, in what was said of it and in the search,
   assert.match(
     String(entry['text']),
     /says \[vault: [^\]]+\]\.\n\nNORTH GATE\n\[vault: [^\]]+\]\nask for Nora$/,
+  );
+
+  assert.match(textsOf(d, thread, 'owner')[0] ?? '', /^What is on it\?$/);
+  assert.match(
+    String(row(d, "SELECT blocks FROM messages WHERE thread_id = ? AND role = 'owner'", thread)['blocks']),
+    /"name":"Sign of \[vault: [^\]]+\]\.png"/,
   );
 
   // The picture itself is the owner's and stays, and they are told.
@@ -104,19 +110,25 @@ function wiki(d: WholeDaemon, word: string): void {
         .run(Object.values(values));
     const labels = '{}';
     put('wiki_pages', {
-      ...{ id: page, space: 'personal', kind: 'project', title_key: `door ${word}`.toLowerCase() },
-      ...{ title: `Door ${word}`, aliases: JSON.stringify([`${word} door`]), rev: 1, state: 'live', labels },
+      ...{ id: page, space: 'personal', kind: 'project', title_key: `garden ${word}`.toLowerCase() },
+      ...{
+        title: `Garden ${word}`,
+        aliases: JSON.stringify([`${word} garden`]),
+        rev: 1,
+        state: 'live',
+        labels,
+      },
       created_at: now,
     });
     put('wiki_sources', {
       ...{ id: source, space: 'personal', kind: 'said', item_digest: 'one', title: `On ${word}`, labels },
-      ...{ ref: JSON.stringify({ about: word }), text: `the door opens with ${word}`, text_digest: 'of it' },
+      ...{ ref: JSON.stringify({ about: word }), text: `the garden has ${word}`, text_digest: 'of it' },
       ...{ at: now, by_owner: 1, state: 'present', created_at: now },
     });
     // Its place on the page is not its number in the table.
     for (const [n, text] of [
       [7, 'It is green.'],
-      [3, `It opens with ${word}.`],
+      [3, `It smells of ${word}.`],
     ] as const)
       put('wiki_lines', {
         ...{ id: newId('wkl'), page_id: page, section: 'facts', n, text, sources: '[]', written_rev: 1 },
@@ -136,12 +148,12 @@ test('a page about a matter loses it in its title, its other names, its sources 
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
   const [page, source, other, line] = pagesOf(d);
-  assert.match(String(page?.['title']), /^Door \[vault: [^\]]+\]$/);
+  assert.match(String(page?.['title']), /^Garden \[vault: [^\]]+\]$/);
   assert.equal(page?.['title_key'], page?.['id']);
-  assert.match(String(source?.['text']), /^the door opens with \[vault: [^\]]+\]$/);
+  assert.match(String(source?.['text']), /^the garden has \[vault: [^\]]+\]$/);
   assert.equal(source?.['text_digest'], null);
   assert.equal(other?.['text'], 'It is green.');
-  assert.match(String(line?.['text']), /^It opens with \[vault: [^\]]+\]\.$/);
+  assert.match(String(line?.['text']), /^It smells of \[vault: [^\]]+\]\.$/);
 });
 
 test('a page keeps an ordinary word that is a secret as well (R-545)', async (t) => {
@@ -181,6 +193,6 @@ test('what an automation saw at the place that it watches goes as a whole, in th
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
   const texts = d
     .rows('SELECT state FROM watches ORDER BY automation')
-    .map(({ state }) => (state === null ? null : (JSON.parse(String(state)) as { text: string }).text));
+    .map(({ state }) => (typeof state === 'string' ? (JSON.parse(state) as { text: string }).text : null));
   assert.deepEqual(texts, [null, 'is green', `sells ${VALUE}`]);
 });

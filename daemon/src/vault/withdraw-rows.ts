@@ -42,6 +42,8 @@ export class Rows {
   readonly #owners: ReadonlySet<string>;
   readonly #blank: ReadonlyMap<string, boolean>;
   readonly #reworded = new Set<string>();
+  /** Messages of the owner with a file whose name had the words. */
+  readonly #renamed = new Map<string, MessageBlock[]>();
 
   constructor(t: Tx, w: Changed, o: RowsOf, reach: Reach) {
     [this.#t, this.#w, this.#o, this.#reach] = [t, w, o, reach];
@@ -56,6 +58,24 @@ export class Rows {
       const [table, column] = 'messageId' in s ? ['messages', 'blocks'] : ['cards', 'body'];
       const row = t.prepare(`SELECT ${column} AS said FROM ${table} WHERE id = ?`).get([sourceId(s)]);
       if (row !== undefined) this.#said.set(sourceId(s), parsed(row['said']));
+    }
+    this.#attached();
+  }
+
+  /** The names of the files that the owner has sent. `first` writes their texts, and a name has no place in any. */
+  #attached(): void {
+    for (const m of this.#rows(
+      `SELECT id, thread_id, blocks FROM messages
+       WHERE thread_id ${inThreads} AND role = 'owner' AND source = 'owner' AND instr(blocks, '"attachment"') > 0`,
+    )) {
+      const [id, threadId] = [String(m['id']), String(m['thread_id'])];
+      const blocks = parsed(m['blocks']) as unknown as MessageBlock[];
+      const swaps = this.#reach.least(threadId);
+      const next = blocks.map((b) => (b.type === 'attachment' ? { ...b, name: swapped(b.name, swaps) } : b));
+      if (isSame(next, blocks)) continue;
+      this.#said.set(id, next as unknown as Json);
+      this.#renamed.set(id, next);
+      this.#reworded.add(threadId);
     }
   }
 
@@ -124,6 +144,7 @@ export class Rows {
   }
 
   #messages(): void {
+    for (const [id, blocks] of this.#renamed) this.#t.rewriteMessage(id, blocks);
     for (const m of this.#rows(
       `SELECT id, thread_id, blocks, created_at FROM messages
        WHERE thread_id ${inThreads} AND NOT (role = 'owner' AND source = 'owner')`,
