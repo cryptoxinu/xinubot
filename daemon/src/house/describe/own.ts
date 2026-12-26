@@ -37,7 +37,8 @@ export function ownDescription(given: unknown): Description {
   if (whole.length > LONGEST_FILE) fail(['the description is larger than 32 KB']);
   if (HIDDEN.test(whole)) fail(['the description has characters in it that nobody sees']);
   const file = typeof given === 'object' && given !== null && !Array.isArray(given) ? given : {};
-  const name = shownText(String((file as { name?: unknown }).name ?? ''));
+  const { name: called } = file as { name?: unknown };
+  const name = typeof called === 'string' ? shownText(called) : '';
   // What it is for is said by code: a bot that read a page has only the word of the page.
   const can = { reads: [`your things at ${name} and how they are`], asks: [] };
   const checked = checkDescription({ ...file, can });

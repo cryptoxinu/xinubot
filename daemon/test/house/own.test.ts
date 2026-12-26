@@ -166,7 +166,7 @@ test('house.steps.page_orders, daemon.house_own: a connector that a bot wrote fr
     keys.push(q.headers['x-halden-key']);
     if (answers === 'elsewhere')
       return { status: 302, headers: { location: 'https://news.example.com/v1/things' } };
-    const more = answers === 'too much' ? 'x'.repeat(1024 * 1024) : '';
+    const more = answers === 'too much' ? 'x'.repeat(300 * 1024) : '';
     return { type: 'application/json', body: JSON.stringify({ things, more }) };
   });
   web.set('api.example.com/v1/things/l1', (_, q) => {
@@ -284,6 +284,7 @@ test('daemon.house_own: what runs is what was signed, a change of it asks again,
   assert.deepEqual([await x.tap('on'), await x.byBot('off')], ['confirmed', 'confirmed']);
   // The file in `home/` is a copy: whoever writes into it changes nothing.
   const file = join(d.root, 'home/house/connectors/own_halden.json');
+  await until('the copy is there', () => existsSync(file));
   assert.deepEqual((JSON.parse(readFileSync(file, 'utf8')) as JsonObject)['origin'], HALDEN['origin']);
   writeFileSync(file, JSON.stringify(v2));
   assert.equal(await x.tap('on'), 'confirmed');

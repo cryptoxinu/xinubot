@@ -157,6 +157,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     house_guarded: ({ answer }) => answer(other({ operation: 'unlock', target: { path: '/door' } })),
     'house.act': async ({ answer }) => (assert.equal(turnedOn('act'), false), answer(atHome('act'))),
     'house.scene': async ({ answer }) => (assert.equal(turnedOn('scene'), false), answer(atHome('scene'))),
+    // With the real tool: `daemon.house_own` in `test/house/own.test.ts`.
+    'house.describe': async ({ answer, call }) => (
+      assert.equal(turnedOn('describe'), false),
+      answer(call(risk('install_extension')))
+    ),
     // The owner's own hand signs in, and what is stored for it goes out only on a yes.
     async 'sign_in.sign_in'({ answer, call }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));

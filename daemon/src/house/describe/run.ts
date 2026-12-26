@@ -1,6 +1,7 @@
 import type { HouseAbility, Json, JsonObject } from '@xinu/proto';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { AskService, Credentials, ServiceSaid } from '../../connections/types.ts';
+import { XinuError } from '../../errors.ts';
 import { type Ability, type Value, isAct, isTold, shownText } from '../model.ts';
 import {
   type Description,
@@ -158,6 +159,9 @@ async function asked(
     ...{ url: url.href, method: q.method, signal, maxBytes: MOST_ANSWER },
     headers: { [d.key.header.toLowerCase()]: d.key.value.replace('{key}', () => key) },
     ...(body === undefined ? {} : { json: body }),
+  }).catch((e: unknown) => {
+    // One that is too large says nothing of the key, which would be forgotten without a reason.
+    throw e instanceof XinuError && e.code === 'unsupported' ? new ConnectionError('bad_answer') : e;
   });
 }
 const isWell = (status: number): boolean => status >= 200 && status < 300;
