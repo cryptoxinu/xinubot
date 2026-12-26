@@ -58,6 +58,8 @@ const ON: OnRow[] = [
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),
   op('browse.save', 'browser.download', 'by_call', 'L17'),
   op('browse.close', 'browser.close', 'read', 'L17'),
+  op('weather.forecast', 'weather.forecast', 'read', 'W36'),
+  op('places.find', 'places.find', 'read', 'W36'),
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),

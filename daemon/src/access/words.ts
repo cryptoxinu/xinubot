@@ -15,6 +15,8 @@ const MOVE =
 const WEB = 'Search the web and read pages';
 const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
+const LOOKUPS =
+  'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
@@ -80,6 +82,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.picture': BROWSE,
   'browse.save': BROWSE,
   'browse.close': BROWSE,
+  'weather.forecast': LOOKUPS,
+  'places.find': LOOKUPS,
   'mail.search': MAIL,
   'mail.read': MAIL,
   'mail.thread': MAIL,

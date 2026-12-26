@@ -431,6 +431,11 @@ public final class Workspace {
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
+  public var fillsInMessages: Bool { links.fillsInMessages }
+  /// Shows Messages with a text that the owner sends there themself.
+  public func compose(_ request: ComposeRequest) async -> ComposeResult {
+    await links.compose(request)
+  }
 
   // MARK: After a restore
 

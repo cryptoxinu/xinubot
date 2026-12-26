@@ -1,3 +1,4 @@
+import type { Host } from '../../../daemon/src/host.ts';
 import { registerModelCard } from '../../../daemon/src/model-control/for-bots.ts';
 import { browserTool } from '../../../daemon/src/tools/browser/browser-tool.ts';
 import { askOwnerTool } from '../../../daemon/src/tools/cards/ask-owner.ts';
@@ -38,7 +39,7 @@ type Json = Tool['operations'][string]['schema'][string];
 function sendCard(): Tool {
   registeringAs('model-control', () => registerModelCard(unused()));
   registeringAs('core-tools', () => registerOwnKinds(unused()));
-  registeringAs('views', () => void viewsModule().wire(unused()));
+  registeringAs('views', () => void viewsModule().wire(unused<Host>({ provide: () => undefined })));
   return sendCardTool();
 }
 
