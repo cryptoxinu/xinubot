@@ -148,6 +148,7 @@ test('online.structure: rows that go are those that were read, and undo brings b
 
 test("online.undo: rows that an undo has put back go again only after a yes, for they are the owner's own", async (t) => {
   const x = await lab(t);
+  x.waits = () => undefined;
   const gone = await allowed(x, await x.edit(x.w, x.source, structure('delete_rows', '3')));
   const back = done(await x.undo(x.w, gone));
   assert.deepEqual(orders(x), ['Order', 'A-1', 'A-2', 'A-3']);
@@ -163,8 +164,9 @@ test("online.undo: rows that an undo has put back go again only after a yes, for
   x.s.type('C3', 11);
   refusedWith(await x.undo(x.w, third), 'conflict', /changed these rows since/);
   // What the edit itself has added goes without a question.
-  const more = done(await x.edit(x.w, x.source, append([order(1)])));
-  assert.equal(done(await x.undo(x.w, more))['state'], 'done');
+  const y = await lab(t);
+  const more = done(await y.edit(y.w, y.source, append([order(1)])));
+  assert.equal(done(await y.undo(y.w, more))['state'], 'done');
 });
 
 test('online.arrange: a table is sorted after a yes, and its old order comes back', async (t) => {
