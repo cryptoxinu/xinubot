@@ -31,6 +31,7 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/house/sleep.test.ts': 47,
   'daemon/test/isolation/life.test.ts': 32,
   'daemon/test/isolation/planted.test.ts': 85,
+  'daemon/test/kept/kept.test.ts': 36,
   'daemon/test/memory/ending.test.ts': 146,
   'daemon/test/memory/later.test.ts': 20,
   'daemon/test/policy/corpus-tasks-more.test.ts': 27,
