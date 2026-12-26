@@ -13,8 +13,9 @@ import { allLocks } from '../support/vault-owner.ts';
  * key, another key, and a device of which they have still to say that it is theirs.
  */
 
-const HULU = 'my hulu one is marigold and lunch was great';
-const HELD = 'my hulu one is [vault: Held back]';
+/** Only a site that stands in the words says that a value is of an item that is there. */
+const HULU = 'my hulu.com one is marigold and lunch was great';
+const HELD = 'my hulu.com one is [vault: Held back]';
 
 /** A message that is stored before the reader has answered. */
 async function late(x: VaultLab, reader: FakeReader, thread: string, by?: ScriptedDevice) {
@@ -80,14 +81,14 @@ async function foundLate(t: TestContext, before: (x: VaultLab, thread: string) =
   const reader = new FakeReader();
   const x = await vaultLab(t, { reader });
   const thread = x.g.thread();
-  await x.say(thread, 'my hulu password is Trout77!x');
+  await x.say(thread, 'my hulu.com password is Trout77!x');
   await before(x, thread);
   const mac = await letIn(x, x.phone, 'mac');
   const { messageId, answer } = await late(x, reader, thread, mac);
   return { x, mac, messageId, answer };
 }
 const hulu = (x: VaultLab): StoredItem => {
-  const [item, ...more] = x.items().filter((i) => i.state !== 'removed' && i.title === 'Hulu');
+  const [item, ...more] = x.items().filter((i) => i.state !== 'removed' && i.kind === 'login');
   assert.ok(item !== undefined && more.length === 0);
   return item;
 };

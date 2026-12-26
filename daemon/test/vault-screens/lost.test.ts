@@ -109,6 +109,8 @@ test('lost.said: what somebody can open with a device is answered from its rows'
     await said('What can someone open with my MacBook'),
     /^“Work Mac” opens nothing of your vault\./,
   );
+  // The name of a device is written like a password, and is held back as none.
+  assert.match(await said('What can someone open with my iPhone'), /^“Old iPhone” is removed/);
 });
 
 test('lost.printed: the page for a lost Mac names what that Mac can open, and never a value', async (t) => {

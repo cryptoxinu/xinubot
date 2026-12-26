@@ -68,7 +68,7 @@ ALTER TABLE vault_items ADD COLUMN held_names TEXT CHECK (held_names IS NULL OR 
 -- Devices that want to be let into the vault, each with what it signed.
 CREATE TABLE vault_asks (
   device_id TEXT PRIMARY KEY NOT NULL,
-  vault_pub TEXT,
+  vault_pub TEXT NOT NULL,
   ask TEXT NOT NULL CHECK (json_valid(ask)),
   created_at INTEGER NOT NULL
 ) STRICT;

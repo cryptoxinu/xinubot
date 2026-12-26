@@ -53,6 +53,8 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     (hasDigit(t.text) && isNumberOfAThing(text, t, list))
   );
 }
+/** "What can somebody open with my MacBook": written so by who makes it. Behind an "is" it can be a value all the same. */
+const isDevice = (t: Token): boolean => /^(?:i(?:phone|pad|pod|mac)|macbook|airpods?)$/.test(bare(t.text));
 /** "Give me a password with 20 characters" */
 const OF_A_VALUE =
   /^(?:characters?|chars?|digits?|letters?|symbols?|zeichen|ziffern|stellen|buchstaben|car[aá]cteres|caractères|cifras?|dígitos?|letras?|chiffres?|lettres?|caratteri|cifre|lettere|tekens|cijfers)$/;
@@ -194,6 +196,7 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
     const before = out.length;
     for (let i = from; i <= to; i++) {
       if (!isValueLike(list, i) && !(isInWords(list[i]) && i > from && isInWords(list[i - 1]))) continue;
+      if (how !== 'ask' && isDevice(list[i]!)) continue;
       const place = span(list, i, i);
       if (place.end > place.start && isFree(place) && !isOpen(blank, list, i, how)) out.push(place);
     }
