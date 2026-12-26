@@ -23,6 +23,7 @@ function lab(t: TestContext) {
   let n = 0;
   const proxy = new Proxy({
     ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused },
+    ports: { ready: () => Promise.resolve(), stop: () => undefined },
     localEndpoint: (entry) => (entry === 'work/local' ? s.endpoint : null),
   });
   t.after(() => {
