@@ -26,7 +26,7 @@ export interface JobLab extends CoreTools {
   rows(): Record<string, unknown>[];
   /** The files that cards show. */
   shown(): { blob: string; name: string }[];
-  /** How many files the store keeps. */
+  /** How many PDFs and pictures the store keeps. What the engine notes of each call lies there too, and is no file of a job. */
   blobs(): number;
   bytes(blob: string): Promise<Buffer>;
 }
@@ -66,7 +66,7 @@ export async function jobLab(
     },
     rows: () => all('SELECT * FROM file_jobs ORDER BY id'),
     shown: () => x.p.cards('file').map((c) => c.body as unknown as { blob: string; name: string }),
-    blobs: () => all('SELECT 1 FROM blobs').length,
+    blobs: () => all("SELECT 1 FROM blobs WHERE media_type IN ('application/pdf', 'image/png')").length,
     bytes: async (blob) => Buffer.concat(await Array.fromAsync(x.p.port('blobs').open(blob))),
   };
   Object.defineProperty(x, 'jobs', { get: () => x.p.port('fileJobs') });

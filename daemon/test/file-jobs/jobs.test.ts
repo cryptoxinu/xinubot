@@ -388,9 +388,9 @@ test('an encrypted file is refused by every kind, with a password and without', 
   // It opens for everybody, so nothing but the look at the encryption keeps it out.
   assert.deepEqual(await textsOf(open), ['one']);
   const kinds: [JsonObject, (bytes: Buffer) => Buffer[]][] = [
+    [{ kind: 'pdf.to_images', pages: '1', maxEdge: 640 }, (bytes) => [bytes]],
     [PAGES(FIRST), (bytes) => [bytes]],
     [{ kind: 'pdf.ocr', languages: ['en'] }, (bytes) => [bytes]],
-    [{ kind: 'pdf.to_images', pages: '1', maxEdge: 640 }, (bytes) => [bytes]],
     [{ kind: 'pdf.compare' }, (bytes) => [plain, bytes]],
   ];
   for (const [options, files] of kinds)
