@@ -77,8 +77,8 @@ const SIGN_IN_ERRORS = new Set<SdkAssistantMessage['error']>([
  * so a subscription step reads back like any other. An interface, not the class, so a hermetic test can record it.
  */
 export interface StepStore {
-  blob(step: StoredStep, labels: Labels): JsonBlob;
-  swap(t: Tx, stepId: string, from: string | null, to: JsonBlob): void;
+  blob(step: StoredStep, labels: Labels, thread: string): JsonBlob;
+  swap(t: Tx, stepId: string, to: JsonBlob): void;
 }
 
 export interface RuntimeDeps {
@@ -181,7 +181,6 @@ interface Turn {
   stepId: string;
   ticket: string | null;
   step: StoredStep;
-  blob: string;
   labels: Labels;
   ref: ModelRef;
   /** The assistant text streamed so far, kept so the step's output is stored and a kill can restart it. */
@@ -434,7 +433,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       session.push(
         await buildUserMessage(
           { redactor: this.#deps.redactor, log: this.#deps.log, image: this.#deps.image },
-          { handover, input: turn.step.input, resumed, runId: ctx.run.id },
+          { handover, input: turn.step.input, resumed, runId: ctx.run.id, thread: ctx.run.threadId },
         ),
       );
       if (fresh) {
@@ -1148,7 +1147,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // turn already recorded (N3), so a later session's handover is told what became of it.
     for (const r of resumed)
       if (r.result.wait === undefined) this.#toolParts.push(resultPart(r.callId, r.result));
-    let kept: { step: StoredStep; blob: string; labels: Labels } | null = null;
+    let kept: { step: StoredStep; labels: Labels } | null = null;
     ctx.commit((t) => {
       input.take(t);
       for (const r of resumed) r.told(t);
@@ -1166,23 +1165,22 @@ export class ClaudePlanRuntime implements AgentRuntime {
         through: readTo(t, ctx.run.id),
         output: null,
       };
-      const first = this.#deps.contexts.blob(step, labels);
-      this.#deps.contexts.swap(t, stepId, null, first);
+      const first = this.#deps.contexts.blob(step, labels, ctx.run.threadId);
+      this.#deps.contexts.swap(t, stepId, first);
       t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
         JSON.stringify(labels),
         spec.sessionId,
         stepId,
       ]);
-      kept = { step: { ...step, input: added }, blob: first.sha256, labels };
+      kept = { step: { ...step, input: added }, labels };
     });
     if (kept === null) throw new LeaseLost();
-    const k = kept as { step: StoredStep; blob: string; labels: Labels };
+    const k = kept as { step: StoredStep; labels: Labels };
     return {
       ctx,
       stepId,
       ticket: null,
       step: k.step,
-      blob: k.blob,
       labels: k.labels,
       ref,
       said: '',
@@ -1339,15 +1337,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       run: turn.ctx.run.id,
     };
     const next: StoredStep = { ...turn.step, input: turn.step.input.map(bare), output };
-    const blob = this.#deps.contexts.blob(next, labels);
-    const before = turn.blob;
+    const blob = this.#deps.contexts.blob(next, labels, turn.ctx.run.threadId);
     try {
-      turn.ctx.commit((t) => this.#deps.contexts.swap(t, turn.stepId, before, blob));
+      turn.ctx.commit((t) => this.#deps.contexts.swap(t, turn.stepId, blob));
     } catch (e) {
       if (!(e instanceof LeaseLost)) throw e;
-      return;
     }
-    turn.blob = blob.sha256;
   }
 
   #close(turn: Turn, status: 'done' | 'failed', reason: EndReason | null): void {
@@ -1392,17 +1387,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
       output,
       ...(reason === null ? {} : { reason }),
     };
-    const blob = this.#deps.contexts.blob(next, labels);
-    const before = turn.blob;
+    const blob = this.#deps.contexts.blob(next, labels, ctx.run.threadId);
     try {
-      ctx.endStep(stepId, { status, resultBlob: before }, (t) =>
-        this.#deps.contexts.swap(t, stepId, before, blob),
-      );
+      ctx.endStep(stepId, { status }, (t) => this.#deps.contexts.swap(t, stepId, blob));
     } catch (e) {
       if (!(e instanceof LeaseLost)) throw e;
       return;
     }
-    turn.blob = blob.sha256;
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
     this.#deps.log.info('claude_plan.answer', {

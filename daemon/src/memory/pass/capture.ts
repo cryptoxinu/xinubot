@@ -1,3 +1,4 @@
+import { isClosedSpace } from '../../engine/registry.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -181,8 +182,11 @@ export class Capture {
       known: (kind) => store().readTx((r) => ledger.ofKind(r, group, kind)),
       saidOf: (f) => store().readTx((r) => saidOf(r, ledger, f)),
     };
-    // What it costs is booked on the last run of that bot.
-    const read = o.run === null ? { items: null } : await this.#ask(group, turn, 'turn', o.run.id);
+    // What it costs is booked on the last run of that bot. No model is shown the rows of a space that is closed.
+    const read =
+      o.run === null || isClosedSpace(o.space)
+        ? { items: null }
+        : await this.#ask(group, turn, 'turn', o.run.id);
     const found = decide(
       (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
       turn,
@@ -213,11 +217,17 @@ export class Capture {
     for (const { id } of runs) await this.run(String(id));
   }
 
-  /** What nobody has read, in one part for each day on which it was said, as "tomorrow" hangs on it. */
+  /**
+   * What nobody has read, in one part for each day on which it was said, as "tomorrow" hangs on it. In a closed space
+   * something may stand that the owner had removed: all of it waits there until the space is open.
+   */
   #unreadOf(where: string, args: string[], runId = ''): { group: Group; messages: Message[] }[] {
     const { store, ledger } = this.#p;
     return store().readTx((r) => {
-      const rows = r.prepare(`${UNREAD} AND ${where} ORDER BY m.n`).all(args);
+      const rows = r
+        .prepare(`${UNREAD} AND ${where} ORDER BY m.n`)
+        .all(args)
+        .filter((m) => !isClosedSpace(String(m['space'])));
       const days = Map.groupBy(rows, (m) => ledger.dayOf(r, Number(m['created_at'])));
       return [...days.values()].flatMap((of) => groupOf(r, of, runId) ?? []);
     });
@@ -492,6 +502,8 @@ export class Capture {
       const g = { threadId, bot: String(thread?.['bot']) };
       const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
       const p = JSON.parse(String(asked['after'])) as Pending;
+      // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
+      if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return [];
       ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
       if (p.do === 'replace') {
         if (answer !== REPLACE) return [];
@@ -576,7 +588,7 @@ export class Capture {
     return this.#next(async () => {
       const { store, ledger, clock } = this.#p;
       const due = store().readTx((r) => sessionDue(r, threadId, clock.now()));
-      if (due === null) return [];
+      if (due === null || isClosedSpace(due.group.space)) return [];
       const { group, key, to } = due;
       const turn = store().readTx((r) => this.#turn(r, group));
       const read = await this.#ask(group, { ...turn, previous: promisesOf(due.said) }, 'session');

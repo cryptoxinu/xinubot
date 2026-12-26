@@ -15,8 +15,8 @@ import { refusalFor } from './untold.ts';
 export type Fired = Decision['rules'][number];
 const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
 
-/** Writes that only speak to the owner, and so go on in `read_only`. */
-const TO_OWNER = new Set(['ask_owner', 'send_card']);
+/** Writes that only speak to the owner, or keep what the owner said from others, and so go on in `read_only`. */
+const TO_OWNER = new Set(['ask_owner', 'send_card', 'vault_catch']);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({

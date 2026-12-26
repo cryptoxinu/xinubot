@@ -7,9 +7,9 @@ import type { Tool } from '../tools/types.ts';
 import { textTokens, toolTokens } from './estimate.ts';
 import { PREFIX_PARTS, type Prefix, type PrefixPart } from './types.ts';
 
-/** What each part should take, in tokens; together 6,700 (R-072). */
+/** What each part should take, in tokens; together 6,760 (R-072). */
 export const PART_FIGURES: Readonly<Record<PrefixPart, number>> = {
-  ...{ tools: 3_200, harness: 750, owner: 650, identity: 900 },
+  ...{ tools: 3_200, harness: 810, owner: 650, identity: 900 },
   ...{ memory: 550, skills: 400, connectors: 150, spaces: 100 },
 };
 export const PREFIX_CAP = 7_000;

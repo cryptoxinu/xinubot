@@ -81,7 +81,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       const { clock } = h();
       const held = heldBack(t, view, clock.now());
       if (held !== undefined) return { status: 200, response: { held, threadId } };
-      const { value, hits } = h().port('redactor').redactJson(state, 'store');
+      const { value, hits } = h().port('redactor').redactJson(state, 'store', null);
       const kept = withoutCardParts(value as State, hits);
       p.rows().saveState(t, view, kept);
       const { messageId, runId, seq } = t.acceptViewTap({

@@ -275,6 +275,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         h.clock,
         () => h.store,
         () => h.port('blobs'),
+        () => h.port('redactor'),
       );
       const trains = o.trains ?? signedTrains(() => h.store);
       // Read a picture's bytes from the one blob store, so an attached image reaches the child (N12).

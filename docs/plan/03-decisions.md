@@ -289,7 +289,7 @@ silent flush turn, then replaces old turns with a dated observation log.
 appears early in the prompt, which defeats caching (R2). The persona is re-sent on every turn, including scheduled ones,
 because personality drift on scheduled runs is a known failure.
 
-**Gate (amended, R-072, R-073).** The prefix cap is 7,000 tokens and its parts sum to 6,700; the 300 between allow for
+**Gate (amended, R-072, R-073).** The prefix cap is 7,000 tokens and its parts sum to 6,760; the 240 between allow for
 tokenizer differences. Editors enforce character limits: 2,000 for `SOUL.md`, 1,500 for the voice card, 2,200 for
 `MEMORY.md`, 1,500 for the owner profile and 1,000 for the standing rules. The prefix is measured with the primary
 model's tokenizer, and a bot over the cap fails. Cached-read tokens are at least 70 percent of input tokens from the

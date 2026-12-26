@@ -584,9 +584,9 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,700: tools 3,200 (pins included), harness rules
-750, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
-index 150, space index 100. The 300 between is the only allowance for tokenizer differences. Editors enforce the
+**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,760: tools 3,200 (pins included), harness rules
+810 (750 until CHANGES 674), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+index 150, space index 100. The 240 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
@@ -3149,11 +3149,18 @@ nothing above the limit is let through. A million characters of the worst kind a
 | Steps 1 to 3 | 6.3 to 7.4 | 1.8 to 4.5 |
 | Steps 1 to 4 | 3.1 to 3.7 | 1.8 to 4.5 |
 | Step 4 given every message | 3.7 | 9.0 |
+| Steps 1 to 4 as built (L80b), messages of every day: 167 values, 150 clean ones | 0.6 (1) | 4.0 (6) |
+| The same, the hard kinds alone: 212 values, 180 clean ones | **8.0 (17)** | **8.3 (15)** |
 
 The reader took 0.55 seconds at the median for the messages it got. **The gate of L80** is 2 missed and 3 taken
-wrongly in 100 at most, after step 4, on 150 messages of each sort that the auditor writes and the builder never sees.
-This round did not meet it, and the rule does not pretend otherwise: what stays missed is a plain word as the value, a
-spoken value of words alone, and a value that nothing beside it names. Those are step 5's.
+wrongly in 100 at most on messages of every day, after step 4, on 150 messages of each sort that the auditor writes and the
+builder never sees. The last two rows are such sets, read once (2026-12-24, L80b). A message that the reader saw took 0.6
+seconds at the median and 1.3 at the 95th percentile; of the hard kinds 0.5 and 1.4.
+
+**So the gate is not met, and the rule does not pretend otherwise.** On messages of every day too little is missed to
+matter and one in 100 too many is taken; the two classes that made most of those were repaired after that run. On the hard
+kinds four times the bar is missed: a plain word told in passing, a spoken value of words alone, and a value that nothing
+beside it names. Those are step 5's, and for them the gate is held over steps 1 to 5 (R-538).
 
 **R-313. Nothing is lost and nothing leaks: the order of writes.** The gateway calls `Intake.take` for every block of
 the owner's own input before the store sees it, on every route that takes such input (a message, a card answer with
@@ -6985,6 +6992,53 @@ below it as well: `house.matter.conformance` with a simulated bridge that says y
 valve that does not know, and `house.daemon` in one piece from that bridge to the line of the house. And 300 houses made by
 chance, with up to six things of ten sorts: `house.wide` writes them and their line to `proto/fixtures/house-wide.json`,
 and `WideTests` holds the apps to the same.
+
+**R-538. The hard kinds are measured over steps 1 to 5.** What an owner says of a secret in passing, in plain words, is
+beyond rules and beyond a small model on the host (R-312, `CHANGES.md` 640).
+
+1. **L80b goes in below the bar on the hard kinds.** No third round of rules is made for plain words, and no bigger model
+   runs on the host. The figures stand in R-312 as they were measured.
+2. **What steps 1 to 4 miss is the work of step 5,** the model that answers and hands it over with `vault_catch`. The gate
+   for the hard kinds, 2 missed and 3 taken wrongly in 100, is held over steps 1 to 5 together, with real models.
+3. **The run is `evals/live/vault`,** in the workflow `live.yml`, with a cap in dollars. The messages stand in it as steps
+   1 to 4 left them, so it needs no reader; the prompt and the tool are the ones that ship. It is run as soon as the owner's
+   keys for the models are there, and what it says is written into R-312.
+4. **The bar for messages of every day stays where it was,** after step 4: 2 missed and 3 taken wrongly in 100.
+5. **What step 5 cannot take:** words with fewer than three letters or digits, as they stand in many other words. A piece
+   that short which steps 1 to 4 left is counted as missed.
+
+Tests: `vault.live` (L80b).
+
+**R-550. 2.4 in 100 on messages of every day does not hold the merge of L80b.** The third hidden set was read once: 4 of 166
+values of every day were missed, where the bar of R-538 allows 3 (`CHANGES.md` 765).
+
+1. **It goes in,** because the app goes on saying "Don't save real passwords or cards yet".
+2. **That sentence goes away only when a new hidden set, which no builder has seen, stays at 2 missed in 100 or below** on
+   messages of every day. Before it goes, a value that is taken in part (LC-38) is repaired or marked, and what one password
+   costs in a long history (LC-39) is measured on 20,000 messages.
+
+**R-551. The number of a customer, an account or a subscription is no secret by itself.** Many people know it, and it opens
+nothing: "my customer number is 88213" stays as it was written. With a word beside it for what it opens, such as PIN,
+password, access or login, it is read as before. The number of a bank account counts as before wherever the words say bank,
+sort code, routing or IBAN, and in the languages whose word means one, such as "Kontonummer".
+
+Tests: `intake.classes`, `intake.question` (L80b).
+
+**R-545. What is taken goes out of the whole space.** An audit said a password twice and had the bot repeat it; the second
+time it was taken in time, and the first one, the answer and the fact that memory had made of it stayed.
+
+1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
+   wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
+   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
+   one.
+2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
+   it by the purger of memory.
+3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
+   stands as this secret: marked, or behind a word that names it. The answer says how many other places were left.
+4. **One space only.** The withdrawal of one owner never touches the space of another.
+5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
+
+Tests: `withdraw.space`, `reader.late` (L80b).
 
 **R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
 showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that

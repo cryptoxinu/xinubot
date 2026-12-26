@@ -1119,8 +1119,8 @@ then on.
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 
 **The prefix budget** is divided so that no lane can grow its part at another's cost: tools 3,200 (pins included),
-harness rules 750, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
-400, connector index 150, space index 100. That is 6,700; the other 300 allow only for differences between tokenizers.
+harness rules 810, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
+400, connector index 150, space index 100. That is 6,760; the other 240 allow only for differences between tokenizers.
 Editors enforce the length limits of section 7, which are sized to fit at four characters a token. The real prefix is
 measured with the primary model's tokenizer: a bot over the cap fails, and a part over its figure is reported.
 
