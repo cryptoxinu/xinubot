@@ -6796,7 +6796,7 @@ keeps it in step, with no model request.
 1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
    the file and the columns of that `fill`.
 2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
-   a source of its own among L19b's triggers (R-594, point 9); an online sheet of L45c the same way, by its own change source.
+   a source of its own among L19b's triggers (R-594, point 9); an online sheet the same way, asked every five minutes (R-629).
 3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
    Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
    keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
@@ -8962,6 +8962,41 @@ under another one. Adds to R-105 and R-601.
 *Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
+
+**R-629. A sheet online is followed only while nobody else can open it, and what others may have written waits for a yes.**
+Adds to R-517 and R-594, whose points hold for a sheet online too unless one of these says otherwise. No service tells us of a
+change, and in a sheet that somebody else can open nobody can say whose a value is.
+
+1. **One question every five minutes.** The facts of a followed sheet are asked for once in five minutes, however many trackers
+   follow it, and it is read only when its version is another one. After a start of the daemon the first questions are spread
+   over five minutes. After an error, or an answer that there were too many requests, the wait doubles each time, up to an hour,
+   and nobody is told. Nothing is asked while the link is held, its account is paused or signed out, or the bots are off. A link
+   that only waits until something is out of the sheet that went into the vault is asked for as one that is followed.
+2. **"Nobody else" leaves nobody out.** The list of the service has to name the owner alone: no other person, also one who only
+   reads, no group or company, nobody by a link, and it is not published on the web. A sheet that the owner shares on purpose is
+   so not followed at first.
+3. **It is asked twice for each reading,** before it, and again after it right before the step is written. An answer to the second
+   question that does not come counts as "somebody else can open it"; where the first one does not come, nothing is read. If
+   somebody can open it, nothing is written, the link is held and one card says so.
+4. **The end of the sharing does not make it the owner's.** What came while others could open the sheet stays theirs. "Go on" then
+   has the sheet read and the step worked out and taken back again, and a card shows what it would change: twenty rows at most,
+   what changes or goes before what is new, and how many more there are. "Use the sheet as it is now" is a yes to this version
+   with just these changes. If either is another one by then, a new card asks. Where nothing would change, nobody is asked.
+   A word to a bot is no such yes, and neither is ending the link and beginning it anew, or a new list out of the same sheet.
+5. **A held link goes on by the owner's hand,** since nobody looks for another version meanwhile: "Go on" on its card, or their
+   words. One whose account was signed out goes on by itself after the sign-in. After an Undo a card says that it is held.
+   Whatever the owner says to a link, also to one with a file in a folder, is followed by a look right away: the growing wait
+   between two looks at the same version is for looks that nobody asked for.
+6. **A list out of a sheet that others can open is a list like others,** and does not offer to be kept in step. The tracker
+   forgets which sheet an older list came from, so that nobody's "keep it in step" means that one.
+7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Nothing is written into a
+   sheet.
+
+Not covered: a sheet that was shared and shut again between two looks, with no look in between, is taken as the owner's; the
+service tells who can open it now, and nothing of who could.
+
+*Tests:* `step.online` (`daemon/test/sheet-links/online.test.ts`), `daemon.sheet_online`, `migrate.sheets_online`, and the part
+`followed-online` of the kept installation.
 
 ## 37. Signing in without the bot seeing it
 
