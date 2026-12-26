@@ -55,13 +55,13 @@ export function requireForm(a: Automation, form: Form): void {
     });
 }
 function closestOf(t: Trigger): number {
-  if (t.kind === 'cron') return closest(t.expr);
+  if (t.kind === 'cron') return closest(t.expr, t);
   return t.kind === 'group' ? Math.min(...t.any.map(closestOf)) : Infinity;
 }
 
 /** How often a month at most the clock starts it. Null: something else does. */
 export function runsPerMonth(t: Trigger): number | null {
-  if (t.kind === 'cron') return perMonth(t.expr);
+  if (t.kind === 'cron') return perMonth(t.expr, t);
   if (t.kind === 'once') return 1;
   if (t.kind === 'event_source' && t.source.type !== 'registered')
     return Math.ceil((31 * 24 * 60) / t.source.everyMinutes);
