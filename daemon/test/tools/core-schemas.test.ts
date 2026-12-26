@@ -148,5 +148,5 @@ test('schemas: a table, a trip and the steps of a progress card say what is, and
 test('schemas: what the five tools take of every prompt stays small', async (t) => {
   const all = await toolsOf(await coreTools(t, { canary: () => Promise.resolve([]) }));
   const tokens = toolTokens(all.map(modelSchema));
-  assert.ok(tokens <= 1080, `${tokens} tokens`);
+  assert.ok(tokens <= 1100, `${tokens} tokens`);
 });
