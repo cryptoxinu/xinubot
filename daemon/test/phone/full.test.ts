@@ -236,7 +236,8 @@ test('daemon.phone_full: a limit goes up with a signature, a credit is entered, 
   assert.deepEqual(await d.phone.change('POST', '/pause'), { paused: true });
   const { runId } = await d.phone.send(id, 'Are you there?');
   await assert.rejects(d.phone.change('POST', '/resume'), refused('needs_approval'));
-  assert.deepEqual(d.rows('SELECT state FROM runs WHERE id = ?', runId as string), [{ state: 'queued' }]);
+  const [run] = d.rows('SELECT state FROM runs WHERE id = ?', runId as string);
+  assert.equal(run?.['state'], 'queued');
   const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
   assert.deepEqual(await d.phone.change('POST', '/resume', { authority }), { paused: false });
   assert.equal(await d.settled(runId as string), 'succeeded', 'what waited goes on');
