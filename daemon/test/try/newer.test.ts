@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { TryStatus } from '@xinu/proto';
 import { buildBundles } from '../../../tools/src/build.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 import { TryChild, programOf } from '../../src/try/child.ts';
 import { TryFolder } from '../../src/try/folder.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
@@ -85,7 +86,12 @@ test('try.newer: a release is tried on the copy before anybody signs for it, and
 });
 
 /** The runtime of this test stands alone, as the one that ships. That of a package manager has libraries beside it. */
-const ALONE = { skip: ON_MAC.skip || ownRuntime().libraries.length > 0 };
+const ALONE = {
+  skip:
+    ON_MAC.skip ||
+    (ownRuntime().libraries.length > 0 &&
+      onMac('this Node has libraries beside it, and the one that ships has none')),
+};
 
 test('try.newer: the program in the app of a release comes up in its walls', ALONE, async (t) => {
   const { program, free } = TRIES;
