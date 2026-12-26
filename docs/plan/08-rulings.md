@@ -7399,6 +7399,8 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+    An edit in `home/rules/` that the owner has not answered is in no history. Such a file is also laid into the older data,
+    where it waits for their answer again, and the notice names it.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none.
 

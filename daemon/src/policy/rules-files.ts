@@ -199,6 +199,28 @@ export class RulesFiles {
   }
 }
 
+/**
+ * The files with an edit that has no answer yet, or that cannot be used. Without the database that they were written from,
+ * or one that says it in another way, each that is there counts as edited, as nobody can say that it is not.
+ */
+export function editedFiles(r: Reader | null, home: string): RulesFile[] {
+  return RULES_FILES.filter((file) => {
+    let text: string | null;
+    try {
+      text = readFile(join(home, 'rules', file));
+    } catch {
+      return false; // what is no plain file was told, and is not brought along
+    }
+    if (text === null) return false;
+    try {
+      const { written, next } = r === null ? { written: null } : readState(r, file);
+      return ![written?.text, next?.text].includes(sha256Hex(text));
+    } catch {
+      return true;
+    }
+  });
+}
+
 /** Null when there is no such file. A link, a folder or a huge file is no rules file. */
 function readFile(path: string): string | null {
   const s = lstatSync(path, { throwIfNoEntry: false });

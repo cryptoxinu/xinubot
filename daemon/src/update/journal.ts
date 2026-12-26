@@ -4,6 +4,7 @@ import type { JsonObject, UpdateAdded } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
+import type { RulesFile } from '../policy/file-state.ts';
 import type { AccountNote } from '../restore/journal.ts';
 import type { TakenAway, TakenKind } from './taken.ts';
 
@@ -71,6 +72,8 @@ export interface BackJournal {
   /** What the owner took away since, which the copy still has. */
   taken?: TakenAway;
   unread?: TakenKind[];
+  /** The files of `home/rules/` that the owner had changed, without an answer yet. */
+  edits?: RulesFile[];
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);

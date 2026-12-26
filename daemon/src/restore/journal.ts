@@ -8,6 +8,7 @@ import type { Check } from '../backup/service.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
+import type { RulesFile } from '../policy/file-state.ts';
 
 /** The last step that is done and on the disk. `begun`: Xinu Host has written the journal, and nothing is done yet. */
 export const STEPS = ['begun', 'fetched', 'verified', 'placed', 'committed', 'replayed', 'claimed'] as const;
@@ -46,6 +47,8 @@ export interface Journal {
   error?: string;
   /** Of a rollback. Null: the database could not be read. */
   accounts?: AccountNote[] | null;
+  /** Of a rollback: files of `home/rules/` with an edit that waits for the owner. They come along. */
+  edits?: RulesFile[];
   /** The owner's word, written by Xinu Host: go on without these files of `restore/staging/lost.json`, by name. */
   without?: string[];
 }
@@ -118,6 +121,7 @@ export class RestoreFiles {
       isCount(j['startedAt']) &&
       STEPS.some((s) => s === j['step']) &&
       (j['accounts'] === undefined || j['accounts'] === null || Array.isArray(j['accounts'])) &&
+      (j['edits'] === undefined || Array.isArray(j['edits'])) &&
       (j['without'] === undefined || (Array.isArray(j['without']) && j['without'].every(isDigest)));
     // It is never guessed at: what is half in place would be taken for a whole system.
     if (!right)

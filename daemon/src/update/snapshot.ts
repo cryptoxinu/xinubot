@@ -5,6 +5,8 @@ import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { AccountNote } from '../restore/journal.ts';
+import type { RulesFile } from '../policy/file-state.ts';
+import { editedFiles } from '../policy/rules-files.ts';
 import { snapshotOf } from '../restore/fetch.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
@@ -188,10 +190,13 @@ export interface Left extends ReturnType<typeof takenAway> {
   epoch: number;
   accounts: AccountNote[] | null;
   added: UpdateAdded;
+  /** What the owner has changed in `home/rules/` and not answered. No history has it. */
+  edits: RulesFile[];
 }
 /** The same for a database that is open here. */
 export const leftNow = (r: Reader, root: string, epoch: number, since: number): Left => ({
   ...{ epoch, accounts: accountNotes(r), added: addedSince(r, since) },
+  edits: editedFiles(r, join(root, 'home')),
   ...takenAway(r, snapshotOf(root).database, since),
 });
 
@@ -212,6 +217,7 @@ export function leftBehind(root: string, database: string, since: number): Left 
       epoch,
       accounts,
       added: addedSince(db, since),
+      edits: editedFiles(db, join(root, 'home')),
       ...takenAway(db, snapshotOf(root).database, since),
     };
   } catch {

@@ -54,6 +54,9 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   writeFileSync(join(blobs, name), later);
   writeFileSync(join(house, 'matter.json'), 'after');
   writeFileSync(join(house, 'simulated-secrets.json'), 'a key');
+  const rules = join(root, 'home', 'rules');
+  mkdirSync(rules, { recursive: true });
+  for (const file of ['rules.yaml', 'grants.yaml']) writeFileSync(join(rules, file), `my ${file}`);
   const count = messages(join(root, 'xinu.db'));
   const whole = readdirSync(blobs).sort();
   assert.ok(whole.includes(known) && whole.includes(name));
@@ -61,7 +64,7 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   mkdirSync(join(root, 'restore'), { recursive: true });
   files.write({
     ...{ v: 1, kind: 'rollback', set: 'before 2.0.0', step: 'begun', minEpoch: 2, startedAt: AT + 1 },
-    accounts: null,
+    ...{ accounts: null, edits: ['rules.yaml'] },
   });
 
   const worker = new WorkerLink();
@@ -95,6 +98,10 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
       ['before', 'after'],
     );
     assert.ok(existsSync(join(aside, 'home', '.git')) && existsSync(join(copy, 'home', '.git')), where);
+    // The one with an edit comes along. The other one is written anew.
+    assert.deepEqual(readdirSync(join(copy, 'home', 'rules')), ['rules.yaml'], where);
+    assert.equal(read(copy, 'home', 'rules', 'rules.yaml'), 'my rules.yaml');
+    assert.deepEqual(readdirSync(join(aside, 'home', 'rules')).sort(), ['grants.yaml', 'rules.yaml']);
     assert.equal(read(aside, 'blobs', name), later);
     // The data of before lets go of it one day. What lies aside does not lose it with that.
     rmSync(join(copy, 'blobs', known));

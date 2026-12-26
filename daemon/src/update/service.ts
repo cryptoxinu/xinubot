@@ -10,6 +10,7 @@ import type {
   UpdateStatus,
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { COMMIT } from '../build-info.ts';
 import { putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
@@ -17,6 +18,8 @@ import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, me
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
+import { RULES_FILES } from '../policy/file-state.ts';
+import { editedFiles } from '../policy/rules-files.ts';
 import { RestoreFiles } from '../restore/journal.ts';
 import { RESTORE_UNREAD, restoreToRead } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
@@ -674,11 +677,11 @@ export class Updates {
     const swaps = waits === null;
     try {
       if (swaps) await this.#h.port('engine').pause('rollback', clock.now() + AWAY_MS);
-      const { epoch, accounts, added, taken, unread } = this.#leftBy(dataFrom);
+      const { epoch, accounts, added, taken, unread, edits } = this.#leftBy(dataFrom);
       const j: BackJournal = {
         ...{ v: 1, step: 'asked', startedAt: clock.now(), swaps },
         ...{ from: waits?.journal.to ?? version(), to, minEpoch: epoch + 1 },
-        ...(dataFrom === undefined ? {} : { dataFrom, accounts, added, taken, unread }),
+        ...(dataFrom === undefined ? {} : { dataFrom, accounts, added, taken, unread, edits }),
       };
       FAULT: await faultAt('before_update_back_asked');
       this.files.writeBack(j);
@@ -721,8 +724,10 @@ export class Updates {
     const { store, clock } = this.#h;
     const since = dataFrom ?? clock.now();
     if (waits === null) return store.readTx((r) => leftNow(r, root, store.head().epoch, since));
-    const none = { accounts: null, added: {}, taken: {}, unread: TAKEN_KINDS };
-    return leftBehind(waits.root, waits.database, since) ?? { epoch: waits.note.epoch, ...none };
+    const known = leftBehind(waits.root, waits.database, since);
+    if (known !== null) return known;
+    const edits = editedFiles(null, join(waits.root, 'home'));
+    return { epoch: waits.note.epoch, accounts: null, added: {}, taken: {}, unread: TAKEN_KINDS, edits };
   }
 
   /** The owner's way back was not taken, and what runs goes on. */
@@ -797,7 +802,9 @@ export class Updates {
       rows.putKept(t, null, now);
       rows.addAgain(t, taken, now);
       if (isAside) {
-        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.length === 0 ? '' : UNREAD}`;
+        const edited = RULES_FILES.filter((f) => back.edits?.includes(f)).map((f) => `rules/${f}`);
+        const waiting = ` What you had changed in ${edited.join(' and ')} on the disk had no answer yet, and waits for you again.`;
+        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${edited.length === 0 ? '' : waiting}${unread.length === 0 ? '' : UNREAD}`;
         putNotice(t, { code: 'update_aside', text });
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
       }
