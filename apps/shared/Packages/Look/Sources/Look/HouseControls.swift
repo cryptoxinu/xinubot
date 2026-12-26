@@ -288,16 +288,9 @@ public struct LevelBar: View {
           .onEnded { pick(Self.level(at: $0.location.y)) }
       )
       .sensoryFeedback(.selection, trigger: shown) { $1 == 0 || $1 == 100 }
-      .accessibilityElement()
-      .accessibilityLabel(name)
-      .accessibilityValue(shown == 0 ? Text(verbatim: zero) : Text("\(shown) percent"))
-      .accessibilityAdjustableAction { direction in
-        switch direction {
-        case .increment: pick(min(100, (shown / 10 + 1) * 10))
-        case .decrement: pick(max(0, ((shown + 9) / 10 - 1) * 10))
-        @unknown default: break
-        }
-      }
+      .goesUpAndDown(
+        name, shown == 0 ? Text(verbatim: zero) : Text("\(shown) percent"), at: shown, pick: pick
+      )
       .accessibilityIdentifier(id)
   }
 

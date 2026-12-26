@@ -89,7 +89,7 @@ public struct SideSearch: View {
       Image(systemName: "magnifyingglass").font(Letters.fieldSymbol).accessibilityHidden(true)
       TextField("Search", text: $text, prompt: Text("Search").foregroundStyle(Tint.text2))
         .textFieldStyle(.plain).font(Letters.row.weight(.regular)).foregroundStyle(Tint.ink)
-        .focused(isTyping).accessibilityIdentifier(id)
+        .focused(isTyping).accessibilityLabel("Search").accessibilityIdentifier(id)
     }
     .foregroundStyle(Tint.text2)
     .padding(.horizontal, Space.card).frame(minHeight: Size.Mac.search)

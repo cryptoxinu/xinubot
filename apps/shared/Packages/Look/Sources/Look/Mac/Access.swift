@@ -23,6 +23,31 @@ extension View {
     if Compat.isPhone { self } else { accessibilityElement(children: .contain) }
   }
 
+  /// A percentage that is drawn by hand and moved by tens. On the phone a swipe up or down moves it. On the Mac such a
+  /// thing has no role of its own, so VoiceOver gets a slider in its place.
+  @ViewBuilder func goesUpAndDown(
+    _ name: Text, _ value: Text, at level: Int, pick: @escaping (Int) -> Void
+  ) -> some View {
+    if Compat.isPhone {
+      accessibilityElement().accessibilityLabel(name).accessibilityValue(value)
+        .accessibilityAdjustableAction { direction in
+          switch direction {
+          case .increment: pick(min(100, (level / 10 + 1) * 10))
+          case .decrement: pick(max(0, ((level + 9) / 10 - 1) * 10))
+          @unknown default: break
+          }
+        }
+    } else {
+      accessibilityRepresentation {
+        Slider(
+          value: Binding(get: { Double(level) }, set: { pick(Int($0.rounded())) }), in: 0...100,
+          step: 10
+        ) { name }
+        .accessibilityValue(value)
+      }
+    }
+  }
+
   /// On the Mac a field is as high as its line, and the pointer needs more. What is drawn around it, by so much on each
   /// side, takes a click for it.
   @ViewBuilder public func takesClicks(across: CGFloat = 0, down: CGFloat) -> some View {

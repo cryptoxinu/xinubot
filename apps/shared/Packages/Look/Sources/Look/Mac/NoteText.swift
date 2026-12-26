@@ -38,7 +38,7 @@ public struct NoteText: View {
             if let name = step.fromVault { chip(name) }
           }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.words)
       }
       if let added {
         HStack(alignment: .firstTextBaseline, spacing: Space.ten) {

@@ -414,7 +414,7 @@ public struct SearchField: View {
       TextField("Search", text: $text).textFieldStyle(.plain).font(Letters.message)
         .takesClicks(across: Space.card, down: Space.ten)
         .focused(isTyping).submitLabel(.search)
-        .accessibilityIdentifier(id)
+        .accessibilityLabel("Search").accessibilityIdentifier(id)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     .padding(.horizontal, Space.card).frame(maxWidth: .infinity)
