@@ -83,7 +83,7 @@ struct TodayPage: View {
   private func acts(_ row: TodayRow) -> [DayAct] {
     row.actions.compactMap { action in
       TodayWords.name(action).map { words in
-        DayAct(id: "\(row.id).\(action.rawValue)", words: words) {
+        DayAct(id: "\(row.id).\(action.rawValue)", words: words, isOn: model.takes(action)) {
           Task { await model.act(action, on: row, stage) }
         }
       }

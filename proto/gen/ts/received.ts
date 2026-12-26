@@ -1202,6 +1202,7 @@ export interface HousePart {
   link?: HouseLinkId;
   runs?: string;
   asked?: HouseSetting;
+  untried?: boolean;
 }
 
 export interface HouseRoom {
@@ -1791,14 +1792,18 @@ export interface DigestSource {
   ref: string;
 }
 
+/** sender, link (https, where the service itself opens it) and done are said by code alone, never by a model. */
 export interface DigestItem {
   id: string;
   title: string;
   summary: string;
   source: DigestSource;
   section?: string;
+  sender?: string;
+  link?: string;
   asksOwner: boolean;
   actions: DigestAction[];
+  done?: boolean;
 }
 
 export type DigestAction = "draft_reply" | "open" | "dismiss" | "unknown";
@@ -1854,7 +1859,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "follow" | "unfollow" | "use_now" | "unknown";
 
 export interface NoticeCard {
   code: string;
@@ -2998,7 +3003,7 @@ export interface RecordEvidence {
   messageId?: MessageId;
 }
 
-/** by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted. */
+/** by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted. */
 export interface RecordRevision {
   rev: number;
   at: Millis;
@@ -3009,6 +3014,7 @@ export interface RecordRevision {
   evidence: RecordEvidence[];
   undone: boolean;
   undoes?: number;
+  together?: number;
   gone?: boolean;
 }
 
@@ -3109,9 +3115,11 @@ export interface WikiLineAnswer {
   rev: number;
 }
 
+/** all: with every other row of the same change. */
 export interface RecordUndoRequest {
   clientOpId: ClientOpId;
   rev: number;
+  all?: boolean;
 }
 
 export interface RecordHistoryQuery {
@@ -3181,6 +3189,20 @@ export interface AutomationView {
   last?: AutomationLast;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
+  hooks?: HookView[];
+}
+
+export interface HookView {
+  hook: Slug;
+  hasKey: boolean;
+}
+
+/** Told once. The key is the text itself, and signs `timestamp.delivery.body`. */
+export interface HookKey {
+  hook: Slug;
+  key: string;
+  address: string;
+  headers: string[];
 }
 
 export interface AutomationsAnswer {
@@ -5966,6 +5988,8 @@ export interface ReceivedTypes {
   "AutomationSheet": AutomationSheet;
   "AutomationLast": AutomationLast;
   "AutomationView": AutomationView;
+  "HookView": HookView;
+  "HookKey": HookKey;
   "AutomationsAnswer": AutomationsAnswer;
   "AutomationPutAnswer": AutomationPutAnswer;
   "ReminderRequest": ReminderRequest;

@@ -32,14 +32,21 @@
           AutomationChanged(bot: bot, slug: slug, version: 1, enabled: true, holds: [])), in: nil)
     }
 
-    /// One thing of a list is put away, and the rest of the list stays. False when the answer is another one.
-    func putAway(_ card: CardRecord, _ answer: JSONValue?) -> Bool {
+    /// One thing of a list is put away, and the rest of the list stays. The card ends with the last one that can be
+    /// answered. False when the answer is another one.
+    func putAway(_ card: CardRecord, _ answer: JSONValue?, by device: DeviceId) -> Bool {
       guard case .digest(var list) = card.body, case .object(let fields)? = answer,
         case .string(let item)? = fields["item"], fields["action"] == .string("dismiss")
       else { return false }
-      list.items.removeAll { $0.id == item }
+      for place in list.items.indices where list.items[place].id == item {
+        list.items[place].done = true
+      }
       leave { $0.on?.cardId == card.id && $0.on?.itemId == item }
       update(card.id) { [list] in $0.body = .digest(list) }
+      let isOver = list.items.allSatisfy { thing in
+        thing.done == true || !(thing.asksOwner || thing.actions.contains { $0 != .open })
+      }
+      if isOver { resolve(card.id, by: device) }
       return true
     }
 

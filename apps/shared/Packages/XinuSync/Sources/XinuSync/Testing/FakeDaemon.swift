@@ -992,7 +992,7 @@
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
-        if putAway(card, fields["answer"]) { break }
+        if putAway(card, fields["answer"], by: device) { break }
         if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
           let done = try byHand(card, draft, answer, device)
         {

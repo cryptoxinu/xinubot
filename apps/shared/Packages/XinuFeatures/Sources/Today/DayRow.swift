@@ -6,6 +6,7 @@ import XinuCards
 struct DayAct: Identifiable {
   let id: String
   let words: String
+  var isOn = true
   let perform: () -> Void
 }
 
@@ -42,7 +43,7 @@ struct DayRow<Picture: View>: View {
     .accessibilityAddTraits(open == nil ? [] : .isButton)
     .accessibilityAction { open?() }
     .accessibilityActions {
-      ForEach(shown + more) { act in Button(act.words, action: act.perform) }
+      ForEach((shown + more).filter(\.isOn)) { act in Button(act.words, action: act.perform) }
     }
     .accessibilityIdentifier(id)
   }
@@ -78,6 +79,7 @@ struct DayRow<Picture: View>: View {
       if let mark { words(mark).font(Letters.small) }
       ForEach(shown) { act in
         WordButton(.ink, id: act.id, action: act.perform) { Text(verbatim: act.words) }
+          .disabled(!act.isOn)
       }
       if !more.isEmpty, !isOver {
         WordMenu(id: "\(id).more") {

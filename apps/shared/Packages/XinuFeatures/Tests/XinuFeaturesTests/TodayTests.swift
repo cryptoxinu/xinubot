@@ -151,6 +151,29 @@ import XinuSync
     #expect(desk.titles().contains(second.title))
     #expect(desk.model.mark(second) == nil)
     #expect(desk.stage.done?.undo == nil, "the Mac cannot bring it back, so nothing is promised")
+    // The list says on itself what became of it, and is still open for the other one.
+    try await eventually("the card has it") {
+      guard let card = try? await desk.workspace.store.card(DemoScenes.findings),
+        case .digest(let list) = card.body
+      else { return false }
+      let away = list.items.filter { $0.done == true }
+      return card.state == .open && away.count == 1 && away.first?.id == first.on?.itemId
+    }
+  }
+
+  /// In the outbox an answer to one thing would close the card for the other, for as long as it waits.
+  @Test func withNoNetworkNothingOfAListIsPutAway() async throws {
+    let desk = try await desk()
+    defer { desk.following.cancel() }
+    let first = try desk.row(.space)
+    #expect(desk.model.takes(.dismiss) && desk.model.takes(.done))
+    try await desk.leave()
+    #expect(!desk.model.takes(.dismiss) && desk.model.takes(.done))
+    // The link may go between the look and the tap.
+    await desk.model.act(.dismiss, on: first, desk.stage)
+    #expect(desk.stage.problem != nil && desk.stage.done == nil)
+    #expect(desk.model.mark(first) == nil && desk.titles().contains(first.title))
+    #expect(try await desk.workspace.store.outbox().isEmpty)
   }
 
   @Test func lessLikeThisLeavesTheRowAndCanBeTakenBack() async throws {

@@ -64,6 +64,10 @@ struct TodayAct: Equatable {
 
   // MARK: Of a row
 
+  /// One thing of a card is put away at once or not at all: in the outbox an answer that waits closes the whole card for
+  /// the other things on it (`DigestModule`).
+  static func canWait(_ action: TodayAction) -> Bool { action != .dismiss }
+
   static func mutation(_ action: TodayAction, on row: TodayRow) -> Mutation? {
     guard let on = row.on else { return nil }
     switch action {

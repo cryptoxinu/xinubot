@@ -36,6 +36,8 @@ final class TodayModel {
   private var refused: [TodayAct.Key: Sent] = [:]
   /// The Mac has it, and the day was not read since.
   private var settled: [TodayAct.Key: TodayAct] = [:]
+  /// On their way past the outbox. A day that is read meanwhile may not have them.
+  @ObservationIgnored private var going: Set<TodayAct.Key> = []
 
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private var reading: Task<Void, Never>?
@@ -87,7 +89,7 @@ final class TodayModel {
   private func read() async {
     guard workspace.link.isLive else { return }
     // An answer that comes while this is on its way may not be in it.
-    let before = Set(settled.keys)
+    let before = Set(settled.keys).subtracting(going)
     do {
       let new: Today = try await workspace.load("/today")
       withAnimation(today == nil ? nil : Motion.calm(Motion.settle)) {
@@ -140,11 +142,17 @@ final class TodayModel {
 
   func act(_ action: TodayAction, on row: TodayRow, _ stage: Stage) async {
     guard let mutation = TodayAct.mutation(action, on: row) else { return }
-    let undo = row.on.flatMap(TodayAct.route).flatMap { route in
-      action == .dismiss
-        ? nil : Mutation(kind: .other, route: route, body: ["state": .string("undo")])
+    let words = TodayWords.did(action, row)
+    guard TodayAct.canWait(action) else { return await sendNow(mutation, says: words, stage) }
+    let undo = row.on.flatMap(TodayAct.route).map { route in
+      Mutation(kind: .other, route: route, body: ["state": .string("undo")])
     }
-    await send(mutation, says: TodayWords.did(action, row), undo: undo, stage)
+    await send(mutation, says: words, undo: undo, stage)
+  }
+
+  /// Whether a tap on it does something now.
+  func takes(_ action: TodayAction) -> Bool {
+    TodayAct.canWait(action) || workspace.link.isLive
   }
 
   /// Of all that this work finds from now on. What is there already stays.
@@ -154,6 +162,21 @@ final class TodayModel {
       TodayAct.attention(word, item),
       says: isLess ? "You will hear less like this." : "You will hear of this as before.",
       undo: TodayAct.attention(isLess ? .more : .less, item), stage)
+  }
+
+  private func sendNow(_ mutation: Mutation, says words: String, _ stage: Stage) async {
+    guard let act = TodayAct(mutation), going.insert(act.key).inserted else { return }
+    settled[act.key] = act
+    do {
+      _ = try await stage.host.now(mutation)
+      stage.done = DoneLine(words, undo: nil)
+    } catch {
+      settled[act.key] = nil
+      if !(error is CancellationError) { stage.problem = Words.problem(error) }
+    }
+    going.remove(act.key)
+    // Also after a refusal: another device may have answered it, and then the row goes.
+    await load()
   }
 
   private func send(_ mutation: Mutation, says words: String, undo: Mutation?, _ stage: Stage) async
