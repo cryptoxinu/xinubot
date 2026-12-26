@@ -3,6 +3,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
+import { planLanes } from '../runtime/runtimes.ts';
 import { type Store, openOf } from '../store/index.ts';
 import { RELEASED, loadAdapter } from './adapters/index.ts';
 import { Breakers } from './breakers.ts';
@@ -12,7 +13,7 @@ import { FallbackClient } from './client.ts';
 import { control } from './control.ts';
 import { calledInEntry, checkEntry, entryWords, noteKey } from './entry.ts';
 import { Covering } from './every-model.ts';
-import { Health } from './health.ts';
+import { Health, modelFaults } from './health.ts';
 import { type ModelFacts, modelFacts } from './facts.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
@@ -88,7 +89,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const chain: Chain = new Chain({
         ...{ ...parts, catalogue, secrets },
         // The lane that would run it answers this, by what it holds each turn to.
-        isPlanOnly: (profile) => h.optional('claudePlan')?.billingSafe(profile) ?? true,
+        isPlanOnly: ({ runtime, profile }) => planLanes.get(runtime)?.billingSafe(profile) ?? true,
       });
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
@@ -108,6 +109,9 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       });
       h.provide('modelClient', client);
       h.provide('prices', prices);
+      h.extend('healthParts', (parts) =>
+        parts.also(() => modelFaults(health.list(), profiles.read()), ['models']),
+      );
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));

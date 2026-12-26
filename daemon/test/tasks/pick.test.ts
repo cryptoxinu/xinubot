@@ -50,8 +50,10 @@ test('pick-around: each request has the line of every task, the task that is pic
   assert.equal(new Set(nameOf.values()).size, set.taught.length);
 
   const wrong: string[] = [];
-  const why = (runId: string): string =>
-    String(d.rows('SELECT state_reason FROM runs WHERE id = ?', runId)[0]?.['state_reason'] ?? '');
+  const why = (runId: string): string => {
+    const said = d.rows('SELECT state_reason FROM runs WHERE id = ?', runId)[0]?.['state_reason'];
+    return typeof said === 'string' ? said : '';
+  };
   const left = [...set.requests];
   const chat = async (): Promise<void> => {
     for (let r = left.shift(); r !== undefined; r = left.shift()) {

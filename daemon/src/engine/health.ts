@@ -7,7 +7,11 @@ import type { Action, Labels } from './types.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
-/** What the engine reports of itself: `health.changed`, once for each change. */
+/** Whether a component is this one or a part of it: `job.backup` of `job`, `models/order` of `models`. */
+export const isPartOf = (component: string, of: string): boolean =>
+  component === of || (component.startsWith(of) && /[./:#]/.test(component[of.length] ?? ''));
+
+/** What a part reports of itself: `health.changed`, once for each change. */
 export class HealthReports {
   readonly #last = new Map<string, { state: string; detail?: string }>();
 
@@ -24,6 +28,8 @@ export class HealthReports {
     for (const e of events) {
       if (e.type !== 'health.changed') continue;
       const { component, state, detail } = e.payload as { component: string; state: string; detail?: string };
+      // Two parts speak of the record of actions. One that was changed stays so, however well the next entry is written.
+      if (this.is(component, 'broken')) continue;
       this.#last.set(component, { state, ...(detail === undefined ? {} : { detail }) });
     }
   }
@@ -34,10 +40,10 @@ export class HealthReports {
   is(component: string, state: string): boolean {
     return (this.#last.get(component)?.state ?? 'ok') === state;
   }
-  /** What is not well now under this name and those below it, for `GET /health`. The event alone reaches no window. */
-  faults(of: string): { component: string; state: string; detail?: string }[] {
+  /** What is not well now, whoever reported it, for `GET /health`. The event alone reaches no window. */
+  faults(): { component: string; state: string; detail?: string }[] {
     return [...this.#last]
-      .filter(([name, { state }]) => state !== 'ok' && (name === of || name.startsWith(`${of}.`)))
+      .filter(([, { state }]) => state !== 'ok')
       .map(([component, said]) => ({ component, ...said }));
   }
 }
