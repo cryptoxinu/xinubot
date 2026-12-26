@@ -7910,6 +7910,33 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 
 *Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
+**R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
+link (L94, parts 1 and 2) had to settle:
+
+1. **Who may ask.** A tracker follows a sheet when the owner says so in the words of the message that the run answers, or
+   taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
+   `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
+   own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
+2. **What the first look does.** If the file is still the version that the list came from, its values are noted and nothing is
+   written, so that what was changed here since then stays. If it is another one, it is a step.
+3. **For each cell,** the rule of L94 with two cases that it left open: an empty cell clears a value only when it was filled
+   at the last step, and a cell that cannot be read changes nothing.
+4. **What the bots may still do.** They write in such a tracker as before. The next change of that cell in the sheet replaces
+   it, and the owner is told only when something was replaced that somebody had changed here.
+5. **A row goes with its line** only when all that ever stood in it came from the sheet. One line may always go. More than a
+   fifth of them at once, or more than 200, holds the link, and so do a column that is gone, two lines of one name, and
+   more than a tenth of the lines without one.
+6. **A link that is held** waits for another version of the file, and says why once. "Use the sheet as it is now" takes the version
+   that is there, with an Undo of its own.
+7. **What is not there for a moment is no news.** Many apps save by putting another file in the place of the old one. So a file
+   that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
+   one whose disk is not in the Mac waits in silence.
+8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
+   and the owner is told once. A link that a device made which was never the owner's ends with it.
+
+*Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
+`daemon.sheet_link` through the whole daemon.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one

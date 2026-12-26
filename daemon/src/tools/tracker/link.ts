@@ -17,8 +17,17 @@ const wordsFor = (r: Reader, runId: string): string =>
     .flatMap((m) => (m.isTheirs ? [m.words] : []))
     .join('\n');
 
+/** Rule 12 waits for the edit of a workbook, so the bot is told what it can answer to "both ways". */
+const ONE_WAY =
+  'Only from the sheet into the tracker. What is changed in the tracker is not written into the sheet yet.';
+
 /** Rule 1: the owner says once that a tracker stays in step with the sheet that it was filled from. */
-export function follow(t: Tx, links: SheetLinks, slug: string, ctx: ToolContext): { says: string } {
+export function follow(
+  t: Tx,
+  links: SheetLinks,
+  slug: string,
+  ctx: ToolContext,
+): { says: string; goes: string } {
   requireWriter(t, slug, ctx);
   if (!IN_STEP.test(wordsFor(t, ctx.runId)))
     throw new XinuError(
@@ -26,9 +35,10 @@ export function follow(t: Tx, links: SheetLinks, slug: string, ctx: ToolContext)
       'only the owner says that a tracker follows a sheet. Ask them, and they can answer "keep it in step"',
       { reason: 'not_said' },
     );
-  return links.follow(t, {
+  const { says } = links.follow(t, {
     ...{ space: ctx.space, collection: slug, threadId: ctx.threadId, by: ctx.runId },
   });
+  return { says, goes: ONE_WAY };
 }
 
 /** Rule 10: it ends when they say so, and the rows stay. */
