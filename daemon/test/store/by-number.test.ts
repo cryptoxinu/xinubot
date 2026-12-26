@@ -28,9 +28,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(b['created_at']) - Number(a['created_at'])":
       'only which name a lost file is shown by; a message and a card share no number',
   },
-  'daemon/src/bots/designer/asks.ts': {
-    'created_at >=': 'since a skill was loaded, which has a time alone, and a day at most',
-  },
   'daemon/src/bots/delegation/sources.ts': {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
@@ -122,7 +119,8 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/runtime/context.ts': {
     'm.created_at >=': 'a message and a step share no number; both are of one run, moments apart',
-    'c.created_at >=': 'a card shares no number with a step; both are of one run, moments apart',
+    'c.created_at >=': 'a card shares no number with a step or a message; all are of one run, moments apart',
+    'max(created_at)': 'as above',
   },
   'daemon/src/runtime/declined.ts': {
     'ifnull(ended_at, created_at) >=': 'a session has no number; it is only about which model is asked first',

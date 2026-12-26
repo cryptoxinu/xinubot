@@ -17,7 +17,6 @@ import {
   workIn,
 } from './history.ts';
 import { wasStopped } from '../engine/links.ts';
-import { shownAt } from '../engine/rows.ts';
 import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
 import type { Session } from './session.ts';
@@ -143,9 +142,7 @@ const hasEntryLine = (r: Reader, runId: string): boolean =>
        WHERE c.run_id = ?1 AND c.kind = 'notice' AND json_extract(c.body, '$.code') = '${ENTRY}'
          AND s.id = (SELECT id FROM steps WHERE run_id = ?1 AND kind = 'tool' ORDER BY n DESC LIMIT 1)
          AND c.created_at >= s.started_at
-         AND ${shownAt('c.thread_id', 'c.id')} > (SELECT max(e.seq) FROM messages m
-           JOIN events e ON e.thread_id = m.thread_id AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id
-           WHERE m.run_id = ?1 AND m.role = 'owner') LIMIT 1`,
+         AND c.created_at >= (SELECT max(created_at) FROM messages WHERE run_id = ?1 AND role = 'owner') LIMIT 1`,
     )
     .get([runId]) !== undefined;
 

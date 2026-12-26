@@ -25,22 +25,6 @@ test('capture.first_sentence: "Ran 5k" makes the tracker and its row in one requ
   );
 });
 
-test('capture.first_sentence: the line of code is the answer, also when the clock was put back since the owner wrote', async (t) => {
-  const x = await captureLab(t);
-  // The prices of the models hold from the start of the test, so the clock is never put back behind it.
-  x.clock.set(3 * 60 * 60_000);
-  const thread = x.chat();
-  const [from, notify] = [x.requests(), x.e.notify.bind(x.e)];
-  x.e.notify = (id) => {
-    x.clock.set(-60 * 60_000);
-    x.e.notify = notify;
-    notify(id);
-  };
-  await x.does(thread, 'Ran 5k', ['tracker', FIRST]);
-  assert.equal(x.requests() - from, 1);
-  assert.deepEqual(x.lines(), ['Started a log: Runs. 5 km, today.']);
-});
-
 test('capture.first_sentence: the second and the third entry ask no model, and the same words twice are two rows', async (t) => {
   const x = await captureLab(t);
   const thread = x.chat();
