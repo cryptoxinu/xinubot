@@ -192,7 +192,9 @@ test(
     rmSync(`${database}.crash`);
 
     const next = await shop(t, web, [says('I do not know whether it worked.')], d);
-    assert.equal(await next.settled(run, 'needs_owner'), 'succeeded', next.lines.slice(-8).join(''));
+    const state = await next.settled(run, 'needs_owner');
+    const heard = next.script.seen.map((s) => textOf(s).slice(-600));
+    assert.equal(state, 'succeeded', [...next.script.faults, ...heard].join('\n---\n'));
     assert.deepEqual({ ...(isIn(next) as object) }, { phase: 'over', outcome: 'unconfirmed' });
     assert.match(textOf(next.script.seen.at(-1)), /nobody knows whether it worked/);
     assert.equal(sent, 1);

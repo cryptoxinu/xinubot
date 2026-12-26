@@ -1,11 +1,4 @@
-import type {
-  Json,
-  JsonObject,
-  Operation,
-  SignedOperation,
-  StageFieldRequest,
-  StageRequest,
-} from '@xinu/proto';
+import type { Json, Operation, SignedOperation, StageFieldRequest, StageRequest } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
 import { mountTransient } from '../gateway/mount.ts';
@@ -108,8 +101,8 @@ export function credentialsModule(): DaemonModule {
         if (events.some((e) => e.type === 'system.paused')) void signIns?.endAll();
         for (const e of events) {
           if (e.type !== 'device.changed') continue;
-          const { change, device } = e.payload as { change: string; device: JsonObject };
-          if (change === 'revoked') signIns?.deviceEnded(String(device['id']));
+          const { change, device } = e.payload as { change: string; device: { id: string } };
+          if (change === 'revoked') signIns?.deviceEnded(device.id);
         }
       });
       return Promise.resolve();

@@ -64,7 +64,7 @@ describe('typing a login', { skip: noChrome }, () => {
     x.web.asked.length = 0;
     x.web.set(`${HOST}/`, () => ({ body: isIn ? '<title>Club</title><h1>Your orders</h1>' : LINK }));
     x.web.set(`${HOST}/me`, () => ({ body: isIn ? '<p id=who>Alex@example.com</p>' : LINK }));
-    x.web.set(`${HOST}/login`, () => ({ body: LOGIN }));
+    x.web.set(`${HOST}/login`, () => ({ body: isIn ? '<title>Club</title><h1>Hello</h1>' : LOGIN }));
     x.web.set(`${HOST}/session`, (_n, r) => session(r));
     account = x.site('club', HOST, { state: 'needs_sign_in' });
     w = await x.p.atWork();
@@ -421,14 +421,14 @@ describe('typing a login', { skip: noChrome }, () => {
 
   test('fill.halted: what ends it is asked for once more after the login came, and right before it is typed', async () => {
     const { tab } = await waiting();
-    for (const last of [1, 2, 3]) {
+    for (const last of [1, 2]) {
       given = [];
       let asked = 0;
       const halted = (): 'cancelled' | null => (given.length > 0 && ++asked >= last ? 'cancelled' : null);
       assert.equal(reasonOf(await run(tab, { halted })), 'cancelled', String(last));
       isWiped();
       assert.equal(await tab.page?.holdsPassword(), false);
-      if (asked < last) break;
+      assert.equal(asked >= last, true);
     }
     const sending = (): void => {
       throw new Error('not now');
