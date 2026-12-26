@@ -82,3 +82,21 @@ test('http.bounds: a bomb, an unknown packing, a cut and a silent site end alone
   await clock.advance(30_001);
   assert.equal(await silent, 'timeout');
 });
+
+// LN-25: a silence (idle) timeout gives up a connection that goes quiet mid-body, reset on every byte, so a large but
+// steady download is not cut by a short whole-fetch cap. Here the site sends half the body and then goes silent; with
+// a generous whole-fetch cap and a short idle cap, the idle cap is what ends it.
+test('http.idle_timeout: a connection that goes silent mid-body ends on the idle cap, not the whole-fetch cap', async (t) => {
+  const { web, clock, ask } = await lab(t);
+  web.set('/drip', { body: 'x'.repeat(5000), stall: 'middle' });
+  const got = ask(web.url('example.com', '/drip'), { totalMs: 10 * 60_000, idleMs: 5_000 }).then(
+    () => 'ok',
+    (e: { code: string }) => e.code,
+  );
+  // Let the headers and the first half of the body arrive, which arms and then leaves the idle timer running.
+  while (web.hits('/drip') === 0) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  // The whole-fetch cap (10 min) has far more room; advancing one idle span past the last byte ends it on the idle cap.
+  await clock.advance(5_001);
+  assert.equal(await got, 'timeout');
+});
