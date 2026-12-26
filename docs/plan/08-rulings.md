@@ -7772,17 +7772,19 @@ Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sen
 1. **An undo is final.** Each forget has an id of its own. Once its undo is done, no copy of the database and no second
    reading of the ledger hides the thing again.
 2. **A fact changes files of its own space only.** The space is the one that the folder, the first lines of a note or the
-   line itself names. A line that names none can be of any space. The owner's own two files hold for every space.
+   line itself names. A line of a journal or a correction that names none is of the only space that the bot has, and of
+   none when it has two; no bot reads it then. The owner's own two files hold for every space.
 3. **What was forgotten is not said again by a tool.** The bot's answer to those words is left out with them, though it may
-   hold something else too; the undo brings both back. The words stay in the thread, where the owner reads them.
+   hold something else too, and so is each message of that space that says them; the undo brings all of it back. The words
+   stay in the thread, where the owner reads them.
 4. **A quotation is of whoever said it,** and a thing that is not settled is never given as certain, by a tool as little as
    in a block.
 5. **A yes is for what stood on the card.** When something else holds by then, nothing is replaced, and the owner is shown
-   the new pair on a new card.
+   the new pair on a new card. The same holds when they choose another place for it. The card says it in words.
 6. **"This was not me" also covers questions.** What a bot came to know through a question of that device, it does not know.
 
 Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `session_search.forgotten`,
-`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, and `restore.replay_order` with an undo from before the set.
+`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, `proposal.place`, and `restore.replay_order` with an undo from before the set.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
@@ -8206,3 +8208,22 @@ end of the time, another account).
 
 *Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
 the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
+
+**R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
+credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
+environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
+
+1. **A service that has no call that writes.** There is nothing to refuse, and often no test environment. In its place
+   stand the whole published list of its calls, checked by us, and a first report that the owner reads before a row is
+   written. A call that is new in that list closes the connection until it was looked at.
+2. **Reading limited by the plan and not by the key.** This counts for rule 1 of L43 while all of these hold: the plan
+   holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
+   calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
+   again. The page of the connection says so to the owner in one plain sentence.
+
+Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+what was read stays with its day, and files and the owner's words go on (R-507).
+
+*Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
+`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
+page), `views.own_page` (a page that is not the bank's own is refused).

@@ -278,6 +278,8 @@ export interface DeviceService {
    * question. What it said meanwhile is their word from now on.
    */
   onVouched(fn: (t: Tx, deviceId: string) => void): void;
+  /** How many devices of the owner can approve now. */
+  approvers(r: Pick<SqlDriver, 'prepare'>): number;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
@@ -370,7 +372,7 @@ export interface NodeSocket {
 export interface SocketHandler {
   open(s: NodeSocket, c: CallContext): void;
 }
-export type SocketRoute = '/node' | '/computer/{id}';
+export type SocketRoute = '/node' | '/notices' | '/computer/{id}';
 
 /** What `client_ops` keeps of an answer that hands content back. */
 export type AnswerRef = { ref: string; id: string };

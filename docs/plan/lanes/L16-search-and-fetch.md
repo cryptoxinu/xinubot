@@ -243,7 +243,7 @@ interface CircuitBreaker {
 | 30 | Each credential has 256 random bits, lives in memory, and belongs to one Chrome launch or one child. A missing or wrong one gets 407 and nothing else. Chrome receives it over the pipe, never as an argument and not through the library's proxy option (spike E3): L17 answers Chrome's proxy question once, on a reserved name, before the first page, and again when Chrome's network process has died. A request of Chrome's own without a credential gets the 407 and raises no alarm. A child gets it as its proxy variables and may reach nothing on loopback but this port. |
 | 31 | The dialer resolves the name itself. If any answer is refused, the whole name is refused. It connects to an address it checked, never to the name. An existing tunnel is never reused for another host. |
 | 32 | Refused in every notation (decimal, octal, hexadecimal, short, bracketed, zoned, trailing dot, full width): loopback, private, link-local, carrier-grade (100.64.0.0/10), multicast, broadcast, reserved, documentation, benchmark, unspecified, unique-local, metadata, `localhost` and `.local` names, IPv4 inside IPv6 (mapped, compatible, NAT64, 6to4, Teredo), IPv6 outside 2000::/3, and prefixes of the host's own interfaces, with the whole /56 around an own public IPv6 network. |
-| 33 | The one exception is a local model endpoint: exact host and port of a provider entry the owner confirmed, given only to a `runtime`, `child` or `container` credential that names it. Chrome and fetch never get it. |
+| 33 | The one exception is a local model endpoint: exact host and port of a provider entry the owner confirmed, given only to a `runtime`, `child` or `container` credential that names it. Chrome and fetch never get it. The caller's side has a port of our own choice (CHANGES 1027). |
 | 34 | A child, runtime or container reaches only its `allowedHosts`, matched exactly; an empty list means no network. They and fetch use ports 80 and 443; Chrome any port of a public address. |
 | 35 | Pause closes every tunnel within 2 seconds and refuses new ones. If the proxy fails, its clients have no network. There is no direct path to fall back to. A connection whose log line cannot be written is refused. |
 
@@ -275,7 +275,7 @@ differ.
 daemon/src/tools/web/{search-tool,fetch-tool}.ts
 daemon/src/web/{types,registry,ladder,query-check,breaker,cache,address-record,citations}.ts
 daemon/src/web/providers/{model,free,paid,xai}.ts   daemon/src/web/fetch/{pipeline,extractor,page-process,page-reader,readable,tags,markdown,pdf,reader,signals}.ts
-daemon/src/web/egress/{proxy,dialer,addresses,log}.ts
+daemon/src/web/egress/{proxy,dialer,own-line,addresses,log}.ts
 daemon/test/web/   daemon/test/support/{fixture-web,fake-search}.ts   security/corpus/page/   evals/test/journey-s6/
 ```
 

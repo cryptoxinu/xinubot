@@ -56,13 +56,16 @@ public final class ThreadModel {
   @ObservationIgnored private var seen: Set<CardId> = []
 
   public init(
-    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil
+    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil,
+    reach: Int = 0
   ) {
     self.id = id
     self.card = card
     self.workspace = workspace
     self.catalog = catalog ?? Catalog([])
     readComposer = { try await workspace.store.composer(id) }
+    // Whoever comes back to an older row has it at once, with a page more for what was said since.
+    if reach > 0 { (limit, shownLimit) = (reach + Self.page, reach + Self.page) }
   }
 
   // MARK: Following the store
@@ -526,7 +529,9 @@ public final class ThreadModel {
   }
 
   func status(of card: CardRecord, now: Date) -> CardStatus {
-    Timeline.status(
+    var status = Timeline.status(
       of: card, content, link: workspace.link, canApprove: workspace.canApprove, now: now)
+    status.noOK = workspace.whyNoOK(card)
+    return status
   }
 }

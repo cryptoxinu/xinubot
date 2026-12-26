@@ -27,7 +27,7 @@ struct SetUpPage: View {
         .padding(.horizontal, Space.l)
         .accessibilityElement(children: .contain)
         // It asks nothing of who is setting up, and goes away with either answer.
-        if Compat.isPhone, workspace.noticePermission == .notAsked {
+        if workspace.noticePermission == .notAsked {
           NoticesCard(workspace: workspace, stage: stage)
         }
         if let link = LinkWords(workspace) {
@@ -80,6 +80,7 @@ struct SetUpPage: View {
     case .modelKey: "Add a sign-in"
     case .ask: "Ask something"
     case .access: "Choose"
+    case .secondDevice: "Add a device"
     default: "Look again"
     }
   }
@@ -90,6 +91,7 @@ struct SetUpPage: View {
     case .modelKey: go(.surface(SignInsSurface.list))
     case .ask: ask()
     case .access: go(.access(nil))
+    case .secondDevice: go(.device)
     default: Task { await model.read(from: workspace) }
     }
   }

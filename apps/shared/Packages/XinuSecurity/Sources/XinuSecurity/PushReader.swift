@@ -72,14 +72,21 @@ public struct PushNotice: Sendable, Equatable {
   }
 }
 
+extension PushBody {
+  /// The talk that it leads to. Notices of one stand together.
+  public var talk: String? {
+    let parts = URL(string: url)?.pathComponents ?? []
+    return parts.count > 1 ? parts[1] : nil
+  }
+}
+
 extension PushReader {
   /// Nil for a push that this pairing cannot open, and for one that shows nothing. Then all stays as it came.
   public func notice(_ userInfo: [AnyHashable: Any]) -> PushNotice? {
     guard let body = try? open(userInfo), body.kind != Self.withdraw else { return nil }
-    let parts = URL(string: body.url)?.pathComponents ?? []
     return PushNotice(
       words: showsWords ? (body.title, body.body) : nil, badge: body.badge, category: body.kind,
-      group: parts.count > 1 ? parts[1] : nil)
+      group: body.talk)
   }
 
   /// The kind of a push that takes notices away and shows none.

@@ -184,14 +184,29 @@ test('deps.policy: a range, an unrecorded package and a Node pin that differs ar
 });
 
 /** A pinned program for this machine whose archive a local server gives out. */
-async function fakeTool(t: TestContext, dir: string): Promise<{ tool: PinnedTool; change: () => void }> {
+interface FakeTool {
+  tool: PinnedTool;
+  change: () => void;
+  /** What the server answers in the place of the file, one after another. */
+  refusals: number[];
+  asked: () => number;
+}
+
+async function fakeTool(t: TestContext, dir: string): Promise<FakeTool> {
   const source = join(dir, 'source');
   mkdirSync(source);
   writeFileSync(join(source, 'gitleaks'), '#!/bin/sh\necho ran\n');
   chmodSync(join(source, 'gitleaks'), 0o755);
   let archive = execFileSync('tar', ['-czf', '-', '-C', source, 'gitleaks']);
   const sha256 = createHash('sha256').update(archive).digest('hex');
-  const server = createServer((_, response) => response.end(archive));
+  const refusals: number[] = [];
+  let asked = 0;
+  const server = createServer((_, response) => {
+    asked += 1;
+    const status = refusals.shift();
+    if (status === undefined) response.end(archive);
+    else response.writeHead(status).end('no');
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/gitleaks.tar.gz`;
@@ -199,6 +214,8 @@ async function fakeTool(t: TestContext, dir: string): Promise<{ tool: PinnedTool
   return {
     tool: { name: 'gitleaks', version: '0.0.1', platform, url, sha256 },
     change: () => (archive = Buffer.concat([archive, Buffer.from('x')])),
+    refusals,
+    asked: () => asked,
   };
 }
 
@@ -217,6 +234,36 @@ test('deps.policy: a pinned program with a wrong digest is neither kept nor run'
   change();
   await assert.rejects(fetchTool(tool, cache), /wrong SHA-256, not kept/);
   assert.equal(readFileSync(archive, 'utf8'), 'changed');
+});
+
+test('deps.policy: a download is tried again when the server has no answer, and never for another file', async (t) => {
+  const dir = scratchDir(t);
+  const { tool, change, refusals, asked } = await fakeTool(t, dir);
+  let from = 0;
+  const asks = (): number => {
+    const more = asked() - from;
+    from = asked();
+    return more;
+  };
+  refusals.push(403, 429, 503);
+  await fetchTool(tool, join(dir, 'later'), [0, 0, 0]);
+  assert.equal(asks(), 4, 'the fourth try brings it');
+  assert.match(toolPath('gitleaks', { tools: [tool], cache: join(dir, 'later') }), /gitleaks$/);
+
+  const cache = join(dir, 'never');
+  refusals.push(403, 403, 403, 403);
+  await assert.rejects(fetchTool(tool, cache, [0, 0]), /answered 403/);
+  assert.equal(asks(), 3, 'not for ever');
+  refusals.length = 0;
+  refusals.push(404);
+  await assert.rejects(fetchTool(tool, cache, [0, 0]), /answered 404/);
+  assert.equal(asks(), 1, 'what is not there does not come by asking');
+  change();
+  await assert.rejects(fetchTool(tool, cache, [0, 0]), /wrong SHA-256, not kept/);
+  assert.equal(asks(), 1, 'another file is refused at once');
+  const nobody = { ...tool, url: 'http://127.0.0.1:1/gitleaks.tar.gz' };
+  await assert.rejects(fetchTool(nobody, cache, [0]), /127\.0\.0\.1:1\/gitleaks\.tar\.gz: /);
+  assert.ok(!existsSync(cache), 'nothing is kept of any of them');
 });
 
 test('deps.policy: every pinned program has an https address and a digest for each platform', () => {
