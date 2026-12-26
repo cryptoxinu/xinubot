@@ -191,14 +191,14 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   /// It may have ended because its volume went away, and what it wrote then would lie on the start disk.
-  @Test(arguments: [DataVolume.State.locked, .missing, .wrong])
+  @Test(.timeLimit(.minutes(1)), arguments: [DataVolume.State.locked, .missing, .wrong])
   func noDaemonStartsWithoutItsVolume(volume: DataVolume.State) async throws {
     let launcher = StubLauncher()
     let b = try HostBench(launcher, volume: volume)
     await b.core.begin()
-    for await now in await b.core.supervisor.conditions() {
-      guard case .waitsForOwner(let why) = now else { continue }
-      #expect(why == volume.sentence)
+    for await now in await b.core.supervisor.conditions() where now != .starting && now != .stopped
+    {
+      #expect(now == .waitsForOwner(volume.sentence))
       break
     }
     #expect(launcher.count == 0)
