@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
 import { type CalendarDaemon, calendarDaemon } from '../support/calendar-daemon.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
+import { FakeMail } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { connectOn } from '../support/mail-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
 const ZONE = 'Europe/Vienna';
@@ -206,4 +209,53 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   assert.deepEqual([asked?.['kind'], more], ['audience', []], x.heard());
   await d.phone.change('POST', `/proposals/${asked?.['id'] as string}/resolve`, { decision: 'accept' });
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], ['friend', true]);
+});
+
+test('daemon.calendar_suite: beside a mail that works a calendar is added, and a refused address book takes nothing with it', async (t) => {
+  const x = await played(t);
+  const { d, auth, next } = x;
+  const mails = new FakeMail(x.web, systemClock, auth);
+  mails.box(sam).put({ id: 'm-1', subject: 'Tickets', text: 'The tickets are in the drawer.' });
+  assert.equal(await d.host.need('mail'), 'ready', d.lines.slice(-8).join(''));
+  const { suite } = await connectOn(d, { auth }, 'google', sam);
+  const view = async (): Promise<ConnectionView> => {
+    const { accounts } = (await d.phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
+    return accounts.find((a) => a.id === suite) ?? assert.fail('the list has no such account');
+  };
+  const words = async (): Promise<Record<string, string>> =>
+    Object.fromEntries(((await view()).parts ?? []).map((p) => [p.service, p.words]));
+  const { canAdd = [] } = await view();
+  assert.ok(canAdd.includes('google_calendar') && canAdd.includes('google_contacts'), canAdd.join());
+
+  for (const service of ['google_calendar', 'google_contacts'])
+    await d.phone.change('POST', '/accounts', { service, suite, space: 'personal' });
+  assert.equal((await words())['google_mail'], 'working', 'the mail goes on meanwhile');
+  const part = (await view()).parts?.find((p) => p.service === 'google_calendar')?.id ?? '';
+  const redirect = { kind: 'loopback', port: 49391 };
+  const { url } = (await d.phone.change('POST', `/accounts/${part}/oauth/start`, {
+    redirect,
+  })) as unknown as OAuthStart;
+  // The owner takes the hook out at the address book, on Google's own page.
+  const scopes = new URL(url).searchParams.get('scope')?.split(' ') ?? [];
+  const untick = scopes.filter((s) => s.includes('contacts'));
+  await d.phone.change(
+    'POST',
+    `/accounts/${part}/oauth/finish`,
+    auth.google.consent(url, { as: sam, untick }),
+  );
+  const after = await words();
+  assert.deepEqual(
+    [after['google_mail'], after['google_calendar'], after['google_contacts']],
+    ['working', 'working', 'needs_you'],
+  );
+
+  x.calendars.book(sam).put({ title: 'Theatre', start: at('19:00') });
+  next.push(
+    () => use('calendar', 'list', { from: DAY, to: DAY }),
+    () => use('mail', 'search', { query: 'tickets' }),
+    () => says('The theatre is at seven, and the tickets are in the drawer.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'When is the theatre, and where are the tickets?'), 'succeeded');
+  const all = d.script.seen.map(textOf).join('\n');
+  assert.ok(all.includes('Theatre') && all.includes('drawer'), x.heard());
 });
