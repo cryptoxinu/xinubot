@@ -14,6 +14,9 @@ extension Workspace {
     guard let auditSeen, auditSeen >= restore.auditN else { return nil }
     return auditSeen - restore.auditN
   }
+
+  /// What this device knows was removed and the Mac that came back could not check, so it changed nothing there.
+  public func openLedger() async throws -> [ClientEntry] { try await store.openLedger() }
 }
 
 extension ErrorBody {

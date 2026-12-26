@@ -41,7 +41,7 @@ struct PutBackScreen: View {
   var body: some View {
     ScrollView {
       if let restore = model.restore {
-        PutBackPage(restore: restore, lost: model.lost)
+        PutBackPage(restore: restore, lost: model.lost, unchecked: model.unchecked)
       }
       if textSize.isAccessibilitySize { foot.padding(.bottom, Space.xl) }
     }
@@ -90,6 +90,7 @@ struct PutBackScreen: View {
 struct PutBackPage: View {
   let restore: RestoreView
   let lost: Int?
+  var unchecked: [ClientEntry] = []
   var now = Date()
 
   var body: some View {
@@ -108,6 +109,15 @@ struct PutBackPage: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page).padding(.top, Space.l)
+      group(
+        PutBackWords.unchecked, "questionmark.circle",
+        PutBackWords.uncheckedRows(unchecked, now: now))
+      if !unchecked.isEmpty {
+        Text(PutBackWords.uncheckedNote).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, Space.page).padding(.vertical, Space.xs)
+          .accessibilityIdentifier("put_back.unchecked")
+      }
       group(PutBackWords.signIn, "link", PutBackWords.accountRows(restore.signIn))
       group(PutBackWords.grants, "checkmark.shield", PutBackWords.grantRows(restore.grants))
       group(PutBackWords.automations, "clock", PutBackWords.automationRows(restore.automations))

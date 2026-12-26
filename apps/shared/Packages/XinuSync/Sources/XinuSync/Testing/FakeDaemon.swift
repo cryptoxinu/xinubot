@@ -134,6 +134,8 @@
     }
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
+    /// It has no key that fits the proof of these.
+    public var cannotCheck: Set<String> = []
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
@@ -554,7 +556,11 @@
       case ("POST", "sync", 2):
         ledgers.append(try read(LedgerRequest.self, body).entries)
         needsLedger.remove(device)
-        return try json(LedgerAnswer(applied: ledgers.last?.map(\.id) ?? [], open: []))
+        let ids = ledgers.last?.map(\.id) ?? []
+        return try json(
+          LedgerAnswer(
+            applied: ids.filter { !cannotCheck.contains($0) },
+            open: ids.filter(cannotCheck.contains)))
       case ("GET", "state", _):
         let entries = state.values.filter { $0.stateSeq > number("after") ?? 0 }
           .sorted { $0.stateSeq < $1.stateSeq }

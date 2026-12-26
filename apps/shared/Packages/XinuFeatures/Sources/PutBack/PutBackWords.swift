@@ -16,6 +16,9 @@ enum PutBackWords {
   static let grants = "Permissions that wait for you"
   static let automations = "Automations that wait for you"
   static let settings = "Settings that wait for you"
+  static let unchecked = "Could not be checked"
+  static let uncheckedNote =
+    "Your Mac cannot confirm that this was removed, so it changed nothing. If it was you, remove it again."
 
   static func title(_ kind: RestoreView.Kind) -> String {
     kind == .rollback ? "Xinu Bot is back at the version before" : "Your Mac is back from a backup"
@@ -50,6 +53,34 @@ enum PutBackWords {
   static func card(_ restore: RestoreView) -> String {
     if restore.paused { return "Your bots wait for you" }
     return restore.left == 1 ? "1 thing waits" : "\(restore.left) things wait"
+  }
+
+  // MARK: What could not be checked
+
+  static func uncheckedRows(_ all: [ClientEntry], now: Date) -> [Row] {
+    all.map { entry in
+      let made = madeAt(entry.id).map { Words.at($0, now: now) }
+      return switch entry.kind {
+      case .purge:
+        Row(id: entry.id, title: "Something you deleted", line: made.map { "Deleted \($0)" })
+      case .device:
+        Row(id: entry.id, title: "A device you removed", line: made.map { "Added \($0)" })
+      case .key: Row(id: entry.id, title: "A key of a device that no longer counts")
+      }
+    }
+  }
+
+  /// The first ten letters of an id after its kind are the time at which it was made.
+  static func madeAt(_ id: String) -> Date? {
+    let letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    let own = id.split(separator: "_").last ?? ""
+    guard own.count == 26 else { return nil }
+    var millis: Int64 = 0
+    for letter in own.prefix(10) {
+      guard let at = letters.firstIndex(of: letter) else { return nil }
+      millis = millis * 32 + Int64(letters.distance(from: letters.startIndex, to: at))
+    }
+    return Date(timeIntervalSince1970: Double(millis) / 1000)
   }
 
   // MARK: What waits

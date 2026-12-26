@@ -202,6 +202,8 @@
       return restored
     }
     public func entriesLost(by restore: RestoreView) -> Int? { lost }
+    public var unchecked: [ClientEntry] = []
+    public func openLedger() async throws -> [ClientEntry] { unchecked }
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }

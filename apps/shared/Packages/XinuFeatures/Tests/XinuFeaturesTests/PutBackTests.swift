@@ -62,6 +62,35 @@ import XinuSync
     for words in all { #expect(words.firstMatch(of: forbidden) == nil, "“\(words)”") }
   }
 
+  /// The Mac changed nothing for these, so the owner reads which they are.
+  @Test func whatTheMacCouldNotCheckIsNamed() async throws {
+    let day = Date(timeIntervalSince1970: 1_798_083_000)
+    let proof = Proof(keyId: "k", sig: "s")
+    let deleted = "tmb_01MAK1JDP0" + String(repeating: "0", count: 16)
+    let entries = [
+      ClientEntry(kind: .purge, id: deleted, refs: ["msg_1"], proof: proof),
+      ClientEntry(kind: .device, id: "dev_1", refs: ["key_1"], proof: proof),
+      ClientEntry(kind: .key, id: "key_2", refs: ["dev_2"], proof: proof),
+    ]
+    #expect(PutBackWords.madeAt("dev_1") == nil)
+    let at = try #require(PutBackWords.madeAt(deleted))
+    let rows = PutBackWords.uncheckedRows(entries, now: Self.now)
+    #expect(rows.map(\.id) == entries.map(\.id))
+    #expect(rows[0].line == "Deleted \(Words.at(at, now: Self.now))")
+    #expect(Calendar.current.isDate(at, inSameDayAs: day))
+    #expect(rows[1].line == nil && rows[2].line == nil)
+
+    let host = HarnessHost()
+    host.restored = restored
+    host.unchecked = entries
+    let model = PutBackModel(stage: Stage(host: host, catalog: Catalog(registrations)))
+    await model.read()
+    #expect(model.unchecked.map(\.id) == entries.map(\.id))
+    host.unchecked = []
+    await model.read()
+    #expect(model.unchecked.isEmpty)
+  }
+
   @Test func theCardSaysWhatIsLeft() {
     #expect(PutBackWords.card(restored) == "Your bots wait for you")
     var later = restored

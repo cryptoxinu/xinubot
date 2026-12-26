@@ -8,6 +8,8 @@ import XinuSync
 @MainActor @Observable
 final class PutBackModel {
   private(set) var restore: RestoreView?
+  /// What this device knows was removed, and the Mac could not check.
+  private(set) var unchecked: [ClientEntry] = []
   private(set) var isLoaded = false
   private(set) var isBusy = false
   /// Why the page has nothing to show, or why the last try did not go through.
@@ -21,6 +23,7 @@ final class PutBackModel {
   func read() async {
     do {
       restore = try await stage.host.restore()
+      unchecked = try await stage.host.openLedger()
       (isLoaded, problem) = (true, nil)
     } catch is CancellationError {} catch {
       if !isLoaded { problem = Words.problem(error) }

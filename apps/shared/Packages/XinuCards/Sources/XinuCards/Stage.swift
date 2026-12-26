@@ -28,6 +28,8 @@ public protocol StageHost: AnyObject {
   /// The newest restore of the Mac, and how much of what this device had seen did not come back with it.
   func restore() async throws -> RestoreView?
   func entriesLost(by restore: RestoreView) -> Int?
+  /// What this device says was removed, and that Mac could not check.
+  func openLedger() async throws -> [ClientEntry]
 }
 
 extension Workspace: StageHost {
