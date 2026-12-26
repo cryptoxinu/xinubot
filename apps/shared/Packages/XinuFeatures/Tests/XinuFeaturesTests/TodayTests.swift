@@ -262,7 +262,7 @@ import XinuSync
       DayRow(
         id: "found", title: "The coast train is 12 EUR cheaper",
         line: "The fare you watch fell today, and it ends with the week.",
-        acts: [DayAct(id: "away", words: "Put away") {}], more: less, open: {}
+        acts: [DayAct(id: "away", words: "Dismiss") {}], more: less, open: {}
       ) {
         Tile("doc.text")
       }
